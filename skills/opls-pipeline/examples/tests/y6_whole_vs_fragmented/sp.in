@@ -1,0 +1,28 @@
+# Single-point energy for OPLS-AA final.lmp from the opls-pipeline
+# Usage: lmp -in sp.in -var datafile <path> -var logtag <whole|frag>
+units real
+atom_style full
+boundary p p p
+
+# Pair & 1-4 scaling (OPLS)
+pair_style      lj/cut/coul/cut 14.0
+pair_modify     mix geometric
+special_bonds   lj/coul 0.0 0.0 0.5
+
+bond_style      harmonic
+angle_style     harmonic
+dihedral_style  nharmonic
+improper_style  cvff
+
+read_data       ${datafile}
+
+# Per-component energy on the initial geometry
+compute evdwl   all pair lj/cut/coul/cut evdwl
+compute ecoul   all pair lj/cut/coul/cut ecoul
+compute peratom all pe/atom pair bond angle dihedral improper
+
+thermo_style    custom step pe ke etotal &
+                ebond eangle edihed eimp evdwl ecoul epair emol
+thermo_modify   format float %.8f
+
+run 0

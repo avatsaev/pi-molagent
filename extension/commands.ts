@@ -1,0 +1,358 @@
+/**
+ * molagent — commands.ts
+ *
+ * Registers the four /molagent:* slash commands:
+ *
+ *   /molagent:doctor   — environment status table
+ *   /molagent:init     — write a starter molagent.json
+ *   /molagent:config   — show / open effective config
+ *   /molagent:test     — run a skill smoke-test
+ */
+
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { writeFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { cpus } from "node:os";
+import type { EnvironmentProbe } from "./env-check.js";
+import type { MolagentConfig } from "./config.js";
+import { probeEnvironment } from "./env-check.js";
+
+// Skill names for /molagent:test autocomplete
+const ALL_SKILL_NAMES = [
+  "structure-analyze",
+  "polymer-builder",
+  "ligpargen-from-mol",
+  "opls-pipeline",
+  "solvent-pack",
+  "merge-data",
+  "wrap-unwrap",
+  "extract-molecules",
+  "dft-charges",
+  "dihedral-fit-pipeline",
+  "plot-standards",
+  "find-skills",
+];
+
+// ─── doctor ──────────────────────────────────────────────────────────────────
+
+function renderDoctorReport(
+  cfg: MolagentConfig,
+  probe: EnvironmentProbe,
+  sourceFile: string | null,
+  pkgRoot: string,
+): string {
+  const lines: string[] = [];
+
+  lines.push("# molagent:doctor");
+  lines.push("");
+  lines.push(`**Package root:** \`${pkgRoot}\``);
+  lines.push(`**Config file:** ${sourceFile ? `\`${sourceFile}\`` : "*(built-in defaults)*"}`);
+  lines.push(`**Cluster:** ${cfg.cluster?.name ?? "unknown"}`);
+  lines.push(`**Runner mode:** ${cfg.runner?.mode ?? "?"}`);
+  lines.push(`**SLURM available:** ${probe.slurmAvailable ? "✅" : "❌"}`);
+  lines.push("");
+
+  // Steering
+  lines.push("## Steering");
+  lines.push(`**AGENTS.md:** ${probe.agentsmdPath ? `✅ \`${probe.agentsmdPath}\`` : "❌ not found"}`);
+  lines.push(`**RULE #0 policy:** ${cfg.cluster?.login_node_compute_policy ?? "warn"}`);
+  lines.push("");
+
+  // Binaries
+  lines.push("## Resolved Binaries");
+  lines.push("| Binary | Status | Path | Source |");
+  lines.push("|--------|--------|------|--------|");
+  for (const [name, info] of Object.entries(probe.binaries)) {
+    const status = info.resolvedPath ? "✅" : "❌";
+    const path   = info.resolvedPath ?? "*(not found)*";
+    const source = info.source;
+    const ver    = info.version ? ` (${info.version})` : "";
+    lines.push(`| \`${name}\` | ${status} | \`${path}\`${ver} | ${source} |`);
+  }
+  lines.push("");
+
+  // Skills
+  lines.push("## Skill Readiness");
+  lines.push("| Skill | Status | Missing |");
+  lines.push("|-------|--------|---------|");
+  for (const s of probe.skills) {
+    const emoji =
+      s.status === "ready"   ? "✅" :
+      s.status === "partial" ? "⚠️" : "❌";
+    const missing = s.missing.length > 0 ? s.missing.join(", ") : "—";
+    lines.push(`| \`${s.skill}\` | ${emoji} ${s.status} | ${missing} |`);
+  }
+  lines.push("");
+
+  // LAMMPS defaults
+  const ld = cfg.lammps_defaults;
+  if (ld) {
+    lines.push("## LAMMPS Defaults");
+    lines.push("```");
+    lines.push(`pair_style     ${ld.pair_style ?? ""}`);
+    lines.push(`pair_modify    ${ld.pair_modify ?? ""}`);
+    lines.push(`kspace_style   ${ld.kspace_style ?? ""}`);
+    lines.push(`bond_style     ${ld.bond_style ?? ""}`);
+    lines.push(`angle_style    ${ld.angle_style ?? ""}`);
+    lines.push(`dihedral_style ${ld.dihedral_style ?? ""}`);
+    lines.push(`improper_style ${ld.improper_style ?? ""}`);
+    lines.push(`special_bonds  ${ld.special_bonds ?? ""}`);
+    lines.push("```");
+  }
+
+  lines.push("");
+  lines.push(
+    `Run \`/molagent:init\` to generate a starter \`molagent.json\` with auto-discovered paths.`
+  );
+
+  return lines.join("\n");
+}
+
+// ─── init template ───────────────────────────────────────────────────────────
+
+/** Strip null values so the generated JSON is cleaner. */
+function prune<T extends Record<string, unknown>>(obj: T): Partial<T> {
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(obj)) {
+    if (v !== null && v !== undefined) out[k] = v;
+  }
+  return out as Partial<T>;
+}
+
+function buildInitConfig(probe: EnvironmentProbe): Record<string, unknown> {
+  const ntasksDefault = Math.min(Math.max(cpus().length, 1), 8);
+  const slurmAvailable = probe.slurmAvailable;
+  return {
+    $schema: "https://molagent.dev/schema/v1.json",
+    binaries: prune({
+      vmd:           probe.binaries["vmd"]?.resolvedPath ?? null,
+      lammps:        probe.binaries["lammps"]?.resolvedPath ?? "lmp_mpi",
+      lammps_module: slurmAvailable ? "lammps/7Feb2024" : null,
+      gaussian:      probe.binaries["gaussian"]?.resolvedPath ?? "g16",
+      apptainer:     probe.binaries["apptainer"]?.resolvedPath ?? "apptainer",
+      python:        "python3",
+    }),
+    ligpargen: {
+      _comment:      "Fill in absolute paths to LigParGen + BOSS. See docs/INSTALL.md.",
+      conda_env:     "ligpargen",
+      charge_model:  "CM1A-LBCC",
+      default_formats: ["lammps"],
+    },
+    runner: {
+      mode:  slurmAvailable ? "slurm" : "local",
+      slurm: prune({
+        account:              "<your-slurm-account>",
+        default_partition:    "high_priority",
+        qos:                  null,
+        fallback_partitions:  ["standard", "windfall"],
+        submitter:            "sbatch",
+        max_walltime_h:       240,
+        request_walltime_h:   220,
+      }),
+      local: {
+        ntasks: ntasksDefault,
+        mpirun: "mpirun",
+      },
+    },
+    cluster: {
+      name:                          "<cluster-name>",
+      login_node_compute_policy:     "warn",
+      login_node_python_stdlib_only: true,
+      scratch_dir:                   "/tmp/$SLURM_JOB_ID",
+      module_load_cmd:               "module load",
+    },
+    lammps_defaults: {
+      pair_style:     "lj/cut/coul/long 12.0",
+      pair_modify:    "mix geometric tail yes",
+      kspace_style:   "pppm 1.0e-4",
+      bond_style:     "harmonic",
+      angle_style:    "harmonic",
+      improper_style: "harmonic",
+      dihedral_style: "nharmonic",
+      special_bonds:  "lj/coul 0.0 0.0 0.5",
+    },
+  };
+}
+
+// ─── smoke tests ─────────────────────────────────────────────────────────────
+
+async function runSmokeTest(
+  skill: string,
+  pkgRoot: string,
+  probe: EnvironmentProbe,
+): Promise<{ passed: boolean; message: string }> {
+  // Smoke tests are read-only / dry-run. Skills that need external binaries
+  // report "blocked" rather than failing hard when the binary is missing.
+  const skillInfo = probe.skills.find(s => s.skill === skill);
+
+  if (!skillInfo) {
+    return { passed: false, message: `Unknown skill: ${skill}` };
+  }
+
+  if (skillInfo.status === "blocked") {
+    return {
+      passed: false,
+      message: `❌ Blocked — missing: ${skillInfo.missing.join(", ")}. Configure paths in molagent.json.`,
+    };
+  }
+
+  // Verify the SKILL.md exists
+  const skillMd = join(pkgRoot, "skills", skill, "SKILL.md");
+  if (!existsSync(skillMd)) {
+    return { passed: false, message: `❌ SKILL.md not found at ${skillMd}` };
+  }
+
+  // Verify scripts/ directory exists for skills that have scripts
+  const scriptsDir = join(pkgRoot, "skills", skill, "scripts");
+  const hasScripts = existsSync(scriptsDir);
+
+  const noScriptSkills = ["find-skills", "plot-standards"];
+  if (!noScriptSkills.includes(skill) && !hasScripts) {
+    return { passed: false, message: `❌ scripts/ directory not found at ${scriptsDir}` };
+  }
+
+  return {
+    passed: true,
+    message: `✅ ${skill}: SKILL.md found${hasScripts ? " + scripts/" : ""}. Status: ${skillInfo.status}.`,
+  };
+}
+
+// ─── registerCommands ────────────────────────────────────────────────────────
+
+export function registerCommands(
+  pi: ExtensionAPI,
+  pkgRoot: string,
+  getProbe: () => { cfg: MolagentConfig; probe: EnvironmentProbe; sourceFile: string | null } | null,
+): void {
+
+  // ── /molagent:doctor ──────────────────────────────────────────────────────
+  pi.registerCommand("molagent:doctor", {
+    description: "Print molagent environment and skill readiness status",
+    handler: async (_args, ctx) => {
+      const state = getProbe();
+      if (!state) {
+        ctx.ui.notify("molagent not fully initialized — try /reload", "error");
+        return;
+      }
+      const { cfg, probe, sourceFile } = state;
+      const report = renderDoctorReport(cfg, probe, sourceFile, pkgRoot);
+      // Send as a user-visible message so the LLM can also see it
+      pi.sendMessage(
+        { customType: "molagent-doctor", content: report, display: true },
+        { deliverAs: "nextTurn" },
+      );
+      ctx.ui.notify("Doctor report injected into context ↑", "info");
+    },
+  });
+
+  // ── /molagent:init ────────────────────────────────────────────────────────
+  pi.registerCommand("molagent:init", {
+    description: "Write a starter molagent.json with auto-discovered paths into .pi/",
+    handler: async (_args, ctx) => {
+      const state = getProbe();
+      const probe = state?.probe ?? (await probeEnvironment({}, pkgRoot));
+
+      const dotPi = join(ctx.cwd, ".pi");
+      if (!existsSync(dotPi)) {
+        mkdirSync(dotPi, { recursive: true });
+      }
+
+      const dest = join(dotPi, "molagent.json");
+      if (existsSync(dest)) {
+        const overwrite = await ctx.ui.confirm(
+          "molagent:init",
+          `${dest} already exists. Overwrite?`,
+        );
+        if (!overwrite) return;
+      }
+
+      const initCfg = buildInitConfig(probe as EnvironmentProbe);
+      writeFileSync(dest, JSON.stringify(initCfg, null, 2) + "\n", "utf8");
+      ctx.ui.notify(`✅ Written to ${dest}. Edit to fill in paths, then /reload.`, "info");
+    },
+  });
+
+  // ── /molagent:config ──────────────────────────────────────────────────────
+  pi.registerCommand("molagent:config", {
+    description: "Show effective molagent config (pass 'edit' to open config file)",
+    getArgumentCompletions: (prefix: string) => {
+      const opts = ["show", "edit"];
+      const filtered = opts.filter(o => o.startsWith(prefix));
+      return filtered.length > 0 ? filtered.map(v => ({ value: v, label: v })) : null;
+    },
+    handler: async (args, ctx) => {
+      const arg = (args ?? "show").trim();
+
+      if (arg === "edit") {
+        const state = getProbe();
+        const src = state?.sourceFile;
+        if (!src) {
+          ctx.ui.notify(
+            "No molagent.json found. Run /molagent:init to create one.",
+            "info",
+          );
+          return;
+        }
+        ctx.ui.notify(`Config file: ${src}`, "info");
+        return;
+      }
+
+      // Default: show effective config
+      const cfgPath = process.env.MOLAGENT_EFFECTIVE_CONFIG;
+      if (!cfgPath || !existsSync(cfgPath)) {
+        ctx.ui.notify("Effective config not available — reload session.", "error");
+        return;
+      }
+      const raw = readFileSync(cfgPath, "utf8");
+      pi.sendMessage(
+        {
+          customType: "molagent-config",
+          content: `**Effective molagent config** (\`${cfgPath}\`):\n\`\`\`json\n${raw}\n\`\`\``,
+          display: true,
+        },
+        { deliverAs: "nextTurn" },
+      );
+      ctx.ui.notify("Effective config injected into context ↑", "info");
+    },
+  });
+
+  // ── /molagent:test ────────────────────────────────────────────────────────
+  pi.registerCommand("molagent:test", {
+    description: "Run a smoke test for a molagent skill",
+    getArgumentCompletions: (prefix: string) => {
+      const filtered = ALL_SKILL_NAMES.filter(n => n.startsWith(prefix));
+      return filtered.length > 0 ? filtered.map(n => ({ value: n, label: n })) : null;
+    },
+    handler: async (args, ctx) => {
+      const skill = (args ?? "").trim();
+
+      if (!skill) {
+        // Show a skill picker
+        const choice = await ctx.ui.select(
+          "Select skill to test",
+          ALL_SKILL_NAMES,
+        );
+        if (!choice) return;
+        return runAndReport(choice, ctx);
+      }
+
+      if (!ALL_SKILL_NAMES.includes(skill)) {
+        ctx.ui.notify(
+          `Unknown skill: "${skill}". Valid: ${ALL_SKILL_NAMES.join(", ")}`,
+          "error",
+        );
+        return;
+      }
+
+      return runAndReport(skill, ctx);
+    },
+  });
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  async function runAndReport(skill: string, ctx: any) {
+    const state = getProbe();
+    const probe = state?.probe ?? (await probeEnvironment({}, pkgRoot));
+    const result = await runSmokeTest(skill, pkgRoot, probe as EnvironmentProbe);
+    ctx.ui.notify(result.message, result.passed ? "info" : "error");
+  }
+}

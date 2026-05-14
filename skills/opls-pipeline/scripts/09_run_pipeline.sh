@@ -1,0 +1,331 @@
+#!/bin/bash
+# 09_run_pipeline.sh — end-to-end orchestrator for one molecule.
+#
+# Steps:
+#   0a. sanitize mol2 (CRLF→LF, O.co2 → O.2/O.3)
+#   0b. polymer auto-detect: if filename matches `_H=N_T=M.mol2`,
+#       build an N-mer (default 3) via polymer-builder. If polymer-builder
+#       produces overlapping geometry, retry with alternate tacticity / seed.
+#       Final fallback: RDKit-based embedding on a SLURM node.
+#   1.  structure-analyze → auto-design → preflight
+#   2.  carve each fragment via 03_fragment_v2.py
+#   3.  submit a LigParGen SLURM job per fragment (mol2 input, CM1A-LBCC)
+#   4.  emit submission manifest with job IDs for the post-processor
+#
+# Step 5+ (validate → compress → stitch) runs AFTER SLURM completes via
+# 09b_finalize.sh (separate script so user can inspect intermediate state).
+#
+# Usage:
+#   09_run_pipeline.sh <input.mol2> <workdir> \
+#       [--partition wf|hp|std|oce] [--resname-prefix FRG] \
+#       [--no-polymer-auto] [--n-monomers N]
+#
+# Polymer auto-detect rules:
+#   * Filename regex: <basename>_H=([0-9]+)_T=([0-9]+)\.mol2  (anchored to end)
+#   * Match → build N-mer (default 3) via polymer-builder. Subsequent steps
+#     run on the N-mer, not the original monomer.
+#   * No match → treat as a single small molecule (Y6 / NFA / etc.); proceed
+#     unchanged.
+#   * --no-polymer-auto → force monomer-direct path (escape hatch).
+#   * --n-monomers N → request a 5-mer / 8-mer instead of the default 3-mer.
+#
+# Outputs in <workdir>:
+#   <basename>.sanitized.mol2   — Step 0a output
+#   <basename>_<N>mer.mol2      — Step 0b output, only if polymer auto-detect fired
+#   design.json                 — from 08_auto_design.py
+#   preflight.log               — from 04_preflight_cuts.py (must PASS)
+#   <frag>.mol2                 — carved fragment mol2s
+#   <frag>.info.json            — carve metadata (for stitch)
+#   <frag>/.slurm/<frag>.slurm  — SLURM script
+#   jobs.manifest               — <frag>\t<jobid>\t<status>
+
+set -e
+
+INPUT=""
+WORKDIR=""
+PARTITION="wf"
+RESPREFIX="FRG"
+NO_POLYMER_AUTO=0
+N_MONOMERS=3
+
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --partition) PARTITION=$2; shift 2;;
+        --resname-prefix) RESPREFIX=$2; shift 2;;
+        --no-polymer-auto) NO_POLYMER_AUTO=1; shift;;
+        --n-monomers) N_MONOMERS=$2; shift 2;;
+        *) if [ -z "$INPUT" ]; then INPUT=$1; elif [ -z "$WORKDIR" ]; then WORKDIR=$1; fi; shift;;
+    esac
+done
+
+if [ -z "$INPUT" ] || [ -z "$WORKDIR" ]; then
+    echo "Usage: $0 <input.mol2> <workdir> [--partition wf] [--resname-prefix FRG] [--no-polymer-auto] [--n-monomers N]" >&2
+    exit 2
+fi
+
+# Workspace copies (patched LigParGen + skill copies) — overrides global skill installs
+SCRIPTS="/home/u20/ssaiev/.claude/skills/opls-pipeline/scripts"
+LIGPAR_SKILL="/home/u20/ssaiev/.claude/skills/ligpargen-from-mol/scripts"
+POLY_BUILDER="/home/u20/ssaiev/.claude/skills/polymer-builder/scripts/build_polymer.py"
+
+mkdir -p "$WORKDIR"
+INPUT_RAW=$(realpath "$INPUT")
+
+# 0a. Sanitize mol2 (CRLF→LF, fix O.co2 → O.2/O.3 ester oxygens)
+# Materials Studio writes O.co2 (deprotonated carboxylate) on ester oxygens,
+# which crashes RDKit's MolFromMol2File inside LigParGen.  Pre-process here
+# so the whole downstream pipeline (LigParGen + VMD + 17_fix_improper_centers)
+# sees the same, RDKit-loadable mol2.  Stdlib-only; login-node safe.
+INPUT_SAN="$WORKDIR/$(basename "$INPUT_RAW" .mol2).sanitized.mol2"
+python3 "$SCRIPTS/00_sanitize_sybyl.py" "$INPUT_RAW" "$INPUT_SAN" \
+    2> "$WORKDIR/sanitize.log"
+echo "[0a/4] sanitize:"
+sed 's/^/      /' "$WORKDIR/sanitize.log"
+
+# 0b. Polymer auto-detect: parse filename for the polymer convention.
+# The regex is anchored to the end of the filename: only the LAST occurrence
+# of `_H=N_T=M` immediately before `.mol2` triggers the auto-build.
+INPUT_BASENAME=$(basename "$INPUT_RAW")
+HEAD_ID=""
+TAIL_ID=""
+if [ "$NO_POLYMER_AUTO" -ne 1 ]; then
+    # Bash regex: anchor to end with `\.mol2$` so internal `_H=` substrings in
+    # an arbitrary basename do not match. Capture HEAD and TAIL ids.
+    if [[ "$INPUT_BASENAME" =~ _H=([0-9]+)_T=([0-9]+)\.mol2$ ]]; then
+        HEAD_ID="${BASH_REMATCH[1]}"
+        TAIL_ID="${BASH_REMATCH[2]}"
+    fi
+fi
+
+INPUT_ABS="$INPUT_SAN"  # default: subsequent steps use the sanitized monomer
+
+if [ -n "$HEAD_ID" ] && [ -n "$TAIL_ID" ]; then
+    echo "[0b/4] polymer monomer detected (H=$HEAD_ID, T=$TAIL_ID) → building ${N_MONOMERS}-mer via polymer-builder"
+    BASESTEM="$(basename "$INPUT_RAW" .mol2)"
+    TRIMER_MOL2="$WORKDIR/${BASESTEM}_${N_MONOMERS}mer.mol2"
+    TRIMER_LOG="$WORKDIR/polymer_build.log"
+    : > "$TRIMER_LOG"
+
+    # Strategy: try polymer-builder with the standard defaults. If overlaps,
+    # cycle through alternate tacticity / seed combos. Final fallback:
+    # RDKit-based embedding via SLURM job.
+    #
+    # Each attempt writes to a temp output prefix; we promote the first
+    # overlap-free result to $TRIMER_MOL2.
+    SUCCESS=0
+    ATTEMPT=0
+    # Order: (1) iso/30  default → typical conjugated polymer (planar).
+    #        (2) iso/60       → puckered backbone, fixes PTB7-Th-style sidechain
+    #                           interlock at the junction.
+    #        (3) syn/180      → flips alternating monomers, good for mild overlap.
+    #        (4) atac/30 seed=7  → random rotation around junction.
+    #        (5) atac/60 seed=7  → random rotation, puckered backbone.
+    #        (6) atac/30 seed=17 → second random seed.
+    for spec in "iso 30 42" "iso 60 42" "syn 180 42" "atac 30 7" "atac 60 7" "atac 30 17"; do
+        ATTEMPT=$((ATTEMPT + 1))
+        read TAC JD SEED <<< "$spec"
+        TMPDIR="$WORKDIR/.polymer_attempt_${ATTEMPT}"
+        mkdir -p "$TMPDIR"
+        TMP_PREFIX="$TMPDIR/trimer"
+        echo "  attempt $ATTEMPT: tacticity=$TAC junction-dihedral=${JD}° seed=$SEED" | tee -a "$TRIMER_LOG"
+        # polymer-builder is stdlib-only — login-node safe.
+        python3 "$POLY_BUILDER" "$INPUT_SAN" \
+            --head "$HEAD_ID" --tail "$TAIL_ID" \
+            --n-monomers "$N_MONOMERS" \
+            --regio ht --tacticity "$TAC" \
+            --junction-dihedral "$JD" \
+            --bond-length 1.54 \
+            --seed "$SEED" \
+            --output-prefix "$TMP_PREFIX" \
+            >> "$TRIMER_LOG" 2>&1 || {
+                echo "    polymer-builder FAILED (see $TRIMER_LOG)" | tee -a "$TRIMER_LOG"
+                continue
+            }
+        # Check overlap report from the build log: WARNING means overlapping.
+        if grep -q "^# WARNING:" "$TRIMER_LOG.attempt_$ATTEMPT" 2>/dev/null; then :; fi
+        # Re-extract just THIS attempt's overlap status by checking the trimer
+        # mol2 against the threshold using stdlib geometry.
+        OVERLAP_COUNT=$(python3 - "$TMP_PREFIX.mol2" 0.9 <<'PYEOF'
+import sys, math
+mol2_path = sys.argv[1]
+threshold = float(sys.argv[2])
+atoms = []
+mode = None
+for line in open(mol2_path):
+    s = line.strip()
+    if s.startswith('@<TRIPOS>ATOM'):
+        mode = 'a'; continue
+    if s.startswith('@<TRIPOS>BOND'):
+        mode = 'b'; break
+    if s.startswith('@<TRIPOS>'):
+        mode = None; continue
+    if mode == 'a' and s and s.split()[0].isdigit():
+        p = s.split()
+        atoms.append((float(p[2]), float(p[3]), float(p[4])))
+n = len(atoms)
+th2 = threshold * threshold
+count = 0
+for i in range(n):
+    xi, yi, zi = atoms[i]
+    for j in range(i + 1, n):
+        xj, yj, zj = atoms[j]
+        dx = xi - xj; dy = yi - yj; dz = zi - zj
+        if dx*dx + dy*dy + dz*dz < th2:
+            count += 1
+print(count)
+PYEOF
+)
+        echo "    overlap count: $OVERLAP_COUNT atom pair(s) < 0.9 Å" | tee -a "$TRIMER_LOG"
+        if [ "$OVERLAP_COUNT" -eq 0 ]; then
+            cp "$TMP_PREFIX.mol2" "$TRIMER_MOL2"
+            echo "    SUCCESS: clean trimer mol2 written → $TRIMER_MOL2" | tee -a "$TRIMER_LOG"
+            SUCCESS=1
+            break
+        fi
+    done
+
+    # If polymer-builder exhausted, fall back to RDKit embedding via SLURM.
+    if [ "$SUCCESS" -ne 1 ]; then
+        echo "  all $ATTEMPT polymer-builder attempts produced overlaps" | tee -a "$TRIMER_LOG"
+        echo "  → RDKit embedding fallback (SLURM job)" | tee -a "$TRIMER_LOG"
+        SMI_JOB_DIR="$WORKDIR/.smiles_embed"
+        mkdir -p "$SMI_JOB_DIR/.slurm"
+
+        # Write SLURM script that runs 09c_smiles_trimer_embed.py inside the
+        # boss_runtime.sif container (RDKit available at /home/u20/ssaiev/
+        # miniconda3/envs/ligpargen/bin/python3).
+        case "$PARTITION" in
+            hp|high_priority)
+                CLUSTER=puma
+                SLURM_DIRECTIVES="#SBATCH --partition=high_priority
+#SBATCH --account=jlbredas
+#SBATCH --qos=user_qos_jlbredas"
+                ;;
+            std|standard)
+                CLUSTER=puma
+                SLURM_DIRECTIVES="#SBATCH --partition=standard
+#SBATCH --account=jlbredas"
+                ;;
+            oce|ocelote)
+                CLUSTER=ocelote
+                SLURM_DIRECTIVES="#SBATCH --partition=standard
+#SBATCH --account=jlbredas"
+                ;;
+            wf|windfall)
+                CLUSTER=puma
+                SLURM_DIRECTIVES="#SBATCH --partition=windfall"
+                ;;
+            *) echo "Unknown partition tag: $PARTITION" >&2; exit 2;;
+        esac
+        EMBED_SCRIPT="$SMI_JOB_DIR/.slurm/embed_trimer.slurm"
+        EMBED_LOG="$SMI_JOB_DIR/.slurm/embed_trimer.log"
+        cat > "$EMBED_SCRIPT" <<EOF
+#!/bin/bash
+#SBATCH --job-name=embed_trimer_${BASESTEM}
+#SBATCH --nodes=1
+#SBATCH --ntasks=1
+#SBATCH --mem=4gb
+#SBATCH --time=00:15:00
+$SLURM_DIRECTIVES
+#SBATCH --output=$EMBED_LOG
+#SBATCH --error=$EMBED_LOG.err
+
+APPTAINER=\$(command -v apptainer || command -v singularity)
+"\$APPTAINER" exec \\
+    --bind /home,/xdisk \\
+    --env PATH=/home/u20/ssaiev/miniconda3/envs/ligpargen/bin:/usr/bin:/bin \\
+    /home/u20/ssaiev/boss_runtime.sif \\
+    /home/u20/ssaiev/miniconda3/envs/ligpargen/bin/python3 \\
+    "$SCRIPTS/09c_smiles_trimer_embed.py" \\
+    "$INPUT_SAN" --head $HEAD_ID --tail $TAIL_ID \\
+    --n-monomers $N_MONOMERS --output "$TRIMER_MOL2"
+echo "DONE \$SLURM_JOB_ID"
+EOF
+        chmod +x "$EMBED_SCRIPT"
+        . /usr/local/bin/slurm-selector.sh "$CLUSTER" >/dev/null 2>&1
+        echo "  submitting RDKit-embedding SLURM job (waiting for completion)" | tee -a "$TRIMER_LOG"
+        sbatch --wait "$EMBED_SCRIPT" >> "$TRIMER_LOG" 2>&1
+        if [ ! -f "$TRIMER_MOL2" ]; then
+            echo "  ERROR: SMILES/RDKit embedding fallback also failed."
+            echo "    See $EMBED_LOG"
+            echo "    Recommend: pre-build trimer mol2 manually and re-run with --no-polymer-auto"
+            exit 4
+        fi
+        echo "  RDKit fallback succeeded → $TRIMER_MOL2" | tee -a "$TRIMER_LOG"
+        SUCCESS=1
+    fi
+
+    # Promote the trimer mol2 as INPUT_ABS for downstream pipeline steps.
+    INPUT_ABS="$TRIMER_MOL2"
+    echo "      → using trimer mol2: $TRIMER_MOL2 (subsequent steps run on the ${N_MONOMERS}-mer)"
+else
+    if [ "$NO_POLYMER_AUTO" -eq 1 ]; then
+        echo "[0b/4] polymer auto-detect disabled (--no-polymer-auto)"
+    else
+        echo "[0b/4] no polymer-monomer filename pattern → treating as small molecule"
+    fi
+fi
+
+# 1. Design + preflight
+echo "[1/4] auto-design + preflight"
+python3 "$SCRIPTS/08_auto_design.py" "$INPUT_ABS" "$WORKDIR/design.json" \
+    > "$WORKDIR/design.log" 2>&1
+python3 "$SCRIPTS/04_preflight_cuts.py" "$WORKDIR/design.json" \
+    > "$WORKDIR/preflight.log" 2>&1
+if ! grep -q '^PREFLIGHT: PASS' "$WORKDIR/preflight.log"; then
+    echo "PREFLIGHT FAILED — see $WORKDIR/preflight.log" >&2
+    exit 3
+fi
+echo "    preflight PASS"
+
+# 2. Carve fragments (handles both whole-molecule and fragmented designs)
+echo "[2/4] carving fragments"
+python3 <<PYEOF
+import json, subprocess, os, shutil
+design = json.load(open("$WORKDIR/design.json"))
+inp = design["input_mol2"]
+for f in design["fragments"]:
+    name = f["name"]
+    cuts = f["cuts"]
+    if not cuts:
+        # whole molecule — just copy the input mol2
+        shutil.copy(inp, os.path.join("$WORKDIR", f"{name}.mol2"))
+        print(f"    {name}: whole-molecule (copied)")
+        continue
+    args = ["python3", "$SCRIPTS/03_fragment_v2.py", inp, "$WORKDIR",
+            "--name", name]
+    for c in cuts:
+        args += ["--cut", str(c["a"]), str(c["b"]),
+                 "--keep-side", c["keep"]]
+    r = subprocess.run(args, capture_output=True, text=True)
+    if r.returncode != 0:
+        print("CARVE FAIL", name); print(r.stdout); print(r.stderr); raise SystemExit(1)
+    print(f"    {name}: carved ({len(cuts)} cuts)")
+PYEOF
+
+# 3. Submit LigParGen SLURM per fragment
+echo "[3/4] submitting LigParGen SLURM jobs"
+> "$WORKDIR/jobs.manifest"
+INPUT_ABS_STEM=$(basename "$INPUT_ABS" .mol2)
+SANITIZED_STEM=$(basename "$INPUT_SAN" .mol2)
+for m in "$WORKDIR"/*.mol2; do
+    name=$(basename "$m" .mol2)
+    [ "$name" = "$(basename "$INPUT" .mol2)" ] && continue  # skip original if present
+    [ "$name" = "$SANITIZED_STEM" ] && continue              # skip the sanitized monomer copy
+    [ "$name" = "$INPUT_ABS_STEM" ] && continue              # skip the trimer mol2 itself
+    rn="${RESPREFIX:0:1}$(printf '%02d' $RANDOM | head -c2)"
+    out=$(bash "$LIGPAR_SKILL/parameterize.sh" \
+            --input "$m" --molname "$name" --resname "$rn" \
+            --formats lammps,boss --outdir "$WORKDIR" \
+            --partition "$PARTITION" 2>&1)
+    jobid=$(echo "$out" | awk -F= '/^JOB_ID=/{print $2}')
+    echo -e "${name}\t${jobid}\tSUBMITTED" >> "$WORKDIR/jobs.manifest"
+    echo "    $name → job $jobid"
+done
+
+# 4. Done — leave manifest for finalizer
+echo "[4/4] submissions complete"
+echo "    jobs.manifest:"
+cat "$WORKDIR/jobs.manifest" | sed 's/^/      /'
+echo
+echo "Next: wait for jobs to finish, then run 09b_finalize.sh $WORKDIR"

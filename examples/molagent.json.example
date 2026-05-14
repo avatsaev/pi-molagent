@@ -1,0 +1,88 @@
+{
+  "$schema": "https://molagent.dev/schema/v1.json",
+  "_comment": "Template — copy to .pi/molagent.json (project) or ~/.pi/agent/molagent.json (global) and edit.",
+
+  "_binaries_doc": "Paths to external executables. Omit any key to fall back to PATH lookup.",
+  "binaries": {
+    "vmd":             "/path/to/vmd",
+    "lammps":          "lmp_mpi",
+    "lammps_module":   "lammps/7Feb2024",
+    "lammps_fallback": "/abs/path/to/lmp",
+    "gaussian":        "g16",
+    "apptainer":       "/usr/bin/apptainer",
+    "python":          "python3"
+  },
+
+  "_ligpargen_doc": "LigParGen + BOSS configuration. Required by ligpargen-from-mol and opls-pipeline.",
+  "ligpargen": {
+    "container":       "/path/to/boss_runtime.sif",
+    "boss_dir":        "/path/to/boss",
+    "src_dir":         "/path/to/ligpargen",
+    "conda_python":    "/path/to/miniconda3/envs/ligpargen/bin/python",
+    "conda_profile":   "/path/to/miniconda3/etc/profile.d/conda.sh",
+    "conda_env":       "ligpargen",
+    "charge_model":    "CM1A-LBCC",
+    "default_formats": ["lammps"]
+  },
+
+  "_runner_doc": "Set mode to 'slurm', 'local', or 'dry-run'.",
+  "runner": {
+    "mode": "slurm",
+    "slurm": {
+      "account":             "your-slurm-account",
+      "default_partition":   "high_priority",
+      "qos":                 "user_qos_yourgroup",
+      "fallback_partitions": ["standard", "windfall"],
+      "submitter":           "sbatch",
+      "max_walltime_h":      240,
+      "request_walltime_h":  220
+    },
+    "local": {
+      "ntasks": 4,
+      "mpirun": "mpirun"
+    }
+  },
+
+  "_cluster_doc": "login_node_compute_policy: 'strict' (block) | 'warn' (default, confirm) | 'off' (disabled).",
+  "cluster": {
+    "name":                          "my-cluster",
+    "login_node_compute_policy":     "warn",
+    "login_node_python_stdlib_only": true,
+    "scratch_dir":                   "/tmp/$SLURM_JOB_ID",
+    "module_load_cmd":               "module load"
+  },
+
+  "_lammps_defaults_doc": "OPLS-AA force-field defaults written verbatim into LAMMPS input files.",
+  "lammps_defaults": {
+    "pair_style":     "lj/cut/coul/long 12.0",
+    "pair_modify":    "mix geometric tail yes",
+    "kspace_style":   "pppm 1.0e-4",
+    "bond_style":     "harmonic",
+    "angle_style":    "harmonic",
+    "improper_style": "harmonic",
+    "dihedral_style": "nharmonic",
+    "special_bonds":  "lj/coul 0.0 0.0 0.5"
+  },
+
+  "_skills_doc": "Skill-specific knobs. All optional; defaults match the values below.",
+  "skills": {
+    "solvent_pack": {
+      "default_min_dist":     2.0,
+      "default_dispersion_k": 2,
+      "bond_warn_threshold":  2.5
+    },
+    "merge_data": {
+      "default_overlap_cutoff": 3.0
+    },
+    "dihedral_fit_pipeline": {
+      "default_partition":  "high_priority",
+      "outlier_mad_factor": 5.0,
+      "outlier_min_kcal":   1.0
+    },
+    "dft_charges": {
+      "method": "M06-2X",
+      "basis":  "6-31G**",
+      "pop":    "Hirshfeld"
+    }
+  }
+}

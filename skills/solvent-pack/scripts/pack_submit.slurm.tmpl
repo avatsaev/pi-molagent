@@ -1,0 +1,31 @@
+#!/bin/bash
+#SBATCH --job-name=@@JOB_NAME@@
+#SBATCH --nodes=@@NODES@@
+#SBATCH --ntasks=@@NTASKS@@
+#SBATCH --mem=@@MEM@@
+#SBATCH --time=@@WALLTIME@@
+#SBATCH --account=@@ACCOUNT@@
+#SBATCH --partition=@@PARTITION@@
+#SBATCH --qos=@@QOS@@
+#SBATCH --output=pack_%j.log
+#SBATCH --error=pack_%j.err
+
+set -e
+
+cd "@@WORKDIR@@"
+
+# -- modules -----------------------------------------------------------------
+# Single load.  lammps/7Feb2024 is the user's verified working invocation
+# (~/.claude/CLAUDE.md RULE #1; ~/.claude/knowledge/lammps.md). It ships
+# a Python runtime with numpy, so no separate python module is needed.
+module load lammps/7Feb2024
+
+@@EXTRA_ENV@@
+
+# Pick MPI launcher from env so per-job ntasks scales without edits.
+export NTASKS="${SLURM_NTASKS:-@@NTASKS@@}"
+
+# Run the packer with the YAML config.  pack.py handles conformer gen
+# (LAMMPS), packing, overlap scan, bond-length check, and writes the
+# packed data file(s) into this directory.
+python3 "@@PACK_PY@@" --config "@@INPUT_YAML@@" --yes

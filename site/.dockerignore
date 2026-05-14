@@ -1,0 +1,8 @@
+README.md
+Dockerfile
+.dockerignore
+docker-compose.yml
+.git
+.gitignore
+*.log
+.DS_Store

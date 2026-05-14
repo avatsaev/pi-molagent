@@ -1,0 +1,47 @@
+# .dockerignore — applied when the repo root is used as a Docker build context
+# (e.g. building website/Dockerfile via website/docker-compose.yml).
+#
+# Strategy: ignore everything by default, then unignore the inputs that
+# website/build.py actually reads.  Keeps the build context tiny and prevents
+# accidental shipping of skill scripts, extension TS, or local secrets.
+
+# 1. Ignore everything
+*
+
+# 2. Unignore what the website build needs
+!README.md
+!CHANGELOG.md
+!docs/
+!website/
+
+# 3. ...but still drop noise *inside* the unignored directories
+website/dist/
+website/__pycache__/
+**/__pycache__/
+**/*.pyc
+**/*.pyo
+**/.DS_Store
+**/Thumbs.db
+**/.idea/
+**/.vscode/
+**/*.swp
+**/*.swo
+**/*.log
+
+# Keep .dockerignore from accidentally reappearing in the context.
+.dockerignore
+
+# Drop docs that aren't actually rendered.
+docs/*.pdf
+docs/*.docx
+
+# VCS metadata
+.git/
+.gitignore
+.gitattributes
+
+# Local-only checkpoints / scratch notes (not part of the site)
+checkpoint_*.md
+PI_*.md
+PI_*.pdf
+*.pdf

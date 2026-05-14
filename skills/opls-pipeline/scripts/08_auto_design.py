@@ -1,0 +1,571 @@
+#!/usr/bin/env python3
+"""
+08_auto_design.py — automatic fragmentation design generator.
+
+Reads a mol2, runs structure-analyze's detect_all() in-process, picks cut
+bonds, auto-generates bridge fragments where needed, and emits a design
+JSON that 04_preflight_cuts.py accepts directly.
+
+Algorithm (see README.md Section 5 and team-planner verdict):
+
+  1. atoms <= 200  →  whole-molecule design (single fragment, no cuts).
+  2. atoms >  200  →  greedy cut selection:
+       T1: alkyl sp3-sp3 deep in sidechain  →  0 bridges.
+           Requires arm length >= 5 heavy atoms; cut at floor(N/2).
+       T3: backbone inter-ring-system single bond  →  1 bridge per cut.
+       Forbidden bonds: aromatic / amide / triple / in-ring (ring closure).
+  3. For each cut, decide if a bridge is needed:
+       need_bridge = (min graph-dist from either endpoint to a ring atom) <= 3.
+  4. Grow each bridge by BFS radius N=8. If the bridge boundary hits an
+     aromatic/amide/triple bond, extend through the full ring system.
+  5. Emit design JSON. Run 04_preflight_cuts.py; if PASS, done.
+
+Usage:
+    08_auto_design.py <input.mol2> <output_design.json> [--R 2] [--radius 8]
+"""
+import sys
+import os
+import json
+import argparse
+from collections import defaultdict, deque
+from pathlib import Path
+
+HERE = Path(__file__).parent.resolve()
+STRUCTURE_SKILL = HERE.parent.parent / 'structure-analyze' / 'scripts'
+sys.path.insert(0, str(STRUCTURE_SKILL))
+import auto_detect  # noqa: E402
+
+
+FORBIDDEN_ORDERS = {'3', 'am'}
+LEGAL_ORDERS = {'1', '2'}   # ar NOT legal as cut
+BRIDGE_HARDCAP = 150
+# Patched: bridge fragments at ~190 atoms hit BOSS silent death (LigParGen log shows
+# silent failure for 184-atom bridge on PM6 trimer at fragJ1.log 12:41:36).
+#
+# Three thresholds are kept separate (one had three roles in the original):
+#   FRAG_HARDCAP    — cut-selection gate; max keep-fragment size in atoms+caps.
+#                      If exceeded, design fails. Ceiling for the design.
+#   BRIDGE_MERGE_LIMIT — merge-prevention; if union of two overlapping bridges
+#                      exceeds this, keep disjoint. Lower → smaller bridges.
+#   PREFLIGHT_HARDCAP  — written to design.json; preflight's bound on mol2 atoms
+#                      (kept+caps). Empirically must stay <= ~180 to avoid BOSS
+#                      silent death (184-atom LigParGen input = 181 mol2 + 3 dummy).
+FRAG_HARDCAP = 170
+BRIDGE_MERGE_LIMIT = 130   # below 140 (PM6's two-bridge union heavy-atom count)
+PREFLIGHT_HARDCAP = 175    # written to design.json
+
+
+# ============================================================
+# mol2 parser (atoms + bonds with orders)
+# ============================================================
+
+def parse_mol2(path):
+    atoms = {}
+    bonds = []
+    sec = None
+    for line in open(path):
+        s = line.strip()
+        if s.startswith('@<TRIPOS>'):
+            sec = s[len('@<TRIPOS>'):].strip()
+            continue
+        if not s:
+            continue
+        if sec == 'ATOM':
+            p = s.split()
+            if len(p) >= 6 and p[0].isdigit():
+                atoms[int(p[0])] = {
+                    'id': int(p[0]), 'name': p[1], 'sybyl': p[5],
+                    'x': float(p[2]), 'y': float(p[3]), 'z': float(p[4]),
+                }
+        elif sec == 'BOND':
+            p = s.split()
+            if len(p) >= 4 and p[0].isdigit():
+                bonds.append({'id': int(p[0]), 'a': int(p[1]), 'b': int(p[2]),
+                              'order': p[3]})
+    return atoms, bonds
+
+
+def build_adj(atoms, bonds):
+    adj = {aid: set() for aid in atoms}
+    for bd in bonds:
+        adj[bd['a']].add(bd['b'])
+        adj[bd['b']].add(bd['a'])
+    return adj
+
+
+def bfs_dist(adj, source, blocked_bonds=None):
+    blocked = blocked_bonds or set()
+    d = {source: 0}
+    q = deque([source])
+    while q:
+        u = q.popleft()
+        for v in adj[u]:
+            if frozenset({u, v}) in blocked:
+                continue
+            if v not in d:
+                d[v] = d[u] + 1
+                q.append(v)
+    return d
+
+
+# ============================================================
+# Structural analysis via structure-analyze
+# ============================================================
+
+def run_structure(path):
+    """Return the dict from auto_detect.detect_all(), with the mol2 bond
+    orders merged so we can look up bond legality."""
+    # mol2 → auto_detect data dict (bypass VMD, as in describe_molecule.py)
+    sys.path.insert(0, str(HERE.parent.parent / 'structure-analyze' / 'scripts'))
+    from describe_molecule import mol2_to_data_dict
+    data = mol2_to_data_dict(path)
+    result = auto_detect.detect_all(data)
+    return data, result
+
+
+# ============================================================
+# Cut candidate ranking
+# ============================================================
+
+def rank_alkyl_cuts(result, adj, bonds_by_key, R, R_ring_adj):
+    """
+    For each sidechain arm, propose the deepest legal cut.
+
+    arm = ordered list [a0, a1, ..., aN-1] of heavy atoms, junction → terminus.
+    Cut bond is (a_{k-1}, a_k) for some k in 1..N-1.
+
+    Constraints (from planner):
+      - junction trusted: k + 1 > R_ring_adj      → k >= R_ring_adj
+      - right piece trusted: N - k > R            → k <= N - R - 1
+    Prefer k = floor(N/2) when both constraints satisfied; else the
+    deepest k that satisfies both (larger k → farther from ring).
+
+    Returns list of (u, v, tier=1, arm_idx, k).
+    """
+    candidates = []
+    arms = result['sidechain_arms']
+    for idx, arm in enumerate(arms):
+        N = len(arm)
+        # junction atom is the ring-side neighbor of arm[0]; distance-from-ring
+        # is encoded: arm[0] is 1 bond from junction, etc.
+        # Cut position k ∈ [1, N-1]; cut bond is (arm[k-1], arm[k]).
+        k_min = R_ring_adj      # k >= R_ring_adj (so ring atoms trusted)
+        k_max = N - R - 1       # k <= N - R - 1 (so arm tip trusted)
+        if k_min > k_max:
+            continue            # arm too short
+        k_pref = N // 2
+        k = max(k_min, min(k_max, k_pref))
+        u, v = arm[k - 1], arm[k]
+        key = frozenset({u, v})
+        if key not in bonds_by_key:
+            continue
+        if bonds_by_key[key]['order'] not in LEGAL_ORDERS:
+            continue
+        candidates.append({
+            'tier': 1, 'u': u, 'v': v, 'arm_idx': idx, 'k': k, 'N': N,
+            'bridge_needed': False,
+        })
+    return candidates
+
+
+def rank_backbone_cuts(result, bonds_by_key):
+    """Each backbone bond is a T3 candidate. Bridges required."""
+    candidates = []
+    for a, b in result['backbone_bonds']:
+        key = frozenset({a, b})
+        if key not in bonds_by_key:
+            continue
+        if bonds_by_key[key]['order'] not in LEGAL_ORDERS:
+            continue
+        candidates.append({
+            'tier': 3, 'u': a, 'v': b,
+            'bridge_needed': True,
+        })
+    return candidates
+
+
+# ============================================================
+# Bridge growth
+# ============================================================
+
+def grow_bridge(u, v, adj, bonds_by_key, ring_systems, radius=8):
+    """
+    BFS outward from {u, v} up to `radius` bonds. If the bridge boundary
+    would terminate at an aromatic/amide/triple bond, pull the whole
+    ring-system into the bridge instead.
+    """
+    # Map atom → index of its ring system (or None)
+    atom_to_sys = {}
+    for i, s in enumerate(ring_systems):
+        for a in s:
+            atom_to_sys[a] = i
+
+    bridge = {u, v}
+    frontier = {u, v}
+    for step in range(radius):
+        new_frontier = set()
+        for a in frontier:
+            for b in adj[a]:
+                if b in bridge:
+                    continue
+                key = frozenset({a, b})
+                order = bonds_by_key[key]['order']
+                if order in ('ar', 'am', '3'):
+                    # Can't terminate bridge on aromatic/amide/triple.
+                    # Swallow the whole ring-system of b (or amide neighborhood).
+                    if b in atom_to_sys:
+                        sys_idx = atom_to_sys[b]
+                        new_frontier |= (ring_systems[sys_idx] - bridge)
+                    else:
+                        new_frontier.add(b)
+                else:
+                    new_frontier.add(b)
+        bridge |= new_frontier
+        frontier = new_frontier
+        if len(bridge) > BRIDGE_HARDCAP:
+            break
+
+    # Final boundary pass: if any boundary bond is still aromatic/amide/triple,
+    # extend through that ring system.
+    changed = True
+    while changed and len(bridge) < BRIDGE_HARDCAP:
+        changed = False
+        for a in list(bridge):
+            for b in adj[a]:
+                if b in bridge:
+                    continue
+                order = bonds_by_key[frozenset({a, b})]['order']
+                if order in ('ar', 'am', '3'):
+                    if b in atom_to_sys:
+                        add = ring_systems[atom_to_sys[b]] - bridge
+                    else:
+                        add = {b}
+                    if add:
+                        bridge |= add
+                        changed = True
+    return bridge
+
+
+def bridge_to_cuts(bridge_atoms, adj, bonds_by_key):
+    """Given a bridge atom-set, return the cut list that carves it out of the
+    parent molecule. Every bond with one endpoint inside bridge and one outside
+    becomes a cut with keep='A' on the inside atom.
+
+    Fails loudly if any boundary bond is aromatic/amide/triple — grow_bridge
+    should have expanded through any such bond. Hitting one here means the
+    bridge hit BRIDGE_HARDCAP before closing cleanly; the cut is illegal and
+    the design must be rejected rather than silently shipped to LigParGen.
+    """
+    cuts = []
+    for a in sorted(bridge_atoms):
+        for b in sorted(adj[a]):
+            if b in bridge_atoms:
+                continue
+            order = bonds_by_key[frozenset({a, b})]['order']
+            if order in ('ar', 'am', '3'):
+                raise RuntimeError(
+                    f'Bridge boundary hit illegal bond {a}-{b} (order={order}). '
+                    f'grow_bridge could not close cleanly within BRIDGE_HARDCAP. '
+                    f'Either enlarge the hardcap or pick a different cut.'
+                )
+            if order not in LEGAL_ORDERS:
+                raise RuntimeError(
+                    f'Bridge boundary bond {a}-{b} order={order!r} not in {LEGAL_ORDERS}.'
+                )
+            cuts.append({'a': a, 'b': b, 'keep': 'A'})
+    return cuts
+
+
+# ============================================================
+# Keep-fragment derivation from cut set
+# ============================================================
+
+def derive_keep_fragments(atoms, adj, cuts, bonds_by_key):
+    """Remove the cut bonds; each connected component becomes a keep-fragment.
+    Returns a list of (atom_set, local_cut_list) where local_cut_list uses
+    keep='A' if component contains 'a', else 'B'."""
+    removed = {frozenset({c['u'], c['v']}) for c in cuts}
+    # BFS to find components
+    seen = set()
+    components = []
+    for start in sorted(atoms):
+        if start in seen:
+            continue
+        comp = set()
+        q = deque([start])
+        while q:
+            u = q.popleft()
+            if u in comp:
+                continue
+            comp.add(u)
+            for v in adj[u]:
+                if frozenset({u, v}) in removed:
+                    continue
+                if v not in comp:
+                    q.append(v)
+        seen |= comp
+        components.append(comp)
+
+    frag_descriptions = []
+    for comp in components:
+        local_cuts = []
+        for c in cuts:
+            if c['u'] in comp:
+                local_cuts.append({'a': c['u'], 'b': c['v'], 'keep': 'A'})
+            elif c['v'] in comp:
+                local_cuts.append({'a': c['u'], 'b': c['v'], 'keep': 'B'})
+        frag_descriptions.append((comp, local_cuts))
+    return frag_descriptions
+
+
+def estimate_frag_size(comp_atoms, cuts, adj):
+    """Approximate fragment atom count = kept atoms + one cap H per cut."""
+    return len(comp_atoms) + len(cuts)
+
+
+# ============================================================
+# Top-level design
+# ============================================================
+
+def design_whole(input_mol2, atoms):
+    return {
+        'input_mol2': os.path.abspath(input_mol2),
+        'R': 2,
+        'size_target': [100, 150],
+        'size_hardcap': PREFLIGHT_HARDCAP,
+        'fragments': [
+            {'name': 'whole', 'cuts': []}
+        ],
+    }
+
+
+def design_fragmented(input_mol2, atoms, adj, bonds_by_key, result,
+                      R=2, R_ring_adj=3, bridge_radius=8):
+    # 1. Collect candidates
+    alkyl = rank_alkyl_cuts(result, adj, bonds_by_key, R, R_ring_adj)
+    backbone = rank_backbone_cuts(result, bonds_by_key)
+
+    # 2. Greedy selection: keep adding cuts (alkyl preferred, then backbone)
+    # while max-fragment-size > SIZE_TARGET_HI. This drives toward symmetric,
+    # well-balanced designs (e.g. BO with 2 alkyl cuts on opposite-side arms,
+    # IEICO-4F with 2 symmetric backbone cuts).
+    # 180 leaves comfortable margin under the 200 hardcap AND matches the
+    # validated BO design (2 alkyl cuts, main=178 atoms).
+    target_hi = 180
+    chosen_cuts = []
+
+    def frag_sizes(cuts):
+        frags = derive_keep_fragments(atoms, adj, cuts, bonds_by_key)
+        return [estimate_frag_size(comp, lcuts, adj) for comp, lcuts in frags]
+
+    def current_max():
+        return max(frag_sizes(chosen_cuts)) if chosen_cuts else len(atoms)
+
+    # Unified candidate pool: pick the cut that most reduces max-frag each
+    # iteration. Alkyl tier is tiebreak only (avoids unnecessary bridges).
+    pool = list(alkyl) + list(backbone)
+
+    def pick_best():
+        """Return (cand, new_max) that most reduces max-frag. Ties broken by
+        tier (alkyl=1 preferred) then by longer sidechain arm (alkyl) /
+        deterministic (u,v) ordering (backbone)."""
+        baseline = current_max()
+        best = None
+        best_key = None   # (new_max_ascending, tier_ascending, -arm_length, u, v)
+        for c in pool:
+            if c in chosen_cuts:
+                continue
+            sizes = frag_sizes(chosen_cuts + [c])
+            m = max(sizes)
+            if m >= baseline:
+                continue
+            key = (m, c['tier'], -c.get('N', 0), c['u'], c['v'])
+            if best_key is None or key < best_key:
+                best_key = key
+                best = c
+        return best, (best_key[0] if best_key else baseline)
+
+    while current_max() > target_hi:
+        best, new_max = pick_best()
+        if best is None:
+            break
+        chosen_cuts.append(best)
+
+    if not chosen_cuts and len(pool) == 0:
+        raise RuntimeError('No legal cuts found and molecule > 200 atoms. Unfragmentable.')
+
+    # Fallback: greedy can get stuck in a local minimum (e.g. symmetric polymer
+    # trimer where one central cut beats zero cuts but no further SINGLE cut
+    # improves — combining 2 different cuts does). Try exhaustive 2-cut to
+    # 4-cut combinations from the full pool.
+    if current_max() > FRAG_HARDCAP:
+        from itertools import combinations
+        # Prefer backbone cuts (tier 3) for inter-monomer cleavage.
+        best_combo = None
+        best_combo_max = current_max()
+        for K in (2, 3, 4):
+            if len(pool) < K:
+                continue
+            found_target = False
+            for combo in combinations(pool, K):
+                sizes = frag_sizes(list(combo))
+                m = max(sizes)
+                if m < best_combo_max:
+                    best_combo_max = m
+                    best_combo = list(combo)
+                    if m <= target_hi:
+                        found_target = True
+                        break
+            if found_target:
+                break
+        if best_combo is not None and best_combo_max <= FRAG_HARDCAP:
+            chosen_cuts = best_combo
+            print(f'# greedy stuck; combinatorial fallback chose {len(best_combo)} cuts '
+                  f'→ max={best_combo_max}')
+        else:
+            raise RuntimeError(
+                f'Could not reduce all fragments to <= {FRAG_HARDCAP} atoms. '
+                f'Sizes after greedy: {frag_sizes(chosen_cuts)}. '
+                f'Best combinatorial max: {best_combo_max}.')
+
+    # Every cut gets a bridge (empirically required for complete coverage —
+    # validated on Y6 2-frag, BO, PM6 trimer).
+    for c in chosen_cuts:
+        c['bridge_needed'] = True
+
+    # 3. Grow a bridge atom-set per cut, then merge any that overlap.
+    # Overlap → one merged bridge covers the span; avoids double-parameterizing
+    # shared atoms (which could produce conflicting types downstream).
+    raw_bridges = []
+    for c in chosen_cuts:
+        batoms = grow_bridge(c['u'], c['v'], adj, bonds_by_key,
+                             result['ring_systems'], radius=bridge_radius)
+        raw_bridges.append({'atoms': set(batoms), 'centers': [[c['u'], c['v']]]})
+
+    # Merge overlapping bridges, BUT only if the merged set stays ≤ BRIDGE_MERGE_LIMIT.
+    # For polymer trimers with 2 inter-monomer cuts, the 2 bridges share a few
+    # atoms in the middle monomer but their union would exceed BOSS silent-death;
+    # keep them disjoint (validated PM6 design used 2 separate bridges).
+    merged = True
+    while merged:
+        merged = False
+        for i in range(len(raw_bridges)):
+            for j in range(i + 1, len(raw_bridges)):
+                if raw_bridges[i]['atoms'] & raw_bridges[j]['atoms']:
+                    union = raw_bridges[i]['atoms'] | raw_bridges[j]['atoms']
+                    if len(union) > BRIDGE_MERGE_LIMIT:
+                        continue   # keep disjoint; overlap is acceptable
+                    raw_bridges[i]['atoms'] = union
+                    raw_bridges[i]['centers'].extend(raw_bridges[j]['centers'])
+                    del raw_bridges[j]
+                    merged = True
+                    break
+            if merged:
+                break
+
+    # Final hardcap check (single bridge could still exceed if one cut grabbed
+    # a huge ring system).
+    for b in raw_bridges:
+        if len(b['atoms']) > FRAG_HARDCAP:
+            raise RuntimeError(
+                f'Bridge at centers {b["centers"]} has {len(b["atoms"])} '
+                f'atoms > {FRAG_HARDCAP}. Reduce bridge_radius or pick farther-apart cuts.'
+            )
+
+    # 4. Build fragment list.
+    # 4a. Keep fragments.
+    frag_list = []
+    keeps = derive_keep_fragments(atoms, adj, chosen_cuts, bonds_by_key)
+    # Sanity: every cut must be incident to at least one keep-fragment.
+    incident = {frozenset({c['u'], c['v']}): False for c in chosen_cuts}
+    for comp, _ in keeps:
+        for c in chosen_cuts:
+            if c['u'] in comp or c['v'] in comp:
+                incident[frozenset({c['u'], c['v']})] = True
+    orphan = [k for k, v in incident.items() if not v]
+    if orphan:
+        raise RuntimeError(f'Cut bonds not incident to any keep-fragment: {orphan}')
+
+    for i, (comp, lcuts) in enumerate(keeps):
+        frag_list.append({
+            'name': f'fragK{i+1}',
+            'cuts': lcuts,
+            '_atom_count': estimate_frag_size(comp, lcuts, adj),
+        })
+
+    # 4b. Bridge fragments (one per merged bridge group).
+    for bi, b in enumerate(raw_bridges, start=1):
+        bcuts = bridge_to_cuts(b['atoms'], adj, bonds_by_key)
+        frag_list.append({
+            'name': f'fragJ{bi}',
+            'cuts': bcuts,
+            '_atom_count': len(b['atoms']) + len(bcuts),
+            '_bridge_centers': b['centers'],
+            '_bridge_size': len(b['atoms']),
+        })
+
+    return {
+        'input_mol2': os.path.abspath(input_mol2),
+        'R': R,
+        'size_target': [100, 150],
+        'size_hardcap': PREFLIGHT_HARDCAP,
+        'fragments': frag_list,
+        '_chosen_cuts': [{'u': c['u'], 'v': c['v'], 'tier': c['tier'],
+                          'bridge_needed': c['bridge_needed']} for c in chosen_cuts],
+    }
+
+
+# ============================================================
+# Main
+# ============================================================
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('input_mol2')
+    ap.add_argument('output_json')
+    ap.add_argument('--R', type=int, default=2)
+    ap.add_argument('--R-ring-adj', type=int, default=3)
+    ap.add_argument('--radius', type=int, default=8,
+                    help='bridge growth radius in bonds')
+    args = ap.parse_args()
+
+    atoms_dict, bonds = parse_mol2(args.input_mol2)
+    atoms = set(atoms_dict.keys())
+    adj = build_adj(atoms_dict, bonds)
+    bonds_by_key = {frozenset({b['a'], b['b']}): b for b in bonds}
+
+    n_atoms = len(atoms)
+    print(f"# 08_auto_design.py")
+    print(f"INPUT={args.input_mol2}")
+    print(f"N_ATOMS={n_atoms}  N_BONDS={len(bonds)}")
+
+    if n_atoms <= FRAG_HARDCAP:
+        design = design_whole(args.input_mol2, atoms)
+        print(f"DECISION: whole-molecule LigParGen (atoms <= {FRAG_HARDCAP})")
+    else:
+        _, result = run_structure(args.input_mol2)
+        print(f"RING_SYSTEMS: {[len(s) for s in result['ring_systems']]}")
+        print(f"BACKBONE_BONDS: {len(result['backbone_bonds'])}")
+        print(f"SIDECHAIN_ARMS: {[len(a) for a in result['sidechain_arms']]}")
+        design = design_fragmented(args.input_mol2, atoms, adj, bonds_by_key,
+                                   result, R=args.R, R_ring_adj=args.R_ring_adj,
+                                   bridge_radius=args.radius)
+        print(f"DECISION: fragment + bridge")
+        print(f"CHOSEN_CUTS: {design.get('_chosen_cuts', [])}")
+        for f in design['fragments']:
+            print(f"  {f['name']}: size={f.get('_atom_count')}  ncuts={len(f['cuts'])}")
+
+    # Strip internal fields before writing
+    clean_frags = []
+    for f in design['fragments']:
+        clean_frags.append({'name': f['name'], 'cuts': f['cuts']})
+    design_out = {k: v for k, v in design.items() if not k.startswith('_')}
+    design_out['fragments'] = clean_frags
+
+    with open(args.output_json, 'w') as fh:
+        json.dump(design_out, fh, indent=2)
+    print(f"WROTE: {args.output_json}")
+
+
+if __name__ == '__main__':
+    main()

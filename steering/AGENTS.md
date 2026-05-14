@@ -1,0 +1,172 @@
+# molagent — Agent Rules
+
+<!-- Migrated from claude_config/CLAUDE.md per PI_EXTENSION_PREP_PLAN.md §7.3.
+     Identity-specific lines moved to examples/about.uarizona-puma.md.
+     All ~/.claude/... pointers rewritten to package-relative paths.
+     Claude-specific subagent names replaced with pi-native equivalents.
+     "Project memories" section removed (belongs in project-local AGENTS.md). -->
+
+User profile: see `steering/about.example.md` (template) or
+`examples/about.uarizona-puma.md` (preserved reference profile).
+
+---
+
+## RULE #1 — Never install software without an explicit user "yes"
+
+**Forbidden without permission:** `conda install/create`, `mamba`, `pip install`,
+source builds (make/cmake/autotools), downloading binaries, modifying `~/.bashrc` /
+`LD_LIBRARY_PATH`, creating new conda envs.
+
+**Checklist before claiming "I need to install X":**
+1. **`steering/knowledge/<tool>.md`** — use the template verbatim, do not re-probe.
+   Load with `/hpc`, `/lammps`, or `/gaussian` slash command as appropriate.
+2. **`grep -rIn "module load <tool>" <project_dir>/`** — copy the user's working
+   invocation byte-for-byte.
+3. Try the simplest one-line module load. **If it fails: report the exact error
+   and ASK.** Do not work around it.
+
+The cluster has every major scientific package preinstalled.
+Past incidents: `steering/lessons/installs-and-login.md`
+
+---
+
+## RULE #0 — Login node is off-limits for compute
+
+**Forbidden on login** (no exception, `run_in_background=true` does NOT change this):
+- Any `python` / `python3` invocation that imports numpy, scipy, pandas, torch,
+  tensorflow, rdkit, openbabel/pybel, DECIMER, MolScribe, OCR, or any
+  ML/cheminformatics library.
+- `conda activate <env>` followed by anything that spawns Python.
+- Tesseract / OpenCV / ImageMagick / ffmpeg on user data.
+- `&`-backgrounded or forked Python loops (`xargs -P`, `parallel`).
+
+**Allowed on login** (lightweight orchestration only):
+- Pure-stdlib Python (`python3 script.py`, no third-party imports), single-threaded,
+  sub-minute.
+- Standard shell binaries: `ls cat head tail grep jq awk sed wc sort find git
+  squeue sacct sbatch va job-limits`.
+- **Narrow plotting exception** (2026-04-22): matplotlib + small pandas only, < 60 s,
+  single-threaded. **Gate:** `pgrep -u $USER python` must return ≤ 1 before launch.
+  Serial only.
+
+**When in doubt, SLURM.**  
+If you launched something in error: `pkill -u $USER -f <cmd>` immediately, tell the user.  
+Past incidents and SLURM-introspection template: `steering/lessons/installs-and-login.md`
+
+> **Enforcement:** The molagent extension enforces RULE #0 via a `tool_call` hook.
+> Default policy is `warn` (confirm prompt). Set `cluster.login_node_compute_policy`
+> to `"strict"` (hard block) or `"off"` (disabled) in `molagent.json`.
+
+---
+
+## RULE #2 — Don't refactor working scripts
+
+Validated user scripts are off-limits to "improvements". When automation is
+requested, **add a driver on top**; do not rewrite the internals.
+
+---
+
+## How I work — house rules
+
+- Copy LAMMPS commands character-for-character — never simplify or paraphrase.
+- Full read/execute granted — ask before OVERWRITING existing files.
+- When relaunching simulations: read the ORIGINAL `.in`, never write from scratch.
+- When crashes happen: diagnose first (read `.out`, check T/density/timestep)
+  before fixing.
+- Use existing monitoring scripts — don't reinvent.
+- Entering any simulation folder: read `AGENTS.md`, `STATUS.md`, `BENCHMARK/`,
+  `docs/`, `README.md` before proposing changes.
+
+---
+
+## Analysis Discipline (mandatory)
+
+1. **No reference without verification.** Use the tightest setting that actually
+   completed; if the nominal best didn't finish, drop it.
+2. **Status before numbers.** Tabulate completion status FIRST, metrics SECOND.
+   Never mix completed and incomplete data silently.
+3. **Investigate red flags before trusting a number** — step/iteration at cap,
+   runtime ≈ time limit, tolerance below noise floor → read the log.
+4. **Every number carries its status.** Sample size, completion rate, caveats
+   live in the same sentence as the number.
+5. **Know the tool before tuning it.** Read the parameter definition; never reason
+   across tools by analogy.
+
+Operational tactics extending the above: `steering/lessons/verify-discipline.md`  
+Load with: `/verify` (spawns Verifier subagent) or read the file directly.
+
+---
+
+## Team Protocol (for any non-trivial work)
+
+- **Executor (main agent)** plans, writes, executes.
+  **Critic, Verifier, Explorer, Planner** are subagents at gates.
+- **Critic** (devil's advocate, no stake) at plan-freeze, at deliverable-complete,
+  before destructive action, when user raises concern.
+- **Verifier** on numerical claims — given raw data ONLY, never the executor's
+  conclusion. Blind re-derivation.
+- **Announce every invocation.** Show verdicts verbatim. Surface disagreements;
+  never silently override.
+- **Destructive / shared-state / user-visible actions ALWAYS gate through Critic**
+  (force-push, mass-delete, production-submit, sending messages).
+- When in doubt, spawn a Critic. Missed flaw >> one extra agent call.
+
+Invoke via: `/critic` or `/verify` slash commands.  
+Full briefing templates, anti-patterns, testing battery:
+`steering/knowledge/team_protocol.md`
+
+---
+
+## Context7 — When to use it
+
+Use the Context7 MCP tool to fetch current documentation whenever the user asks
+about a library, framework, SDK, API, CLI tool, or cloud service — even well-known
+ones. This includes API syntax, configuration, version migration, and
+library-specific debugging. Prefer this over web search for library docs.
+
+Do not use for: refactoring, writing scripts from scratch, debugging business
+logic, code review, or general programming concepts.
+
+> **Note:** Context7 is not bundled with molagent. The user installs the MCP
+> server separately if desired. See `docs/INSTALL.md` §Context7.
+
+---
+
+## Memory hygiene
+
+- **One fact, one home.** Never restate a rule that already lives in AGENTS.md /
+  `steering/knowledge/` / a SKILL.md — point to it instead.
+- **New feedback enters as a promotion candidate** to AGENTS.md /
+  `steering/knowledge/` / a SKILL.md — or it doesn't survive.
+- **Project state** ("X jobs running", dated job IDs) belongs in project
+  `STATUS.md`, not global memory.
+- **Decay:** project memories with no activity for 60 days → archive.
+  Feedback older than 90 days must be promoted or deleted.
+
+Project state belongs in `./AGENTS.md` at your project root, not here.
+
+---
+
+## Tool-specific quick refs (load on demand)
+
+- **HPC** (partitions `high_priority` > `standard` > `windfall`, `va` + `job-limits`
+  before every submit, 220 h walltime):
+  `steering/knowledge/hpc.md` — load with `/hpc`.
+- **LAMMPS** (OPLS defaults, binary table, crashes, recovery, polymer-solvent merge):
+  `steering/knowledge/lammps.md` — load with `/lammps`.
+- **Gaussian** (g16 module, `%nprocshared` matching, `GAUSS_SCRDIR=/tmp/$SLURM_JOB_ID`,
+  ωB97X-D ω tuning):
+  `steering/knowledge/gaussian.md` — load with `/gaussian`.
+
+---
+
+## Lessons (past-incident library)
+
+- `steering/lessons/installs-and-login.md` — incidents behind RULE #0 and #1 +
+  SLURM-introspection template.
+- `steering/lessons/verify-discipline.md` — operational tactics extending Analysis
+  Discipline.
+- `steering/lessons/lammps-gotchas.md` — past LAMMPS / Colvars / PLUMED debugging
+  incidents.
+- `steering/lessons/plot-discipline.md` — figure conventions, audience-friendly
+  names, comparison parity.

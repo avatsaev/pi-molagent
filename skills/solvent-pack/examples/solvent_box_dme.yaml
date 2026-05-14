@@ -1,0 +1,31 @@
+# solvent-pack: 500 DME at 0.87 g/cm^3 cubic, randomize OFF.
+# Drop in the directory containing your DME molecule.data and run:
+#   python3 ~/.claude/skills/solvent-pack/scripts/pack.py --config solvent_box_dme.yaml
+
+input:             molecule.data
+output:            dme_500_087.data
+mode:              count-density
+count:             500
+density:           0.87
+
+num_structures:    1
+
+# Placement: keep deterministic species order, no shuffle.
+randomize:         false
+seed:              42
+
+# Inter-molecular safety + dispersion.
+min_dist:          2.0
+dispersion_k:      2
+
+# Conformer harvest:  10 atoms heavy in DME -> heavy-aware cap = min(500, 200+50*sqrt(10)) = ~358 K.
+# Override only if you really need 500 K (e.g. to broaden the conformer ensemble).
+conformers:        true
+# conformer_temp:  500           # uncomment to override the heavy-atom cap
+# conformer_count: 100           # default min(count*num_structures, 100)
+
+# HPC dispatch
+submit:            true
+ntasks:            8
+mem:               8gb
+walltime:          08:00:00

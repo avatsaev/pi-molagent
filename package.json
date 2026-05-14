@@ -1,0 +1,39 @@
+{
+  "name": "molagent",
+  "version": "1.0.0",
+  "description": "OPLS-AA / LAMMPS / Gaussian molecular simulation skills for pi coding agent",
+  "keywords": ["pi-package", "lammps", "opls", "molecular-dynamics", "chemistry", "computational-chemistry"],
+  "type": "module",
+  "private": true,
+  "repository": {
+    "type": "git",
+    "url": "git+<molagent-private-repo-url>"
+  },
+  "files": [
+    "extension/",
+    "skills/",
+    "lib/",
+    "steering/",
+    "prompts/",
+    "agents/",
+    "examples/",
+    "docs/",
+    "README.md",
+    "CHANGELOG.md",
+    "AGENTS.md"
+  ],
+  "pi": {
+    "extensions": ["./extension/index.ts"],
+    "skills": ["./skills"],
+    "prompts": ["./prompts"]
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-coding-agent": "*",
+    "@earendil-works/pi-tui": "*",
+    "typebox": "*"
+  },
+  "devDependencies": {
+    "typescript": "^5.4.0",
+    "@types/node": "^20.0.0"
+  }
+}

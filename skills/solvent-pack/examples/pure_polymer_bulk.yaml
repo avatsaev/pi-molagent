@@ -1,0 +1,27 @@
+# solvent-pack: 100 polymer chains, low-density box (initial loose packing).
+# Use this layout when you'll equilibrate-in (NPT compression) afterward.
+
+input:             polymer_chain.data
+output:            polymer_100_loose.data
+mode:              box-count
+count:             100
+box_cubic:         200.0
+
+num_structures:    1
+
+randomize:         true
+seed:              1
+
+min_dist:          2.5
+dispersion_k:      2
+
+# LAMMPS NVT conformer harvest is unphysical for long polymer chains in
+# vacuum (chain coils to globule on ps timescale; gives unrealistic radii of
+# gyration). Use conformers: false for polymers; rely on the subsequent
+# NPT compression to equilibrate inter-chain order.
+conformers:        false
+
+submit:            true
+ntasks:            8
+mem:               16gb
+walltime:          20:00:00

@@ -1,0 +1,23 @@
+# pi-molagent website — local & prod compose
+#
+# Usage:
+#   docker compose up -d --build
+#   open http://localhost:8080
+#
+# Stop:
+#   docker compose down
+
+services:
+  web:
+    build: .
+    image: pi-molagent-site:latest
+    container_name: pi-molagent-site
+    restart: unless-stopped
+    ports:
+      - "${PORT:-8080}:80"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1/"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 5s

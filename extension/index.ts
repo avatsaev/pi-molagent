@@ -1,0 +1,198 @@
+/**
+ * molagent — extension/index.ts
+ *
+ * Pi coding agent extension for the molagent molecular simulation package.
+ *
+ * Responsibilities
+ * ────────────────
+ * 1. resources_discover — add skills/ and prompts/ to pi's resource paths.
+ * 2. session_start      — load molagent.json, probe environment, write the
+ *                         effective config to a tempfile, set env vars.
+ * 3. tool_call          — RULE #0 login-node compute guard (strict/warn/off).
+ * 4. before_agent_start — inject a short context header so the LLM knows
+ *                         which skills are ready and which slash commands exist;
+ *                         also append the MOLAGENT_PROFILE about.md to the system prompt.
+ * 5. Commands           — /molagent:doctor, :init, :config, :test
+ */
+
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { isToolCallEventType }  from "@earendil-works/pi-coding-agent";
+import { writeFileSync, mkdtempSync, existsSync, readFileSync } from "node:fs";
+import { join }   from "node:path";
+import { tmpdir } from "node:os";
+
+import { loadConfig }         from "./config.js";
+import type { MolagentConfig } from "./config.js";
+import { probeEnvironment, envSummary } from "./env-check.js";
+import type { EnvironmentProbe }         from "./env-check.js";
+import { registerCommands }   from "./commands.js";
+import { getPkgRoot, getSkillsRoot } from "./paths.js";
+
+// ─── RULE #0 — compute-forbidden patterns ────────────────────────────────────
+// Mirror of the list in claude_config/CLAUDE.md RULE #0.
+// numpy/scipy/torch/tensorflow/rdkit/openbabel/pybel/DECIMER/MolScribe are
+// forbidden on the login node.  matplotlib + pandas are narrow-allowed.
+
+const FORBIDDEN_IMPORTS =
+  /\b(numpy|scipy|torch|tensorflow|rdkit|openbabel|pybel|DECIMER|MolScribe)\b/;
+
+const PYTHON_INVOCATION = /\bpython3?\b/;
+
+// ─── Extension factory ────────────────────────────────────────────────────────
+
+export default function molagentExtension(pi: ExtensionAPI) {
+
+  const pkgRoot = getPkgRoot();
+
+  // Session-scoped state (reset on every session_start)
+  let sessionState: {
+    cfg:         MolagentConfig;
+    probe:       EnvironmentProbe;
+    sourceFile:  string | null;
+    profileText: string | null;  // content of examples/about.<profile>.md, if any
+  } | null = null;
+
+  // Expose state to commands module via a getter
+  const getState = () => sessionState;
+
+  // ── resources_discover ─────────────────────────────────────────────────────
+  pi.on("resources_discover", (_event, _ctx) => {
+    return {
+      skillPaths:  [getSkillsRoot(pkgRoot)],
+      promptPaths: [join(pkgRoot, "prompts")],
+    };
+  });
+
+  // ── session_start ──────────────────────────────────────────────────────────
+  pi.on("session_start", async (_event, ctx) => {
+    // Reset state
+    sessionState = null;
+
+    const { config: cfg, sourceFile, warnings } = await loadConfig(ctx.cwd);
+
+    if (warnings.length > 0) {
+      for (const w of warnings) ctx.ui.notify(`molagent: ${w}`, "error");
+    }
+
+    const probe = await probeEnvironment(cfg, pkgRoot);
+
+    // Write effective config to tempfile so Python scripts can read it
+    const tmpDir  = mkdtempSync(join(tmpdir(), "molagent-"));
+    const cfgPath = join(tmpDir, "config.json");
+    const effectiveCfg: MolagentConfig = {
+      ...cfg,
+      _pkgRoot:     pkgRoot,
+      _resolvedEnv: probe,
+    };
+    writeFileSync(cfgPath, JSON.stringify(effectiveCfg, null, 2) + "\n", "utf8");
+
+    // Publish env vars for shell/Python scripts
+    process.env.MOLAGENT_EFFECTIVE_CONFIG = cfgPath;
+    process.env.MOLAGENT_PKG_ROOT         = pkgRoot;
+
+    // Handle MOLAGENT_PROFILE: read examples/about.<profile>.md so we can
+    // append it to the system prompt in before_agent_start.
+    // (Pi only auto-loads AGENTS.md / CLAUDE.md from cwd-and-ancestors and the
+    //  global agentDir, so we cannot rely on a symlink under .pi/.)
+    let profileText: string | null = null;
+    if (process.env.MOLAGENT_PROFILE) {
+      try {
+        const profileSrc = join(
+          pkgRoot, "examples",
+          `about.${process.env.MOLAGENT_PROFILE}.md`,
+        );
+        if (existsSync(profileSrc)) {
+          profileText = readFileSync(profileSrc, "utf8").trim();
+        } else {
+          ctx.ui.notify(
+            `molagent: MOLAGENT_PROFILE=${process.env.MOLAGENT_PROFILE} but ${profileSrc} not found.`,
+            "warning",
+          );
+        }
+      } catch {
+        // Non-fatal; profile is a convenience feature
+      }
+    }
+
+    sessionState = { cfg, probe, sourceFile, profileText };
+
+    // Footer status
+    ctx.ui.setStatus("molagent", envSummary(probe, cfg));
+  });
+
+  // ── tool_call — RULE #0 login-node compute guard ──────────────────────────
+  pi.on("tool_call", async (event, ctx) => {
+    const policy = sessionState?.cfg?.cluster?.login_node_compute_policy ?? "warn";
+    if (policy === "off") return; // Guard disabled
+
+    if (!isToolCallEventType("bash", event)) return;
+
+    const cmd = event.input.command ?? "";
+
+    // Only trigger when python is called AND a forbidden library is imported
+    if (!PYTHON_INVOCATION.test(cmd)) return;
+    if (!FORBIDDEN_IMPORTS.test(cmd)) return;
+
+    const match = cmd.match(FORBIDDEN_IMPORTS)?.[0] ?? "heavy compute library";
+    const message =
+      `RULE #0 — Login-node compute guard\n\n` +
+      `Detected \`${match}\` in a Python command:\n\`\`\`\n${cmd.slice(0, 300)}\n\`\`\`\n\n` +
+      `Heavy compute (numpy/scipy/rdkit/…) is forbidden on the login node.\n` +
+      `Submit via SLURM instead, or set \`cluster.login_node_compute_policy: "off"\` in molagent.json to disable this guard.`;
+
+    if (policy === "strict") {
+      ctx.ui.notify(`RULE #0 blocked: ${match}`, "error");
+      return { block: true, reason: `RULE #0: ${match} on login node is forbidden.` };
+    }
+
+    // policy === "warn"
+    const proceed = await ctx.ui.confirm("RULE #0 — Login-node compute guard", message);
+    if (!proceed) {
+      return { block: true, reason: `RULE #0: user declined ${match} on login node.` };
+    }
+    // User confirmed — allow through with a warning
+    ctx.ui.notify(`⚠️  Allowed by user: ${match} on login node`, "info");
+  });
+
+  // ── before_agent_start ────────────────────────────────────────────────────
+  pi.on("before_agent_start", async (event, _ctx) => {
+    const state = sessionState;
+    if (!state) return;
+
+    const { cfg, probe, profileText } = state;
+    const readySkills  = probe.skills.filter(s => s.status === "ready").map(s => s.skill);
+    const blockedSkills = probe.skills.filter(s => s.status === "blocked").map(s => s.skill);
+    const policy       = cfg.cluster?.login_node_compute_policy ?? "warn";
+
+    const content = [
+      `[molagent] cluster=${cfg.cluster?.name ?? "unknown"} | runner=${cfg.runner?.mode ?? "?"} | RULE#0=${policy}`,
+      `Ready skills: ${readySkills.join(", ") || "none"}`,
+      blockedSkills.length > 0
+        ? `Blocked skills (missing deps): ${blockedSkills.join(", ")}`
+        : null,
+      `Slash commands: /molagent:doctor /molagent:config /molagent:init /molagent:test <skill>`,
+      `Knowledge: /hpc /lammps /gaussian /plot-discipline | Rules: /molagent-rules`,
+      `Subagents: /critic /verify`,
+    ]
+      .filter(Boolean)
+      .join("\n");
+
+    // If MOLAGENT_PROFILE loaded a profile, append it to the system prompt
+    // (parallel to AGENTS.md context — pi will not auto-discover .pi/about.md).
+    const systemPrompt = profileText
+      ? `${event.systemPrompt}\n\n--- User profile (MOLAGENT_PROFILE=${process.env.MOLAGENT_PROFILE}) ---\n${profileText}\n--- end profile ---`
+      : undefined;
+
+    return {
+      message: {
+        customType: "molagent-context",
+        content,
+        display: false,
+      },
+      ...(systemPrompt ? { systemPrompt } : {}),
+    };
+  });
+
+  // ── Register commands ─────────────────────────────────────────────────────
+  registerCommands(pi, pkgRoot, getState);
+}
