@@ -2,12 +2,12 @@
 
 <!-- Migrated from claude_config/CLAUDE.md per PI_EXTENSION_PREP_PLAN.md §7.3.
      Identity-specific lines moved to examples/about.uarizona-puma.md.
-     All ~/.claude/... pointers rewritten to package-relative paths.
+     All ~/.claude/... pointers rewritten to use $MOLAGENT_PKG_ROOT.
      Claude-specific subagent names replaced with pi-native equivalents.
      "Project memories" section removed (belongs in project-local AGENTS.md). -->
 
-User profile: see `steering/about.example.md` (template) or
-`examples/about.uarizona-puma.md` (preserved reference profile).
+User profile: see `$MOLAGENT_PKG_ROOT/steering/about.example.md` (template) or
+`$MOLAGENT_PKG_ROOT/examples/about.uarizona-puma.md` (preserved reference profile).
 
 ---
 
@@ -18,7 +18,7 @@ source builds (make/cmake/autotools), downloading binaries, modifying `~/.bashrc
 `LD_LIBRARY_PATH`, creating new conda envs.
 
 **Checklist before claiming "I need to install X":**
-1. **`steering/knowledge/<tool>.md`** — use the template verbatim, do not re-probe.
+1. **`$MOLAGENT_PKG_ROOT/steering/knowledge/<tool>.md`** — use the template verbatim, do not re-probe.
    Load with `/hpc`, `/lammps`, or `/gaussian` slash command as appropriate.
 2. **`grep -rIn "module load <tool>" <project_dir>/`** — copy the user's working
    invocation byte-for-byte.
@@ -26,7 +26,7 @@ source builds (make/cmake/autotools), downloading binaries, modifying `~/.bashrc
    and ASK.** Do not work around it.
 
 The cluster has every major scientific package preinstalled.
-Past incidents: `steering/lessons/installs-and-login.md`
+Past incidents: `$MOLAGENT_PKG_ROOT/steering/lessons/installs-and-login.md`
 
 ---
 
@@ -51,7 +51,7 @@ Past incidents: `steering/lessons/installs-and-login.md`
 
 **When in doubt, SLURM.**  
 If you launched something in error: `pkill -u $USER -f <cmd>` immediately, tell the user.  
-Past incidents and SLURM-introspection template: `steering/lessons/installs-and-login.md`
+Past incidents and SLURM-introspection template: `$MOLAGENT_PKG_ROOT/steering/lessons/installs-and-login.md`
 
 > **Enforcement:** The molagent extension enforces RULE #0 via a `tool_call` hook.
 > Default policy is `warn` (confirm prompt). Set `cluster.login_node_compute_policy`
@@ -92,7 +92,7 @@ requested, **add a driver on top**; do not rewrite the internals.
 5. **Know the tool before tuning it.** Read the parameter definition; never reason
    across tools by analogy.
 
-Operational tactics extending the above: `steering/lessons/verify-discipline.md`  
+Operational tactics extending the above: `$MOLAGENT_PKG_ROOT/steering/lessons/verify-discipline.md`  
 Load with: `/verify` (spawns Verifier subagent) or read the file directly.
 
 ---
@@ -113,7 +113,7 @@ Load with: `/verify` (spawns Verifier subagent) or read the file directly.
 
 Invoke via: `/critic` or `/verify` slash commands.  
 Full briefing templates, anti-patterns, testing battery:
-`steering/knowledge/team_protocol.md`
+`$MOLAGENT_PKG_ROOT/steering/knowledge/team_protocol.md`
 
 ---
 
@@ -128,22 +128,22 @@ Do not use for: refactoring, writing scripts from scratch, debugging business
 logic, code review, or general programming concepts.
 
 > **Note:** Context7 is not bundled with molagent. The user installs the MCP
-> server separately if desired. See `docs/INSTALL.md` §Context7.
+> server separately if desired. See `$MOLAGENT_PKG_ROOT/docs/INSTALL.md` §Context7.
 
 ---
 
 ## Memory hygiene
 
 - **One fact, one home.** Never restate a rule that already lives in AGENTS.md /
-  `steering/knowledge/` / a SKILL.md — point to it instead.
+  `$MOLAGENT_PKG_ROOT/steering/knowledge/` / a SKILL.md — point to it instead.
 - **New feedback enters as a promotion candidate** to AGENTS.md /
-  `steering/knowledge/` / a SKILL.md — or it doesn't survive.
+  `$MOLAGENT_PKG_ROOT/steering/knowledge/` / a SKILL.md — or it doesn't survive.
 - **Project state** ("X jobs running", dated job IDs) belongs in project
   `STATUS.md`, not global memory.
 - **Decay:** project memories with no activity for 60 days → archive.
   Feedback older than 90 days must be promoted or deleted.
 
-Project state belongs in `./AGENTS.md` at your project root, not here.
+Project-specific agent rules and memories belong in `./AGENTS.md` at your project root, not here.
 
 ---
 
@@ -151,22 +151,22 @@ Project state belongs in `./AGENTS.md` at your project root, not here.
 
 - **HPC** (partitions `high_priority` > `standard` > `windfall`, `va` + `job-limits`
   before every submit, 220 h walltime):
-  `steering/knowledge/hpc.md` — load with `/hpc`.
+  `$MOLAGENT_PKG_ROOT/steering/knowledge/hpc.md` — load with `/hpc`.
 - **LAMMPS** (OPLS defaults, binary table, crashes, recovery, polymer-solvent merge):
-  `steering/knowledge/lammps.md` — load with `/lammps`.
+  `$MOLAGENT_PKG_ROOT/steering/knowledge/lammps.md` — load with `/lammps`.
 - **Gaussian** (g16 module, `%nprocshared` matching, `GAUSS_SCRDIR=/tmp/$SLURM_JOB_ID`,
   ωB97X-D ω tuning):
-  `steering/knowledge/gaussian.md` — load with `/gaussian`.
+  `$MOLAGENT_PKG_ROOT/steering/knowledge/gaussian.md` — load with `/gaussian`.
 
 ---
 
 ## Lessons (past-incident library)
 
-- `steering/lessons/installs-and-login.md` — incidents behind RULE #0 and #1 +
+- `$MOLAGENT_PKG_ROOT/steering/lessons/installs-and-login.md` — incidents behind RULE #0 and #1 +
   SLURM-introspection template.
-- `steering/lessons/verify-discipline.md` — operational tactics extending Analysis
+- `$MOLAGENT_PKG_ROOT/steering/lessons/verify-discipline.md` — operational tactics extending Analysis
   Discipline.
-- `steering/lessons/lammps-gotchas.md` — past LAMMPS / Colvars / PLUMED debugging
+- `$MOLAGENT_PKG_ROOT/steering/lessons/lammps-gotchas.md` — past LAMMPS / Colvars / PLUMED debugging
   incidents.
-- `steering/lessons/plot-discipline.md` — figure conventions, audience-friendly
+- `$MOLAGENT_PKG_ROOT/steering/lessons/plot-discipline.md` — figure conventions, audience-friendly
   names, comparison parity.

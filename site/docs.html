@@ -496,9 +496,27 @@ document.getElementById('mobile-toc-toggle').addEventListener('click', () => {
 });
 
 // initial load — from hash or default
-const initial = (location.hash.replace('#','') || 'overview');
 const validKeys = Array.from(document.querySelectorAll('.sidebar-link')).map(a => a.dataset.doc);
+const initial = (location.hash.replace('#','') || 'overview');
 loadDoc(validKeys.includes(initial) ? initial : 'overview');
+
+// Cross-doc links inside rendered markdown (e.g. [installation guide](#install))
+// — sidebar clicks are already handled above; this catches links inside #doc.
+docEl.addEventListener('click', (e) => {
+  const a = e.target.closest('a[href^="#"]');
+  if (!a) return;
+  const key = a.getAttribute('href').slice(1);
+  if (!validKeys.includes(key)) return; // let in-page heading anchors fall through
+  e.preventDefault();
+  history.replaceState(null, '', '#' + key);
+  loadDoc(key);
+});
+
+// Back/forward navigation and manual hash edits.
+window.addEventListener('hashchange', () => {
+  const key = location.hash.replace('#','');
+  if (validKeys.includes(key)) loadDoc(key);
+});
 </script>
 
 </body>
