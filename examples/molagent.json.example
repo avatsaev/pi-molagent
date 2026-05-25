@@ -13,7 +13,7 @@
     "python":          "python3"
   },
 
-  "_ligpargen_doc": "LigParGen + BOSS configuration. Required by ligpargen-from-mol and opls-pipeline.",
+  "_ligpargen_doc": "LigParGen + BOSS configuration. Required by ligpargen-from-mol and opls-pipeline. Two install routes are supported \u2014 pick one. (a) Apptainer container: set `container` to the .sif image, plus `boss_dir`/`src_dir` for bind-mounts. (b) Native conda env (cluster $HOME OR local workstation): leave `container` empty (\"\") and set `conda_python` to the env's python binary plus `boss_dir`/`src_dir`. Paths may be anywhere on disk \u2014 cluster-shared scratch, $HOME, or /opt on a laptop.",
   "ligpargen": {
     "container":       "/path/to/boss_runtime.sif",
     "boss_dir":        "/path/to/boss",
@@ -23,6 +23,16 @@
     "conda_env":       "ligpargen",
     "charge_model":    "CM1A-LBCC",
     "default_formats": ["lammps"]
+  },
+
+  "_ligpargen_native_example": {
+    "_note":           "Reference values for a native (no-apptainer) install on a workstation. Copy into the `ligpargen` block above, drop the `container` key, and edit paths to match your machine. molagent treats an empty/missing `container` as the signal to run the native flow.",
+    "container":       "",
+    "boss_dir":        "$HOME/opt/boss",
+    "src_dir":         "$HOME/opt/ligpargen",
+    "conda_python":    "$HOME/miniconda3/envs/ligpargen/bin/python",
+    "conda_profile":   "$HOME/miniconda3/etc/profile.d/conda.sh",
+    "conda_env":       "ligpargen"
   },
 
   "_runner_doc": "Set mode to 'slurm', 'local', or 'dry-run'.",

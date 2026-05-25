@@ -53,9 +53,13 @@ def make_stage_folders(run_root):
 
 def call_structure_analyze(data_path):
     """Run describe_molecule.py --json on the data file. Strip non-JSON lines."""
+    # Locate sibling structure-analyze skill: skills/dihedral-fit-pipeline/scripts/
+    # -> ../../structure-analyze/scripts/describe_molecule.py
+    _here = Path(__file__).resolve().parent
+    describe = _here.parent.parent / "structure-analyze" / "scripts" / "describe_molecule.py"
     cmd = [
         "python3",
-        "/home/u20/ssaiev/.claude/skills/structure-analyze/scripts/describe_molecule.py",
+        str(describe),
         str(data_path),
         "--json",
     ]

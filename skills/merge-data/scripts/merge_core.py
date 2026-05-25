@@ -1,7 +1,10 @@
 """6-stage merge pipeline: parse → canonicalize → replicate-B → wrap → assemble → overlap-delete → compact+write."""
 from __future__ import annotations
 import math, sys, os
-sys.path.insert(0, "/home/u20/ssaiev/.claude/skills/wrap-unwrap/scripts")
+from pathlib import Path
+# Locate sibling wrap-unwrap skill: skills/merge-data/scripts/ -> ../../wrap-unwrap/scripts
+_HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(_HERE.parent.parent / "wrap-unwrap" / "scripts"))
 from pbc_core import wrap_atoms
 
 

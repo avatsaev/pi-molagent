@@ -55,13 +55,6 @@ export default function molagentExtension(pi: ExtensionAPI) {
   // Expose state to commands module via a getter
   const getState = () => sessionState;
 
-  // ── resources_discover ─────────────────────────────────────────────────────
-  pi.on("resources_discover", (_event, _ctx) => {
-    return {
-      skillPaths:  [getSkillsRoot(pkgRoot)],
-      promptPaths: [join(pkgRoot, "prompts")],
-    };
-  });
 
   // ── session_start ──────────────────────────────────────────────────────────
   pi.on("session_start", async (_event, ctx) => {

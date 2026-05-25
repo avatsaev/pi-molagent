@@ -105,9 +105,69 @@ Config key: `binaries.vmd`
 
 Required by: `ligpargen-from-mol`, `opls-pipeline`  
 LigParGen: https://github.com/leelasd/ligpargen  
-BOSS: https://zarbi.chem.yale.edu/software.html (license required)  
-Delivered as an apptainer container at most HPC sites.  
-Config keys: `ligpargen.container`, `ligpargen.boss_dir`, `ligpargen.src_dir`
+BOSS: https://zarbi.chem.yale.edu/software.html (license required)
+
+Two install routes are supported. Both are first-class; pick whichever fits
+your environment.
+
+#### Route A — Apptainer container (typical HPC use)
+
+Most HPC sites ship LigParGen + BOSS as a single `.sif` image with a
+bind-mounted BOSS source tree and a patched LigParGen checkout.
+
+Config:
+
+```json
+"ligpargen": {
+  "container":     "/shared/sw/boss_runtime.sif",
+  "boss_dir":      "/shared/sw/boss",
+  "src_dir":       "/shared/sw/ligpargen",
+  "conda_python":  "/shared/sw/miniconda3/envs/ligpargen/bin/python",
+  "conda_profile": "/shared/sw/miniconda3/etc/profile.d/conda.sh"
+}
+```
+
+Requires `binaries.apptainer` (defaults to `apptainer` on PATH).
+
+#### Route B — Native install (workstation OR cluster `$HOME`)
+
+No container required. Works on a personal Linux machine, in `$HOME` on a
+cluster login node, or anywhere else you can run conda.
+
+1. **Install Miniconda** (or Mambaforge) and create the env:
+
+   ```bash
+   conda create -n ligpargen python=3.10 rdkit openbabel numpy
+   conda activate ligpargen
+   ```
+
+2. **Install BOSS 5.1** under any path you control (e.g. `$HOME/opt/boss`).
+   Follow the BOSS README; ensure `$BOSSdir` is set inside the env activation
+   script if BOSS needs it at runtime.
+
+3. **Clone the patched LigParGen tree** (e.g. to `$HOME/opt/ligpargen`).
+
+4. **Point `molagent.json` at the native install**, leaving `container` empty:
+
+   ```json
+   "ligpargen": {
+     "container":     "",
+     "boss_dir":      "/home/me/opt/boss",
+     "src_dir":       "/home/me/opt/ligpargen",
+     "conda_python":  "/home/me/miniconda3/envs/ligpargen/bin/python",
+     "conda_profile": "/home/me/miniconda3/etc/profile.d/conda.sh",
+     "conda_env":     "ligpargen"
+   }
+   ```
+
+5. **Verify** with `/molagent:doctor`. The doctor reports container vs. native
+   route and confirms each path exists.
+
+Workstation users typically pair this with `runner.mode = "local"` (see
+`docs/CONFIG.md` §`runner`) so SLURM is not required.
+
+Config keys (both routes): `ligpargen.container`, `ligpargen.boss_dir`,
+`ligpargen.src_dir`, `ligpargen.conda_python`, `ligpargen.conda_profile`.
 
 ### LAMMPS
 

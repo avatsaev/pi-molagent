@@ -1,6 +1,7 @@
 ---
 name: merge-data
-description: Merge two LAMMPS atom_style full data files in Python (no LAMMPS subprocess). A is preserved (polymer-like, low IDs); B has overlapping molecules deleted. Auto-swaps so the system with bigger molecules is A. Wraps both into a common box, runs cell-list overlap check (default cutoff 3.0 Å, PBC min-image), offsets B atom/mol/type IDs after A, and writes a single merged file with inline atom comments preserved. Cross-checked against `read_data add merge`: identical atom/bond counts, SP energy within 3e-5 relative. Triclinic boxes hard-rejected.
+description: >
+  Merge two LAMMPS atom_style full data files in Python (no LAMMPS subprocess). A is preserved (polymer-like, low IDs); B has overlapping molecules deleted. Auto-swaps so the system with bigger molecules is A. Wraps both into a common box, runs cell-list overlap check (default cutoff 3.0 Å, PBC min-image), offsets B atom/mol/type IDs after A, and writes a single merged file with inline atom comments preserved. Cross-checked against `read_data add merge`: identical atom/bond counts, SP energy within 3e-5 relative. Triclinic boxes hard-rejected.
 ---
 
 # merge-data — Python-native LAMMPS data merge
@@ -49,7 +50,7 @@ Output: one merged data file with:
 
 ## Verification
 
-`/home/u20/ssaiev/.claude/merge_workdir/tests/run_crosscheck.slurm` runs side-by-side LAMMPS merge vs. this script on a 58k-atom TPT-TT system and prints SP energies. Last run (2026-05-10, job 22242461):
+`$MOLAGENT_PKG_ROOT/skills/merge-data/tests/run_crosscheck.slurm` (when present locally) runs side-by-side LAMMPS merge vs. this script on a 58k-atom TPT-TT system and prints SP energies. Reference run (2026-05-10, job 22242461):
 
 - Atoms 58676 vs 58676 ✓
 - Bonds 58866 vs 58866 ✓

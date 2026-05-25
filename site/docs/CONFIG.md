@@ -39,13 +39,24 @@ Paths to external executables. Omit any key to fall back to PATH lookup.
 LigParGen + BOSS configuration.  
 Required by: `ligpargen-from-mol`, `opls-pipeline`.
 
+Two install routes are first-class — the `container` key selects between them:
+
+- **Apptainer container** (HPC sites): set `container` to the `.sif` image and
+  `boss_dir` / `src_dir` to the host directories that get bind-mounted in.
+- **Native conda env** (cluster `$HOME` or local workstation): leave
+  `container` empty (`""`) or omit it. molagent then uses `conda_python`
+  directly with `boss_dir` / `src_dir` pointing at the native install tree.
+
+Paths may be anywhere on disk — cluster scratch, `$HOME`, or `/opt` on a
+laptop. `docs/INSTALL.md` §LigParGen documents both routes end-to-end.
+
 | Key | Default | Description |
 |-----|---------|-------------|
-| `container` | — | Apptainer .sif image path |
-| `boss_dir` | — | BOSS install directory (host bind-mount) |
-| `src_dir` | — | Patched LigParGen source tree (host bind-mount) |
-| `conda_python` | — | Absolute path to conda env Python binary |
-| `conda_profile` | — | `conda.sh` profile path |
+| `container` | — | Apptainer `.sif` image path. **Leave empty for the native (no-apptainer) flow.** |
+| `boss_dir` | — | BOSS install directory. Container route: host bind-mount target. Native route: install root on the local filesystem. |
+| `src_dir` | — | Patched LigParGen source tree. Same dual role as `boss_dir`. |
+| `conda_python` | — | Absolute path to conda env Python binary. Required when `container` is empty; used as the in-container interpreter when `container` is set. |
+| `conda_profile` | — | `conda.sh` profile path (sourced before activation in the native flow). |
 | `conda_env` | `ligpargen` | Conda environment name |
 | `charge_model` | `CM1A-LBCC` | LigParGen `-cgen` flag |
 | `default_formats` | `["lammps"]` | Output formats |

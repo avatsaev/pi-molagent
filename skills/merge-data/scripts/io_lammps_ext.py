@@ -3,7 +3,10 @@ Builds on the wrap-unwrap io_lammps.py but adds full structured access for merge
 from __future__ import annotations
 import re
 import sys, os
-sys.path.insert(0, "/home/u20/ssaiev/.claude/skills/wrap-unwrap/scripts")
+from pathlib import Path
+# Locate sibling wrap-unwrap skill: skills/merge-data/scripts/ -> ../../wrap-unwrap/scripts
+_HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(_HERE.parent.parent / "wrap-unwrap" / "scripts"))
 from io_lammps import read_lammps_data as _base_read
 
 def read(path):

@@ -28,6 +28,32 @@ source builds (make/cmake/autotools), downloading binaries, modifying `~/.bashrc
 The cluster has every major scientific package preinstalled.
 Past incidents: `$MOLAGENT_PKG_ROOT/steering/lessons/installs-and-login.md`
 
+### Exception — tools that the user installs themselves
+
+A small set of dependencies are **not** available via `module load` and are
+instead set up by the user. molagent locates them via `molagent.json`, not
+via PATH guessing or auto-install.
+
+| Tool | Config keys | Install routes supported |
+|------|-------------|--------------------------|
+| **VMD + TopoTools** | `binaries.vmd` | Native install on cluster `$HOME` or workstation. |
+| **LigParGen 2.1 + BOSS 5.1** | `ligpargen.*` | **(a)** Apptainer container (`ligpargen.container` + bind-mounted `boss_dir` / `src_dir`), **or** **(b)** Native conda env on cluster `$HOME` or local workstation (`conda_python` + `conda_profile` + `boss_dir` + `src_dir`; `container` left empty). |
+
+Rules of engagement for these tools:
+
+1. **Never install or reinstall them.** If `/molagent:doctor` reports a missing
+   key, **report and ASK** — never run `conda create`, `pip install`, or pull
+   the container yourself. Install routes live in `docs/INSTALL.md`.
+2. **Read `molagent.json` first.** Skill scripts already resolve paths through
+   `lib/resolve_binary.sh` and `lib/resolve_ligpargen.sh`; do not hardcode
+   absolute paths in new code.
+3. **Container vs. native is the user's choice.** Both are first-class.
+   If `ligpargen.container` is set → apptainer flow. If it's empty →
+   the native conda env at `ligpargen.conda_python` is used directly.
+4. **`runner.mode = "local"` is supported** for workstation users running
+   without SLURM. LigParGen + BOSS work the same in either mode; only the
+   submitter changes.
+
 ---
 
 ## RULE #0 — Login node is off-limits for compute

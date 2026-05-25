@@ -10,7 +10,7 @@
 # Usage:
 #   15_vmd_whole_typed.sh <original.mol2> <compressor_named.mol2> <out.data> [box]
 set -e
-VMD=/home/u20/ssaiev/vmd/bin/vmd
+VMD=${VMD:-/home/u20/ssaiev/vmd/bin/vmd}
 
 IN=$1
 NAMED=$2

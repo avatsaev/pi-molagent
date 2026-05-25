@@ -25,7 +25,12 @@ sys.path.insert(0, str(Path(__file__).parent / "lib"))
 from gates import pause_gate  # noqa
 
 
-STRUCTURE_ANALYZE = "/home/u20/ssaiev/.claude/skills/structure-analyze/scripts/describe_molecule.py"
+# Locate sibling structure-analyze skill: skills/dihedral-fit-pipeline/scripts/
+# -> ../../structure-analyze/scripts/describe_molecule.py
+STRUCTURE_ANALYZE = str(
+    Path(__file__).resolve().parent.parent.parent
+    / "structure-analyze" / "scripts" / "describe_molecule.py"
+)
 
 
 def find_molecule_file(mol_dir):
