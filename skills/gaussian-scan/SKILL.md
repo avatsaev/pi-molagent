@@ -1,6 +1,14 @@
 ---
 name: gaussian-scan
-description: Gaussian PES scan input builder (Step 2-6). Six scan modes, in priority order: (1) `relaxed` = Gaussian `Opt=ModRedundant` in one job; (2) `rigid-gaussian` = legacy `Scan` keyword; (3) `external-rigid` = many SP jobs from rigid fragment translation; (4) `external-relaxed` = many `Opt` / `Opt=ModRedundant` jobs from displaced structures; (5) `gic-relaxed` = pass-through user GIC definitions; (6) `auto-gic-relaxed` = automatic centroid / COM-distance GIC. Fragment logic mirrors `gaussian-deltae`. Pair with `gaussian-scan-analysis` for post-processing.
+description: >-
+  Gaussian PES scan input builder (Step 2-6). Six scan modes, in priority order -
+  (1) `relaxed` = Gaussian `Opt=ModRedundant` in one job;
+  (2) `rigid-gaussian` = legacy `Scan` keyword;
+  (3) `external-rigid` = many SP jobs from rigid fragment translation;
+  (4) `external-relaxed` = many `Opt` / `Opt=ModRedundant` jobs from displaced structures;
+  (5) `gic-relaxed` = pass-through user GIC definitions;
+  (6) `auto-gic-relaxed` = automatic centroid / COM-distance GIC.
+  Fragment logic mirrors `gaussian-deltae`. Pair with `gaussian-scan-analysis` for post-processing.
 ---
 
 # gaussian-scan
