@@ -10,18 +10,75 @@ npm install -g @earendil-works/pi-coding-agent
 
 ## Install molagent
 
-### From private git repository
+### One-liner (recommended)
 
 ```bash
-pi install git:<molagent-repo-url>
-# Example with SSH:
-pi install git:git@github.com:your-org/pi-molagent
+curl -fsSL https://molagent.avatsaev.com/install.sh | bash
+```
+
+What it does:
+
+1. Verifies Node.js ≥ 18 and npm are on PATH (does **not** auto-install Node).
+2. Installs the pi coding agent globally via npm (skipped if already present).
+3. Installs the molagent ecosystem of pi extensions, skipping any already
+   registered with `pi list`:
+   - `npm:pi-web-access`
+   - `npm:@juicesharp/rpiv-ask-user-question`
+   - `npm:pi-powerline-footer`
+   - `git:github.com/avatsaev/pi-molagent` (with SSH fallback)
+
+Safe to re-run; every step is idempotent. No sudo. No PATH edits.
+
+**Private repo note.** Until `avatsaev/pi-molagent` is made public, `git clone`
+needs GitHub authentication on the install machine. The script tries HTTPS
+first and falls back to SSH if HTTPS clone fails. You need at least one of:
+
+- An HTTPS git credential helper (`gh auth login`, or a `~/.git-credentials`
+  entry, or a `GITHUB_TOKEN` consumed by your helper), OR
+- A GitHub SSH key on this machine — verify with `ssh -T git@github.com`.
+
+Environment-variable knobs (export before piping into bash):
+
+| Variable | Default | Meaning |
+|----------|---------|---------|
+| `MOLAGENT_AUTH` | `auto` | `auto` → HTTPS then SSH. Force one with `https` or `ssh`. |
+| `MOLAGENT_REF` | — | git ref / tag / commit to pin pi-molagent to. |
+| `MOLAGENT_LOCAL` | — | Set to `1` to install into `./.pi/` instead of `~/.pi/`. |
+
+Example — force SSH and pin to a tag, project-local:
+
+```bash
+curl -fsSL https://molagent.avatsaev.com/install.sh \
+  | MOLAGENT_AUTH=ssh MOLAGENT_REF=v0.1.0 MOLAGENT_LOCAL=1 bash
+```
+
+If you'd rather see the script before running it:
+
+```bash
+curl -fsSL https://molagent.avatsaev.com/install.sh -o install.sh
+less install.sh
+bash install.sh
+```
+
+### Manual install — from GitHub
+
+Canonical repository: <https://github.com/avatsaev/pi-molagent>
+
+```bash
+# HTTPS (no SSH key required) — recommended
+pi install git:github.com/avatsaev/pi-molagent
+
+# SSH (if you have a GitHub SSH key configured)
+pi install git:git@github.com:avatsaev/pi-molagent
+
+# Pin to a tag or commit
+pi install git:github.com/avatsaev/pi-molagent@v0.1.0
 ```
 
 ### Project-local install (recommended for shared HPC projects)
 
 ```bash
-pi install -l git:git@github.com:your-org/pi-molagent
+pi install -l git:github.com/avatsaev/pi-molagent
 ```
 
 This writes to `.pi/settings.json` in the current directory.  

@@ -7,7 +7,11 @@
   "private": true,
   "repository": {
     "type": "git",
-    "url": "git+<molagent-private-repo-url>"
+    "url": "git+https://github.com/avatsaev/pi-molagent.git"
+  },
+  "homepage": "https://github.com/avatsaev/pi-molagent#readme",
+  "bugs": {
+    "url": "https://github.com/avatsaev/pi-molagent/issues"
   },
   "files": [
     "extension/",

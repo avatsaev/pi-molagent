@@ -55,6 +55,7 @@
 
     <div class="flex items-center gap-3">
       <button id="mobile-toc-toggle" class="md:hidden btn btn-ghost !py-2">☰ Menu</button>
+      <a href="https://github.com/avatsaev/pi-molagent" class="btn btn-ghost hidden sm:inline-flex">GitHub</a>
       <a href="index.html" class="btn btn-primary hidden sm:inline-flex">← Home</a>
     </div>
   </div>
@@ -153,8 +154,10 @@ It bundles three things:
 ## The 30-second tour
 
 ```bash
-npm install -g @earendil-works/pi-coding-agent
-pi install git:git@github.com:your-org/pi-molagent
+# One-liner installer (installs pi + all molagent extensions)
+curl -fsSL https://molagent.avatsaev.com/install.sh | bash
+
+# Activate steering rules and verify
 ln -s /abs/path/pi-molagent/steering/AGENTS.md ~/.pi/agent/AGENTS.md
 pi
 > /molagent:init
@@ -168,28 +171,66 @@ Now ask the agent something like *"parameterize this monomer with OPLS-AA and bu
 <script id="doc-quickstart" type="text/markdown">
 # Quick start
 
-Four steps from zero to a working setup.
+Three steps from zero to a working setup.
 
-## 1. Install pi
+## 1. One-liner installer (recommended)
+
+A single `curl` does everything: checks Node.js, installs `pi` if missing,
+then installs every molagent extension (skipping anything already present).
 
 ```bash
+curl -fsSL https://molagent.avatsaev.com/install.sh | bash
+```
+
+What it installs:
+
+- `@earendil-works/pi-coding-agent` (the `pi` CLI itself)
+- `npm:pi-web-access` — web-search / fetch / librarian skill
+- `npm:@juicesharp/rpiv-ask-user-question` — structured-question UI
+- `npm:pi-powerline-footer` — status footer
+- `git:github.com/avatsaev/pi-molagent` — this package
+
+Idempotent and re-runnable. No `sudo`. The script tries HTTPS first and
+falls back to SSH for the private `pi-molagent` repo — you need either an
+HTTPS git credential helper (`gh auth login`) or a GitHub SSH key on this
+machine.
+
+Environment-variable knobs:
+
+| Variable | Default | Meaning |
+|----------|---------|---------|
+| `MOLAGENT_AUTH` | `auto` | `auto` → HTTPS then SSH. Force one with `https` or `ssh`. |
+| `MOLAGENT_REF` | — | git ref / tag / commit to pin to. |
+| `MOLAGENT_LOCAL` | — | Set to `1` for `pi install -l` (project-local). |
+
+Review before running:
+
+```bash
+curl -fsSL https://molagent.avatsaev.com/install.sh -o install.sh
+less install.sh
+bash install.sh
+```
+
+## 1b. Manual install (alternative)
+
+If you'd rather drive each step yourself:
+
+```bash
+# Install pi
 npm install -g @earendil-works/pi-coding-agent
-```
-
-Verify:
-
-```bash
 pi --version
-```
 
-## 2. Install pi-molagent
+# Install molagent (HTTPS — no SSH key required)
+pi install git:github.com/avatsaev/pi-molagent
 
-```bash
-# Global install
-pi install git:git@github.com:your-org/pi-molagent
+# Or via SSH
+pi install git:git@github.com:avatsaev/pi-molagent
 
 # Project-local install (recommended for shared HPC projects)
-pi install -l git:git@github.com:your-org/pi-molagent
+pi install -l git:github.com/avatsaev/pi-molagent
+
+# Pin to a tag or commit
+pi install git:github.com/avatsaev/pi-molagent@v0.1.0
 ```
 
 ## 3. Symlink the steering file
@@ -411,7 +452,7 @@ requested, the agent **adds a driver on top** — it does not rewrite internals.
 ---
 
 The full source of these rules lives in
-[`steering/AGENTS.md`](https://github.com/your-org/pi-molagent/blob/main/steering/AGENTS.md).
+[`steering/AGENTS.md`](https://github.com/avatsaev/pi-molagent/blob/main/steering/AGENTS.md).
 Re-inject them mid-session with `/molagent-rules`.
 </script>
 

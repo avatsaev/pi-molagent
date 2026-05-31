@@ -13,11 +13,34 @@ disciplined on HPC login nodes.
 
 ## Quick start
 
+### One-liner (recommended)
+
 ```bash
-# 1. Install (example: ssh git source)
-pi install git:git@github.com:your-org/pi-molagent
-#   or project-local:
-pi install -l git:git@github.com:your-org/pi-molagent
+curl -fsSL https://molagent.avatsaev.com/install.sh | bash
+```
+
+This installs pi, the pi-molagent extension, and three companion extensions
+(`pi-web-access`, `@juicesharp/rpiv-ask-user-question`, `pi-powerline-footer`).
+The script is idempotent — re-run it any time. Source:
+[`site/install.sh`](site/install.sh).
+
+> **Heads up.** The script tries HTTPS first then falls back to SSH. Since
+> `pi-molagent` is currently a private repo, you need either an HTTPS git
+> credential helper (e.g. `gh auth login`) or a registered GitHub SSH key on
+> the machine. Override with `MOLAGENT_AUTH=https|ssh|auto`.
+
+### Manual install
+
+```bash
+# 1. Install pi itself
+npm install -g @earendil-works/pi-coding-agent
+
+# 2. Install from GitHub (HTTPS — no SSH key required)
+pi install git:github.com/avatsaev/pi-molagent
+#   or via SSH:
+pi install git:git@github.com:avatsaev/pi-molagent
+#   project-local install (`.pi/git/` under cwd) — add `-l`:
+pi install -l git:github.com/avatsaev/pi-molagent
 
 # 2. Find the install path and symlink steering/AGENTS.md so pi auto-loads it.
 #    `pi list` prints the package source paths.

@@ -11,8 +11,8 @@ FROM nginx:1.27-alpine
 # Drop default site
 RUN rm -rf /usr/share/nginx/html/*
 
-# Copy static assets (index.html, docs.html, assets/, docs/)
-COPY index.html docs.html /usr/share/nginx/html/
+# Copy static assets (index.html, docs.html, install.sh, assets/, docs/)
+COPY index.html docs.html install.sh /usr/share/nginx/html/
 COPY assets /usr/share/nginx/html/assets
 COPY docs   /usr/share/nginx/html/docs
 

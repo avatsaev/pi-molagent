@@ -30,8 +30,10 @@ npm install -g @earendil-works/pi-coding-agent
 ### 2. Install molagent
 
 ```bash
-pi install git:<molagent-repo-url>
-# or project-local:
+pi install git:github.com/avatsaev/pi-molagent
+# or via SSH:
+pi install git:git@github.com:avatsaev/pi-molagent
+# or project-local (from a local checkout):
 pi install -l ./pi-molagent
 ```
 

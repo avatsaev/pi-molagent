@@ -65,7 +65,7 @@
       <span class="hidden lg:inline-flex items-center gap-2 px-2.5 py-1 border border-line-strong rounded-full text-muted font-mono text-[11px]">
         <span class="status-dot"></span>1.0 · stable
       </span>
-      <a href="https://github.com/" class="btn btn-ghost hidden sm:inline-flex">GitHub</a>
+      <a href="https://github.com/avatsaev/pi-molagent" class="btn btn-ghost hidden sm:inline-flex">GitHub</a>
       <a href="docs.html" class="btn btn-primary">Get started →</a>
     </div>
   </div>
@@ -376,31 +376,32 @@
           One command. <span class="text-accent">Four minutes.</span>
         </h2>
         <p class="text-[17px] text-muted max-w-[720px]">
-          pi-molagent is a pi coding agent package. Pi discovers skills, prompts, and
-          extensions automatically. The only manual step is the steering symlink.
+          One <code class="font-mono text-[15px] text-ink">curl</code> installs pi and every
+          molagent extension. The only manual step left is the steering symlink.
         </p>
       </div>
     </div>
 
+    <!-- One-liner hero card -->
+    <div class="card p-6 mb-6">
+      <div class="font-mono text-[11px] text-muted mb-3">STEP 1 · One-liner installer</div>
+      <h3 class="text-[18px] font-semibold mb-3">Install pi + all molagent extensions in one shot</h3>
+<pre><span class="tok-p">$</span> <span class="tok-k">curl</span> -fsSL https://molagent.avatsaev.com/install.sh | bash</pre>
+      <p class="text-[14px] text-muted mt-3">
+        Idempotent. Skips anything already installed. Installs:
+        <code class="font-mono text-[13px]">@earendil-works/pi-coding-agent</code>,
+        <code class="font-mono text-[13px]">pi-web-access</code>,
+        <code class="font-mono text-[13px]">@juicesharp/rpiv-ask-user-question</code>,
+        <code class="font-mono text-[13px]">pi-powerline-footer</code>,
+        and <code class="font-mono text-[13px]">pi-molagent</code>. Tries HTTPS then
+        falls back to SSH for the private repo —
+        <a href="docs.html#quickstart" class="underline">details</a>.
+      </p>
+    </div>
+
     <div class="grid lg:grid-cols-2 gap-6">
       <div class="card p-6">
-        <div class="font-mono text-[11px] text-muted mb-3">STEP 1 · Prerequisites</div>
-        <h3 class="text-[18px] font-semibold mb-3">Install pi itself</h3>
-<pre><span class="tok-p">$</span> <span class="tok-k">npm</span> install -g @earendil-works/pi-coding-agent</pre>
-      </div>
-
-      <div class="card p-6">
-        <div class="font-mono text-[11px] text-muted mb-3">STEP 2 · Install pi-molagent</div>
-        <h3 class="text-[18px] font-semibold mb-3">From git, global or project-local</h3>
-<pre><span class="tok-c"># Global install</span>
-<span class="tok-p">$</span> <span class="tok-k">pi</span> install git:git@github.com:your-org/pi-molagent
-
-<span class="tok-c"># Project-local (recommended for shared HPC projects)</span>
-<span class="tok-p">$</span> <span class="tok-k">pi</span> install -l git:git@github.com:your-org/pi-molagent</pre>
-      </div>
-
-      <div class="card p-6">
-        <div class="font-mono text-[11px] text-muted mb-3">STEP 3 · Auto-load steering</div>
+        <div class="font-mono text-[11px] text-muted mb-3">STEP 2 · Auto-load steering</div>
         <h3 class="text-[18px] font-semibold mb-3">Symlink AGENTS.md so pi finds it</h3>
 <pre><span class="tok-p">$</span> <span class="tok-k">pi</span> list                                  <span class="tok-c"># find install path</span>
 <span class="tok-p">$</span> <span class="tok-k">ln</span> -s /abs/path/pi-molagent/steering/AGENTS.md \
@@ -408,10 +409,26 @@
       </div>
 
       <div class="card p-6">
-        <div class="font-mono text-[11px] text-muted mb-3">STEP 4 · Configure & verify</div>
+        <div class="font-mono text-[11px] text-muted mb-3">STEP 3 · Configure & verify</div>
         <h3 class="text-[18px] font-semibold mb-3">Generate config, run doctor</h3>
 <pre><span class="tok-p">›</span> <span class="tok-k">/molagent:init</span>     <span class="tok-c"># inside pi</span>
 <span class="tok-p">›</span> <span class="tok-k">/molagent:doctor</span>   <span class="tok-c"># env + skill readiness report</span></pre>
+      </div>
+
+      <div class="card p-6 lg:col-span-2">
+        <div class="font-mono text-[11px] text-muted mb-3">Prefer manual install?</div>
+        <h3 class="text-[18px] font-semibold mb-3">Drive every step yourself</h3>
+<pre><span class="tok-c"># 1. Install pi</span>
+<span class="tok-p">$</span> <span class="tok-k">npm</span> install -g @earendil-works/pi-coding-agent
+
+<span class="tok-c"># 2. Install pi-molagent (HTTPS — no SSH key required)</span>
+<span class="tok-p">$</span> <span class="tok-k">pi</span> install git:github.com/avatsaev/pi-molagent
+
+<span class="tok-c"># or via SSH</span>
+<span class="tok-p">$</span> <span class="tok-k">pi</span> install git:git@github.com:avatsaev/pi-molagent
+
+<span class="tok-c"># or project-local</span>
+<span class="tok-p">$</span> <span class="tok-k">pi</span> install -l git:github.com/avatsaev/pi-molagent</pre>
       </div>
     </div>
 
