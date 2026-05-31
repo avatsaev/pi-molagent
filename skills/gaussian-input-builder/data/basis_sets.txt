@@ -1,0 +1,112 @@
+# Gaussian_basisSets.txt
+# Purpose: Offline basis-set availability database for the Gaussian-agent Step 2 code.
+# Source: "Basis Sets | Gaussian.com" PDF supplied by user, G16 Rev. C.01, last updated 17 May 2021.
+# Source URL shown in PDF: https://gaussian.com/basissets/
+#
+# IMPORTANT:
+# - This file records Gaussian built-in basis-set availability from the supplied PDF.
+# - Use this file for conservative offline checks before writing Gaussian inputs.
+# - If a requested basis is not covered here, the agent/code should warn and ask the user to verify
+#   Gaussian documentation or provide a basis/ECP block from Basis Set Exchange.
+# - External/custom basis sets should be supplied with Gen/GenECP/ExtraBasis.
+#
+# Schema for BASIS entries:
+# BASIS | ALIASES | APPLIES_TO | POLARIZATION | DIFFUSE | ECP | NOTES
+#
+# APPLIES_TO syntax:
+# - Element ranges are inclusive: H-Kr, Na-La, Hf-Bi, etc.
+# - Comma means union: H,Li-La,Hf-Bi.
+# - "all_except:Fr,Ra" means all elements except Fr and Ra.
+# - "UNKNOWN_IN_PDF_TABLE" means the supplied PDF did not give a clear range in the summary table.
+#
+# ECP values:
+# - no: all-electron basis, no ECP indicated in PDF table/description.
+# - yes: ECP/pseudopotential basis.
+# - mixed: all-electron for some atoms and ECP for others.
+# - see_notes: special handling required.
+#
+# General Gaussian basis input notes from the PDF:
+# - If no basis-set keyword is specified in the route section, Gaussian uses STO-3G, except for
+#   semi-empirical methods, molecular mechanics, and compound model chemistries where the basis is
+#   part of the method.
+# - ExtraBasis and Gen can be used to input basis sets not stored internally.
+# - GenECP should be used when custom/mixed basis input includes ECP/pseudopotential sections.
+# - ChkBasis reads the basis set from the checkpoint file.
+
+[metadata]
+source_title = Basis Sets | Gaussian.com
+source_pdf = Basis Sets _ Gaussian.pdf
+source_url = https://gaussian.com/basissets/
+gaussian_version = Gaussian 16
+revision = G16 Rev. C.01
+last_updated = 2021-05-17
+curated_for = Gaussian-agent Step 2 basis availability checks
+
+[normalization_notes]
+# The Step-2 code should normalize basis names case-insensitively and remove optional hyphens
+# where Gaussian treats them as equivalent. Examples:
+# def2-svp -> Def2SVP
+# def2SVP  -> Def2SVP
+# lanl2dz  -> LanL2DZ
+# 6-31g(d,p) -> 6-31G(d,p)
+# 6-31G** is equivalent to 6-31G(d,p).
+# MC-311G is a synonym for 6-311G.
+# MidiX requests MIDI!.
+
+[basis_availability]
+# BASIS | ALIASES | APPLIES_TO | POLARIZATION | DIFFUSE | ECP | NOTES
+STO-3G |  | UNKNOWN_IN_PDF_TABLE | * suffix accepted but does not actually add polarization | none listed | no | Default basis if no basis keyword is specified; PDF table did not provide a clear applicability range.
+3-21G |  | H-Xe | * suffix accepted but does not actually add polarization | + | no | Summary table lists H-Xe; STO-3G and 3-21G accept * suffix but it does not add polarization.
+6-21G |  | H-Cl | * or ** | none listed | no | Pople split-valence basis.
+4-31G |  | H-Ne | * or ** | none listed | no | Pople basis.
+6-31G | 6-31G(d),6-31G(d,p),6-31G*,6-31G**,6-31+G,6-31++G | H-Kr | through (3df,3pd) | +,++ | no | 6-31G family; 6-31G** equivalent to 6-31G(d,p). Do not use for elements outside H-Kr unless custom basis is supplied.
+6-31G† | 6-31G(d'),6-31G(d',p') | see_notes | see_notes | +,++, f possible | no | Petersson 6-31G†/‡ basis sets; accessed through 6-31G(d') and 6-31G(d',p'). Applicability should be verified for the specific element.
+6-311G | MC-311G,6-311G(d),6-311G(d,p),6-311+G,6-311++G | H-Kr | through (3df,3pd) | +,++ | no | MC-311G is synonym. For first transition row, diffuse functions recommended with 6-311+G.
+D95 |  | H-Cl except Na,Mg | through (3df,3pd) | +,++ | no | Dunning/Huzinaga full double-zeta; excludes Na and Mg.
+D95V |  | H-Ne | (d) or (d,p) | +,++ | no | Dunning/Huzinaga valence double-zeta.
+SHC | SEC | H-Cl | * | none listed | mixed | D95V on first row; Goddard/Smedley ECP on second row. Also known as SEC.
+CEP-4G |  | H-Rn | * (Li-Ar only) | none listed | yes | Stevens/Basch/Krauss ECP minimal basis.
+CEP-31G |  | H-Rn | * (Li-Ar only) | none listed | yes | Stevens/Basch/Krauss ECP split-valence basis.
+CEP-121G |  | H-Rn | * (Li-Ar only) | none listed | yes | Stevens/Basch/Krauss ECP triple-split basis; beyond second row, CEP keywords are equivalent according to PDF.
+LanL2MB | LANL2MB | H-La,Hf-Bi | none listed | none listed | mixed | STO-3G on first row; Los Alamos ECP plus MBS on Na-La and Hf-Bi.
+LanL2DZ | LANL2DZ,LANL2 | H,Li-La,Hf-Bi | none listed | none listed | mixed | D95V on first row; Los Alamos ECP plus DZ on Na-La and Hf-Bi. Pb is covered; Cm is not covered.
+SDD | SDDAll,OldSDD,SHF,SDF,MHF,MDF,MWB | all_except:Fr,Ra | none listed | none listed | mixed | D95 up to Ar and Stuttgart/Dresden ECPs for remainder. SDDAll selects Stuttgart potentials for Z>2. In Gen input, forms like MDF28 require number of core electrons.
+cc-pVDZ | aug-cc-pVDZ,spAug-cc-pVDZ,dAug-cc-pVDZ,Jun-cc-pVDZ,Jul-cc-pVDZ,May-cc-pVDZ,Apr-cc-pVDZ | H-Ar,Ca-Kr | included in definition | added via AUG prefix for H-Ar,Sc-Kr | no | Dunning correlation-consistent double-zeta; use AUG prefix rather than +/++ notation.
+cc-pVTZ | aug-cc-pVTZ,spAug-cc-pVTZ,dAug-cc-pVTZ,Jun-cc-pVTZ,Jul-cc-pVTZ,May-cc-pVTZ,Apr-cc-pVTZ | H-Ar,Ca-Kr | included in definition | added via AUG prefix for H-Ar,Sc-Kr | no | Dunning correlation-consistent triple-zeta.
+cc-pVQZ | aug-cc-pVQZ,spAug-cc-pVQZ,dAug-cc-pVQZ,Jun-cc-pVQZ,Jul-cc-pVQZ,May-cc-pVQZ,Apr-cc-pVQZ | H-Ar,Ca-Kr | included in definition | added via AUG prefix for H-Ar,Sc-Kr | no | Dunning correlation-consistent quadruple-zeta.
+cc-pV5Z | aug-cc-pV5Z,spAug-cc-pV5Z,dAug-cc-pV5Z,Jun-cc-pV5Z,Jul-cc-pV5Z,May-cc-pV5Z,Apr-cc-pV5Z | H-Ar,Ca-Kr | included in definition | added via AUG prefix for H-Na,Al-Ar,Sc-Kr | no | Dunning correlation-consistent quintuple-zeta.
+cc-pV6Z | aug-cc-pV6Z,spAug-cc-pV6Z,dAug-cc-pV6Z,Jun-cc-pV6Z,Jul-cc-pV6Z,May-cc-pV6Z,Apr-cc-pV6Z | H,B-Ne | included in definition | added via AUG prefix for H,B-O | no | Dunning correlation-consistent sextuple-zeta.
+SV |  | H-Kr | none listed | none listed | no | Ahlrichs split-valence basis.
+SVP |  | H-Kr | included in definition | none listed | no | Ahlrichs split-valence polarized basis.
+TZV |  | H-Kr | included in definition | none listed | no | Ahlrichs triple-zeta basis.
+TZVP |  | H-Kr | included in definition | none listed | no | Ahlrichs triple-zeta polarized basis.
+QZVP | Def2,Def2SV,Def2SVP,Def2SVPP,Def2TZV,Def2TZVP,Def2TZVPP,Def2QZV,Def2QZVP,Def2QZVPP | H-La,Hf-Rn | included in definition | none listed | no | Newer Weigend/Ahlrichs Def2 family. PDF states Def2SVPP corresponds to def2-SV(P); Gaussian keyword omits hyphen.
+MidiX | MIDI! | H,C-F,S-Cl,I,Br | included in definition | none listed | no | Truhlar MIDI! basis requested by MidiX keyword.
+EPR-II |  | H,B,C,N,O,F | included in definition | none listed | no | Barone basis optimized for hyperfine couplings.
+EPR-III |  | H,B,C,N,O,F | included in definition | none listed | no | Barone basis optimized for hyperfine couplings.
+UGBS | UGBS1P,UGBS2P,UGBS3P,UGBS1V,UGBS2V,UGBS3V,UGBS1O,UGBS2O,UGBS3O | H-Lr | UGBS(1,2,3)P/V/O suffix options | +,++,2+,2++ | no | Universal Gaussian basis set. Covers H-Lr according to table, therefore includes actinides up to Lr.
+MTSmall |  | H-Ar | none listed | none listed | no | Martin and de Oliveira basis defined as part of W1 method.
+DGDZVP |  | H-Xe | none listed | none listed | no | DGauss basis set.
+DGDZVP2 |  | H-F,Al-Ar,Sc-Zn | none listed | none listed | no | DGauss basis set.
+DGTZVP |  | H,C-F,Al-Ar | none listed | none listed | no | DGauss basis set.
+CBSB7 |  | H-Kr | included in definition | +,++ | no | Basis used by CBS-QB3. Three-field polarization syntax is not supported by Gaussian 16.
+
+[range_interpretation_examples]
+# C,H with 6-31G(d,p): allowed because C/H are within H-Kr.
+# Pb with 6-31G(d,p): not allowed because Pb is outside H-Kr.
+# Pb with LanL2DZ: allowed because Pb is within Hf-Bi.
+# Cm with LanL2DZ: not allowed because Cm is outside H,Li-La,Hf-Bi.
+# Cm with Def2SVP: not allowed because Def2 applies H-La,Hf-Rn; Cm is an actinide after Rn.
+# Cm with SDD: allowed by table because SDD applies to all except Fr and Ra.
+# Cm with UGBS: allowed by table because UGBS applies H-Lr.
+
+[agent_policy]
+# If basis is unavailable for any element:
+# 1. Warn the user and do not silently write the Gaussian input.
+# 2. If element is covered by LanL2DZ and user permits, use mixed GenECP:
+#      light/supported atoms -> requested basis
+#      unsupported heavy atoms -> LanL2DZ basis/ECP
+# 3. If element is not covered by LanL2DZ, request user-provided basis/ECP or suggest Basis Set Exchange.
+# 4. For custom orbital basis only, use Gen.
+# 5. For custom orbital basis + ECP, use GenECP.
+# 6. Never invent basis or ECP data.

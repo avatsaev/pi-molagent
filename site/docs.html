@@ -79,6 +79,7 @@
 
       <div class="sidebar-group">Reference</div>
       <a href="#skills-ref" data-doc="skills-ref" class="sidebar-link">Skills reference</a>
+      <a href="#quantum"    data-doc="quantum"    class="sidebar-link">Quantum (Gaussian) skillset</a>
       <a href="#commands"   data-doc="commands"   class="sidebar-link">Slash commands</a>
       <a href="#rules-ref"  data-doc="rules-ref"  class="sidebar-link">Rules reference</a>
     </aside>
@@ -109,6 +110,7 @@
       <a href="index.html" class="hover:text-ink">Home</a>
       <a href="#install" class="hover:text-ink">Install</a>
       <a href="#config" class="hover:text-ink">Config</a>
+      <a href="#quantum" class="hover:text-ink">Quantum</a>
       <a href="https://molagent.ai" class="hover:text-ink">molagent.ai ↗</a>
     </nav>
     <div class="font-mono text-[11px] text-muted-2">built for the pi coding agent</div>
@@ -125,9 +127,14 @@ Gaussian DFT** — with the discipline of a careful computational chemist baked 
 
 It bundles three things:
 
-1. **12 skills** — self-contained `SKILL.md` directories the agent loads on demand
-   (force-field parameterization, polymer building, solvent packing, DFT charges,
-   dihedral fitting, plotting standards, …).
+1. **26 skills** across two independent skillsets — self-contained `SKILL.md` directories
+   the agent loads on demand:
+   - **OPLS-AA / LAMMPS** (12 skills): force-field parameterization, polymer building,
+     solvent packing, DFT charges, dihedral fitting, plotting standards.
+   - **Quantum / Gaussian** (14 skills): full DFT / TDDFT input-build + output-parse
+     lifecycle. See the [Quantum skillset reference](#quantum).
+
+   The two skillsets share no code or config — use one, both, or extend either independently.
 2. **Steering content** — `AGENTS.md` rules, knowledge documents, and past-incident
    lessons. Loaded by pi's native discovery; reinforced by an extension hook.
 3. **A pi extension** — registers slash commands (`/molagent:init`, `/molagent:doctor`,
@@ -264,71 +271,113 @@ Done. The agent is now equipped with the full molagent skill set.
 <script id="doc-config"    type="text/markdown" data-source="docs/CONFIG.md"></script>
 <script id="doc-steering"  type="text/markdown" data-source="docs/STEERING.md"></script>
 <script id="doc-migration" type="text/markdown" data-source="docs/MIGRATION.md"></script>
+<script id="doc-quantum"   type="text/markdown" data-source="docs/QUANTUM.md"></script>
 
 <script id="doc-skills-ref" type="text/markdown">
 # Skills reference
 
-pi-molagent ships 12 skills. Each is a self-contained directory under `skills/`
-with a `SKILL.md` describing when the agent should load it.
+pi-molagent ships **26 skills** in two independent skillsets. Each is a
+self-contained directory under `skills/` with a `SKILL.md` describing when the
+agent should load it.
 
-## Structure & topology
+- **A. OPLS-AA / LAMMPS workflow** (12 skills) — below.
+- **B. Quantum (Gaussian) workflow** (14 skills) — see the dedicated
+  [Quantum skillset reference](#quantum) for the full catalogue, pipeline
+  diagram, and usage examples.
 
-### structure-analyze
+---
+
+## A. OPLS-AA / LAMMPS workflow
+
+### Structure & topology
+
+#### structure-analyze
 Mol2 / PDB structure analysis. Detects rings, assigns atom types, reports
 connectivity issues. Run before parameterization to catch problems early.
 
-### polymer-builder
+#### polymer-builder
 Build oligomers and polymer chains from a monomer `mol2`. Handles head/tail
 atoms, regiochemistry, and chain lengths.
 
-## Force-field parameterization
+### Force-field parameterization
 
-### ligpargen-from-mol
+#### ligpargen-from-mol
 OPLS-AA parameterization via LigParGen + BOSS. Wraps the apptainer container,
 binds host BOSS and LigParGen source trees, and emits LAMMPS / GROMACS-ready files.
 
-### opls-pipeline ★
+#### opls-pipeline ★
 End-to-end OPLS-AA pipeline: parameterize → build LAMMPS data → validate.
 The skill the agent reaches for when the user says "parameterize this".
 
-### dihedral-fit-pipeline ★
+#### dihedral-fit-pipeline ★
 OPLS-AA dihedral fitting from a Gaussian DFT scan to LAMMPS coefficients.
 Handles outlier detection, sign conventions, and harmonic / nharmonic forms.
 
-### dft-charges
+#### dft-charges
 DFT charge derivation in Gaussian g16. Supports Hirshfeld (default) and RESP.
 Generates SLURM scripts with the correct `%nprocshared`, scratch dir, and
 walltime caps.
 
-## System building
+### System building
 
-### solvent-pack
+#### solvent-pack
 Pack solvent boxes with Packmol and equilibrate with LAMMPS. Configurable
 min-distance, dispersion-k, and bond-warn thresholds.
 
-### merge-data
+#### merge-data
 Merge multiple LAMMPS data files into one consistent box. Handles overlapping
 atoms, atom-type collisions, and unit-cell remapping.
 
-### extract-molecules
+#### extract-molecules
 Extract a subset of molecules from a bulk LAMMPS data file and renumber
 cleanly.
 
-### wrap-unwrap
+#### wrap-unwrap
 Wrap / unwrap LAMMPS trajectories across periodic boundaries. Critical for
 MSD and end-to-end distance calculations on polymers.
 
-## Analysis
+### Analysis
 
-### plot-standards
+#### plot-standards
 Publication-quality matplotlib figure standards. Audience-friendly polymer
 names, comparison parity checks, color conventions, font sizes, DPI.
 
-## Meta
+### Meta
 
-### find-skills
+#### find-skills
 List and describe available molagent skills. The agent calls this when the
 user asks "what can you do?".
+
+---
+
+## B. Quantum (Gaussian) workflow
+
+Fourteen skills covering the full DFT / TDDFT lifecycle as input builders
+(step 2-x, write `.gjf`) and output analyzers (step 4-x, read `.log`). The
+skills do **not** execute Gaussian — the user submits `g16` on SLURM in
+between. See the [Quantum skillset reference](#quantum) for the full
+catalogue, pipeline diagram, usage examples, and the env-var override scheme
+for reference databases (functionals, basis sets, solvents, vibrational
+scaling).
+
+Quick navigation:
+
+| Step | Skill | Purpose |
+|------|-------|---------|
+| 1   | `gaussian-structure-check` | Pre-flight: SMILES / xyz / pdb → connectivity, fragments, charge / mult |
+| 2   | `gaussian-input-builder`   | Generic `.gjf` writer with DB validation |
+| 2-0 | `gaussian-sp`              | Single-point energy |
+| 2-1 | `gaussian-freq`            | Frequency / thermochemistry |
+| 2-2 | `gaussian-fix-imag`        | Repair imaginary modes |
+| 2-3 | `gaussian-tuned-omega`     | ω-tuning for range-separated DFT |
+| 2-4 | `gaussian-tddft`           | TDDFT / TDA excited states |
+| 2-5 | `gaussian-deltae`          | ΔE / binding / counterpoise |
+| 2-6 | `gaussian-scan`            | PES scans (6 modes) |
+| 4-0 | `gaussian-parse-output`    | Generic `.log` parser |
+| 4-1 | `gaussian-ir-raman`        | IR / Raman spectrum + scaling |
+| 4-2 | `gaussian-tddft-analysis`  | UV-vis + MO contributions |
+| 4-3 | `gaussian-deltae-analysis` | Final ΔE / binding assembly |
+| 4-4 | `gaussian-scan-analysis`   | Scan curves + minima / TS |
 
 ---
 

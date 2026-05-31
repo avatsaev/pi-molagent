@@ -2,10 +2,15 @@
 
 **OPLS-AA / LAMMPS / Gaussian molecular simulation skills for the [pi coding agent](https://github.com/earendil-works/pi-mono).**
 
-molagent bundles 12 skills covering the full OPLS-AA parameterization, polymer building,
-LAMMPS data preparation, DFT charge/dihedral refinement, and plotting pipeline —
-plus steering content (rules, knowledge, lessons, subagents) that keeps the agent
-disciplined on HPC login nodes.
+molagent bundles **26 skills** in two independent skillsets:
+
+- **OPLS-AA / LAMMPS** (12 skills) — parameterization, polymer building, LAMMPS
+  data preparation, DFT charge / dihedral refinement, plotting.
+- **Quantum / Gaussian** (14 skills) — full DFT / TDDFT input-builder and
+  output-analyzer lifecycle; see [`docs/QUANTUM.md`](docs/QUANTUM.md).
+
+Plus steering content (rules, knowledge, lessons, subagents) that keeps the
+agent disciplined on HPC login nodes.
 
 > **Private package.** Not published to npm. Install via git.
 
@@ -63,6 +68,8 @@ ln -s /abs/path/to/pi-molagent/steering/AGENTS.md ~/.pi/agent/AGENTS.md
 
 ## Skills
 
+### OPLS-AA / LAMMPS workflow
+
 | Skill | Purpose |
 |-------|---------|
 | `structure-analyze` | Mol2 / PDB structure analysis, ring detection, atom typing |
@@ -77,6 +84,29 @@ ln -s /abs/path/to/pi-molagent/steering/AGENTS.md ~/.pi/agent/AGENTS.md
 | `dihedral-fit-pipeline` | OPLS-AA dihedral fitting: DFT scan → LAMMPS coefficients |
 | `plot-standards` | Publication-quality matplotlib figure standards |
 | `find-skills` | List and describe available molagent skills |
+
+### Quantum (Gaussian) workflow
+
+Full reference: [`docs/QUANTUM.md`](docs/QUANTUM.md). Skills build / parse
+Gaussian files; **the user runs `g16` separately** (typically via SLURM — see
+[`steering/knowledge/gaussian.md`](steering/knowledge/gaussian.md)).
+
+| Skill | Step | Purpose |
+|-------|------|---------|
+| `gaussian-structure-check`  | 1   | Pre-flight: SMILES / xyz / pdb / mol / mol2 / sdf / gjf → connectivity, fragments, charge/multiplicity |
+| `gaussian-input-builder`    | 2   | Generic `.gjf` writer with functional / basis / solvent / dispersion DB validation |
+| `gaussian-sp`               | 2-0 | Single-point energy `.gjf` |
+| `gaussian-freq`             | 2-1 | Frequency / thermochemistry `.gjf` (optional `Opt`) |
+| `gaussian-fix-imag`         | 2-2 | Repair imaginary normal modes (iterative) |
+| `gaussian-tuned-omega`      | 2-3 | ω-tuning for range-separated DFT (ωB97X-D, LC-ωPBE) |
+| `gaussian-tddft`            | 2-4 | TDDFT / TDA excited-state `.gjf` |
+| `gaussian-deltae`           | 2-5 | ΔE / binding / interaction / counterpoise (BSSE) inputs |
+| `gaussian-scan`             | 2-6 | PES scans (relaxed / rigid / external / GIC / auto-GIC) |
+| `gaussian-parse-output`     | 4-0 | Generic `.log` parser (status, energies, geometry, freqs, HOMO/LUMO, charges) |
+| `gaussian-ir-raman`         | 4-1 | IR / Raman spectrum + Lorentzian/Gaussian broadening + scaling factors |
+| `gaussian-tddft-analysis`   | 4-2 | UV-vis + MO contributions + multi-calc comparison |
+| `gaussian-deltae-analysis`  | 4-3 | Assemble final ΔE / binding from multiple `.log`s |
+| `gaussian-scan-analysis`    | 4-4 | Energy vs scan coord; fit minima / TS |
 
 `context7-mcp` is intentionally **not** bundled — install the MCP server separately if desired.
 
@@ -152,6 +182,7 @@ Set via `cluster.login_node_compute_policy` in `molagent.json`.
 
 - [`docs/INSTALL.md`](docs/INSTALL.md) — Installation and per-cluster setup
 - [`docs/CONFIG.md`](docs/CONFIG.md) — Full config schema reference
+- [`docs/QUANTUM.md`](docs/QUANTUM.md) — Gaussian skillset catalogue (14 skills, pipeline diagram, usage examples)
 - [`docs/STEERING.md`](docs/STEERING.md) — How steering content integrates with pi
 - [`docs/MIGRATION.md`](docs/MIGRATION.md) — Migrating from Claude Code + share_molagent
 
@@ -162,13 +193,13 @@ Set via `cluster.login_node_compute_policy` in `molagent.json`.
 ```
 pi-molagent/
 ├── extension/          TypeScript extension (config, env-check, commands, RULE #0 hook)
-├── skills/             12 SKILL.md-bearing skill directories
+├── skills/             26 SKILL.md-bearing skill directories (12 OPLS/LAMMPS + 14 Gaussian)
 ├── lib/                Shared Python + shell helpers (molagent_config.py, resolve_binary.sh, …)
 ├── steering/           AGENTS.md + knowledge/ + lessons/
 ├── prompts/            Pi prompt templates (/hpc, /lammps, /gaussian, /critic, /verify, …)
 ├── agents/             Subagent definitions (critic, verifier, explorer, planner)
 ├── examples/           molagent.json examples + preserved user profiles
-└── docs/               INSTALL, CONFIG, STEERING, MIGRATION
+└── docs/               INSTALL, CONFIG, QUANTUM, STEERING, MIGRATION
 ```
 
 ---

@@ -1,5 +1,51 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- **Quantum (Gaussian) skillset — 14 new skills** under `skills/gaussian-*/`,
+  fully independent from the existing OPLS-AA / LAMMPS workflow. Skills cover
+  the complete DFT / TDDFT lifecycle as file builders and parsers; they do
+  **not** execute Gaussian themselves — the user submits the produced `.gjf`
+  via SLURM (see `steering/knowledge/gaussian.md` for the canonical template).
+  - Step 1: `gaussian-structure-check`
+  - Step 2 (input builders): `gaussian-input-builder`, `gaussian-sp`,
+    `gaussian-freq`, `gaussian-fix-imag`, `gaussian-tuned-omega`,
+    `gaussian-tddft`, `gaussian-deltae`, `gaussian-scan`
+  - Step 4 (output analyzers): `gaussian-parse-output`, `gaussian-ir-raman`,
+    `gaussian-tddft-analysis`, `gaussian-deltae-analysis`, `gaussian-scan-analysis`
+- `docs/QUANTUM.md` — catalogue + pipeline diagram + per-skill usage examples
+  for the new skillset.
+- Reference databases bundled with their consumer skills:
+  - `skills/gaussian-input-builder/data/{functionals,basis_sets,solvents}.txt`
+  - `skills/gaussian-ir-raman/data/vibrational_scaling.txt`
+
+  All defaults resolve via `Path(__file__)`, so scripts run from any CWD.
+  Overridable via env vars `GAUSSIAN_FUNCTIONAL_DB`, `GAUSSIAN_BASIS_DB`,
+  `GAUSSIAN_SOLVENT_DB`, `GAUSSIAN_SCALING_DB` and CLI flags.
+
+### Changed
+
+- `extension/env-check.ts` — `SKILL_REQUIREMENTS` extended with the 14
+  `gaussian-*` entries (all `[]` deps: no binary requirements, since these
+  skills are pure input-builders / output-parsers).
+- `README.md` — tagline updated to "26 skills"; Skills section split into
+  OPLS-AA / LAMMPS and Quantum (Gaussian) subsections; Docs section gains
+  `docs/QUANTUM.md`.
+
+### Migration notes
+
+- No existing skill, config key, or lib helper was modified.
+- No new binary or Python dependency is introduced. `gaussian-structure-check`
+  optionally imports RDKit / OpenBabel for SMILES handling at runtime inside
+  `try/except`; RULE #0 is therefore **not** triggered.
+- Per-skill scripts retain env-var-driven default paths, so users with a
+  pre-existing layout (e.g. flat directory with the original `Gaussian_*.txt`
+  filenames) can keep working by setting the override env vars.
+
+---
+
 ## [1.0.0] — 2026-05-14
 
 ### Fixed (pre-release hardening pass)

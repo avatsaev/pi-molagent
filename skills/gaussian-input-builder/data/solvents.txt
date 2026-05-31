@@ -1,0 +1,142 @@
+# solvent_properties.txt
+# Local solvent-property database for the Gaussian-agent workflow.
+# Source: user-provided dielectric_chart_g16.pdf, made from the Gaussian SCRF solvent tab.
+# Format:
+# canonical_name | eps | aliases
+# aliases are optional and comma-separated.
+
+[solvent_properties]
+2-chlorobutane | 8.3930 | 2 chlorobutane
+2-heptanone | 11.658 | 2 heptanone
+2-hexanone | 14.136 | 2 hexanone
+2-methoxyethanol | 17.2 | 2 methoxyethanol
+2-methyl-1-propanol | 16.777 | isobutanol
+2-methyl-2-propanol | 12.47 | tert-butanol, t-butanol
+2-methylpentane | 1.89 | 2 methylpentane
+2-methylpyridine | 9.9533 | 2 methylpyridine
+2-nitropropane | 25.654 | 2 nitropropane
+2-octanone | 9.4678 | 2 octanone
+2-pentanone | 15.200 | 2 pentanone
+2-propanol | 19.264 | isopropanol, ipa
+2-propen-1-ol | 19.011 | allyl alcohol
+3-methylpyridine | 11.645 | 3 methylpyridine
+3-pentanone | 16.78 | 3 pentanone
+4-heptanone | 12.257 | 4 heptanone
+4-methyl-2-pentanone | 12.887 | mibk, methyl isobutyl ketone
+4-methylpyridine | 11.957 | 4 methylpyridine
+5-nonanone | 10.6 | 5 nonanone
+aceticacid | 6.2528 | acetic acid
+acetophenone | 17.44 | acetophenone
+alpha-chlorotoluene | 6.7175 | a-ChloroToluene, alpha chlorotoluene, benzyl chloride
+anisole | 4.2247 | methoxybenzene
+benzaldehyde | 18.220 | benzaldehyde
+benzonitrile | 25.592 | benzonitrile
+benzylalcohol | 12.457 | benzyl alcohol
+bromobenzene | 5.3954 | bromobenzene
+bromoethane | 9.01 | ethyl bromide
+bromoform | 4.2488 | tribromomethane
+butanal | 13.45 | butyraldehyde
+butanoicacid | 2.9931 | butanoic acid, butyric acid
+butanone | 18.246 | methyl ethyl ketone, mek
+butanonitrile | 24.291 | butanonitrile
+butylamine | 4.6178 | butyl amine
+butylethanoate | 4.9941 | butyl acetate
+carbondisulfide | 2.6105 | carbon disulfide, cs2
+cis-1,2-dimethylcyclohexane | 2.06 | 
+cis-decalin | 2.2139 | cis decalin
+cyclohexanone | 15.619 | cyclohexanone
+cyclopentane | 1.9608 | cyclopentane
+cyclopentanol | 16.989 | cyclopentanol
+cyclopentanone | 13.58 | cyclopentanone
+decalin-mixture | 2.196 | decalin mixture, decalin
+dibromomethane | 7.2273 | dibromo methane, methylene bromide
+dibutylether | 3.0473 | dibutyl ether
+diethylamine | 3.5766 | diethyl amine
+diethylsulfide | 5.723 | diethyl sulfide
+diiodomethane | 5.32 | diiodo methane
+diisopropylether | 3.38 | diisopropyl ether
+dimethyldisulfide | 9.6 | dimethyl disulfide
+diphenylether | 3.73 | diphenyl ether
+dipropylamine | 2.9112 | dipropyl amine
+e-1,2-dichloroethene | 2.14 | trans-1, 2-dichloroethene
+e-2-pentene | 2.051 | trans-2-pentene
+ethanethiol | 6.667 | ethanethiol
+ethylbenzene | 2.4339 | ethylbenzene
+ethylethanoate | 5.9867 | ethyl acetate
+ethylmethanoate | 8.3310 | ethyl formate
+ethylphenylether | 4.1797 | phenetole
+fluorobenzene | 5.42 | fluorobenzene
+formamide | 108.94 | formamide
+formicacid | 51.1 | formic acid
+hexanoicacid | 2.6 | hexanoic acid
+iodobenzene | 4.5470 | iodobenzene
+iodoethane | 7.6177 | ethyl iodide
+iodomethane | 6.8650 | methyl iodide
+isopropylbenzene | 2.3712 | cumene
+m-cresol | 12.44 | meta cresol
+mesitylene | 2.2650 | mesitylene
+methylbenzoate | 6.7367 | methyl benzoate
+methylbutanoate | 5.5607 | methyl butanoate
+methylcyclohexane | 2.024 | methylcyclohexane
+methylethanoate | 6.8615 | methyl acetate
+methylmethanoate | 8.8377 | methyl formate
+methylpropanoate | 6.0777 | methyl propanoate
+m-xylene | 2.3478 | meta xylene
+n-butylbenzene | 2.36 | n butylbenzene
+n-decane | 1.9846 | decane
+n-dodecane | 2.0060 | dodecane
+n-hexadecane | 2.0402 | hexadecane
+n-hexane | 1.8819 | hexane
+nitrobenzene | 34.809 | nitrobenzene
+nitroethane | 28.29 | nitroethane
+n-methylaniline | 5.9600 | n methyl aniline
+n-methylformamide-mixture | 181.56 | n methylformamide mixture
+n,n-dimethylacetamide | 37.781 | dimethylacetamide, dmac
+n,n-dimethylformamide | 37.219 | dimethylformamide, dmf
+n-nonane | 1.9605 | nonane
+n-octane | 1.9406 | octane
+n-pentadecane | 2.0333 | pentadecane
+n-pentane | 1.8371 | pentane
+n-undecane | 1.9910 | undecane
+o-chlorotoluene | 4.6331 | ortho chlorotoluene
+o-cresol | 6.76 | ortho cresol
+o-dichlorobenzene | 9.9949 | ortho dichlorobenzene
+o-nitrotoluene | 25.669 | ortho nitrotoluene
+o-xylene | 2.5454 | ortho xylene
+pentanal | 10.0 | valeraldehyde
+pentanoicacid | 2.6924 | pentanoic acid, valeric acid
+pentylamine | 4.2010 | pentyl amine
+pentylethanoate | 4.7297 | pentyl acetate, amyl acetate
+perfluorobenzene | 2.029 | perfluorobenzene
+p-isopropyltoluene | 2.2322 | para isopropyltoluene
+propanal | 18.5 | propionaldehyde
+propanoicacid | 3.44 | propanoic acid
+propanonitrile | 29.324 | propionitrile
+propylamine | 4.9912 | propyl amine
+propylethanoate | 5.5205 | propyl acetate
+p-xylene | 2.2705 | para xylene
+pyridine | 12.978 | pyridine
+sec-butylbenzene | 2.3446 | sec butylbenzene
+tert-butylbenzene | 2.3447 | tert butylbenzene
+tetrachloroethene | 2.268 | perchloroethylene
+tetrahydrothiophene-s,s-dioxide | 43.962 | sulfolane
+tetralin | 2.771 | tetralin
+thiophene | 2.7270 | thiophene
+thiophenol | 4.2728 | thiophenol
+trans-decalin | 2.1781 | trans decalin
+tributylphosphate | 8.1781 | tributyl phosphate
+trichloroethene | 3.422 | trichloroethylene
+triethylamine | 2.3832 | triethyl amine
+xylene-mixture | 2.3879 | xylene mixture, xylenes
+z-1,2-dichloroethene | 9.2 | cis-1, 2-dichloroethene
+water | 78.3553 | h2o
+acetonitrile | 35.688 | mecn, methyl cyanide
+benzene | 2.2706 | benzene
+chlorobenzene | 5.6968 | chloro benzene, phcl
+chloroform | 4.7113 | trichloromethane
+dichloromethane | 8.93 | methylene chloride, dcm
+dimethylsulfoxide | 46.826 | dmso, dimethyl sulfoxide
+ethanol | 24.852 | ethyl alcohol
+methanol | 32.613 | methyl alcohol
+tetrahydrofuran | 7.4257 | thf
+toluene | 2.3741 | methylbenzene

@@ -1,0 +1,218 @@
+# Gaussian_Functional.txt
+# Curated functional/method keyword database for the Gaussian-agent Step-2 workflow.
+# Purpose:
+#   1. Keep 2_prepare_gaussian_input.py short.
+#   2. Allow the agent/code to validate user-provided DFT functional names.
+#   3. Preserve current code defaults but verify extra user-specified functionals against this file.
+#
+# Sources used for this curated first version:
+#   - User-provided document: functioanl.docx, 2-page visual document of Gaussian DFT functionals.
+#   - Gaussian DFT documentation page: https://gaussian.com/dft/
+#   - Accessible Gaussian DFT reference mirror used for extractable table text:
+#     https://wild.life.nctu.edu.tw/~jsyu/compchem/g09/g09ur/k_dft.htm
+#
+# IMPORTANT POLICY
+#   - This file is a validation aid, not a guarantee that every keyword works in every Gaussian revision.
+#   - If a user gives a method that is not recognized here and not already handled in code,
+#     the agent should verify online using official Gaussian documentation before using it.
+#   - If verification is not possible, the agent should warn and ask the user to confirm.
+#   - Gaussian also allows user-defined DFT models using IOp parameters. Those should be accepted
+#     only in expert/custom-route mode.
+#
+# FORMAT
+#   Pipe-delimited tables. Lines beginning with # are comments.
+#   Columns in FUNCTIONAL_KEYWORDS:
+#      keyword | family | gaussian_route_keyword | aliases | built_in_dispersion | agent_dispersion_policy | notes
+#
+# built_in_dispersion values:
+#      yes      = keyword includes a dispersion correction by construction/definition
+#      no       = no built-in dispersion known from Gaussian DFT documentation
+#      unknown  = verify before assuming
+#
+# agent_dispersion_policy values:
+#      none_by_default       = do not add EmpiricalDispersion automatically
+#      b3lyp_default_gd3bj   = current agent preference: add EmpiricalDispersion=GD3BJ unless user disables
+#      already_has_dispersion= do not add another dispersion correction unless user explicitly requests it
+#      verify                = verify before adding dispersion
+#
+# =====================================================================
+# CURRENT CODE DEFAULTS / HIGH-PRIORITY ALIASES
+# =====================================================================
+# The Step-2 code currently normalizes these common user forms:
+#   b3lyp, b3-lyp              -> B3LYP
+#   m062x, m06-2x, m06 2x      -> M062X
+#   wb97xd, omega-b97xd, ω-b97xd -> wB97XD
+# Keep these in the code even if the database is updated.
+
+[FUNCTIONAL_KEYWORDS]
+# keyword | family | gaussian_route_keyword | aliases | built_in_dispersion | agent_dispersion_policy | notes
+B3LYP | hybrid-GGA | B3LYP | b3-lyp | no | b3lyp_default_gd3bj | Becke three-parameter hybrid with LYP correlation; current agent default functional.
+B3P86 | hybrid-GGA | B3P86 |  | no | verify | Becke three-parameter hybrid with P86 correlation.
+B3PW91 | hybrid-GGA | B3PW91 |  | no | verify | Becke three-parameter hybrid with PW91 correlation.
+B1B95 | hybrid-meta-GGA | B1B95 |  | no | verify | Becke one-parameter hybrid with B95 correlation.
+B1LYP | hybrid-GGA | B1LYP |  | no | verify | Becke one-parameter hybrid with LYP correlation.
+O3LYP | hybrid-GGA | O3LYP |  | no | verify | OPTX-based three-parameter hybrid similar to B3LYP.
+BHandH | half-and-half hybrid | BHandH | BHANDH | no | verify | Backward-compatible half-and-half functional.
+BHandHLYP | half-and-half hybrid | BHandHLYP | BHANDHLYP | no | verify | Half-and-half Becke/LYP hybrid.
+PBE1PBE | hybrid-GGA | PBE1PBE | PBE0,PBE-0 | no | verify | PBE hybrid, commonly called PBE0.
+PBEh1PBE | hybrid-GGA | PBEh1PBE |  | no | verify | Hybrid using 1998 revised PBE pure functional.
+TPSSh | hybrid-meta-GGA | TPSSh | TPSSH | no | verify | Hybrid TPSS functional.
+BMK | hybrid-meta-GGA | BMK |  | no | verify | Boese-Martin kinetic/thermochemistry hybrid.
+M05 | meta-hybrid-GGA | M05 |  | no | verify | Truhlar/Zhao M05 hybrid.
+M052X | meta-hybrid-GGA | M052X | M05-2X,M05 2X | no | verify | Truhlar/Zhao M05-2X hybrid.
+M06 | meta-hybrid-GGA | M06 |  | no | none_by_default | Truhlar/Zhao M06 hybrid; do not add dispersion automatically unless requested.
+M062X | meta-hybrid-GGA | M062X | M06-2X,M06 2X | no | none_by_default | Truhlar/Zhao M06-2X; current code canonicalizes M06-2X to M062X.
+M06HF | meta-hybrid-GGA | M06HF | M06-HF,M06 HF | no | none_by_default | Truhlar/Zhao M06-HF.
+M06L | meta-GGA | M06L | M06-L,M06 L | no | verify | Pure local M06-L functional.
+M11 | range-separated-hybrid-meta-GGA | M11 |  | no | verify | Truhlar range-separated hybrid.
+M11L | meta-GGA | M11L | M11-L,M11 L | no | verify | Local M11 functional.
+MN12L | meta-NGA | MN12L | MN12-L,MN12 L | no | verify | Truhlar MN12-L local functional.
+MN12SX | range-separated-hybrid-NGA | MN12SX | MN12-SX,MN12 SX | no | verify | Truhlar MN12-SX screened/range-separated hybrid.
+N12 | NGA | N12 |  | no | verify | Truhlar N12 pure functional.
+N12SX | range-separated-hybrid-NGA | N12SX | N12-SX,N12 SX | no | verify | Truhlar N12-SX screened/range-separated hybrid.
+SOGGA11 | GGA | SOGGA11 |  | no | verify | Truhlar/Peverati SOGGA11 pure functional.
+SOGGA11X | hybrid-GGA | SOGGA11X | SOGGA11-X,SOGGA11 X | no | verify | SOGGA11-X hybrid functional.
+X3LYP | hybrid-GGA | X3LYP |  | no | verify | Xu-Goddard hybrid functional.
+tHCTHhyb | hybrid-meta-GGA | tHCTHhyb | tHCTH-hyb,THCTHHYB | no | verify | Hybrid version of tHCTH.
+APF | hybrid-GGA | APF |  | no | none_by_default | Austin-Frisch-Petersson functional without dispersion.
+APFD | hybrid-GGA-dispersion | APFD | APF-D | yes | already_has_dispersion | Austin-Frisch-Petersson functional with dispersion.
+HISSbPBE | screened-hybrid-GGA | HISSbPBE | HISSBPBE | no | verify | HISS screened hybrid functional.
+HSEH1PBE | screened-hybrid-GGA | HSEH1PBE | HSE06,HSE-06 | no | verify | Recommended full HSE functional; HSE06 in literature.
+OHSE1PBE | screened-hybrid-GGA | OHSE1PBE |  | no | verify | Earlier HSE form; third derivatives may be limited.
+OHSE2PBE | screened-hybrid-GGA | OHSE2PBE | HSE03,HSE-03 | no | verify | Original/early HSE form.
+LC-wPBE | long-range-corrected-GGA | LC-wPBE | LC-WPBE,LCWPBE,LC-omegaPBE,LC-ωPBE | no | verify | Long-range corrected version of wPBE.
+CAM-B3LYP | range-separated-hybrid-GGA | CAM-B3LYP | CAMB3LYP,CAM B3LYP | no | verify | Coulomb-attenuating long-range corrected B3LYP.
+wB97 | range-separated-hybrid-GGA | wB97 | omegaB97,ωB97 | no | verify | Head-Gordon range-separated functional.
+wB97X | range-separated-hybrid-GGA | wB97X | omegaB97X,ωB97X | no | verify | Head-Gordon range-separated hybrid.
+wB97XD | range-separated-hybrid-GGA-dispersion | wB97XD | wB97X-D,omegaB97XD,omega-B97XD,ωB97XD,ω-B97XD | yes | already_has_dispersion | Includes empirical dispersion; current code should not add extra dispersion unless explicitly requested.
+VSXC | meta-GGA | VSXC |  | no | verify | Van Voorhis-Scuseria functional.
+HCTH | GGA | HCTH | HCTH407,HCTH/407 | no | verify | HCTH/407; HCTH/120 not implemented according to Gaussian docs.
+HCTH93 | GGA | HCTH93 | HCTH/93 | no | verify | HCTH/93.
+HCTH147 | GGA | HCTH147 | HCTH/147 | no | verify | HCTH/147.
+HCTH407 | GGA | HCTH407 | HCTH/407 | no | verify | HCTH/407.
+tHCTH | meta-GGA | tHCTH | THCTH | no | verify | tau-dependent HCTH.
+B97D | GGA-dispersion | B97D | B97-D | yes | already_has_dispersion | Grimme B97-D functional with D2-like dispersion.
+B97D3 | GGA-dispersion | B97D3 | B97-D3 | yes | already_has_dispersion | B97 functional with D3BJ dispersion according to Gaussian documentation.
+B98 | hybrid-GGA | B98 |  | no | verify | Becke 1998 hybrid functional.
+B971 | hybrid-GGA | B971 | B97-1 | no | verify | B97-1 hybrid.
+B972 | hybrid-GGA | B972 | B97-2 | no | verify | B97-2 hybrid.
+BLYP | GGA-combination | BLYP |  | no | verify | Becke88 exchange + LYP correlation.
+BP86 | GGA-combination | BP86 |  | no | verify | Becke88 exchange + P86 correlation.
+BPBE | GGA-combination | BPBE |  | no | verify | Becke88 exchange + PBE correlation.
+PBEPBE | GGA-combination | PBEPBE | PBE | no | verify | PBE exchange + PBE correlation; often called PBE.
+TPSSTPSS | meta-GGA-combination | TPSSTPSS | TPSS | no | verify | TPSS exchange + TPSS correlation.
+SVWN | LDA-combination | SVWN | LSDA,LDA | no | verify | Slater exchange + VWN correlation; LSDA is a synonym.
+SVWN5 | LDA-combination | SVWN5 |  | no | verify | Slater exchange + VWN5 correlation.
+HFS | exchange-only | HFS |  | no | verify | Slater exchange alone.
+XAlpha | exchange-only | XAlpha | X-Alpha,XA | no | verify | X-alpha exchange alone.
+HFB | exchange-only | HFB |  | no | verify | Becke exchange alone.
+B2PLYP | double-hybrid | B2PLYP |  | no | verify | Double hybrid; discussed with MP2-like methods in Gaussian docs.
+B2PLYPD | double-hybrid-dispersion | B2PLYPD | B2PLYP-D | yes | already_has_dispersion | B2PLYP with dispersion.
+B2PLYPD3 | double-hybrid-dispersion | B2PLYPD3 | B2PLYP-D3 | yes | already_has_dispersion | B2PLYP with D3-style dispersion keyword.
+mPW2PLYP | double-hybrid | mPW2PLYP |  | no | verify | Double hybrid related keyword.
+mPW2PLYPD | double-hybrid-dispersion | mPW2PLYPD | mPW2PLYP-D | yes | already_has_dispersion | mPW2PLYP with dispersion.
+
+[COMBINABLE_EXCHANGE_COMPONENTS]
+# component | standalone_keyword_if_any | notes
+S | HFS | Slater local spin density exchange.
+XA | XAlpha | X-alpha exchange.
+B | HFB | Becke 1988 exchange.
+PW91 |  | Perdew-Wang 1991 exchange component.
+mPW |  | Modified Perdew-Wang exchange.
+G96 |  | Gill 1996 exchange.
+PBE |  | PBE exchange.
+O |  | OPTX exchange.
+TPSS |  | TPSS exchange.
+RevTPSS |  | revised TPSS exchange.
+BRx |  | Becke-Roussel exchange.
+PKZB |  | PKZB exchange.
+wPBEh |  | HSE-like screened exchange component.
+PBEh |  | 1998 PBEh exchange component.
+
+[COMBINABLE_CORRELATION_COMPONENTS]
+# component | notes
+VWN | VWN local correlation functional III.
+VWN5 | VWN functional V.
+LYP | Lee-Yang-Parr correlation.
+PL | Perdew local correlation.
+P86 | Perdew 1986 correlation.
+PW91 | Perdew-Wang 1991 correlation.
+B95 | Becke 1995 tau-dependent correlation.
+PBE | PBE correlation.
+TPSS | TPSS correlation.
+RevTPSS | revised TPSS correlation.
+KCIS | Krieger-Chen-Iafrate-Savin correlation.
+BRC | Becke-Roussel correlation.
+PKZB | PKZB correlation.
+VP86 | VWN5 local + P86 nonlocal correlation variation.
+V5LYP | VWN5 local + LYP nonlocal correlation variation.
+
+[PREFIX_RULES]
+# prefix | allowed_context | example | notes
+LC- | pure_functional_long_range_correction | LC-BLYP | Gaussian documentation says LC- may be added to pure functionals to apply long-range correction; verify exact route before using.
+AUG- | basis_not_functional | AUG-cc-pVTZ | Not a functional prefix; handled in Gaussian_basisSets.txt.
+
+[DISPERSION_KEYWORDS]
+# keyword | route_form | notes
+PFD | EmpiricalDispersion=PFD | Petersson-Frisch dispersion model from APFD.
+GD2 | EmpiricalDispersion=GD2 | Grimme D2 dispersion.
+GD3 | EmpiricalDispersion=GD3 | Grimme D3 dispersion with original damping.
+GD3BJ | EmpiricalDispersion=GD3BJ | Grimme D3 with Becke-Johnson damping.
+
+[FUNCTIONALS_WITH_BUILT_IN_OR_NAMED_DISPERSION]
+# functional | note
+APFD | APF with dispersion; do not add another dispersion by default.
+B97D | Built-in/named B97-D dispersion functional.
+B97D3 | Built-in/named B97-D3 dispersion functional.
+wB97XD | Includes empirical dispersion; avoid double-counting.
+B2PLYPD | Double hybrid with dispersion.
+B2PLYPD3 | Double hybrid with D3-style dispersion.
+mPW2PLYPD | Double hybrid with dispersion.
+
+[GD3BJ_PARAMETERIZED_IN_GAUSSIAN09_DOCS]
+# The accessible Gaussian DFT reference lists GD3BJ parameter rows for these functionals.
+# This does not mean the agent must always add GD3BJ; it means Gaussian has listed parameters.
+B2PLYPD3
+B97D3
+B3LYP
+BLYP
+PBE1PBE
+TPSSTPSS
+PBEPBE
+BP86
+BPBE
+B3PW91
+BMK
+CAM-B3LYP
+LC-wPBE
+
+[GD3_PARAMETERIZED_IN_GAUSSIAN09_DOCS]
+B2PLYPD3
+B97D3
+B3LYP
+BLYP
+PBE1PBE
+TPSSTPSS
+PBEPBE
+BP86
+BPBE
+B3PW91
+BMK
+CAM-B3LYP
+LC-wPBE
+M05
+M052X
+M06L
+M06
+M062X
+M06HF
+
+[AGENT_VALIDATION_POLICY]
+# 1. If user method matches FUNCTIONAL_KEYWORDS.keyword or any alias, use the canonical gaussian_route_keyword.
+# 2. If user method is a legal combination of exchange + correlation components, allow it but report canonical form.
+#    Example: B + LYP -> BLYP.
+# 3. If user method starts with LC- and the base is a pure functional, allow only after warning/verification.
+# 4. If user provides custom IOp-based functional or complete custom route, allow only in expert/custom route mode.
+# 5. If a user-provided method is unknown, do not silently accept in agent mode. Verify online or ask the user.
+# 6. Avoid automatic dispersion double-counting for wB97XD, APFD, B97D, B97D3, B2PLYPD, B2PLYPD3, mPW2PLYPD.
+# 7. Current project preference: if method is B3LYP and user did not specify dispersion, add EmpiricalDispersion=GD3BJ unless user disables it.

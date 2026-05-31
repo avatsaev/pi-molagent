@@ -22,7 +22,8 @@ site/
 ├── index.html           Landing page
 ├── docs.html            Documentation page (sidebar + content + on-page TOC)
 ├── assets/style.css     Shared paper/prose styling
-├── docs/                Mirrored INSTALL/CONFIG/STEERING/MIGRATION markdown
+├── docs/                Mirrored INSTALL / CONFIG / STEERING / MIGRATION / QUANTUM markdown
+├── sync-docs.sh         Re-sync canonical docs/*.md → site/docs/ (cp + post-process)
 ├── Dockerfile           nginx-alpine static-serve image
 ├── nginx.conf           gzip, cache headers, security headers
 ├── docker-compose.yml   one-command local / prod run
@@ -81,13 +82,19 @@ into `site/docs/`.
 
 ### Re-syncing docs
 
-When the upstream markdown changes, re-copy:
+When the upstream markdown changes, run the sync script:
 
 ```bash
-cp docs/INSTALL.md docs/CONFIG.md docs/STEERING.md docs/MIGRATION.md site/docs/
+./site/sync-docs.sh        # from repo root
+# or
+cd site && ./sync-docs.sh  # from inside site/
 ```
 
-A pre-deploy script or CI step is the cleanest way to keep this in sync.
+The script `cp`s the canonical docs (`INSTALL`, `CONFIG`, `STEERING`,
+`MIGRATION`, `QUANTUM`) and post-processes `QUANTUM.md` to rewrite
+`../steering/...` references to GitHub blob URLs and the `CONFIG.md`
+sibling-link to the SPA's `#config` anchor. Idempotent and safe to re-run.
+Use it as a pre-deploy step in CI.
 
 ## Responsive
 

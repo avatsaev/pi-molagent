@@ -42,18 +42,37 @@ export interface EnvironmentProbe {
 
 // Binaries each skill needs (at minimum)
 const SKILL_REQUIREMENTS: Record<string, string[]> = {
-  "structure-analyze":      [],
-  "polymer-builder":        [],
-  "ligpargen-from-mol":     ["apptainer", "vmd"],
-  "opls-pipeline":          ["apptainer", "vmd", "lammps"],
-  "solvent-pack":           ["lammps"],
-  "merge-data":             [],
-  "wrap-unwrap":            [],
-  "extract-molecules":      [],
-  "dft-charges":            ["gaussian"],
-  "dihedral-fit-pipeline":  ["gaussian", "lammps"],
-  "plot-standards":         [],
-  "find-skills":            [],
+  // ── OPLS / LAMMPS workflow ────────────────────────────────────────────────
+  "structure-analyze":         [],
+  "polymer-builder":           [],
+  "ligpargen-from-mol":        ["apptainer", "vmd"],
+  "opls-pipeline":             ["apptainer", "vmd", "lammps"],
+  "solvent-pack":              ["lammps"],
+  "merge-data":                [],
+  "wrap-unwrap":               [],
+  "extract-molecules":         [],
+  "dft-charges":               ["gaussian"],
+  "dihedral-fit-pipeline":     ["gaussian", "lammps"],
+  "plot-standards":            [],
+  "find-skills":               [],
+  // ── Gaussian / quantum workflow (independent from above) ─────────────────
+  // All gaussian-* skills are pure input-builders / output-parsers; they do
+  // not execute Gaussian themselves, so no binary deps. The user is expected
+  // to submit the produced .gjf via their own SLURM/cluster setup.
+  "gaussian-structure-check":  [],
+  "gaussian-input-builder":    [],
+  "gaussian-sp":               [],
+  "gaussian-freq":             [],
+  "gaussian-fix-imag":         [],
+  "gaussian-tuned-omega":      [],
+  "gaussian-tddft":            [],
+  "gaussian-deltae":           [],
+  "gaussian-scan":             [],
+  "gaussian-parse-output":     [],
+  "gaussian-ir-raman":         [],
+  "gaussian-tddft-analysis":   [],
+  "gaussian-deltae-analysis":  [],
+  "gaussian-scan-analysis":    [],
 };
 
 // Common install locations to fall back to if PATH lookup fails

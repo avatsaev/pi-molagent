@@ -102,6 +102,11 @@ requested, **add a driver on top**; do not rewrite the internals.
 - Use existing monitoring scripts — don't reinvent.
 - Entering any simulation folder: read `AGENTS.md`, `STATUS.md`, `BENCHMARK/`,
   `docs/`, `README.md` before proposing changes.
+- **Gaussian skills (`gaussian-*`) build `.gjf` inputs and parse `.log` outputs —
+  they never execute `g16`.** The user submits SLURM jobs in between using the
+  template in `$MOLAGENT_PKG_ROOT/steering/knowledge/gaussian.md`. Do not wrap a
+  `gaussian-*` skill script in `sbatch`, and do not extend one to call `g16`
+  directly — add a separate driver if a unified workflow is needed.
 
 ---
 
@@ -180,9 +185,18 @@ Project-specific agent rules and memories belong in `./AGENTS.md` at your projec
   `$MOLAGENT_PKG_ROOT/steering/knowledge/hpc.md` — load with `/hpc`.
 - **LAMMPS** (OPLS defaults, binary table, crashes, recovery, polymer-solvent merge):
   `$MOLAGENT_PKG_ROOT/steering/knowledge/lammps.md` — load with `/lammps`.
-- **Gaussian** (g16 module, `%nprocshared` matching, `GAUSS_SCRDIR=/tmp/$SLURM_JOB_ID`,
-  ωB97X-D ω tuning):
-  `$MOLAGENT_PKG_ROOT/steering/knowledge/gaussian.md` — load with `/gaussian`.
+- **Gaussian** — split across two references; load whichever matches the task:
+  - **g16 execution & SLURM template** (module, `%nprocshared` matching,
+    `GAUSS_SCRDIR=/tmp/$SLURM_JOB_ID`, ωB97X-D ω tuning, partition selection):
+    `$MOLAGENT_PKG_ROOT/steering/knowledge/gaussian.md` — load with `/gaussian`.
+  - **DFT / TDDFT skillset catalogue** (14 input-builder / output-parser skills:
+    `gaussian-structure-check`, `gaussian-input-builder`, `gaussian-sp`,
+    `gaussian-freq`, `gaussian-fix-imag`, `gaussian-tuned-omega`, `gaussian-tddft`,
+    `gaussian-deltae`, `gaussian-scan`, plus the four `*-analysis` parsers and
+    `gaussian-parse-output` / `gaussian-ir-raman`; env-var overrides
+    `GAUSSIAN_{BASIS,FUNCTIONAL,SOLVENT,SCALING}_DB` for the reference DBs):
+    `$MOLAGENT_PKG_ROOT/docs/QUANTUM.md` — catalogue + worked examples + the
+    input-builder/output-parser boundary rule.
 
 ---
 

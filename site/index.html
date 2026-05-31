@@ -85,9 +85,11 @@
     </h1>
 
     <p class="text-[clamp(17px,1.5vw,22px)] text-muted max-w-[780px] leading-snug mb-12">
-      <strong class="text-ink">pi-molagent</strong> bundles 12 skills covering the full
-      OPLS-AA parameterization, polymer building, LAMMPS data prep, DFT charge / dihedral
-      refinement, and plotting pipeline — plus steering content and HPC guards that keep
+      <strong class="text-ink">pi-molagent</strong> bundles <strong class="text-ink">26 skills</strong> across two
+      independent skillsets — a full <strong class="text-ink">OPLS-AA / LAMMPS</strong> pipeline
+      (parameterization, polymer building, data prep, DFT charges, dihedral fitting,
+      plotting) and a full <strong class="text-ink">Gaussian DFT / TDDFT</strong> input-build &
+      output-parse lifecycle — plus steering content and HPC guards that keep
       <a href="https://github.com/earendil-works/pi-mono" class="text-ink underline decoration-accent decoration-2 underline-offset-4">the pi coding agent</a>
       disciplined on login nodes.
     </p>
@@ -101,8 +103,8 @@
     <!-- Stats strip -->
     <div class="grid grid-cols-2 md:grid-cols-4 border-y border-line py-7">
       <div class="px-6 border-r border-line">
-        <div class="text-[36px] font-bold leading-none tracking-[-0.03em] mb-2">12 <span class="text-[18px] text-muted font-medium">skills</span></div>
-        <div class="font-mono text-[11px] text-muted uppercase tracking-wider">Pre-built pipelines</div>
+        <div class="text-[36px] font-bold leading-none tracking-[-0.03em] mb-2">26 <span class="text-[18px] text-muted font-medium">skills</span></div>
+        <div class="font-mono text-[11px] text-muted uppercase tracking-wider">12 OPLS · 14 Gaussian</div>
       </div>
       <div class="px-6 md:border-r border-line">
         <div class="text-[36px] font-bold leading-none tracking-[-0.03em] mb-2">3 <span class="text-[18px] text-muted font-medium">engines</span></div>
@@ -173,17 +175,28 @@
       <div class="section-num">01 · SKILLS</div>
       <div>
         <h2 class="text-[clamp(32px,4.5vw,56px)] font-bold leading-[1.0] tracking-[-0.03em] mb-5">
-          12 skills, <span class="text-accent">end-to-end</span> molecular pipelines.
+          26 skills, <span class="text-accent">two independent</span> skillsets.
         </h2>
-        <p class="text-[17px] text-muted max-w-[720px]">
+        <p class="text-[17px] text-muted max-w-[820px]">
           Each skill is a self-contained <span class="font-mono text-ink text-[15px]">SKILL.md</span>
           plus helper scripts. The pi agent loads them on demand when the task matches.
+          The OPLS-AA / LAMMPS pipeline and the Gaussian DFT / TDDFT lifecycle share no code or
+          config — use one, both, or extend either independently.
         </p>
       </div>
     </div>
 
-    <div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
-      <!-- skill cards -->
+    <!-- ============ Skillset A: OPLS-AA / LAMMPS ============ -->
+    <div class="flex items-baseline justify-between flex-wrap gap-4 mb-5 mt-2">
+      <h3 class="text-[22px] md:text-[26px] font-semibold tracking-tight">
+        <span class="font-mono text-accent text-[13px] mr-3">A</span>
+        OPLS-AA / LAMMPS workflow
+        <span class="font-mono text-muted text-[13px] ml-2">12 skills</span>
+      </h3>
+      <a href="#pipelines" class="font-mono text-[12px] text-muted hover:text-ink underline decoration-accent decoration-2 underline-offset-4">see pipelines ↓</a>
+    </div>
+
+    <div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-4 mb-14">
       <div class="card p-6">
         <div class="font-mono text-[11px] text-accent mb-2">STRUCTURE</div>
         <h3 class="text-[18px] font-semibold mb-2">structure-analyze</h3>
@@ -225,7 +238,7 @@
         <p class="text-[14px] text-muted">Extract and renumber molecules from bulk LAMMPS data.</p>
       </div>
       <div class="card p-6">
-        <div class="font-mono text-[11px] text-accent mb-2">QUANTUM</div>
+        <div class="font-mono text-[11px] text-accent mb-2">CHARGES</div>
         <h3 class="text-[18px] font-semibold mb-2">dft-charges</h3>
         <p class="text-[14px] text-muted">DFT charge derivation (Gaussian g16, Hirshfeld / RESP).</p>
       </div>
@@ -243,6 +256,98 @@
         <div class="font-mono text-[11px] text-accent mb-2">META</div>
         <h3 class="text-[18px] font-semibold mb-2">find-skills</h3>
         <p class="text-[14px] text-muted">List and describe available molagent skills.</p>
+      </div>
+    </div>
+
+    <!-- ============ Skillset B: Quantum (Gaussian) ============ -->
+    <div class="flex items-baseline justify-between flex-wrap gap-4 mb-2 mt-4">
+      <h3 class="text-[22px] md:text-[26px] font-semibold tracking-tight">
+        <span class="font-mono text-accent text-[13px] mr-3">B</span>
+        Quantum (Gaussian) workflow
+        <span class="font-mono text-muted text-[13px] ml-2">14 skills</span>
+      </h3>
+      <a href="docs.html#quantum" class="font-mono text-[12px] text-muted hover:text-ink underline decoration-accent decoration-2 underline-offset-4">full reference →</a>
+    </div>
+    <p class="text-[14px] text-muted max-w-[820px] mb-5">
+      Builders <em>write</em> <span class="font-mono text-ink text-[13px]">.gjf</span> files;
+      analyzers <em>read</em> <span class="font-mono text-ink text-[13px]">.log</span> files. The user runs
+      <span class="font-mono text-ink text-[13px]">g16</span> in between (SLURM template ships in steering/).
+      No login-node compute, no shared code with the OPLS skills.
+    </p>
+
+    <div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+      <!-- Step 1 -->
+      <div class="card p-6">
+        <div class="font-mono text-[11px] text-accent mb-2">1 · PRE-FLIGHT</div>
+        <h3 class="text-[18px] font-semibold mb-2">gaussian-structure-check</h3>
+        <p class="text-[14px] text-muted">Validate SMILES / xyz / pdb / mol2 … connectivity, fragments, charge &amp; multiplicity. Required before any builder.</p>
+      </div>
+      <!-- Step 2 — base builder -->
+      <div class="card p-6 ring-1 ring-accent/40">
+        <div class="font-mono text-[11px] text-accent mb-2">★ 2 · BUILDER</div>
+        <h3 class="text-[18px] font-semibold mb-2">gaussian-input-builder</h3>
+        <p class="text-[14px] text-muted">Generic .gjf writer. Validates functional / basis / solvent / dispersion against local DBs. Called by every 2-x skill.</p>
+      </div>
+      <div class="card p-6">
+        <div class="font-mono text-[11px] text-accent mb-2">2-0 · ENERGY</div>
+        <h3 class="text-[18px] font-semibold mb-2">gaussian-sp</h3>
+        <p class="text-[14px] text-muted">Single-point energy input — method / basis / solvent, no Opt, no Freq.</p>
+      </div>
+      <div class="card p-6">
+        <div class="font-mono text-[11px] text-accent mb-2">2-1 · FREQ</div>
+        <h3 class="text-[18px] font-semibold mb-2">gaussian-freq</h3>
+        <p class="text-[14px] text-muted">Frequency / thermochemistry input, with optional Opt. Feeds IR/Raman analysis.</p>
+      </div>
+      <div class="card p-6">
+        <div class="font-mono text-[11px] text-accent mb-2">2-2 · REPAIR</div>
+        <h3 class="text-[18px] font-semibold mb-2">gaussian-fix-imag</h3>
+        <p class="text-[14px] text-muted">Repair imaginary normal modes by displacing along eigenvectors. Iterative until all freqs real.</p>
+      </div>
+      <div class="card p-6">
+        <div class="font-mono text-[11px] text-accent mb-2">2-3 · TUNING</div>
+        <h3 class="text-[18px] font-semibold mb-2">gaussian-tuned-omega</h3>
+        <p class="text-[14px] text-muted">ω-tuning protocol for range-separated DFT (ωB97X-D, LC-ωPBE). IP / EA residual sweep.</p>
+      </div>
+      <div class="card p-6">
+        <div class="font-mono text-[11px] text-accent mb-2">2-4 · EXCITED</div>
+        <h3 class="text-[18px] font-semibold mb-2">gaussian-tddft</h3>
+        <p class="text-[14px] text-muted">TDDFT / TDA excited-state input. Singlet / triplet / spin-flip; root following.</p>
+      </div>
+      <div class="card p-6">
+        <div class="font-mono text-[11px] text-accent mb-2">2-5 · BINDING</div>
+        <h3 class="text-[18px] font-semibold mb-2">gaussian-deltae</h3>
+        <p class="text-[14px] text-muted">ΔE / interaction / binding / counterpoise (BSSE) inputs. Complex + per-fragment jobs.</p>
+      </div>
+      <div class="card p-6">
+        <div class="font-mono text-[11px] text-accent mb-2">2-6 · SCAN</div>
+        <h3 class="text-[18px] font-semibold mb-2">gaussian-scan</h3>
+        <p class="text-[14px] text-muted">PES scan inputs. 6 modes: relaxed / rigid / external / GIC / auto-GIC.</p>
+      </div>
+      <!-- Step 4 — analyzers -->
+      <div class="card p-6">
+        <div class="font-mono text-[11px] text-accent mb-2">4-0 · PARSER</div>
+        <h3 class="text-[18px] font-semibold mb-2">gaussian-parse-output</h3>
+        <p class="text-[14px] text-muted">Generic .log parser — status, energies, geometry, freqs, HOMO/LUMO, charges.</p>
+      </div>
+      <div class="card p-6">
+        <div class="font-mono text-[11px] text-accent mb-2">4-1 · SPECTRUM</div>
+        <h3 class="text-[18px] font-semibold mb-2">gaussian-ir-raman</h3>
+        <p class="text-[14px] text-muted">IR / Raman + scaling factors + Lorentzian / Gaussian broadening.</p>
+      </div>
+      <div class="card p-6">
+        <div class="font-mono text-[11px] text-accent mb-2">4-2 · UV-VIS</div>
+        <h3 class="text-[18px] font-semibold mb-2">gaussian-tddft-analysis</h3>
+        <p class="text-[14px] text-muted">UV-vis spectra, MO contributions, multi-calc comparison from TDDFT logs.</p>
+      </div>
+      <div class="card p-6">
+        <div class="font-mono text-[11px] text-accent mb-2">4-3 · BINDING</div>
+        <h3 class="text-[18px] font-semibold mb-2">gaussian-deltae-analysis</h3>
+        <p class="text-[14px] text-muted">Assemble final ΔE / binding energies (BSSE-corrected) from fragment .log files.</p>
+      </div>
+      <div class="card p-6">
+        <div class="font-mono text-[11px] text-accent mb-2">4-4 · SCAN</div>
+        <h3 class="text-[18px] font-semibold mb-2">gaussian-scan-analysis</h3>
+        <p class="text-[14px] text-muted">Energy vs scan coord, fit minima / TS, plot. Handles all 6 scan modes.</p>
       </div>
     </div>
   </div>
@@ -283,6 +388,9 @@
         </button>
         <button class="pipeline-tab" data-pipe="study" role="tab">
           <span class="text-accent">05</span> Full study (13×10)
+        </button>
+        <button class="pipeline-tab" data-pipe="tddft" role="tab">
+          <span class="text-accent">06</span> Excited-state DFT / TDDFT
         </button>
       </div>
 
@@ -532,6 +640,7 @@
     <nav class="flex flex-wrap gap-6 font-mono text-[12px] text-muted">
       <a href="docs.html#install" class="hover:text-ink">Install</a>
       <a href="docs.html#config" class="hover:text-ink">Config</a>
+      <a href="docs.html#quantum" class="hover:text-ink">Quantum</a>
       <a href="docs.html#steering" class="hover:text-ink">Steering</a>
       <a href="docs.html#migration" class="hover:text-ink">Migration</a>
       <a href="https://molagent.ai" class="hover:text-ink">molagent.ai ↗</a>
@@ -759,6 +868,43 @@ const PIPELINES = {
     classDef out fill:#0a0a0a,color:#fafaf7,stroke:#0a0a0a;
     class SA,PB,OP,DC,LP,SP1,SP2,MG,PS,DF star
     class POLS,SOLS,ANA out`,
+  },
+
+  tddft: {
+    title: 'Excited-state DFT / TDDFT — the Gaussian skillset end-to-end',
+    summary: 'A SMILES or geometry enters; an optimally-tuned-ω functional, a TDDFT calculation, and a broadened UV-vis spectrum come out. The agent <b>builds the .gjf and parses the .log</b> — the user runs g16 on SLURM in between. No login-node compute, no shared code with the OPLS pipeline.',
+    skills: ['gaussian-structure-check', 'gaussian-tuned-omega', 'gaussian-tddft', 'gaussian-tddft-analysis'],
+    decisions: [
+      'Always run gaussian-structure-check first — catches disconnected fragments, bad multiplicity, atom overlaps.',
+      'CT-prone systems (D–A chromophores, NFAs) → tune ω before TDDFT. Skip ω-tuning for routine valence excitations.',
+      'Resource match: %nprocshared = --ntasks, %mem ≤ --mem (leave 10–20 % headroom) — see steering/knowledge/gaussian.md.',
+      'Use solvent (SCRF) in the same model for both ω-tuning and TDDFT, or your tuning is meaningless.',
+    ],
+    steps: [
+      'gaussian-structure-check — SMILES → connectivity, fragments, charge / multiplicity.',
+      'gaussian-tuned-omega — ω sweep .gjfs, then (user runs the sweep) → pick optimal ω.',
+      'gaussian-tddft — build TDDFT input at the tuned ω with n states, singlet / triplet.',
+      'User submits g16 on SLURM (canonical template in steering/knowledge/gaussian.md).',
+      'gaussian-tddft-analysis — UV-vis spectrum + MO contributions + oscillator strengths.',
+      'Optional comparison run via gaussian-parse-output for quick energy / HOMO-LUMO checks.',
+    ],
+    diagram: `flowchart TD
+    IN(["SMILES or<br/>geometry .xyz"]) --> SC["<b>gaussian-structure-check</b><br/><span style='color:#6b6b68'>RDKit → OpenBabel fallback<br/>charge / multiplicity</span>"]
+    SC --> TO["<b>gaussian-tuned-omega</b><br/><span style='color:#6b6b68'>ω sweep .gjfs<br/>IP/EA residual</span>"]
+    TO -. user runs sweep .-> SLURM1[("SLURM<br/>ω sweep")]
+    SLURM1 --> OMEGA(["tuned-ω .gjf"])
+    OMEGA --> TD["<b>gaussian-tddft</b><br/><span style='color:#6b6b68'>N states, singlet/triplet<br/>SCRF if any</span>"]
+    TD -. user runs g16 .-> SLURM2[("SLURM<br/>TDDFT job")]
+    SLURM2 --> LOG(["tddft.log"])
+    LOG --> TA["<b>gaussian-tddft-analysis</b><br/><span style='color:#6b6b68'>UV-vis + MO contributions<br/>oscillator strengths</span>"]
+    TA --> UV(["UV-vis spectrum"])
+    LOG -. quick check .-> PO["<b>gaussian-parse-output</b><br/><span style='color:#6b6b68'>status, energies, HOMO/LUMO</span>"]
+    classDef star fill:#fff8f5,stroke:#ff4a1c,stroke-width:1.5px,color:#0a0a0a;
+    classDef user fill:#f3f2ec,stroke:#c9c6bc,color:#6b6b68;
+    classDef out fill:#0a0a0a,color:#fafaf7,stroke:#0a0a0a;
+    class SC,TO,TD,TA,PO star
+    class SLURM1,SLURM2 user
+    class UV,OMEGA,LOG out`,
   },
 };
 

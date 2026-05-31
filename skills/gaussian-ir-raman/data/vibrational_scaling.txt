@@ -1,0 +1,62 @@
+# vibrational_scaling_factors.txt
+# Local vibrational-frequency scaling-factor database for Gaussian-agent workflow.
+# Source: NIST CCCBDB precomputed vibrational scaling factors page:
+# https://cccbdb.nist.gov/vibscalejustx.asp
+# Format:
+# method | basis | scale_factor | aliases | source_notes
+# Notes:
+# - Values are harmonic vibrational frequency scaling factors.
+# - Exact method/basis lookup only; if not found, use --scale-factor manually or no scaling.
+# - Gaussian basis aliases are included where common, e.g. 6-31G(d,p) = 6-31G**.
+# - This file intentionally keeps only compact lookup entries needed by the code.
+
+[vibrational_scaling_factors]
+# B3LYP standard basis entries from NIST CCCBDB table
+B3LYP | STO-3G | 0.892 |  | NIST_CCCBDB_vibscalejustx
+B3LYP | 3-21G | 0.965 |  | NIST_CCCBDB_vibscalejustx
+B3LYP | 3-21G* | 0.962 | 3-21G(d) | NIST_CCCBDB_vibscalejustx
+B3LYP | 6-31G | 0.962 |  | NIST_CCCBDB_vibscalejustx
+B3LYP | 6-31G* | 0.960 | 6-31G(d) | NIST_CCCBDB_vibscalejustx
+B3LYP | 6-31G** | 0.961 | 6-31G(d,p) | NIST_CCCBDB_vibscalejustx
+B3LYP | 6-31+G** | 0.964 | 6-31+G(d,p) | NIST_CCCBDB_vibscalejustx
+B3LYP | 6-311G* | 0.966 | 6-311G(d) | NIST_CCCBDB_vibscalejustx
+B3LYP | 6-311G** | 0.967 | 6-311G(d,p) | NIST_CCCBDB_vibscalejustx
+B3LYP | 6-31G(2df,p) | 0.965 |  | NIST_CCCBDB_vibscalejustx
+B3LYP | 6-311+G(3df,2p) | 0.967 |  | NIST_CCCBDB_vibscalejustx
+B3LYP | 6-311+G(3df,2pd) | 0.964 |  | NIST_CCCBDB_vibscalejustx
+B3LYP | TZVP | 0.965 |  | NIST_CCCBDB_vibscalejustx
+B3LYP | cc-pVDZ | 0.970 |  | NIST_CCCBDB_vibscalejustx
+B3LYP | cc-pVTZ | 0.967 |  | NIST_CCCBDB_vibscalejustx
+B3LYP | cc-pVQZ | 0.969 |  | NIST_CCCBDB_vibscalejustx
+B3LYP | aug-cc-pVDZ | 0.970 |  | NIST_CCCBDB_vibscalejustx
+B3LYP | aug-cc-pVTZ | 0.968 |  | NIST_CCCBDB_vibscalejustx
+B3LYP | aug-cc-pVQZ | 0.969 |  | NIST_CCCBDB_vibscalejustx
+B3LYP | cc-pV(T+d)Z | 0.965 |  | NIST_CCCBDB_vibscalejustx
+B3LYP | Sadlej_pVTZ | 0.972 |  | NIST_CCCBDB_vibscalejustx
+B3LYP | LANL2DZ | 0.961 |  | NIST_CCCBDB_vibscalejustx_ECP_table
+B3LYP | SDD | 0.961 |  | NIST_CCCBDB_vibscalejustx_ECP_table
+
+# Common DFT entries from NIST CCCBDB table
+M06-2X | 6-31G* | 0.947 | M062X/6-31G(d), M06-2X/6-31G(d) | NIST_CCCBDB_vibscalejustx
+M06-2X | 6-31G** | 0.950 | M062X/6-31G(d,p), M06-2X/6-31G(d,p) | NIST_CCCBDB_vibscalejustx
+M06-2X | 6-31+G** | 0.952 | M062X/6-31+G(d,p), M06-2X/6-31+G(d,p) | NIST_CCCBDB_vibscalejustx
+M06-2X | cc-pVDZ | 0.946 | M062X/cc-pVDZ | NIST_CCCBDB_vibscalejustx
+M06-2X | cc-pVTZ | 0.955 | M062X/cc-pVTZ | NIST_CCCBDB_vibscalejustx
+M06-2X | aug-cc-pVDZ | 0.956 | M062X/aug-cc-pVDZ | NIST_CCCBDB_vibscalejustx
+PBE1PBE | 6-31G* | 0.950 | PBE0/6-31G(d), PBE1PBE/6-31G(d) | NIST_CCCBDB_vibscalejustx
+PBE1PBE | 6-31G** | 0.953 | PBE0/6-31G(d,p), PBE1PBE/6-31G(d,p) | NIST_CCCBDB_vibscalejustx
+PBE1PBE | 6-31+G** | 0.955 | PBE0/6-31+G(d,p), PBE1PBE/6-31+G(d,p) | NIST_CCCBDB_vibscalejustx
+PBEPBE | 6-31G* | 0.986 | PBE/6-31G(d), PBEPBE/6-31G(d) | NIST_CCCBDB_vibscalejustx
+PBEPBE | 6-31G** | 0.986 | PBE/6-31G(d,p), PBEPBE/6-31G(d,p) | NIST_CCCBDB_vibscalejustx
+wB97X-D | 6-31G* | 0.949 | WB97XD/6-31G(d), wB97XD/6-31G(d) | NIST_CCCBDB_vibscalejustx
+wB97X-D | 6-31G** | 0.952 | WB97XD/6-31G(d,p), wB97XD/6-31G(d,p) | NIST_CCCBDB_vibscalejustx
+wB97X-D | cc-pVDZ | 0.955 | WB97XD/cc-pVDZ, wB97XD/cc-pVDZ | NIST_CCCBDB_vibscalejustx
+wB97X-D | cc-pVTZ | 0.953 | WB97XD/cc-pVTZ, wB97XD/cc-pVTZ | NIST_CCCBDB_vibscalejustx
+
+# HF/MP2 common entries from NIST CCCBDB table
+HF | 6-31G* | 0.899 | HF/6-31G(d) | NIST_CCCBDB_vibscalejustx
+HF | 6-31G** | 0.903 | HF/6-31G(d,p) | NIST_CCCBDB_vibscalejustx
+HF | 6-31+G** | 0.904 | HF/6-31+G(d,p) | NIST_CCCBDB_vibscalejustx
+MP2 | 6-31G* | 0.943 | MP2/6-31G(d) | NIST_CCCBDB_vibscalejustx
+MP2 | 6-31G** | 0.937 | MP2/6-31G(d,p) | NIST_CCCBDB_vibscalejustx
+MP2 | 6-31+G** | 0.941 | MP2/6-31+G(d,p) | NIST_CCCBDB_vibscalejustx
