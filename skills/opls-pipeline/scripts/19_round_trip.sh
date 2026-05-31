@@ -16,7 +16,7 @@
 # Produces <out.lmp> which should match the original final.lmp in every
 # bonded + LJ coefficient (atom-instance level).
 set -e
-VMD=/home/u20/ssaiev/vmd/bin/vmd
+VMD=${VMD:-/home/u20/ssaiev/vmd/bin/vmd}
 HERE=$(dirname "$(readlink -f "$0")")
 
 IN=$1

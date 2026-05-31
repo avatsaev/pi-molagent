@@ -15,7 +15,7 @@
 #   col 6 as the type discriminator.
 set -e
 
-VMD=/home/u20/ssaiev/vmd/bin/vmd
+VMD=${VMD:-/home/u20/ssaiev/vmd/bin/vmd}
 if [ ! -x "$VMD" ]; then
     echo "ERROR: VMD not found at $VMD" >&2
     exit 2

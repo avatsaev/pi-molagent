@@ -223,6 +223,11 @@ PYEOF
         esac
         EMBED_SCRIPT="$SMI_JOB_DIR/.slurm/embed_trimer.slurm"
         EMBED_LOG="$SMI_JOB_DIR/.slurm/embed_trimer.log"
+        # Container + LigParGen env locations: override via env vars.
+        # Defaults are the Puma-cluster install paths.
+        BOSS_SIF="${BOSS_SIF:-/home/u20/ssaiev/boss_runtime.sif}"
+        LIGPARGEN_PY="${LIGPARGEN_PY:-/home/u20/ssaiev/miniconda3/envs/ligpargen/bin/python3}"
+        LIGPARGEN_BIN="${LIGPARGEN_BIN:-$(dirname "$LIGPARGEN_PY")}"
         cat > "$EMBED_SCRIPT" <<EOF
 #!/bin/bash
 #SBATCH --job-name=embed_trimer_${BASESTEM}
@@ -237,9 +242,9 @@ $SLURM_DIRECTIVES
 APPTAINER=\$(command -v apptainer || command -v singularity)
 "\$APPTAINER" exec \\
     --bind /home,/xdisk \\
-    --env PATH=/home/u20/ssaiev/miniconda3/envs/ligpargen/bin:/usr/bin:/bin \\
-    /home/u20/ssaiev/boss_runtime.sif \\
-    /home/u20/ssaiev/miniconda3/envs/ligpargen/bin/python3 \\
+    --env PATH=$LIGPARGEN_BIN:/usr/bin:/bin \\
+    $BOSS_SIF \\
+    $LIGPARGEN_PY \\
     "$SCRIPTS/09c_smiles_trimer_embed.py" \\
     "$INPUT_SAN" --head $HEAD_ID --tail $TAIL_ID \\
     --n-monomers $N_MONOMERS --output "$TRIMER_MOL2"

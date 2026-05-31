@@ -33,7 +33,7 @@ done
 # failure paths (set -e + EXIT trap). Prevents the leak Defect #4 documented.
 trap 'rm -f "$WORKDIR/final.lmp.tmp"' EXIT
 
-SCRIPTS=/home/avatsaev/DEV/pi-molagent/skills/opls-pipeline/scripts
+SCRIPTS="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DESIGN=$WORKDIR/design.json
 [ ! -f "$DESIGN" ] && { echo "No design.json in $WORKDIR" >&2; exit 2; }
 
