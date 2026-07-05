@@ -171,6 +171,43 @@ def final_geometry_from_text(text: str) -> List[Atom]:
     return blocks[-1] if blocks else []
 
 
+def parse_completed_scan_point_geometries(text: str) -> List[List[Atom]]:
+    """Return the latest orientation block before each optimized scan point.
+
+    Gaussian relaxed scans are written as one long output containing many
+    optimization subjobs.  The final geometry for a scan point is the latest
+    orientation block before a successful optimization marker.  Gaussian wording
+    varies (for example "Optimization completed." vs "Optimization completed on
+    the basis of negligible forces."), so match the stable substring.
+    """
+    lines = text.splitlines()
+    latest: List[Atom] = []
+    geometries: List[List[Atom]] = []
+    i = 0
+    while i < len(lines):
+        if re.search(r"Standard orientation:|Input orientation:|Z-Matrix orientation:", lines[i]):
+            header = lines[i].split(":", 1)[0].strip()
+            block_text = "\n".join(lines[i:])
+            blocks = parse_orientation_blocks(block_text, header)
+            if blocks:
+                latest = blocks[0]
+            # Skip over this orientation table for speed/readability.
+            j = i + 1
+            dash_count = 0
+            while j < len(lines):
+                if re.match(r"\s*-{5,}\s*$", lines[j]):
+                    dash_count += 1
+                    if dash_count >= 3:
+                        break
+                j += 1
+            i = j
+        elif "Optimization completed" in lines[i]:
+            if latest:
+                geometries.append(latest)
+        i += 1
+    return geometries
+
+
 def parse_scf_energies(text: str) -> List[float]:
     vals = []
     for m in re.finditer(r"SCF Done:\s+E\([^)]*\)\s*=\s*([-+]?\d+\.\d+(?:[DEde][-+]?\d+)?)", text):
@@ -364,6 +401,7 @@ def parse_single_gaussian_scan_log(log_path: Path, manifest: Dict[str, object], 
     energies = stationary or parse_scf_energies(text)
     normal = "Normal termination" in text
     geom = final_geometry_from_text(text)
+    point_geometries = parse_completed_scan_point_geometries(text)
     freq_blocks = parse_frequency_blocks(text)
     global_n_imag, global_lowest = parse_frequencies(text)
     points: List[PointResult] = []
@@ -396,6 +434,14 @@ def parse_single_gaussian_scan_log(log_path: Path, manifest: Dict[str, object], 
                 warn.append("Frequency data could not be mapped cleanly to every scan point; final/global frequency data are assigned only to this final point.")
             else:
                 warn.append("Frequency data could not be mapped cleanly to this scan point; n_imaginary is NA, not zero.")
+        if idx < len(point_geometries):
+            point_geom = point_geometries[idx]
+        elif idx == len(energies) - 1:
+            point_geom = geom
+            warn.append("Per-point geometry was not found for this scan point; using final log geometry as fallback.")
+        else:
+            point_geom = []
+            warn.append("Per-point geometry was not found for this scan point; geometry extraction is unavailable for this point.")
         points.append(PointResult(
             scan_index=idx,
             coordinate_value=cv,
@@ -409,7 +455,7 @@ def parse_single_gaussian_scan_log(log_path: Path, manifest: Dict[str, object], 
             n_imaginary=n_imag,
             lowest_frequency_cm1=lowest,
             converged_opt=True if stationary else None,
-            final_geometry=geom if idx == len(energies) - 1 else [],
+            final_geometry=point_geom,
             warnings=warn,
         ))
     return points
@@ -466,7 +512,9 @@ def analyze_scan(path: Path, label: Optional[str] = None, reference: str = "mini
     dataset_label = label or sanitize_name(path.stem.replace("_scan_manifest", ""))
     notes = [str(x) for x in manifest.get("notes", []) or []]
     points: List[PointResult] = []
-    if len(jobs) == 1 and path.suffix.lower() == ".json" and scan_mode in {"relaxed", "rigid-gaussian", "gic-relaxed", "auto-gic-relaxed"}:
+    if path.suffix.lower() in {".log", ".out"}:
+        points = parse_single_gaussian_scan_log(path, manifest, [])
+    elif len(jobs) == 1 and path.suffix.lower() == ".json" and scan_mode in {"relaxed", "rigid-gaussian", "gic-relaxed", "auto-gic-relaxed"}:
         job = jobs[0]
         if isinstance(job, dict):
             out = find_output_path(path, str(job.get("expected_output_file", "")), str(job.get("input_file", "")))
