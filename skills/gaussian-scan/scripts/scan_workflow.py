@@ -428,6 +428,36 @@ def parse_orientation_blocks(text: str, orientation_name: str) -> List[List[Atom
     return blocks
 
 
+def _looks_like_gaussian_output_not_route(line: str) -> bool:
+    """Return True for Gaussian output/archive lines that must not enter a route.
+
+    Gaussian outputs often echo the route and then continue with Link 1 archive
+    records, dashed separators, symbolic Z-matrix text, and coordinate tables
+    without a blank line.  Those lines are output records, not route
+    continuation lines.
+    """
+    s = line.strip()
+    if not s:
+        return True
+    if re.match(r"^-{5,}$", s):
+        return True
+    if re.match(r"^\d+/", s):
+        return True
+    if re.search(r"\b(Leave Link|Enter |Symbolic Z-matrix|Charge\s*=|Multiplicity\s*=|Standard orientation|Input orientation|Z-Matrix orientation)\b", s, re.I):
+        return True
+    if re.match(r"^[A-Z][a-z]?\s+[-+]?\d+(?:\.\d*)?(?:[DEde][-+]?\d+)?\s+[-+]?\d", s):
+        return True
+    return False
+
+
+def _repair_gaussian_route_wraps(route: str) -> str:
+    """Repair common Gaussian output line wraps inside route keywords."""
+    repaired = re.sub(r"\bN\s+oSymm\b", "NoSymm", route, flags=re.I)
+    repaired = re.sub(r"\bN\s+oVarAcc\b", "NoVarAcc", repaired, flags=re.I)
+    repaired = re.sub(r"\bN\s+oGuess\b", "NoGuess", repaired, flags=re.I)
+    return repaired
+
+
 def extract_route_from_output(text: str) -> str:
     candidates: List[str] = []
     lines = text.splitlines()
@@ -436,10 +466,11 @@ def extract_route_from_output(text: str) -> str:
             continue
         block = [line.strip()]
         for j in range(i + 1, len(lines)):
-            if not lines[j].strip() or lines[j].lstrip().startswith("#"):
+            nxt = lines[j]
+            if not nxt.strip() or nxt.lstrip().startswith("#") or _looks_like_gaussian_output_not_route(nxt):
                 break
-            block.append(lines[j].strip())
-        route = " ".join(block)
+            block.append(nxt.strip())
+        route = _repair_gaussian_route_wraps(" ".join(block))
         body = strip_route_prefix(route)
         if re.match(r"^\d+/", body):
             continue
