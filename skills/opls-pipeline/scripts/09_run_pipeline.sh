@@ -47,6 +47,7 @@ PARTITION="wf"
 RESPREFIX="FRG"
 NO_POLYMER_AUTO=0
 N_MONOMERS=3
+FORCE_FRAGMENT=0
 
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -54,6 +55,7 @@ while [ $# -gt 0 ]; do
         --resname-prefix) RESPREFIX=$2; shift 2;;
         --no-polymer-auto) NO_POLYMER_AUTO=1; shift;;
         --n-monomers) N_MONOMERS=$2; shift 2;;
+        --force-fragment) FORCE_FRAGMENT=1; shift;;
         *) if [ -z "$INPUT" ]; then INPUT=$1; elif [ -z "$WORKDIR" ]; then WORKDIR=$1; fi; shift;;
     esac
 done
@@ -278,6 +280,7 @@ fi
 # 1. Design + preflight
 echo "[1/4] auto-design + preflight"
 python3 "$SCRIPTS/08_auto_design.py" "$INPUT_ABS" "$WORKDIR/design.json" \
+    $([ "$FORCE_FRAGMENT" -eq 1 ] && echo --force-fragment) \
     > "$WORKDIR/design.log" 2>&1
 python3 "$SCRIPTS/04_preflight_cuts.py" "$WORKDIR/design.json" \
     > "$WORKDIR/preflight.log" 2>&1
@@ -331,6 +334,83 @@ for m in "$WORKDIR"/*.mol2; do
     echo -e "${name}\t${jobid}\tSUBMITTED" >> "$WORKDIR/jobs.manifest"
     echo "    $name → job $jobid"
 done
+
+# 3b. Whole-first validation + automatic fragmentation fallback.
+#     If the design is the single whole molecule, wait for its LigParGen job,
+#     validate the output, and if BOSS failed (missing / truncated .lmp) remove
+#     the stale whole artifacts, re-design with --force-fragment, and resubmit
+#     fragment jobs. Deterministic — the caller makes no runtime decision.
+IS_WHOLE=$(python3 -c "import json; d=json.load(open('$WORKDIR/design.json')); print('yes' if [f['name'] for f in d['fragments']]==['whole'] else 'no')")
+if [ "$IS_WHOLE" = "yes" ] && [ "$FORCE_FRAGMENT" -ne 1 ]; then
+    WJOB=$(awk '$1=="whole"{print $2}' "$WORKDIR/jobs.manifest")
+    echo "[3b/4] whole-molecule attempt: waiting for LigParGen job $WJOB ..."
+    case "$PARTITION" in oce|ocelote) WCLUSTER=ocelote;; *) WCLUSTER=puma;; esac
+    . /usr/local/bin/slurm-selector.sh "$WCLUSTER" >/dev/null 2>&1 || true
+    tries=0
+    while [ -n "$(squeue -h -j "$WJOB" -o %T 2>/dev/null)" ]; do
+        sleep 5
+        tries=$((tries + 1))
+        if [ "$tries" -ge 480 ]; then break; fi
+    done
+    NEXP=$(awk '/@<TRIPOS>MOLECULE/{getline; getline; print $1; exit}' "$INPUT_ABS")
+    WVALID=$(python3 - "$WORKDIR/whole.lammps.lmp" "$NEXP" <<'PYCHK'
+import sys, re
+p, nexp = sys.argv[1], int(sys.argv[2])
+try:
+    txt = open(p).read()
+except FileNotFoundError:
+    print("MISSING"); raise SystemExit
+m = re.search(r'^\s*(\d+)\s+atoms', txt, re.M)
+n = int(m.group(1)) if m else -1
+have = all(s in txt for s in ("Masses", "Atoms", "Bonds"))
+print("OK" if (n == nexp and have) else "BAD(atoms=%d,exp=%d,sections=%s)" % (n, nexp, have))
+PYCHK
+)
+    if [ "$WVALID" = "OK" ]; then
+        echo "    whole attempt OK ($NEXP atoms) — proceeding as whole molecule"
+    else
+        echo "    whole attempt FAILED: $WVALID — falling back to fragmentation"
+        rm -f "$WORKDIR"/whole.mol2 "$WORKDIR"/whole.lammps.lmp "$WORKDIR"/whole.*.lmp
+        python3 "$SCRIPTS/08_auto_design.py" "$INPUT_ABS" "$WORKDIR/design.json" \
+            --force-fragment > "$WORKDIR/design.log" 2>&1
+        python3 "$SCRIPTS/04_preflight_cuts.py" "$WORKDIR/design.json" \
+            > "$WORKDIR/preflight.log" 2>&1
+        if ! grep -q '^PREFLIGHT: PASS' "$WORKDIR/preflight.log"; then
+            echo "PREFLIGHT FAILED (fallback) — see $WORKDIR/preflight.log" >&2; exit 3
+        fi
+        python3 <<PYCARVE
+import json, subprocess, os, shutil
+design = json.load(open("$WORKDIR/design.json"))
+inp = design["input_mol2"]
+for f in design["fragments"]:
+    name = f["name"]; cuts = f["cuts"]
+    if not cuts:
+        shutil.copy(inp, os.path.join("$WORKDIR", f"{name}.mol2")); continue
+    args = ["python3", "$SCRIPTS/03_fragment_v2.py", inp, "$WORKDIR", "--name", name]
+    for c in cuts:
+        args += ["--cut", str(c["a"]), str(c["b"]), "--keep-side", c["keep"]]
+    r = subprocess.run(args, capture_output=True, text=True)
+    if r.returncode != 0:
+        print("CARVE FAIL", name); print(r.stdout); print(r.stderr); raise SystemExit(1)
+    print(f"    (fallback) carved {name} ({len(cuts)} cuts)")
+PYCARVE
+        > "$WORKDIR/jobs.manifest"
+        for m in "$WORKDIR"/*.mol2; do
+            name=$(basename "$m" .mol2)
+            [ "$name" = "$(basename "$INPUT" .mol2)" ] && continue
+            [ "$name" = "$SANITIZED_STEM" ] && continue
+            [ "$name" = "$INPUT_ABS_STEM" ] && continue
+            rn="${RESPREFIX:0:1}$(printf '%02d' $RANDOM | head -c2)"
+            out=$(bash "$LIGPAR_SKILL/parameterize.sh" \
+                    --input "$m" --molname "$name" --resname "$rn" \
+                    --formats lammps,boss --outdir "$WORKDIR" \
+                    --partition "$PARTITION" 2>&1)
+            jobid=$(echo "$out" | awk -F= '/^JOB_ID=/{print $2}')
+            echo -e "${name}\t${jobid}\tSUBMITTED" >> "$WORKDIR/jobs.manifest"
+            echo "    (fallback) $name → job $jobid"
+        done
+    fi
+fi
 
 # 4. Done — leave manifest for finalizer
 echo "[4/4] submissions complete"

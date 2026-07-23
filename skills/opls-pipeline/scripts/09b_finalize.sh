@@ -109,6 +109,12 @@ if [ "$IS_WHOLE" = "yes" ]; then
         python3 "$SCRIPTS/18_apply_harmonic_impropers.py" "$WORKDIR/final.lmp" \
             > "$WORKDIR/imp_harmonic.log" 2>&1
     fi
+    # Deduplicate improper types (lossless): merge types sharing coefficient +
+    # atom-type signature so the whole and fragmented paths emit the same
+    # minimal improper set. After 17 (center at pos 1) + improper-style step.
+    python3 "$SCRIPTS/23_dedupe_impropers.py" "$WORKDIR/final.lmp" \
+        "$WORKDIR/final.lmp.tmp" > "$WORKDIR/dedupe_imp.log" 2>&1 \
+        && mv "$WORKDIR/final.lmp.tmp" "$WORKDIR/final.lmp"
     python3 "$SCRIPTS/13_write_named_mol2.py" "$WORKDIR/final.lmp" \
         "$INPUT_MOL2" "$WORKDIR/final.mol2" > "$WORKDIR/named_mol2.log" 2>&1
     python3 "$SCRIPTS/18_export_FF_from_lmp.py" "$WORKDIR/final.lmp" \
@@ -170,6 +176,12 @@ PYEOF
         python3 "$SCRIPTS/18_apply_harmonic_impropers.py" "$WORKDIR/final.lmp" \
             > "$WORKDIR/imp_harmonic.log" 2>&1
     fi
+    # Deduplicate improper types (lossless): merge types sharing coefficient +
+    # atom-type signature so the whole and fragmented paths emit the same
+    # minimal improper set. After 17 (center at pos 1) + improper-style step.
+    python3 "$SCRIPTS/23_dedupe_impropers.py" "$WORKDIR/final.lmp" \
+        "$WORKDIR/final.lmp.tmp" > "$WORKDIR/dedupe_imp.log" 2>&1 \
+        && mv "$WORKDIR/final.lmp.tmp" "$WORKDIR/final.lmp"
     python3 "$SCRIPTS/13_write_named_mol2.py" "$WORKDIR/final.lmp" \
         "$INPUT_MOL2" "$WORKDIR/final.mol2" > "$WORKDIR/named_mol2.log" 2>&1
     # Patched: produce final.data analogous to whole branch. skeleton.data
