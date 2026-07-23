@@ -22,7 +22,7 @@ molecule (solvent, small drug, monomer fragment).
 
 Run the dual-tool SMILES check:
 ```bash
-bash ~/.claude/skills/ligpargen-from-mol/scripts/mol_to_smiles.sh <input>
+bash ligpargen-from-mol/scripts/mol_to_smiles.sh <input>
 ```
 where `<input>` is either an absolute file path or the literal string
 `smiles:<SMILES>` (e.g. `smiles:CCCCCC`).
@@ -81,7 +81,7 @@ use lammps only.
 ### Step 3 — Pick the SLURM partition based on live load
 
 ```bash
-bash ~/.claude/skills/ligpargen-from-mol/scripts/pick_partition.sh
+bash ligpargen-from-mol/scripts/pick_partition.sh
 ```
 
 This script queries `va` and `job-limits jlbredas` (Puma + Ocelote),
@@ -98,7 +98,7 @@ Show the recommendation to the user; proceed unless they redirect.
 ### Step 4 — Submit and monitor
 
 ```bash
-bash ~/.claude/skills/ligpargen-from-mol/scripts/parameterize.sh \
+bash ligpargen-from-mol/scripts/parameterize.sh \
      --smiles "<canonical SMILES from step 1>" \
      --molname "<mol name>" \
      --resname "<3-letter residue>" \

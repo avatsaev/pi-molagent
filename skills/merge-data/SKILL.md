@@ -18,7 +18,7 @@ Compared to LAMMPS `read_data add merge`: ~10× faster (no subprocess + minimiza
 ## Invocation
 
 ```bash
-python3 ~/.claude/skills/merge-data/scripts/merge.py A.data B.data -o merged.data \
+python3 merge-data/scripts/merge.py A.data B.data -o merged.data \
     [--overlap-cutoff 3.0] [--box Lx,Ly,Lz] [--no-wrap] [--no-autoswap]
 ```
 

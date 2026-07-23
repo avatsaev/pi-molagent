@@ -51,8 +51,8 @@ atoms >  200 → fragment + bridges → LigParGen per frag → compressors → V
 | `07_charges_from_log.py` | import DFT CM5 charges (fixes per-fragment issue) |
 | `bench_whole_vs_fragmented.py` | regression comparator |
 
-Low-level LigParGen call: `~/.claude/skills/ligpargen-from-mol/scripts/parameterize.sh` (apptainer + SLURM).
-Structural audit: `~/.claude/skills/structure-analyze/scripts/describe_molecule.py`.
+Low-level LigParGen call: `ligpargen-from-mol/scripts/parameterize.sh` (apptainer + SLURM).
+Structural audit: `structure-analyze/scripts/describe_molecule.py`.
 
 ## Fundamental constraints
 

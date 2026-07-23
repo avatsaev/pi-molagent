@@ -386,7 +386,7 @@ def collect(run_root, interactive=True, stage_suffix=""):
                      ("Next step",
                       "Review the heatmaps + best-PES plots. If you accept the auto-picks, "
                       "rerun fit with `--use-sweep-best`:\n\n"
-                      "    python3 ~/.claude/skills/dihedral-fit-pipeline/scripts/Fitting.py "
+                      "    python3 dihedral-fit-pipeline/scripts/Fitting.py "
                       "--run-root <root> --mode auto\n\n"
                       "If you want a different (T, K) for any path, edit `best_choices.json` "
                       "before running fit."),

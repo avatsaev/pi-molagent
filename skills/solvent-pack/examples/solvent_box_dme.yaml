@@ -1,6 +1,6 @@
 # solvent-pack: 500 DME at 0.87 g/cm^3 cubic, randomize OFF.
 # Drop in the directory containing your DME molecule.data and run:
-#   python3 ~/.claude/skills/solvent-pack/scripts/pack.py --config solvent_box_dme.yaml
+#   python3 solvent-pack/scripts/pack.py --config solvent_box_dme.yaml
 
 input:             molecule.data
 output:            dme_500_087.data

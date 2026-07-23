@@ -17,7 +17,7 @@ User asks to:
 **STEP 1 — Validate the box (mandatory first step):**
 
 ```bash
-python3 ~/.claude/skills/wrap-unwrap/scripts/validate_box.py <input_file>
+python3 wrap-unwrap/scripts/validate_box.py <input_file>
 ```
 
 Exit codes:
@@ -28,11 +28,11 @@ Exit codes:
 
 ```bash
 # Wrap: all atoms into [box_lo, box_hi). Image flags accumulate.
-python3 ~/.claude/skills/wrap-unwrap/scripts/wrap.py <input> -o <output> \
+python3 wrap-unwrap/scripts/wrap.py <input> -o <output> \
     [--box Lx,Ly,Lz | --box-lo a,b,c --box-hi a,b,c]
 
 # Unwrap: every molecule becomes contiguous. Image flags zeroed in output.
-python3 ~/.claude/skills/wrap-unwrap/scripts/unwrap.py <input> -o <output> \
+python3 wrap-unwrap/scripts/unwrap.py <input> -o <output> \
     [--box ... ] [--bonds <file>] [--no-strict]
 ```
 
@@ -86,7 +86,7 @@ python3 .../unwrap.py crystal_polymer.data --no-strict -o crystal_unwrapped.data
 ## Files
 
 ```
-~/.claude/skills/wrap-unwrap/
+wrap-unwrap/
 ├── SKILL.md                    (this file)
 └── scripts/
     ├── validate_box.py         (step 1 — call first)

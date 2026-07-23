@@ -11,13 +11,13 @@ Both paths go through VMD/TopoTools for topology perception and then apply the c
 
 Designed for the UArizona HPC (Puma / Ocelote). Orchestration runs on the login node (stdlib-only Python + shell); compute goes to SLURM.
 
-| Component | Version | Where | Notes |
-|---|---|---|---|
-| Python 3 | ≥ 3.8 | login + compute | standard library only on login; no numpy / rdkit / openbabel / torch |
-| VMD + TopoTools | 1.9.4 | `/home/u20/ssaiev/vmd/bin/vmd` | topology perception |
-| LigParGen 2.1 + BOSS 5.1 | in apptainer | `/home/u20/ssaiev/boss_runtime.sif` | OPLS-AA parameter generation. Invoked through sibling `ligpargen-from-mol` skill |
-| apptainer (or singularity) | system | `/usr/bin/apptainer` | runs boss_runtime |
-| SLURM | system | `sbatch` | Account: `jlbredas` |
+| Component                  | Version      | Where                               | Notes                                                                            |
+| -------------------------- | ------------ | ----------------------------------- | -------------------------------------------------------------------------------- |
+| Python 3                   | ≥ 3.8        | login + compute                     | standard library only on login; no numpy / rdkit / openbabel / torch             |
+| VMD + TopoTools            | 1.9.4        | `/home/u20/ssaiev/vmd/bin/vmd`      | topology perception                                                              |
+| LigParGen 2.1 + BOSS 5.1   | in apptainer | `/home/u20/ssaiev/boss_runtime.sif` | OPLS-AA parameter generation. Invoked through sibling `ligpargen-from-mol` skill |
+| apptainer (or singularity) | system       | `/usr/bin/apptainer`                | runs boss_runtime                                                                |
+| SLURM                      | system       | `sbatch`                            | Account: `jlbredas`                                                              |
 
 No `pip install` required — orchestration scripts only use the Python standard library.
 
@@ -28,8 +28,8 @@ No `pip install` required — orchestration scripts only use the Python standard
 
 ## Install / deploy
 
-1. Copy `opls-pipeline/` into `~/.claude/skills/` on the target account.
-2. Verify sibling skills: `~/.claude/skills/structure-analyze/` and `~/.claude/skills/ligpargen-from-mol/` exist.
+1. Copy `opls-pipeline/` into `` on the target account.
+2. Verify sibling skills: `structure-analyze/` and `ligpargen-from-mol/` exist.
 3. Verify VMD: `/home/u20/ssaiev/vmd/bin/vmd -dispdev text -e /dev/null 2>&1 | head -3` should print VMD banner.
 4. Verify BOSS container: `apptainer exec /home/u20/ssaiev/boss_runtime.sif ligpargen --help 2>&1 | head -3` should print help.
 5. Verify SLURM: `va` (your allocation), `job-limits jlbredas` (CPU/mem headroom).
@@ -42,17 +42,18 @@ For a molecule `molecule.mol2`:
 
 ```bash
 # Phase A — auto-design → carve → submit LigParGen SLURM jobs
-bash ~/.claude/skills/opls-pipeline/scripts/09_run_pipeline.sh \
+bash opls-pipeline/scripts/09_run_pipeline.sh \
     molecule.mol2 workdir/ --partition hp --resname-prefix MOL
 
 # Wait for jobs: squeue -u $USER
 
 # Phase B — validate, compress, VMD, stitch, write final.lmp + final.mol2
-bash ~/.claude/skills/opls-pipeline/scripts/09b_finalize.sh \
+bash opls-pipeline/scripts/09b_finalize.sh \
     workdir/ --R 2 --best-available
 ```
 
 Output:
+
 - `workdir/final.lmp` — LAMMPS data file (masses, coefficients, atoms, bonds, angles, dihedrals, impropers)
 - `workdir/final.mol2` — same geometry + chem-env atom names (for Materials Studio / VMD visualization)
 
@@ -110,26 +111,30 @@ Every input is treated as a single molecule.
                     final.lmp + final.mol2
 ```
 
-**Why both paths run VMD on the *original* mol2:** the compressor re-emits a mol2 with different atom/bond ordering; VMD's `guessimpropers` running on that compressor-mol2 picks the wrong central atom for aromatic impropers. Running VMD on the original preserves the correct ordering (central atom at LAMMPS position 1, required by harmonic / class2 improper styles and good practice for cvff).
+**Why both paths run VMD on the _original_ mol2:** the compressor re-emits a mol2 with different atom/bond ordering; VMD's `guessimpropers` running on that compressor-mol2 picks the wrong central atom for aromatic impropers. Running VMD on the original preserves the correct ordering (central atom at LAMMPS position 1, required by harmonic / class2 improper styles and good practice for cvff).
 
 ## Scripts reference
 
 All in `scripts/`. Numbered roughly in order of invocation.
 
 **User-facing drivers:**
+
 - `09_run_pipeline.sh` — Phase A: design + carve + submit LigParGen.
 - `09b_finalize.sh` — Phase B: validate + compress + VMD + stitch/apply + write final.
 
 **Design & fragmentation:**
+
 - `08_auto_design.py` — chooses cuts + bridge fragments. Writes `design.json`.
 - `03_fragment_v2.py` — carves one fragment with cap H placement.
 - `04_preflight_cuts.py` — graph-only validator (coverage + 2R+1 cap separation + size cap). Must PASS before SLURM.
 
 **Topology perception:**
+
 - `10_vmd_convert.sh` — VMD on original mol2 → LAMMPS data (fragmented path).
 - `15_vmd_whole_typed.sh` — VMD on original mol2 + rename atom types to chem-env after `guessimpropers` (whole path).
 
 **Force-field application:**
+
 - `06_index_merge.py` — compressor; reads LigParGen `.lmp`, collapses redundant types, writes `FF.txt` + named mol2 + reduced `.lmp`.
 - `11_apply_ff.py` — fill VMD skeleton's coeff sections by chem-env name match against `FF.txt` (whole path). Writes cvff impropers with integer `d, n`.
 - `12_stitch_v2.py` — multi-fragment assembler (fragmented path). Reference skeleton for topology + box; coefficients from each fragment's reduced `.lmp` via trusted-zone logic. `--best-available` = deepest trusted wins; `--zero-fill-missing` = zero coeffs for instances no fragment covers (with a `MISSES.txt` report).
@@ -141,9 +146,11 @@ All in `scripts/`. Numbered roughly in order of invocation.
 - `22_compress_nharmonic.py` — sibling of `06_index_merge.py`. Does chem-env grouping + name assignment **without** dihedral Fourier-to-nharmonic conversion (our stitched data is already nharmonic; a second conversion would corrupt it). Applied after stitch on fragmented outputs to give them the whole-path shape (~30 atom types for Y6 vs 11 from bare stitch).
 
 **Output formatting:**
+
 - `13_write_named_mol2.py` — mol2 with chem-env atom names + original bond orders (for Materials Studio / VMD).
 
 **Validation & helpers:**
+
 - `01_validate_topology.py` — LigParGen output sanity check.
 - `07_charges_from_log.py` — import Gaussian Hirshfeld-CM5 charges via graph isomorphism. Fixes per-fragment CM1A-LBCC charge issue.
 - `bench_whole_vs_fragmented.py` — per-instance regression comparator.
@@ -161,6 +168,7 @@ All in `scripts/`. Numbered roughly in order of invocation.
 ## Examples
 
 See `examples/`:
+
 - `inputs/` — Y6, BO, IEICO-4F, SF-PDI2 mol2 files (non-fullerene acceptors, all experimentally characterized).
 - `outputs/<molecule>/final.lmp` + `final.mol2` — pipeline output for each.
 - `tests/y6_whole_vs_fragmented/` — regression test proving bit-identity of the two paths (LAMMPS single-point logs inside).

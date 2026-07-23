@@ -68,13 +68,13 @@ LigParGen state.
 
 ```bash
 # Cached-shortcut path
-~/.claude/skills/dft-charges/scripts/run.sh \
+dft-charges/scripts/run.sh \
     --workdir /xdisk/.../New_FH/polymers/y6 \
     --cached-com /xdisk/.../charges_calculate/y6_m062x_singlet_step1_opt.com \
     --cached-log /xdisk/.../charges_calculate/y6_m062x_singlet_step1_opt.log
 
 # Fresh-DFT path (when no cache exists)
-~/.claude/skills/dft-charges/scripts/run.sh \
+dft-charges/scripts/run.sh \
     --workdir /xdisk/.../New_FH/polymers/<NEW> \
     --fresh
 ```

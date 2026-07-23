@@ -53,7 +53,7 @@ Strict stage-by-stage, human-in-the-loop. Hard rules:
 ## Run
 
 ```bash
-python3 ~/.claude/skills/dihedral-fit-pipeline/scripts/run_all.py \
+python3 dihedral-fit-pipeline/scripts/run_all.py \
     --run-root <MOL_DIR>/run \
     --data <MOL_DIR>/molecule.data \
     --dft-scans <MOL_DIR>/dft_scans_raw \

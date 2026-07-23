@@ -28,7 +28,7 @@ The skill enforces a 4-step protocol; **do not skip**.
 ### Step 1 — Identify the molecule unambiguously
 
 ```bash
-bash ~/.claude/skills/ligpargen-from-mol/scripts/mol_to_smiles.sh <input>
+bash ligpargen-from-mol/scripts/mol_to_smiles.sh <input>
 ```
 
 Where `<input>` is an absolute file path **or** the literal string
@@ -45,7 +45,7 @@ RDKit to produce a **CLEAN SMILES** with no `[H]` brackets and no
 `[C]`/`[N]` valence-forcing brackets. This is the `USE_SMILES` line it
 emits, and **that is the SMILES passed to LigParGen**.
 
-*Why the round trip?* LigParGen internally parses the SMILES with RDKit
+_Why the round trip?_ LigParGen internally parses the SMILES with RDKit
 again, and RDKit's strict valence check rejects explicit-H / bracketed
 forms on conjugated aromatic rings. Observed failure mode on every NFA-
 class molecule.
@@ -82,7 +82,7 @@ user-requested ones.
 ### Step 3 — Pick the SLURM partition based on live load
 
 ```bash
-bash ~/.claude/skills/ligpargen-from-mol/scripts/pick_partition.sh
+bash ligpargen-from-mol/scripts/pick_partition.sh
 ```
 
 Queries `va` and `job-limits jlbredas` on Puma + Ocelote, prints current
@@ -99,7 +99,7 @@ job. Preference order:
 ### Step 4 — Submit and monitor
 
 ```bash
-bash ~/.claude/skills/ligpargen-from-mol/scripts/parameterize.sh \
+bash ligpargen-from-mol/scripts/parameterize.sh \
      --smiles "<canonical SMILES from step 1>" \
      --molname "<mol name>" \
      --resname "<3-letter residue>" \
@@ -120,14 +120,14 @@ The driver:
 
 ## Defaults
 
-| Setting | Default |
-|---|---|
-| Charge model | `CM1A-LBCC` (`-cgen CM1A-LBCC`) |
-| Optimization | `-o 0` (no QM optimization, single-point) |
-| Container | `/home/u20/ssaiev/boss_runtime.sif` |
-| Conda env | `ligpargen` (Python 3.7) |
-| BOSSdir | `/home/u20/ssaiev/boss` (BOSS 5.1, oplsaa.par 2023-12-09) |
-| SLURM | 1 CPU, 4 GB, 30 min |
+| Setting      | Default                                                   |
+| ------------ | --------------------------------------------------------- |
+| Charge model | `CM1A-LBCC` (`-cgen CM1A-LBCC`)                           |
+| Optimization | `-o 0` (no QM optimization, single-point)                 |
+| Container    | `/home/u20/ssaiev/boss_runtime.sif`                       |
+| Conda env    | `ligpargen` (Python 3.7)                                  |
+| BOSSdir      | `/home/u20/ssaiev/boss` (BOSS 5.1, oplsaa.par 2023-12-09) |
+| SLURM        | 1 CPU, 4 GB, 30 min                                       |
 
 If no resname is provided: uppercase first 3 letters of the molname,
 hyphens/underscores stripped, padded with `X` to 3 chars.

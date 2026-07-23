@@ -28,10 +28,10 @@ or as an MPI sanity step).
 This skill **forces the agent to ask** every relevant question before any
 run, in response to the user's explicit rejection:
 
-> *"if skills is really ready and good as it should be, it would force
+> _"if skills is really ready and good as it should be, it would force
 > you to ask me, which mode, density and all these questions. Otherwise
 > wtf are you preparing. To use lammps or not (to prepare different
-> conformations) etc"*
+> conformations) etc"_
 
 The agent must **never silently fill defaults**. The required Q&A is:
 
@@ -77,13 +77,13 @@ Config-driven (recommended):
 
 ```bash
 cd <work_dir_with_molecule.data>
-python3 ~/.claude/skills/solvent-pack/scripts/pack.py --config run.yaml
+python3 solvent-pack/scripts/pack.py --config run.yaml
 ```
 
 Flag-driven (one-off):
 
 ```bash
-python3 ~/.claude/skills/solvent-pack/scripts/pack.py \
+python3 solvent-pack/scripts/pack.py \
     --input molecule.data \
     --mode count-density --count 500 --density 0.87 \
     --output dme_500_087.data --num-structures 1 \
@@ -96,45 +96,45 @@ python3 ~/.claude/skills/solvent-pack/scripts/pack.py \
 
 ```yaml
 # run.yaml
-input:           molecule.data
-output:          dme_500_087.data
-mode:            count-density
-count:           500
-density:         0.87
+input: molecule.data
+output: dme_500_087.data
+mode: count-density
+count: 500
+density: 0.87
 
-num_structures:  1
-randomize:       false
-seed:            42
+num_structures: 1
+randomize: false
+seed: 42
 
-min_dist:        2.0
-dispersion_k:    2
+min_dist: 2.0
+dispersion_k: 2
 
-conformers:      true
+conformers: true
 # conformer_temp defaults to the heavy-atom cap
 # DME has 10 heavies → T_cap = min(500, 200 + 50·√10) ≈ 358 K
 # conformer_temp: 500
 # conformer_count defaults to min(count*num_structures, 100) = 100
 
-submit:          true
-ntasks:          8
-mem:             8gb
-walltime:        08:00:00
+submit: true
+ntasks: 8
+mem: 8gb
+walltime: 08:00:00
 ```
 
 ---
 
 ## Output files
 
-| Path | When | Content |
-|---|---|---|
-| `solvent_pack_run.yaml` | `--submit` | Auto-dumped resolved config |
-| `submit_pack_<label>.slurm` | `--submit` | Rendered SLURM script |
-| `pack_<jobid>.log` / `.err` | `--submit` | Job stdout / stderr |
-| `conformer_<label>/molecule.data` | conformers | Single-mol data |
-| `conformer_<label>/conformer.in` | conformers | Generated LAMMPS input |
+| Path                                | When       | Content                                   |
+| ----------------------------------- | ---------- | ----------------------------------------- |
+| `solvent_pack_run.yaml`             | `--submit` | Auto-dumped resolved config               |
+| `submit_pack_<label>.slurm`         | `--submit` | Rendered SLURM script                     |
+| `pack_<jobid>.log` / `.err`         | `--submit` | Job stdout / stderr                       |
+| `conformer_<label>/molecule.data`   | conformers | Single-mol data                           |
+| `conformer_<label>/conformer.in`    | conformers | Generated LAMMPS input                    |
 | `conformer_<label>/conformers.dump` | conformers | `id type xu yu zu`, every `dump_every_ps` |
-| `conformer_<label>/conformer.log` | conformers | LAMMPS log |
-| `<output>` (or `<output>_N.data`) | always | Packed LAMMPS data file |
+| `conformer_<label>/conformer.log`   | conformers | LAMMPS log                                |
+| `<output>` (or `<output>_N.data`)   | always     | Packed LAMMPS data file                   |
 
 ---
 
@@ -145,17 +145,17 @@ box:
 
 ```bash
 # 1) Pack the polymer-only box
-python3 ~/.claude/skills/solvent-pack/scripts/pack.py \
+python3 solvent-pack/scripts/pack.py \
     --input polymer.data --mode box-count --count 100 --box-cubic 200 \
     --output polymer_100.data
 
 # 2) Pack the solvent-only box (target density you want at the end)
-python3 ~/.claude/skills/solvent-pack/scripts/pack.py \
+python3 solvent-pack/scripts/pack.py \
     --input solvent.data --mode count-density --count 2500 --density 0.87 \
     --output solvent_2500.data
 
 # 3) Merge. merge-data auto-swaps so polymer (bigger atoms/mol) is A.
-python3 ~/.claude/skills/merge-data/scripts/merge.py \
+python3 merge-data/scripts/merge.py \
     polymer_100.data solvent_2500.data -o merged.data
 ```
 
@@ -167,27 +167,27 @@ replicates the solvent box to cover the polymer box.
 
 ## Defaults
 
-| Setting | Default |
-|---|---|
-| `output` | `packed_system.data` |
-| `num_structures` | 1 |
-| `min_dist` (inter-mol Å) | 2.0 |
-| `dispersion_k` | 2 |
-| `max_attempts` | 300 000 |
-| `randomize` | true |
-| `conformers` | true |
-| `conformer_temp` | `min(500, 200 + 50·√n_heavy)` |
-| `conformer_count` | `min(count·num_structures, 100)` |
-| Equilibration stages | `[(500,500,30), (500,500,30), (500,300,40)]` ps |
-| `dump_every_ps` | 50 |
-| Timestep (auto) | 2 fs if T_max < 600 K else 1 fs |
-| Close-contact threshold | 1.5 Å |
-| Bond-length warn threshold | 2.5 Å (was 4.0; long bonds: C–S, S–S, metal) |
-| SLURM partition | `high_priority` / `user_qos_jlbredas` / `jlbredas` |
-| SLURM ntasks | 8 |
-| SLURM walltime | `20:00:00` |
-| SLURM mem | `8gb` |
-| LAMMPS module | `lammps/7Feb2024` (single load) |
+| Setting                    | Default                                            |
+| -------------------------- | -------------------------------------------------- |
+| `output`                   | `packed_system.data`                               |
+| `num_structures`           | 1                                                  |
+| `min_dist` (inter-mol Å)   | 2.0                                                |
+| `dispersion_k`             | 2                                                  |
+| `max_attempts`             | 300 000                                            |
+| `randomize`                | true                                               |
+| `conformers`               | true                                               |
+| `conformer_temp`           | `min(500, 200 + 50·√n_heavy)`                      |
+| `conformer_count`          | `min(count·num_structures, 100)`                   |
+| Equilibration stages       | `[(500,500,30), (500,500,30), (500,300,40)]` ps    |
+| `dump_every_ps`            | 50                                                 |
+| Timestep (auto)            | 2 fs if T_max < 600 K else 1 fs                    |
+| Close-contact threshold    | 1.5 Å                                              |
+| Bond-length warn threshold | 2.5 Å (was 4.0; long bonds: C–S, S–S, metal)       |
+| SLURM partition            | `high_priority` / `user_qos_jlbredas` / `jlbredas` |
+| SLURM ntasks               | 8                                                  |
+| SLURM walltime             | `20:00:00`                                         |
+| SLURM mem                  | `8gb`                                              |
+| LAMMPS module              | `lammps/7Feb2024` (single load)                    |
 
 ---
 

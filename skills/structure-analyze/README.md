@@ -10,16 +10,16 @@ Stand-alone skill for auditing the geometry of any organic molecule before you d
 
 Given a `.mol2` or LAMMPS `.data`/`.lmp`:
 
-| feature | example (Y6) | why you care |
-|---|---|---|
-| atom count | 187 | drives the ≤ 200 / > 200 size decision |
-| total rings (aromatic vs. not) | 12 (all aromatic) | sanity check against expected structure |
-| ring sizes | 9×5-mem, 3×6-mem | do we have thiophenes? benzenes? pyrimidines? |
-| ring systems (fused clusters) | 3 → [27, 9, 9] atoms | fused cores can't be cut through |
-| junction atoms | 4 | the sp3 C branching points where side chains attach |
-| sidechain arms | 6 → [10,5,3,10,5,3] | candidate alkyl cut sites for fragmentation |
-| backbone bonds | 0 | inter-ring-system single bonds (polymer linkers) |
-| HEAD / TAIL | 31 / 82 (d=21) | polymer attachment sites for neighbor monomers |
+| feature                        | example (Y6)         | why you care                                        |
+| ------------------------------ | -------------------- | --------------------------------------------------- |
+| atom count                     | 187                  | drives the ≤ 200 / > 200 size decision              |
+| total rings (aromatic vs. not) | 12 (all aromatic)    | sanity check against expected structure             |
+| ring sizes                     | 9×5-mem, 3×6-mem     | do we have thiophenes? benzenes? pyrimidines?       |
+| ring systems (fused clusters)  | 3 → [27, 9, 9] atoms | fused cores can't be cut through                    |
+| junction atoms                 | 4                    | the sp3 C branching points where side chains attach |
+| sidechain arms                 | 6 → [10,5,3,10,5,3]  | candidate alkyl cut sites for fragmentation         |
+| backbone bonds                 | 0                    | inter-ring-system single bonds (polymer linkers)    |
+| HEAD / TAIL                    | 31 / 82 (d=21)       | polymer attachment sites for neighbor monomers      |
 
 ---
 
@@ -40,12 +40,13 @@ structure-analyze/
 ## 2. One-line usage
 
 ```bash
-python3 ~/.claude/skills/structure-analyze/scripts/describe_molecule.py molecule.mol2
+python3 structure-analyze/scripts/describe_molecule.py molecule.mol2
 ```
 
 Add `--json` for machine-readable output, `--raw` for the full auto_detect dump.
 
 Human-readable output:
+
 ```
 # describe_molecule.py — molecule.mol2
 # atoms=187  bonds=198
@@ -80,6 +81,7 @@ HEAD↔TAIL graph distance: 21
 ### 3.2 `auto_detect.py` — ring / sidechain / junction detector
 
 Student's script, kept verbatim. Core steps:
+
 - **Bond graph:** adjacency dict from the bond list.
 - **Ring detection:** DFS cycle-finding for sizes 3-7, then filter composite rings (two kinds: edge-set symmetric difference catches fused rings; atom-subset envelope catches perimeter rings over fused pairs).
 - **Ring classification:** aromatic if every atom is a correctly-valent sp2 species:
@@ -96,6 +98,7 @@ Student's script, kept verbatim. Core steps:
 ### 3.3 `detect_head_tail.py` — polymer attachment sites
 
 Algorithm:
+
 1. Find every aromatic C with exactly 1 hydrogen substituent and exactly 2 aromatic ring-neighbors.
 2. Compute pairwise graph distances (BFS) among all such candidates.
 3. The pair at maximum graph distance is HEAD/TAIL.
@@ -109,11 +112,13 @@ Requires mol2 (needs explicit bond orders to identify aromatic bonds). Does not 
 ## 4. Input format notes
 
 ### mol2 (preferred)
+
 - Carries explicit bond orders: `1` single, `2` double, `ar`/`Ar` aromatic.
 - Atom element inferred from SYBYL type (`C.ar`, `S.3`, `N.am` → C, S, N).
 - Fully authoritative connectivity.
 
 ### LAMMPS `.data` / `.lmp`
+
 - Bonds are listed by type id only. Aromaticity must be re-inferred from bond count.
 - Ring detection still works; head/tail detection does NOT (requires explicit bond orders).
 - Useful for auditing already-parameterized structures.
@@ -122,11 +127,11 @@ Requires mol2 (needs explicit bond orders to identify aromatic bonds). Does not 
 
 ## 5. Validated outputs
 
-| molecule | atoms | rings | ring systems | junctions | sidechains | head/tail |
-|---|---|---|---|---|---|---|
-| **Y6** (NFA) | 187 | 12 arom (9×5, 3×6) | 3 fused [27, 9, 9] | 4 | 6 [10,5,3,10,5,3] | 31 / 82 (d=21) |
-| **BO** (NFA) | 208 | 12 arom (10×5, 2×6) | 3 fused [27, 8, 9] | 4 | 6 [10,5,7,10,5,7] | — (not polymerizable, NFA) |
-| **PM6** (polymer monomer) | 158 | 10 arom (8×5, 2×6) | 2 fused BDT/BDD + 4 thiophenes | 4 | 8 [5,3]×4 | 4 / 90 (d=14) |
+| molecule                  | atoms | rings               | ring systems                   | junctions | sidechains        | head/tail                  |
+| ------------------------- | ----- | ------------------- | ------------------------------ | --------- | ----------------- | -------------------------- |
+| **Y6** (NFA)              | 187   | 12 arom (9×5, 3×6)  | 3 fused [27, 9, 9]             | 4         | 6 [10,5,3,10,5,3] | 31 / 82 (d=21)             |
+| **BO** (NFA)              | 208   | 12 arom (10×5, 2×6) | 3 fused [27, 8, 9]             | 4         | 6 [10,5,7,10,5,7] | — (not polymerizable, NFA) |
+| **PM6** (polymer monomer) | 158   | 10 arom (8×5, 2×6)  | 2 fused BDT/BDD + 4 thiophenes | 4         | 8 [5,3]×4         | 4 / 90 (d=14)              |
 
 ---
 

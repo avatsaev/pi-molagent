@@ -41,7 +41,7 @@ minimization), full control over ID layout, no `reset_atoms id` surprise
 ## Invocation
 
 ```bash
-python3 ~/.claude/skills/merge-data/scripts/merge.py A.data B.data -o merged.data \
+python3 merge-data/scripts/merge.py A.data B.data -o merged.data \
     [--overlap-cutoff 3.0] [--box Lx,Ly,Lz] [--no-wrap] [--no-autoswap]
 ```
 
@@ -57,13 +57,13 @@ Output `merged.data`:
 
 ## Defaults
 
-| Setting | Default |
-|---|---|
-| `--overlap-cutoff` | 3.0 Å (delete any B molecule with any atom within 3.0 Å of any A atom, PBC min-image) |
-| Auto-swap | If B has more atoms-per-molecule than A → swap so polymer becomes A |
-| Auto-replicate B | `ceil(L_A[d] / L_B[d])` per axis so B (solvent) covers A's box. **Hard error if any replication factor > 4** (solvent box too small) |
-| Wrap | After replication, merged box is the per-axis union of A and tiled-B; BOTH are wrapped into the merged box (so image flags are consistent with merged-box dims — required by LAMMPS bond-image check) |
-| Triclinic | Hard reject via `wrap-unwrap`'s `validate_box.py` |
+| Setting            | Default                                                                                                                                                                                               |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--overlap-cutoff` | 3.0 Å (delete any B molecule with any atom within 3.0 Å of any A atom, PBC min-image)                                                                                                                 |
+| Auto-swap          | If B has more atoms-per-molecule than A → swap so polymer becomes A                                                                                                                                   |
+| Auto-replicate B   | `ceil(L_A[d] / L_B[d])` per axis so B (solvent) covers A's box. **Hard error if any replication factor > 4** (solvent box too small)                                                                  |
+| Wrap               | After replication, merged box is the per-axis union of A and tiled-B; BOTH are wrapped into the merged box (so image flags are consistent with merged-box dims — required by LAMMPS bond-image check) |
+| Triclinic          | Hard reject via `wrap-unwrap`'s `validate_box.py`                                                                                                                                                     |
 
 The replication step is critical: without it, when polymer box > solvent
 box on some axis, the union box leaves vacuum slabs that wreck χ
@@ -107,14 +107,14 @@ present locally) runs side-by-side LAMMPS merge vs. this script on a
 58 k-atom TPT-TT system and prints SP energies. Reference run
 (2026-05-10, job 22242461):
 
-| Quantity | LAMMPS | Python | Δ |
-|---|---|---|---|
-| Atoms | 58 676 | 58 676 | ✓ |
-| Bonds | 58 866 | 58 866 | ✓ |
-| Atom types | 15 | 15 | ✓ |
-| Total PE (kcal/mol) | 149 331.599 673 | 149 331.595 572 | 4 (~3 × 10⁻⁵ rel) |
-| EBOND, EANGLE, EIMP, ECOUL, ELONG | — | — | identical to 10 sig figs |
-| EVDWL, EDIHED | — | — | small drift from atom-order rounding (acceptable) |
+| Quantity                          | LAMMPS          | Python          | Δ                                                 |
+| --------------------------------- | --------------- | --------------- | ------------------------------------------------- |
+| Atoms                             | 58 676          | 58 676          | ✓                                                 |
+| Bonds                             | 58 866          | 58 866          | ✓                                                 |
+| Atom types                        | 15              | 15              | ✓                                                 |
+| Total PE (kcal/mol)               | 149 331.599 673 | 149 331.595 572 | 4 (~3 × 10⁻⁵ rel)                                 |
+| EBOND, EANGLE, EIMP, ECOUL, ELONG | —               | —               | identical to 10 sig figs                          |
+| EVDWL, EDIHED                     | —               | —               | small drift from atom-order rounding (acceptable) |
 
 ---
 

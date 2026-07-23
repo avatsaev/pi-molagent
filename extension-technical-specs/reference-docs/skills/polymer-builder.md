@@ -30,7 +30,7 @@ IDs.
 ## CLI
 
 ```bash
-python3 ~/.claude/skills/polymer-builder/scripts/build_polymer.py \
+python3 polymer-builder/scripts/build_polymer.py \
     <monomer.mol2|monomer.data> \
     --head <atom_id> --tail <atom_id> \
     --n-monomers N \
@@ -57,8 +57,8 @@ point relative to each other defines the **regiochemistry**.
   head-to-tail (HT). This is the **regioregular** polymer (e.g. rr-P3HT,
   textbook case).
 - `alt` — every other monomer flipped: `→ ← → ← →`. Junctions **alternate
-  TT-HH-TT-HH**. This is the only regular non-HT option. *Pure HH or pure
-  TT is physically impossible* — after one junction the remaining free ends
+  TT-HH-TT-HH**. This is the only regular non-HT option. _Pure HH or pure
+  TT is physically impossible_ — after one junction the remaining free ends
   determine what kind of junction the next connection can be.
 - `random` — each monomer independently flipped 50/50 → junctions are a mix
   of HT, TT, HH. This is the **regiorandom** polymer.
@@ -163,14 +163,14 @@ auto-sized with 20 Å padding. Masses are standard atomic weights.
 
 ## Validated examples
 
-| Case | N | Chains | Tacticity | Atoms | Overlaps |
-|---|---|---|---|---|---|
-| pm6_3mer_1ch_iso | 3 | 1 | iso | 470 | 0 |
-| pm6_5mer_1ch_iso | 5 | 1 | iso | 782 | 0 |
-| pm6_8mer_1ch_iso | 8 | 1 | iso | 1250 | 0 |
-| pm6_5mer_1ch_syn | 5 | 1 | syn | 782 | 16 (PM6 C10 side chains) |
-| pm6_5mer_3ch_syn | 5 | 3 | syn | 2346 | 41 (expected) |
-| pm6_4mer_2ch_atac | 4 | 2 | atac | 1244 | 3 (seed-dependent) |
+| Case              | N   | Chains | Tacticity | Atoms | Overlaps                 |
+| ----------------- | --- | ------ | --------- | ----- | ------------------------ |
+| pm6_3mer_1ch_iso  | 3   | 1      | iso       | 470   | 0                        |
+| pm6_5mer_1ch_iso  | 5   | 1      | iso       | 782   | 0                        |
+| pm6_8mer_1ch_iso  | 8   | 1      | iso       | 1250  | 0                        |
+| pm6_5mer_1ch_syn  | 5   | 1      | syn       | 782   | 16 (PM6 C10 side chains) |
+| pm6_5mer_3ch_syn  | 5   | 3      | syn       | 2346  | 41 (expected)            |
+| pm6_4mer_2ch_atac | 4   | 2      | atac      | 1244  | 3 (seed-dependent)       |
 
 Isotactic 1-chain is always clean; `syn`/`atac` depend on the monomer's
 conformation.
@@ -181,15 +181,15 @@ conformation.
 
 ```bash
 # 1. Build polymer
-python3 ~/.claude/skills/polymer-builder/scripts/build_polymer.py \
+python3 polymer-builder/scripts/build_polymer.py \
     monomer.mol2 --head 106 --tail 1 --n-monomers 3 --n-chains 1 \
     --tacticity iso --output-prefix work/pm6_trimer
 
 # 2. Parameterize with opls-pipeline (treat the polymer as a single molecule)
-bash ~/.claude/skills/opls-pipeline/scripts/09_run_pipeline.sh \
+bash opls-pipeline/scripts/09_run_pipeline.sh \
     work/pm6_trimer.mol2 work/pm6_trimer_ff --partition hp --resname-prefix pm6
 # (wait for SLURM)
-bash ~/.claude/skills/opls-pipeline/scripts/09b_finalize.sh \
+bash opls-pipeline/scripts/09b_finalize.sh \
     work/pm6_trimer_ff --R 2 --best-available
 ```
 

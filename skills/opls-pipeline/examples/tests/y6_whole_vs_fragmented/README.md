@@ -6,15 +6,15 @@ Y6 has 187 atoms — small enough to go through the whole path without fragmenta
 
 ## Contents
 
-| File / dir | What it is |
-|---|---|
-| `whole/final.lmp` | LAMMPS data from the whole-molecule path |
-| `whole/final.mol2` | matching named mol2 |
-| `fragmented/final.lmp` | LAMMPS data from the fragmented path (5 fragments: 3 keeps + 2 bridges, cuts in the middle of the C10 alkyl arms) |
-| `fragmented/final.mol2` | matching named mol2 |
-| `sp.in` | LAMMPS input script for single-point energy (identical for both) |
-| `sp_whole.log` | LAMMPS log from the whole `final.lmp` |
-| `sp_frag.log` | LAMMPS log from the fragmented `final.lmp` |
+| File / dir              | What it is                                                                                                        |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `whole/final.lmp`       | LAMMPS data from the whole-molecule path                                                                          |
+| `whole/final.mol2`      | matching named mol2                                                                                               |
+| `fragmented/final.lmp`  | LAMMPS data from the fragmented path (5 fragments: 3 keeps + 2 bridges, cuts in the middle of the C10 alkyl arms) |
+| `fragmented/final.mol2` | matching named mol2                                                                                               |
+| `sp.in`                 | LAMMPS input script for single-point energy (identical for both)                                                  |
+| `sp_whole.log`          | LAMMPS log from the whole `final.lmp`                                                                             |
+| `sp_frag.log`           | LAMMPS log from the fragmented `final.lmp`                                                                        |
 
 ## How the fragmentation was forced
 
@@ -32,6 +32,7 @@ Then carve, submit LigParGen, finalize — exactly like any other molecule.
 ## Single-point comparison
 
 LAMMPS styles (identical for both runs, see `sp.in`):
+
 ```
 pair_style      lj/cut/coul/cut 14.0
 pair_modify     mix geometric
@@ -44,23 +45,24 @@ improper_style  cvff
 
 Result (kcal/mol):
 
-| Term | Whole | Fragmented | Δ |
-|---|---|---|---|
-| E_bond | 31.83183864 | 31.83183864 | **0** |
-| E_angle | 330.56737473 | 330.56737473 | **0** |
-| E_dihed | 21.60230824 | 21.60230824 | **0** |
-| E_improper | 0.12707661 | 0.12707661 | **0** |
-| E_vdwl | 36.78567940 | 36.78567940 | **0** |
+| Term               | Whole        | Fragmented   | Δ     |
+| ------------------ | ------------ | ------------ | ----- |
+| E_bond             | 31.83183864  | 31.83183864  | **0** |
+| E_angle            | 330.56737473 | 330.56737473 | **0** |
+| E_dihed            | 21.60230824  | 21.60230824  | **0** |
+| E_improper         | 0.12707661   | 0.12707661   | **0** |
+| E_vdwl             | 36.78567940  | 36.78567940  | **0** |
 | E_mol (bonded sum) | 384.12859822 | 384.12859822 | **0** |
-| E_coul | 8.82115 | 15.10855 | 6.29 |
-| E_pair | 45.60683 | 51.89423 | 6.29 |
-| **PotEng** | 429.73543 | 436.02283 | 6.29 |
+| E_coul             | 8.82115      | 15.10855     | 6.29  |
+| E_pair             | 45.60683     | 51.89423     | 6.29  |
+| **PotEng**         | 429.73543    | 436.02283    | 6.29  |
 
 **All bonded energies match to every digit LAMMPS prints. E_vdwl is bit-identical.**
 
 ## What accounts for the 6.29 kcal/mol E_coul difference
 
 CM1A-LBCC charges sum to integer **per fragment**, not globally across the whole molecule. Example:
+
 - Whole-path Σq = 0.000 (enforced integer on the whole molecule)
 - Fragmented-path Σq = +0.026 (each fragment sums to integer, but those integers don't add to the whole's integer)
 
@@ -76,7 +78,7 @@ All 42 Y6 impropers in both paths have center at position 1 (verified). Across t
 
 ```bash
 # From the skill root:
-SKILL=$HOME/.claude/skills/opls-pipeline
+SKILL=$HOME//opls-pipeline
 
 # Whole
 bash $SKILL/scripts/09_run_pipeline.sh $SKILL/examples/inputs/y6.mol2 work/y6 --partition hp --resname-prefix y6

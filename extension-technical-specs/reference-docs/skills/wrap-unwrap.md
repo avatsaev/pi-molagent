@@ -31,7 +31,7 @@ skills.
 ### Step 1 — Validate the box (mandatory first step)
 
 ```bash
-python3 ~/.claude/skills/wrap-unwrap/scripts/validate_box.py <input_file>
+python3 wrap-unwrap/scripts/validate_box.py <input_file>
 ```
 
 Exit codes:
@@ -45,22 +45,22 @@ Exit codes:
 
 ```bash
 # Wrap: all atoms into [box_lo, box_hi). Image flags accumulate.
-python3 ~/.claude/skills/wrap-unwrap/scripts/wrap.py <input> -o <output> \
+python3 wrap-unwrap/scripts/wrap.py <input> -o <output> \
     [--box Lx,Ly,Lz | --box-lo a,b,c --box-hi a,b,c]
 
 # Unwrap: every molecule becomes contiguous. Image flags zeroed in output.
-python3 ~/.claude/skills/wrap-unwrap/scripts/unwrap.py <input> -o <output> \
+python3 wrap-unwrap/scripts/unwrap.py <input> -o <output> \
     [--box ...] [--bonds <file>] [--no-strict]
 ```
 
 Format is auto-detected from extension (`.data`/`.lmp`, `.xyz`, `.mol2`,
 `.pdb`). Output format = same as input.
 
-| Flag | Effect |
-|---|---|
-| `--box` | Only needed when input has no box info (mol2 always; xyz without `Lattice="..."`; pdb without `CRYST1`). |
-| `--bonds <file>` | Unwrap only: override auto-detected bonds with explicit i j pairs (0-based atom indices, one pair per line). |
-| `--no-strict` | Unwrap only: allow output bonds longer than L/2 (use for crystalline / infinite polymers where the chain wraps around the box and bonds to itself). |
+| Flag             | Effect                                                                                                                                              |
+| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--box`          | Only needed when input has no box info (mol2 always; xyz without `Lattice="..."`; pdb without `CRYST1`).                                            |
+| `--bonds <file>` | Unwrap only: override auto-detected bonds with explicit i j pairs (0-based atom indices, one pair per line).                                        |
+| `--no-strict`    | Unwrap only: allow output bonds longer than L/2 (use for crystalline / infinite polymers where the chain wraps around the box and bonds to itself). |
 
 ---
 
@@ -77,7 +77,7 @@ Format is auto-detected from extension (`.data`/`.lmp`, `.xyz`, `.mol2`,
    - Triclinic box → `NotImplementedError`.
    - LAMMPS `atom_style` not `full` → `NotImplementedError`.
    - Bonds section references atom ID not in Atoms (catches `reset_atoms
-     id` mismatch) → `ValueError`.
+id` mismatch) → `ValueError`.
    - PDB serial ≥ 100 000 (HYBRID36 not supported) → `ValueError`.
 
 ---
@@ -108,7 +108,7 @@ python3 .../unwrap.py crystal_polymer.data --no-strict -o crystal_unwrapped.data
 
 - **Orthorhombic only** — triclinic hard-rejected.
 - LAMMPS data must use `atom_style full` (`id mol type q x y z [ix iy
-  iz]`).
+iz]`).
 - PDB serials < 100 000 (HYBRID36 not supported).
 - mol2 sections must appear in standard order (ATOM before BOND).
 - Auto-bond detection uses cell-list with covalent radii × 1.2 slack

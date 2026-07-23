@@ -34,6 +34,7 @@ The login node (`junonia` on Puma) is shared by ~50 users. Running anything
 heavy there hangs the node for everyone.
 
 **Forbidden on login:**
+
 - Any `python` / `python3` that imports `numpy`, `scipy`, `pandas`, `torch`,
   `tensorflow`, `rdkit`, `openbabel/pybel`, `DECIMER`, `MolScribe`, OCR.
 - `conda activate <env>` followed by anything that spawns Python.
@@ -41,10 +42,11 @@ heavy there hangs the node for everyone.
 - Backgrounded or forked Python loops (`&`, `xargs -P`, `parallel`).
 
 **Allowed on login (lightweight orchestration only):**
+
 - Pure-stdlib Python (`python3 script.py`, no third-party imports),
   single-threaded, sub-minute.
 - Standard shell binaries: `ls cat head tail grep jq awk sed wc sort find git
-  squeue sacct sbatch va job-limits`.
+squeue sacct sbatch va job-limits`.
 - **Narrow plotting exception** (2026-04-22): `matplotlib` + small `pandas`
   only, < 60 s, single-threaded, with the gate
   `pgrep -u $USER python` returning ≤ 1 before launch.
@@ -67,10 +69,10 @@ modifying `~/.bashrc` / `LD_LIBRARY_PATH`, creating new conda envs.
 The cluster has **every major scientific package preinstalled**. Before
 claiming "I need to install X", the agent must:
 
-1. Check `~/.claude/knowledge/<tool>.md` — use the template verbatim, do not
+1. Check `/knowledge/<tool>.md` — use the template verbatim, do not
    re-probe.
 2. Run `grep -rIn "module load <tool>" /xdisk/ssaiev*/` to find the user's
-   *own* working invocation byte-for-byte.
+   _own_ working invocation byte-for-byte.
 3. Try the simplest one-line module load. **If it fails: report the exact
    error and ask.** Do not work around.
 
@@ -129,7 +131,7 @@ The lessons file documents three textbook incidents:
 - **2026-05-03 — chi = −18 mystery**: three wrong physical guesses before
   the real cause (`dt` mismatch between data files) surfaced via a `grep`.
 - **2026-05-08 — 18 productions with wrong groups**: `group polymer type >
-  4` was inverted because the data file was polymer-first, not
+4` was inverted because the data file was polymer-first, not
   solvent-first. All `interaction*.txt` corrupt for 2 days.
 - **2026-04-16 — unconverged reference**: ranking claim built on a
   calculation that hit its iteration cap silently.
@@ -141,13 +143,13 @@ The lessons file documents three textbook incidents:
 Non-trivial tasks compose **five roles**, with Claude (the Executor) at the
 centre and subagents called in at gates:
 
-| Role | Implementation | Job |
-|---|---|---|
-| **Executor** | main agent | Plan, write, execute |
-| **Critic** | `general-purpose` subagent, devil's-advocate brief | Find flaws in plans/code/analyses |
-| **Verifier** | `general-purpose` subagent given **raw data only** | Blind re-derivation of analyses |
-| **Explorer** | `Explore` subagent | Codebase search, context gathering |
-| **Planner** | `Plan` subagent | Multi-step implementation design |
+| Role         | Implementation                                     | Job                                |
+| ------------ | -------------------------------------------------- | ---------------------------------- |
+| **Executor** | main agent                                         | Plan, write, execute               |
+| **Critic**   | `general-purpose` subagent, devil's-advocate brief | Find flaws in plans/code/analyses  |
+| **Verifier** | `general-purpose` subagent given **raw data only** | Blind re-derivation of analyses    |
+| **Explorer** | `Explore` subagent                                 | Codebase search, context gathering |
+| **Planner**  | `Plan` subagent                                    | Multi-step implementation design   |
 
 Invocation triggers (full table in `knowledge/team_protocol.md`):
 
@@ -174,20 +176,20 @@ Communication rules:
 
 Anti-patterns explicitly forbidden:
 
-- *Theatre spawning* — invoking a Critic for a trivial edit, or with a brief
+- _Theatre spawning_ — invoking a Critic for a trivial edit, or with a brief
   so constrained it can only rubber-stamp.
-- *Output laundering* — summarizing subagent findings so loosely that
+- _Output laundering_ — summarizing subagent findings so loosely that
   disagreements vanish.
-- *Brief leakage* — leaking the Executor's conclusion into the Verifier's
+- _Brief leakage_ — leaking the Executor's conclusion into the Verifier's
   brief.
-- *Silent override* — receiving a finding, deciding to ignore it, and not
+- _Silent override_ — receiving a finding, deciding to ignore it, and not
   telling the user.
 
 ---
 
 ## Knowledge cards (loaded on demand)
 
-These are *not* always-on context — they live in `knowledge/` and are read
+These are _not_ always-on context — they live in `knowledge/` and are read
 when the matching tool is active.
 
 ### `knowledge/hpc.md` — UArizona Puma / Ocelote
@@ -201,7 +203,7 @@ Cluster reference. Highlights:
   `high_priority`); backups `ssaiev`, `dlichten`, `coropceanu`, `hongli2`;
   free preemptible `windfall`.
 - **Live resource queries**: `va`, `job-limits jlbredas`, `squeue -u
-  ssaiev`, `uquota`.
+ssaiev`, `uquota`.
 - **Thresholds** for when to ask the user before submitting: memory ≥ 12 TB,
   CPUs ≥ 4 000, GPUs at limit.
 - **Partition strategy**: `high_priority` (5 210 CPU limit, 0 GPU, fastest
@@ -216,11 +218,11 @@ Cluster reference. Highlights:
 Three LAMMPS binaries are documented, all interchangeable except for special
 needs:
 
-| Binary | Where | When |
-|---|---|---|
-| `lammps/7Feb2024` (system module) | `module load lammps/7Feb2024` | **Default** |
-| `lammps_kokkos` (user build) | `/home/u20/ssaiev/lammps_kokkos/bin/lmp` | Fallback when module breaks; GPU |
-| `lammps` + PLUMED (user build) | `/home/u20/ssaiev/lammps/bin/lmp` | Required when input has `fix plumed` |
+| Binary                            | Where                                    | When                                 |
+| --------------------------------- | ---------------------------------------- | ------------------------------------ |
+| `lammps/7Feb2024` (system module) | `module load lammps/7Feb2024`            | **Default**                          |
+| `lammps_kokkos` (user build)      | `/home/u20/ssaiev/lammps_kokkos/bin/lmp` | Fallback when module breaks; GPU     |
+| `lammps` + PLUMED (user build)    | `/home/u20/ssaiev/lammps/bin/lmp`        | Required when input has `fix plumed` |
 
 **OPLS-AA defaults** are baked into every skill output:
 
@@ -243,17 +245,18 @@ place `kspace_style pppm` AFTER `read_data` — PPPM tables built before
 gotchas lesson.
 
 **Standard 19-column `thermo_style`** is documented verbatim — it must be
-copied character-for-character (RULE: *Copy LAMMPS commands character-for-
-character — never simplify or paraphrase*).
+copied character-for-character (RULE: _Copy LAMMPS commands character-for-
+character — never simplify or paraphrase_).
 
 **Crash recipes** (each with root cause and fix):
+
 - PPPM out-of-range atoms at density < 0.7 → use Ewald for compression, switch.
 - PPPM crash during annealing → it's a dynamics blowup, not kspace; reduce
   `dt` (2 → 1 → 0.5 fs), minimize, NVT-stabilize.
 - `Bond atoms missing` at 800 K with `dt = 2` fs → use `dt = 1` fs above 600 K
   (C–H period ≈ 11 fs needs at least 5.5 sampling points).
 - Simultaneous kspace + temperature switch → never. Stabilize PPPM at 300 K,
-  *then* heat.
+  _then_ heat.
 
 **Polymer-solvent merging** is documented with a canonical snippet, with a
 critical warning: **never** add `reset_atoms id`. It scatters polymer atom
@@ -262,6 +265,7 @@ IDs across the merged-system ID range and silently breaks Colvars
 cosmetic.
 
 **Critical mistakes** (8 items, each with a date and the production cost):
+
 1. Writing inputs from scratch (always copy original, minimal changes).
 2. `reset_timestep` doubling across mixed timestep phases.
 3. Ewald during annealing.
@@ -298,7 +302,7 @@ testing battery, disagreement resolution, cost awareness. Covered in
 
 ## Lessons (incident library)
 
-These are postmortems, not rules. They explain *why* rules exist.
+These are postmortems, not rules. They explain _why_ rules exist.
 
 - [`lessons/installs-and-login.md`](../claude_config/lessons/installs-and-login.md)
   — incidents behind RULE #0 and RULE #1.
@@ -334,6 +338,7 @@ ones (React, Next.js, LAMMPS, PLUMED) — consult Context7 instead of
 training data. Training data is a frozen snapshot; libraries change.
 
 Steps:
+
 1. `resolve-library-id` with the library name and the user's question.
 2. Pick by exact match, source reputation, code-snippet count, benchmark
    score.
@@ -396,7 +401,8 @@ Important context for collaborators:
 > Arizona. Expertise: LAMMPS (MD), Gaussian (QC); conjugated polymers;
 > solubility & CSP. HPC: UArizona Puma + Ocelote (account `jlbredas`).
 >
-> *How to collaborate well:*
+> _How to collaborate well:_
+>
 > - Senior expert. Skip remedial explanations.
 > - Verify before recommending (Analysis Discipline).
 > - LAMMPS commands: copy-verbatim, never paraphrase.
