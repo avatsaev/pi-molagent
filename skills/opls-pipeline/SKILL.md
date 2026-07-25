@@ -1,90 +1,150 @@
 ---
 name: opls-pipeline
-description: Universal OPLS-AA force-field pipeline for any organic molecule (mol2 input). ≤ 200 atoms → try LigParGen whole first (automatic fallback to fragmentation if BOSS fails); > 200 atoms → fragment + bridges + stitch. Both paths use VMD on the original mol2 for topology, then apply compressed LigParGen coefficients. Output bit-identical across the two paths for bonded + LJ terms; charges are per-fragment CM1A-LBCC by default (use 07_charges_from_log.py for DFT CM5). Every improper has the central atom at position 1 (harmonic-compatible), and duplicate improper types are merged losslessly so both paths emit the same minimal set.
+description: Build a LAMMPS data file with OPLS-AA bonded + non-bonded parameters for any organic molecule from a mol2. Molecules up to ~200 atoms are parameterized whole by LigParGen (with automatic fallback to fragmentation if BOSS fails); larger molecules are fragmented, parameterized per fragment with bridge coverage, and stitched back together. Both paths give numerically identical bonded and LJ parameters, proven by a bundled LAMMPS single-point regression.
 ---
 
 # opls-pipeline
 
-Given a `.mol2` file, produce a LAMMPS data file with OPLS-AA bonded + non-bonded parameters populated. Every input is treated as a single molecule.
+Given a `.mol2`, produce `final.lmp` (LAMMPS data with all coefficients) +
+`final.mol2`. Every input is treated as a single molecule. For a molecule that
+fits in one LigParGen run (≤ ~200 atoms) prefer the sibling skill
+`ligpargen-from-mol`; use this skill for large molecules, polymers, and anything
+needing fragmentation.
+
+## Dependencies  (resolved from molagent.json — this skill hardcodes nothing)
+
+| need              | molagent.json key(s)                                            | resolved via                     |
+|-------------------|------------------------------------------------------------------|----------------------------------|
+| scheduler         | `runner.mode`, `runner.slurm.*`                                  | read in the drivers              |
+| VMD + TopoTools   | `binaries.vmd`                                                   | `lib/resolve_binary.sh vmd`      |
+| container runtime | `binaries.apptainer`                                             | resolved at runtime on the node  |
+| BOSS + LigParGen  | `ligpargen.container` / `boss_dir` / `src_dir` / `conda_python`   | `lib/resolve_ligpargen.sh`       |
+
+Sibling skills: `structure-analyze` (topology, called first) and
+`ligpargen-from-mol` (the per-fragment LigParGen/BOSS call). If a config key is
+missing, the resolver states exactly what to set and to run `/molagent:doctor`.
+An explicit `$VMD` still overrides, so the VMD wrappers also work standalone.
 
 ## Usage
 
 ```bash
-# Phase A (login): design + carve + submit LigParGen SLURM
-bash scripts/09_run_pipeline.sh molecule.mol2 workdir/ --partition hp --resname-prefix MOL
+# Phase A — design + carve + submit LigParGen jobs
+bash scripts/09_run_pipeline.sh molecule.mol2 workdir/ [--resname-prefix MOL]
 
-# Wait for SLURM. Then Phase B (login): validate + compress + stitch + write final
+# wait for jobs, then Phase B — validate + compress + stitch + write final
 bash scripts/09b_finalize.sh workdir/ --R 2 --best-available
 ```
-
+Scheduler settings come from `molagent.json`; there is no `--partition` flag.
 Output: `workdir/final.lmp` + `workdir/final.mol2`.
 
 ## Decision
 
 ```
-atoms ≤ 200 → try LigParGen whole first → compressor → VMD on original + rename types → apply FF → fix masses → fix improper centers → dedupe improper types → final
-               └─ if BOSS fails at run time (missing / truncated output) → automatic fallback to the fragmented path below
-atoms >  200 → fragment + bridges → LigParGen per frag → compressors → VMD on original → stitch → fix improper centers → dedupe improper types → final
+atoms ≤ 200 → LigParGen whole → compressor → VMD on ORIGINAL + rename types →
+              apply FF → fix masses → fix improper centers → dedupe → final
+              └─ if BOSS fails (missing/truncated output) → auto-fallback to ↓
+atoms > 200 → fragment + bridges → LigParGen per fragment → compressors →
+              VMD on ORIGINAL → stitch → fix improper centers → dedupe → final
+```
+The whole attempt is validated automatically (output present, atom count matches,
+required sections present); on failure `09_run_pipeline.sh` re-runs the designer
+with `--force-fragment` and resubmits fragments.
+
+## Architecture
+
+```
+ molecule.mol2 ──→ 08_auto_design.py   (whole vs fragment)
+                          │
+        ┌─────────────────┴──────────────────┐
+     whole (≤200)                     fragmented (>200)
+        │                                    │
+  LigParGen whole                  03_fragment_v2.py × N
+        │                          04_preflight_cuts.py (must PASS)
+  06_index_merge (→ FF.txt)        LigParGen × N → 06_index_merge each
+        │                                    │
+  15_vmd_whole_typed.sh            10_vmd_convert.sh
+  (VMD on ORIGINAL + rename)       (VMD on ORIGINAL)
+        │                                    │
+  11_apply_ff.py                   12_stitch_v2.py  (trusted-zone selection)
+  16_fix_masses.py                           │
+        └──────────────┬─────────────────────┘
+                       ▼
+        17_fix_improper_centers.py → 23_dedupe_impropers.py
+                       ▼
+             13_write_named_mol2.py → final.lmp + final.mol2
 ```
 
-The whole attempt is validated automatically (output present, atom count == input, required sections present); `09_run_pipeline.sh` re-runs the designer with `--force-fragment` and resubmits fragments if it failed.
+**Why both paths run VMD on the ORIGINAL mol2:** the compressor re-emits a mol2
+with different atom/bond ordering, and VMD's `guessimpropers` then picks the
+wrong central atom for aromatic impropers. Running on the original preserves the
+ordering required by `improper_style harmonic` / `class2`.
 
-## Scripts (in `scripts/`)
+## Scripts
 
-| Script | Role |
+| script | role |
 |---|---|
-| `09_run_pipeline.sh` | Phase A driver |
-| `09b_finalize.sh` | Phase B driver |
-| `08_auto_design.py` | fragment plan |
-| `03_fragment_v2.py` | carve one fragment |
-| `04_preflight_cuts.py` | pre-submit validator |
-| `10_vmd_convert.sh` | VMD on original (fragmented path) |
-| `15_vmd_whole_typed.sh` | VMD on original + rename types (whole path) |
-| `06_index_merge.py` | LigParGen output compressor → FF.txt |
-| `11_apply_ff.py` | apply FF.txt to VMD skeleton (whole path) |
-| `12_stitch_v2.py` | stitch fragments (fragmented path) |
-| `16_fix_masses.py` | VMD isotope masses → LigParGen atomic weights (whole path) |
-| `17_fix_improper_centers.py` | put central atom at position 1 for every improper (required by `improper_style harmonic` / `class2`) |
-| `23_dedupe_impropers.py` | merge improper types that share a coefficient + atom-type signature (lossless); run on both paths so whole and fragmented emit the same minimal improper set |
-| `18_export_FF_from_lmp.py` | extract a name-keyed `FF.txt` from a `final.lmp`. Lossless for both whole and fragmented outputs (fragmented was repaired by 21 + 22 below). |
-| `19_round_trip.sh` | regenerate a LAMMPS `.lmp` from `final.mol2 + final.FF.txt` via VMD + 11_apply_ff + 17_fix_improper_centers + 16_fix_masses. Works for both paths. |
-| `21_expand_types.py` | expand a LAMMPS data file so every atom has a unique type (needed before re-running a compressor on a stitched file). |
-| `22_compress_nharmonic.py` | sibling of `06_index_merge.py` that preserves **already-nharmonic** dihedral coefficients verbatim (no Fourier re-conversion). Used after stitch + expand to re-compress the fragmented output into whole-path-shape with unique name-per-coefficient. |
+| `09_run_pipeline.sh` | Phase A driver: design → carve → submit |
+| `09b_finalize.sh` | Phase B driver: validate → compress → VMD → stitch/apply → final |
+| `08_auto_design.py` | choose cuts + bridge fragments → `design.json` |
+| `03_fragment_v2.py` / `04_preflight_cuts.py` | carve one fragment / pre-submit validator (must PASS) |
+| `10_vmd_convert.sh` / `15_vmd_whole_typed.sh` | VMD on the original mol2 (fragmented / whole path) |
+| `06_index_merge.py` | compressor: LigParGen `.lmp` → `FF.txt` (converts OPLS-Fourier → nharmonic) |
+| `22_compress_nharmonic.py` | sibling compressor preserving ALREADY-nharmonic dihedrals verbatim (used after stitch; a second conversion would corrupt them) |
+| `21_expand_types.py` | expand merged types to one-per-instance, bridging stitch output into `22` |
+| `11_apply_ff.py` / `12_stitch_v2.py` | apply FF by name (whole) / assemble fragments by trusted zone (fragmented) |
+| `16_fix_masses.py` | VMD isotope masses → LigParGen atomic weights |
+| `17_fix_improper_centers.py` | put the true central atom at position 1 (required by harmonic/class2) |
+| `23_dedupe_impropers.py` | losslessly merge duplicate improper types (run after 17) |
 | `13_write_named_mol2.py` | named mol2 output |
-| `01_validate_topology.py` | LigParGen output sanity check |
-| `07_charges_from_log.py` | import DFT CM5 charges (fixes per-fragment issue) |
-| `bench_whole_vs_fragmented.py` | regression comparator |
-
-Low-level LigParGen call: `~/.claude/skills/ligpargen-from-mol/scripts/parameterize.sh` (apptainer + SLURM).
-Structural audit: `~/.claude/skills/structure-analyze/scripts/describe_molecule.py`.
+| `18_export_FF_from_lmp.py` / `19_round_trip.sh` | extract `FF.txt` from a final.lmp / regenerate a `.lmp` from mol2 + FF |
+| `07_charges_from_log.py` | import Gaussian Hirshfeld-CM5 charges (fixes per-fragment charges) |
+| `01_validate_topology.py` / `bench_whole_vs_fragmented.py` | LigParGen output check / regression comparator |
 
 ## Fundamental constraints
 
-1. **mol2 input to LigParGen**, not SMILES (pybel mis-perceives strained heterocycles).
-2. **Fragment target 100–150 atoms, hard cap 200.** BOSS rejects > 200.
-3. **Cut only single / double bonds.** Triple / amide break capping.
-4. **Preflight must PASS** before SLURM.
-5. **Trusted zone R = 2** for alkyl, R = 3 ring-adjacent. 2R+1 cap separation enforced.
-6. **Charges are per-fragment CM1A-LBCC.** For whole-molecule accuracy, use `07_charges_from_log.py` with a Gaussian DFT CM5 log.
-7. **Every improper central atom is at position 1** in the final file (enforced by `17_fix_improper_centers.py`). Required for `improper_style harmonic` or `class2`. Verified on the bundled example molecules.
+1. **mol2 input to LigParGen**, never SMILES (pybel mis-perceives strained heterocycles).
+2. **Fragment target 100–150 atoms, hard cap 200** — BOSS rejects larger.
+3. **Cut only single / double bonds** — triple / amide break capping.
+4. **Preflight must PASS** before submission.
+5. **Trusted zone R = 2** (alkyl), **R = 3** (ring-adjacent); 2R+1 cap separation enforced.
+6. **Charges are per-fragment CM1A-LBCC** (each fragment sums to an integer, not the
+   whole molecule). For production accuracy use DFT CM5 via `07_charges_from_log.py`.
+7. **Every improper has its central atom at position 1** (enforced by `17`).
 
 ## Gotchas
 
-- **VMD on compressor-mol2 picks wrong improper centers** for ~half of aromatic impropers. Both paths run VMD on the ORIGINAL mol2 to avoid this.
-- **VMD's `guessimpropers` sometimes picks position-4 for aromatic sp2** even on the original mol2 (observed on some fused-ring aromatic acceptors). `17_fix_improper_centers.py` re-detects the true central atom via mol2 bond topology and reorders.
-- **VMD writes isotope-rounded masses** (C=12.000, S=32.06). `16_fix_masses.py` overwrites with LigParGen atomic weights (C=12.011, S=32.067) so both paths match.
-- **Stitch must inherit VMD skeleton's box**, not write a tight bounding box — otherwise PBC images contribute spurious vdW. Fixed.
-- **Charges differ between whole and fragmented** due to CM1A-LBCC per-fragment integer-sum normalization. Only remaining discrepancy after all other fixes.
+- VMD on the compressor mol2 picks wrong improper centers → both paths use the original.
+- `guessimpropers` can still pick position 4 on some fused aromatics → `17` re-detects and reorders.
+- VMD writes isotope-rounded masses (C=12.000) → `16` restores LigParGen weights (C=12.011).
+- Stitch inherits the VMD skeleton's box, not a tight bounding box (else spurious PBC vdW).
+- Whole vs fragmented charges differ by per-fragment CM1A-LBCC normalization — the
+  only remaining discrepancy between the two paths.
+- `--zero-fill-missing` writes physically meaningless K=0 coefficients; it always
+  emits `<output>.MISSES.txt` listing exactly which instances were faked. Patch
+  them from a reference before production use.
 
-## Regression
+## Regression — the acceptance gate
 
-The bundled regression test (under `examples/tests/`) runs a LAMMPS single-point that proves all bonded (bond, angle, dihedral, improper) + LJ energies are bit-identical between the whole and fragmented paths, with every improper center at position 1 in both.
+`examples/tests/` holds frozen whole-vs-fragmented outputs for y6 and pm6. Any
+change to this skill must keep them identical:
 
-## Dependencies
+```bash
+python3 scripts/bench_whole_vs_fragmented.py \
+    --whole      examples/tests/y6_whole_vs_fragmented/whole/final.lmp \
+    --fragmented examples/tests/y6_whole_vs_fragmented/fragmented/final.lmp
+# require: TOTAL_INSTANCE_MISMATCHES=0
+```
 
-- Python 3 stdlib only (no numpy / rdkit / openbabel for orchestration)
-- VMD 1.9.4 + TopoTools (`/home/u20/ssaiev/vmd/bin/vmd`)
-- LigParGen 2.1 + BOSS 5.1 (apptainer image `/home/u20/ssaiev/boss_runtime.sif`)
-- SLURM (UArizona Puma / Ocelote, `jlbredas` account)
+## Known limits
 
-See `README.md` for install steps and detailed architecture.
+- Auto-design may produce a bridge > 200 atoms that preflight correctly rejects →
+  specify better cuts, or accept the gap with `--zero-fill-missing` (then patch the misses).
+- LigParGen rejects some bridge topologies (`ERROR in atom order!!!`) → fall back to
+  `--zero-fill-missing` and patch the affected junctions from a reference.
+
+## Credits
+
+- Workflow developed in the Brédas group (University of Arizona).
+- `06_index_merge.py` compressor — student's original work.
+- LigParGen 2.1 / BOSS 5.1 — Jorgensen group, Yale (https://zarbi.chem.yale.edu/ligpargen/).
+- VMD + TopoTools — Theoretical and Computational Biophysics Group, UIUC.
