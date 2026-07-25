@@ -33,6 +33,7 @@ WORKDIR="" ; EXP_IMAGE="" ; FROM="ff" ; TO="giwaxs" ; TOPN=60 ; TIGHTK=12 ; CONF
 # H04 26, F 14, H10 13, H07 9). Empty here = auto; override with --n-conf / --protocols.
 # --max-per-cell throttles generation for smokes.
 PROTOCOLS="" ; NCONF="" ; MAXPC=""
+VASP_RETRIES=2     # retry non-converged VASP structures N times (non-deterministic SCF; see vasp_stage_retry)
 EDGE_FRAC="0.35"   # GIWAXS orientation mix: edge-on fraction (face-on = 1 - this)
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -44,6 +45,7 @@ while [ $# -gt 0 ]; do
         --protocols) PROTOCOLS=$2; shift 2;;
         --n-conf) NCONF=$2; shift 2;;
         --max-per-cell) MAXPC=$2; shift 2;;
+        --vasp-retries) VASP_RETRIES=$2; shift 2;;
         --edge-frac) EDGE_FRAC=$2; shift 2;;
         --confirm-ht) CONFIRM_HT="--confirm"; shift;;
         *) [ -z "$WORKDIR" ] && WORKDIR=$(readlink -f "$1"); shift;;
@@ -140,14 +142,38 @@ if run_stage dedupe; then
     echo "  $(($(wc -l < "$WORKDIR/06_dedupe/distinct.csv")-1)) distinct basins → VASP loose"
 fi
 
+# ---------------- VASP SCF coin-flip retry (verified fix — option A) ----------------
+# Large ~460-atom cells hit a NON-DETERMINISTIC SCF knife-edge: ~1/3 of dimers fail to
+# converge on a given run, but a fresh run is an INDEPENDENT draw (verified — the same
+# cell that diverged to 1e10 converged on a plain re-run; MKL 2024 vs 2025 bit-identical;
+# node/geometry/memory/HDF5 all ruled out; naive INCAR mixing changes made it WORSE).
+# INCARs set LWAVE/LCHARG=.FALSE., so every run starts fresh with nothing to reread ->
+# a resubmit is a clean new draw. Retry ONLY the non-converged up to $VASP_RETRIES times:
+# prep re-writes fresh inputs for just those (resumable, skips converged), submit
+# resubmits just those, converged results are kept. ~2/3 converge per draw -> 2 retries
+# recovers ~95%+. (Recall gate stage 09 runs run_vasp.py directly and is NOT retried.)
+vasp_stage_retry() {   # $1 = tier (loose|tight)
+    local tier=$1
+    local base="$WORKDIR/07_vasp/$tier"
+    local rv="$PIPE/stage07_vasp/run_vasp.py"
+    local attempt=0 nnc
+    while : ; do
+        python3 "$rv" --tier "$tier" --workdir "$WORKDIR" --action prep
+        python3 "$rv" --tier "$tier" --workdir "$WORKDIR" --action submit
+        wait_jobs $(python3 -c "import json;print(' '.join(str(v) for v in json.load(open('$base/jobs.json')).values()))")
+        python3 "$rv" --tier "$tier" --workdir "$WORKDIR" --action harvest
+        nnc=$(python3 -c "import csv;r=list(csv.DictReader(open('$base/results_$tier.csv')));print(sum(1 for x in r if x.get('converged')!='True'))")
+        [ "$nnc" -eq 0 ] && { echo "  [$tier] all structures converged"; break; }
+        [ "$attempt" -ge "$VASP_RETRIES" ] && { echo "  [$tier] $nnc still non-converged after $VASP_RETRIES retr(ies) — leaving the rest to the gate"; break; }
+        attempt=$((attempt+1))
+        echo "  [$tier] $nnc non-converged (non-deterministic SCF) -> retry $attempt/$VASP_RETRIES: fresh resubmit of only those"
+    done
+}
+
 # ---------------- 07 VASP loose (gate: conv<80%) ----------------
 if run_stage vasp_loose; then
     say 07 "VASP loose screen (gate: convergence<80%)"
-    RV="$PIPE/stage07_vasp/run_vasp.py"
-    python3 "$RV" --tier loose --workdir "$WORKDIR" --action prep
-    python3 "$RV" --tier loose --workdir "$WORKDIR" --action submit
-    wait_jobs $(python3 -c "import json;print(' '.join(str(v) for v in json.load(open('$WORKDIR/07_vasp/loose/jobs.json')).values()))")
-    python3 "$RV" --tier loose --workdir "$WORKDIR" --action harvest
+    vasp_stage_retry loose
     # gate
     python3 - "$WORKDIR/07_vasp/loose/results_loose.csv" <<'PY' || exit 1
 import csv,sys
@@ -178,11 +204,7 @@ with open(out,"w",newline="") as fh:
         if os.path.exists(c): w.writerow([r["gid"],c])
 print(f"  tight input: {len(top)} loose tops -> {out}")
 PY
-    RV="$PIPE/stage07_vasp/run_vasp.py"
-    python3 "$RV" --tier tight --workdir "$WORKDIR" --action prep
-    python3 "$RV" --tier tight --workdir "$WORKDIR" --action submit
-    wait_jobs $(python3 -c "import json;print(' '.join(str(v) for v in json.load(open('$WORKDIR/07_vasp/tight/jobs.json')).values()))")
-    python3 "$RV" --tier tight --workdir "$WORKDIR" --action harvest
+    vasp_stage_retry tight
 fi
 
 # ---------------- 09 recall gate (BLOCKING; runs BEFORE GIWAXS) ----------------
