@@ -119,9 +119,9 @@ ordering required by `improper_style harmonic` / `class2`.
 - Stitch inherits the VMD skeleton's box, not a tight bounding box (else spurious PBC vdW).
 - Whole vs fragmented charges differ by per-fragment CM1A-LBCC normalization — the
   only remaining discrepancy between the two paths.
-- `--zero-fill-missing` writes physically meaningless K=0 coefficients; it always
-  emits `<output>.MISSES.txt` listing exactly which instances were faked. Patch
-  them from a reference before production use.
+- `--zero-fill-missing` fills gaps with K=0 — a force field that runs but is
+  physically wrong. The faked instances are listed in `<output>.MISSES.txt`;
+  patch them from a reference before using the output.
 
 ## Regression — the acceptance gate
 
@@ -138,9 +138,9 @@ python3 scripts/bench_whole_vs_fragmented.py \
 ## Known limits
 
 - Auto-design may produce a bridge > 200 atoms that preflight correctly rejects →
-  specify better cuts, or accept the gap with `--zero-fill-missing` (then patch the misses).
-- LigParGen rejects some bridge topologies (`ERROR in atom order!!!`) → fall back to
-  `--zero-fill-missing` and patch the affected junctions from a reference.
+  specify better cuts, or accept the gap with `--zero-fill-missing`.
+- LigParGen rejects some bridge topologies (`ERROR in atom order!!!`) → fall back
+  to `--zero-fill-missing`.
 
 ## Credits
 
