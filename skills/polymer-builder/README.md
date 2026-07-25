@@ -38,7 +38,7 @@ Python 3 standard library only. No numpy, no RDKit, nothing to install.
 
 ## Install
 
-Drop the folder under `~/.claude/skills/polymer-builder/`. No build step.
+Drop the folder under ``. No build step.
 
 ## Algorithm
 
@@ -160,15 +160,15 @@ This skill produces **geometry only**. To assign OPLS-AA force field:
 
 ```bash
 # 1. Build polymer
-python3 ~/.claude/skills/polymer-builder/scripts/build_polymer.py \
+python3 scripts/build_polymer.py \
     monomer.mol2 --head 106 --tail 1 --n-monomers 3 --n-chains 1 \
     --tacticity iso --output-prefix work/pm6_trimer
 
 # 2. Parameterize with opls-pipeline (treat the polymer as a single molecule)
-bash ~/.claude/skills/opls-pipeline/scripts/09_run_pipeline.sh \
+bash ../opls-pipeline/scripts/09_run_pipeline.sh \
     work/pm6_trimer.mol2 work/pm6_trimer_ff --partition hp --resname-prefix pm6
 # (wait for SLURM)
-bash ~/.claude/skills/opls-pipeline/scripts/09b_finalize.sh \
+bash ../opls-pipeline/scripts/09b_finalize.sh \
     work/pm6_trimer_ff --R 2 --best-available
 ```
 

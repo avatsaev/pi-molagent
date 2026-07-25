@@ -39,10 +39,10 @@ import auto_detect  # noqa: E402
 FORBIDDEN_ORDERS = {'3', 'am'}
 LEGAL_ORDERS = {'1', '2'}   # ar NOT legal as cut
 BRIDGE_HARDCAP = 150
-# Patched: bridge fragments at ~190 atoms hit BOSS silent death (LigParGen log shows
-# silent failure for 184-atom bridge on PM6 trimer at fragJ1.log 12:41:36).
+# Bridge fragments near ~190 atoms hit BOSS silent death (observed: a 184-atom
+# bridge failed silently), hence the hardcap above.
 #
-# Three thresholds are kept separate (one had three roles in the original):
+# Three thresholds are kept separate — do not collapse them into one:
 #   FRAG_HARDCAP    — cut-selection gate; max keep-fragment size in atoms+caps.
 #                      If exceeded, design fails. Ceiling for the design.
 #   BRIDGE_MERGE_LIMIT — merge-prevention; if union of two overlapping bridges

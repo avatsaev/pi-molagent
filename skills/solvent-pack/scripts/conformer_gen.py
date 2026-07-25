@@ -5,10 +5,10 @@ Runs a single-molecule LAMMPS NVT anneal + production in vacuum to harvest
 thermally-sampled conformers for the packer.
 
 Safety:
-- DEFAULT prod_temp = 500 K (was 1000 K in source).
+- DEFAULT prod_temp = 500 K.
 - Heavy-atom-aware cap: min(500, 200 + 50*sqrt(n_heavy)) unless overridden.
-- HARD-FORCES `timestep 1.0 fs` if any anneal stage T >= 600 K (LAMMPS rule
-  in ~/.claude/knowledge/lammps.md: dt=2 fs above 600 K -> "bond atoms missing").
+- HARD-FORCES `timestep 1.0 fs` if any anneal stage T >= 600 K (at dt=2 fs
+  above 600 K LAMMPS fails with "bond atoms missing").
 - HARD-WARNS at T >= 800 K, HARD-ERRORS at T >= 1000 K unless caller passes
   `allow_extreme_temp=True`.
 - HARD-ERRORS if the dump file is empty (zero frames) or missing.  Pass
@@ -30,7 +30,7 @@ from packer_core import (
 )
 
 
-# Default LAMMPS command blocks (OPLS-AA, per ~/.claude/knowledge/lammps.md)
+# Default LAMMPS command blocks (OPLS-AA)
 DEFAULT_SYSTEM = [
     'units            real',
     'atom_style       full',

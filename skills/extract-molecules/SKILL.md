@@ -22,7 +22,7 @@ description: Extract specific molecules (by mol_id) from a LAMMPS atom_style ful
 ## CLI
 
 ```bash
-python3 ~/.claude/skills/extract-molecules/scripts/extract.py <input.data> \
+python3 scripts/extract.py <input.data> \
     -m 2,3,6,7,10 -o polymer_5chains.data
 ```
 

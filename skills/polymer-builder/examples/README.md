@@ -77,10 +77,10 @@ python3 ../scripts/build_polymer.py inputs/pm6.mol2 \
 ## Using downstream
 
 ```bash
-bash ~/.claude/skills/opls-pipeline/scripts/09_run_pipeline.sh \
+bash ../opls-pipeline/scripts/09_run_pipeline.sh \
     outputs/pm6_3mer_1ch_iso/polymer.mol2 work/pm6_3mer_ff \
     --partition hp --resname-prefix pm6
 # wait for SLURM
-bash ~/.claude/skills/opls-pipeline/scripts/09b_finalize.sh \
+bash ../opls-pipeline/scripts/09b_finalize.sh \
     work/pm6_3mer_ff --R 2 --best-available
 ```

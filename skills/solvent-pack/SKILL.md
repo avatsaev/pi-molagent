@@ -74,13 +74,13 @@ Config-driven (recommended):
 
 ```bash
 cd <work_dir_with_molecule.data>
-python3 ~/.claude/skills/solvent-pack/scripts/pack.py --config run.yaml
+python3 scripts/pack.py --config run.yaml
 ```
 
 Flag-driven (one-off):
 
 ```bash
-python3 ~/.claude/skills/solvent-pack/scripts/pack.py \
+python3 scripts/pack.py \
     --input molecule.data \
     --mode count-density --count 500 --density 0.87 \
     --output dme_500_087.data --num-structures 1 \
@@ -90,7 +90,7 @@ python3 ~/.claude/skills/solvent-pack/scripts/pack.py \
 Get help:
 
 ```bash
-python3 ~/.claude/skills/solvent-pack/scripts/pack.py --help
+python3 scripts/pack.py --help
 ```
 
 ## Worked example: 500 DME at 0.87 g/cm^3 cubic, randomize OFF
@@ -126,7 +126,7 @@ Run with:
 
 ```bash
 module load lammps/7Feb2024              # only needed for --submit=false
-python3 ~/.claude/skills/solvent-pack/scripts/pack.py --config run.yaml
+python3 scripts/pack.py --config run.yaml
 ```
 
 ## Output files
@@ -152,17 +152,17 @@ box, run:
 
 ```
 # 1) Pack the polymer-only box
-python3 ~/.claude/skills/solvent-pack/scripts/pack.py \
+python3 scripts/pack.py \
     --input polymer.data --mode box-count --count 100 --box-cubic 200 \
     --output polymer_100.data
 
 # 2) Pack the solvent-only box (same target density as you want at end)
-python3 ~/.claude/skills/solvent-pack/scripts/pack.py \
+python3 scripts/pack.py \
     --input solvent.data --mode count-density --count 2500 --density 0.87 \
     --output solvent_2500.data
 
 # 3) Merge.  merge-data auto-swaps so polymer (bigger atoms/mol) is A.
-python3 ~/.claude/skills/merge-data/scripts/merge.py \
+python3 ../merge-data/scripts/merge.py \
     polymer_100.data solvent_2500.data -o merged.data
 ```
 
@@ -204,9 +204,8 @@ replicates the solvent box to cover the polymer box.
 - **Conformer dump empty (0 frames)** -- hard error with LAMMPS log
   path. Override with `--allow-conformer-fallback` (silent fallback to
   the input geometry).
-- **Conformer T >= 600 K** -- timestep auto-forced to 1 fs (LAMMPS rule:
-  dt=2 fs above 600 K -> "bond atoms missing"; see
-  `~/.claude/knowledge/lammps.md`).
+- **Conformer T >= 600 K** -- timestep auto-forced to 1 fs; at dt=2 fs above
+  600 K LAMMPS fails with "bond atoms missing".
 - **Bond-length sanity** -- warn if any bond > 2.5 A under PBC. C-S,
   S-S, P-O and metal-ligand bonds can legitimately exceed this; inspect
   bond types before assuming a packing artefact.

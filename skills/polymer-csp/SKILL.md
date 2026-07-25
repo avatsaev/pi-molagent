@@ -21,7 +21,7 @@ A working directory with `input/`:
 
 ## Run
 ```bash
-bash ~/.claude/skills/polymer-csp/PIPELINE/RUN_PIPELINE.sh <workdir> --confirm-ht \
+bash PIPELINE/RUN_PIPELINE.sh <workdir> --confirm-ht \
      [--exp-image <abs>/experimental_giwaxs.png] \
      [--topn 60] [--tight-k 12] [--protocols "F H03 H04 H07 H10"] [--edge-frac 0.35] \
      [--from STAGE] [--to STAGE]

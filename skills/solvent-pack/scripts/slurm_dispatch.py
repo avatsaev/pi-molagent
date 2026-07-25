@@ -1,11 +1,9 @@
 """
 solvent-pack: SLURM dispatch.
 
-Renders the SLURM template and (optionally) sbatch-submits.  Before
-submission, runs a `va` + `job-limits` preflight per the user's UArizona
-HPC rules (~/.claude/CLAUDE.md).  Per RULE-#1 we DO NOT install / swap
-modules: the template loads `lammps/7Feb2024` (and only that) as the
-user's verified working invocation.
+Renders the SLURM template and (optionally) sbatch-submits, running an
+allocation preflight first where the site provides one. Modules are never
+installed or swapped: the template loads exactly one verified LAMMPS module.
 """
 import os
 import shlex

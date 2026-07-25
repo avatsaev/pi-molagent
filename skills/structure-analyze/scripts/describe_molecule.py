@@ -173,7 +173,7 @@ def summarize_result(data, result):
         'n_junctions': len(result['junction_atoms']),
         'n_sidechain_arms': len(result['sidechain_arms']),
         'sidechain_arm_sizes': sidechain_sizes,
-        # New (2026-05): populated only for ring-free molecules.
+        # Populated only for ring-free molecules.
         'heavy_atom_backbone_dihedrals': [list(q) for q in heavy_dihs],
         'n_heavy_atom_backbone_dihedrals': len(heavy_dihs),
     }

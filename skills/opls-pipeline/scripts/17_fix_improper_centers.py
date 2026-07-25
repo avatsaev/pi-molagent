@@ -170,10 +170,9 @@ def main():
 
     print(f"# 17_fix_improper_centers: {total} impropers, {fixed} reordered, "
           f"{ambiguous} ambiguous (left as-is)")
-    # Patched: corrected output already written above (line 168-169) BEFORE
-    # this exit. Returning 0 (warning is informational) prevents 09b_finalize.sh's
-    # `&&` chain from short-circuiting, which would have left final.lmp.tmp on
-    # disk and the original (unreordered) final.lmp untouched.
+    # The corrected output is already written above. Ambiguity is informational,
+    # so exit 0: a non-zero status would short-circuit the caller's `&&` chain,
+    # leaving final.lmp.tmp on disk and the unreordered final.lmp in place.
     if ambiguous:
         sys.exit(0)
 

@@ -9,7 +9,7 @@ Run with:
 
 ```
 cd <where your molecule.data lives>
-python3 ~/.claude/skills/solvent-pack/scripts/pack.py --config <one_of_the_yamls>
+python3 scripts/pack.py --config <one_of_the_yamls>
 ```
 
 For mixed (polymer + solvent) boxes: run this skill once per species, then

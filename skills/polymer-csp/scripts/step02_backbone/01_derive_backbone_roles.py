@@ -41,7 +41,7 @@ MOL2 = os.path.join(WORKDIR, "input", "polymer.mol2")
 REPORT = os.path.join(WORKDIR, "01_ff_generation", "structure_analyze", "report.json")
 report = json.load(open(REPORT))["structure"]
 
-# Patched-skill gate
+# Input-contract gate
 if not isinstance(report.get("ring_systems", None), list) \
    or not (len(report["ring_systems"]) == 0 or isinstance(report["ring_systems"][0], list)):
     print("ERROR: report.json's ring_systems field is not a list of atom-ID lists. "
