@@ -1,187 +1,84 @@
 ---
 name: ligpargen-from-mol
-description: Parameterize a small organic molecule with OPLS-AA. Accepts SMILES string OR a structure file (xyz/pdb/mol/mol2/sdf). Cross-validates the molecule with both RDKit and OpenBabel via InChI fingerprint, runs LigParGen v2.1 + BOSS 5.1 inside the apptainer 32-bit container, submits via SLURM with auto partition selection, and copies the user-chosen force-field output(s) to the requested directory.
+description: Parameterize a small organic molecule (up to ~200 heavy atoms) with OPLS-AA using LigParGen 2.1 + BOSS 5.1. Input is a SMILES string or a structure file (xyz/pdb/mol/mol2/sdf); output is a LAMMPS data file by default (GROMACS/OpenMM/CHARMM/Tinker/Q/Desmond/XPLOR/PQR also available). The molecule identity is cross-checked with RDKit and OpenBabel before anything is submitted.
 ---
 
 # ligpargen-from-mol
 
-Use this skill whenever the user asks to "parameterize", "get OPLS",
-"make a force field", "ligpargen this", or similar, for a small organic
-molecule (solvent, small drug, monomer fragment).
+Parameterize ONE small organic molecule with OPLS-AA. Use when the user asks to
+"parameterize", "get OPLS", "make a force field", or "ligpargen this" for a
+solvent, small drug, or monomer-sized molecule.
 
-## When to invoke
+## Dependencies  (resolved from molagent.json — this skill hardcodes nothing)
 
-- Input may be a SMILES (in conversation) or any structure file
-  (xyz, pdb, mol, mol2, sdf — all readable by OpenBabel).
-- User typically wants LAMMPS output but may want others.
-- Always submit through SLURM (no Python on login per global CLAUDE.md).
+| need              | molagent.json key(s)                                   | resolved via                     |
+|-------------------|--------------------------------------------------------|----------------------------------|
+| scheduler         | `runner.mode`, `runner.slurm.*`                        | `lib/molagent_runner.py`         |
+| container runtime | `binaries.apptainer`                                   | `lib/resolve_binary.sh apptainer`|
+| BOSS + LigParGen  | `ligpargen.container` / `boss_dir` / `src_dir` / `conda_python` | `lib/resolve_ligpargen.sh` |
+| RDKit + OpenBabel | on PATH, else `ligpargen.conda_profile` / `conda_env`  | `scripts/mol_to_smiles.sh`       |
 
-## Workflow — strictly follow these steps in order
+If a required key is unset, the resolver prints exactly what to add to
+`molagent.json` and to run `/molagent:doctor`. This skill never hardcodes a
+path, account, or partition, and never picks a partition from live load.
 
-### Step 1 — Identify the molecule unambiguously
+## Inputs / outputs
 
-Run the dual-tool SMILES check:
-```bash
-bash ~/.claude/skills/ligpargen-from-mol/scripts/mol_to_smiles.sh <input>
-```
-where `<input>` is either an absolute file path or the literal string
-`smiles:<SMILES>` (e.g. `smiles:CCCCCC`).
+- **Input:** `smiles:<SMILES>` or an absolute structure-file path.
+- **Output:** `<outdir>/<name>.lammps.lmp` (default). Other formats on request.
 
-This script runs **two independent paths** and prints both:
+## Procedure — follow in order
 
-- Path A — OpenBabel direct: input → canonical SMILES + InChI
-- Path B — RDKit (direct mol2 read where possible, else OpenBabel→SDF→RDKit)
-  → canonical SMILES + InChI
-- Additionally, the script **round-trips through InChI** (`InChI → Mol →
-  canonical SMILES` in RDKit) to produce a **CLEAN SMILES** with no
-  `[H]` brackets and no `[C]`/`[N]` valence-forcing brackets. This is
-  the `USE_SMILES` line it emits, and **this is the SMILES that gets
-  passed to LigParGen**, not the Path A or Path B raw SMILES.
-  Reason: LigParGen internally parses the SMILES with RDKit again, and
-  RDKit's strict valence check rejects explicit-H / bracketed forms on
-  conjugated aromatic rings (observed failure mode on every NFA-class
-  molecule we tried). The InChI roundtrip strips those markers without
-  changing the molecule.
+### 1. Identify the molecule (never guess)
+`bash scripts/mol_to_smiles.sh <input>`   (input = file path or `smiles:<SMILES>`)
 
-Both libraries must agree on the **InChI** (the unique molecular
-identifier). If they agree → checkpoint passed; report the canonical
-SMILES + `USE_SMILES` + molecular formula to the user and proceed.
+Two independent identifiers are compared on their **InChI**:
+- OpenBabel: input → SMILES + InChI.
+- RDKit: input → SMILES + InChI, then an InChI round-trip → a clean SMILES
+  (`USE_SMILES`) with no explicit-H / valence brackets. `USE_SMILES` is what
+  LigParGen receives (LigParGen re-parses with RDKit, whose strict valence check
+  rejects bracketed aromatic forms — the failure mode on conjugated rings).
 
-If they **disagree** → STOP. Report both InChIs and SMILES side by side.
-Most common cause: the input file has ambiguous bond orders (e.g.,
-mol2 from Materials Studio without aromaticity perception, or mislabeled
-bond types like `am` on a non-amide bond, or missing ring-closing bonds,
-or PDB with incomplete CONECT records). Ask the user to fix the input
-file or provide a SMILES directly (`smiles:<...>`). Do not guess.
+- InChIs **agree** → report canonical SMILES + formula, proceed.
+- InChIs **disagree** → STOP, show both. Usual cause: ambiguous bond orders in
+  the input (mislabeled `am`/aromatic bonds, missing ring closures). Ask the
+  user to fix the file or supply a SMILES directly. Do not auto-fix.
 
-### Step 2 — Confirm output format(s) with the user
+### 2. Confirm output format(s)
+Default is **LAMMPS**. One LigParGen run emits every format; we copy the ones
+requested. Also available: GROMACS, OpenMM, CHARMM, Tinker, Q, Desmond, XPLOR,
+PQR, and the raw BOSS intermediates.
 
-Default is **LAMMPS**. Always show the user the full menu and ask if they
-want anything in addition to LAMMPS:
+### 3. Submit and collect
+`bash scripts/parameterize.sh --smiles "<USE_SMILES>" --molname <name> \
+     --resname <3-letter> --formats <list> --outdir <abs dir>`
 
-```
-Available LigParGen output formats (LigParGen produces all of them in
-one run; we copy whichever you want):
+The driver resolves BOSS/LigParGen paths and the container from `molagent.json`,
+builds the job from `runner.slurm` (account / partition / qos), submits per
+`runner.mode` (slurm / local / dry-run), copies the requested outputs into
+`<outdir>`, and prints `OK <name>` or the path to the failure log. No partition
+is chosen here — it comes from config.
 
-  lammps    → <name>.lammps.lmp                          [default]
-  gromacs   → <name>.gmx.itp + .gmx.gro
-  openmm    → <name>.openmm.xml + .openmm.pdb
-  charmm    → <name>.charmm.prm + .charmm.rtf + .charmm.pdb
-  tinker    → <name>.tinker.xyz + .tinker.key
-  q         → <name>.q.prm + .q.lib + .q.pdb
-  desmond   → <name>.desmond.cms
-  xplor     → <name>.xplor.top + .xplor.param
-  pqr       → <name>.pqr
-  boss      → all BOSS intermediate files (z-matrix, .out)
-```
+## Defaults  (override only on request)
 
-User answers with a comma-separated list; if no answer or "default",
-use lammps only.
+- Charge model **CM1A-LBCC** (`ligpargen.charge_model`), single point (`-o 0`).
+- Job resources: 1 CPU, 4 GB, 30 min.
+- Resname: the user's 3-letter code, else the first 3 letters of the molname
+  (uppercase, padded to 3 with `X`).
 
-### Step 3 — Pick the SLURM partition based on live load
+## Size limit — hard
 
-```bash
-bash ~/.claude/skills/ligpargen-from-mol/scripts/pick_partition.sh
-```
+BOSS silently fails above **~200 heavy atoms**. Check the heavy-atom count from
+step 1 first. If > 200: do NOT submit — hand off to the `opls-pipeline` skill
+(fragment → parameterize → stitch). Tell the user before starting, not after a
+confusing failure.
 
-This script queries `va` and `job-limits jlbredas` (Puma + Ocelote),
-prints current load, and recommends the best partition for a tiny
-1-CPU / 4-GB / 30-min job. Preference order:
-1. **Puma high_priority** (jlbredas) — fastest queue start, default.
-2. **Puma standard** (jlbredas) — if high_priority CPU/job limit hit.
-3. **Ocelote standard** (jlbredas) — if Puma is overloaded.
-4. **Windfall** (Puma) — if everything else is at limit, or if the
-   user explicitly wants no allocation usage.
+## Failure modes
 
-Show the recommendation to the user; proceed unless they redirect.
-
-### Step 4 — Submit and monitor
-
-```bash
-bash ~/.claude/skills/ligpargen-from-mol/scripts/parameterize.sh \
-     --smiles "<canonical SMILES from step 1>" \
-     --molname "<mol name>" \
-     --resname "<3-letter residue>" \
-     --formats "<comma-separated formats from step 2>" \
-     --outdir "<absolute output dir>" \
-     --partition "<from step 3>"
-```
-
-The driver will:
-1. Generate the per-job SLURM script in `--outdir/.slurm/`.
-2. `sbatch` it on the chosen cluster (auto-runs `slurm-selector.sh`).
-3. Wait for completion (the job is short, typically <30 s).
-4. Copy the requested output files into `--outdir`.
-5. Print `OK <molname>` or report the failure log path.
-
-## Defaults (always used unless the user overrides)
-
-- Charge model: **CM1A-LBCC** (`-cgen CM1A-LBCC`)
-- Optimization: `-o 0` (no QM optimization, single-point)
-- Container: `/home/u20/ssaiev/boss_runtime.sif`
-- Conda env: `ligpargen` (Python 3.7, RDKit 2020.09.1, OpenBabel 3.1.1)
-- BOSSdir: `/home/u20/ssaiev/boss` (BOSS 5.1, oplsaa.par 2023-12-09)
-- SLURM resources: 1 CPU, 4 GB, 30 min walltime
-
-## Resname convention
-
-If the user does not provide a 3-letter resname, derive one from the
-molname (uppercase, first 3 letters, hyphen/underscore stripped). If the
-molname is shorter than 3 chars, pad with X.
-
-## Known size limit — BOSS silently dies above ~200 heavy atoms
-
-Empirical from 2026-04-19 testing:
-- **187 heavy atoms (Y6-class NFA): works**, BOSS z-matrix stage runs ~40 s.
-- **208 heavy atoms (Y6-4Cl / bo-class NFA): BOSS silently dies** —
-  produces 0-byte `out`, `bo.z`, `bo.pdb` files. No error message.
-  The LigParGen log shows "Running BOSS" then "Parsing BOSS molecule
-  outputs" and the next step crashes because there's nothing to parse.
-
-Before submitting any molecule, check the atom count of the clean SMILES
-via RDKit: `Chem.MolFromSmiles(s).GetNumHeavyAtoms()`. Or take the
-`Atoms (incl H)` line from mol_to_smiles.sh output and subtract the H
-count — heavy-atom count is the relevant limit.
-
-- **≤ 150**: safe, proceed.
-- **150–200**: usually works but may silently fail; if it fails, do not
-  retry — fall through to the options below.
-- **> 200**: refuse to submit directly. Offer the user one of:
-  1. Fragment-based parameterization + stitching (split at single bonds
-     between core/bridge/terminal/side-chain; run LigParGen on each
-     fragment; merge `.lmp` by hand). Standard for NFA-class monomers.
-  2. GAFF via `antechamber` (AmberTools) — different force field, but
-     handles 500+ atoms routinely.
-  3. Lift published OPLS-AA parameters from the literature.
-  4. Shrink side chains (C11 → methyl) for methodology development,
-     then patch side-chain params back in.
-
-Make this limitation visible to the user before starting the job, not
-after a confusing failure.
-
-## Other failure modes to watch for
-
-- InChI mismatch between RDKit and OpenBabel → ask user to clarify the molecule
-- Input file has mis-labeled bond orders (e.g. Materials Studio puts `am`
-  on conjugated C–C or C–N bonds, or writes Kekulé `1`/`2` alternation
-  on atoms tagged `.ar`, giving valence ≥ 5) → do not try to auto-fix;
-  ask user to supply a SMILES directly or edit the offending bonds
-- Apptainer not loadable on the assigned node → fall back to other cluster
-- LigParGen exits non-zero → read `<outdir>/.slurm/<molname>.log` and
-  the matching `.err` and report the actual Python traceback / BOSS
-  error to the user, do not retry blindly
-- BOSS writes 0-byte `out`/`*.z` → this is the size limit above; do NOT
-  keep retrying, escalate to user with fragmentation options
-- SMILES with unusual valence (radicals, charged species) → CM1A may
-  fail; surface this clearly
-
-## Provenance to record on success
-
-After every successful run, append a one-line record to
-`<outdir>/parameterized.log`:
-
-```
-2026-04-19  cyclohexane  CHX  C1CCCCC1  lammps  job=21822401  ok
-```
-
-This makes the directory self-documenting for future reference.
+- InChI mismatch → ask the user to clarify the molecule (step 1).
+- Mislabeled bond orders (Materials Studio writes `am` on conjugated bonds, or
+  Kekulé orders on `.ar` atoms) → ask for a SMILES; do not auto-fix.
+- LigParGen/BOSS exits non-zero or writes a 0-byte output → read
+  `<outdir>/.slurm/<name>.{log,err}` and report the real error; a 0-byte output
+  is the size limit — escalate to fragmentation, do not retry.
+- Container not runnable on the assigned node → surface it; do not retry blindly.
