@@ -60,6 +60,10 @@
   },
 
   "skills": {
+    "polymer_csp": {
+      "default_partition": "standard"
+    },
+
     "solvent_pack": {
       "default_min_dist":     2.0,
       "default_dispersion_k": 2,

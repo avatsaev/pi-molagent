@@ -124,6 +124,11 @@ const SkillsSchema = Type.Object(
     merge_data:           Type.Optional(Type.Object({
       default_overlap_cutoff: Type.Optional(Type.Number({ default: 3.0 })),
     })),
+    polymer_csp:          Type.Optional(Type.Object({
+      default_partition:      Type.Optional(Type.String({
+        description: "Partition for the long CSP stages (VASP, dedupe, recall, GIWAXS). Falls back to runner.slurm.default_partition when unset",
+      })),
+    })),
     dihedral_fit_pipeline: Type.Optional(Type.Object({
       default_partition:      Type.Optional(Type.String({ default: "high_priority" })),
       outlier_mad_factor:     Type.Optional(Type.Number({ default: 5.0 })),

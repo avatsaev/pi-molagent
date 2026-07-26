@@ -139,6 +139,12 @@ Skill-specific knobs. All optional; built-in defaults are listed.
 |-----|---------|
 | `default_overlap_cutoff` | `3.0` Å |
 
+#### `skills.polymer_csp`
+
+| Key | Default | Description |
+|-----|---------|-------------|
+| `default_partition` | — | Partition for the long CSP stages (VASP, dedupe, recall, GIWAXS). Falls back to `runner.slurm.default_partition` |
+
 #### `skills.dihedral_fit_pipeline`
 
 | Key | Default |

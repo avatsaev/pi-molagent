@@ -2,8 +2,8 @@
 # SLURM wrapper for recall_gate.py (imports pymatgen -> off-login, RULE #0).
 # Usage: sbatch run_recall.sh <workdir>
 #SBATCH --job-name=csp_recall
-#SBATCH --partition=standard
-#SBATCH --account=jlbredas
+# Allocation is not baked in: pass it on the submit line from the config,
+#   sbatch -p "$PARTITION" ${ACCOUNT:+-A "$ACCOUNT"} ${QOS:+--qos "$QOS"} ...
 #SBATCH --nodes=1
 #SBATCH --ntasks=2
 #SBATCH --mem=8gb

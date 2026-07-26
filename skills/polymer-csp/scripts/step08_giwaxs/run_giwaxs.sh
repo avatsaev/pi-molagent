@@ -5,8 +5,8 @@
 # Usage: sbatch run_giwaxs.sh <workdir> [exp_image_png] [edge_frac]
 #   exp_image is OPTIONAL (pass "" to simulate patterns without experiment scoring).
 #SBATCH --job-name=csp_giwaxs
-#SBATCH --partition=standard
-#SBATCH --account=jlbredas
+# Allocation is not baked in: pass it on the submit line from the config,
+#   sbatch -p "$PARTITION" ${ACCOUNT:+-A "$ACCOUNT"} ${QOS:+--qos "$QOS"} ...
 #SBATCH --nodes=1
 #SBATCH --ntasks=4
 #SBATCH --mem=16gb

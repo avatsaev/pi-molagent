@@ -121,6 +121,68 @@ def build_potcar(order, out_path):
                 out.write(fh.read())
 
 
+def _molagent_config():
+    """Effective molagent config, or {} when unavailable."""
+    path = os.environ.get("MOLAGENT_EFFECTIVE_CONFIG")
+    if not path or not os.path.isfile(path):
+        return {}
+    try:
+        with open(path) as fh:
+            return json.load(fh)
+    except (OSError, ValueError):
+        return {}
+
+
+def _job_env():
+    """Config-derived blocks for run_template.sh.
+
+    Allocation from runner.slurm.* (a directive only when its value is non-empty),
+    modules from cluster.extra_modules + binaries.vasp_module, the library path
+    from cluster.extra_ld_library_path, and the executable from binaries.vasp.
+    """
+    cfg = _molagent_config()
+    slurm = (cfg.get("runner") or {}).get("slurm") or {}
+    cluster = cfg.get("cluster") or {}
+    binaries = cfg.get("binaries") or {}
+
+    # These stages run for hours to days, so they take the CSP-specific partition
+    # when one is set, else the global default.
+    skill = ((cfg.get("skills") or {}).get("polymer_csp") or {})
+    partition = skill.get("default_partition") or slurm.get("default_partition") or ""
+    if not partition:
+        raise SystemExit(
+            "ERROR: no SLURM partition for the VASP stage. Set "
+            "skills.polymer_csp.default_partition or "
+            "runner.slurm.default_partition in molagent.json, then run "
+            "/molagent:doctor.")
+    alloc = ["#SBATCH --partition=%s" % partition]
+    if slurm.get("account"):
+        alloc.append("#SBATCH --account=%s" % slurm["account"])
+    if slurm.get("qos"):
+        alloc.append("#SBATCH --qos=%s" % slurm["qos"])
+
+    load = cluster.get("module_load_cmd") or "module load"
+    mods = ["%s %s" % (load, m) for m in (cluster.get("extra_modules") or [])]
+    vmod = binaries.get("vasp_module")
+    if vmod:
+        mods.append("%s %s" % (load, vmod))
+    else:
+        mods.append("# No binaries.vasp_module configured; relying on the VASP "
+                    "binary being on PATH. VASP builds are site-specific and "
+                    "usually licensed: run `module avail vasp` and set the key.")
+
+    ld = cluster.get("extra_ld_library_path") or ""
+    ld_block = ("export LD_LIBRARY_PATH=%s:$LD_LIBRARY_PATH" % ld) if ld else \
+               "# cluster.extra_ld_library_path not set (no extra library path needed)"
+
+    return {
+        "ALLOC_BLOCK": "\n".join(alloc),
+        "MODULE_BLOCK": "\n".join(mods),
+        "LD_BLOCK": ld_block,
+        "VASP_BIN": binaries.get("vasp") or "vasp_std",
+    }
+
+
 def render_runsh(tier, jobname, out_path, natoms):
     tmpl = open(os.path.join(TEMPLATES_DIR, "run_template.sh")).read()
     s = slurm_for(tier, natoms)
@@ -128,6 +190,8 @@ def render_runsh(tier, jobname, out_path, natoms):
                .replace("{NTASKS}", str(s["ntasks"]))
                .replace("{TIME}", s["time"])
                .replace("{MEM}", s["mem"]))
+    for key, val in _job_env().items():
+        txt = txt.replace("{%s}" % key, val)
     with open(out_path, "w") as fh:
         fh.write(txt)
 
