@@ -316,7 +316,8 @@ def harvest_conformers(data,
     except FileNotFoundError:
         msg = (f"[conformer_gen] LAMMPS command not found: "
                f"'{lammps_cmd.split()[0]}'. Auto-detect failed; "
-               f"pass --lammps-cmd explicitly or load 'lammps/7Feb2024'.")
+               f"pass --lammps-cmd explicitly or load this cluster's LAMMPS "
+               f"module (binaries.lammps_module in molagent.json).")
         if allow_fallback:
             print(f"  [!!] {msg}\n  Falling back to single geometry.")
             return []
@@ -416,7 +417,7 @@ def autodetect_lammps_cmd(n_tasks=None):
     """Build a LAMMPS command string.
 
     Tries, in order:
-      1. `which lmp_mpi` (from `module load lammps/7Feb2024`)
+      1. `which lmp_mpi` (after the cluster's LAMMPS module is loaded)
       2. `which lmp`
     Then prefixes with `mpirun -np <n_tasks>` if n_tasks > 1.
 
