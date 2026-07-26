@@ -192,6 +192,8 @@ if run_stage vasp_tight; then
 import csv,os,sys
 wd,k=sys.argv[1],int(sys.argv[2])
 loose=os.path.join(wd,"07_vasp","loose")
+# With a long (160h) loose clock + resume-from-last-step, the slow cells now converge, so
+# the tight tier takes the top-K by e_at among the FINISHED loose relaxations.
 rows=[r for r in csv.DictReader(open(os.path.join(loose,"results_loose.csv")))
       if r["converged"]=="True" and r["e_at"] not in ("","None")]
 rows.sort(key=lambda r:float(r["e_at"]))

@@ -70,8 +70,13 @@ TIER_SLURM = {  # from run_template.sh header + notes/HISTORY.md
 # numbers set throughput, not a cap we can breach. Cap per job < node ceiling.
 MEM_PER_ATOM_GB = 0.6
 MEM_CAP_GB = 440            # < 503 gb node; ~730 atoms is the single-node ceiling here
-H_PER_ATOM = 0.09          # 233-atom monomer needed up to 12h; DFT/step ~O(N^2)
-TIME_CAP_H = {"loose": 48, "tight": 96}
+# Walltime: big K=5 dimers relax SLOWLY (~26 h mean, some >42 h) — a short clock, not a
+# settings problem, is why most didn't finish. Give the loose relaxation a long fixed
+# clock; SLURM releases the reservation the instant a job finishes early, so smaller cells
+# aren't penalized. The tight tier stays scaled.
+LOOSE_WALLTIME = "160:00:00"
+H_PER_ATOM = 0.09          # tight tier: DFT/step ~O(N^2)
+TIME_CAP_H = {"tight": 96}
 TEMPLATES_DIR = os.path.join(HERE, "..", "..", "scripts", "step07_vasp")
 
 
@@ -87,9 +92,12 @@ def slurm_for(tier, natoms):
     if natoms and natoms > 0:
         mem_floor = int(s["mem"].rstrip("gb"))
         s["mem"] = f"{min(MEM_CAP_GB, max(mem_floor, math.ceil(natoms * MEM_PER_ATOM_GB)))}gb"
-        time_floor = int(s["time"].split(":")[0])
-        hours = min(TIME_CAP_H[tier], max(time_floor, math.ceil(natoms * H_PER_ATOM)))
-        s["time"] = f"{hours:02d}:00:00"
+        if tier == "loose":
+            s["time"] = LOOSE_WALLTIME      # fixed long clock for the slow big-cell relax
+        else:
+            time_floor = int(s["time"].split(":")[0])
+            hours = min(TIME_CAP_H[tier], max(time_floor, math.ceil(natoms * H_PER_ATOM)))
+            s["time"] = f"{hours:02d}:00:00"
     return s
 
 
@@ -178,6 +186,60 @@ def base_dir(workdir, tier, outdir=None):
     return outdir if outdir else os.path.join(workdir, "07_vasp", tier)
 
 
+def _max_force(outdir):
+    """Max |force| (eV/A) over atoms in the LAST ionic step of OUTCAR (streaming, low
+    memory). Large sentinel if unparseable -> treated as 'not healthy to continue'."""
+    outcar = os.path.join(outdir, "OUTCAR")
+    if not os.path.exists(outcar):
+        return 1e9
+    last, cur, skip = [], None, 0
+    with open(outcar, errors="replace") as fh:
+        for line in fh:
+            if "TOTAL-FORCE" in line:
+                cur, skip = [], 1
+                continue
+            if cur is not None:
+                if skip:                      # the dashed header line after TOTAL-FORCE
+                    skip = 0
+                    continue
+                p = line.split()
+                if len(p) == 6:
+                    try:
+                        cur.append(max(abs(float(p[3])), abs(float(p[4])), abs(float(p[5]))))
+                    except ValueError:
+                        last, cur = cur, None
+                else:                         # end of the force block
+                    last, cur = cur, None
+    return max(last) if last else 1e9
+
+
+def _contcar_ok(cc):
+    """A CONTCAR is a usable restart seed only if COMPLETE: a parseable counts line and at
+    least 8+natoms body lines. Guards a mid-write truncation (a walltime-killed job — the
+    exact target population) that would otherwise IndexError in reorder_contcar and, under
+    `set -e`, abort the whole pipeline (Critic #3)."""
+    try:
+        L = open(cc).readlines()
+        natoms = sum(int(x) for x in L[6].split())
+        return natoms > 0 and len(L) >= 8 + natoms
+    except (IndexError, ValueError, OSError):
+        return False
+
+
+def _restart_candidate(d):
+    """True if a non-converged loose dir is a HEALTHY walltime-kill that should CONTINUE
+    from its own CONTCAR (vs a fresh draw). Gate (design agents): non-trivial + COMPLETE
+    CONTCAR, sane e_at (-8 < e_at < -3), and max|F| < 1.0 eV/A. SCF-diverged/garbage cells
+    fail the sane-e_at gate -> fresh draw, so we never re-seed a cell that just re-diverges."""
+    cc = os.path.join(d, "CONTCAR")
+    if not (os.path.exists(cc) and os.path.getsize(cc) > 500 and _contcar_ok(cc)):
+        return False
+    e_at, _vol, _n, reached = _converged(d)
+    if reached or e_at is None or not (-8.0 < e_at < -3.0):
+        return False
+    return _max_force(d) < 1.0
+
+
 def prep(workdir, tier, input_csv=None, outdir=None, force=False):
     rows, src = read_input_list(workdir, tier, input_csv)
     out_base = base_dir(workdir, tier, outdir)
@@ -199,11 +261,23 @@ def prep(workdir, tier, input_csv=None, outdir=None, force=False):
             rdata = r["relaxed_data"]
             order = species_order(elements_in_structure(rdata))
             build_potcar(order, potcar)
-            box, atoms, tm = wp.parse_lmp(rdata)
-            wp.write_poscar(poscar, box, atoms, tm, order, title=gid)
-            natoms = len(atoms)
+            if _restart_candidate(d):
+                # CONTINUE a healthy walltime-killed relaxation from its own CONTCAR
+                # (saves the 100-200 ionic steps already done). KPOINTS is recomputed
+                # below from the restarted (relaxed) cell. Diverged cells fail the gate.
+                reorder_contcar(os.path.join(d, "CONTCAR"), poscar, order)
+                natoms = sum(int(c) for c in open(poscar).readlines()[6].split())
+            else:
+                box, atoms, tm = wp.parse_lmp(rdata)
+                wp.write_poscar(poscar, box, atoms, tm, order, title=gid)
+                natoms = len(atoms)
         else:
-            contcar = r["contcar"]
+            # First tight attempt seeds from the loose CONTCAR (tight_input); a retry
+            # CONTINUES from this tight dir's own partial CONTCAR, so a promoted slow
+            # relaxer accumulates tight steps instead of restarting every retry (else it
+            # never converges and gets dropped at tier_B). A diverged tight attempt fails
+            # the gate -> re-seed from the loose CONTCAR (a fresh SCF draw) (Critic #2).
+            contcar = os.path.join(d, "CONTCAR") if _restart_candidate(d) else r["contcar"]
             lines = open(contcar).readlines()
             species = lines[5].split()
             order = species_order(set(species))
