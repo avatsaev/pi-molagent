@@ -1,645 +1,235 @@
 ---
 name: gaussian-deltae-analysis
-description: Assemble final DeltaE / binding / interaction energies from the multiple Gaussian outputs produced by `gaussian-deltae` (Step 4-3). Handles counterpoise (BSSE), explicit fragment definitions, and multi-component complexes.
+description: Compute the final ΔE from Gaussian jobs that were prepared by the `gaussian-deltae` skill. Reads that skill's JSON manifest plus the finished Gaussian .log/.out files and writes summary, component, delta and JSON tables. Use it when the user asks for a binding energy, interaction energy, stabilization energy, complexation energy, fragmentation energy, dissociation/association ΔE, counterpoise or BSSE-corrected interaction energy, or ΔZPE / ΔH / ΔG of complex formation from already-finished Gaussian outputs. Does not build inputs and does not run or submit Gaussian.
 ---
 
-# Step 4-3 Skill: ΔE / Binding Energy / Interaction Energy Analysis
+# gaussian-deltae-analysis
 
-This skill describes how the Gaussian agent should use:
+Produces `PREFIX_deltaE_summary.txt`, `PREFIX_deltaE_components.dat`, `PREFIX_deltaE_results.dat`, `PREFIX_deltaE_analysis.json` (plus `PREFIX_deltaE_warnings.txt` and `PREFIX_counterpoise_summary.dat` when applicable) from a ΔE manifest and finished Gaussian outputs.
 
-```bash
-python 4-3_deltaE_analysis_v2.py
-```
+Sign convention, fixed: `ΔE = E(complex) − Σ_i factor_i × E(fragment_i)`. Negative means the complex is lower in energy than the separated fragments.
 
-to analyze completed Gaussian outputs from the complex/fragment ΔE workflow.
+## When to use
 
-## Accepted production file for this stage
+- Use when a `*_deltaE_manifest.json` exists AND the Gaussian jobs it lists have finished, and the user asks any of: "binding energy", "interaction energy", "stabilization energy", "complexation energy", "fragmentation energy", "BSSE", "counterpoise", "CP-corrected", "ΔG / ΔH / ΔZPE of complexation".
+- Do NOT use to build Gaussian inputs or the manifest → use skill `gaussian-deltae`.
+- Do NOT use for single-output questions ("what is the final energy", "is there an imaginary frequency", "what is the thermal correction") → use skill `gaussian-parse-output`.
+- Do NOT use for scan / PES point-by-point interaction curves → use skill `gaussian-scan-analysis`.
+- Do NOT use to repair imaginary frequencies → use skill `gaussian-fix-imag`.
 
-Use:
+## Dependencies
 
-```text
-4-3_deltaE_analysis_v2.py
-```
+None — pure local analysis; reads no config. `scripts/deltae_analysis.py` is Python-3 standard library only (argparse, json, math, re, dataclasses, pathlib), runs in seconds, launches no subprocess, and never contacts a scheduler.
 
-This script reads the JSON manifest written by:
+## Inputs / outputs
 
-```text
-2-5_deltaE_workflow_v6.py
-```
+Inputs:
 
-and computes final energy differences after Gaussian jobs have finished.
+| item | required | note |
+|---|---|---|
+| `<name>_deltaE_manifest.json` | yes | written by skill `gaussian-deltae` (`scripts/deltae_workflow.py`). Must be a JSON object containing a `jobs` list. |
+| Gaussian `.log` or `.out` for every job in the manifest | yes | found automatically, or mapped with `--output KEY=PATH` |
 
-This script does **not** prepare Gaussian inputs and does **not** submit jobs.
+Outputs — all written into the **current working directory**, not next to the manifest. `PREFIX` = `--output-prefix` if given, else the manifest filename stem with every character outside `[A-Za-z0-9_.-]` replaced by `_`.
 
-## Where Step 4-3 fits in the full workflow
+| file | written when |
+|---|---|
+| `PREFIX_deltaE_summary.txt` | always |
+| `PREFIX_deltaE_components.dat` | always (TSV) |
+| `PREFIX_deltaE_results.dat` | always (TSV; header-only in counterpoise mode) |
+| `PREFIX_deltaE_analysis.json` | always (or the `--json-output` path) |
+| `PREFIX_deltaE_warnings.txt` | only when there is at least one note/warning |
+| `PREFIX_counterpoise_summary.dat` | only in counterpoise mode when the CP output was found |
 
-The normal ΔE workflow is:
+All `.dat` files are **tab-delimited** and the header line starts with `#`. Parse them by splitting on TAB, never on spaces — the `output_file` column can contain spaces.
 
-```text
-1_check_structure_connectivity_checked_v10.py
-→ 2_prepare_gaussian_input_v13.py
-→ 2-5_deltaE_workflow_v6.py
-→ Gaussian jobs run externally
-→ 4-3_deltaE_analysis_v2.py
-```
+## Procedure
 
-Step 2-5 prepares the Gaussian input files for complex and fragments.
-
-Step 4-3 reads the completed Gaussian `.log` / `.out` files and computes:
-
-```text
-ΔE = E(complex) - Σ factor_i × E(fragment_i)
-```
-
-## Main use cases
-
-Use this script for:
-
-```text
-binding energy
-interaction energy
-stabilization energy
-complexation energy
-fragmentation energy
-counterpoise / BSSE-corrected interaction energy
-thermochemical ΔH / ΔG / ΔZPE when frequency outputs exist
-```
-
-## Basic command
+### 1. Locate the manifest and read its branch fields
 
 ```bash
-python 4-3_deltaE_analysis_v2.py \
-  --manifest complex_deltaE_manifest.json \
-  --output-prefix complex_deltaE
+ANALYZE="$MOLAGENT_PKG_ROOT/skills/gaussian-deltae-analysis/scripts/deltae_analysis.py"
+cd <directory that holds the manifest and the Gaussian .log/.out files>
+MANIFEST=<path to the *_deltaE_manifest.json>
+ls -l "$ANALYZE" "$MANIFEST"
+python3 -c "import json,sys;d=json.load(open(sys.argv[1]));print('mode=',d.get('mode'),'counterpoise=',d.get('counterpoise'),'thermo=',d.get('thermo'),'njobs=',len(d.get('jobs',[])))" "$MANIFEST"
 ```
 
-Typical outputs:
+CHECK: `ls -l` lists both `$ANALYZE` and `$MANIFEST`, the python command prints `njobs=` with a value ≥ 1, and `mode=` is one of `same-geometry`, `optimized-fragments`, `complex-opt-fragment-sp`, `counterpoise`.
+ON FAIL: if `$ANALYZE` is not listed, ask the user for the molagent skills root, set `MOLAGENT_PKG_ROOT`, and do not continue. If no manifest file exists, STOP and tell the user to run the `gaussian-deltae` skill first. Never hand-write or reconstruct a manifest, and never proceed without one.
 
-```text
-complex_deltaE_deltaE_summary.txt
-complex_deltaE_deltaE_components.dat
-complex_deltaE_deltaE_results.dat
-complex_deltaE_deltaE_warnings.txt
-complex_deltaE_deltaE_analysis.json
-```
+### 2. Set the branch flag
 
-The `.dat` files are tab-delimited.
+- If `counterpoise= True` OR `mode= counterpoise` → `BRANCH=CP`.
+- Otherwise → `BRANCH=NORMAL`.
 
-## Input manifest
+CHECK: `BRANCH` is exactly `CP` or `NORMAL`.
+ON FAIL: STOP and report the manifest `mode` value verbatim.
 
-The preferred input is the manifest from:
+### 3. Choose the quantity set
 
-```text
-2-5_deltaE_workflow_v6.py
-```
+Map the user's wording to exactly one flag setting:
 
-Example:
+| user asks for | flag to add |
+|---|---|
+| binding / interaction / stabilization / complexation / fragmentation energy (no temperature words) | none (electronic only) |
+| "zero-point corrected", "ZPE" | `--thermo zpe` |
+| "enthalpy", "ΔH" | `--thermo enthalpy` |
+| "Gibbs", "free energy", "ΔG" | `--thermo gibbs` |
+| "all thermochemistry", "ZPE + H + G" | `--thermo all` |
+| one specific quantity only | `--quantity electronic\|zpe\|thermal\|enthalpy\|gibbs` (repeatable) |
+
+If the user's request is ambiguous between electronic and thermochemical, ask exactly: "Do you want the electronic ΔE only, or the thermochemically corrected value? Allowed answers: electronic / zpe / enthalpy / gibbs / all."
+
+CHECK: at most one of `--thermo` / `--quantity` is used (`--quantity` overrides `--thermo` entirely).
+ON FAIL: drop `--thermo` and keep only the explicit `--quantity` flags.
+
+### 4. Run the analysis
+
+`BRANCH=NORMAL`:
 
 ```bash
---manifest dibenzene_deltaE_manifest.json
+python3 "$ANALYZE" \
+  --manifest "$MANIFEST" \
+  --output-prefix <PREFIX> \
+  <flag from step 3>
 ```
 
-The manifest tells Step 4-3:
-
-```text
-workflow type
-complex input file
-fragment input files
-counterpoise mode or normal mode
-fragment labels
-fragment factors
-job type
-expected Gaussian input/output names
-```
-
-If an output file cannot be found automatically, provide it manually:
+`BRANCH=CP` (do not pass `--thermo` or `--quantity`; they have no effect on the CP table):
 
 ```bash
---output complex=complex_opt.log
---output A=fragA_opt.log
---output B=fragB_opt.log
+python3 "$ANALYZE" \
+  --manifest "$MANIFEST" \
+  --output-prefix <PREFIX>
 ```
 
-or:
+CHECK: exit status 0 and stdout contains `Wrote summary: <PREFIX>_deltaE_summary.txt`.
+ON FAIL, match the stderr text:
+- `Refusing to overwrite existing file` → ask the user: "Output files with prefix `<PREFIX>` already exist. Overwrite them? Allowed answers: yes / choose-new-prefix." On `yes` rerun the same command with `--force`; otherwise rerun with a different `--output-prefix`.
+- `Output paths collide` → rerun with a different `--output-prefix` or a different `--json-output`.
+- `Manifest does not contain a jobs list` or `Manifest is not a JSON object` → wrong file; return to step 1.
+- `Output override must look like key=path` / `Duplicate output override key` → fix the `--output` arguments in step 5.
+- anything else → rerun the identical command with `--debug` appended, report the traceback verbatim, and STOP. Do not edit "$ANALYZE".
+
+### 5. Verify every component was found and parsed
 
 ```bash
---output fragment:A=fragA_opt.log
+cat <PREFIX>_deltaE_components.dat
 ```
 
-## Energy definition
+CHECK (`BRANCH=NORMAL`, every row whose `role` is `complex` or `fragment`): `status` is `ok`, `normal_termination` is `True`, and `electronic_Ha` is not `NA`.
+CHECK (`BRANCH=CP`, the single row whose `role` is `counterpoise_complex`): `status` is `counterpoise` and `output_file` is not `NA`. On that row `energy_label`, `electronic_Ha`, `zpe_sum_Ha`, `enthalpy_Ha`, `gibbs_Ha`, `normal_termination`, `n_imaginary` and `lowest_freq_cm-1` are `NA` **by design** — the CP output is parsed only into `<PREFIX>_counterpoise_summary.dat` in step 6. Never treat those `NA`s as a failed job.
+CHECK (only if step 4 used `--prefer-correlated`): the `energy_label` column is the identical string on the `complex` row and on every `fragment` row.
+ON FAIL, match the `status` value:
+- `missing_output` → locate the real `.log`/`.out`. If they all live in one directory, rerun step 4 adding `--output-dir <that directory>`. Otherwise rerun step 4 adding one `--output` per missing row, using the row's `role` and `label`:
+  ```bash
+  --output "complex:complex=/abs/path/complex_opt.log" \
+  --output "fragment:A=/abs/path/fragA_opt.log" \
+  --output "fragment:B=/abs/path/fragB_opt.log" \
+  --output "counterpoise_complex:complex=/abs/path/complex_counterpoise.log" \
+  ```
+  Each key may be given only once.
+- `parse_error` or `no_energy` → the Gaussian job produced no usable energy. STOP, name the job, and tell the user to rerun that Gaussian calculation. Do not substitute, estimate or invent any energy.
+- `normal_termination` is `False` → the job crashed or is still running. STOP and report which job.
+- Rows with role `fragment_duplicate` are skipped by design; their contribution is already carried by the `factor` on the corresponding representative `fragment` row. Do not add them separately and do not treat them as missing.
+- `energy_label` differs between the `complex` row and a `fragment` row (e.g. `MP2` vs `SCF`) → components with no parsed correlated energy fell back to `SCF`, so the sum would mix energy types. Rerun step 4 without `--prefer-correlated`, or rerun those Gaussian jobs with the correlated method. Never report a ΔE whose `energy_label` values differ.
 
-The default electronic energy difference is:
+### 6. Read the result table
 
-```text
-ΔE = E_complex - Σ factor_i × E_fragment_i
-```
-
-A negative value means:
-
-```text
-the complex is lower in energy than the separated fragments
-```
-
-with this sign convention.
-
-The script reports ΔE in:
-
-```text
-Hartree
-eV
-kcal/mol
-kJ/mol
-```
-
-## Fragment factors and identical fragments
-
-Step 2-5 may deduplicate identical optimized fragments.
-
-Example:
-
-```text
-complex = A-A-A-A
-```
-
-If only one isolated `A` fragment was optimized and the manifest has:
-
-```text
-factor = 4
-```
-
-then Step 4-3 computes:
-
-```text
-ΔE = E(complex) - 4 × E(A)
-```
-
-`fragment_duplicate` entries are skipped by design. Their contribution should already be included through the representative fragment factor.
-
-The summary should explicitly state when factor > 1 is used.
-
-## Normal electronic ΔE
-
-Use this when the user wants electronic binding / interaction / stabilization energy only.
-
-Command:
+`BRANCH=NORMAL`:
 
 ```bash
-python 4-3_deltaE_analysis_v2.py \
-  --manifest complex_deltaE_manifest.json \
-  --output-prefix complex_deltaE
+cat <PREFIX>_deltaE_results.dat
+cat <PREFIX>_deltaE_summary.txt
 ```
 
-The result table should contain:
+CHECK: the row with `quantity` = `electronic` has `delta_Ha`, `delta_eV`, `delta_kcalmol`, `delta_kJmol` all different from `NA`, and one row exists for every quantity requested in step 3.
+ON FAIL: read `<PREFIX>_deltaE_warnings.txt` and act on the named missing component per step 5. Report "ΔE could not be computed" — never report a partial sum as the answer.
 
-```text
-quantity
-complex_Ha
-fragment_sum_Ha
-delta_Ha
-delta_eV
-delta_kcalmol
-delta_kJmol
-```
-
-For ordinary electronic ΔE, `quantity` is:
-
-```text
-electronic
-```
-
-## Thermochemistry: ΔZPE, ΔH, ΔG
-
-If the user asks for:
-
-```text
-ZPE correction
-zero-point corrected energy
-enthalpy
-ΔH
-Gibbs free energy
-ΔG
-thermal correction
-```
-
-then frequency outputs must exist for all chemically relevant stationary structures.
-
-Run:
+`BRANCH=CP`:
 
 ```bash
-python 4-3_deltaE_analysis_v2.py \
-  --manifest complex_deltaE_manifest.json \
-  --thermo gibbs \
-  --output-prefix complex_deltaG
+cat <PREFIX>_counterpoise_summary.dat
+cat <PREFIX>_deltaE_summary.txt
 ```
 
-or:
+CHECK: `cp_corrected_interaction_kcalmol` or `cp_corrected_total_Ha` is not `NA`.
+ON FAIL: report exactly "Counterpoise output was parsed, but a CP-corrected interaction energy was not confidently identified; inspect the Gaussian output manually." Do not claim any counterpoise number.
+Note for the report: in CP mode `PREFIX_deltaE_results.dat` is header-only **by design**. State "Counterpoise mode active: normal ΔE table was skipped; see CP-corrected interaction energy." Never report it as a missing or failed ΔE.
+
+### 7. Thermochemistry gate — only if step 3 requested zpe / thermal / enthalpy / gibbs
+
+CHECK all three, using `<PREFIX>_deltaE_components.dat`:
+1. `n_imaginary` is `0` for every `complex` and `fragment` row. If `n_imaginary` is `NA` on any of those rows, that output has no frequency data — handle it as a check 2 failure, not a check 1 failure.
+2. The requested column (`zpe_sum_Ha` for zpe, `enthalpy_Ha` for enthalpy, `gibbs_Ha` for gibbs) is not `NA` for the `complex` row and every `fragment` row. For `--quantity thermal` there is no components column: instead require the `thermal` row of `<PREFIX>_deltaE_results.dat` to have `delta_Ha` different from `NA`.
+3. The manifest `mode` from step 1 is NOT `same-geometry` and NOT `complex-opt-fragment-sp`.
+
+ON FAIL:
+- Check 1 fails → report the offending `role:label`, its `n_imaginary` and `lowest_freq_cm-1`. State that the thermochemistry is not minimum thermochemistry. Ask exactly: "Structure <role>:<label> has <n> imaginary frequencies (lowest <f> cm^-1). Fix it and rerun, or report the thermochemistry as provisional? Allowed answers: fix / provisional." On `fix`, hand off to the `gaussian-fix-imag` skill, then rerun Gaussian and restart at step 4.
+- Check 2 fails → frequency output is missing for at least one species in the cycle. STOP: ΔG / ΔH / ΔZPE require frequency output for the complex AND every fragment used in the cycle. Report which species lacks it. Electronic ΔE needs no frequency and may still be reported.
+- Check 3 fails → the fragments are single points at the frozen complex geometry, i.e. not stationary points, so their thermochemistry is meaningless. Ask exactly: "The fragments in this manifest are same-geometry single points, not optimized minima, so ΔG/ΔH/ΔZPE are not physically meaningful. Report the electronic ΔE instead, or proceed anyway? Allowed answers: electronic / proceed-anyway."
+
+### 8. Method/basis consistency check
 
 ```bash
-python 4-3_deltaE_analysis_v2.py \
-  --manifest complex_deltaE_manifest.json \
-  --thermo all \
-  --output-prefix complex_thermo
+cat <PREFIX>_deltaE_warnings.txt
 ```
 
-Supported thermochemistry options:
-
-```text
---thermo zpe
---thermo enthalpy
---thermo gibbs
---thermo all
-```
-
-You can also request quantities explicitly:
-
-```bash
---quantity electronic
---quantity zpe
---quantity enthalpy
---quantity gibbs
-```
-
-Thermochemical definitions:
-
-```text
-ΔZPE = (E+ZPE)_complex - Σ factor_i × (E+ZPE)_fragment_i
-ΔH   = H_complex       - Σ factor_i × H_fragment_i
-ΔG   = G_complex       - Σ factor_i × G_fragment_i
-```
-
-## Frequency and imaginary-frequency policy
-
-For electronic ΔE only:
-
-```text
-frequency is not required
-```
-
-For ΔG / ΔH / ΔZPE:
-
-```text
-frequency is required consistently for the complex and all fragments used in the thermochemical cycle
-```
-
-If any optimized structure has imaginary frequencies:
-
-```text
-report the imaginary frequency count and lowest frequency
-do not treat the thermochemistry as final minimum thermochemistry
-```
-
-If the user wants to fix the imaginary frequency:
-
-```text
-route the affected Gaussian output through the imaginary-frequency-fixing workflow,
-currently 2-2_fix_imaginary_frequency_v4.py
-```
-
-Then rerun optimization/frequency and analyze again with Step 4-3.
-
-Important:
-
-```text
-Same-geometry fragment SP jobs are normally not stationary points.
-Do not interpret thermochemistry for non-stationary extracted fragments unless the user explicitly knows what they are doing.
-```
-
-## Counterpoise / BSSE analysis
-
-If the Step 2-5 manifest was generated in counterpoise mode:
-
-```text
---mode counterpoise
---bsse
---counterpoise
-```
-
-then Step 4-3 parses the counterpoise Gaussian output instead of computing the normal fragment-sum ΔE.
-
-Command:
-
-```bash
-python 4-3_deltaE_analysis_v2.py \
-  --manifest dibenzene_cp_deltaE_manifest.json \
-  --output-prefix dibenzene_cp
-```
-
-The script should report, when available:
-
-```text
-counterpoise-corrected total energy
-BSSE
-raw interaction energy
-counterpoise-corrected interaction energy
-```
-
-The summary should not say that normal ΔE is missing in counterpoise mode. It should say:
-
-```text
-Counterpoise mode active: normal ΔE table was skipped; see CP-corrected interaction energy.
-```
-
-If the CP-corrected interaction energy is not confidently parsed, tell the user to inspect the Gaussian output manually.
-
-## Output file detection
-
-By default, Step 4-3 searches for Gaussian outputs based on the input filenames in the manifest.
-
-For input:
-
-```text
-complex_opt.com
-```
-
-it searches for:
-
-```text
-complex_opt.log
-complex_opt.out
-```
-
-in:
-
-```text
-manifest directory
-input-file directory
-current directory
-optional --output-dir
-```
-
-Use manual override when needed:
-
-```bash
---output complex=/path/to/complex.log
---output A=/path/to/fragA.log
---output B=/path/to/fragB.log
-```
-
-## Normal termination and missing outputs
-
-The script must report:
-
-```text
-missing output files
-parse errors
-missing electronic energy
-missing thermochemistry values
-absence of Gaussian normal termination
-imaginary frequencies
-method/basis inconsistency warnings
-```
-
-If any required output is missing, do not invent values.
-
-The summary should say that the final ΔE could not be computed if essential energies are missing.
-
-## Method/basis consistency check
-
-Step 4-3 should compare parsed method/basis route tokens across outputs when possible.
-
-If method/basis tokens differ:
-
-```text
-warn the user
-```
-
-If one or more outputs has an unparsed method/basis token:
-
-```text
-report it as UNPARSED
-```
-
-Do not silently ignore unparsed method/basis information.
-
-Important: this is a best-effort check only. The user should still ensure all jobs used the same:
-
-```text
-functional/method
-basis set
-solvent/SCRF model
-dielectric
-custom basis/ECP
-tuned-omega IOPs
-```
-
-## Correlated energy option
-
-By default, use the final SCF energy.
-
-If the calculation is MP2 / CCSD / related and the user wants correlated energies when parsed, use:
-
-```bash
---prefer-correlated
-```
-
-This tells the script to use parsed correlated energies instead of SCF energies when available.
-
-Use this carefully, because all components must use the same comparable energy type.
-
-## Table format
-
-The `.dat` files are tab-delimited.
-
-This is intentional because file paths may contain spaces.
-
-Downstream scripts should parse these files as TSV or split on tabs, not simple spaces.
-
-## JSON output
-
-The script writes JSON by default:
-
-```text
-PREFIX_deltaE_analysis.json
-```
-
-or a user-specified file:
-
-```bash
---json-output my_deltaE_analysis.json
-```
-
-The JSON should include:
-
-```text
-manifest path
-mode
-thermo setting
-quantities
-component results
-delta results
-counterpoise results
-notes/warnings
-written files
-```
-
-## Overwrite policy
-
-Existing files are protected.
-
-To overwrite, use:
-
-```bash
---force
-```
-
-## Debug mode
-
-Use:
-
-```bash
---debug
-```
-
-to print tracebacks for debugging.
-
-## Typical commands
-
-### Electronic binding/interaction energy
-
-```bash
-python 4-3_deltaE_analysis_v2.py \
-  --manifest complex_deltaE_manifest.json \
-  --output-prefix complex_deltaE
-```
-
-### Gibbs free energy
-
-```bash
-python 4-3_deltaE_analysis_v2.py \
-  --manifest complex_deltaE_manifest.json \
-  --thermo gibbs \
-  --output-prefix complex_deltaG
-```
-
-### All thermochemical quantities
-
-```bash
-python 4-3_deltaE_analysis_v2.py \
-  --manifest complex_deltaE_manifest.json \
-  --thermo all \
-  --output-prefix complex_thermo
-```
-
-### Manual output mapping
-
-```bash
-python 4-3_deltaE_analysis_v2.py \
-  --manifest complex_deltaE_manifest.json \
-  --output complex=complex_opt.log \
-  --output A=fragA_opt.log \
-  --output B=fragB_opt.log \
-  --output-prefix complex_deltaE
-```
-
-### Counterpoise / BSSE analysis
-
-```bash
-python 4-3_deltaE_analysis_v2.py \
-  --manifest dibenzene_cp_deltaE_manifest.json \
-  --output-prefix dibenzene_cp
-```
-
-### Prefer correlated energy
-
-```bash
-python 4-3_deltaE_analysis_v2.py \
-  --manifest complex_deltaE_manifest.json \
-  --prefer-correlated \
-  --output-prefix complex_deltaE_mp2
-```
-
-## Connection to Step 2-5
-
-Step 2-5 prepares the inputs and manifest:
-
-```text
-2-5_deltaE_workflow_v6.py
-```
-
-Step 4-3 requires the completed Gaussian outputs from those inputs.
-
-Do not use Step 4-3 without first generating or providing a valid manifest.
-
-If the manifest says `factor > 1`, Step 4-3 must apply that factor.
-
-If the manifest says `counterpoise = true`, Step 4-3 should parse the counterpoise output and not perform the normal fragment-sum ΔE calculation.
-
-## Connection to Step 4-0
-
-`4-0_parse_gaussian_output_v3.py` is the general Gaussian parser.
-
-Step 4-3 performs ΔE-specific analysis using similar energy and thermochemistry concepts.
-
-If the user asks only:
-
-```text
-What is the final energy?
-What is the thermal correction?
-Does this output have imaginary frequency?
-```
-
-then Step 4-0 may be enough.
-
-If the user asks:
-
-```text
-What is the binding energy?
-What is the interaction energy?
-What is ΔG for complex formation?
-```
-
-then Step 4-3 is the correct tool.
-
-## Connection to Step 2-2
-
-If imaginary frequencies are found in optimized structures and the user wants to fix them:
-
-```text
-use the imaginary-frequency-fixing workflow, currently 2-2_fix_imaginary_frequency_v4.py
-```
-
-Then rerun Gaussian and reanalyze with Step 4-3.
-
-## Connection to scan workflows
-
-For scan-based interaction energies, use:
-
-```text
-2-6_scan_workflow_v3.py
-→ Gaussian scan jobs
-→ 4-4_scan_analysis_v4.py
-```
-
-Step 4-3 is for one complex/fragment ΔE workflow, not scan-point-by-scan-point PES analysis.
-
-However, Step 4-3 concepts are used in scan interaction-energy analysis:
-
-```text
-ΔE_int(R) = E_complex(R) - Σ E_fragment_i(R)
-```
-
-For scan interaction-energy curves, Step 4-4 is the better tool.
-
-## What not to do
-
-Do not compute ΔG or ΔH unless frequency data are available for all required stationary species.
-
-Do not treat imaginary-frequency structures as confirmed minima.
-
-Do not compare energies from different method/basis/solvent settings without warning.
-
-Do not count `fragment_duplicate` entries separately if their contribution is already included through representative fragment factors.
-
-Do not claim counterpoise results if no CP-corrected value was confidently parsed.
-
-Do not submit Gaussian jobs from this script.
-
-Do not overwrite outputs unless `--force` is used.
-
-Do not use this script for scan PES analysis; use Step 4-4.
-
-## Current accepted file
-
-```text
-4-3_deltaE_analysis_v2.py
-```
+CHECK: the file is absent, or it contains no line starting with `- Method/basis tokens differ`.
+ON FAIL: report that line verbatim, including any `UNPARSED` token, and warn the user that ΔE across different methods/bases is invalid. Never silently drop an `UNPARSED` token.
+Always add to the report, regardless of this check: the parser only compares route tokens; the user must confirm that all jobs used the same functional/method, basis set, solvent/SCRF model, dielectric, custom basis/ECP, and tuned-omega IOPs.
+
+### 9. Report
+
+Report, in this order: the branch (NORMAL or CP); the primary ΔE in kcal/mol with its sign interpretation (negative = complex lower in energy than separated fragments); the other units from the results table; any fragment `factor > 1` that was applied and to which label; every warning surfaced in steps 5–8; and the list of written files.
+
+## Defaults
+
+| item | default | override |
+|---|---|---|
+| output prefix | manifest filename stem, sanitized | `--output-prefix NAME` |
+| quantity set | manifest `thermo` field; `none`/absent → `electronic` only | `--thermo none\|zpe\|enthalpy\|gibbs\|all` |
+| individual quantities | derived from `--thermo` | `--quantity electronic\|zpe\|thermal\|enthalpy\|gibbs` (repeatable, overrides `--thermo`) |
+| electronic energy source | last `SCF Done` value | `--prefer-correlated` (uses the parsed MP2/MP3/CCSD/CCSD(T) energy when present) |
+| output-file search | `--output-dir` if set, then the manifest file's own directory branch, the manifest directory, then the current directory; extensions `.log` then `.out` | `--output-dir DIR`, `--output KEY=PATH` |
+| JSON path | `PREFIX_deltaE_analysis.json` | `--json-output PATH` |
+| overwrite existing outputs | refused | `--force` |
+| tracebacks | off | `--debug` |
+
+`--output` key resolution order per job: `role:label`, `role_label`, `role`, `label`. Prefer the unambiguous `role:label` form.
+
+## Limits
+
+- Must NOT run, submit, or restart Gaussian. This skill only reads finished outputs.
+- Must NOT be used without a manifest produced by `gaussian-deltae`; do not synthesize one.
+- Must NOT report ΔZPE / ΔH / ΔG unless step 7 passes all three checks.
+- Must NOT add `fragment_duplicate` rows into the fragment sum; the representative fragment's `factor` already covers them.
+- Must NOT report a ΔE assembled from outputs whose method/basis tokens differ (step 8).
+- Must NOT report any energy that appears as `NA`, and must NOT estimate a missing component.
+- Must NOT use `--prefer-correlated` for only part of the components — every component must use the same energy type.
+- Must NOT be used for scan-point interaction curves → hand off to `gaussian-scan-analysis`.
+- Must NOT be used to answer single-output questions → hand off to `gaussian-parse-output`.
+
+## Failure modes
+
+| symptom | cause | action |
+|---|---|---|
+| `ERROR: Manifest does not contain a jobs list.` | wrong JSON file passed to `--manifest` | pass the `*_deltaE_manifest.json` from `gaussian-deltae`; step 1 |
+| `ERROR: Refusing to overwrite existing file ... Use --force` | outputs with this prefix exist | ask the user, then `--force` or a new `--output-prefix` |
+| `ERROR: Output paths collide.` | `--json-output` equals one of the generated names | change `--output-prefix` or `--json-output` |
+| `ERROR: Output override must look like key=path.` | `--output` given without `=` | use `--output "fragment:A=/abs/path/fragA.log"` |
+| `ERROR: Duplicate output override key: X` | same key passed twice | pass each `role:label` key once |
+| component row `status=missing_output` | `.log`/`.out` not in any searched directory | add `--output-dir` or per-job `--output KEY=PATH`; step 5 |
+| component row `status=no_energy` | no `SCF Done` in that output | rerun that Gaussian job; do not invent a value |
+| component row `status=parse_error` | unreadable/truncated output file | report the file; rerun that Gaussian job |
+| `normal_termination=False` | job crashed or still running | STOP; report which job |
+| results table shows `NA` for `delta_Ha` | a complex or fragment value is missing | read `PREFIX_deltaE_warnings.txt`; fix per step 5 |
+| results table has header only | counterpoise mode | expected; report the CP table instead (step 6, CP branch) |
+| `No recognizable counterpoise/BSSE summary lines were found.` | the output is not a `Counterpoise=N` job, or it failed | verify the CP job ran; do not report a CP number |
+| `No CP-corrected interaction energy was directly parsed` | non-standard CP output formatting | tell the user to inspect the Gaussian output manually |
+| warning `Method/basis tokens differ` | jobs used different route settings | do not report ΔE; report the mismatch (step 8) |
+| warning `Imaginary frequencies found: N` | structure is not a minimum | step 7, check 1 |
+| `.dat` columns look shifted when re-parsed | split on spaces instead of TAB | re-parse as TSV; `output_file` may contain spaces |
+| unhandled traceback | script bug or unexpected output format | rerun with `--debug`, report the traceback, STOP; do not modify the script |
+| `counterpoise_complex` row shows `electronic_Ha=NA`, `normal_termination=NA` | by design: the CP output is parsed only into the CP table | not a failure; read `PREFIX_counterpoise_summary.dat` (step 6, CP branch) |
+| `energy_label` differs between rows (e.g. `MP2` vs `SCF`) | `--prefer-correlated` used, but some outputs contain no correlated energy | rerun without `--prefer-correlated`; do not report the mixed ΔE (step 5) |

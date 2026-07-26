@@ -1,585 +1,404 @@
 ---
 name: gaussian-freq
-description: Frequency / thermochemistry Gaussian input builder (Step 2-1). Writes `Freq` jobs (optionally combined with `Opt`) with user method/basis, plus temperature/pressure/anharmonic options. Used to obtain IR/Raman intensities, ZPE, enthalpies, and free energies. Pair with `gaussian-fix-imag` if the resulting log has imaginary modes, and with `gaussian-ir-raman` for spectrum post-processing.
+description: Validate and build Gaussian frequency / thermochemistry inputs. Use when the user says freq, frequency, vibrational frequency, opt freq, opt+freq, optimization then frequency, frequency from an optimized structure, frequency from a checkpoint, Raman frequency, VCD, ROA, anharmonic frequency, hindered rotor, ReadIsotopes / HPModes, ZPE, enthalpy, Gibbs free energy, thermochemistry, or "check whether my Gaussian frequency input is correct". Reads a prepared .com/.gjf, a completed optimization .log/.out, or an old .chk, and writes a new frequency .com using the final optimized geometry or %OldChk. Never runs Gaussian.
 ---
 
-# Skill: Step 2-1 Gaussian Frequency Workflow Check and Builder
+# gaussian-freq
 
-## Active script
+Produces one Gaussian frequency input file (`*_freq.com`) plus a validation
+report for an existing frequency input. Pure stdlib Python, writes text files
+only; it never launches Gaussian and never interprets frequency results.
 
-Use this script:
+## When to use
 
-```bash
-2-1_freq_workflow_v7.py
-```
+- User asks for any frequency/thermochemistry job: `freq`, `frequency`,
+  `vibrational frequency`, `opt freq`, `opt+freq`, `optimization then frequency`,
+  `Raman frequency`, `VCD`, `ROA`, `anharmonic`, `hindered rotor`, `ZPE`,
+  `enthalpy`, `Gibbs`, `thermochemistry`.
+- User asks to check that a prepared Gaussian input really is a correct
+  frequency job.
+- User has a finished optimization (`.log`/`.out`/`.chk`) and wants the
+  follow-up frequency input.
 
-This skill sits **after** the general Gaussian input builder:
+Do NOT use when:
+- No Gaussian input exists yet and no method/basis has been chosen → use
+  `gaussian-input-builder` first (`gaussian-structure-check` before that).
+- The frequency job already ran and has imaginary modes → use `gaussian-fix-imag`.
+- The frequency job already ran and the user wants numbers/spectra → use
+  `gaussian-parse-output` (status, ZPE, thermochemistry) or `gaussian-ir-raman`
+  (scaled IR/Raman spectra).
+- The user wants the job submitted or monitored → this skill does not submit.
 
-```bash
-2_prepare_gaussian_input_v10.py
-```
+## Dependencies
 
-Its main purpose is to double-check frequency-related Gaussian inputs and, when safe, build a frequency input from an optimized geometry or checkpoint.
-
----
-
-## Purpose
-
-Use `2-1_freq_workflow_v7.py` when the user asks for any frequency-related Gaussian calculation, for example:
-
-- `freq`
-- `frequency`
-- `vibrational frequency`
-- `vibrational frequency calculation`
-- `opt freq`
-- `opt+freq`
-- `optimization and frequency`
-- `optimization then frequency`
-- `Raman frequency`
-- `VCD`
-- `ROA`
-- `anharmonic frequency`
-- `hindered rotor frequency`
-- `frequency from optimized structure`
-- `frequency from checkpoint`
-- `check whether the prepared Gaussian frequency input is correct`
-
-This script has two roles:
-
-1. **Double-check mode**: read a `.com/.gjf/.inp` file prepared by `2_prepare_gaussian_input_v10.py` and verify whether the route and molecule/checkpoint sections match the user request.
-2. **Frequency-input builder mode**: if a completed optimization `.log/.out` file or a usable checkpoint exists, build a new Gaussian frequency input from the final optimized geometry or from `%OldChk`.
-
----
-
-## Important boundary
-
-This script does **not** run Gaussian.
-It does **not** monitor a job.
-It does **not** parse the final frequency result to decide whether imaginary frequencies exist.
-It only checks/builds Gaussian input files.
-
-For fixing imaginary frequencies, use the separate script:
-
-```bash
-2-2_fix_imaginary_frequency.py
-```
-
-For job submission and monitoring, a later Step 3 script is needed.
-For frequency-output interpretation, a later Step 4 parser is needed.
-
----
-
-## Default agent behavior
-
-When the user gives a prepared Gaussian input file and asks for a frequency-related job, first run double-check mode:
-
-```bash
-python 2-1_freq_workflow_v7.py \
-  --input-com input.com \
-  --request "<user request>"
-```
-
-If the user also wants the script to create the best follow-up frequency input, add `--write`:
-
-```bash
-python 2-1_freq_workflow_v7.py \
-  --input-com input.com \
-  --request "<user request>" \
-  --write
-```
-
-With `--input-com --write`, the script should be allowed to choose the safest source of geometry:
-
-1. Search for a related `.log/.out` file with the same or related stem.
-2. If a related output exists, read the final optimized geometry from the output.
-3. If the output contains `%chk` and the actual checkpoint file exists, prefer checkpoint mode using `%OldChk`.
-4. If no checkpoint exists, use the final coordinates from the last Gaussian orientation table.
-5. If no related output/checkpoint exists, only validate the prepared input. Do **not** pretend the starting coordinates are optimized.
-
-Only use the starting coordinates from the prepared `.com` file if the user explicitly asks for testing or gives permission. In that case add:
-
-```bash
---allow-initial-coordinates
-```
-
----
-
-## User-language mapping
-
-Interpret user wording as follows.
-
-| User wording | Expected meaning | Script request |
+| need | molagent.json key | resolved via |
 |---|---|---|
-| `freq`, `frequency`, `vibrational frequency` | Frequency job | `--request "freq"` |
-| `opt freq`, `opt+freq`, `optimization and frequency` | Combined optimization plus frequency | `--request "opt freq"` |
-| `optimization then frequency`, `frequency after optimization` | Use optimized geometry/checkpoint if available | `--request "optimization then frequency"` |
-| `Raman`, `Raman frequency` | Frequency with Raman intensities | add `--raman` or request contains Raman |
-| `no Raman` | Frequency without Raman | add `--no-raman` |
-| `VCD` | Vibrational circular dichroism | add `--vcd` |
-| `ROA` | Raman optical activity | add `--roa` |
-| `anharmonic` | Anharmonic frequency | add `--anharmonic` |
-| `hindered rotor` | Hindered rotor correction | add `--hindered` |
-| `wavefunction stability` | Add Gaussian wavefunction stability check | add `--stable-check` |
+| Python 3 (stdlib only) | `binaries.python` | `"$MOLAGENT_PKG_ROOT/lib/resolve_binary.sh" python` |
+| `%nprocshared` written into the input | `runner.local.ntasks` (local mode) | resolved from `$MOLAGENT_EFFECTIVE_CONFIG` if set, else passed by the agent as `--nprocshared` (step 8) |
+| `%mem` written into the input | SLURM `--mem` of the job that will run it | passed by the agent as `--mem` (step 8) |
 
-Do not automatically add `--stable-check` when the user only says “stable structure.”
-For “stable structure,” the usual meaning is geometry stability: no imaginary frequencies after a frequency job. That requires running Gaussian and parsing the frequency output later.
+The script itself reads no config file. Its built-in resource defaults do not
+know the SLURM request (see step 8).
 
----
+## Inputs / outputs
 
-## Check a prepared input from Step 2
+Inputs (exactly one source per invocation):
+- `.com` / `.gjf` / `.gau` / `.inp` — a prepared Gaussian input (validate, and
+  optionally build from a related output/checkpoint).
+- `.log` / `.out` — a completed Gaussian optimization.
+- `.chk` — an old checkpoint from a completed optimization (path only; the
+  binary file is never read).
 
-Use this when the user has already generated a Gaussian input with `2_prepare_gaussian_input_v10.py`.
+Outputs (written only with `--write`; otherwise printed as a preview):
+- `<stem>_freq.com` next to the source file, or the path given by `--output`.
+- A validation report on stdout (`Detected job`, `Status`, `Route`, `%Chk`,
+  `%OldChk`, coordinate-line count, post-block count, messages, warnings).
+
+## Procedure
+
+### 1. Map the user's wording to flags
+
+| user wording | flags to add |
+|---|---|
+| `freq`, `frequency`, `vibrational frequency` | `--request "freq"` |
+| `opt freq`, `opt+freq`, `optimization and frequency` | `--request "opt freq"` |
+| `optimization then frequency`, `frequency after optimization` | `--request "optimization then frequency"` |
+| `Raman` | `--raman` |
+| `no Raman` | `--no-raman` |
+| `VCD` | `--vcd` |
+| `ROA` | `--roa` |
+| `anharmonic` | `--anharmonic` |
+| `hindered rotor` | `--hindered` |
+| `projected frequencies` | `--projected` |
+| `reuse force constants` | `--readfc` |
+| `isotopes`, `custom temperature/pressure` | `--read-isotopes` (+ `--temperature`, `--pressure`, `--scale`, `--isotope-line`) |
+| `high precision normal modes` | `--hpmodes` |
+| `wavefunction stability` | `--stable-check` |
+| any other Gaussian Freq option | `--freq-option <Option>` (repeatable) |
+
+`--stable-check` is ONLY for the words "wavefunction stability". The phrase
+"stable structure" means "no imaginary frequencies" — that is decided after the
+job runs, by `gaussian-fix-imag`; do not add `--stable-check` for it.
+
+CHECK: the chosen flag set contains no contradiction (`--raman` and `--no-raman`
+are never both present).
+ON FAIL: ask the user "Raman intensities: yes or no?" — allowed answers: `yes`
+(use `--raman`) or `no` (use `--no-raman`).
+
+### 2. Pick the source mode from what exists on disk
 
 ```bash
-python 2-1_freq_workflow_v7.py \
-  --input-com molecule.com \
-  --request "opt freq"
+ls -1 *.com *.gjf *.gau *.inp *.log *.out *.chk 2>/dev/null
 ```
 
-This prints a report with:
+Apply the first matching rule:
 
-- detected job type: `freq`, `optfreq`, `freq_from_checkpoint`, `opt`, or `other`
-- route section
-- `%Chk`
-- `%OldChk`
-- number of coordinate lines
-- number of post-molecule blocks
-- warnings and suggestions
+1. A completed optimization `.log`/`.out` exists → **mode C** (step 5). Assign:
+   `OPT_LOG=<absolute path of the matched .log/.out from the ls output>`
+2. Else a `.chk` from a completed optimization exists → **mode D** (step 6, note it uses `--oldchk`). Assign:
+   `OPT_CHK=<absolute path of the matched .chk from the ls output>`
+3. Else a prepared `.com`/`.gjf`/`.gau`/`.inp` exists → **mode A** (step 3, then step 4). Assign:
+   `PREPARED_COM=<absolute path of the matched .com/.gjf/.gau/.inp from the ls output>`
+4. Else a `.com` whose coordinates are already optimized and the user says so → **mode B** (step 7). Assign:
+   `OPTIMIZED_COM=<absolute path of that .com from the ls output>`
+5. Else nothing usable exists → STOP. Tell the user: "No Gaussian input or output
+   found. Build one with `gaussian-input-builder` first."
 
-If the route does not contain `Freq`, the script reports `REVIEW_REQUIRED`.
+Whichever mode is selected, also assign the output path used by every later step:
+`OUT_COM=<absolute path for the new frequency .com — use the naming default from
+the Defaults table unless the user requests a different name>`
 
----
+CHECK: exactly one mode selected, its file path exists, and both the mode
+variable (`$OPT_LOG`/`$OPT_CHK`/`$PREPARED_COM`/`$OPTIMIZED_COM`) and `$OUT_COM`
+are assigned.
+ON FAIL: stop and ask the user for the absolute path of the file to use.
 
-## Build the best frequency input from a prepared input
-
-Use this when the user gives the prepared input and wants the agent to create the correct frequency input automatically:
+### 3. Mode A — validate a prepared input (always run this before writing anything)
 
 ```bash
-python 2-1_freq_workflow_v7.py \
-  --input-com molecule_opt.com \
-  --request "freq" \
+python3 scripts/freq_workflow.py \
+  --input-com "$PREPARED_COM" \
+  --request "<user request text>"
+```
+
+CHECK: exit code is `0` and the report line `Status` is `PASS` or `WARNING`.
+ON FAIL:
+- Exit code `2` with `Status : REVIEW_REQUIRED` and message
+  `Route section does not contain Freq.` → the prepared input is not a frequency
+  job. Either continue to step 4 (build a frequency input from a completed
+  optimization) or rebuild the input with `gaussian-input-builder` using
+  `--job freq` / `--job optfreq`.
+- Exit code `1` → read the `ERROR:` line and use the Failure modes table.
+
+Report every line of the `Warnings` block to the user verbatim. Do not suppress
+the warning "Frequency-only job assumes the provided coordinates are already
+optimized at the same method/basis level."
+
+### 4. Mode A — build the follow-up frequency input
+
+Only if the user asked for a new input file (not just a check):
+
+```bash
+python3 scripts/freq_workflow.py \
+  --input-com "$PREPARED_COM" \
+  --request "<user request text>" \
+  --output "$OUT_COM" \
   --write
 ```
 
-The script will search for related output files such as:
+The script picks the geometry source in this fixed order: related `.log`/`.out`
+with the same stem (or stem minus `_freq`/`_optfreq`/`_sp`/`_from_final_geom`) →
+`%Chk` of the prepared input if that file exists → refuse.
 
-```text
-molecule_opt.log
-molecule_opt.out
-molecule.log
-molecule.out
-```
+CHECK: stdout contains `Wrote frequency input: <path>` and that file exists.
+- If stdout printed `Related Gaussian output found: <path>`, run
+  `grep -c "Optimization completed" <path>` and
+  `grep -c "Normal termination of Gaussian" <path>`; both counts must be >= 1.
+  ON FAIL: STOP — the optimization is not converged.
+ON FAIL, match the printed note:
+- `No related completed output/checkpoint was found. ...only validation was performed.`
+  → nothing to build; the prepared input is already a frequency workflow. Report that.
+- `Prepared input is Opt-only and no related completed .log/.out or checkpoint was found.`
+  → if the user asked for `opt freq` / `opt+freq`, rebuild the combined job with
+  `gaussian-input-builder --job optfreq`; otherwise tell the user the optimization
+  must run first and stop.
+- `No safe source of final optimized geometry was available.` → if the user asked
+  for `opt freq` / `opt+freq`, do NOT offer initial coordinates: rebuild with
+  `gaussian-input-builder --job optfreq`. Otherwise ask the user exactly: "No
+  optimized geometry was found. Use the un-optimized starting coordinates anyway
+  (testing only)?" Allowed answers: `yes` → re-run adding
+  `--allow-initial-coordinates`; `no` → stop.
+- `Checkpoint name was found (...), but the file was not found` → re-run adding
+  `--force-oldchk-from-input` ONLY if the user confirms the checkpoint will exist
+  in the directory where Gaussian runs.
+- To ignore a stale related output, re-run with `--no-related-output`.
 
-If a related optimization output exists and the checkpoint exists, it writes a checkpoint-based frequency input.
-If the checkpoint does not exist, it reads the final coordinates from the output and writes them explicitly.
+### 5. Mode C — build from a completed optimization log
 
----
-
-## Build from a Gaussian optimization output/log
-
-Use this when the user has a completed optimization `.log/.out` file.
+Assign the template (the original optimization `.com`/`.gjf` that launched the
+job in `$OPT_LOG`, if one exists next to it): `OPT_COM=<absolute path of that
+file, or omit --template-input below if none exists>`.
 
 ```bash
-python 2-1_freq_workflow_v7.py \
-  --optimized-output molecule_opt.log \
+python3 scripts/freq_workflow.py \
+  --optimized-output "$OPT_LOG" \
+  --template-input "$OPT_COM" \
+  --request "<user request text>" \
+  --output "$OUT_COM" \
   --write
 ```
 
-Optional template input:
+`--template-input` is MANDATORY when the original optimization used `Gen`,
+`GenECP`, a custom basis or ECP block, `SCRF=(...,Read)` with `Eps=`, or extra
+route keywords that must survive. Without it the script copies the route printed
+in the log; if no route can be parsed it requires `--method` AND `--basis`.
+
+The script prefers `%OldChk` automatically: it takes `%Chk` from the log (else
+from the template) and uses checkpoint mode if that file exists. Add
+`--no-auto-oldchk` to force explicit coordinates from the last
+`Standard orientation` block (falling back to the last `Input orientation`).
+
+Also gate on the log itself, because in checkpoint mode the script prints no
+convergence warning:
 
 ```bash
-python 2-1_freq_workflow_v7.py \
-  --optimized-output molecule_opt.log \
-  --template-input molecule_opt.com \
+grep -c "Optimization completed" "$OPT_LOG"; grep -c "Normal termination of Gaussian" "$OPT_LOG"
+```
+
+CHECK, all of: stdout contains `Wrote frequency input: <path>`; stdout does NOT
+contain `WARNING: 'Optimization completed' was not found` or
+`WARNING: 'Normal termination of Gaussian' was not found`; both `grep -c`
+counts are >= 1.
+ON FAIL:
+- Either warning present, or either grep count is 0 → the geometry is not a
+  converged stationary point. STOP and tell the user the optimization must
+  finish before a frequency job; do not hand over the generated file as
+  production-ready.
+- `ERROR: Could not find a Standard orientation or Input orientation coordinate
+  table` → use mode D (`--oldchk`) or supply an optimized `.com` (mode B).
+- `ERROR: Could not determine charge/multiplicity from optimized output` → re-run
+  adding both `--charge <int> --multiplicity <int>`, or add `--template-input`.
+
+### 6. Mode D — build from an old checkpoint
+
+If `$OPT_COM` was not already assigned in step 5, assign it now (the original
+optimization `.com`/`.gjf` that produced `$OPT_CHK`, if one exists):
+`OPT_COM=<absolute path of that file, or omit --template-input below if none exists>`.
+
+```bash
+python3 scripts/freq_workflow.py \
+  --oldchk "$OPT_CHK" \
+  --template-input "$OPT_COM" \
+  --request "<user request text>" \
+  --output "$OUT_COM" \
   --write
 ```
 
-A template is especially important when the original input used:
+Without `--template-input`, `--method` is required and the basis defaults to
+`ChkBasis` (override with `--basis`).
 
-- `Gen`
-- `GenECP`
-- custom basis blocks
-- custom ECP blocks
-- `SCRF=(...,Read)` with `Eps=...`
-- extra route keywords that should be preserved
+The generated route is `#P <method>/<basis> Freq[=(...)] Geom=Check Guess=Read`,
+with `%OldChk=<old>` and a new `%Chk=<stem>_freq.chk`. If the template route uses
+`Gen`/`GenECP`, the basis token is replaced by `ChkBasis` so the basis is read
+from the checkpoint — valid ONLY if that checkpoint came from the same job at the
+same method/basis. If it did not, stop and use mode C with an explicit basis block.
 
-If no template is provided, the script tries to read the route and Link0 lines directly from the Gaussian output.
+Keep the default `--geom-mode check` (title + charge/multiplicity written
+explicitly, geometry from the checkpoint). Use `--geom-mode allcheck` only when
+the user explicitly asks for `Geom=AllCheck`.
 
----
+If the checkpoint path is not in the directory where Gaussian will run, pass the
+path that will be valid there.
 
-## How final coordinates are chosen from `.log/.out`
+CHECK: stdout contains `Wrote frequency input: <path>`.
+ON FAIL:
+- `ERROR: --method is required when building from --oldchk without --template-input`
+  → add `--template-input` or `--method <functional> [--basis <basis>]`.
+- `ERROR: Checkpoint mode with Geom=Check needs charge/multiplicity` → add both
+  `--charge <int> --multiplicity <int>`, or `--template-input`, or
+  `--geom-mode allcheck`.
 
-When reading an optimized Gaussian output, the script does this:
-
-1. Read all `Standard orientation:` coordinate tables.
-2. Use the **last** `Standard orientation` block as the final geometry.
-3. If no `Standard orientation` block exists, use the **last** `Input orientation` block.
-4. Convert Gaussian atomic numbers to element symbols.
-5. Write Cartesian coordinates in Gaussian input format.
-
-The script also checks whether the output contains:
-
-```text
-Optimization completed
-Normal termination of Gaussian
-```
-
-If either is missing, the script warns the user.
-
-Note: `Standard orientation` may be rotated/translated relative to the original input frame, but the internal molecular geometry is the same. For a normal frequency calculation this is acceptable.
-
----
-
-## Build from old checkpoint
-
-Use this when the optimized checkpoint is available:
+### 7. Mode B — build from an already-optimized Gaussian input
 
 ```bash
-python 2-1_freq_workflow_v7.py \
-  --oldchk molecule_opt.chk \
-  --template-input molecule_opt.com \
+python3 scripts/freq_workflow.py \
+  --optimized-input "$OPTIMIZED_COM" \
+  --request "<user request text>" \
+  --output "$OUT_COM" \
   --write
 ```
 
-This writes a checkpoint-based frequency input using:
+Use only when the user states that the coordinates in that `.com` are the final
+optimized coordinates.
 
-```text
-%OldChk=molecule_opt.chk
-%chk=molecule_freq.chk
-#P method/basis Freq Geom=Check Guess=Read
-```
+CHECK: stdout contains `Wrote frequency input: <path>`.
+ON FAIL: `ERROR: Optimized input has no coordinates` → use mode D (`--oldchk`).
 
-The script does **not** read the binary `.chk` file itself.
-It only writes `%OldChk=...` into the new Gaussian input. Gaussian reads the checkpoint when the job runs.
+### 8. Set the resource lines to match the job that will run
 
-If the checkpoint file is not in the same directory where Gaussian will run, use the correct path:
-
-```bash
-python 2-1_freq_workflow_v7.py \
-  --oldchk /path/to/molecule_opt.chk \
-  --template-input molecule_opt.com \
-  --write
-```
-
----
-
-## Checkpoint geometry modes
-
-Default mode:
+The script writes `%mem` and `%nprocshared` from the template/input, else from
+built-in defaults that have no knowledge of the scheduler. Resolve real values
+in this order, then re-run the same command from step 4/5/6/7 with them:
 
 ```bash
---geom-mode check
+NTASKS=$(python3 -c 'import json,os;c=json.load(open(os.environ["MOLAGENT_EFFECTIVE_CONFIG"]));print(c.get("runner",{}).get("local",{}).get("ntasks",""))' 2>/dev/null)
 ```
 
-This writes:
-
-```text
-Geom=Check Guess=Read
-```
-
-and includes title and charge/multiplicity in the input, but no coordinates:
-
-```text
-%OldChk=molecule_opt.chk
-%chk=molecule_freq.chk
-%mem=24GB
-%nprocshared=64
-#P method/basis Freq Geom=Check Guess=Read
-
-molecule frequency
-
-0 1
-
-```
-
-Alternative mode:
+1. If the job that will run this input is local and `$NTASKS` is non-empty, use
+   it for `--nprocshared`.
+2. Else if the user, an existing sbatch script, or earlier context already
+   states the `--ntasks`/`--mem` for the SLURM job that will run this input,
+   use those values directly — do not re-ask.
+3. Only if neither source has a value, ask the user: "How many cores and how
+   much memory will this Gaussian job get?" — allowed answer: two integers
+   (cores, GB).
 
 ```bash
---geom-mode allcheck
+python3 scripts/freq_workflow.py ... --mem "<resolved --mem value>GB" --nprocshared <resolved --ntasks value> --write
 ```
 
-This writes:
+CHECK: in the generated file, `%nprocshared` equals the `--ntasks` that will be
+requested, and `%mem` is less than or equal to the `--mem` that will be requested.
+ON FAIL: re-run step 4/5/6/7 with `--mem` and `--nprocshared` and repeat the
+resolution above.
 
-```text
-Geom=AllCheck Guess=Read
-```
-
-and does **not** write title, charge, multiplicity, or coordinates, because Gaussian reads all of them from the checkpoint.
-
-Use `Geom=Check` by default because it is clearer and makes charge/multiplicity explicit.
-
----
-
-## Basis handling in checkpoint mode
-
-If the template input uses `Gen` or `GenECP`, the checkpoint frequency route should use `ChkBasis`.
-
-Example:
-
-Original optimization route:
-
-```text
-#P M062X/GenECP Opt SCRF=(PCM,Read)
-```
-
-Checkpoint frequency route should become:
-
-```text
-#P M062X/ChkBasis Freq Geom=Check Guess=Read SCRF=(PCM,Read)
-```
-
-`ChkBasis` means Gaussian reads the basis set from the checkpoint. This avoids repeating long `Gen`/`GenECP` basis and ECP blocks.
-
-Only use `ChkBasis` if the checkpoint was created from the correct original job and contains the correct basis information.
-
----
-
-## SCRF Read / dielectric handling
-
-If the template contains:
-
-```text
-SCRF=(PCM,Read)
-```
-
-or
-
-```text
-SCRF=(IEFPCM,Read)
-```
-
-and the post-molecule section contains lines such as:
-
-```text
-Eps=3.0
-```
-
-then the script should copy the SCRF Read block into the generated frequency input.
-
-For coordinate-based frequency inputs, the order must be:
-
-```text
-coordinates
-blank line
-basis block if Gen/GenECP
-blank line
-ECP block if present
-blank line
-SCRF Read block, e.g. Eps=3.0
-blank line
-```
-
-For checkpoint-based frequency inputs with `ChkBasis`, the route reads the basis from the checkpoint. SCRF Read lines such as `Eps=...` still need to be present after charge/multiplicity unless Gaussian can read all required solvent settings from the checkpoint.
-
----
-
-## Frequency options
-
-The script supports these common frequency variants:
+### 9. Self-check the generated file
 
 ```bash
---raman
---no-raman
---vcd
---roa
---anharmonic
---hindered
---projected
---readfc
---read-isotopes
---hpmodes
---freq-option <extra Gaussian Freq option>
+python3 scripts/freq_workflow.py --input-com "$OUT_COM" --request "<user request text>"
+tail -c 2 "$OUT_COM" | od -c
 ```
 
-Examples:
+CHECK, all of:
+- `Status` is `PASS` or `WARNING` (never `REVIEW_REQUIRED`).
+- `Route` starts with `#P` and contains `Freq`.
+- `od -c` shows the file ends with `\n \n` (a real empty final line — Gaussian
+  hangs or fails without it).
+- If the route contains `SCRF=(...,Read)`, the report does NOT warn that the
+  `Eps=` data block is missing.
+- If the route contains `Geom=Check`, the report does NOT warn that
+  charge/multiplicity are missing.
 
-Raman:
+ON FAIL: report the exact warning to the user and rebuild with the missing piece
+(`--template-input` for basis/SCRF blocks, `--charge`/`--multiplicity` for
+charge/multiplicity). Never hand-edit the generated file to add them.
 
-```bash
-python 2-1_freq_workflow_v7.py \
-  --input-com molecule_opt.com \
-  --request "Raman frequency" \
-  --raman \
-  --write
-```
+### 10. Report and hand off
 
-VCD:
+Tell the user: the output path, the final route line, the geometry source
+(checkpoint vs. last `Standard orientation` block), and every warning printed.
+State explicitly that this skill did not run Gaussian and that the presence of
+imaginary frequencies is unknown until the job runs. Then:
+`gaussian-fix-imag` if imaginary modes appear, `gaussian-ir-raman` for spectra,
+`gaussian-parse-output` for thermochemistry.
 
-```bash
-python 2-1_freq_workflow_v7.py \
-  --optimized-output molecule_opt.log \
-  --vcd \
-  --write
-```
+## Defaults
 
-Raman + VCD:
+| item | default | override |
+|---|---|---|
+| action | validate/preview only, no file written | `--write` |
+| geometry source, mode A | related `.log`/`.out` → input `%Chk` → refuse | `--no-related-output`, `--force-oldchk-from-input`, `--allow-initial-coordinates` |
+| `%OldChk` inference from a log | on, used only if the file exists | `--no-auto-oldchk`, `--force-oldchk-from-output` |
+| checkpoint geometry mode | `check` → `Geom=Check Guess=Read` | `--geom-mode allcheck` |
+| route prefix | `#P` | none |
+| basis, `--oldchk` without template | `ChkBasis` | `--basis` |
+| new checkpoint | `<stem minus _opt/_sp/_freq/_optfreq>_freq.chk` | `--chk` |
+| output file | `<stem minus _opt/_sp/_freq/_optfreq>_freq.com`, next to the source | `--output` / `-o` |
+| `%mem` | template/input `%mem`, else `24GB` | `--mem` |
+| `%nprocshared` | template/input `%nprocshared`, else 75 % of visible cores | `--nprocshared` |
+| title | template title + " frequency" | `--title` |
+| ReadIsotopes temperature | `298.15` K | `--temperature` (needs `--read-isotopes`) |
+| ReadIsotopes pressure | `1.0` atm | `--pressure` (needs `--read-isotopes`) |
+| frequency scale factor | none | `--scale` (needs `--read-isotopes`) |
 
-```bash
-python 2-1_freq_workflow_v7.py \
-  --optimized-output molecule_opt.log \
-  --raman \
-  --vcd \
-  --write
-```
+## Limits
 
-This generates:
+- This skill NEVER runs Gaussian, never submits a job, never monitors one, and
+  never parses frequency results. Any claim about imaginary frequencies before
+  the job has run is forbidden.
+- Never present starting coordinates from a freshly prepared `.com` as optimized.
+  `--allow-initial-coordinates` requires an explicit user `yes` and the output
+  must be labelled "testing only".
+- Never default to `--geom-mode allcheck`.
+- Never delete an `SCRF=(...,Read)` data block such as `Eps=`. For coordinate-
+  based builds those blocks are copied only from the input/template — `--eps` and
+  `--scrf-read-line` apply to `--oldchk` mode only.
+- `--temperature`, `--pressure` and `--scale` are written only when
+  `--read-isotopes` is present; without it they are silently ignored.
+- `--anharmonic` costs far more than a harmonic run — add it only when the user
+  explicitly asks for anharmonic frequencies.
+- `ChkBasis` is valid only when the checkpoint came from the same molecule at the
+  same method/basis. If that is not certain, use mode C with an explicit basis block.
+- ≥ 1 imaginary frequency in a finished job → hand off to `gaussian-fix-imag`.
+- Spectra, scaling factors, IR/Raman activities → `gaussian-ir-raman`.
+- Choosing functional/basis/solvent for a brand-new input → `gaussian-input-builder`.
 
-```text
-Freq=(Raman,VCD)
-```
+## Failure modes
 
-Do not combine contradictory options such as `--raman` and `--no-raman`.
-
----
-
-## Wavefunction stability
-
-If the user explicitly asks to check HF/DFT wavefunction stability, add:
-
-```bash
---stable-check
-```
-
-This adds:
-
-```text
-Stable=Opt
-```
-
-to the route.
-
-Do not confuse this with geometry stability. Geometry stability means no imaginary frequencies and can only be decided after running the frequency job and parsing the output.
-
----
-
-## Route prefix
-
-Generated Gaussian inputs should use:
-
-```text
-#P
-```
-
-not plain `#`.
-
-`#P` does not change the calculation. It requests more detailed Gaussian output, which is useful for later parsing/debugging.
-
-Example:
-
-```text
-#P B3LYP/6-31G(d,p) Freq
-```
-
----
-
-## Final blank line rule
-
-Every generated Gaussian input must end with a real empty final line.
-
-In the actual file, this means the file must end with two newline characters:
-
-```text
-\n\n
-```
-
-not only one newline.
-
-Gaussian may fail or wait for more input if the final blank line is missing.
-
-The script uses `ensure_gaussian_final_blank()` to enforce this. Do not remove this behavior.
-
----
-
-## Common safe commands
-
-### 1. Double-check a prepared Opt Freq input
-
-```bash
-python 2-1_freq_workflow_v7.py \
-  --input-com molecule_optfreq.com \
-  --request "opt freq"
-```
-
-### 2. Build frequency input from prepared file if related output/checkpoint exists
-
-```bash
-python 2-1_freq_workflow_v7.py \
-  --input-com molecule_opt.com \
-  --request "freq" \
-  --write
-```
-
-### 3. Build frequency input from final geometry in Gaussian log
-
-```bash
-python 2-1_freq_workflow_v7.py \
-  --optimized-output molecule_opt.log \
-  --template-input molecule_opt.com \
-  --write
-```
-
-### 4. Build frequency input from checkpoint
-
-```bash
-python 2-1_freq_workflow_v7.py \
-  --oldchk molecule_opt.chk \
-  --template-input molecule_opt.com \
-  --write
-```
-
-### 5. Force checkpoint name from prepared input even if local file is missing
-
-Use only when the checkpoint will exist in the run directory on the machine where Gaussian runs:
-
-```bash
-python 2-1_freq_workflow_v7.py \
-  --input-com molecule_opt.com \
-  --request "freq" \
-  --force-oldchk-from-input \
-  --write
-```
-
-### 6. Disable automatic related-output search
-
-```bash
-python 2-1_freq_workflow_v7.py \
-  --input-com molecule_opt.com \
-  --request "freq" \
-  --no-related-output
-```
-
----
-
-## What the agent should not do
-
-Do not use starting coordinates from a newly prepared `.com` as if they are optimized coordinates unless the user explicitly requests this for testing.
-
-Do not claim that the frequency calculation has no imaginary frequencies before Gaussian has actually been run and the frequency output has been parsed.
-
-Do not use `Geom=AllCheck` by default. Use `Geom=Check` by default because it makes title and charge/multiplicity explicit.
-
-Do not remove the final blank line from generated Gaussian input files.
-
-Do not silently drop `SCRF=(...,Read)` data blocks such as `Eps=...`.
-
-Do not repeat long `Gen/GenECP` basis blocks in checkpoint mode if `ChkBasis` is appropriate and the checkpoint is reliable.
-
----
-
-## Recommended decision logic for the final agent
-
-When the user asks for a frequency-related calculation:
-
-1. Use `2_prepare_gaussian_input_v10.py` to prepare the initial Gaussian input if no input exists yet.
-2. Use this script to double-check the prepared input:
-
-```bash
-python 2-1_freq_workflow_v7.py --input-com input.com --request "<user request>"
-```
-
-3. If the user wants frequency after an already completed optimization, look for a related `.log/.out` or `.chk`.
-4. If a valid checkpoint exists, generate checkpoint-based frequency input using `%OldChk`, `Geom=Check`, and `Guess=Read`.
-5. If no checkpoint exists but the optimization output exists, read the last `Standard orientation` geometry and write explicit coordinates.
-6. If neither optimized output nor checkpoint exists, tell the user that the optimization must be run first, or generate an `Opt Freq` input if that matches the user request.
-7. After Gaussian runs, use later output-parsing/fixing scripts to check imaginary frequencies and, if needed, displace along the imaginary mode.
-
+| symptom | cause | action |
+|---|---|---|
+| `ERROR: Use one of --input-com, --optimized-input, --optimized-output, or --oldchk.` | no source flag given | redo step 2 and pass one source flag |
+| `Status : REVIEW_REQUIRED`, `Route section does not contain Freq.`, exit 2 | prepared input is not a frequency job | build here from a completed optimization, or rebuild via `gaussian-input-builder --job freq`/`--job optfreq` |
+| `ERROR: Could not find Gaussian route section in <file>` | file is not a Gaussian input | check the path/extension; a `.log` belongs on `--optimized-output` |
+| `NOTE: --optimized-output expects a .log/.out file...` | a `.com` was passed to `--optimized-output` | harmless; the script switched to `--input-com`. Pass the correct flag next time |
+| `ERROR: Do not provide both --input-com and a Gaussian input file to --optimized-output.` | two source flags | pass exactly one |
+| `ERROR: Could not find a Standard orientation or Input orientation coordinate table` | log truncated, or not a geometry job | use `--oldchk` mode, or `--optimized-input` with an optimized `.com` |
+| `ERROR: Could not determine charge/multiplicity ...` | not present in log/template | add both `--charge` and `--multiplicity`, or add `--template-input` |
+| `ERROR: Provide both --charge and --multiplicity, or neither.` | only one supplied | supply both |
+| `ERROR: Checkpoint mode with Geom=Check needs charge/multiplicity.` | no template, no charge flags | add `--charge`/`--multiplicity`, `--template-input`, or `--geom-mode allcheck` |
+| `ERROR: --method is required when building from --oldchk without --template-input` | no template | add `--template-input`, or `--method` (+ optional `--basis`) |
+| `ERROR: --method and --basis are required with --optimized-output when --template-input is not provided.` | no route printed in the log | add `--template-input <opt .com>` |
+| `ERROR: Do not request both --raman and --no-raman.` | contradictory flags | drop one (step 1) |
+| `ERROR: Invalid frequency option '<x>'` | unparsable `--freq-option` value | pass a bare Gaussian keyword, e.g. `--freq-option Numer` |
+| `ERROR: Optimized input has no coordinates. Use --oldchk mode instead.` | `Geom=AllCheck` input given to `--optimized-input` | switch to `--oldchk` |
+| `WARNING: 'Optimization completed' was not found in the output.` | optimization did not converge | do not use the geometry; rerun the optimization |
+| `WARNING: 'Normal termination of Gaussian' was not found in the output.` | job crashed or is still running | inspect the log; do not build a production input from it |
+| `WARNING: using %OldChk=..., but the checkpoint file was not found at ...` | `--force-oldchk-*` used with a missing file | confirm with the user that the `.chk` exists where Gaussian runs, otherwise rebuild with `--no-auto-oldchk` |
+| `Checkpoint geometry is requested, but neither %OldChk nor %Chk was found.` | Link0 lines missing | rebuild with `--oldchk <path>` |
+| `%OldChk is present but %Chk is missing.` | no new checkpoint declared | rebuild with `--chk <new>.chk` |
+| `Checkpoint-based frequency job usually should include Guess=Read.` | hand-written input | rebuild it with this script instead of editing |
+| `Checkpoint frequency job uses Gen/GenECP in the route. Prefer ChkBasis...` | long basis blocks repeated | rebuild in `--oldchk` mode with `--template-input` |
+| `Route has SCRF=(...,Read), but no SCRF Read data such as Eps=... was found` | `Eps=` block lost | rebuild with `--template-input` (coordinate mode) or `--eps <value>` (`--oldchk` mode) |
+| `Route uses Gen/GenECP, but no obvious basis block was found after coordinates.` | basis block lost | rebuild with `--template-input` |
+| output file overwrote the source, e.g. `x_freq.com` → `x_freq.com` | default output name strips then re-adds `_freq` | always pass `--output` with a distinct name |
+| file does not end with an empty line | edited by hand after generation | regenerate with the script; never hand-edit |
