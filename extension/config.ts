@@ -21,6 +21,10 @@ const BinariesSchema = Type.Object(
     lammps_module:    Type.Optional(Type.String({ description: "SLURM module name, e.g. lammps/7Feb2024" })),
     lammps_fallback:  Type.Optional(Type.String({ description: "Absolute fallback binary if module unavailable" })),
     gaussian:         Type.Optional(Type.String({ default: "g16" })),
+    gaussian_module:  Type.Optional(Type.String({ description: "Module providing Gaussian, e.g. gaussian/g16" })),
+    gaussian_root:    Type.Optional(Type.String({ description: "Gaussian install root (GAUSS_EXEDIR); derived from the binary when unset" })),
+    vasp:             Type.Optional(Type.String({ description: "VASP executable, e.g. vasp_std" })),
+    vasp_module:      Type.Optional(Type.String({ description: "Module providing VASP; site-specific (licensed build)" })),
     apptainer:        Type.Optional(Type.String({ default: "apptainer" })),
     python:           Type.Optional(Type.String({ default: "python3" })),
   },
@@ -86,6 +90,12 @@ const ClusterSchema = Type.Object(
     login_node_python_stdlib_only: Type.Optional(Type.Boolean({ default: true })),
     scratch_dir:                  Type.Optional(Type.String({ default: "/tmp/$SLURM_JOB_ID" })),
     module_load_cmd:              Type.Optional(Type.String({ default: "module load" })),
+    extra_modules:                Type.Optional(Type.Array(Type.String(), {
+      description: "Modules loaded before the tool module in every generated job, e.g. [\"intel\", \"contrib\"]",
+    })),
+    extra_ld_library_path:        Type.Optional(Type.String({
+      description: "Prepended to LD_LIBRARY_PATH in generated jobs (site libraries a tool build links against, e.g. HDF5)",
+    })),
   },
   { additionalProperties: false },
 );
