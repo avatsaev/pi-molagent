@@ -173,7 +173,7 @@ def summarize_result(data, result):
         'n_junctions': len(result['junction_atoms']),
         'n_sidechain_arms': len(result['sidechain_arms']),
         'sidechain_arm_sizes': sidechain_sizes,
-        # New (2026-05): populated only for ring-free molecules.
+        # Populated only for ring-free molecules.
         'heavy_atom_backbone_dihedrals': [list(q) for q in heavy_dihs],
         'n_heavy_atom_backbone_dihedrals': len(heavy_dihs),
     }
@@ -204,6 +204,12 @@ def main():
     ap.add_argument('--json', action='store_true')
     ap.add_argument('--raw', action='store_true',
                     help='also print auto_detect full summary')
+    ap.add_argument('--max-ring-size', type=int, default=7,
+                    help='largest ring size the cycle search will find (default 7, '
+                         'validated on the NFA examples; raising it detects true '
+                         'macrocycles like ethylenedioxy straps but ALSO surfaces '
+                         'spurious fused-perimeter rings on multi-ring cores — the '
+                         'ring filter is not a true SSSR)')
     args = ap.parse_args()
 
     ext = Path(args.input).suffix.lower()
@@ -214,7 +220,7 @@ def main():
     else:
         raise ValueError(f'Unsupported extension: {ext}')
 
-    result = auto_detect.detect_all(data)
+    result = auto_detect.detect_all(data, max_ring_size=args.max_ring_size)
     s = summarize_result(data, result)
 
     ht = run_head_tail(args.input) if ext == '.mol2' else None

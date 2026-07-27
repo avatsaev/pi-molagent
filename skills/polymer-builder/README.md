@@ -25,11 +25,9 @@ For asymmetric monomers (HEAD ≠ TAIL chemically), the way adjacent monomers po
 - `random` — each monomer independently flipped 50/50 → junctions are a mix of HT, TT, HH. This is the **regiorandom** polymer, representing synthetic imperfection.
 
 The script prints the exact junction tally per chain, e.g.:
-
 ```
 # regio=alt; junctions per chain: TT=2, HH=2
 ```
-
 - **Sanity:**
   - expected vs actual atom/bond counts
   - pairwise atom overlap report (warns below threshold)
@@ -40,7 +38,7 @@ Python 3 standard library only. No numpy, no RDKit, nothing to install.
 
 ## Install
 
-Drop the folder under `polymer-builder/`. No build step.
+Drop the folder under ``. No build step.
 
 ## Algorithm
 
@@ -114,7 +112,6 @@ python3 scripts/build_polymer.py examples/inputs/pm6.mol2 \
 ### `polymer.mol2`
 
 Standard SYBYL mol2. Atoms are 1..N globally unique. Each atom carries:
-
 - `resid` — monomer index (1..N)
 - `resname` — `M###` (monomer number, e.g. `M003`)
 - SYBYL type copied from the input monomer (one per atom)
@@ -146,14 +143,14 @@ If any two atoms are < 0.9 Å apart: WARNING with list of offending pairs.
 
 See `examples/` for PM6 builds:
 
-| Case              | N   | Chains | Tacticity | Atoms | Overlaps                 |
-| ----------------- | --- | ------ | --------- | ----- | ------------------------ |
-| pm6_3mer_1ch_iso  | 3   | 1      | iso       | 470   | 0                        |
-| pm6_5mer_1ch_iso  | 5   | 1      | iso       | 782   | 0                        |
-| pm6_8mer_1ch_iso  | 8   | 1      | iso       | 1250  | 0                        |
-| pm6_5mer_1ch_syn  | 5   | 1      | syn       | 782   | 16 (PM6 C10 side chains) |
-| pm6_5mer_3ch_syn  | 5   | 3      | syn       | 2346  | 41 (expect overlaps)     |
-| pm6_4mer_2ch_atac | 4   | 2      | atac      | 1244  | 3 (seed-dependent)       |
+| Case | N | Chains | Tacticity | Atoms | Overlaps |
+|---|---|---|---|---|---|
+| pm6_3mer_1ch_iso | 3 | 1 | iso | 470 | 0 |
+| pm6_5mer_1ch_iso | 5 | 1 | iso | 782 | 0 |
+| pm6_8mer_1ch_iso | 8 | 1 | iso | 1250 | 0 |
+| pm6_5mer_1ch_syn | 5 | 1 | syn | 782 | 16 (PM6 C10 side chains) |
+| pm6_5mer_3ch_syn | 5 | 3 | syn | 2346 | 41 (expect overlaps) |
+| pm6_4mer_2ch_atac | 4 | 2 | atac | 1244 | 3 (seed-dependent) |
 
 Isotactic 1-chain is always clean; `syn`/`atac` depend on the monomer's conformation (as explicitly flagged to the user).
 
@@ -163,15 +160,15 @@ This skill produces **geometry only**. To assign OPLS-AA force field:
 
 ```bash
 # 1. Build polymer
-python3 polymer-builder/scripts/build_polymer.py \
+python3 scripts/build_polymer.py \
     monomer.mol2 --head 106 --tail 1 --n-monomers 3 --n-chains 1 \
     --tacticity iso --output-prefix work/pm6_trimer
 
 # 2. Parameterize with opls-pipeline (treat the polymer as a single molecule)
-bash opls-pipeline/scripts/09_run_pipeline.sh \
+bash ../opls-pipeline/scripts/09_run_pipeline.sh \
     work/pm6_trimer.mol2 work/pm6_trimer_ff --partition hp --resname-prefix pm6
 # (wait for SLURM)
-bash opls-pipeline/scripts/09b_finalize.sh \
+bash ../opls-pipeline/scripts/09b_finalize.sh \
     work/pm6_trimer_ff --R 2 --best-available
 ```
 

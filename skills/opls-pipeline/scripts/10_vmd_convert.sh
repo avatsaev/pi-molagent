@@ -15,7 +15,17 @@
 #   col 6 as the type discriminator.
 set -e
 
-VMD=${VMD:-/home/u20/ssaiev/vmd/bin/vmd}
+# VMD: an explicit $VMD wins (standalone escape hatch); otherwise resolve from
+# molagent.json binaries.vmd (which falls back to PATH) via the molagent resolver.
+if [ -z "${VMD:-}" ]; then
+    if [ -n "${MOLAGENT_PKG_ROOT:-}" ] && [ -x "$MOLAGENT_PKG_ROOT/lib/resolve_binary.sh" ]; then
+        VMD=$("$MOLAGENT_PKG_ROOT/lib/resolve_binary.sh" vmd) || exit 1
+    else
+        echo "ERROR: VMD not set and MOLAGENT_PKG_ROOT unavailable." >&2
+        echo "       Run inside pi (set binaries.vmd in molagent.json), or export VMD=/path/to/vmd." >&2
+        exit 1
+    fi
+fi
 if [ ! -x "$VMD" ]; then
     echo "ERROR: VMD not found at $VMD" >&2
     exit 2

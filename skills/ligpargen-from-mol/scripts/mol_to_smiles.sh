@@ -28,8 +28,26 @@ fi
 INPUT=$1
 
 if ! command -v obabel >/dev/null 2>&1 || ! python3 -c "import rdkit" 2>/dev/null; then
-    source /home/u20/ssaiev/miniconda3/etc/profile.d/conda.sh
-    conda activate ligpargen
+    # obabel/RDKit not on PATH — activate the conda env declared in molagent.json
+    # (ligpargen.conda_profile / ligpargen.conda_env). No hardcoded paths.
+    if [ -n "${MOLAGENT_EFFECTIVE_CONFIG:-}" ] && [ -f "$MOLAGENT_EFFECTIVE_CONFIG" ]; then
+        eval "$(python3 - "$MOLAGENT_EFFECTIVE_CONFIG" <<'PY'
+import json, sys
+lg = (json.load(open(sys.argv[1])).get("ligpargen") or {})
+def q(v): return "'" + str(v or "").replace("'", "'\\''") + "'"
+print("CONDA_PROFILE=" + q(lg.get("conda_profile")))
+print("CONDA_ENV="     + q(lg.get("conda_env", "ligpargen")))
+PY
+)"
+    fi
+    if [ -n "${CONDA_PROFILE:-}" ]; then
+        # shellcheck disable=SC1090
+        source "$CONDA_PROFILE" && conda activate "${CONDA_ENV:-ligpargen}"
+    else
+        echo "ERROR: obabel/RDKit not on PATH and ligpargen.conda_profile not set in molagent.json." >&2
+        echo "       Set ligpargen.conda_profile + conda_env, then run /molagent:doctor." >&2
+        exit 3
+    fi
 fi
 
 TMPDIR=$(mktemp -d -t mol2smi-XXXXXX)

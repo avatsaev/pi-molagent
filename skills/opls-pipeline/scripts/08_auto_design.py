@@ -39,10 +39,10 @@ import auto_detect  # noqa: E402
 FORBIDDEN_ORDERS = {'3', 'am'}
 LEGAL_ORDERS = {'1', '2'}   # ar NOT legal as cut
 BRIDGE_HARDCAP = 150
-# Patched: bridge fragments at ~190 atoms hit BOSS silent death (LigParGen log shows
-# silent failure for 184-atom bridge on PM6 trimer at fragJ1.log 12:41:36).
+# Bridge fragments near ~190 atoms hit BOSS silent death (observed: a 184-atom
+# bridge failed silently), hence the hardcap above.
 #
-# Three thresholds are kept separate (one had three roles in the original):
+# Three thresholds are kept separate — do not collapse them into one:
 #   FRAG_HARDCAP    — cut-selection gate; max keep-fragment size in atoms+caps.
 #                      If exceeded, design fails. Ceiling for the design.
 #   BRIDGE_MERGE_LIMIT — merge-prevention; if union of two overlapping bridges
@@ -53,6 +53,12 @@ BRIDGE_HARDCAP = 150
 FRAG_HARDCAP = 170
 BRIDGE_MERGE_LIMIT = 130   # below 140 (PM6's two-bridge union heavy-atom count)
 PREFLIGHT_HARDCAP = 175    # written to design.json
+# Whole-molecule LigParGen is attempted first for any molecule at or below this
+# atom count; larger molecules go straight to fragmentation. BOSS hard-caps
+# around 200 input atoms, so the whole attempt has a real chance up to here.
+# If the whole attempt fails at run time (BOSS silent death / truncated output),
+# 09_run_pipeline.sh re-runs this designer with --force-fragment to fall back.
+WHOLE_ATTEMPT_MAX = 200
 
 
 # ============================================================
@@ -332,7 +338,11 @@ def design_whole(input_mol2, atoms):
         'input_mol2': os.path.abspath(input_mol2),
         'R': 2,
         'size_target': [100, 150],
-        'size_hardcap': PREFLIGHT_HARDCAP,
+        # For a whole-molecule design the single 'fragment' IS the molecule, so
+        # its size cap is the whole-attempt ceiling (BOSS's real limit), not the
+        # per-fragment PREFLIGHT_HARDCAP used for carved fragments. If BOSS still
+        # fails at run time, 09_run_pipeline.sh falls back to fragmentation.
+        'size_hardcap': WHOLE_ATTEMPT_MAX,
         'fragments': [
             {'name': 'whole', 'cuts': []}
         ],
@@ -527,6 +537,10 @@ def main():
     ap.add_argument('--R-ring-adj', type=int, default=3)
     ap.add_argument('--radius', type=int, default=8,
                     help='bridge growth radius in bonds')
+    ap.add_argument('--force-fragment', action='store_true',
+                    help='skip the whole-molecule attempt and force '
+                         'fragmentation (used by 09_run_pipeline.sh fallback '
+                         'after a failed whole attempt)')
     args = ap.parse_args()
 
     atoms_dict, bonds = parse_mol2(args.input_mol2)
@@ -539,9 +553,9 @@ def main():
     print(f"INPUT={args.input_mol2}")
     print(f"N_ATOMS={n_atoms}  N_BONDS={len(bonds)}")
 
-    if n_atoms <= FRAG_HARDCAP:
+    if n_atoms <= WHOLE_ATTEMPT_MAX and not args.force_fragment:
         design = design_whole(args.input_mol2, atoms)
-        print(f"DECISION: whole-molecule LigParGen (atoms <= {FRAG_HARDCAP})")
+        print(f"DECISION: whole-molecule LigParGen (atoms <= {WHOLE_ATTEMPT_MAX})")
     else:
         _, result = run_structure(args.input_mol2)
         print(f"RING_SYSTEMS: {[len(s) for s in result['ring_systems']]}")

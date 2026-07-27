@@ -1,637 +1,322 @@
 ---
 name: gaussian-parse-output
-description: Generic Gaussian .log / .out parser (Step 4-0). Answers questions about calculation status, energies, optimised geometry, frequencies, thermochemistry, HOMO/LUMO and frontier orbitals, and atomic charges. For richer analysis use the specialised skills (`gaussian-ir-raman`, `gaussian-tddft-analysis`, `gaussian-deltae-analysis`, `gaussian-scan-analysis`).
+description: Read a finished or crashed Gaussian .log/.out and report termination status, route/job type, SCF electronic energy, optimization convergence, final geometry, harmonic frequencies and imaginary modes, thermochemistry (ZPE, H, G, E(Thermal), Cv, S), HOMO/LUMO and HOMO-n/LUMO+m gaps, dipole, polarizability, and Mulliken/Hirshfeld/CM5 charges. Optionally writes a summary txt, a JSON dump, the final geometry as .com or .xyz, the SCF energy trace, and a charges file. Use when the user says "did the calculation finish", "parse this log", "what is the final energy", "is the optimization converged", "any imaginary frequency", "what is the free energy G", "give me the HOMO-LUMO gap", "extract the Mulliken/Hirshfeld/CM5 charges", or "save the optimized geometry as an input file".
 ---
 
-# Step 4-0 Skill: Gaussian Output Parsing and Summary
+# gaussian-parse-output
 
-This skill describes how the Gaussian agent should use `4-0_parse_gaussian_output_v3.py` to read Gaussian `.log` / `.out` files and answer user questions about calculation status, energies, optimized geometry, frequencies, thermochemistry, frontier orbitals, and charges.
+Parses one Gaussian `.log`/`.out` into a text summary (plus optional JSON, geometry,
+SCF-energy trace, and charges files) and answers status/energy/frequency/thermochemistry/
+orbital/charge questions from the parsed values only. The source log is never modified.
 
-## Accepted production file for this stage
+## When to use
 
-Use the current accepted Gaussian-output parser:
+- User asks whether a Gaussian job finished, failed, or is still running.
+- User asks for the final electronic energy, the SCF/optimization energy trace, or the
+  optimization convergence table.
+- User asks for imaginary frequencies, thermochemistry (ZPE, H, G, E(Thermal), Cv, S),
+  HOMO/LUMO or HOMO-n/LUMO+m gaps, dipole, polarizability, or atomic charges.
+- User asks to save the last geometry as a Gaussian `.com`/`.gjf` or `.xyz`.
+- Do NOT use to displace along an imaginary mode or write a corrected `Opt Freq` input →
+  use `gaussian-fix-imag`.
+- Do NOT use to build a new Gaussian input from a structure → use `gaussian-input-builder`,
+  `gaussian-sp`, `gaussian-freq`, `gaussian-scan`, or `gaussian-tddft`.
+- Do NOT use to plot or broaden an IR/Raman spectrum → use `gaussian-ir-raman`.
+- Do NOT use for excited-state/oscillator-strength analysis → use `gaussian-tddft-analysis`.
+- Do NOT use for reaction/conformer energy differences across several logs → use
+  `gaussian-deltae-analysis`.
+- Do NOT use for relaxed/rigid scan profiles → use `gaussian-scan-analysis`.
+- Do NOT use to validate a structure before any Gaussian input exists → use
+  `gaussian-structure-check`.
 
-```bash
-python 4-0_parse_gaussian_output_v3.py
-```
+## Dependencies
 
-This script is an output parser only. It does **not** submit Gaussian jobs, restart failed jobs, or modify structures. It reads a completed or partially completed Gaussian output file and extracts the available information.
+None — pure local analysis; reads no config. `scripts/parse_output.py` is Python 3
+standard library only (`argparse`, `json`, `math`, `re`, `sys`, `pathlib`). It runs no
+Gaussian binary, loads no module, and submits no job.
 
-## Main purpose
+## Inputs / outputs
 
-The parser converts a Gaussian output file into:
+Input:
 
-1. a human-readable summary file,
-2. optional JSON data,
-3. optional final-geometry file,
-4. optional SCF/optimization-energy trace,
-5. optional charge-analysis file.
+| item | required | notes |
+|---|---|---|
+| `<job>.log` or `<job>.out` | yes | Gaussian text output. May be complete, error-terminated, or truncated/still-running. |
 
-The summary should allow the agent to answer questions such as:
+Outputs. Default files are written **next to the input log** (same directory as `<job>.log`),
+named from the log stem. An explicit `--*-output` path is resolved against the current
+working directory instead.
 
-```text
-Did the calculation finish normally?
-What is the final electronic energy?
-Was the optimization completed?
-Is there any imaginary frequency?
-What is the free energy G?
-What does Thermal correction to Free Energy mean?
-What is E(Thermal)?
-What are the HOMO and LUMO energies?
-Can you give HOMO-1 to LUMO+1 gaps?
-Can you extract Mulliken/Hirshfeld/CM5 charges?
-Can you save the optimized geometry as a Gaussian input file?
-```
+| artifact | default name | written when |
+|---|---|---|
+| text summary | `<stem>_summary.txt` | always, unless `--no-summary-file` |
+| JSON dump | (no default) | `--json-output <file>` |
+| final geometry | `<stem>_final_geometry.com` | `--write-geometry` |
+| final geometry (xyz) | `<stem>_final_geometry.xyz` | `--write-geometry --geometry-format xyz` |
+| SCF energy trace | `<stem>_optimizationEnergy.txt` | `--write-scf-energies` |
+| charges | `<stem>_Charges.txt` | `--write-charges` |
 
-## Default command
+Never rename these to generic names (`summary.txt`, `geometry.com`, `charges.txt`) unless
+the user explicitly asks for that exact name.
 
-Basic parsing:
+## Procedure
 
-```bash
-python 4-0_parse_gaussian_output_v3.py test1_opt_02.log
-```
-
-By default, the parser writes a summary file named from the input file stem:
-
-```text
-test1_opt_02.log -> test1_opt_02_summary.txt
-```
-
-The parser also prints the text summary to the terminal unless `--quiet` or JSON-only behavior is requested.
-
-## Important output file naming policy
-
-Use the Gaussian output file stem for all saved files.
-
-For:
-
-```text
-test1_opt_02.log
-```
-
-write default output files as:
-
-```text
-test1_opt_02_summary.txt
-test1_opt_02_final_geometry.com
-test1_opt_02_optimizationEnergy.txt
-test1_opt_02_Charges.txt
-test1_opt_02_parsed.json, if requested
-```
-
-Do not use generic names such as `summary.txt`, `geometry.com`, or `charges.txt` unless the user explicitly requests them.
-
-## Summary file policy
-
-The summary file must include a `Saved Files` section. Every file written by the parser must be listed there.
-
-Example:
-
-```text
-Saved Files
-------------------------------------------------------------------------
-- summary: test1_opt_02_summary.txt
-- final geometry: test1_opt_02_final_geometry.com
-- SCF/optimization energies: test1_opt_02_optimizationEnergy.txt
-- charges: test1_opt_02_Charges.txt
-- json: test1_opt_02_parsed.json
-```
-
-If a file was not requested or not written, do not list it as saved.
-
-## Final geometry extraction
-
-When `--write-geometry` is requested, the default geometry output format is Gaussian `.com`:
+### 1. Set up
 
 ```bash
-python 4-0_parse_gaussian_output_v3.py test1_opt_02.log --write-geometry
+cd <directory that holds the Gaussian log>
+PARSE="$MOLAGENT_PKG_ROOT/skills/gaussian-parse-output/scripts/parse_output.py"
+LOG=<job>.log
+ls -l "$PARSE" "$LOG"
 ```
 
-Default output:
+CHECK: both paths listed and `$LOG` size > 0.
+ON FAIL: if `$PARSE` is missing, ask the user for the molagent skills root and set
+`MOLAGENT_PKG_ROOT`. If `$LOG` is missing or 0 bytes, ask the user for the Gaussian output
+path. Do not continue.
 
-```text
-test1_opt_02_final_geometry.com
-```
-
-The `.com` file should include:
-
-```text
-%chk=...
-%mem=...
-%nprocshared=...
-# route section from the Gaussian output
-
-Title
-
-charge multiplicity
-final coordinates
-
-```
-
-The route and Link0 lines should be taken from the original Gaussian output when available. The point is to create a reusable Gaussian input file that starts from the final geometry.
-
-The final coordinate source should be:
-
-1. last `Standard orientation` block, if available;
-2. otherwise last `Input orientation` block.
-
-The summary should report which source was used.
-
-The generated `.com` / `.gjf` file must end with a real final empty line. In file text, this means the file ends with `\n\n` after the last coordinate or final block.
-
-If the user wants another format:
+### 2. Baseline parse (never skip this)
 
 ```bash
-python 4-0_parse_gaussian_output_v3.py test1_opt_02.log --write-geometry --geometry-format xyz
+python3 "$PARSE" "$LOG"
 ```
 
-Default output:
+CHECK: stdout contains `Wrote summary: <stem>_summary.txt` and the header line
+`Gaussian Output Summary`.
+ON FAIL: match the `SystemExit:` message in **Failure modes**. Do not read the log by hand
+and do not quote numbers that the script did not print.
 
-```text
-test1_opt_02_final_geometry.xyz
-```
+### 3. Branch on the `Termination` row
 
-For other formats not directly supported by this script, the future agent may use Step 1 / conversion tools later, but should not pretend this parser writes unsupported formats.
+| `Termination` value | meaning | action |
+|---|---|---|
+| `normal_termination` | last termination line in the file is a normal one | go to step 4 |
+| `error_termination` | an `Error termination` appears after the last normal termination | report every line of the `Warnings / Flags` block verbatim, then go to step 4 and label all values as coming from a failed job |
+| `incomplete_or_still_running` | no termination line at all | tell the user the job is running or the file is truncated; all values below are partial and may change; go to step 4 |
 
-## Termination and job-status extraction
+Never repair, resubmit, or restart the job from this skill.
 
-Extract and report:
+### 4. Report the core block
 
-```text
-Normal termination of Gaussian
-Error termination
-Incomplete/still-running output
-```
+Read these rows straight from the summary and report them without recomputing:
+`Calculation Type`, `Route`, `Calculation Method`, `Basis Set`, `Formula`, `Charge`, `Spin`,
+`Solvation`, `E(electronic)`, `Point Group`, `Final Geometry`.
 
-Use status labels such as:
+`Calculation Type` is one of `optfreq`, `tddft`, `nmr`, `irc`, `scan`, `ts_opt`, `freq`,
+`opt`, `sp`, `unknown`.
 
-```text
-NORMAL_TERMINATION
-ERROR_TERMINATION
-INCOMPLETE_OR_STILL_RUNNING
-```
+Rules:
+- Quote `E(electronic)` with the full printed precision. A rounded value may appear in
+  conversational text only if the full value is given in the same message.
+- If `E(electronic)` is `N/A`, say the log contains no `SCF Done:` line. Do not substitute
+  any other energy.
 
-For optimization jobs, also extract:
+CHECK: `Final Geometry` reads `<N> atoms from last_standard_orientation` or
+`<N> atoms from last_input_orientation`.
+ON FAIL (`N/A`): the log has no orientation table; do not request `--write-geometry` in
+step 7 — it will exit.
 
-```text
-Optimization completed
-Stationary point found
-Final convergence table
-Maximum Force
-RMS Force
-Maximum Displacement
-RMS Displacement
-RMS gradient norm, if available
-```
+### 5. Optimization gate
 
-If optimization did not complete, say this clearly. Do not call the final geometry an optimized geometry unless Gaussian reports optimization completion.
+Applies when `Calculation Type` is `opt`, `optfreq`, `ts_opt`, `irc`, or `scan`.
 
-## Route, method, basis, and SCRF extraction
+| `Optimization Completed` | action |
+|---|---|
+| `yes` | the last geometry may be called the optimized geometry |
+| `no` | state explicitly that the optimization did NOT complete. Call the coordinates "the last geometry", never "the optimized geometry", in every later sentence and in every file description. |
 
-Extract from the output:
+Report `RMS Gradient Norm` when present. Its per-row values, thresholds, and YES/NO flags
+live in the JSON field `optimization.final_convergence` (step 8).
 
-```text
-route section
-job type
-method/functional
-basis set
-SCRF/solvent model if present
-%chk
-%mem
-%nprocshared
-```
+### 6. Frequency and imaginary-mode gate
 
-Approximate job types:
+Applies when `Total frequencies` > 0 in the `Frequency Summary` block.
 
-```text
-SP
-Opt
-Freq
-Opt Freq
-TDDFT
-NMR
-IRC
-TS
-Scan
-Custom/Unknown
-```
+Let `N` = `Imaginary frequencies`, `F` = `Most Negative Freq` (cm^-1).
 
-When a user asks what calculation was run, answer from this extracted route/job-type information.
+| condition | action |
+|---|---|
+| `N == 0` | report "no imaginary frequencies"; thermochemistry in step 7 is usable |
+| `N >= 1` and `F > -20` | report a small imaginary / soft-mode warning with the value of `F` |
+| `N >= 1` and `F <= -20` | report a significant imaginary frequency with the value of `F` |
 
-## Electronic energy extraction
+In both `N >= 1` cases, state that thermochemistry from this log is not that of a true
+minimum, and offer the `gaussian-fix-imag` skill. This skill never displaces geometries and
+never writes a corrected input.
 
-Extract all SCF energies from lines like:
+### 7. Request only the extra artifacts the user asked for
 
-```text
-SCF Done:  E(RB3LYP) =  -463.318605864     A.U.
-```
-
-The final electronic energy should be the value from the **last** SCF Done line, preserving the full printed precision.
-
-Example:
-
-```text
-E(electronic): -463.318605864 Hartree
-```
-
-Do not round the main reported energy unnecessarily. It is okay to show a shorter rounded value in conversational text only if the full value is also available.
-
-The parser should not write all SCF energies by default. If requested:
+Run one combined command with the flags matching the request, then report each file the
+script printed:
 
 ```bash
-python 4-0_parse_gaussian_output_v3.py test1_opt_02.log --write-scf-energies
-```
-
-save:
-
-```text
-test1_opt_02_optimizationEnergy.txt
-```
-
-This file should contain SCF energies in output order and can be used to inspect the optimization/SCF energy trace.
-
-## Frontier orbital extraction
-
-Extract occupied and virtual eigenvalues from Gaussian orbital sections such as:
-
-```text
-Alpha  occ. eigenvalues -- ...
-Alpha virt. eigenvalues -- ...
-Beta  occ. eigenvalues -- ...
-Beta virt. eigenvalues -- ...
-```
-
-Important rule:
-
-```text
-Use the last complete orbital-eigenvalue block associated with the final SCF, not all orbital lines combined across the whole file.
-```
-
-Gaussian optimization/frequency outputs may contain multiple SCF cycles and therefore multiple sets of occupied/virtual orbital eigenvalues. The parser must select the last complete set containing occupied and virtual values.
-
-For a closed-shell/restricted calculation, the alpha channel is sufficient. For unrestricted calculations, report alpha and beta channels separately when present.
-
-Default frontier orbital report:
-
-```text
-HOMO
-LUMO
-HOMO-LUMO gap
-```
-
-Report energies in both Hartree and eV.
-
-Use the conversion:
-
-```text
-1 Hartree = 27.211386245988 eV
-```
-
-Example:
-
-```text
-HOMO: -0.21768 Hartree  -5.923375 eV
-LUMO: -0.03380 Hartree  -0.919743 eV
-Gap :  0.18388 Hartree   5.003632 eV
-```
-
-If the user asks for HOMO-n or LUMO+m values, use:
-
-```bash
---orbital-window N
-```
-
-or explicit offsets:
-
-```bash
---homo-offsets 0,1,2
---lumo-offsets 0,1,2
-```
-
-The parser should then report all requested orbital energies and all selected gaps, for example:
-
-```text
-HOMO -> LUMO
-HOMO -> LUMO+1
-HOMO-1 -> LUMO
-HOMO-1 -> LUMO+1
-```
-
-If an offset is unavailable, report that it was not found rather than guessing.
-
-## Frequency extraction
-
-Extract all harmonic frequencies from lines like:
-
-```text
-Frequencies --  -85.9505   22.3456   45.1234
-```
-
-Report:
-
-```text
-number of frequencies
-number of imaginary frequencies
-imaginary frequencies list
-most negative frequency
-lowest positive frequency
-frequency scale factor used in summary/JSON
-```
-
-By default:
-
-```text
-frequency scale factor = 1.0
-```
-
-If user provides a scale factor:
-
-```bash
---frequency-scale 0.98
-```
-
-the summary/JSON may include scaled values, but it should still be clear that the values came from harmonic Gaussian frequencies and were scaled for reporting.
-
-Practical imaginary-frequency interpretation:
-
-```text
-0 to -20 cm^-1      small imaginary / soft-mode warning
-< -20 cm^-1         significant imaginary frequency
-```
-
-Do not automatically fix imaginary frequencies in this parser. Use `2-2_fix_imaginary_frequency_v4.py` for displaced `Opt Freq` input generation.
-
-## Thermochemistry extraction
-
-For Gaussian frequency jobs, extract the printed thermochemistry values directly, including:
-
-```text
-Temperature
-Pressure
-Zero-point correction
-Thermal correction to Energy
-Thermal correction to Enthalpy
-Thermal correction to Gibbs Free Energy
-Sum of electronic and zero-point Energies
-Sum of electronic and thermal Energies
-Sum of electronic and thermal Enthalpies
-Sum of electronic and thermal Free Energies
-```
-
-Also extract the thermochemistry table values when available:
-
-```text
-E(Thermal)
-CV
-S
-Total
-Electronic
-Translational
-Rotational
-Vibrational
-```
-
-Gaussian commonly reports `E(Thermal)` in kcal/mol, `CV` in cal/mol-K, and `S` in cal/mol-K in the thermochemistry table. The parser should preserve units in the summary.
-
-## How the agent should explain thermochemistry terms
-
-When a user asks:
-
-```text
-What is Thermal correction to Free Energy?
-```
-
-explain:
-
-```text
-Thermal correction to Gibbs Free Energy is the correction that Gaussian adds to the electronic energy to estimate the Gibbs free energy at the reported temperature and pressure. It includes zero-point, thermal, enthalpic, and entropic contributions according to Gaussian's rigid-rotor/harmonic-oscillator thermochemistry model.
-```
-
-When a user asks:
-
-```text
-What is the free energy G for this system?
-```
-
-answer using:
-
-```text
-G = E(electronic) + Thermal correction to Gibbs Free Energy
-```
-
-or directly from Gaussian if printed:
-
-```text
-Sum of electronic and thermal Free Energies
-```
-
-Example:
-
-```text
-E(electronic) = -463.318605864 Hartree
-Thermal correction to Gibbs Free Energy = 0.148379 Hartree
-G = -463.170226864 Hartree
-```
-
-If Gaussian prints a more precise `Sum of electronic and thermal Free Energies`, prefer that printed value over recalculating from rounded values.
-
-When a user asks:
-
-```text
-What does E(Thermal) mean?
-```
-
-explain:
-
-```text
-E(Thermal) is the thermal energy contribution printed in Gaussian's thermochemistry table, usually in kcal/mol. It is not the total electronic energy. The Total E(Thermal) corresponds to the thermal correction to Energy expressed in kcal/mol, while the table can also decompose it into electronic, translational, rotational, and vibrational parts.
-```
-
-For example, if:
-
-```text
-Thermal correction to Energy = 0.189670 Hartree
-```
-
-then:
-
-```text
-0.189670 Hartree × 627.5095 kcal/mol/Hartree ≈ 119.0 kcal/mol
-```
-
-which explains why `E(Thermal)` may appear around `119.0` in the Gaussian thermochemistry table.
-
-Important scientific caution:
-
-```text
-Gaussian's default thermochemistry is harmonic/rigid-rotor based. Low-frequency modes can strongly affect entropy and Gibbs free energy. This parser extracts raw Gaussian values only; it does not apply Shermo/QRRHO-style corrections.
-```
-
-If a user asks for Shermo-like/QRRHO corrections, say that this belongs to a later thermochemistry-analysis module, not this raw parser.
-
-## Dipole and polarizability extraction
-
-Extract if present:
-
-```text
-Dipole moment X, Y, Z, Total, in Debye
-Polarizability, if printed
-```
-
-If not present, report as not found. Do not invent polarizability values.
-
-## Charge analysis extraction
-
-The parser should support charge extraction when requested.
-
-Command:
-
-```bash
-python 4-0_parse_gaussian_output_v3.py test1_opt_02.log --write-charges
-```
-
-Default output:
-
-```text
-test1_opt_02_Charges.txt
-```
-
-The charges file should include requested/available charge sections in this order:
-
-```text
-Hirshfeld
-CM5
-Mulliken
-```
-
-If Hirshfeld or CM5 charges are not present, say not found. If Mulliken charges are present, extract them.
-
-The agent should be able to answer:
-
-```text
-Give me the Mulliken charges.
-Give me the Hirshfeld charges.
-Give me the CM5 charges.
-Save the charges in a file.
-```
-
-If the requested charge type was not printed in the Gaussian output, explain that the previous Gaussian job did not request/print that charge analysis. For Hirshfeld/CM5, the single-point workflow can generate a new input with:
-
-```text
-Pop=Hirshfeld
-```
-
-## JSON output
-
-To save full parsed data:
-
-```bash
-python 4-0_parse_gaussian_output_v3.py test1_opt_02.log --json-output test1_opt_02_parsed.json
-```
-
-The JSON should include structured fields for downstream scripts. It may contain more detail than the human summary.
-
-Use JSON for later automation, not as the main user-facing output unless the user requests machine-readable output.
-
-## Error and warning detection
-
-The parser should detect common Gaussian problems when present, including:
-
-```text
-Error termination
-SCF convergence failure
-Optimization stopped / maximum cycles exceeded
-Convergence failure
-Erroneous write
-FileIO error
-No such file
-Basis set error
-Charge/multiplicity inconsistency
-```
-
-First version should report these issues only. Do not automatically repair them in `4-0_parse_gaussian_output_v3.py`.
-
-Later recovery scripts can use this parser output.
-
-## What this script must not do
-
-Do not submit Gaussian jobs.
-
-Do not restart Gaussian jobs.
-
-Do not automatically fix imaginary frequencies.
-
-Do not automatically change coordinates or route keywords except when writing the extracted final geometry `.com` file.
-
-Do not perform Shermo/QRRHO corrections.
-
-Do not claim a thermochemistry value is rigorous for floppy systems or very low-frequency modes without additional correction.
-
-## Backend examples
-
-Basic summary:
-
-```bash
-python 4-0_parse_gaussian_output_v3.py test1_opt_02.log
-```
-
-Write summary, final geometry, SCF energies, charges, and JSON:
-
-```bash
-python 4-0_parse_gaussian_output_v3.py test1_opt_02.log \
+python3 "$PARSE" "$LOG" \
   --write-geometry \
   --write-scf-energies \
   --write-charges \
-  --json-output test1_opt_02_parsed.json
+  --json-output "<stem>_parsed.json"
 ```
 
-Write final geometry as XYZ:
+Flag selection:
+
+| user asks for | add |
+|---|---|
+| optimized/last geometry as a Gaussian input | `--write-geometry` (format `com`, the default) |
+| geometry as XYZ | `--write-geometry --geometry-format xyz` |
+| SCF / optimization energy trace, energy vs. step | `--write-scf-energies` |
+| Mulliken, Hirshfeld, or CM5 charges saved to a file | `--write-charges` |
+| machine-readable data for another script | `--json-output <stem>_parsed.json` |
+| HOMO-n / LUMO+m values or gaps | `--orbital-window <N>` (HOMO..HOMO-N and LUMO..LUMO+N) or `--homo-offsets 0,1,2` / `--lumo-offsets 0,1,2` |
+| scaled harmonic frequencies | `--frequency-scale <s>` |
+
+CHECK: stdout prints one `Wrote ...` line per requested file, and the summary's
+`Saved Files` block lists exactly those paths.
+ON FAIL: a `SystemExit:` line means that artifact was not produced even though it is listed
+in `Saved Files` — files are written in the order summary, JSON, geometry, SCF energies,
+charges, and the list is built before writing. Verify with `ls -l` and re-run without the
+failing flag. Match the message in **Failure modes**.
+
+Report every written path to the user by name.
+
+### 8. Answer orbital questions
+
+Default output is `HOMO`, `LUMO`, `HOMO-LUMO Gap`, each in Hartree and eV, using
+`1 Hartree = 27.211386245988 eV`. Values come from the LAST complete occupied+virtual
+eigenvalue block in the file, not from all eigenvalue lines combined.
+
+- Closed-shell/restricted log: the alpha channel alone is the answer.
+- Unrestricted log: the `Frontier Orbital Details` block lists `alpha` and `beta`
+  separately; report both channels. The top-level `HOMO`/`LUMO` rows are the highest
+  occupied over all spins and the lowest virtual over all spins.
+- The `Frontier Orbital Details` block only appears when more than one HOMO or more than
+  one LUMO was requested, i.e. `--orbital-window >= 1` or an offsets list with >= 2 entries.
+- If a requested offset is absent from the block, say it was not found. Never extrapolate an
+  orbital energy.
+
+CHECK: `HOMO` and `LUMO` rows are not `N/A`.
+ON FAIL: the log printed no eigenvalue block. Tell the user the job must be rerun with a
+`#P` route (or `Pop=Full`) to print orbital eigenvalues. Do not estimate the gap.
+
+### 9. Answer thermochemistry questions
+
+Use only values in the `Thermochemistry` block; all Hartree unless the row says otherwise.
+`E(Thermal)` is kcal/mol, `Heat Capacity Cv` and `Entropy S` are cal/mol-K.
+
+- Gibbs free energy `G`: report `EE + Thermal Free Energy` (Gaussian's
+  `Sum of electronic and thermal Free Energies`) when it is not `N/A`. Only if it is `N/A`
+  compute `G = E(electronic) + Thermal correction to Free Energy` and say it was computed.
+- Enthalpy `H`: `EE + Thermal Enthalpy`. ZPE-corrected energy: `EE + ZPE`.
+- Always report the `Temperature` and `Pressure` rows alongside any G/H/S value.
+- Always attach this caution to any G or S value: Gaussian's thermochemistry is
+  harmonic / rigid-rotor; low-frequency modes strongly affect S and G, and this skill
+  extracts raw Gaussian values without QRRHO/Shermo-style corrections.
+- If the user asks for a QRRHO/Shermo correction: state that this skill does not apply it.
+  Do not implement one.
+
+CHECK: the `Thermochemistry` block exists.
+ON FAIL: the log has no frequency job. Report that no thermochemistry was printed and hand
+off to `gaussian-freq` if the user needs it.
+
+### 10. Answer charge questions
+
+`<stem>_Charges.txt` always contains the three sections in this fixed order:
+`[Hirshfeld charges]`, `[CM5 charges]`, `[Mulliken charges]`. A section not present in the
+log prints `# Not found in this Gaussian output.`
 
 ```bash
-python 4-0_parse_gaussian_output_v3.py test1_opt_02.log \
-  --write-geometry \
-  --geometry-format xyz
+grep -c "^ *[0-9]" "<stem>_Charges.txt"
+grep -n "Not found" "<stem>_Charges.txt"
 ```
 
-Report HOMO through HOMO-2 and LUMO through LUMO+2:
+CHECK: the number of numeric rows in each present section equals the atom count `N` from
+step 4.
+ON FAIL (rows > `N`): the log contains more than one Hirshfeld block and the rows of all of
+them were concatenated. Use only the last `N` rows of that section, and cross-check against
+`charges.hirshfeld_cm5_raw_block` in the JSON before reporting any number.
+
+Hirshfeld/CM5 column caveat, always verify before quoting CM5: the Hirshfeld value is taken
+as the FIRST numeric column of each row and the CM5 value as the LAST. If a row has a single
+numeric column, both sections print the same number and the CM5 values are not real CM5
+charges. Compare the two sections; if they are identical, report only Hirshfeld.
+
+If the requested charge type prints `Not found`, tell the user the previous Gaussian job did
+not request that population analysis, and that a new single-point job with `Pop=Hirshfeld`
+(via `gaussian-sp`) is required to obtain Hirshfeld/CM5 charges.
+
+### 11. Verify a written geometry file (only if step 7 wrote one)
 
 ```bash
-python 4-0_parse_gaussian_output_v3.py test1_opt_02.log \
-  --orbital-window 2
+GEO=<name printed in step 7>
+head -5 "$GEO"; tail -c 2 "$GEO" | od -An -c
 ```
 
-Report specific orbital offsets:
+CHECK, for a `.com`: line 1 is `%chk=<GEO stem>.chk`, a `#` route line is present, and `od`
+prints `\n  \n` (a real final blank line; Gaussian may refuse to start without it).
+ON FAIL: delete the file and re-run step 7. Never patch the file by hand.
 
-```bash
-python 4-0_parse_gaussian_output_v3.py test1_opt_02.log \
-  --homo-offsets 0,1,3 \
-  --lumo-offsets 0,2
-```
+Warn the user of two facts about the generated `.com`: the route is copied verbatim from the
+source log (an `Opt Freq` log yields an `Opt Freq` input, not a single point), and the
+`%chk` is renamed to the new file's stem so the original checkpoint is not overwritten. To
+change the route or the job type, hand off to `gaussian-input-builder` or `gaussian-sp`.
 
-Use a frequency scale factor for reporting:
+### 12. Hand back
 
-```bash
-python 4-0_parse_gaussian_output_v3.py test1_opt_02.log \
-  --frequency-scale 0.98
-```
+Report, in one message: termination status, calculation type, `E(electronic)` at full
+precision, optimization status (step 5 wording), imaginary-frequency verdict (step 6), any
+requested orbital/thermo/charge values with their units, every path from `Saved Files`, and
+every entry of the `Warnings / Flags` block.
 
-## Relationship to other finalized scripts
+## Defaults
 
-Use this parser after Gaussian calculations generated by:
+| quantity | default | override flag |
+|---|---|---|
+| input file | positional argument | `--input` / `--log` / `--out` (aliases of one option) |
+| text summary file | written to `<log dir>/<stem>_summary.txt` | `--summary-output <file>`; suppress with `--no-summary-file` |
+| summary printed to stdout | on | `--quiet` |
+| JSON | not written | `--json-output <file>` to write; `--json` to print JSON to stdout instead of the text summary (prints even with `--quiet`) |
+| geometry file | not written | `--write-geometry`; name via `--geometry-output <file>` |
+| geometry format | `com` | `--geometry-format xyz` (`gjf` is accepted but still writes a `.com` extension by default) |
+| geometry source | last `Standard orientation:` block; falls back to last `Input orientation:` | none |
+| SCF energy trace | not written | `--write-scf-energies` (alias `--write-optimization-energy`); name via `--energy-output <file>` |
+| charges file | not written | `--write-charges`; name via `--charges-output <file>` |
+| frequency scale factor | `1.0` | `--frequency-scale <s>` |
+| orbital window | `0` (HOMO, LUMO, gap only) | `--orbital-window <N>` |
+| orbital offsets | derived from the window | `--homo-offsets 0,1,2` / `--lumo-offsets 0,1,2` (non-negative integers only) |
+| eV conversion | `1 Hartree = 27.211386245988 eV` | none |
 
-```text
-2_prepare_gaussian_input_v13.py
-2-0_single_point_workflow_v2.py
-2-1_freq_workflow_v7.py
-2-2_fix_imaginary_frequency_v4.py
-```
+`--frequency-scale` scales only the reported frequency list. Gaussian's printed
+thermochemistry corrections are extracted raw and are NOT rescaled, so a scaled summary
+still shows unscaled ZPE/H/G; say so whenever `--frequency-scale` is not `1.0`.
 
-This parser becomes the foundation for later scripts such as:
+## Limits
 
-```text
-4-1_thermochemistry_analysis.py
-4-2_extract_charges.py
-4-3_recover_failed_optimization.py
-3_submit_gaussian_job.py
-```
+- Never submit, run, restart, or resubmit a Gaussian job, and never load a Gaussian module.
+- Never modify, rewrite, or delete the source `.log`/`.out`.
+- Never change coordinates or route keywords. The only file this skill creates from log
+  content is the extracted final-geometry `.com`/`.xyz`.
+- Never report a value the script printed as `N/A` or `Not found` as if it were measured,
+  and never estimate a missing polarizability, orbital energy, or charge.
+- More than one Gaussian job concatenated in a single file: split into one job per file
+  before parsing. Route, termination, and orbital selection are taken from the last
+  occurrence and mixing jobs silently corrupts them.
 
+## Failure modes
+
+| symptom | cause | action |
+|---|---|---|
+| `SystemExit: Please provide a Gaussian .log/.out file.` | no positional argument and no `--input` | re-run with the log path |
+| `SystemExit: File not found: <path>` | wrong path or wrong working directory | `ls -l` the directory, ask the user for the correct path |
+| `SystemExit: No final geometry was found; cannot write XYZ file.` / `... cannot write Gaussian .com file.` | log has no `Standard orientation:` or `Input orientation:` table | drop `--write-geometry`; the job never printed coordinates |
+| `SystemExit: Charge/multiplicity was not found; cannot write Gaussian .com safely.` | no `Charge = q Multiplicity = m` line in the log | write `--geometry-format xyz` instead, or ask the user for charge/multiplicity and build the input with `gaussian-input-builder` |
+| `SystemExit: Unsupported geometry output format '<x>'. Use com or xyz.` | bad `--geometry-format` | use `com` or `xyz` |
+| `ValueError: Orbital offsets must be non-negative integers.` | negative value in `--homo-offsets` / `--lumo-offsets` | offsets count backwards from HOMO and forwards from LUMO; pass `0,1,2` |
+| `Termination: normal_termination` but `E(electronic): N/A` | no `SCF Done:` line (job type without an SCF step) | report that no SCF energy was printed; do not substitute another energy |
+| `HOMO`/`LUMO` rows are `N/A` | eigenvalues never printed | rerun the job with a `#P` route or `Pop=Full`; do not estimate |
+| `Polarizability (alpha): N/A` | no `Polar` in the route | report not found; do not invent a value |
+| Charges file has more numeric rows than atoms | rows from several Hirshfeld blocks concatenated | use the last `N` rows and cross-check `charges.hirshfeld_cm5_raw_block` in the JSON |
+| `[CM5 charges]` identical to `[Hirshfeld charges]` | only one numeric column per row in the log | report Hirshfeld only; state that CM5 was not separately printed |
+| `Saved Files` lists a file that does not exist on disk | the list is built before writing, and a later write raised `SystemExit` | `ls -l` every listed path, report only the files that exist, re-run without the failing flag |
+| Generated `.com` re-runs an optimization when a single point was wanted | route is copied verbatim from the log | build the new input with `gaussian-sp` / `gaussian-input-builder` |
+| Gaussian refuses to start on the generated `.com` | missing final blank line | regenerate with step 7; never patch by hand |
+| Files appeared next to the log instead of the working directory | default output names are derived from the log path | pass an explicit `--summary-output` / `--geometry-output` / `--energy-output` / `--charges-output` path |
+| `Warnings / Flags` lists `Thermochemistry ignored imaginary frequencies` | Gaussian dropped imaginary modes from the partition function | the reported G/S are not those of a minimum; go to step 6 and offer `gaussian-fix-imag` |

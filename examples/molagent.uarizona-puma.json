@@ -3,11 +3,16 @@
   "_comment": "Preserved working config for UArizona Puma (ssaiev / jlbredas group). Copy to ~/.pi/agent/molagent.json and fill in actual paths.",
 
   "binaries": {
-    "lammps":         "lmp_mpi",
-    "lammps_module":  "lammps/7Feb2024",
-    "gaussian":       "g16",
-    "apptainer":      "/usr/bin/apptainer",
-    "python":         "python3"
+    "lammps":          "lmp_mpi",
+    "lammps_module":   "lammps/7Feb2024",
+    "lammps_fallback": "$HOME/lammps_kokkos/bin/lmp",
+    "gaussian":        "g16",
+    "gaussian_module": "gaussian/g16",
+    "gaussian_root":   "/opt/ohpc/pub/apps/gaussian/g16",
+    "vasp":            "vasp_std",
+    "vasp_module":     "jlbredas/vasp/6.4.1",
+    "apptainer":       "/usr/bin/apptainer",
+    "python":          "python3"
   },
 
   "ligpargen": {
@@ -38,7 +43,9 @@
     "login_node_compute_policy":     "warn",
     "login_node_python_stdlib_only": true,
     "scratch_dir":                   "/tmp/$SLURM_JOB_ID",
-    "module_load_cmd":               "module load"
+    "module_load_cmd":               "module load",
+    "extra_modules":                 ["intel", "contrib"],
+    "extra_ld_library_path":         "/opt/ohpc/pub/libs/intel/impi/hdf5/1.14.0/lib"
   },
 
   "lammps_defaults": {
@@ -53,6 +60,10 @@
   },
 
   "skills": {
+    "polymer_csp": {
+      "default_partition": "standard"
+    },
+
     "solvent_pack": {
       "default_min_dist":     2.0,
       "default_dispersion_k": 2,

@@ -17,8 +17,10 @@
 #
 # Usage:
 #   09_run_pipeline.sh <input.mol2> <workdir> \
-#       [--partition wf|hp|std|oce] [--resname-prefix FRG] \
-#       [--no-polymer-auto] [--n-monomers N]
+#       [--resname-prefix FRG] [--no-polymer-auto] [--n-monomers N]
+#
+# Scheduler settings (partition / account / qos / submitter) and the LigParGen
+# container come from molagent.json — see SKILL.md "Dependencies".
 #
 # Polymer auto-detect rules:
 #   * Filename regex: <basename>_H=([0-9]+)_T=([0-9]+)\.mol2  (anchored to end)
@@ -41,25 +43,31 @@
 
 set -e
 
+# Environment facts (container, conda python, account/partition/qos, submitter)
+# come from molagent.json — resolved below via lib/. Nothing here is hardcoded.
+: "${MOLAGENT_PKG_ROOT:?MOLAGENT_PKG_ROOT not set — run inside pi (or export it).}"
+: "${MOLAGENT_EFFECTIVE_CONFIG:?MOLAGENT_EFFECTIVE_CONFIG not set — run /molagent:init then /molagent:doctor.}"
+
 INPUT=""
 WORKDIR=""
-PARTITION="wf"
 RESPREFIX="FRG"
 NO_POLYMER_AUTO=0
 N_MONOMERS=3
+FORCE_FRAGMENT=0
 
 while [ $# -gt 0 ]; do
     case "$1" in
-        --partition) PARTITION=$2; shift 2;;
+        --partition) echo "NOTE: --partition is ignored; partition/account/qos come from molagent.json (runner.slurm)." >&2; shift 2;;
         --resname-prefix) RESPREFIX=$2; shift 2;;
         --no-polymer-auto) NO_POLYMER_AUTO=1; shift;;
         --n-monomers) N_MONOMERS=$2; shift 2;;
+        --force-fragment) FORCE_FRAGMENT=1; shift;;
         *) if [ -z "$INPUT" ]; then INPUT=$1; elif [ -z "$WORKDIR" ]; then WORKDIR=$1; fi; shift;;
     esac
 done
 
 if [ -z "$INPUT" ] || [ -z "$WORKDIR" ]; then
-    echo "Usage: $0 <input.mol2> <workdir> [--partition wf] [--resname-prefix FRG] [--no-polymer-auto] [--n-monomers N]" >&2
+    echo "Usage: $0 <input.mol2> <workdir> [--resname-prefix FRG] [--no-polymer-auto] [--n-monomers N]" >&2
     exit 2
 fi
 
@@ -196,38 +204,42 @@ PYEOF
         mkdir -p "$SMI_JOB_DIR/.slurm"
 
         # Write SLURM script that runs 09c_smiles_trimer_embed.py inside the
-        # boss_runtime.sif container (RDKit available at /home/u20/ssaiev/
-        # miniconda3/envs/ligpargen/bin/python3).
-        case "$PARTITION" in
-            hp|high_priority)
-                CLUSTER=puma
-                SLURM_DIRECTIVES="#SBATCH --partition=high_priority
-#SBATCH --account=jlbredas
-#SBATCH --qos=user_qos_jlbredas"
-                ;;
-            std|standard)
-                CLUSTER=puma
-                SLURM_DIRECTIVES="#SBATCH --partition=standard
-#SBATCH --account=jlbredas"
-                ;;
-            oce|ocelote)
-                CLUSTER=ocelote
-                SLURM_DIRECTIVES="#SBATCH --partition=standard
-#SBATCH --account=jlbredas"
-                ;;
-            wf|windfall)
-                CLUSTER=puma
-                SLURM_DIRECTIVES="#SBATCH --partition=windfall"
-                ;;
-            *) echo "Unknown partition tag: $PARTITION" >&2; exit 2;;
-        esac
+        # LigParGen/BOSS container, using the conda python that provides RDKit.
+        # Both resolved from molagent.json via lib/resolve_ligpargen.sh.
+        eval "$(python3 - "$MOLAGENT_EFFECTIVE_CONFIG" <<'PY'
+import json, sys
+cfg = json.load(open(sys.argv[1]))
+s = (cfg.get("runner") or {}).get("slurm") or {}
+b = cfg.get("binaries") or {}
+def q(v): return "'" + str(v if v is not None else "").replace("'", "'\\''") + "'"
+print("SLURM_ACCOUNT="   + q(s.get("account", "")))
+print("SLURM_PARTITION=" + q(s.get("default_partition", "")))
+print("SLURM_QOS="       + q(s.get("qos", "")))
+print("SLURM_SUBMITTER=" + q(s.get("submitter", "sbatch")))
+print("CFG_APPTAINER="   + q(b.get("apptainer", "")))
+PY
+)"
+        if [ -z "$SLURM_PARTITION" ]; then
+            echo "ERROR: runner.slurm.default_partition not set in molagent.json." >&2
+            echo "       Set it (+ account/qos if your site needs them), run /molagent:doctor." >&2
+            exit 2
+        fi
+        # account/qos emitted only when set — an unset key omits the line entirely
+        SLURM_DIRECTIVES="#SBATCH --partition=$SLURM_PARTITION"
+        [ -n "$SLURM_ACCOUNT" ] && SLURM_DIRECTIVES+=$'\n'"#SBATCH --account=$SLURM_ACCOUNT"
+        [ -n "$SLURM_QOS" ]     && SLURM_DIRECTIVES+=$'\n'"#SBATCH --qos=$SLURM_QOS"
+
         EMBED_SCRIPT="$SMI_JOB_DIR/.slurm/embed_trimer.slurm"
         EMBED_LOG="$SMI_JOB_DIR/.slurm/embed_trimer.log"
-        # Container + LigParGen env locations: override via env vars.
-        # Defaults are the Puma-cluster install paths.
-        BOSS_SIF="${BOSS_SIF:-/home/u20/ssaiev/boss_runtime.sif}"
-        LIGPARGEN_PY="${LIGPARGEN_PY:-/home/u20/ssaiev/miniconda3/envs/ligpargen/bin/python3}"
-        LIGPARGEN_BIN="${LIGPARGEN_BIN:-$(dirname "$LIGPARGEN_PY")}"
+        # Container + LigParGen locations from molagent.json (ligpargen.*)
+        eval "$("$MOLAGENT_PKG_ROOT/lib/resolve_ligpargen.sh")"   # -> BOSS_SIF CONDA_PY CONDA_BIN_DIR ...
+        LIGPARGEN_PY="$CONDA_PY"
+        LIGPARGEN_BIN="$CONDA_BIN_DIR"
+        # Bind the top-level dirs the job actually touches (generic form of /home,/xdisk)
+        _topdir() { printf '/%s' "$(realpath -m "$1" | cut -d/ -f2)"; }
+        EMBED_BIND=$(printf '%s\n' "$(_topdir "$INPUT_SAN")" "$(_topdir "$TRIMER_MOL2")" \
+                                   "$(_topdir "$BOSS_SIF")"  "$(_topdir "$LIGPARGEN_PY")" \
+                                   "$(_topdir "$SCRIPTS")" | sort -u | paste -sd, -)
         cat > "$EMBED_SCRIPT" <<EOF
 #!/bin/bash
 #SBATCH --job-name=embed_trimer_${BASESTEM}
@@ -239,9 +251,11 @@ $SLURM_DIRECTIVES
 #SBATCH --output=$EMBED_LOG
 #SBATCH --error=$EMBED_LOG.err
 
-APPTAINER=\$(command -v apptainer || command -v singularity)
+APPTAINER="$CFG_APPTAINER"
+[ -x "\$APPTAINER" ] || APPTAINER=\$(command -v apptainer || command -v singularity || true)
+if [ -z "\$APPTAINER" ]; then echo "ERROR: apptainer/singularity not found on node" >&2; exit 2; fi
 "\$APPTAINER" exec \\
-    --bind /home,/xdisk \\
+    --bind $EMBED_BIND \\
     --env PATH=$LIGPARGEN_BIN:/usr/bin:/bin \\
     $BOSS_SIF \\
     $LIGPARGEN_PY \\
@@ -251,9 +265,8 @@ APPTAINER=\$(command -v apptainer || command -v singularity)
 echo "DONE \$SLURM_JOB_ID"
 EOF
         chmod +x "$EMBED_SCRIPT"
-        . /usr/local/bin/slurm-selector.sh "$CLUSTER" >/dev/null 2>&1
         echo "  submitting RDKit-embedding SLURM job (waiting for completion)" | tee -a "$TRIMER_LOG"
-        sbatch --wait "$EMBED_SCRIPT" >> "$TRIMER_LOG" 2>&1
+        "$SLURM_SUBMITTER" --wait "$EMBED_SCRIPT" >> "$TRIMER_LOG" 2>&1
         if [ ! -f "$TRIMER_MOL2" ]; then
             echo "  ERROR: SMILES/RDKit embedding fallback also failed."
             echo "    See $EMBED_LOG"
@@ -278,6 +291,7 @@ fi
 # 1. Design + preflight
 echo "[1/4] auto-design + preflight"
 python3 "$SCRIPTS/08_auto_design.py" "$INPUT_ABS" "$WORKDIR/design.json" \
+    $([ "$FORCE_FRAGMENT" -eq 1 ] && echo --force-fragment) \
     > "$WORKDIR/design.log" 2>&1
 python3 "$SCRIPTS/04_preflight_cuts.py" "$WORKDIR/design.json" \
     > "$WORKDIR/preflight.log" 2>&1
@@ -325,12 +339,86 @@ for m in "$WORKDIR"/*.mol2; do
     rn="${RESPREFIX:0:1}$(printf '%02d' $RANDOM | head -c2)"
     out=$(bash "$LIGPAR_SKILL/parameterize.sh" \
             --input "$m" --molname "$name" --resname "$rn" \
-            --formats lammps,boss --outdir "$WORKDIR" \
-            --partition "$PARTITION" 2>&1)
+            --formats lammps,boss --outdir "$WORKDIR" 2>&1)
     jobid=$(echo "$out" | awk -F= '/^JOB_ID=/{print $2}')
     echo -e "${name}\t${jobid}\tSUBMITTED" >> "$WORKDIR/jobs.manifest"
     echo "    $name → job $jobid"
 done
+
+# 3b. Whole-first validation + automatic fragmentation fallback.
+#     If the design is the single whole molecule, wait for its LigParGen job,
+#     validate the output, and if BOSS failed (missing / truncated .lmp) remove
+#     the stale whole artifacts, re-design with --force-fragment, and resubmit
+#     fragment jobs. Deterministic — the caller makes no runtime decision.
+IS_WHOLE=$(python3 -c "import json; d=json.load(open('$WORKDIR/design.json')); print('yes' if [f['name'] for f in d['fragments']]==['whole'] else 'no')")
+if [ "$IS_WHOLE" = "yes" ] && [ "$FORCE_FRAGMENT" -ne 1 ]; then
+    WJOB=$(awk '$1=="whole"{print $2}' "$WORKDIR/jobs.manifest")
+    echo "[3b/4] whole-molecule attempt: waiting for LigParGen job $WJOB ..."
+    tries=0
+    while [ -n "$(squeue -h -j "$WJOB" -o %T 2>/dev/null)" ]; do
+        sleep 5
+        tries=$((tries + 1))
+        if [ "$tries" -ge 480 ]; then break; fi
+    done
+    NEXP=$(awk '/@<TRIPOS>MOLECULE/{getline; getline; print $1; exit}' "$INPUT_ABS")
+    WVALID=$(python3 - "$WORKDIR/whole.lammps.lmp" "$NEXP" <<'PYCHK'
+import sys, re
+p, nexp = sys.argv[1], int(sys.argv[2])
+try:
+    txt = open(p).read()
+except FileNotFoundError:
+    print("MISSING"); raise SystemExit
+m = re.search(r'^\s*(\d+)\s+atoms', txt, re.M)
+n = int(m.group(1)) if m else -1
+have = all(s in txt for s in ("Masses", "Atoms", "Bonds"))
+print("OK" if (n == nexp and have) else "BAD(atoms=%d,exp=%d,sections=%s)" % (n, nexp, have))
+PYCHK
+)
+    if [ "$WVALID" = "OK" ]; then
+        echo "    whole attempt OK ($NEXP atoms) — proceeding as whole molecule"
+    else
+        echo "    whole attempt FAILED: $WVALID — falling back to fragmentation"
+        rm -f "$WORKDIR"/whole.mol2 "$WORKDIR"/whole.lammps.lmp "$WORKDIR"/whole.*.lmp
+        python3 "$SCRIPTS/08_auto_design.py" "$INPUT_ABS" "$WORKDIR/design.json" \
+            --force-fragment > "$WORKDIR/design.log" 2>&1
+        python3 "$SCRIPTS/04_preflight_cuts.py" "$WORKDIR/design.json" \
+            > "$WORKDIR/preflight.log" 2>&1
+        if ! grep -q '^PREFLIGHT: PASS' "$WORKDIR/preflight.log"; then
+            echo "PREFLIGHT FAILED (fallback) — see $WORKDIR/preflight.log" >&2; exit 3
+        fi
+        python3 <<PYCARVE
+import json, subprocess, os, shutil
+design = json.load(open("$WORKDIR/design.json"))
+inp = design["input_mol2"]
+for f in design["fragments"]:
+    name = f["name"]; cuts = f["cuts"]
+    if not cuts:
+        shutil.copy(inp, os.path.join("$WORKDIR", f"{name}.mol2")); continue
+    args = ["python3", "$SCRIPTS/03_fragment_v2.py", inp, "$WORKDIR", "--name", name]
+    for c in cuts:
+        args += ["--cut", str(c["a"]), str(c["b"]), "--keep-side", c["keep"]]
+    r = subprocess.run(args, capture_output=True, text=True)
+    if r.returncode != 0:
+        print("CARVE FAIL", name); print(r.stdout); print(r.stderr); raise SystemExit(1)
+    print(f"    (fallback) carved {name} ({len(cuts)} cuts)")
+PYCARVE
+        > "$WORKDIR/jobs.manifest"
+        for m in "$WORKDIR"/*.mol2; do
+            name=$(basename "$m" .mol2)
+            [ "$name" = "$(basename "$INPUT" .mol2)" ] && continue
+            [ "$name" = "$SANITIZED_STEM" ] && continue
+            [ "$name" = "$INPUT_ABS_STEM" ] && continue
+            rn="${RESPREFIX:0:1}$(printf '%02d' $RANDOM | head -c2)"
+            out=$(bash "$LIGPAR_SKILL/parameterize.sh" \
+                    --input "$m" --molname "$name" --resname "$rn" \
+                    --formats lammps,boss --outdir "$WORKDIR" \
+                    --partition "$PARTITION" 2>&1)
+            jobid=$(echo "$out" | awk -F= '/^JOB_ID=/{print $2}')
+            echo -e "${name}\t${jobid}\tSUBMITTED" >> "$WORKDIR/jobs.manifest"
+            echo "    (fallback) $name → job $jobid"
+        done
+    fi
+fi
 
 # 4. Done — leave manifest for finalizer
 echo "[4/4] submissions complete"

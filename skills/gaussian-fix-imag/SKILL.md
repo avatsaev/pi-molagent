@@ -1,479 +1,230 @@
 ---
 name: gaussian-fix-imag
-description: Repair workflow for Gaussian frequency outputs that contain one or more imaginary normal modes (Step 2-2). Reads the prior .log, displaces the geometry along each imaginary mode, and writes a fresh `Opt+Freq` input. Iterative -- re-run until all frequencies are real.
+description: Repair a Gaussian frequency log that contains imaginary (negative) normal modes. Reads the log, takes its last geometry, displaces it along a selected imaginary mode, and writes a fresh `Opt Freq` Gaussian input (.com). Iterative — run, resubmit, re-check until every frequency is real. Use when the user says "there is an imaginary frequency", "remove/fix the negative frequency", "displace along the imaginary mode and rerun", "check the imaginary frequencies", or "make a corrected Opt Freq input".
 ---
 
-# Skill: 2-2 Fix Imaginary Frequency Workflow
+# gaussian-fix-imag
 
-## Script
+Reads a Gaussian frequency `.log`/`.out`, reports its imaginary modes, and writes a new
+Gaussian `#P ... Opt Freq` input whose geometry is the log's last geometry displaced along
+one imaginary normal mode.
 
-Use:
+## When to use
 
-```bash
-2-2_fix_imaginary_frequency_v4.py
-```
+- User asks to fix / remove / repair an imaginary or negative frequency.
+- User asks to displace a geometry along the imaginary mode and rerun.
+- User asks only "does this log have imaginary frequencies?" → run step 2 and stop there.
+- Do NOT use to build a first `Freq` or `Opt Freq` job from a structure → use `gaussian-freq`.
+- Do NOT use to read energies, thermochemistry, orbitals or charges → use `gaussian-parse-output`.
+- Do NOT use to validate a structure before any Gaussian input exists → use `gaussian-structure-check`.
+- Do NOT use to locate or refine a transition state. This skill removes imaginary modes; it
+  never writes `Opt=TS`.
 
-This script is the Step 2-2 Gaussian workflow for handling imaginary frequencies after a Gaussian frequency or Opt Freq calculation.
+## Dependencies
 
-It does **not** edit the Gaussian output file. It reads the Gaussian frequency output, displaces the final geometry along the selected imaginary normal mode, and writes a new Gaussian `.com` input for a fresh `Opt Freq` calculation.
+None — pure local analysis; reads no config.
 
----
+## Inputs / outputs
 
-## When to use this skill
+Inputs:
 
-Use this script when the user says things like:
+| item | required | notes |
+|---|---|---|
+| `<job>.log` or `<job>.out` | yes | Gaussian frequency output. Must contain a `Standard orientation:` or `Input orientation:` block, `Frequencies --` lines, and the `Atom AN X Y Z` normal-mode displacement table. |
+| `<job>.com` / `.gjf` | only for Gen/GenECP/Read routes | Original Gaussian input, passed as `--template-input`, to copy post-molecule basis/ECP/Read blocks. |
 
-- “There is an imaginary frequency; fix it.”
-- “Remove the imaginary frequency.”
-- “Displace along the imaginary mode and rerun.”
-- “Make a new input to remove the negative frequency.”
-- “Use the final geometry and move along the imaginary frequency mode.”
-- “Check the imaginary frequency and prepare a corrected Opt Freq input.”
+Outputs (written to the **current working directory**, not next to the log):
 
-The agent should interpret “remove the imaginary frequency” as:
+| artifact | when |
+|---|---|
+| `<log-stem>_imag<freq>_plus_optfreq.com` | `--write`, direction `+1` (default) |
+| `<log-stem>_imag<freq>_minus_optfreq.com` | `--write`, direction `-1` |
+| both files above | `--write --direction both` |
 
-```text
-read the frequency output
-find the imaginary normal mode
-displace the final geometry along that mode
-write a new Opt Freq Gaussian input
-```
+The frequency tag replaces `.` with `p`: an 86.0 cm^-1 imaginary mode gives `_imag86p0_`.
+Each file carries a `%chk=` equal to its own name with a `.chk` suffix.
 
-Do **not** modify the old output file. Do **not** create a frequency-only input. The generated job must be `Opt Freq`.
+## Procedure
 
----
-
-## Required input
-
-The script requires a Gaussian frequency output file:
-
-```bash
---freq-output job.log
-```
-
-or:
+### 1. Set up
 
 ```bash
---freq-output job.out
+cd <directory that holds the frequency log>
+FIX="$MOLAGENT_PKG_ROOT/skills/gaussian-fix-imag/scripts/fix_imaginary.py"
+LOG=<job>.log
+ls -l "$FIX" "$LOG"
 ```
 
-The output file must contain:
+CHECK: both paths listed, `$LOG` size > 0.
+ON FAIL: if `$FIX` is missing, ask the user for the molagent skills root and set
+`MOLAGENT_PKG_ROOT`. If `$LOG` is missing, ask the user for the frequency log path. Do not
+continue.
 
-1. A final coordinate table, usually `Standard orientation:` or `Input orientation:`.
-2. Frequency values printed as `Frequencies -- ...`.
-3. Normal-mode displacement vectors printed in Gaussian’s frequency table.
-
-If the file does not contain frequency normal-mode displacement vectors, the script cannot generate the displaced geometry.
-
----
-
-## Default command
-
-For the normal case, use only:
+### 2. Check-only run (never skip this)
 
 ```bash
-python 2-2_fix_imaginary_frequency_v4.py \
-  --freq-output job.log \
-  --write
+python3 "$FIX" --freq-output "$LOG"
 ```
 
-The agent should avoid asking the user to manually provide route, charge, multiplicity, memory, processor count, or checkpoint name unless the script cannot read them.
+CHECK: stdout contains the lines `Normal modes     :` and `Imaginary modes  :`.
+ON FAIL: read the traceback and match it in **Failure modes**; do not edit the log.
 
----
+Now branch on stdout, exactly:
 
-## What the script reads automatically
+| stdout contains | meaning | action |
+|---|---|---|
+| `No imaginary frequency found.` | 0 modes with freq < 0 | STOP. Report "no fix needed". Write nothing. |
+| `Only small imaginary frequency/frequencies were found` | every imaginary mode is between 0 and -20 cm^-1 | go to step 3 |
+| `Selected mode    : mode M, F cm^-1` | ≥ 1 mode with freq ≤ -20 cm^-1 | go to step 4 |
 
-From the Gaussian output/log file, the script automatically tries to read:
+Report to the user the `Imaginary modes` count and the full `Imag frequencies` list before
+continuing.
 
-```text
-%chk
-%mem
-%nprocshared
-route section
-charge and multiplicity
-final geometry
-frequencies
-normal-mode displacement vectors
-```
+### 3. Small-imaginary decision (only if step 2 said "Only small")
 
-The generated file will use a new checkpoint file derived from the output name.
+Ask the user verbatim:
 
-Example input log:
+> All imaginary frequencies are weaker than the -20 cm^-1 threshold (most negative =
+> `<F>` cm^-1). Fix anyway? Answer: `yes` / `no` / `threshold <value>`
 
-```text
-%chk=test1_opt.chk
-%mem=24GB
-%nprocshared=64
-# B3LYP/6-31G(d,p) Opt Freq
-```
+- `yes` → add `--fix-small` to every later command. This displaces the **most negative**
+  imaginary mode; `--imag-index` is ignored in this path.
+- `no` → STOP. Report the small imaginary frequencies and that no input was written.
+- `threshold <value>` → add `--threshold <value>` (a negative number, e.g. `-10`) and
+  re-run step 2 before continuing.
 
-The generated fix input should become similar to:
+CHECK: the user's reply matches exactly one of `yes`, `no`, `threshold <value>`.
+ON FAIL: re-ask the question verbatim; do not guess the answer or proceed.
 
-```text
-%chk=test1_opt_02_imag86p0_plus_optfreq.chk
-%mem=24GB
-%nprocshared=64
-#P B3LYP/6-31G(d,p) Opt Freq
-```
-
----
-
-## Route behavior
-
-The generated Gaussian input must always be an `Opt Freq` job.
-
-If the original route was:
-
-```text
-# B3LYP/6-31G(d,p) Freq
-```
-
-or:
-
-```text
-# B3LYP/6-31G(d,p) Opt
-```
-
-or:
-
-```text
-# B3LYP/6-31G(d,p) Opt Freq
-```
-
-then the new route should be normalized to:
-
-```text
-#P B3LYP/6-31G(d,p) Opt Freq
-```
-
-Use `#P` by default so Gaussian prints enough detail for later parsing and debugging.
-
-Do not generate a frequency-only route for this workflow.
-
----
-
-## Geometry selection
-
-The script chooses the geometry using this order:
-
-```text
-1. Read all Standard orientation and Input orientation blocks.
-2. Use the last available orientation block.
-3. Convert atomic numbers to element symbols.
-4. Write explicit Cartesian coordinates into the new Gaussian input.
-```
-
-The new displaced input uses explicit coordinates. It should not use `Geom=Check` or `%OldChk` because the geometry is being changed along the imaginary normal mode.
-
----
-
-## Imaginary-frequency threshold
-
-Default threshold:
-
-```text
--20 cm^-1
-```
-
-Behavior:
-
-```text
-No imaginary frequencies:
-    report that no fix is needed.
-
-Only small imaginary frequencies between 0 and -20 cm^-1:
-    report them, but do not generate a displaced input unless --fix-small is used.
-
-Significant imaginary frequencies <= -20 cm^-1:
-    select the first significant imaginary mode by default and generate a displaced Opt Freq input if --write is used.
-```
-
-The default threshold is practical, not a strict physical law. The user can override it:
+### 4. Decide whether a template input is needed
 
 ```bash
---threshold -10
+grep -inE "^ *#.*(genecp|pseudo=read|extrabasis|(^| )gen( |$))" "$LOG" | head -3
 ```
 
-or:
+CHECK: no matching line → no template needed, go to step 5 with no `--template-input`.
+ON FAIL (one or more matches): the basis/ECP block exists only in the original input, not
+in the log. Ask the user verbatim:
+
+> The route uses `<matched keyword>`, so the custom basis/ECP block is not in the log.
+> Give me the path of the original Gaussian input (.com/.gjf), or answer `stop`.
+
+- path given → add `--template-input <path>` to every later command.
+- `stop` → STOP. Do not write a Gaussian file with a missing basis block.
+
+Additional rule the script does **not** auto-detect: if the route contains `SCRF=(...,Read)`
+or any other `Read` keyword with post-molecule data, pass `--template-input` as well.
+
+### 5. Write the displaced Opt Freq input (plus direction)
 
 ```bash
---threshold -30
+python3 "$FIX" --freq-output "$LOG" --write --details
+# append, only when steps 3/4 said so:  --fix-small   --threshold <v>   --template-input <file>
 ```
 
-To force fixing a small imaginary frequency:
+CHECK: stdout contains `Generated displaced Opt Freq input file(s):` followed by one `- <name>.com` line.
+ON FAIL: match the `SystemExit:` message in **Failure modes**. Never hand-write the .com.
+
+### 6. Verify the written file
 
 ```bash
---fix-small
+NEW=<name printed in step 5>
+grep -m1 "^#P " "$NEW"; grep -c "^%chk=" "$NEW"; tail -c 2 "$NEW" | od -An -c
 ```
 
----
+CHECK, all three:
+1. the `#P` line contains both `Opt` and `Freq`;
+2. `%chk=` count is exactly 1;
+3. `od` prints `\n  \n` — the file ends with a real final blank line (Gaussian may refuse
+   to start without it).
 
-## Displacement direction
+ON FAIL: delete the file and re-run step 5. Do not repair the file by hand and do not add
+`Geom=Check`, `%OldChk`, `Guess=Read` or `ChkBasis` — the geometry is new, so checkpoint
+geometry/wavefunction reuse is invalid.
 
-The default direction is:
+### 7. Hand back to the user
 
-```text
-+1
-```
+Report: the selected mode number and frequency, the direction used, the output `.com` path.
+Then state the next action: run this `Opt Freq` job with Gaussian and bring back the new
+log. This skill does not submit or run Gaussian.
 
-The sign of a normal mode is arbitrary. Therefore, `+1` and `-1` are opposite directions along the same mode.
+### 8. Iterate on the new log
 
-Default command:
+Set `ATTEMPT` = number of displaced inputs already produced from this molecule (1 after step 5).
+Run step 2 on the **new** log, then:
+
+| condition | action |
+|---|---|
+| new log has 0 imaginary modes | DONE. Report success and stop. |
+| still imaginary and `ATTEMPT == 1` | re-run step 5 on the **original** log with `--direction=-1` (the sign of a normal mode is arbitrary, so `-1` is a genuinely different structure). |
+| still imaginary and `ATTEMPT == 2` | go to step 9 (ask the user). |
+| `ATTEMPT >= 5` | STOP. Report every frequency tried and that the workflow did not converge. |
+
+CHECK: `ATTEMPT` equals the count of `_optfreq.com` files produced so far from this molecule.
+ON FAIL: recount the produced files before applying the table above.
+
+### 9. Stalled-fix decision (only at ATTEMPT == 2)
+
+Ask the user verbatim:
+
+> Both `+1` and `-1` displacements still leave an imaginary mode of `<F>` cm^-1.
+> Answer: `smaller` (retry with `--max-displacement 0.20`) / `next-mode` (retry with
+> `--imag-index 2`, valid only if step 2 listed ≥ 2 significant imaginary modes) / `stop`
+
+Then re-run step 5 with the chosen flag, or STOP.
+
+CHECK: the user's reply matches exactly one of `smaller`, `next-mode`, `stop`.
+ON FAIL: re-ask the question verbatim; do not guess the answer or proceed.
+
+Only on an explicit user request for both directions at once:
 
 ```bash
-python 2-2_fix_imaginary_frequency_v4.py \
-  --freq-output job.log \
-  --write
+python3 "$FIX" --freq-output "$LOG" --direction both --write
 ```
 
-Minus direction:
-
-```bash
-python 2-2_fix_imaginary_frequency_v4.py \
-  --freq-output job.log \
-  --direction=-1 \
-  --write
-```
-
-Both directions only when explicitly requested:
-
-```bash
-python 2-2_fix_imaginary_frequency_v4.py \
-  --freq-output job.log \
-  --direction both \
-  --write
-```
-
-Do not generate both directions by default.
-
----
-
-## Displacement amplitude
-
-Default displacement:
-
-```text
-new_coordinate = old_coordinate + 1.0 × Gaussian_printed_mode_vector
-```
-
-For minus direction:
-
-```text
-new_coordinate = old_coordinate - 1.0 × Gaussian_printed_mode_vector
-```
-
-This corresponds to a full `+1` or `-1` displacement along the printed normal-mode vector.
-
-Do not use `--max-displacement 0.20` by default.
-
-The optional `--max-displacement` flag is only for the older normalized-displacement style:
-
-```bash
---max-displacement 0.20
-```
-
-Use it only if the user explicitly asks for a smaller normalized displacement.
-
----
-
-## Multiple imaginary frequencies
-
-If more than one significant imaginary frequency is present, the script selects the first significant imaginary mode by default.
-
-To choose another significant imaginary mode:
-
-```bash
---imag-index 2
-```
-
-The agent should report how many imaginary modes were found and which one was selected.
-
----
-
-## Gen / GenECP / Read-style external blocks
-
-If the route contains external post-molecule data, such as:
-
-```text
-Gen
-GenECP
-Pseudo=Read
-ExtraBasis
-SCRF=(...,Read)
-```
-
-then the Gaussian output alone may not contain the required basis/ECP/SCRF Read blocks.
-
-In this case, the agent should provide the original Gaussian input as a template:
-
-```bash
-python 2-2_fix_imaginary_frequency_v4.py \
-  --freq-output job.log \
-  --template-input job.com \
-  --write
-```
-
-The template is used to preserve post-coordinate blocks such as custom basis sets, ECPs, and SCRF Read lines.
-
-If no template is supplied and the route requires external data, the script should stop and ask for the template input rather than writing an incomplete Gaussian file.
-
----
-
-## Output file naming
-
-Default output name format:
-
-```text
-<input_stem>_imag<abs_frequency>_<plus/minus>_optfreq.com
-```
-
-Example:
-
-```text
-test1_opt_02_imag86p0_plus_optfreq.com
-```
-
-The checkpoint name is derived from the output file:
-
-```text
-test1_opt_02_imag86p0_plus_optfreq.chk
-```
-
-To set a specific output name:
-
-```bash
---output fixed_plus.com
-```
-
-Do not use `--output` with:
-
-```bash
---direction both
-```
-
-because two output files are needed.
-
----
-
-## Gaussian final blank line rule
-
-Every Gaussian `.com` / `.gjf` file written by this script must end with a real final empty line.
-
-The file must end as:
-
-```text
-last coordinate or post-block line
-blank line
-```
-
-Internally this means the text file must end with:
-
-```text
-\n\n
-```
-
-not only:
-
-```text
-\n
-```
-
-This is mandatory because Gaussian may fail to start if the final blank line is missing.
-
----
-
-## Check-only mode
-
-Without `--write`, the script only reports the imaginary-frequency status:
-
-```bash
-python 2-2_fix_imaginary_frequency_v4.py \
-  --freq-output job.log
-```
-
-Use this when the user only asks:
-
-```text
-Does this frequency output have imaginary frequencies?
-```
-
-or:
-
-```text
-Check the imaginary frequencies first.
-```
-
----
-
-## Recommended normal commands
-
-### Default plus-direction fix
-
-```bash
-python 2-2_fix_imaginary_frequency_v4.py \
-  --freq-output job.log \
-  --write
-```
-
-### Minus-direction fix
-
-```bash
-python 2-2_fix_imaginary_frequency_v4.py \
-  --freq-output job.log \
-  --direction=-1 \
-  --write
-```
-
-### Both directions, only on explicit request
-
-```bash
-python 2-2_fix_imaginary_frequency_v4.py \
-  --freq-output job.log \
-  --direction both \
-  --write
-```
-
-### Gen/GenECP/custom-basis case
-
-```bash
-python 2-2_fix_imaginary_frequency_v4.py \
-  --freq-output job.log \
-  --template-input job.com \
-  --write
-```
-
-### Force fixing a small imaginary frequency
-
-```bash
-python 2-2_fix_imaginary_frequency_v4.py \
-  --freq-output job.log \
-  --fix-small \
-  --write
-```
-
----
-
-## What the agent should not do
-
-Do not:
-
-- Generate a frequency-only input for this fix workflow.
-- Remove or edit frequencies in the old `.log` / `.out` file.
-- Automatically generate both `+1` and `-1` directions unless the user asks.
-- Use `%OldChk` or `Geom=Check` for the displaced structure.
-- Ignore the final blank line rule.
-- Silently proceed if the route needs Gen/GenECP/SCRF Read post-blocks but no template input is available.
-- Make unnecessary transition-state discussion unless the user explicitly asks about transition states.
-
----
-
-## Expected success message
-
-After writing, the script should print something like:
-
-```text
-Generated displaced Opt Freq input file(s):
-- job_imag85p9_plus_optfreq.com
-```
-
-The agent should then tell the user that the next step is to run this new `Opt Freq` Gaussian input and then check the new output again for imaginary frequencies.
+Do not pass `--output` together with `--direction both`.
+
+## Defaults
+
+| quantity | default | override flag |
+|---|---|---|
+| significant-imaginary threshold | `-20.0` cm^-1 | `--threshold <negative number>` |
+| fix modes weaker than the threshold | off | `--fix-small` |
+| imaginary mode selected | 1st significant mode, ordered by appearance | `--imag-index <K>`, `1 ≤ K ≤ N_significant` |
+| direction | `+1` | `--direction=-1`, `--direction both` |
+| amplitude | `1.0` × the printed Gaussian mode vector (`new = old + sign × vector`) | `--amplitude <A>` |
+| displacement normalization | off (raw amplitude) | `--max-displacement 0.20` (scales the mode so the largest atom movement is 0.20 Å) |
+| route | read from the log, then normalized to `#P <method/basis ...> Opt Freq` | `--route "<route>"` |
+| charge / multiplicity | read from `Charge = q Multiplicity = m` in the log | `--charge <q>` / `--multiplicity <m>` |
+| `%mem`, `%nprocshared` | copied from the log's Link0 lines | `--mem 24GB` / `--nprocshared <n>` |
+| `%chk` | derived from the output file name; any `%OldChk` is dropped | `--chk <name>.chk` |
+| output file name | `<log-stem>_imag<f>_<plus\|minus>_optfreq.com` in the cwd | `--output <name>.com` (single direction only) |
+| write files | off — without `--write` the script only reports | `--write` |
+| geometry source | the LAST `Standard orientation:` / `Input orientation:` block in the log, written as explicit Cartesians | none |
+
+Route normalization always strips `SP`, `Geom=*`, `Guess=Read`, `ChkBas`, `ChkBasis` and
+appends `Opt` and/or `Freq` if absent. Method, basis, `SCRF`, `Pop`, `Integral` and all
+other keywords are preserved.
+
+## Limits
+
+- Never modify, rewrite or delete the source `.log` / `.out`.
+- Never produce a Freq-only or SP job from this skill; the generated route is always `Opt Freq`.
+
+## Failure modes
+
+| symptom | cause | action |
+|---|---|---|
+| `ValueError: Could not find Standard orientation or Input orientation` | log truncated, crashed, or not a Gaussian output | confirm the job completed; regenerate the frequency log via `gaussian-freq` |
+| `ValueError: Found orientation headers, but could not parse any coordinate table.` | orientation block cut off mid-file | same as above |
+| `ValueError: Could not parse any Gaussian frequency normal modes` | no `Freq` in the route, or mode vectors not printed | re-run the job with a `Freq` route |
+| `ValueError: Atom count mismatch: N coordinates but M mode vectors` | log contains several concatenated jobs / different molecules | split the file so one job per log, re-run |
+| `ValueError: --imag-index K is out of range; found N significant imaginary mode(s).` | `K > N` | re-run with `--imag-index` ≤ N (N is printed in step 2) |
+| `SystemExit: The route appears to use Gen/GenECP/Read-style external data.` | custom basis/ECP lives only in the original input | add `--template-input <original>.com` |
+| `SystemExit: Could not determine the route section from the output.` | route not echoed in the log | add `--route "<route>"` or `--template-input <file>` |
+| `SystemExit: Could not determine charge/multiplicity.` | `Charge = ... Multiplicity = ...` absent from the log | add `--charge <q> --multiplicity <m>` |
+| `SystemExit: --output cannot be used with --direction both.` | both flags passed | drop `--output` |
+| `.com` appeared in the wrong folder | default output name is relative to the cwd | `cd` to the target folder first, or pass `--output <abs path>` |
+| Gaussian refuses to start on the new file / stops at the end of the Z-matrix | missing final blank line | regenerate with step 5; never patch by hand |
+| New log has the same imaginary frequency as before | mode sign arbitrary, or displacement too large/small | step 8 loop: try `--direction=-1`, then `--max-displacement 0.20` |
+| New log has a *different* imaginary mode | a second imaginary mode was already present | re-run step 2 on the new log and treat it as a fresh fix (count it in `ATTEMPT`) |

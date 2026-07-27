@@ -486,7 +486,8 @@ def run_locally(args):
             lammps_cmd = autodetect_lammps_cmd(n_tasks=ntasks)
         if lammps_cmd is None:
             sys.exit("  [ERR] could not auto-detect lmp_mpi / lmp.  "
-                     "Load `module load lammps/7Feb2024` or pass --lammps-cmd.")
+                     "Load the LAMMPS module for this cluster (see "
+                     "binaries.lammps_module in molagent.json) or pass --lammps-cmd.")
 
         workdir = os.path.join(os.getcwd(), f'conformer_{label}')
         conformers = harvest_conformers(

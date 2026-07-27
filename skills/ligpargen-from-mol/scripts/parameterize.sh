@@ -1,36 +1,31 @@
 #!/bin/bash
-# parameterize.sh — generate OPLS-AA parameters via LigParGen+BOSS in
-# the boss_runtime.sif container, submit as SLURM job, copy requested
-# output formats. Designed to be called by the ligpargen-from-mol skill.
+# parameterize.sh — OPLS-AA parameters via LigParGen + BOSS, submitted per
+# molagent.json. Every environment fact (container, BOSS/conda paths, account,
+# partition, qos, submitter, run mode) is resolved from config through the pi
+# helpers — nothing is hardcoded. See SKILL.md for the calling contract.
 #
-# Required flags:
-#   --smiles      "<canonical SMILES>"
-#   --molname     <name>     (used as filename stem, must be safe chars)
-#   --resname     <3-letter> (CHX, ANS, etc.)
-#   --formats     <csv>      (lammps,gromacs,openmm,charmm,tinker,q,desmond,xplor,pqr,boss)
-#   --outdir      <dir>      (will be created; output files copied here)
-#   --partition   <hp|std|oce|wf>
-#
-# Optional:
-#   --charge-model CM1A | CM1A-LBCC   (default CM1A-LBCC)
-#   --opt          0|1|2|3            (default 0)
-set -e
+# Required flags: --molname <name> --resname <3-letter> --formats <csv> --outdir <dir>
+#                 and exactly one of --smiles "<SMILES>" | --input <file>
+# Optional:       --charge-model CM1A|CM1A-LBCC (default CM1A-LBCC)   --opt 0|1|2|3 (default 0)
+set -euo pipefail
 
-CHARGE_MODEL="CM1A-LBCC"
-OPT=0
-PARTITION_TAG="hp"
+: "${MOLAGENT_PKG_ROOT:?MOLAGENT_PKG_ROOT not set — run inside pi (or export it).}"
+: "${MOLAGENT_EFFECTIVE_CONFIG:?MOLAGENT_EFFECTIVE_CONFIG not set — run /molagent:init then /molagent:doctor.}"
+LIB="$MOLAGENT_PKG_ROOT/lib"
+
+CHARGE_MODEL="CM1A-LBCC"; OPT=0
+SMI=""; INPUT_FILE=""; MOLNAME=""; RESNAME=""; FORMATS=""; OUTDIR=""
 
 while [ $# -gt 0 ]; do
     case "$1" in
-        --smiles)        SMI=$2;            shift 2;;
-        --input)         INPUT_FILE=$2;     shift 2;;
-        --molname)       MOLNAME=$2;        shift 2;;
-        --resname)       RESNAME=$2;        shift 2;;
-        --formats)       FORMATS=$2;        shift 2;;
-        --outdir)        OUTDIR=$2;         shift 2;;
-        --partition)     PARTITION_TAG=$2;  shift 2;;
-        --charge-model)  CHARGE_MODEL=$2;   shift 2;;
-        --opt)           OPT=$2;            shift 2;;
+        --smiles)       SMI=$2;          shift 2;;
+        --input)        INPUT_FILE=$2;   shift 2;;
+        --molname)      MOLNAME=$2;      shift 2;;
+        --resname)      RESNAME=$2;      shift 2;;
+        --formats)      FORMATS=$2;      shift 2;;
+        --outdir)       OUTDIR=$2;       shift 2;;
+        --charge-model) CHARGE_MODEL=$2; shift 2;;
+        --opt)          OPT=$2;          shift 2;;
         *) echo "Unknown arg: $1" >&2; exit 2;;
     esac
 done
@@ -38,73 +33,70 @@ done
 for v in MOLNAME RESNAME FORMATS OUTDIR; do
     [ -z "${!v}" ] && { echo "Missing --${v,,}" >&2; exit 2; }
 done
-if [ -z "$SMI" ] && [ -z "$INPUT_FILE" ]; then
-    echo "Need either --smiles or --input <mol2|pdb|mol|sdf|xyz>" >&2; exit 2
-fi
-if [ -n "$SMI" ] && [ -n "$INPUT_FILE" ]; then
-    echo "--smiles and --input are mutually exclusive" >&2; exit 2
-fi
-if [ -n "$INPUT_FILE" ] && [ ! -f "$INPUT_FILE" ]; then
-    echo "Input file not found: $INPUT_FILE" >&2; exit 2
-fi
+[ -z "$SMI" ] && [ -z "$INPUT_FILE" ] && { echo "Need --smiles or --input" >&2; exit 2; }
+[ -n "$SMI" ] && [ -n "$INPUT_FILE" ] && { echo "--smiles and --input are mutually exclusive" >&2; exit 2; }
+[ -n "$INPUT_FILE" ] && [ ! -f "$INPUT_FILE" ] && { echo "Input file not found: $INPUT_FILE" >&2; exit 2; }
 
-# Sanitize molname for filesystem
 SAFE=${MOLNAME//[^A-Za-z0-9_-]/_}
-mkdir -p "$OUTDIR/.slurm"
-WORKROOT="$OUTDIR/.ligpargen_work"
-LOGDIR="$OUTDIR/.slurm"
-mkdir -p "$WORKROOT" "$LOGDIR"
+LOGDIR="$OUTDIR/.slurm"; WORKROOT="$OUTDIR/.ligpargen_work"
+mkdir -p "$LOGDIR" "$WORKROOT"
 
-# Map partition tag → SLURM directives
-case "$PARTITION_TAG" in
-    hp|high_priority)
-        CLUSTER=puma
-        SLURM_DIRECTIVES="#SBATCH --partition=high_priority
-#SBATCH --account=jlbredas
-#SBATCH --qos=user_qos_jlbredas"
-        ;;
-    std|standard)
-        CLUSTER=puma
-        SLURM_DIRECTIVES="#SBATCH --partition=standard
-#SBATCH --account=jlbredas"
-        ;;
-    oce|ocelote)
-        CLUSTER=ocelote
-        SLURM_DIRECTIVES="#SBATCH --partition=standard
-#SBATCH --account=jlbredas"
-        ;;
-    wf|windfall)
-        CLUSTER=puma
-        SLURM_DIRECTIVES="#SBATCH --partition=windfall"
-        ;;
-    *) echo "Unknown partition tag: $PARTITION_TAG" >&2; exit 2;;
-esac
+# ── LigParGen/BOSS paths from molagent.json (guided error if any key unset) ──
+eval "$("$LIB/resolve_ligpargen.sh")"   # -> BOSS_SIF BOSS_DIR LIGPARGEN_SRC CONDA_PY CONDA_BIN_DIR ...
 
-# Map format names → glob patterns to copy
+# ── Scheduler settings from molagent.json (strings only — no login-node checks;
+#    apptainer is resolved at RUNTIME on the compute node, never here) ──
+eval "$(python3 - "$MOLAGENT_EFFECTIVE_CONFIG" <<'PY'
+import json, sys
+cfg = json.load(open(sys.argv[1]))
+runner = cfg.get("runner") or {}
+s = runner.get("slurm") or {}
+b = cfg.get("binaries") or {}
+def q(v): return "'" + str(v if v is not None else "").replace("'", "'\\''") + "'"
+print("RUN_MODE="        + q(runner.get("mode", "slurm")))
+print("SLURM_ACCOUNT="   + q(s.get("account", "")))
+print("SLURM_PARTITION=" + q(s.get("default_partition", "")))
+print("SLURM_QOS="       + q(s.get("qos", "")))
+print("SLURM_SUBMITTER=" + q(s.get("submitter", "sbatch")))
+print("CFG_APPTAINER="   + q(b.get("apptainer", "")))
+PY
+)"
+
+# ── SLURM directives: emit account/qos only when set (empty value → line omitted) ──
+if [ "$RUN_MODE" = "slurm" ] && [ -z "$SLURM_PARTITION" ]; then
+    echo "ERROR: runner.slurm.default_partition not set in molagent.json." >&2
+    echo "       Set it (+ account/qos if your site needs them), run /molagent:doctor." >&2
+    exit 4
+fi
+DIRECTIVES="#SBATCH --partition=$SLURM_PARTITION"
+if [ -n "$SLURM_ACCOUNT" ]; then DIRECTIVES+=$'\n'"#SBATCH --account=$SLURM_ACCOUNT"; fi
+if [ -n "$SLURM_QOS" ];     then DIRECTIVES+=$'\n'"#SBATCH --qos=$SLURM_QOS";         fi
+
+# ── Container binds: top-level dirs of the paths the job touches (generic form
+#    of the old hardcoded "/home,/xdisk") ──
+topdir() { printf '/%s' "$(realpath -m "$1" | cut -d/ -f2)"; }
+BIND=$(printf '%s\n' "$(topdir "$OUTDIR")" "$(topdir "$BOSS_DIR")" \
+                     "$(topdir "$LIGPARGEN_SRC")" "$(topdir "$CONDA_PY")" \
+       | sort -u | paste -sd, -)
+
+# ── Format → output-glob map, build the copy block ──
 declare -A FMT_GLOB=(
-    [lammps]='*.lammps.lmp'
-    [gromacs]='*.gmx.itp *.gmx.gro'
-    [openmm]='*.openmm.xml *.openmm.pdb'
-    [charmm]='*.charmm.prm *.charmm.rtf *.charmm.pdb'
-    [tinker]='*.tinker.xyz *.tinker.key'
-    [q]='*.q.prm *.q.lib *.q.pdb'
-    [desmond]='*.desmond.cms'
-    [xplor]='*.xplor.top *.xplor.param'
-    [pqr]='*.pqr'
-    [boss]='*.z *.out'
+    [lammps]='*.lammps.lmp' [gromacs]='*.gmx.itp *.gmx.gro'
+    [openmm]='*.openmm.xml *.openmm.pdb' [charmm]='*.charmm.prm *.charmm.rtf *.charmm.pdb'
+    [tinker]='*.tinker.xyz *.tinker.key' [q]='*.q.prm *.q.lib *.q.pdb'
+    [desmond]='*.desmond.cms' [xplor]='*.xplor.top *.xplor.param'
+    [pqr]='*.pqr' [boss]='*.z *.out'
 )
-
-# Build copy lines for the SLURM script
 COPY_BLOCK=""
 for fmt in $(echo "$FORMATS" | tr ',' ' '); do
-    [ -z "${FMT_GLOB[$fmt]}" ] && { echo "Unknown format: $fmt" >&2; exit 2; }
+    [ -z "${FMT_GLOB[$fmt]:-}" ] && { echo "Unknown format: $fmt" >&2; exit 2; }
     for g in ${FMT_GLOB[$fmt]}; do
         COPY_BLOCK+="cp \$WD/${g} \"$OUTDIR/\" 2>/dev/null || echo \"WARN: no $g produced\""$'\n'
     done
 done
 
-JOB_NAME="lpg_${SAFE}"
-SCRIPT="$LOGDIR/${SAFE}.slurm"
+MOL_ARG=$([ -n "$SMI" ] && echo "-s '$SMI'" || echo "-i '$INPUT_FILE'")
+JOB_NAME="lpg_${SAFE}"; SCRIPT="$LOGDIR/${SAFE}.slurm"
 
 cat > "$SCRIPT" <<EOF
 #!/bin/bash
@@ -113,49 +105,50 @@ cat > "$SCRIPT" <<EOF
 #SBATCH --ntasks=1
 #SBATCH --mem=4gb
 #SBATCH --time=00:30:00
-$SLURM_DIRECTIVES
+$DIRECTIVES
 #SBATCH --output=$LOGDIR/${SAFE}_%j.log
 #SBATCH --error=$LOGDIR/${SAFE}_%j.err
 
-# apptainer is in /usr/bin on both Puma and Ocelote — no module load needed.
-APPTAINER=\$(command -v apptainer || command -v singularity)
-if [ -z "\$APPTAINER" ]; then
-    echo "ERROR: apptainer/singularity not found" >&2
-    exit 2
-fi
+# apptainer/singularity resolved at RUNTIME on the compute node (config value first)
+APPTAINER="$CFG_APPTAINER"
+[ -x "\$APPTAINER" ] || APPTAINER=\$(command -v apptainer || command -v singularity || true)
+if [ -z "\$APPTAINER" ]; then echo "ERROR: apptainer/singularity not found on node" >&2; exit 2; fi
 
 WD="$WORKROOT/$SAFE"
-rm -rf "\$WD"  # LigParGen wipes it anyway, but be explicit
-
-# Workspace COPY of LigParGen (patched generateNewMoleculeWithProperOrder).
-# Putting it first on PYTHONPATH overrides the egg-link in the conda env so the
-# patched utilities.py is imported instead of /home/u20/ssaiev/ligpargen.
-LIGPARGEN_COPY=/home/u20/ssaiev/ligpargen
+rm -rf "\$WD"
 
 "\$APPTAINER" exec \\
-    --bind /home,/xdisk \\
-    --env BOSSdir=/home/u20/ssaiev/boss \\
-    --env PATH=/home/u20/ssaiev/miniconda3/envs/ligpargen/bin:/usr/bin:/bin \\
-    --env PYTHONPATH=\$LIGPARGEN_COPY \\
-    /home/u20/ssaiev/boss_runtime.sif \\
-    /home/u20/ssaiev/miniconda3/envs/ligpargen/bin/python \\
-    -m ligpargen.ligpargen \\
-    $([ -n "$SMI" ] && echo "-s '$SMI'" || echo "-i '$INPUT_FILE'") \\
-    -p "\$WD" -n "$SAFE" -r "$RESNAME" -cgen $CHARGE_MODEL -o $OPT
+    --bind $BIND \\
+    --env BOSSdir="$BOSS_DIR" \\
+    --env PATH="$CONDA_BIN_DIR:/usr/bin:/bin" \\
+    --env PYTHONPATH="$LIGPARGEN_SRC" \\
+    "$BOSS_SIF" \\
+    "$CONDA_PY" -m ligpargen.ligpargen \\
+    $MOL_ARG -p "\$WD" -n "$SAFE" -r "$RESNAME" -cgen $CHARGE_MODEL -o $OPT
 
 $COPY_BLOCK
-
-# Provenance log
-echo "\$(date -u +%F)  $MOLNAME  $RESNAME  $SMI  $FORMATS  job=\$SLURM_JOB_ID  ok" >> "$OUTDIR/parameterized.log"
-echo "DONE \$SLURM_JOB_ID"
+echo "\$(date -u +%F)  $MOLNAME  $RESNAME  $FORMATS  job=\${SLURM_JOB_ID:-local}  ok" >> "$OUTDIR/parameterized.log"
+echo "DONE \${SLURM_JOB_ID:-local}"
 EOF
 chmod +x "$SCRIPT"
 
-# Submit
-. /usr/local/bin/slurm-selector.sh "$CLUSTER" >/dev/null 2>&1
-JOBID=$(sbatch "$SCRIPT" | awk '{print $NF}')
-echo "JOB_ID=$JOBID"
-echo "CLUSTER=$CLUSTER"
-echo "SCRIPT=$SCRIPT"
-echo "OUTDIR=$OUTDIR"
-echo "WAIT_FOR_COMPLETION: squeue -j $JOBID  ;  see $LOGDIR/${SAFE}_${JOBID}.log"
+# ── Submit per runner.mode ──
+case "$RUN_MODE" in
+    dry-run)
+        echo "DRY_RUN=1  (nothing submitted)"
+        echo "SUBMIT_CMD would be: $SLURM_SUBMITTER $SCRIPT"
+        echo "----- generated job script ($SCRIPT) -----"
+        cat "$SCRIPT"
+        ;;
+    local)
+        echo "RUN_MODE=local — executing job script directly"
+        bash "$SCRIPT"
+        ;;
+    slurm|*)
+        JOBID=$("$SLURM_SUBMITTER" "$SCRIPT" | awk '{print $NF}')
+        echo "JOB_ID=$JOBID"
+        echo "SCRIPT=$SCRIPT"
+        echo "OUTDIR=$OUTDIR"
+        echo "WAIT: squeue -j $JOBID ; log: $LOGDIR/${SAFE}_${JOBID}.log"
+        ;;
+esac

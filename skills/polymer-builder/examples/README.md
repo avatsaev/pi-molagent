@@ -16,17 +16,17 @@ PM6 conjugated-polymer repeat unit. Junction atoms are both sp2 aromatic C → n
 
 ## `outputs/`
 
-| Directory                   | N   | Chains | Regio      | Junction tally | Tacticity | Dihedral | Overlaps |
-| --------------------------- | --- | ------ | ---------- | -------------- | --------- | -------- | -------- |
-| `pm6_3mer_1ch_iso_ht`       | 3   | 1      | ht         | HT=2           | iso       | 0°       | 3        |
-| `pm6_5mer_1ch_iso_ht`       | 5   | 1      | ht         | HT=4           | iso       | 0°       | 6        |
-| `pm6_8mer_1ch_iso_ht`       | 8   | 1      | ht         | HT=7           | iso       | 0°       | 11       |
-| `pm6_5mer_1ch_iso_alt`      | 5   | 1      | **alt**    | **TT=2, HH=2** | iso       | 0°       | **0**    |
-| `pm6_5mer_1ch_iso_random`   | 5   | 1      | **random** | HT=3, TT=1     | iso       | 0°       | 8        |
-| `pm6_5mer_1ch_iso_ht_dih35` | 5   | 1      | ht         | HT=4           | iso       | 35°      | 14       |
-| `pm6_5mer_1ch_syn_ht`       | 5   | 1      | ht         | HT=4           | syn       | 0°       | 2        |
-| `pm6_5mer_3ch_syn_ht`       | 5   | 3      | ht         | HT=12          | syn       | 0°       | 6        |
-| `pm6_4mer_2ch_atac_ht`      | 4   | 2      | ht         | HT=6           | atac      | 0°       | **0**    |
+| Directory | N | Chains | Regio | Junction tally | Tacticity | Dihedral | Overlaps |
+|---|---|---|---|---|---|---|---|
+| `pm6_3mer_1ch_iso_ht` | 3 | 1 | ht | HT=2 | iso | 0° | 3 |
+| `pm6_5mer_1ch_iso_ht` | 5 | 1 | ht | HT=4 | iso | 0° | 6 |
+| `pm6_8mer_1ch_iso_ht` | 8 | 1 | ht | HT=7 | iso | 0° | 11 |
+| `pm6_5mer_1ch_iso_alt` | 5 | 1 | **alt** | **TT=2, HH=2** | iso | 0° | **0** |
+| `pm6_5mer_1ch_iso_random` | 5 | 1 | **random** | HT=3, TT=1 | iso | 0° | 8 |
+| `pm6_5mer_1ch_iso_ht_dih35` | 5 | 1 | ht | HT=4 | iso | 35° | 14 |
+| `pm6_5mer_1ch_syn_ht` | 5 | 1 | ht | HT=4 | syn | 0° | 2 |
+| `pm6_5mer_3ch_syn_ht` | 5 | 3 | ht | HT=12 | syn | 0° | 6 |
+| `pm6_4mer_2ch_atac_ht` | 4 | 2 | ht | HT=6 | atac | 0° | **0** |
 
 Every subdirectory contains `polymer.mol2`, `polymer.data`, `build.log` (the script's stdout with the audit + warnings).
 
@@ -77,10 +77,10 @@ python3 ../scripts/build_polymer.py inputs/pm6.mol2 \
 ## Using downstream
 
 ```bash
-bash opls-pipeline/scripts/09_run_pipeline.sh \
+bash ../opls-pipeline/scripts/09_run_pipeline.sh \
     outputs/pm6_3mer_1ch_iso/polymer.mol2 work/pm6_3mer_ff \
     --partition hp --resname-prefix pm6
 # wait for SLURM
-bash opls-pipeline/scripts/09b_finalize.sh \
+bash ../opls-pipeline/scripts/09b_finalize.sh \
     work/pm6_3mer_ff --R 2 --best-available
 ```
