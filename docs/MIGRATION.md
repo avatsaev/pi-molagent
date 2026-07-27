@@ -7,15 +7,15 @@ used with Claude Code on UArizona Puma.
 
 ## What changed
 
-| Aspect | Old (share_molagent + Claude Code) | New (pi-molagent + pi) |
-|--------|-------------------------------------|------------------------|
-| Install | Manual copy to `~/.claude/skills/` | `pi install git:<repo>` |
-| Config | Hardcoded paths in scripts | Single `molagent.json` |
-| Rules | `~/.claude/CLAUDE.md` (not enforced) | `steering/AGENTS.md` + RULE #0 extension hook |
-| Knowledge | `~/.claude/knowledge/*.md` | `steering/knowledge/*.md` + `/hpc /lammps /gaussian` |
-| Lessons | `~/.claude/lessons/*.md` | `steering/lessons/*.md` + `/incident-log` |
-| Subagents | Claude Code `general-purpose` subagent | `agents/critic.md` + `agents/verifier.md` |
-| RULE #0 | Advisory text only | Enforced by `tool_call` hook (warn by default) |
+| Aspect    | Old (share_molagent + Claude Code)     | New (pi-molagent + pi)                               |
+| --------- | -------------------------------------- | ---------------------------------------------------- |
+| Install   | Manual copy to ``                      | `pi install git:<repo>`                              |
+| Config    | Hardcoded paths in scripts             | Single `molagent.json`                               |
+| Rules     | `/CLAUDE.md` (not enforced)            | `steering/AGENTS.md` + RULE #0 extension hook        |
+| Knowledge | `/knowledge/*.md`                      | `steering/knowledge/*.md` + `/hpc /lammps /gaussian` |
+| Lessons   | `/lessons/*.md`                        | `steering/lessons/*.md` + `/incident-log`            |
+| Subagents | Claude Code `general-purpose` subagent | `agents/critic.md` + `agents/verifier.md`            |
+| RULE #0   | Advisory text only                     | Enforced by `tool_call` hook (warn by default)       |
 
 ---
 
@@ -91,14 +91,14 @@ export MOLAGENT_EFFECTIVE_CONFIG=/path/to/your/molagent.json
 
 ## Steering content
 
-Your old `~/.claude/CLAUDE.md` content is preserved verbatim (with only
+Your old `/CLAUDE.md` content is preserved verbatim (with only
 path rewrites) in `steering/AGENTS.md`. Pi discovers it via parent-walk.
 
 Your old knowledge and lesson files are in `steering/knowledge/` and
 `steering/lessons/`. Load them with `/hpc`, `/lammps`, `/gaussian`, or
 `/incident-log <slug>`.
 
-**Do not delete your old `~/.claude/CLAUDE.md` until you verify that
+**Do not delete your old `/CLAUDE.md` until you verify that
 `steering/AGENTS.md` is being discovered correctly** (`/molagent:doctor`
 will show its path).
 

@@ -47,7 +47,7 @@ molecule.
 - a `.com` file with `geom=connectivity` block (for atom-graph
   reconstruction).
 - the corresponding `.log` file with the `Hirshfeld charges, spin
-  densities, dipoles, and CM5 charges` block.
+densities, dipoles, and CM5 charges` block.
 
 Atom-graph isomorphism (**Weisfeiler–Lehman canonical labeling** on
 connectivity + bond orders) maps cached atom IDs to our `final.mol2` atom
@@ -61,13 +61,13 @@ wait, then run the cached-shortcut path on the produced `.log`.
 
 ```bash
 # Cached-shortcut path
-~/.claude/skills/dft-charges/scripts/run.sh \
+dft-charges/scripts/run.sh \
     --workdir /xdisk/.../New_FH/polymers/y6 \
     --cached-com /xdisk/.../charges_calculate/y6_m062x_singlet_step1_opt.com \
     --cached-log /xdisk/.../charges_calculate/y6_m062x_singlet_step1_opt.log
 
 # Fresh-DFT path (when no cache exists)
-~/.claude/skills/dft-charges/scripts/run.sh \
+dft-charges/scripts/run.sh \
     --workdir /xdisk/.../New_FH/polymers/<NEW> \
     --fresh
 ```
@@ -76,16 +76,16 @@ wait, then run the cached-shortcut path on the produced `.log`.
 
 ## Scripts
 
-| File | Purpose | Where to run |
-|---|---|---|
+| File                      | Purpose                                                                    | Where to run   |
+| ------------------------- | -------------------------------------------------------------------------- | -------------- |
 | `00_make_gaussian_com.py` | mol2 → `.com` (M06-2X/6-31G\*\*, SP, `pop=Hirshfeld`, `geom=connectivity`) | login (stdlib) |
-| `01_run_dft.slurm` | Gaussian G16 SLURM template | SLURM only |
-| `02_extract_cm5.py` | log → charges file (`atom_id elem q`) | login (stdlib) |
-| `03_map_atoms.py` | WL atom-graph isomorphism cached ↔ ours | login (stdlib) |
-| `04_apply_to_mol2.py` | Patch `final.mol2` USER_CHARGES (atomic stage) | login (stdlib) |
-| `05_apply_to_lmp.py` | Patch `final.lmp` Atoms charge col (atomic stage) | login (stdlib) |
-| `06_verify_neutrality.py` | Sum-q check + mol2↔lmp consistency | login (stdlib) |
-| `run.sh` | Driver: orchestrate above | login |
+| `01_run_dft.slurm`        | Gaussian G16 SLURM template                                                | SLURM only     |
+| `02_extract_cm5.py`       | log → charges file (`atom_id elem q`)                                      | login (stdlib) |
+| `03_map_atoms.py`         | WL atom-graph isomorphism cached ↔ ours                                    | login (stdlib) |
+| `04_apply_to_mol2.py`     | Patch `final.mol2` USER_CHARGES (atomic stage)                             | login (stdlib) |
+| `05_apply_to_lmp.py`      | Patch `final.lmp` Atoms charge col (atomic stage)                          | login (stdlib) |
+| `06_verify_neutrality.py` | Sum-q check + mol2↔lmp consistency                                         | login (stdlib) |
+| `run.sh`                  | Driver: orchestrate above                                                  | login          |
 
 ---
 
@@ -117,8 +117,8 @@ the live `final.*` stays at the LigParGen state.
 ## Failure modes the design protects against
 
 - **Tautomer mismatch** between cached and our structure: WL uses element
-  + bond-order labels + post-mapping H-count-per-heavy-atom check.
-  Aborts on mismatch.
+  - bond-order labels + post-mapping H-count-per-heavy-atom check.
+    Aborts on mismatch.
 - **Symmetry-breaking from neutralization**: residual distributed evenly,
   not dumped on last atom.
 - **Half-patched files on partial failure**: atomic staging (write
