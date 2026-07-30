@@ -8,8 +8,9 @@
 # Substitute {JOBNAME}, {NTASKS}, {TIME}, {MEM}
 
 #SBATCH --job-name={JOBNAME}
-#SBATCH --partition=standard
+#SBATCH --partition=high_priority
 #SBATCH --account=jlbredas
+#SBATCH --qos=user_qos_jlbredas
 #SBATCH --nodes=1
 #SBATCH --ntasks={NTASKS}
 #SBATCH --mem={MEM}
