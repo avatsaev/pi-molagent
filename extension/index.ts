@@ -27,6 +27,7 @@ import { probeEnvironment, envSummary } from "./env-check.js";
 import type { EnvironmentProbe }         from "./env-check.js";
 import { registerCommands }   from "./commands.js";
 import { buildContextBlock }  from "./context.js";
+import { evaluateGuards }    from "./guards.js";
 import { getPkgRoot, getSkillsRoot } from "./paths.js";
 
 // ─── RULE #0 — compute-forbidden patterns ────────────────────────────────────
@@ -52,6 +53,7 @@ export default function molagentExtension(pi: ExtensionAPI) {
     sourceFile:  string | null;
     profileText: string | null;  // content of examples/about.<profile>.md, if any
     userConfig:  Record<string, unknown>;  // pre-merge, to distinguish set values from defaults
+    preflightDone: boolean;                // set by /molagent:preflight; gates G3
   } | null = null;
 
   // Expose state to commands module via a getter
@@ -109,22 +111,36 @@ export default function molagentExtension(pi: ExtensionAPI) {
       }
     }
 
-    sessionState = { cfg, probe, sourceFile, profileText, userConfig };
+    sessionState = { cfg, probe, sourceFile, profileText, userConfig, preflightDone: false };
 
     // Footer status
     ctx.ui.setStatus("molagent", envSummary(probe, cfg));
   });
 
-  // ── tool_call — RULE #0 login-node compute guard ──────────────────────────
+  // ── tool_call — §3 correctness guards, then RULE #0 policy guard ──────────
   pi.on("tool_call", async (event, ctx) => {
-    const policy = sessionState?.cfg?.cluster?.login_node_compute_policy ?? "warn";
-    if (policy === "off") return; // Guard disabled
-
     if (!isToolCallEventType("bash", event)) return;
 
     const cmd = event.input.command ?? "";
 
-    // Only trigger when python is called AND a forbidden library is imported
+    // G1-G4 protect correctness, not policy, so they are NOT configurable and
+    // run before the RULE #0 check (R3.3).
+    if (sessionState) {
+      const verdict = evaluateGuards(cmd, {
+        cfg:           sessionState.cfg,
+        probe:         sessionState.probe,
+        preflightDone: sessionState.preflightDone,
+      });
+      if (verdict) {
+        ctx.ui.notify(`${verdict.guard} blocked — see reason`, "error");
+        return { block: true, reason: `[molagent ${verdict.guard}] ${verdict.reason}` };
+      }
+    }
+
+    const policy = sessionState?.cfg?.cluster?.login_node_compute_policy ?? "warn";
+    if (policy === "off") return; // G5 disabled
+
+    // G5 triggers only when python is called AND a forbidden library imported
     if (!PYTHON_INVOCATION.test(cmd)) return;
     if (!FORBIDDEN_IMPORTS.test(cmd)) return;
 
@@ -179,5 +195,7 @@ export default function molagentExtension(pi: ExtensionAPI) {
   });
 
   // ── Register commands ─────────────────────────────────────────────────────
-  registerCommands(pi, pkgRoot, getState);
+  registerCommands(pi, pkgRoot, getState, () => {
+    if (sessionState) sessionState.preflightDone = true;
+  });
 }

@@ -196,10 +196,15 @@ export function buildContextBlock(
   lines.push(...ASK_DIRECTIVE);
 
   lines.push("");
-  lines.push(
-    "MORE ON DEMAND — /hpc scheduler+site · /lammps · /gaussian · /molagent-rules full rules",
-    "  /molagent:doctor what is configured · /molagent:config effective config",
-  );
+  lines.push(...[
+    "ENFORCED IN CODE — these are blocked, not advised. The block text says what to ask.",
+    "  no unfilled placeholder may reach a command · no script of a not-ready skill",
+    "  · build_polymer.py needs --head and --tail · nothing is submitted before",
+    "  /molagent:preflight has run this session.",
+    "",
+    "MORE ON DEMAND — /molagent:preflight before submitting · /molagent:doctor what is",
+    "  configured · /hpc scheduler+site · /lammps · /gaussian · /molagent-rules",
+  ]);
 
   return lines.join("\n");
 }

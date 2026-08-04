@@ -13,6 +13,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { writeFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { cpus } from "node:os";
+import { execFileSync } from "node:child_process";
 import type { EnvironmentProbe } from "./env-check.js";
 import type { MolagentConfig } from "./config.js";
 import { globalConfigPath } from "./config.js";
@@ -224,7 +225,77 @@ export function registerCommands(
   pi: ExtensionAPI,
   pkgRoot: string,
   getProbe: () => { cfg: MolagentConfig; probe: EnvironmentProbe; sourceFile: string | null } | null,
+  markPreflightDone: () => void = () => {},
 ): void {
+
+  // ── /molagent:preflight ───────────────────────────────────────────────────
+  //
+  // Gates G3: nothing may be submitted until this has run in the session.
+  //
+  // §3 scope: runs the configured commands, reports SKIPPED when the site has
+  // none, NOT-APPLICABLE in local mode, and marks the session either way.
+  // §4 adds usage parsing, the OK/TIGHT/FULL verdicts and the headroom
+  // threshold. Shipping it here keeps G3 from blocking every submission in the
+  // interval between the two sections.
+  pi.registerCommand("molagent:preflight", {
+    description: "Check scheduler allocation and limits before submitting (required by guard G3)",
+    handler: async (_args, ctx) => {
+      const state = getProbe();
+      const cfg = state?.cfg ?? {};
+      const cluster = (cfg.cluster ?? {}) as any;
+      const slurm = ((cfg.runner ?? {}) as any).slurm ?? {};
+      const mode = (cfg.runner as any)?.mode ?? "slurm";
+
+      const lines: string[] = [];
+
+      if (cluster.scheduler === "none" || mode === "local") {
+        lines.push("PREFLIGHT: NOT-APPLICABLE (local mode — no scheduler, nothing to check)");
+        markPreflightDone();
+      } else {
+        const pf = cluster.preflight ?? {};
+        const account = slurm.account ?? "";
+        const user = process.env.USER ?? "";
+        const cmds = (["allocation_cmd", "limits_cmd", "queue_cmd"] as const)
+          .map(k => pf[k])
+          .filter((c: unknown): c is string => typeof c === "string" && c.length > 0)
+          .map(c => c.replace(/\{account\}/g, account).replace(/\{user\}/g, user));
+
+        if (cmds.length === 0) {
+          lines.push(
+            "PREFLIGHT: SKIPPED — cluster.preflight is not configured at this site.",
+            "No limit check was performed. Say so explicitly in your report to the user.",
+          );
+        } else {
+          for (const c of cmds) {
+            lines.push(`$ ${c}`);
+            try {
+              const out = execFileSync("bash", ["-lc", c], {
+                encoding: "utf8", timeout: 20000, stdio: ["ignore", "pipe", "pipe"],
+              });
+              lines.push(out.trimEnd() || "(no output)");
+            } catch (err) {
+              lines.push(`FAILED: ${(err as Error).message.split("\n")[0]}`);
+            }
+            lines.push("");
+          }
+          lines.push(
+            "PREFLIGHT: RAN — read the output above before submitting.",
+            `Partition ${slurm.default_partition ?? "?"}: compare usage against ` +
+            `cluster.partitions caps. If the partition is at or near its limit, report ` +
+            `the numbers to the user and ask whether to proceed or wait. Do not choose ` +
+            `a different account or partition yourself.`,
+          );
+        }
+        markPreflightDone();
+      }
+
+      pi.sendMessage(
+        { customType: "molagent-preflight", content: lines.join("\n"), display: true },
+        { deliverAs: "nextTurn" },
+      );
+      ctx.ui.notify("Preflight complete — submission unblocked for this session", "info");
+    },
+  });
 
   // ── /molagent:doctor ──────────────────────────────────────────────────────
   pi.registerCommand("molagent:doctor", {
