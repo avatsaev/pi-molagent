@@ -345,6 +345,13 @@ export interface LoadResult {
   config: MolagentConfig;
   sourceFile: string | null;
   warnings: string[];
+  /**
+   * The user's file as parsed, BEFORE merging with DEFAULTS. Needed to tell a
+   * value the user actually set from one that fell through to a built-in
+   * default — the injected context must not present the latter as a site fact
+   * (§2 R2.1).
+   */
+  userConfig: Record<string, unknown>;
 }
 
 /**
@@ -528,7 +535,7 @@ export async function loadConfig(cwd: string): Promise<LoadResult> {
     warnings.push(...validateCrossFields(merged as Record<string, any>, sourceFile));
   }
 
-  return { config: merged, sourceFile, warnings };
+  return { config: merged, sourceFile, warnings, userConfig };
 }
 
 /**

@@ -11,6 +11,39 @@ User profile: see `$MOLAGENT_PKG_ROOT/steering/about.example.md` (template) or
 
 ---
 
+## Operative rules
+
+The block between the markers below is **injected verbatim into every molagent
+session**. It is the short form of RULE #0/#1/#2; the sections further down are
+the same rules with their rationale, exceptions and incident history.
+
+Edit the marked block to change what every session is told. Nothing else in this
+file reaches the model automatically.
+
+<!-- MOLAGENT:RULES:START -->
+RULE #1 — Never install software without an explicit user "yes".
+  Forbidden without permission: conda install/create, mamba, pip install, source
+  builds, downloading binaries, editing ~/.bashrc or LD_LIBRARY_PATH, new conda envs.
+  A tool is missing or a module fails to load -> report the exact error and ASK.
+  Do not work around it. VMD, LigParGen and BOSS are located through molagent.json,
+  never installed by you.
+
+RULE #0 — The login node is off-limits for compute.
+  Forbidden here (run_in_background does NOT make these allowed): any python that
+  imports numpy, scipy, pandas, torch, tensorflow, rdkit, openbabel/pybel, DECIMER
+  or any other ML/cheminformatics library; `conda activate` followed by anything
+  that spawns python; tesseract/opencv/imagemagick/ffmpeg on user data;
+  backgrounded or forked python loops (&, xargs -P, parallel).
+  Allowed here: pure-stdlib python, single-threaded and sub-minute; ordinary shell
+  tools. Anything heavier goes through the scheduler. When in doubt, submit.
+
+RULE #2 — Don't refactor working scripts. A validated user script is off-limits to
+  "improvements". When automation is wanted, add a driver on top; never rewrite
+  the internals.
+<!-- MOLAGENT:RULES:END -->
+
+---
+
 ## RULE #1 — Never install software without an explicit user "yes"
 
 **Forbidden without permission:** `conda install/create`, `mamba`, `pip install`,

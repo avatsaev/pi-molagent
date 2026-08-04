@@ -26,6 +26,7 @@ import type { MolagentConfig } from "./config.js";
 import { probeEnvironment, envSummary } from "./env-check.js";
 import type { EnvironmentProbe }         from "./env-check.js";
 import { registerCommands }   from "./commands.js";
+import { buildContextBlock }  from "./context.js";
 import { getPkgRoot, getSkillsRoot } from "./paths.js";
 
 // ─── RULE #0 — compute-forbidden patterns ────────────────────────────────────
@@ -50,6 +51,7 @@ export default function molagentExtension(pi: ExtensionAPI) {
     probe:       EnvironmentProbe;
     sourceFile:  string | null;
     profileText: string | null;  // content of examples/about.<profile>.md, if any
+    userConfig:  Record<string, unknown>;  // pre-merge, to distinguish set values from defaults
   } | null = null;
 
   // Expose state to commands module via a getter
@@ -61,7 +63,7 @@ export default function molagentExtension(pi: ExtensionAPI) {
     // Reset state
     sessionState = null;
 
-    const { config: cfg, sourceFile, warnings } = await loadConfig(ctx.cwd);
+    const { config: cfg, sourceFile, warnings, userConfig } = await loadConfig(ctx.cwd);
 
     if (warnings.length > 0) {
       for (const w of warnings) ctx.ui.notify(`molagent: ${w}`, "error");
@@ -107,7 +109,7 @@ export default function molagentExtension(pi: ExtensionAPI) {
       }
     }
 
-    sessionState = { cfg, probe, sourceFile, profileText };
+    sessionState = { cfg, probe, sourceFile, profileText, userConfig };
 
     // Footer status
     ctx.ui.setStatus("molagent", envSummary(probe, cfg));
@@ -152,23 +154,13 @@ export default function molagentExtension(pi: ExtensionAPI) {
     const state = sessionState;
     if (!state) return;
 
-    const { cfg, probe, profileText } = state;
-    const readySkills  = probe.skills.filter(s => s.status === "ready").map(s => s.skill);
-    const blockedSkills = probe.skills.filter(s => s.status === "blocked").map(s => s.skill);
-    const policy       = cfg.cluster?.login_node_compute_policy ?? "warn";
+    const { cfg, probe, profileText, sourceFile, userConfig } = state;
 
-    const content = [
-      `[molagent] cluster=${cfg.cluster?.name ?? "unknown"} | runner=${cfg.runner?.mode ?? "?"} | RULE#0=${policy}`,
-      `Ready skills: ${readySkills.join(", ") || "none"}`,
-      blockedSkills.length > 0
-        ? `Blocked skills (missing deps): ${blockedSkills.join(", ")}`
-        : null,
-      `Slash commands: /molagent:doctor /molagent:config /molagent:init /molagent:test <skill>`,
-      `Knowledge: /hpc /lammps /gaussian /plot-discipline | Rules: /molagent-rules`,
-      `Subagents: /critic /verify`,
-    ]
-      .filter(Boolean)
-      .join("\n");
+    // §2 — the rules, the resolved site facts and the ask-don't-guess directive
+    // reach the model automatically. Everything a weak model needs in order to
+    // act correctly must be in context BEFORE it acts; advertising a slash
+    // command it will never invoke is not delivery.
+    const content = buildContextBlock(cfg, probe, pkgRoot, sourceFile, userConfig);
 
     // If MOLAGENT_PROFILE loaded a profile, append it to the system prompt
     // (parallel to AGENTS.md context — pi will not auto-discover .pi/about.md).
