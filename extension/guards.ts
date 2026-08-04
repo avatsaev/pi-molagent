@@ -33,6 +33,12 @@ export interface GuardContext {
   preflightDone: boolean;
   /** The verdict it returned. FULL and UNPARSEABLE block submission outright. */
   preflightVerdict?: string | null;
+  /**
+   * HEAD/TAIL pairs already surfaced to the user this session, as
+   * "<monomer>|<head>|<tail>". G4 blocks the first time it sees a pair and
+   * records it; the retry is allowed. See checkHeadTailProvenance.
+   */
+  sitesSurfaced?: Set<string>;
 }
 
 export interface GuardVerdict {
@@ -187,7 +193,7 @@ function checkAccountRequired(cmd: string, ctx: GuardContext): GuardVerdict | nu
 
 // ─── G4 — polymer HEAD/TAIL ───────────────────────────────────────────────────
 
-function checkPolymerHeadTail(cmd: string): GuardVerdict | null {
+function checkPolymerHeadTail(cmd: string, ctx: GuardContext): GuardVerdict | null {
   if (!/build_polymer\.py/.test(cmd)) return null;
 
   const head = cmd.match(/--head[=\s]+"?(\d+)"?/);
@@ -211,7 +217,7 @@ function checkPolymerHeadTail(cmd: string): GuardVerdict | null {
   //
   // So the ids are checked against structure-analyze's own output, which cannot
   // be produced without actually running it.
-  return checkHeadTailProvenance(cmd, Number(head[1]), Number(tail[1]));
+  return checkHeadTailProvenance(cmd, Number(head[1]), Number(tail[1]), ctx);
 }
 
 /** Locate a structure.json plausibly describing this monomer. */
@@ -237,7 +243,7 @@ function findStructureJson(cmd: string): { path: string; head: unknown; tail: un
   return null;
 }
 
-function checkHeadTailProvenance(cmd: string, head: number, tail: number): GuardVerdict | null {
+function checkHeadTailProvenance(cmd: string, head: number, tail: number, ctx: GuardContext): GuardVerdict | null {
   const found = findStructureJson(cmd);
 
   if (!found) {
@@ -255,18 +261,52 @@ function checkHeadTailProvenance(cmd: string, head: number, tail: number): Guard
     };
   }
 
-  if (found.head === head && found.tail === tail) return null;   // verified
+  if (found.head !== head || found.tail !== tail) {
+    return {
+      guard: "G4",
+      reason:
+        `--head ${head} --tail ${tail} disagree with structure-analyze.\n\n` +
+        `${found.path} reports head_atom=${String(found.head)} tail_atom=${String(found.tail)}.\n\n` +
+        `Do not resolve this yourself. Show the user both pairs and ask which is ` +
+        `correct. A deliberate override is legitimate — the user may know the ` +
+        `polymerization sites differ from the detected ones — but it has to be their ` +
+        `decision, not an inference of yours.`,
+    };
+  }
+
+  // Matching structure-analyze is NOT sufficient. Its head/tail is a
+  // suggestion, not an authority — polymer-builder/SKILL.md says to run it and
+  // THEN ask the user — and it has been observed returning a beta-carbon and a
+  // side-group carbon on a real conjugated monomer. Rubber-stamping a match
+  // would let a wrong suggestion through silently, which is the failure this
+  // guard exists to prevent.
+  //
+  // So the pair must be surfaced to the user once. The first attempt is
+  // blocked with the question to ask; the retry proceeds.
+  const key = `${cmdMonomer(cmd)}|${head}|${tail}`;
+  if (ctx.sitesSurfaced?.has(key)) return null;
+  ctx.sitesSurfaced?.add(key);
 
   return {
     guard: "G4",
     reason:
-      `--head ${head} --tail ${tail} disagree with structure-analyze.\n\n` +
-      `${found.path} reports head_atom=${String(found.head)} tail_atom=${String(found.tail)}.\n\n` +
-      `Do not resolve this yourself. Show the user both pairs and ask which is ` +
-      `correct. A deliberate override is legitimate — the user may know the ` +
-      `polymerization sites differ from the detected ones — but it has to be their ` +
-      `decision, not an inference of yours.`,
+      `--head ${head} --tail ${tail} match structure-analyze, but a detected pair ` +
+      `is a suggestion, not a confirmation.\n\n` +
+      `structure-analyze picks the candidate pair at maximum graph distance. On a ` +
+      `monomer whose side groups reach further than its backbone, that is the wrong ` +
+      `pair, and the resulting chain builds cleanly and passes every downstream ` +
+      `check.\n\n` +
+      `Ask the user this, verbatim, and wait for an answer:\n\n` +
+      `  "structure-analyze reports the polymerization sites as atom ${head} (head) ` +
+      `and atom ${tail} (tail). Are those correct? Answer yes, or give me the two ` +
+      `atom ids."\n\n` +
+      `Once they have answered, run the same command again and it will proceed.`,
   };
+}
+
+/** The monomer path as written on the command line, for keying. */
+function cmdMonomer(cmd: string): string {
+  return cmd.match(/build_polymer\.py"?\s+"?([^\s"]+)"?/)?.[1] ?? "";
 }
 
 /**
@@ -303,7 +343,7 @@ const HEAD_TAIL_PROVENANCE =
  */
 export function evaluateGuards(cmd: string, ctx: GuardContext): GuardVerdict | null {
   return (
-    checkPolymerHeadTail(cmd) ??   // most consequential, and silent — check first
+    checkPolymerHeadTail(cmd, ctx) ??   // most consequential, and silent — check first
     checkBlockedSkill(cmd, ctx) ??
     checkPreflight(cmd, ctx) ??
     checkAccountRequired(cmd, ctx) ??

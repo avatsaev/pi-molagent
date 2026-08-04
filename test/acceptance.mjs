@@ -170,8 +170,19 @@ check("A3b", "HEAD/TAIL are verified against structure-analyze, not merely prese
   assert(/head_atom=4/.test(wrong.reason), "block does not show the detected pair");
   assert(/ask/i.test(wrong.reason), "block does not require asking the user");
 
-  assert(!evaluateGuards(cmd(4, 90), SLURM_CTX(cfg)), "blocked the verified pair");
-  return "unverified blocked, contradicting blocked with both pairs shown, verified allowed";
+  // Matching is still not enough. structure-analyze's pair is a suggestion —
+  // it was observed returning a beta-carbon and a side-group carbon on a real
+  // conjugated monomer — so it must be surfaced to the user once. First
+  // attempt blocks with the question; the retry proceeds.
+  const ctx = { ...SLURM_CTX(cfg), sitesSurfaced: new Set() };
+  const first = evaluateGuards(cmd(4, 90), ctx);
+  assert(first && first.guard === "G4", "a matching pair was rubber-stamped without confirmation");
+  assert(/suggestion, not a confirmation/.test(first.reason), "block does not explain why matching is insufficient");
+  assert(/"structure-analyze reports the polymerization sites as atom 4/.test(first.reason),
+         "block does not supply the verbatim question to ask");
+
+  assert(!evaluateGuards(cmd(4, 90), ctx), "retry after confirmation was still blocked");
+  return "unverified blocked · contradicting blocked with both pairs · match blocked once for confirmation, then allowed";
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
