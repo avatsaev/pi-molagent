@@ -80,9 +80,75 @@ const RunnerSchema = Type.Object(
   { additionalProperties: false },
 );
 
+// ─── Site facts (§1) ──────────────────────────────────────────────────────────
+// cluster.* describes what the site IS. runner.* records what this user CHOSE.
+// Everything here is optional: a config without it behaves exactly as before,
+// and the preflight (§4) reports SKIPPED rather than inventing a substitute.
+
+const AccountSchema = Type.Object(
+  {
+    name:       Type.String({ description: "SLURM account name" }),
+    partitions: Type.Optional(Type.Array(Type.String(), {
+      description: "Partitions this account may submit to",
+    })),
+    qos:        Type.Optional(Type.Record(Type.String(), Type.String(), {
+      description: "Per-partition QOS, e.g. { \"high_priority\": \"user_qos_jlbredas\" }",
+    })),
+    role:       Type.Optional(Type.Union([
+      Type.Literal("primary"),
+      Type.Literal("backup"),
+      Type.Literal("personal"),
+    ])),
+  },
+  { additionalProperties: false },
+);
+
+const PartitionSchema = Type.Object(
+  {
+    cpu_limit:      Type.Optional(Type.Number({ description: "Total CPU cores the account group may hold in this partition" })),
+    gpu_limit:      Type.Optional(Type.Number()),
+    max_walltime_h: Type.Optional(Type.Number()),
+    requires_qos:   Type.Optional(Type.Boolean({
+      description: "When true, runner.slurm.qos must be set to submit here",
+    })),
+    notes:          Type.Optional(Type.String()),
+  },
+  { additionalProperties: false },
+);
+
+const PreflightSchema = Type.Object(
+  {
+    // null means THIS SITE HAS NO SUCH COMMAND -> the step reports SKIPPED.
+    // It must never be replaced by a guessed equivalent.
+    allocation_cmd: Type.Optional(Type.Union([Type.String(), Type.Null()], {
+      description: "Allocation/usage command, e.g. \"va\". null = not available at this site",
+    })),
+    limits_cmd:     Type.Optional(Type.Union([Type.String(), Type.Null()], {
+      description: "Per-account limits command. {account} and {user} are interpolated",
+    })),
+    queue_cmd:      Type.Optional(Type.Union([Type.String(), Type.Null()], {
+      description: "Running/pending jobs command. {account} and {user} are interpolated",
+    })),
+    tight_headroom_fraction: Type.Optional(Type.Number({
+      default: 0.10,
+      description: "Below this fraction of a partition's cpu_limit free, preflight reports TIGHT",
+    })),
+  },
+  { additionalProperties: false },
+);
+
 const ClusterSchema = Type.Object(
   {
     name:                         Type.Optional(Type.String({ default: "unknown" })),
+    scheduler:                    Type.Optional(Type.Union([
+      Type.Literal("slurm"),
+      Type.Literal("none"),
+    ], { default: "slurm", description: "\"none\" = no batch scheduler; runner.mode must then be \"local\"" })),
+    accounts:                     Type.Optional(Type.Array(AccountSchema)),
+    partitions:                   Type.Optional(Type.Record(Type.String(), PartitionSchema, {
+      description: "The ONLY source of CPU/GPU/walltime caps. Prose docs must not restate them",
+    })),
+    preflight:                    Type.Optional(PreflightSchema),
     login_node_compute_policy:    Type.Optional(Type.Union([
       Type.Literal("strict"),
       Type.Literal("warn"),
@@ -333,6 +399,87 @@ function validateConfig(cfg: unknown, path: string): string[] {
 }
 
 /**
+ * Cross-field validation (§2.4) — contradictions no single-key schema can catch.
+ *
+ * Every check is skipped when the optional key it depends on is absent, so a
+ * config predating §1 validates exactly as before.
+ */
+function validateCrossFields(cfg: Record<string, any>, path: string): string[] {
+  const out: string[] = [];
+  const at = (s: string) => `${path}: ${s}`;
+
+  const cluster    = cfg.cluster ?? {};
+  const runner     = cfg.runner ?? {};
+  const slurm      = runner.slurm ?? {};
+  const partitions = cluster.partitions ?? null;
+  const accounts   = cluster.accounts ?? null;
+  const scheduler  = cluster.scheduler ?? "slurm";
+  const mode       = runner.mode ?? "slurm";
+
+  // A12 — a site with no scheduler cannot run in slurm mode.
+  if (scheduler === "none" && mode !== "local") {
+    out.push(at(
+      `cluster.scheduler is "none" (no batch scheduler) but runner.mode is "${mode}". ` +
+      `Set runner.mode to "local", or name the scheduler in cluster.scheduler.`,
+    ));
+  }
+
+  // R1.3 — the chosen partition must be one the site actually has.
+  const chosen = slurm.default_partition;
+  if (partitions && chosen && !(chosen in partitions)) {
+    out.push(at(
+      `runner.slurm.default_partition "${chosen}" is not in cluster.partitions. ` +
+      `Configured partitions: ${Object.keys(partitions).join(", ") || "(none)"}.`,
+    ));
+  }
+
+  // R1.4 — a partition that requires a QOS cannot be used without one.
+  if (partitions && chosen && partitions[chosen]?.requires_qos && !slurm.qos) {
+    out.push(at(
+      `partition "${chosen}" has requires_qos: true but runner.slurm.qos is empty. ` +
+      `Set runner.slurm.qos to the QOS your site requires for that partition.`,
+    ));
+  }
+
+  // The chosen account must be one the site knows about.
+  if (accounts?.length && slurm.account) {
+    const names = accounts.map((a: any) => a?.name).filter(Boolean);
+    if (!names.includes(slurm.account)) {
+      out.push(at(
+        `runner.slurm.account "${slurm.account}" is not listed in cluster.accounts. ` +
+        `Configured accounts: ${names.join(", ") || "(none)"}.`,
+      ));
+    }
+    // ...and it must be allowed to submit to the chosen partition.
+    const acct = accounts.find((a: any) => a?.name === slurm.account);
+    if (acct?.partitions?.length && chosen && !acct.partitions.includes(chosen)) {
+      out.push(at(
+        `account "${slurm.account}" is not configured for partition "${chosen}". ` +
+        `It may submit to: ${acct.partitions.join(", ")}.`,
+      ));
+    }
+  }
+
+  // Only {account} and {user} may appear in preflight commands — an unknown
+  // placeholder would reach the shell verbatim.
+  const pf = cluster.preflight ?? {};
+  for (const key of ["allocation_cmd", "limits_cmd", "queue_cmd"]) {
+    const cmd = pf[key];
+    if (typeof cmd !== "string") continue;
+    for (const m of cmd.matchAll(/\{([a-z_]+)\}/g)) {
+      if (m[1] !== "account" && m[1] !== "user") {
+        out.push(at(
+          `cluster.preflight.${key} uses unknown placeholder "{${m[1]}}". ` +
+          `Only {account} and {user} are interpolated.`,
+        ));
+      }
+    }
+  }
+
+  return out;
+}
+
+/**
  * Load, validate and merge molagent.json with built-in defaults.
  * Never throws — parse and validation errors are returned as warnings.
  */
@@ -374,6 +521,12 @@ export async function loadConfig(cwd: string): Promise<LoadResult> {
     DEFAULTS as unknown as Record<string, unknown>,
     userConfig,
   ) as MolagentConfig;
+
+  // Cross-field checks run on the MERGED config: a contradiction between an
+  // explicit key and an inherited default is still a contradiction.
+  if (sourceFile) {
+    warnings.push(...validateCrossFields(merged as Record<string, any>, sourceFile));
+  }
 
   return { config: merged, sourceFile, warnings };
 }
