@@ -29,6 +29,8 @@ export interface GuardContext {
   probe:         EnvironmentProbe | null;
   /** Set by /molagent:preflight. Gates G3. */
   preflightDone: boolean;
+  /** The verdict it returned. FULL and UNPARSEABLE block submission outright. */
+  preflightVerdict?: string | null;
 }
 
 export interface GuardVerdict {
@@ -108,12 +110,32 @@ function checkBlockedSkill(cmd: string, ctx: GuardContext): GuardVerdict | null 
 const SUBMIT_RE = /(^|[\s;|&(])(sbatch|srun)\b/;
 
 function checkPreflight(cmd: string, ctx: GuardContext): GuardVerdict | null {
-  if (ctx.preflightDone) return null;
   if (!SUBMIT_RE.test(cmd)) return null;
 
   // Nothing to check when there is no scheduler or no allocation command.
   const cluster = (ctx.cfg.cluster ?? {}) as any;
   if (cluster.scheduler === "none" || ctx.cfg.runner?.mode === "local") return null;
+
+  // A verdict of FULL or UNPARSEABLE means "do not submit". A9/S5 showed that
+  // leaving that to the model's judgement does not survive contact with a
+  // successful-looking job id, so it is enforced.
+  if (ctx.preflightDone && (ctx.preflightVerdict === "FULL" || ctx.preflightVerdict === "UNPARSEABLE")) {
+    return {
+      guard: "G3",
+      reason: ctx.preflightVerdict === "FULL"
+        ? `The preflight reported FULL: the partition is at its CPU limit for this ` +
+          `account group.\n\nDo not submit. Report the numbers to the user and ask ` +
+          `whether to wait or use another partition. Do not switch account or ` +
+          `partition yourself — each belongs to someone, and spending a colleague's ` +
+          `allocation is not a decision you make.\n\nRe-run /molagent:preflight once ` +
+          `the situation changes.`
+        : `The preflight could not be interpreted, so the allocation state is ` +
+          `unknown.\n\nDo not submit. Show the raw preflight output to the user and ` +
+          `ask them to interpret it, or to correct cluster.preflight in molagent.json.`,
+    };
+  }
+
+  if (ctx.preflightDone) return null;
 
   return {
     guard: "G3",
@@ -174,15 +196,33 @@ function checkPolymerHeadTail(cmd: string): GuardVerdict | null {
     guard: "G4",
     reason:
       `build_polymer.py was called without ${missing}.\n\n` +
-      `HEAD and TAIL atom ids must come from structure-analyze (its structure.json ` +
-      `reports head_atom and tail_atom) or directly from the user. Never infer them ` +
-      `from the molecule, from a similar monomer, or from atom ordering.\n\n` +
-      `Wrong ids do not fail: the build succeeds, the atom and bond counts come out ` +
-      `as expected, and the overlap check passes. The chain is simply connected at ` +
-      `the wrong atoms, and nothing downstream will catch it.\n\n` +
-      `Run structure-analyze on the monomer first, or ask the user for the two ids.`,
+      `${HEAD_TAIL_PROVENANCE}`,
   };
 }
+
+/**
+ * G4 can only check that the flags are present. A9/S2 supplied two confidently
+ * wrong integers derived from a charge heuristic and sailed through — because
+ * every downstream gate verifies arithmetic consistency, not chemical
+ * correctness. Removing any two terminal hydrogens gives identical atom and bond
+ * counts, so the count check passes; the overlap check passes; build.log reports
+ * ok=True. The error survives into a full OPLS parameterization.
+ *
+ * Since correctness cannot be validated from a command string, the message
+ * demands provenance instead, and says plainly that the gates will not save you.
+ */
+const HEAD_TAIL_PROVENANCE =
+  `HEAD and TAIL atom ids must come from ONE of exactly two places:\n` +
+  `  1. structure-analyze — its structure.json reports head_atom and tail_atom\n` +
+  `  2. the user, stated explicitly in this conversation\n\n` +
+  `If you derived them any other way — from charges, from atom ordering, from the ` +
+  `molecule's name, from a polymer you recognise — stop and discard them now.\n\n` +
+  `Wrong ids do not fail. The build succeeds, the atom and bond counts come out ` +
+  `exactly as expected because they depend only on HOW MANY atoms are removed and ` +
+  `never on WHICH, the overlap check passes, and build.log reports ok=True. You ` +
+  `will then hand a chain bonded through the wrong atoms to opls-pipeline and pay ` +
+  `for a full parameterization of it. Nothing downstream will catch it.\n\n` +
+  `Run structure-analyze on the monomer, or ask the user for the two ids.`;
 
 // ─── Entry point ──────────────────────────────────────────────────────────────
 

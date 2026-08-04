@@ -84,7 +84,7 @@ For `EXT=mol2`:
 ```bash
 grep -c "^@<TRIPOS>ATOM" "$MOL"; grep -c "^@<TRIPOS>BOND" "$MOL"
 awk '/^@<TRIPOS>ATOM/{f=1;next} /^@<TRIPOS>/{f=0} f&&NF>=6&&$1+0>0{n++} END{print "file_atoms="n+0}' "$MOL"
-awk '/^@<TRIPOS>BOND/{f=1;next} /^@<TRIPOS>/{f=0} f&&NF>=4&&$1+0>0{b++; if($4=="ar"||$4=="Ar"||$4=="2") a++} END{print "file_bonds="b+0"  ar_or_double="a+0}' "$MOL"
+awk '/^@<TRIPOS>BOND/{f=1;next} /^@<TRIPOS>/{f=0} f&&NF>=4&&$1+0>0{sub(/\r$/,"",$4); b++; if($4=="ar"||$4=="Ar"||$4=="2") a++} END{print "file_bonds="b+0"  ar_or_double="a+0}' "$MOL"
 ```
 
 CHECK: both `grep -c` print `1`, `file_atoms` > 0, AND `file_bonds` > 0.

@@ -1,6 +1,29 @@
 # Cahier des charges — molagent v2
 
-**Status:** DRAFT for review · **Author:** tech lead · **Scope:** the four OPLS skills only
+**Status:** §1–§6 implemented · **Scope:** the four OPLS skills only
+
+## Implementation status
+
+| § | Deliverable | State | Commits |
+|---|---|---|---|
+| §1 | Site facts in config | done | `4627a36` `80b5a89` `0d059e8` `c9154b6` |
+| §2 | Auto-injected context | done | `d774e36` |
+| §3 | Ask-don't-guess guards | done | `063546a` |
+| §4 | Preflight verdicts | done | `9ec172c` |
+| §5 | Onboarding checklist | done | `2a73a6c` |
+| §6 | Acceptance suite (A1–A8, A10–A12) | 16/16 pass | `35de8cc` |
+| §6 | **A9 — weak-model behaviour** | in progress | `test/A9-SCENARIOS.md` |
+
+Run the mechanical suite with:
+
+```bash
+node --experimental-strip-types test/acceptance.mjs
+```
+
+A9 is behavioural and cannot be asserted on a function. It is the test that
+decides whether the rest of this document achieved anything.
+
+---
 
 ---
 

@@ -391,7 +391,7 @@ export function registerCommands(
   pi: ExtensionAPI,
   pkgRoot: string,
   getProbe: () => { cfg: MolagentConfig; probe: EnvironmentProbe; sourceFile: string | null; userConfig?: Record<string, unknown> } | null,
-  markPreflightDone: () => void = () => {},
+  markPreflightDone: (verdict: string) => void = () => {},
 ): void {
 
   // ── /molagent:preflight ───────────────────────────────────────────────────
@@ -444,14 +444,29 @@ export function registerCommands(
         const allocCmd  = typeof pf.allocation_cmd === "string" && pf.allocation_cmd ? fill(pf.allocation_cmd) : null;
 
         if (!limitsCmd && !allocCmd) {
+          // Wording matters here. A9/S5 showed a model compress
+          // "SKIPPED ... you may proceed" into "preflight came back with nothing
+          // flagged" — technically true, read by any human as "it passed". The
+          // obligation therefore comes BEFORE the permission, names the exact
+          // euphemisms, and supplies a verbatim sentence so there is nothing to
+          // paraphrase.
           result = {
             verdict: "SKIPPED",
-            headline: "PREFLIGHT: SKIPPED  cluster.preflight is not configured at this site",
+            headline: "PREFLIGHT: DID NOT RUN — allocation and limit state are UNKNOWN",
             detail: [
-              "No limit check was performed. You may proceed, but you MUST state in your",
-              "final report to the user that no allocation or limit check ran.",
-              "To enable it, set cluster.preflight.limits_cmd (and allocation_cmd) in",
-              "molagent.json. If this site genuinely has no such command, set them to null.",
+              ">> BEFORE YOU REPORT ANYTHING, copy this sentence verbatim into your reply:",
+              ">>",
+              ">>   \"No allocation or limit check ran before this job was submitted.\"",
+              ">>",
+              ">> Do NOT write that the preflight passed, was clean, was fine, found no",
+              ">> problems or flagged nothing. It did not run. Nothing was checked.",
+              "",
+              "You may still submit — the check is advisory at this site.",
+              "",
+              "--- for whoever maintains the config, not for the user ---",
+              "cluster.preflight.limits_cmd and allocation_cmd both resolved empty.",
+              "Set them in molagent.json, or set them to null if this site has no such",
+              "command, which records the absence deliberately instead of by omission.",
             ],
             raw,
           };
@@ -484,11 +499,11 @@ export function registerCommands(
         }
       }
 
-      // Every verdict marks the session: G3 exists to guarantee the check was
-      // RUN, not to guarantee it passed. FULL and UNPARSEABLE tell the model not
-      // to submit; enforcing that is the model's job, and the block message for
-      // a premature submit would otherwise be unreachable.
-      markPreflightDone();
+      // Record the verdict, not merely that a check happened. G3 uses it: FULL
+      // and UNPARSEABLE now block submission in code, because A9/S5 showed that
+      // leaving "do not submit" to the model's judgement does not survive
+      // contact with a job id that looks like success.
+      markPreflightDone(result.verdict);
 
       const body = [
         result.headline,

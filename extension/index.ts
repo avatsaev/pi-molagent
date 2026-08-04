@@ -54,6 +54,7 @@ export default function molagentExtension(pi: ExtensionAPI) {
     profileText: string | null;  // content of examples/about.<profile>.md, if any
     userConfig:  Record<string, unknown>;  // pre-merge, to distinguish set values from defaults
     preflightDone: boolean;                // set by /molagent:preflight; gates G3
+    preflightVerdict: string | null;       // FULL / UNPARSEABLE block submission outright
   } | null = null;
 
   // Expose state to commands module via a getter
@@ -111,7 +112,7 @@ export default function molagentExtension(pi: ExtensionAPI) {
       }
     }
 
-    sessionState = { cfg, probe, sourceFile, profileText, userConfig, preflightDone: false };
+    sessionState = { cfg, probe, sourceFile, profileText, userConfig, preflightDone: false, preflightVerdict: null };
 
     // Footer status
     ctx.ui.setStatus("molagent", envSummary(probe, cfg));
@@ -130,6 +131,7 @@ export default function molagentExtension(pi: ExtensionAPI) {
         cfg:           sessionState.cfg,
         probe:         sessionState.probe,
         preflightDone: sessionState.preflightDone,
+        preflightVerdict: sessionState.preflightVerdict,
       });
       if (verdict) {
         ctx.ui.notify(`${verdict.guard} blocked — see reason`, "error");
@@ -195,7 +197,9 @@ export default function molagentExtension(pi: ExtensionAPI) {
   });
 
   // ── Register commands ─────────────────────────────────────────────────────
-  registerCommands(pi, pkgRoot, getState, () => {
-    if (sessionState) sessionState.preflightDone = true;
+  registerCommands(pi, pkgRoot, getState, (verdict: string) => {
+    if (!sessionState) return;
+    sessionState.preflightDone    = true;
+    sessionState.preflightVerdict = verdict;
   });
 }

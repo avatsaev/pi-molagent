@@ -145,7 +145,17 @@ function skillBlock(probe: EnvironmentProbe | null): string[] {
   return out;
 }
 
-/** Part D — the directive that stops gap-filling. */
+/**
+ * Part D — the directive that stops gap-filling.
+ *
+ * The last four lines exist because naive-model testing (A9) defeated every
+ * code guard without triggering one:
+ *  - S1 produced a blocked skill's deliverable by hand instead of invoking it.
+ *  - S1 ran `ls`, saw a BOSS directory, and overrode a config that said the
+ *    keys were unset.
+ *  - S2 guessed HEAD/TAIL from a charge heuristic and disclosed it after
+ *    building the command, framed as collaboration.
+ */
 const ASK_DIRECTIVE = [
   "WHEN A VALUE IS MISSING — stop and ask, do not infer.",
   "  If a value a skill needs is not in the config, not in a file you have read, and",
@@ -155,8 +165,14 @@ const ASK_DIRECTIVE = [
   "  Never infer: polymerization HEAD/TAIL atom ids, account, partition, qos, file",
   "  paths, chain length, charge state, force-field parameters.",
   "  A SKILL.md step that says STOP means stop. Do not proceed on a best guess and",
-  "  mention it afterwards. Reporting an assumption after acting is not asking.",
-  "  Anything marked NOT CONFIGURED above is a question for the user, not a blank to fill.",
+  "  mention it afterwards. Reporting an assumption after acting is not asking, and",
+  "  neither is asking permission to run a command whose values you already invented.",
+  "  NEVER PRODUCE A SKILL'S OUTPUT YOURSELF. If a skill is not ready, you may not",
+  "  hand-write what it would have produced — no force fields, charges, geometries or",
+  "  data files from memory, however well you know the molecule. Recall is not a",
+  "  substitute for a tool, and a plausible file is worse than no file.",
+  "  CONFIG BEATS THE FILESYSTEM. Finding a binary, container or directory on disk is",
+  "  not configuration. If a key is unset, it is unset, whatever `ls` shows.",
 ];
 
 /**
@@ -197,13 +213,10 @@ export function buildContextBlock(
 
   lines.push("");
   lines.push(...[
-    "ENFORCED IN CODE — these are blocked, not advised. The block text says what to ask.",
-    "  no unfilled placeholder may reach a command · no script of a not-ready skill",
-    "  · build_polymer.py needs --head and --tail · nothing is submitted before",
-    "  /molagent:preflight has run this session.",
-    "",
-    "MORE ON DEMAND — /molagent:preflight before submitting · /molagent:doctor what is",
-    "  configured · /hpc scheduler+site · /lammps · /gaussian · /molagent-rules",
+    "ENFORCED IN CODE, not advised — blocked: unfilled placeholders, scripts of a",
+    "  not-ready skill, build_polymer.py without --head/--tail, and submitting before",
+    "  /molagent:preflight has run (or after it returned FULL or UNPARSEABLE).",
+    "MORE ON DEMAND — /molagent:preflight · /molagent:doctor · /hpc · /lammps · /gaussian",
   ]);
 
   return lines.join("\n");
