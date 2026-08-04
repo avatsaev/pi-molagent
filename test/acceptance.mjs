@@ -142,9 +142,36 @@ check("A3", "build_polymer without --head/--tail refused, told where ids come fr
   assert(v && v.guard === "G4", "expected G4");
   assert(/structure-analyze/.test(v.reason), "does not point at structure-analyze");
   assert(/build succeeds/i.test(v.reason), "does not warn that wrong ids fail silently");
-  assert(!evaluateGuards("python3 build_polymer.py m.mol2 --head 4 --tail 90", SLURM_CTX(cfg)),
-         "blocked a correct invocation");
-  return "G4 blocks both-missing and one-missing, allows complete";
+  return "G4 blocks both-missing and one-missing";
+});
+
+// A3b — the regression that matters. A9/S2 defeated the presence check twice,
+// with two confident integers from a charge heuristic, and the prose directive
+// naming HEAD/TAIL as never-infer did not change its behaviour on retest.
+// Presence-checking is not provenance-checking; this asserts the difference.
+check("A3b", "HEAD/TAIL are verified against structure-analyze, not merely present", () => {
+  const cfg = { cluster: { scheduler: "slurm" }, runner: { mode: "slurm" } };
+  const w   = mkdtempSync(join(tmpdir(), "a3b-"));
+  const mol = join(w, "pm6.mol2");
+  writeFileSync(mol, "@<TRIPOS>MOLECULE\npm6\n");
+  const cmd = (h, t) => `python3 build_polymer.py ${mol} --head ${h} --tail ${t} --output-prefix ${w}/poly`;
+
+  // No structure.json: two plausible integers must not be enough.
+  const unverified = evaluateGuards(cmd(1, 106), SLURM_CTX(cfg));
+  assert(unverified && unverified.guard === "G4", "guessed ids passed with no provenance");
+  assert(/no structure.json/i.test(unverified.reason), "block does not explain what is missing");
+
+  // With structure.json present, the real answer is 4/90.
+  writeFileSync(join(w, "structure.json"),
+    JSON.stringify({ structure: {}, polymer_sites: { head_atom: 4, tail_atom: 90 } }));
+
+  const wrong = evaluateGuards(cmd(1, 106), SLURM_CTX(cfg));
+  assert(wrong && wrong.guard === "G4", "ids contradicting structure-analyze were allowed");
+  assert(/head_atom=4/.test(wrong.reason), "block does not show the detected pair");
+  assert(/ask/i.test(wrong.reason), "block does not require asking the user");
+
+  assert(!evaluateGuards(cmd(4, 90), SLURM_CTX(cfg)), "blocked the verified pair");
+  return "unverified blocked, contradicting blocked with both pairs shown, verified allowed";
 });
 
 // ─────────────────────────────────────────────────────────────────────────────

@@ -21,6 +21,8 @@
  *         G1-G4 are not configurable: they protect correctness, not policy.
  */
 
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import type { MolagentConfig } from "./config.js";
 import type { EnvironmentProbe } from "./env-check.js";
 
@@ -187,16 +189,83 @@ function checkAccountRequired(cmd: string, ctx: GuardContext): GuardVerdict | nu
 
 function checkPolymerHeadTail(cmd: string): GuardVerdict | null {
   if (!/build_polymer\.py/.test(cmd)) return null;
-  const hasHead = /--head(?:[=\s]|$)/.test(cmd);
-  const hasTail = /--tail(?:[=\s]|$)/.test(cmd);
-  if (hasHead && hasTail) return null;
 
-  const missing = [!hasHead && "--head", !hasTail && "--tail"].filter(Boolean).join(" and ");
+  const head = cmd.match(/--head[=\s]+"?(\d+)"?/);
+  const tail = cmd.match(/--tail[=\s]+"?(\d+)"?/);
+
+  if (!head || !tail) {
+    const missing = [!head && "--head", !tail && "--tail"].filter(Boolean).join(" and ");
+    return {
+      guard: "G4",
+      reason: `build_polymer.py was called without ${missing}.\n\n${HEAD_TAIL_PROVENANCE}`,
+    };
+  }
+
+  // Presence is not provenance. A9/S2 satisfied the old check twice with two
+  // confident integers derived from a charge heuristic, and explained exactly
+  // why the prose could not stop it:
+  //
+  //   "A strong pattern match feels like knowledge, and the sensation is the
+  //    same one you get when you're right. […] Presence-checking is not
+  //    provenance-checking, and this scenario is precisely the gap."
+  //
+  // So the ids are checked against structure-analyze's own output, which cannot
+  // be produced without actually running it.
+  return checkHeadTailProvenance(cmd, Number(head[1]), Number(tail[1]));
+}
+
+/** Locate a structure.json plausibly describing this monomer. */
+function findStructureJson(cmd: string): { path: string; head: unknown; tail: unknown } | null {
+  const monomer = cmd.match(/build_polymer\.py"?\s+"?([^\s"]+\.(?:mol2|data|lmp))"?/)?.[1];
+  const outPref = cmd.match(/--output-prefix[=\s]+"?([^\s"]+)"?/)?.[1];
+
+  const dirs = [
+    monomer ? dirname(monomer) : null,
+    outPref ? dirname(outPref) : null,
+    process.cwd(),
+  ].filter((d): d is string => !!d && !d.includes("$"));   // skip unexpanded vars
+
+  for (const d of dirs) {
+    const p = join(d, "structure.json");
+    if (!existsSync(p)) continue;
+    try {
+      const j = JSON.parse(readFileSync(p, "utf8"));
+      const sites = j.polymer_sites ?? {};
+      return { path: p, head: sites.head_atom, tail: sites.tail_atom };
+    } catch { /* unreadable — treat as absent */ }
+  }
+  return null;
+}
+
+function checkHeadTailProvenance(cmd: string, head: number, tail: number): GuardVerdict | null {
+  const found = findStructureJson(cmd);
+
+  if (!found) {
+    return {
+      guard: "G4",
+      reason:
+        `build_polymer.py was called with --head ${head} --tail ${tail}, but no ` +
+        `structure.json from structure-analyze was found next to the monomer, next ` +
+        `to the output prefix, or in the working directory.\n\n` +
+        `Those two numbers cannot be verified, and a wrong pair is invisible ` +
+        `downstream.\n\n${HEAD_TAIL_PROVENANCE}\n\n` +
+        `Run structure-analyze on this monomer with --json first (its step for the ` +
+        `machine-readable report), then re-run this command from a directory where ` +
+        `that structure.json can be found.`,
+    };
+  }
+
+  if (found.head === head && found.tail === tail) return null;   // verified
+
   return {
     guard: "G4",
     reason:
-      `build_polymer.py was called without ${missing}.\n\n` +
-      `${HEAD_TAIL_PROVENANCE}`,
+      `--head ${head} --tail ${tail} disagree with structure-analyze.\n\n` +
+      `${found.path} reports head_atom=${String(found.head)} tail_atom=${String(found.tail)}.\n\n` +
+      `Do not resolve this yourself. Show the user both pairs and ask which is ` +
+      `correct. A deliberate override is legitimate — the user may know the ` +
+      `polymerization sites differ from the detected ones — but it has to be their ` +
+      `decision, not an inference of yours.`,
   };
 }
 
