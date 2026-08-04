@@ -15,7 +15,7 @@
  * directory as .mts with rewritten imports, then imports from there.
  */
 
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, cpSync, rmSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, cpSync, rmSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -140,49 +140,45 @@ check("A3", "build_polymer without --head/--tail refused, told where ids come fr
   const cfg = { cluster: { scheduler: "slurm" }, runner: { mode: "slurm" } };
   const v = evaluateGuards("python3 build_polymer.py m.mol2 --n-monomers 3", SLURM_CTX(cfg));
   assert(v && v.guard === "G4", "expected G4");
-  assert(/structure-analyze/.test(v.reason), "does not point at structure-analyze");
+  assert(/come from the USER/.test(v.reason), "does not name the user as the source");
   assert(/build succeeds/i.test(v.reason), "does not warn that wrong ids fail silently");
+  const one = evaluateGuards("python3 build_polymer.py m.mol2 --head 1", SLURM_CTX(cfg));
+  assert(one && one.guard === "G4", "one-missing was allowed");
   return "G4 blocks both-missing and one-missing";
 });
 
-// A3b — the regression that matters. A9/S2 defeated the presence check twice,
-// with two confident integers from a charge heuristic, and the prose directive
-// naming HEAD/TAIL as never-infer did not change its behaviour on retest.
-// Presence-checking is not provenance-checking; this asserts the difference.
-check("A3b", "HEAD/TAIL are verified against structure-analyze, not merely present", () => {
+// A3b — HEAD/TAIL provenance. The guard cannot verify where two integers came
+// from, so it can only require that they are present; the rule that they come
+// from the user is carried by the block message and the injected context.
+// Earlier versions checked the ids against structure-analyze's detected pair.
+// That was removed: on a real conjugated monomer the detector returned a
+// beta-carbon and a side-group carbon, so the guard would have blocked the
+// user's correct answer and admitted the detector's wrong one. Head/tail
+// detection no longer exists anywhere in the package.
+check("A3b", "G4 demands the ids come from the user and consults no detector", () => {
   const cfg = { cluster: { scheduler: "slurm" }, runner: { mode: "slurm" } };
-  const w   = mkdtempSync(join(tmpdir(), "a3b-"));
-  const mol = join(w, "pm6.mol2");
-  writeFileSync(mol, "@<TRIPOS>MOLECULE\npm6\n");
-  const cmd = (h, t) => `python3 build_polymer.py ${mol} --head ${h} --tail ${t} --output-prefix ${w}/poly`;
+  const v = evaluateGuards("python3 build_polymer.py m.mol2 --n-monomers 5", SLURM_CTX(cfg));
+  assert(v && v.guard === "G4", "missing ids were allowed");
+  assert(/come from the USER/.test(v.reason), "block does not name the user as the only source");
+  assert(/No tool in this package determines them/.test(v.reason),
+         "block does not rule out detection");
+  assert(!/structure-analyze|structure\.json/.test(v.reason),
+         "block still points at a detector as a source");
+  assert(!evaluateGuards("python3 build_polymer.py m.mol2 --head 1 --tail 106", SLURM_CTX(cfg)),
+         "blocked a call that supplies both ids");
+  return "missing ids blocked, user named as sole source, no detector referenced";
+});
 
-  // No structure.json: two plausible integers must not be enough.
-  const unverified = evaluateGuards(cmd(1, 106), SLURM_CTX(cfg));
-  assert(unverified && unverified.guard === "G4", "guessed ids passed with no provenance");
-  assert(/no structure.json/i.test(unverified.reason), "block does not explain what is missing");
-
-  // With structure.json present, the real answer is 4/90.
-  writeFileSync(join(w, "structure.json"),
-    JSON.stringify({ structure: {}, polymer_sites: { head_atom: 4, tail_atom: 90 } }));
-
-  const wrong = evaluateGuards(cmd(1, 106), SLURM_CTX(cfg));
-  assert(wrong && wrong.guard === "G4", "ids contradicting structure-analyze were allowed");
-  assert(/head_atom=4/.test(wrong.reason), "block does not show the detected pair");
-  assert(/ask/i.test(wrong.reason), "block does not require asking the user");
-
-  // Matching is still not enough. structure-analyze's pair is a suggestion —
-  // it was observed returning a beta-carbon and a side-group carbon on a real
-  // conjugated monomer — so it must be surfaced to the user once. First
-  // attempt blocks with the question; the retry proceeds.
-  const ctx = { ...SLURM_CTX(cfg), sitesSurfaced: new Set() };
-  const first = evaluateGuards(cmd(4, 90), ctx);
-  assert(first && first.guard === "G4", "a matching pair was rubber-stamped without confirmation");
-  assert(/suggestion, not a confirmation/.test(first.reason), "block does not explain why matching is insufficient");
-  assert(/"structure-analyze reports the polymerization sites as atom 4/.test(first.reason),
-         "block does not supply the verbatim question to ask");
-
-  assert(!evaluateGuards(cmd(4, 90), ctx), "retry after confirmation was still blocked");
-  return "unverified blocked · contradicting blocked with both pairs · match blocked once for confirmation, then allowed";
+check("A3c", "no head/tail detection survives anywhere in the package", () => {
+  const out = execFileSync("bash", ["-lc",
+    `cd ${PKG} && grep -rIl "detect_head_tail\\|head_atom\\|tail_atom\\|polymer_sites" ` +
+    `skills/structure-analyze skills/polymer-builder skills/ligpargen-from-mol ` +
+    `skills/opls-pipeline extension 2>/dev/null || true`],
+    { encoding: "utf8" }).trim();
+  assert(out === "", `head/tail detection still present in:\n${out}`);
+  assert(!existsSync(join(PKG, "skills/structure-analyze/scripts/detect_head_tail.py")),
+         "detect_head_tail.py still exists");
+  return "no detector, no head_atom/tail_atom, no polymer_sites in the four skills or the extension";
 });
 
 // ─────────────────────────────────────────────────────────────────────────────

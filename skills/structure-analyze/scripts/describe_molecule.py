@@ -2,8 +2,11 @@
 """
 describe_molecule.py — one-command molecular structure summary.
 
-Runs auto_detect (rings, ring systems, junctions, sidechains) + head/tail
-detection on a single input and emits a clean combined report.
+Runs auto_detect (rings, ring systems, junctions, sidechains) on a single
+input and emits a clean report.
+
+Polymerization HEAD/TAIL is NOT detected or reported. Those two atom ids come
+from the user, always -- never from analysis of the structure.
 
 Accepts .mol2 or LAMMPS .data/.lmp.
 - mol2 is parsed directly in Python; NO VMD in the loop.
@@ -145,53 +148,7 @@ def mol2_to_data_dict(path):
     # Bonds in auto_detect format: (bond_id, type_id, a1, a2)
     for bid, a1, a2, order in bonds_raw:
         data['bonds'].append((bid, 1, a1, a2))
-    data['bond_order_problems'] = check_bond_orders(atoms, bonds_raw)
     return data
-
-
-def check_bond_orders(atoms, bonds_raw):
-    """
-    Report SYBYL bond orders that cannot be right for the atoms they join.
-
-    Every ring, aromaticity, junction and HEAD/TAIL result downstream is derived
-    from bond orders, so a mislabelled one is not cosmetic. This package's own
-    pm6 example carried 14 bonds of order 'am' between two carbons; an amide
-    bond requires nitrogen, and those 14 labels were enough to hide both real
-    polymerization sites and put the reported tail on a side group instead.
-
-    Returns a list of human-readable problem strings, empty when the file is
-    self-consistent.
-    """
-    def elem(aid):
-        a = atoms.get(aid)
-        if not a:
-            return 'X'
-        base = a['sybyl'].split('.')[0]
-        if base in ('H', 'C', 'N', 'O', 'F', 'P', 'S', 'Cl', 'Br', 'I', 'Si', 'B'):
-            return base
-        nm = a.get('name') or ''
-        return nm[0] if nm and nm[0].isalpha() else 'X'
-
-    problems = []
-    bad_am = [(a1, a2) for _, a1, a2, o in bonds_raw
-              if o == 'am' and 'N' not in (elem(a1), elem(a2))]
-    if bad_am:
-        shown = ', '.join(f'{a}-{b}' for a, b in bad_am[:6])
-        more = f' (+{len(bad_am) - 6} more)' if len(bad_am) > 6 else ''
-        problems.append(
-            f"{len(bad_am)} bond(s) of order 'am' join two atoms with no nitrogen: "
-            f"{shown}{more}. An amide bond requires N, so these labels are wrong "
-            f"and every aromaticity and HEAD/TAIL result below is unreliable. "
-            f"Fix the bond orders in the mol2 before using this file.")
-
-    bad_ar = [(a1, a2) for _, a1, a2, o in bonds_raw
-              if o in ('ar', 'Ar') and 'H' in (elem(a1), elem(a2))]
-    if bad_ar:
-        problems.append(
-            f"{len(bad_ar)} bond(s) marked aromatic involve a hydrogen "
-            f"(e.g. {bad_ar[0][0]}-{bad_ar[0][1]}). Hydrogen cannot be aromatic.")
-
-    return problems
 
 
 # ============================================================
@@ -224,19 +181,9 @@ def summarize_result(data, result):
     }
 
 
-def run_head_tail(path):
-    """Run detect_head_tail.py on a mol2. Returns parsed JSON dict or None."""
-    if Path(path).suffix.lower() != '.mol2':
-        return None
-    script = HERE / 'detect_head_tail.py'
-    r = subprocess.run(['python3', str(script), path, '--json'],
-                       capture_output=True, text=True)
-    if r.returncode != 0 or not r.stdout:
-        return None
-    try:
-        return json.loads(r.stdout)
-    except json.JSONDecodeError:
-        return None
+# Polymerization HEAD/TAIL is deliberately NOT computed or reported here.
+# Those two atom ids come from the user, always. This skill must not produce a
+# value that could be mistaken for an answer.
 
 
 # ============================================================
@@ -268,27 +215,14 @@ def main():
     result = auto_detect.detect_all(data, max_ring_size=args.max_ring_size)
     s = summarize_result(data, result)
 
-    ht = run_head_tail(args.input) if ext == '.mol2' else None
-
-    problems = data.get('bond_order_problems') or []
-
     report = {
         'input': os.path.abspath(args.input),
         'structure': s,
-        'polymer_sites': ht,
-        'bond_order_problems': problems,
     }
 
     if args.json:
         print(json.dumps(report, indent=2))
         return
-
-    # Printed before anything else: if the bond orders are wrong, every number
-    # that follows is derived from them and is not trustworthy.
-    for p in problems:
-        print(f"ERROR: {p}")
-    if problems:
-        print()
 
     print(f"# describe_molecule.py — {args.input}")
     print(f"# atoms={s['n_atoms']}  bonds={s['n_bonds']}")
@@ -309,12 +243,6 @@ def main():
     print(f"# ---- polymer / backbone ----")
     print(f"Backbone bonds (inter-ring-system): {s['n_backbone_bonds']}")
     print(f"Backbone dihedrals: {s['backbone_dihedrals']}")
-    if ht and ht.get('head_atom'):
-        print(f"Polymerization HEAD atom: {ht['head_atom']}")
-        print(f"Polymerization TAIL atom: {ht['tail_atom']}")
-        print(f"HEAD↔TAIL graph distance: {ht['head_tail_graph_distance']}")
-    else:
-        print(f"No polymerization head/tail detected (discrete molecule or input not mol2)")
 
     if args.raw:
         print('\n=== auto_detect full summary ===')

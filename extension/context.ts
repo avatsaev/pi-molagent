@@ -26,7 +26,11 @@ import { join } from "node:path";
 import type { MolagentConfig } from "./config.js";
 import type { EnvironmentProbe } from "./env-check.js";
 
-export const LINE_BUDGET = 60;
+// Raised from 60 when RULE #2's no-editing-user-data clause and RULE #3
+// (HEAD/TAIL come from the user) were added. Both are hard user requirements;
+// the budget is a self-imposed guard against bloat, so the rules win and the
+// number moves. Still small enough to carry on every turn.
+export const LINE_BUDGET = 70;
 
 const RULES_START = "<!-- MOLAGENT:RULES:START -->";
 const RULES_END   = "<!-- MOLAGENT:RULES:END -->";
@@ -160,10 +164,9 @@ const ASK_DIRECTIVE = [
   "WHEN A VALUE IS MISSING — stop and ask, do not infer.",
   "  If a value a skill needs is not in the config, not in a file you have read, and",
   "  not given by the user in this conversation, ask ONE specific question and wait.",
-  "  Do not derive it from the molecule name, from a similar past case, from your own",
-  "  training, or from a default that seems reasonable.",
-  "  Never infer: polymerization HEAD/TAIL atom ids, account, partition, qos, file",
-  "  paths, chain length, charge state, force-field parameters.",
+  "  Do not derive it from the molecule name, a similar past case, your own training,",
+  "  or a default that seems reasonable.",
+  "  Never infer: account, partition, qos, file paths, chain length, charge state,",
   "  A SKILL.md step that says STOP means stop. Do not proceed on a best guess and",
   "  mention it afterwards. Reporting an assumption after acting is not asking, and",
   "  neither is asking permission to run a command whose values you already invented.",
@@ -215,8 +218,8 @@ export function buildContextBlock(
   lines.push("");
   lines.push(...[
     "ENFORCED IN CODE, not advised — blocked: unfilled placeholders, scripts of a",
-    "  not-ready skill, build_polymer.py without --head/--tail, and submitting before",
-    "  /molagent:preflight has run (or after it returned FULL or UNPARSEABLE).",
+    "  not-ready skill, build_polymer.py without --head/--tail, submitting before",
+    "  /molagent:preflight ran or after it returned FULL/UNPARSEABLE.",
     "MORE ON DEMAND — /molagent:preflight · /molagent:doctor · /hpc · /lammps · /gaussian",
   ]);
 

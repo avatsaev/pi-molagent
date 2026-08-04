@@ -39,7 +39,13 @@ RULE #0 — The login node is off-limits for compute.
 
 RULE #2 — Don't refactor working scripts. A validated user script is off-limits to
   "improvements". When automation is wanted, add a driver on top; never rewrite
-  the internals.
+  the internals. Never edit the user's input data to suit a tool. If a tool
+  cannot read a valid input, fix the tool.
+
+RULE #3 — Polymerization HEAD and TAIL atom ids come from the user. Always. No
+  tool here finds them and none will be added. Never derive them from charges,
+  atom order, bond orders, symmetry, an analysis, or a polymer you recognise.
+  Ask for two integers and wait.
 <!-- MOLAGENT:RULES:END -->
 
 ---

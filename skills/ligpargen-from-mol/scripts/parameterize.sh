@@ -75,9 +75,26 @@ if [ -n "$SLURM_QOS" ];     then DIRECTIVES+=$'\n'"#SBATCH --qos=$SLURM_QOS";   
 # ── Container binds: top-level dirs of the paths the job touches (generic form
 #    of the old hardcoded "/home,/xdisk") ──
 topdir() { printf '/%s' "$(realpath -m "$1" | cut -d/ -f2)"; }
-BIND=$(printf '%s\n' "$(topdir "$OUTDIR")" "$(topdir "$BOSS_DIR")" \
-                     "$(topdir "$LIGPARGEN_SRC")" "$(topdir "$CONDA_PY")" \
-       | sort -u | paste -sd, -)
+BIND_SRC=("$OUTDIR" "$BOSS_DIR" "$LIGPARGEN_SRC" "$CONDA_PY")
+# --input is handed to LigParGen INSIDE the container (see $MOL_ARG below), so
+# its filesystem has to be bound too. It was missing: an input on one top-level
+# filesystem with an outdir on another produced a bind list without the input's,
+# and the container cannot see a path it has not been given.
+# Resolve it once here so the bind list and the path written into the job script
+# can never disagree — realpath follows symlinks and absolutises a relative path,
+# and both sides must agree on the result. Empty for the --smiles route.
+if [ -n "$INPUT_FILE" ]; then
+    INPUT_FILE=$(realpath -m "$INPUT_FILE")
+    BIND_SRC+=("$INPUT_FILE")
+fi
+# topdir "" yields "/" without tripping set -e; binding host root over the
+# container root would be catastrophic, so drop it. LC_ALL=C pins collation so
+# the bind list is byte-identical across locales.
+BIND=$(for p in "${BIND_SRC[@]}"; do printf '%s\n' "$(topdir "$p")"; done \
+       | sed '\|^/$|d' | LC_ALL=C sort -u | paste -sd, -)
+if [ -z "$BIND" ]; then
+    echo "ERROR: computed an empty container bind list (outdir=$OUTDIR)." >&2; exit 5
+fi
 
 # ── Format → output-glob map, build the copy block ──
 declare -A FMT_GLOB=(
@@ -118,7 +135,7 @@ WD="$WORKROOT/$SAFE"
 rm -rf "\$WD"
 
 "\$APPTAINER" exec \\
-    --bind $BIND \\
+    --bind "$BIND" \\
     --env BOSSdir="$BOSS_DIR" \\
     --env PATH="$CONDA_BIN_DIR:/usr/bin:/bin" \\
     --env PYTHONPATH="$LIGPARGEN_SRC" \\

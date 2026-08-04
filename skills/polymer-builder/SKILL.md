@@ -12,7 +12,8 @@ Takes one monomer (`.mol2`, `.data` or `.lmp`) and two atom IDs (HEAD, TAIL) and
 - User asks to build/polymerize/extend a monomer into an N-mer, oligomer, or multi-chain bundle.
 - User asks for regioregular (HT), regiorandom, alternating TT-HH, isotactic / syndiotactic / atactic chains, or a specific inter-ring junction dihedral.
 - Do NOT use to obtain force-field parameters. Build here first, then hand the `.mol2` to `opls-pipeline` (molecule > 200 atoms) or `ligpargen-from-mol` (≤ 200 atoms).
-- Do NOT use to find the HEAD/TAIL atom IDs, rings or side chains — use `structure-analyze` first, then come back here.
+- Do NOT use to find rings or side chains — use `structure-analyze` for those.
+- HEAD/TAIL atom IDs are **not** found by any skill. Ask the user (step 2).
 - Do NOT use for crystal packing / polymorph search — use `polymer-csp`.
 - Do NOT use to fill a simulation box with many chains or add solvent — use `solvent-pack` and `merge-data` after parameterization.
 
@@ -65,17 +66,25 @@ sed -n '/^Masses/,/^Atoms/p' "$MONOMER"
 CHECK: every symbol printed is one of H, C, N, O, F, P, S, Cl, Br, I, Si, B (for `.data`, every mass is within 0.1 amu of one of those twelve elements).
 ON FAIL: stop and report the offending symbol/mass. Do not build: an unsupported bare symbol is silently truncated to its first letter (`Zn` → `Z` with mass 12.0; `Fe` → `F`, taking fluorine's 18.998) and only an unresolvable element becomes `X`.
 
-### 2. Get HEAD and TAIL atom IDs
+### 2. Get HEAD and TAIL atom IDs FROM THE USER
 
-If the user already gave both IDs, use them and skip to step 3.
-Otherwise run the `structure-analyze` skill on `$MONOMER`, then ask the user verbatim:
+**HEAD and TAIL come from the user. Always. There is no other source.**
 
-> "I need the two polymerization sites as 1-based atom IDs from `<MONOMER>`. Give HEAD and TAIL as two integers. Each may be the dangling terminal H at the site, or the heavy atom it is bonded to. Suggested from structure-analyze: HEAD=<a>, TAIL=<b> — confirm or replace."
+If the user has already stated both IDs in this conversation, use those. Otherwise ask, and wait:
 
-Allowed answers: two integers, or "use the suggested values".
+> "I need the two polymerization sites as 1-based atom IDs from `<MONOMER>`. Give HEAD and TAIL as two integers. Each may be the dangling terminal H at the site, or the heavy atom it is bonded to."
+
+Allowed answer: two integers.
+
+Do NOT derive, suggest, guess or "detect" them. Not from charges, not from atom
+ordering, not from bond orders, not from symmetry, not from a structural
+analysis, not from a polymer you recognise, not from the file name. There is no
+tool in this package that determines them and none will be added. A wrong pair
+builds cleanly, reports the expected atom and bond counts, passes the overlap
+check, and is caught by nothing.
 
 CHECK: HEAD ≠ TAIL, both are ≥ 1 and ≤ the atom count of the monomer, and they do not resolve to the same heavy atom (the script exits with `ERROR: head and tail resolve to the same heavy atom` if they do).
-ON FAIL: stop and ask the user again. Never guess the IDs.
+ON FAIL: stop and ask the user again.
 
 ### 3. Fix the build options
 
@@ -94,7 +103,7 @@ Apply these rules in order; every option not selected by a rule keeps its defaul
 | user said "atactic" | `--tacticity atac` |
 | `$OUT/build.log` from the first step-4 run contains `# polymer type: CONJUGATED` **and** the user did not name a junction dihedral | ask the question below, set `DIH=<answer>`, re-run step 4 |
 | the two junction atoms printed on the `# junction atoms:` line are not both C | ask the user: "What junction bond length in Å should I use for a `<el1>`–`<el2>` bond?" and set `BL=<answer>`; do not guess |
-| `M` > 1 and structure-analyze reports an aliphatic side chain of ≥ 5 carbons | `SPACING=35` |
+| `M` > 1 and the monomer has an aliphatic side chain of ≥ 5 carbons (structure-analyze reports arm lengths) | `SPACING=35` |
 
 For the first build use `DIH=0`.
 

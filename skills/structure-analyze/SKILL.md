@@ -1,6 +1,6 @@
 ---
 name: structure-analyze
-description: Structural assay of one organic molecule from a `.mol2` or LAMMPS `.data`/`.lmp` file - rings (aromatic vs non-aromatic, by size), fused ring systems, inter-ring backbone bonds, sp3 junction atoms where side chains attach, sidechain arm lengths, ring-free heavy-atom backbone dihedrals, and polymerization head/tail sites. Use when the user says "analyze this structure", "what does this molecule look like", "how many rings", "which rings are aromatic", "find the side chains", "sidechain length", "junction atoms", "backbone bonds", "inter-ring bonds", "head and tail atoms", "polymerization sites", "topology of this mol2", or asks for the atom count before parameterizing.
+description: Structural assay of one organic molecule from a `.mol2` or LAMMPS `.data`/`.lmp` file - rings (aromatic vs non-aromatic, by size), fused ring systems, inter-ring backbone bonds, sp3 junction atoms where side chains attach, sidechain arm lengths and ring-free heavy-atom backbone dihedrals. Does NOT determine polymerization head/tail atoms - those come from the user. Use when the user says "analyze this structure", "what does this molecule look like", "how many rings", "which rings are aromatic", "find the side chains", "sidechain length", "junction atoms", "backbone bonds", "inter-ring bonds", "topology of this mol2", or asks for the atom count before parameterizing.
 ---
 
 # structure-analyze
@@ -8,15 +8,18 @@ description: Structural assay of one organic molecule from a `.mol2` or LAMMPS `
 Runs one script over a single-molecule `.mol2` / `.data` / `.lmp` file and produces
 a text report (`structure_report.txt`) plus an optional machine-readable
 `structure.json`: ring counts and sizes, fused ring systems, backbone bonds and
-dihedrals, junction atoms, sidechain arm lengths, and HEAD/TAIL polymerization
-atom IDs.
+dihedrals, junction atoms and sidechain arm lengths.
+
+**This skill does not determine polymerization HEAD/TAIL atoms and never will.**
+Those two ids come from the user, always. Do not infer them from this skill's
+output, from charges, from atom ordering, or from a molecule you recognise.
 
 ## When to use
 
 - The user wants a structural summary / topology audit of one molecule.
-- Another skill needs the atom count, ring systems, sidechain lengths or
-  HEAD/TAIL IDs as its first step (`opls-pipeline`, `polymer-builder`,
-  `polymer-csp`, `dihedral-fit-pipeline`).
+- Another skill needs the atom count, ring systems or sidechain lengths as its
+  first step (`opls-pipeline`, `polymer-builder`, `polymer-csp`,
+  `dihedral-fit-pipeline`).
 - Do NOT use to build a force field -> `opls-pipeline` (> 200 atoms) or
   `ligpargen-from-mol` (<= 200 atoms).
 - Do NOT use to build or extend a chain -> `polymer-builder`.
@@ -28,7 +31,7 @@ atom IDs.
 
 | need | molagent.json key | resolved via |
 |---|---|---|
-| Python 3, standard library only | - | No script reads any config and none imports a third-party module. Nothing selects a python: plain `python3` from `PATH` is used, and `describe_molecule.py` spawns `detect_head_tail.py` with a hardcoded `python3`. |
+| Python 3, standard library only | - | No script reads any config and none imports a third-party module. Nothing selects a python: plain `python3` from `PATH` is used. |
 
 No numpy, no VMD, no LigParGen, no scheduler, no `molagent.json` parsing inside
 the scripts. Every step below is login-node safe: single-threaded, sub-second,
@@ -65,7 +68,7 @@ OUTDIR=<absolute path to an existing writable output directory>
 ```bash
 ls -l "$SKILL_DIR/scripts/describe_molecule.py" \
       "$SKILL_DIR/scripts/auto_detect.py" \
-      "$SKILL_DIR/scripts/detect_head_tail.py" "$MOL" "$OUTDIR"
+      "$MOL" "$OUTDIR"
 EXT="${MOL##*.}"; echo "EXT=$EXT"
 ```
 
@@ -96,9 +99,8 @@ the valence-based sp2 / aromaticity tests this skill depends on. Bonds must come
 from the file.
 
 Second CHECK: `ar_or_double` >= 1.
-ON FAIL (`ar_or_double=0`): continue, but tell the user that HEAD/TAIL will be
-reported as none - head/tail candidates are drawn only from atoms carrying an
-`ar`, `Ar` or `2` bond order. Ring, junction and sidechain output is unaffected.
+ON FAIL (`ar_or_double=0`): continue. Ring, junction and sidechain output is
+unaffected by the absence of aromatic/double bond orders.
 
 For `EXT=data` or `EXT=lmp`:
 
@@ -130,9 +132,7 @@ CHECK: `$OUTDIR/structure_report.txt` contains a `# atoms=<N>  bonds=<M>` line
 with `<N>` equal to `file_atoms` from step 2, AND all of these lines are present:
 `Total rings:`, `Ring sizes:` (absent only when there are zero rings),
 `Ring systems (fused clusters):`, `Junction atoms (sp3 C: ring -> sidechain):`,
-`Sidechain arms:`, `Backbone bonds (inter-ring-system):`, `Backbone dihedrals:`,
-and either `Polymerization HEAD atom:` or
-`No polymerization head/tail detected`.
+`Sidechain arms:`, `Backbone bonds (inter-ring-system):`, `Backbone dihedrals:`.
 ON FAIL: match the exact error text against the Failure modes table and take the
 listed action. If `# atoms=` disagrees with `file_atoms`, STOP and report the two
 numbers - the parse dropped atom lines and every downstream count is unreliable.
@@ -212,7 +212,7 @@ the PBC bond endpoints; ask the user for the correct pair.
 ```bash
 python3 "$SKILL_DIR/scripts/describe_molecule.py" "$MOL" --json 2>/dev/null \
   | sed -n '/^{/,$p' > "$OUTDIR/structure.json"
-python3 -c "import json;d=json.load(open('$OUTDIR/structure.json'));s=d['structure'];p=d.get('polymer_sites') or {};print('n_atoms=',s['n_atoms'],'rings_total=',s['rings_total'],'ring_systems=',s['ring_systems'],'arms=',s['sidechain_arm_sizes'],'head=',p.get('head_atom'),'tail=',p.get('tail_atom'),'ringfree_dih=',s['n_heavy_atom_backbone_dihedrals'])"
+python3 -c "import json;d=json.load(open('$OUTDIR/structure.json'));s=d['structure'];print('n_atoms=',s['n_atoms'],'rings_total=',s['rings_total'],'ring_systems=',s['ring_systems'],'arms=',s['sidechain_arm_sizes'],'ringfree_dih=',s['n_heavy_atom_backbone_dihedrals'])"
 ```
 
 The `sed -n '/^{/,$p'` filter is required: the warning and info lines of step 4
@@ -229,15 +229,13 @@ report them, and stop; never hand-edit `structure.json`.
 
 Report to the user: atom and bond count, total rings with the aromatic /
 non-aromatic split, ring sizes, ring-system sizes, junction count, the list of
-sidechain arm lengths, backbone bond and dihedral counts, and HEAD/TAIL with
-their graph distance. Then route by these hard conditions:
+sidechain arm lengths, and backbone bond and dihedral counts. Then route by these hard conditions:
 
 | condition (from step 7 output) | hand off to |
 |---|---|
 | `n_atoms` <= 200 and the user wants a force field | `ligpargen-from-mol` |
 | `n_atoms` > 200 and the user wants a force field | `opls-pipeline` (fragmented path) |
-| `head` and `tail` are both non-null and the user wants a chain | `polymer-builder`, quoting both IDs |
-| `head` or `tail` is null and the user wants a chain | ask the user for the two polymerization atom IDs; do not guess them |
+| the user wants a chain | `polymer-builder` — **ask the user for the HEAD and TAIL atom ids**. This skill does not supply them and you must not infer them |
 | `rings_total` == 0 and the user wants a torsion fit | `dihedral-fit-pipeline`, using the `ringfree_dih` quartets |
 | `rings_total` > 0 and the user wants a torsion fit | `dihedral-fit-pipeline`, but the quartets must come from the backbone bonds or from the user - `heavy_atom_backbone_dihedrals` is empty by design |
 
@@ -253,8 +251,6 @@ ON FAIL: never state a count you did not read out of those two files.
 | output format | text report on stdout | `--json` |
 | per-ring / per-arm detail | off | `--raw` |
 | PBC anchor atoms | none, so the PBC bond adds no dihedral | two positional IDs to `auto_detect.py` (step 6) |
-| head/tail detection | on for `.mol2`, skipped for `.data`/`.lmp` | none |
-| head/tail pair choice | the candidate pair at maximum bond-graph distance | none |
 | aromaticity test | valence only: C exactly 3 bonds, S exactly 2, N 2 or 3, ring O exactly 2 with sp2 ring neighbours (furan) | none |
 | junction-atom test | C with exactly 4 bonds, outside every ring, >= 1 ring neighbour and >= 1 non-ring neighbour | none |
 | ring-system grouping | rings sharing >= 1 atom (fused or spiro) form one system | none |
@@ -264,12 +260,12 @@ ON FAIL: never state a count you did not read out of those two files.
 
 - **Single molecule only.** A packed box or multi-chain data file is analysed as
   one bond graph, so ring, junction and arm counts are summed over all molecules
-  and HEAD/TAIL is meaningless. Split the system first with `extract-molecules`.
+  Split the system first with `extract-molecules`.
 - **mol2 bond orders do not affect rings.** All mol2 bonds are loaded as one bond
   type; aromaticity comes from the valence test in Defaults. Kekulé vs aromatic
   ordering therefore changes nothing for rings, but strained or non-Kekulized
   systems can still be misclassified between 5- and 6-membered aromatics. Bond
-  orders matter only for HEAD/TAIL (step 2).
+  orders do not affect the ring, junction or sidechain results.
 - **Only sp3 carbon counts as a junction.** A side chain attached through N
   (N-alkyl carbazole) or O (alkoxy ether) produces no junction atom and its arm
   is never traced, so `Sidechain arms: 0` can be correct output for a
@@ -301,6 +297,5 @@ ON FAIL: never state a count you did not read out of those two files.
 | `# atoms=0` on a `.data`/`.lmp` | no `Atoms` section, or not `atom_style full` | convert to `atom_style full` upstream and re-run |
 | every ring reported non-aromatic on a known aromatic molecule | `Masses` missing or wrong, so atoms defaulted to carbon at the wrong valence | fix `Masses` (step 2) and re-run |
 | `Total rings:` far higher than chemically expected | the ring cap was raised and fused-perimeter envelopes were counted | use the default-cap report; see step 5 ON FAIL |
-| `No polymerization head/tail detected` on a real monomer | input was `.data`/`.lmp`, or the mol2 has no `ar`/`Ar`/`2` bond orders, or fewer than 2 candidate atoms exist | supply the mol2 with aromatic/double bond orders; otherwise ask the user for the two site IDs |
 | `IndexError` / `KeyError` inside `parse_data_file` | truncated or hand-edited LAMMPS data file | STOP and report the failing section; do not patch the data file blindly |
 | `structure.json` empty or `JSONDecodeError` | the `sed -n '/^{/,$p'` filter was dropped from the pipeline | re-run step 7 exactly as written |
