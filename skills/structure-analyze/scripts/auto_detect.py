@@ -14,7 +14,6 @@ count will not account for PBC-bond connectivity.
 """
 
 import sys
-import numpy as np
 from collections import defaultdict, deque
 
 

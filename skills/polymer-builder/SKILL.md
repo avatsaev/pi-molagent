@@ -35,17 +35,23 @@ None — pure local analysis; reads no config.
 
 ## Procedure
 
-All commands run from the `polymer-builder` skill directory. Set `OUT` to an absolute output directory. The script creates `OUT` itself.
+Set these once. All commands use absolute paths and may be run from any cwd; the
+script creates `OUT` itself.
 
-### 1. Validate the input file
+```bash
+SKILL_DIR="$MOLAGENT_PKG_ROOT/skills/polymer-builder"
+OUT=<absolute output directory>
+```
+
+### 1. Validate the script and the input file
 
 ```bash
 MONOMER=<absolute path to monomer file>
-ls -l "$MONOMER"
+ls -l "$SKILL_DIR/scripts/build_polymer.py" "$MONOMER"
 ```
 
-CHECK: the file exists and its extension is exactly `.mol2`, `.data`, or `.lmp` (lowercase).
-ON FAIL: stop and ask the user for a `.mol2`/`.data`/`.lmp` monomer path. Do not convert the file format yourself.
+CHECK: both paths are listed, and the monomer's extension is exactly `.mol2`, `.data`, or `.lmp` (lowercase).
+ON FAIL: if `$SKILL_DIR` does not exist, `MOLAGENT_PKG_ROOT` is unset — STOP and tell the user to run `/molagent:init --global` then `/molagent:doctor`. If the monomer path is wrong, stop and ask the user for a `.mol2`/`.data`/`.lmp` monomer path. Do not convert the file format yourself.
 
 Then screen for unsupported elements before building:
 
@@ -115,7 +121,7 @@ DIH=0               # junction dihedral in degrees, per step 3
 BL=1.54             # junction bond length in Å, per step 3
 SPACING=12.0        # inter-chain spacing in Å, per step 3
 mkdir -p "$OUT"
-python3 scripts/build_polymer.py "$MONOMER" \
+python3 "$SKILL_DIR/scripts/build_polymer.py" "$MONOMER" \
     --head "$HEAD" --tail "$TAIL" \
     --n-monomers "$N" --n-chains "$M" \
     --regio "$REGIO" --tacticity "$TACT" \

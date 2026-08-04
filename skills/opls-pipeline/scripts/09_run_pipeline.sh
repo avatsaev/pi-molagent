@@ -411,8 +411,7 @@ PYCARVE
             rn="${RESPREFIX:0:1}$(printf '%02d' $RANDOM | head -c2)"
             out=$(bash "$LIGPAR_SKILL/parameterize.sh" \
                     --input "$m" --molname "$name" --resname "$rn" \
-                    --formats lammps,boss --outdir "$WORKDIR" \
-                    --partition "$PARTITION" 2>&1)
+                    --formats lammps,boss --outdir "$WORKDIR" 2>&1)
             jobid=$(echo "$out" | awk -F= '/^JOB_ID=/{print $2}')
             echo -e "${name}\t${jobid}\tSUBMITTED" >> "$WORKDIR/jobs.manifest"
             echo "    (fallback) $name → job $jobid"

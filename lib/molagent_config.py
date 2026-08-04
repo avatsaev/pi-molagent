@@ -123,7 +123,7 @@ def slurm_defaults() -> dict[str, Any]:
         "max_walltime_h":     slurm.get("max_walltime_h", 240),
         "request_walltime_h": slurm.get("request_walltime_h", 220),
         "submitter":          slurm.get("submitter", "sbatch"),
-        "fallback_partitions": slurm.get("fallback_partitions", ["standard", "windfall"]),
+        "fallback_partitions": slurm.get("fallback_partitions", ["standard"]),
     }
 
 

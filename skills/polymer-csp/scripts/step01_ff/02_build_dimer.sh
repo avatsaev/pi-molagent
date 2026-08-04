@@ -25,7 +25,8 @@ if [ "$HEAD" -eq 0 ] || [ "$TAIL" -eq 0 ]; then
     exit 1
 fi
 
-SKILL=$HOME/.claude/skills/polymer-builder/scripts/build_polymer.py
+: "${MOLAGENT_PKG_ROOT:?MOLAGENT_PKG_ROOT not set — run inside pi with the molagent extension loaded}"
+SKILL=$MOLAGENT_PKG_ROOT/skills/polymer-builder/scripts/build_polymer.py
 
 cd "$OUT_DIR"
 # All args explicit — no interactive prompts

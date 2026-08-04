@@ -149,8 +149,7 @@ def mol2_to_data_dict(path):
 
 
 # ============================================================
-# Output parsing — only needed if we call auto_detect as subprocess.
-# Not used here because we call detect_all() in-process.
+# Result summarization for the --json output.
 # ============================================================
 
 def summarize_result(data, result):

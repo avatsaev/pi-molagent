@@ -11,10 +11,11 @@
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { writeFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, dirname } from "node:path";
 import { cpus } from "node:os";
 import type { EnvironmentProbe } from "./env-check.js";
 import type { MolagentConfig } from "./config.js";
+import { globalConfigPath } from "./config.js";
 import { probeEnvironment } from "./env-check.js";
 
 // Skill names for /molagent:test autocomplete
@@ -144,7 +145,7 @@ function buildInitConfig(probe: EnvironmentProbe): Record<string, unknown> {
         account:              "<your-slurm-account>",
         default_partition:    "high_priority",
         qos:                  null,
-        fallback_partitions:  ["standard", "windfall"],
+        fallback_partitions:  ["standard"],
         submitter:            "sbatch",
         max_walltime_h:       240,
         request_walltime_h:   220,
@@ -247,17 +248,32 @@ export function registerCommands(
 
   // ── /molagent:init ────────────────────────────────────────────────────────
   pi.registerCommand("molagent:init", {
-    description: "Write a starter molagent.json with auto-discovered paths into .pi/",
-    handler: async (_args, ctx) => {
+    description: "Write a starter molagent.json — '--global' for every directory, default is this project's .pi/",
+    getArgumentCompletions: (prefix: string) => {
+      const opts = ["--global", "--project"];
+      const filtered = opts.filter(o => o.startsWith(prefix));
+      return filtered.length > 0 ? filtered.map(v => ({ value: v, label: v })) : null;
+    },
+    handler: async (args, ctx) => {
       const state = getProbe();
       const probe = state?.probe ?? (await probeEnvironment({}, pkgRoot));
 
-      const dotPi = join(ctx.cwd, ".pi");
-      if (!existsSync(dotPi)) {
-        mkdirSync(dotPi, { recursive: true });
+      // Global writes to the same path loadConfig falls back to, so an
+      // initialized config is actually found from every working directory.
+      const isGlobal = (args ?? "").trim() === "--global";
+
+      let dest: string;
+      if (isGlobal) {
+        dest = globalConfigPath();
+        mkdirSync(dirname(dest), { recursive: true });
+      } else {
+        const dotPi = join(ctx.cwd, ".pi");
+        if (!existsSync(dotPi)) {
+          mkdirSync(dotPi, { recursive: true });
+        }
+        dest = join(dotPi, "molagent.json");
       }
 
-      const dest = join(dotPi, "molagent.json");
       if (existsSync(dest)) {
         const overwrite = await ctx.ui.confirm(
           "molagent:init",
@@ -268,7 +284,10 @@ export function registerCommands(
 
       const initCfg = buildInitConfig(probe as EnvironmentProbe);
       writeFileSync(dest, JSON.stringify(initCfg, null, 2) + "\n", "utf8");
-      ctx.ui.notify(`✅ Written to ${dest}. Edit to fill in paths, then /reload.`, "info");
+      const scope = isGlobal
+        ? "applies from every directory"
+        : `applies under ${ctx.cwd} only — use --global to cover every directory`;
+      ctx.ui.notify(`✅ Written to ${dest} (${scope}). Edit to fill in paths, then /reload.`, "info");
     },
   });
 

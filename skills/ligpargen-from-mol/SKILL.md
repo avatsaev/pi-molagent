@@ -294,7 +294,13 @@ produced file with its size, and the job log path.
 
 - **One molecule per run.** No boxes, no mixtures, no polymers.
 - **≤ 200 heavy atoms.** Above that BOSS fails silently and produces empty or
-  missing outputs instead of an error.
+  missing outputs instead of an error. Measured on this cluster (2026-04-19):
+  187 heavy atoms (Y6-class NFA) succeeds, BOSS z-matrix stage ~40 s; 208 heavy
+  atoms (Y6-4Cl / bo-class NFA) dies silently, leaving 0-byte `out`, `.z` and
+  `.pdb` files — the log shows "Running BOSS" then "Parsing BOSS molecule
+  outputs" and the next stage crashes with nothing to parse. Treat ≤ 150 as
+  safe and 150–200 as works-but-may-fail-silently; on a failure in that band do
+  not retry, hand off to `opls-pipeline`.
 - **Net charge comes only from the SMILES.** No charge flag is passed to
   LigParGen; report `USE_CHARGE` to the user and confirm it matches the intended
   protonation state before trusting the parameters.

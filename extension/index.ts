@@ -29,7 +29,7 @@ import { registerCommands }   from "./commands.js";
 import { getPkgRoot, getSkillsRoot } from "./paths.js";
 
 // ─── RULE #0 — compute-forbidden patterns ────────────────────────────────────
-// Mirror of the list in claude_config/CLAUDE.md RULE #0.
+// Mirror of the list in steering/AGENTS.md RULE #0.
 // numpy/scipy/torch/tensorflow/rdkit/openbabel/pybel/DECIMER/MolScribe are
 // forbidden on the login node.  matplotlib + pandas are narrow-allowed.
 

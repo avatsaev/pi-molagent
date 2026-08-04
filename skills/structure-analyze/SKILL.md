@@ -28,10 +28,11 @@ atom IDs.
 
 | need | molagent.json key | resolved via |
 |---|---|---|
-| Python 3 **with numpy importable** | - | No script reads any config. `scripts/auto_detect.py` has a module-level `import numpy as np` (numpy is never actually called), so the import must succeed or every run aborts. Nothing selects a python: plain `python3` from `PATH` is used, and `describe_molecule.py` also spawns `detect_head_tail.py` with a hardcoded `python3`. |
-| login-node execution decision | `cluster.login_node_python_stdlib_only`, `cluster.login_node_compute_policy` | NOT read by any script - you read it yourself in step 2 and decide where to run |
+| Python 3, standard library only | - | No script reads any config and none imports a third-party module. Nothing selects a python: plain `python3` from `PATH` is used, and `describe_molecule.py` spawns `detect_head_tail.py` with a hardcoded `python3`. |
 
-No VMD, no LigParGen, no scheduler, no `molagent.json` parsing inside the scripts.
+No numpy, no VMD, no LigParGen, no scheduler, no `molagent.json` parsing inside
+the scripts. Every step below is login-node safe: single-threaded, sub-second,
+stdlib-only. There is no job script and no allocation decision to make.
 
 ## Inputs / outputs
 
@@ -41,10 +42,10 @@ No VMD, no LigParGen, no scheduler, no `molagent.json` parsing inside the script
 | in | `--max-ring-size <N>` | largest ring the cycle search will find; default `7` |
 | in | `--json` | emit the report as JSON instead of text |
 | in | `--raw` | append `auto_detect`'s full per-ring / per-arm dump to the text report |
-| out | `$OUTDIR/structure_report.txt` | text report (step 4) |
-| out | `$OUTDIR/structure.json` | machine-readable report for a downstream skill (step 8) |
-| out | `$OUTDIR/structure_report_ring<N>.txt` | only when the ring cap is raised (step 6) |
-| out | `$OUTDIR/auto_detect_pbc.txt` | only for a periodic `.data`/`.lmp` chain (step 7) |
+| out | `$OUTDIR/structure_report.txt` | text report (step 3) |
+| out | `$OUTDIR/structure.json` | machine-readable report for a downstream skill (step 7) |
+| out | `$OUTDIR/structure_report_ring<N>.txt` | only when the ring cap is raised (step 5) |
+| out | `$OUTDIR/auto_detect_pbc.txt` | only for a periodic `.data`/`.lmp` chain (step 6) |
 
 Nothing is modified in place; the input file is only read.
 
@@ -76,22 +77,7 @@ contains this SKILL.md and repeat. If `EXT` is anything else (`.pdb`, `.xyz`,
 script raises `ValueError: Unsupported extension` and no other format is
 supported. Do not convert the file yourself.
 
-### 2. Decide where to run
-
-```bash
-python3 -c "import json,os;c=json.load(open(os.environ['MOLAGENT_EFFECTIVE_CONFIG']));cl=c.get('cluster') or {};print('stdlib_only=',cl.get('login_node_python_stdlib_only',False),'policy=',cl.get('login_node_compute_policy','off'))"
-```
-
-CHECK: the line prints `stdlib_only= False`.
-ON FAIL: `stdlib_only= True`, or the command raises `KeyError` /
-`FileNotFoundError` -> ask the user verbatim: "Config marks this login node as
-stdlib-Python-only, and `auto_detect.py` imports numpy. May I run this analysis
-here (single-threaded, sub-second), or should I run it inside a compute
-allocation?" Allowed answers: `here` / `allocation`. On `allocation`, run steps
-4-8 inside an existing interactive allocation; this skill ships no job script, so
-never write one and never submit a batch job.
-
-### 3. Preflight the input
+### 2. Preflight the input
 
 For `EXT=mol2`:
 
@@ -131,7 +117,7 @@ purely from mass with a silent fallback of `12.0` for any type missing from
 aromaticity, hydrogen and junction test on it is then wrong. A hydrogen listed at
 >= 1.1 amu (e.g. deuterium 2.014) is not typed as H.
 
-### 4. Run the analysis
+### 3. Run the analysis
 
 ```bash
 python3 "$SKILL_DIR/scripts/describe_molecule.py" "$MOL" 2>&1 | tee "$OUTDIR/structure_report.txt"
@@ -141,7 +127,7 @@ Add `--raw` to the same command if the user asked for the per-ring atom lists,
 per-arm atom sequences or explicit backbone-bond pairs.
 
 CHECK: `$OUTDIR/structure_report.txt` contains a `# atoms=<N>  bonds=<M>` line
-with `<N>` equal to `file_atoms` from step 3, AND all of these lines are present:
+with `<N>` equal to `file_atoms` from step 2, AND all of these lines are present:
 `Total rings:`, `Ring sizes:` (absent only when there are zero rings),
 `Ring systems (fused clusters):`, `Junction atoms (sp3 C: ring -> sidechain):`,
 `Sidechain arms:`, `Backbone bonds (inter-ring-system):`, `Backbone dihedrals:`,
@@ -151,7 +137,7 @@ ON FAIL: match the exact error text against the Failure modes table and take the
 listed action. If `# atoms=` disagrees with `file_atoms`, STOP and report the two
 numbers - the parse dropped atom lines and every downstream count is unreliable.
 
-### 5. Read the warning lines
+### 4. Read the warning lines
 
 ```bash
 grep -n "WARNING\|INFO:" "$OUTDIR/structure_report.txt"
@@ -162,24 +148,24 @@ below (an empty result is also a pass).
 
 | line | meaning | action |
 |---|---|---|
-| `WARNING: No rings detected in the molecule.` | zero rings found | expected for alkanes / ethers / DME-like molecules; confirm with the user that the molecule really has no ring, otherwise treat as a bad `Masses` block or missing bonds and return to step 3 |
+| `WARNING: No rings detected in the molecule.` | zero rings found | expected for alkanes / ethers / DME-like molecules; confirm with the user that the molecule really has no ring, otherwise treat as a bad `Masses` block or missing bonds and return to step 2 |
 | `INFO: detected <k> heavy-atom backbone dihedral(s) (ring-free fallback).` | ring-free fallback ran | expected; these quartets are the ones a torsion fit uses |
-| `WARNING: No aromatic rings detected.` | rings exist, none passed the valence test | expected for a purely aliphatic ring (cyclohexane, dioxolane); if the molecule IS aromatic, an sp3-looking valence is the cause - check for missing bonds/H in the input and return to step 3 |
+| `WARNING: No aromatic rings detected.` | rings exist, none passed the valence test | expected for a purely aliphatic ring (cyclohexane, dioxolane); if the molecule IS aromatic, an sp3-looking valence is the cause - check for missing bonds/H in the input and return to step 2 |
 | `WARNING: No junction atoms (sp3 C linking ring to sidechain) found.` | no 4-bonded C outside the rings touches a ring | expected for an unsubstituted core, and also expected when the side chain hangs off N or O (see Limits); report it, do not retry |
 | `WARNING: No sidechain arms found.` | follows from zero junctions | same as above |
 | `WARNING: Only 1 ring found -- no backbone bonds possible.` | single ring | expected for a monocyclic molecule; `Backbone bonds` must then be 0 |
 
 ON FAIL (a warning that contradicts what the user says the molecule is): report
-the warning verbatim, return to step 3, and do not "fix" the numbers by hand.
+the warning verbatim, return to step 2, and do not "fix" the numbers by hand.
 
-### 6. Ring-size cap decision
+### 5. Ring-size cap decision
 
 Ask the user verbatim: "Does this molecule contain any ring LARGER than 7 atoms
 (for example an ethylenedioxy strap, a crown-ether ring, an 8-membered lactam)?
 Answer yes or no."
 Allowed answers: `yes` / `no`.
 
-- `no` -> keep the default cap and go to step 7.
+- `no` -> keep the default cap and go to step 6.
 - `yes` -> the default `--max-ring-size 7` under-counts those rings; re-run once
   with a raised cap and compare:
 
@@ -198,11 +184,11 @@ fused-perimeter rings on multi-ring cores (the outer envelope of two fused
 thiophenes is counted as another ring). Report both `Total rings:` numbers to the
 user and state which report you are using downstream.
 
-### 7. Periodic chain only: count the PBC backbone dihedral
+### 6. Periodic chain only: count the PBC backbone dihedral
 
 Run this step only when BOTH hold: `EXT` is `data` or `lmp`, AND the user
 confirms the chain is bonded to its own periodic image across the box edge.
-Otherwise skip to step 8.
+Otherwise skip to step 7.
 
 ```bash
 ANCHOR_A=<atom id at one end of the PBC bond>
@@ -221,7 +207,7 @@ than two IDs reached the script - both are required and a single ID is silently
 ignored; re-run with both. If the count grew by more than 1, the anchors are not
 the PBC bond endpoints; ask the user for the correct pair.
 
-### 8. Machine-readable output for a downstream skill
+### 7. Machine-readable output for a downstream skill
 
 ```bash
 python3 "$SKILL_DIR/scripts/describe_molecule.py" "$MOL" --json 2>/dev/null \
@@ -229,24 +215,24 @@ python3 "$SKILL_DIR/scripts/describe_molecule.py" "$MOL" --json 2>/dev/null \
 python3 -c "import json;d=json.load(open('$OUTDIR/structure.json'));s=d['structure'];p=d.get('polymer_sites') or {};print('n_atoms=',s['n_atoms'],'rings_total=',s['rings_total'],'ring_systems=',s['ring_systems'],'arms=',s['sidechain_arm_sizes'],'head=',p.get('head_atom'),'tail=',p.get('tail_atom'),'ringfree_dih=',s['n_heavy_atom_backbone_dihedrals'])"
 ```
 
-The `sed -n '/^{/,$p'` filter is required: the warning and info lines of step 5
+The `sed -n '/^{/,$p'` filter is required: the warning and info lines of step 4
 are printed to stdout ahead of the JSON, so raw `--json` stdout is not parseable
 JSON whenever any warning fires.
 
-CHECK: the second command prints values and `n_atoms=` equals the step 4 atom
+CHECK: the second command prints values and `n_atoms=` equals the step 3 atom
 count.
 ON FAIL: `json.decoder.JSONDecodeError` -> re-run the two commands exactly as
 written. If it fails again, print the first 5 lines of the raw `--json` stdout,
 report them, and stop; never hand-edit `structure.json`.
 
-### 9. Report and hand off
+### 8. Report and hand off
 
 Report to the user: atom and bond count, total rings with the aromatic /
 non-aromatic split, ring sizes, ring-system sizes, junction count, the list of
 sidechain arm lengths, backbone bond and dihedral counts, and HEAD/TAIL with
 their graph distance. Then route by these hard conditions:
 
-| condition (from step 8 output) | hand off to |
+| condition (from step 7 output) | hand off to |
 |---|---|
 | `n_atoms` <= 200 and the user wants a force field | `ligpargen-from-mol` |
 | `n_atoms` > 200 and the user wants a force field | `opls-pipeline` (fragmented path) |
@@ -263,10 +249,10 @@ ON FAIL: never state a count you did not read out of those two files.
 
 | item | default | override |
 |---|---|---|
-| ring-search size window | 3 to 7 atoms | `--max-ring-size <N>` (step 6) |
+| ring-search size window | 3 to 7 atoms | `--max-ring-size <N>` (step 5) |
 | output format | text report on stdout | `--json` |
 | per-ring / per-arm detail | off | `--raw` |
-| PBC anchor atoms | none, so the PBC bond adds no dihedral | two positional IDs to `auto_detect.py` (step 7) |
+| PBC anchor atoms | none, so the PBC bond adds no dihedral | two positional IDs to `auto_detect.py` (step 6) |
 | head/tail detection | on for `.mol2`, skipped for `.data`/`.lmp` | none |
 | head/tail pair choice | the candidate pair at maximum bond-graph distance | none |
 | aromaticity test | valence only: C exactly 3 bonds, S exactly 2, N 2 or 3, ring O exactly 2 with sp2 ring neighbours (furan) | none |
@@ -283,7 +269,7 @@ ON FAIL: never state a count you did not read out of those two files.
   type; aromaticity comes from the valence test in Defaults. Kekulé vs aromatic
   ordering therefore changes nothing for rings, but strained or non-Kekulized
   systems can still be misclassified between 5- and 6-membered aromatics. Bond
-  orders matter only for HEAD/TAIL (step 3).
+  orders matter only for HEAD/TAIL (step 2).
 - **Only sp3 carbon counts as a junction.** A side chain attached through N
   (N-alkyl carbazole) or O (alkoxy ether) produces no junction atom and its arm
   is never traced, so `Sidechain arms: 0` can be correct output for a
@@ -301,21 +287,20 @@ ON FAIL: never state a count you did not read out of those two files.
 - **Non-standard SYBYL types** (e.g. `PM6_C1` instead of `C.ar`) fall through to
   first-letter element inference and, if that also fails, to carbon. Check the
   reported atom/bond counts and element behaviour before trusting such a file.
-- **numpy must be importable** even though the analysis is pure Python
-  (see Dependencies).
+- **Standard library only**, so the analysis runs anywhere `python3` runs,
+  including the login node (see Dependencies).
 
 ## Failure modes
 
 | symptom | cause | action |
 |---|---|---|
 | `ValueError: Unsupported extension: .<ext>` | input is not `.mol2`/`.data`/`.lmp` | return to step 1 and ask the user for a supported file |
-| `ModuleNotFoundError: No module named 'numpy'` | the `python3` on `PATH` has no numpy | STOP and ask the user which python or module provides numpy; never install anything |
 | `FileNotFoundError` naming the molecule | wrong `$MOL` path | re-check the absolute path in step 1 |
 | `# atoms=0  bonds=0` on a mol2 | `@<TRIPOS>ATOM` lines have < 6 columns or their first field is not an integer | STOP; the mol2 is malformed - ask the user to regenerate it, do not add columns |
-| `# atoms=<N>  bonds=0` on a mol2 | bond block missing or unparsable | step 3 ON FAIL applies: get a mol2 with a real `@<TRIPOS>BOND` block; never guess bonds with VMD |
+| `# atoms=<N>  bonds=0` on a mol2 | bond block missing or unparsable | step 2 ON FAIL applies: get a mol2 with a real `@<TRIPOS>BOND` block; never guess bonds with VMD |
 | `# atoms=0` on a `.data`/`.lmp` | no `Atoms` section, or not `atom_style full` | convert to `atom_style full` upstream and re-run |
-| every ring reported non-aromatic on a known aromatic molecule | `Masses` missing or wrong, so atoms defaulted to carbon at the wrong valence | fix `Masses` (step 3) and re-run |
-| `Total rings:` far higher than chemically expected | the ring cap was raised and fused-perimeter envelopes were counted | use the default-cap report; see step 6 ON FAIL |
+| every ring reported non-aromatic on a known aromatic molecule | `Masses` missing or wrong, so atoms defaulted to carbon at the wrong valence | fix `Masses` (step 2) and re-run |
+| `Total rings:` far higher than chemically expected | the ring cap was raised and fused-perimeter envelopes were counted | use the default-cap report; see step 5 ON FAIL |
 | `No polymerization head/tail detected` on a real monomer | input was `.data`/`.lmp`, or the mol2 has no `ar`/`Ar`/`2` bond orders, or fewer than 2 candidate atoms exist | supply the mol2 with aromatic/double bond orders; otherwise ask the user for the two site IDs |
 | `IndexError` / `KeyError` inside `parse_data_file` | truncated or hand-edited LAMMPS data file | STOP and report the failing section; do not patch the data file blindly |
-| `structure.json` empty or `JSONDecodeError` | the `sed -n '/^{/,$p'` filter was dropped from the pipeline | re-run step 8 exactly as written |
+| `structure.json` empty or `JSONDecodeError` | the `sed -n '/^{/,$p'` filter was dropped from the pipeline | re-run step 7 exactly as written |

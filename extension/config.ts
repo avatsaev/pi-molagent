@@ -8,6 +8,7 @@
  */
 
 import { Type, type Static } from "typebox";
+import { Errors } from "typebox/value";
 import { readFileSync, existsSync } from "node:fs";
 import { resolve, join } from "node:path";
 import { homedir } from "node:os";
@@ -177,7 +178,7 @@ export const DEFAULTS: MolagentConfig = {
       submitter:           "sbatch",
       max_walltime_h:      240,
       request_walltime_h:  220,
-      fallback_partitions: ["standard", "windfall"],
+      fallback_partitions: ["standard"],
     },
     local: {
       ntasks: 4,
@@ -226,8 +227,17 @@ export const DEFAULTS: MolagentConfig = {
 // ─── Loader ───────────────────────────────────────────────────────────────────
 
 /**
+ * Absolute path to the user-global config: the one that applies from every
+ * working directory. `/molagent:init --global` writes here and loadConfig
+ * falls back to it when no project config is present.
+ */
+export function globalConfigPath(): string {
+  return join(homedir(), ".pi", "agent", "molagent.json");
+}
+
+/**
  * Candidate config file paths, in priority order (first found wins).
- * $MOLAGENT_CONFIG overrides all.
+ * $MOLAGENT_CONFIG overrides all; the global config is the last resort.
  */
 function candidatePaths(cwd: string): string[] {
   const candidates: string[] = [];
@@ -238,7 +248,7 @@ function candidatePaths(cwd: string): string[] {
     join(cwd, ".molagent.json"),
     join(cwd, "molagent.json"),
     join(cwd, ".pi", "molagent.json"),
-    join(homedir(), ".pi", "agent", "molagent.json"),
+    globalConfigPath(),
   );
   return candidates;
 }
@@ -272,26 +282,91 @@ export interface LoadResult {
 }
 
 /**
+ * Validate a parsed config against ConfigSchema.
+ * Returns one human-readable warning per violation (empty array = clean).
+ *
+ * This is what turns a typo like `ligpargen.contaner` into an immediate
+ * "unknown key" at session start, instead of a confusing
+ * "Missing LigParGen config keys" from a job script an hour later.
+ */
+function validateConfig(cfg: unknown, path: string): string[] {
+  const out: string[] = [];
+
+  // Resolve a JSON-pointer schemaPath (e.g. "#/properties/runner/properties/slurm")
+  // back to its schema node, so an unknown key can be reported alongside the keys
+  // that section actually accepts.
+  const schemaAt = (schemaPath: string): Record<string, unknown> | null => {
+    let node: unknown = ConfigSchema;
+    for (const seg of schemaPath.replace(/^#\/?/, "").split("/").filter(Boolean)) {
+      node = (node as Record<string, unknown> | undefined)?.[seg];
+      if (!node) return null;
+    }
+    return node as Record<string, unknown>;
+  };
+
+  for (const err of Errors(ConfigSchema, cfg)) {
+    const where = err.instancePath
+      ? err.instancePath.replace(/^\//, "").replace(/\//g, ".")
+      : "(root)";
+    const unknown = (err.params as { additionalProperties?: string[] } | undefined)
+      ?.additionalProperties;
+
+    if (unknown?.length) {
+      const valid = Object.keys(
+        (schemaAt(err.schemaPath)?.properties as Record<string, unknown>) ?? {},
+      );
+      const list = valid.length ? ` — valid keys here: ${valid.join(", ")}` : "";
+      out.push(
+        `${path}: unknown key${unknown.length > 1 ? "s" : ""} ` +
+        `${unknown.map(k => `\`${where === "(root)" ? k : `${where}.${k}`}\``).join(", ")}${list}`,
+      );
+    } else {
+      out.push(`${path}: \`${where}\` ${err.message}`);
+    }
+
+    if (out.length >= 10) {
+      out.push(`${path}: … further validation errors suppressed`);
+      break;
+    }
+  }
+  return out;
+}
+
+/**
  * Load, validate and merge molagent.json with built-in defaults.
- * Never throws — validation errors are returned as warnings.
+ * Never throws — parse and validation errors are returned as warnings.
  */
 export async function loadConfig(cwd: string): Promise<LoadResult> {
   const warnings: string[] = [];
   let userConfig: Record<string, unknown> = {};
   let sourceFile: string | null = null;
 
-  for (const candidate of candidatePaths(cwd)) {
+  const candidates = candidatePaths(cwd);
+  for (const candidate of candidates) {
     const path = resolve(candidate);
     if (existsSync(path)) {
       try {
         const raw = readFileSync(path, "utf8");
         userConfig = JSON.parse(raw);
         sourceFile = path;
+        warnings.push(...validateConfig(userConfig, path));
         break;
       } catch (err) {
         warnings.push(`Failed to parse ${path}: ${(err as Error).message}`);
       }
     }
+  }
+
+  // No config anywhere is a silent-failure trap: the built-in DEFAULTS carry no
+  // ligpargen paths, so LigParGen-backed skills would report ready and then die
+  // at submission time. Say so at session start instead.
+  if (!sourceFile) {
+    warnings.push(
+      `No molagent.json found (looked in: ${candidates.join(", ")}). ` +
+      `Using built-in defaults, which have no ligpargen paths — ` +
+      `ligpargen-from-mol and opls-pipeline will fail at job submission. ` +
+      `Run /molagent:init --global to create one.`,
+    );
   }
 
   // Merge user config on top of defaults

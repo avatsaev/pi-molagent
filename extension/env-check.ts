@@ -21,7 +21,9 @@ export type SkillStatus = "ready" | "partial" | "blocked";
 export interface BinaryInfo {
   name: string;
   resolvedPath: string | null;
-  source: "config" | "path" | "fallback" | "unresolved";
+  // "config-deferred" = configured, but this node is not where it runs; the
+  // job script re-resolves it on the compute node.
+  source: "config" | "config-deferred" | "path" | "fallback" | "unresolved";
   version?: string;
 }
 
@@ -40,13 +42,17 @@ export interface EnvironmentProbe {
   probeTimestamp: number;
 }
 
-// Binaries each skill needs (at minimum)
+// Binaries each skill needs (at minimum).
+// Keep these honest: a phantom dependency blocks a skill that would have run,
+// and a missing one lets it report ready and then die at submission time.
+// Verified against the scripts — ligpargen-from-mol references no VMD at all,
+// and no opls-pipeline script invokes a LAMMPS binary.
 const SKILL_REQUIREMENTS: Record<string, string[]> = {
   // ── OPLS / LAMMPS workflow ────────────────────────────────────────────────
   "structure-analyze":         [],
   "polymer-builder":           [],
-  "ligpargen-from-mol":        ["apptainer", "vmd"],
-  "opls-pipeline":             ["apptainer", "vmd", "lammps"],
+  "ligpargen-from-mol":        ["apptainer"],
+  "opls-pipeline":             ["apptainer", "vmd"],
   "solvent-pack":              ["lammps"],
   "merge-data":                [],
   "wrap-unwrap":               [],
@@ -74,6 +80,11 @@ const SKILL_REQUIREMENTS: Record<string, string[]> = {
   "gaussian-deltae-analysis":  [],
   "gaussian-scan-analysis":    [],
 };
+
+// Skills whose scripts go through lib/resolve_ligpargen.sh, which hard-aborts
+// unless all four ligpargen.* config keys are set.
+const SKILLS_NEEDING_LIGPARGEN = new Set(["ligpargen-from-mol", "opls-pipeline"]);
+const LIGPARGEN_REQUIRED_KEYS = 4;
 
 // Common install locations to fall back to if PATH lookup fails
 const FALLBACK_LOCATIONS: Record<string, string[]> = {
@@ -138,11 +149,22 @@ function tryVersion(binary: string): string | undefined {
   }
 }
 
+// Binaries that legitimately do not exist on the node running pi. The container
+// runtime lives on the compute nodes (on Puma/Ocelote apptainer is /usr/bin
+// there but absent on login), and every generated job re-resolves it with
+// `command -v apptainer || command -v singularity`. Probing the login node for
+// these produces a permanent false "blocked", so a configured path is accepted
+// as-is and verified at run time instead.
+const COMPUTE_NODE_BINARIES = new Set(["apptainer"]);
+
 function resolveBinary(name: string, configPath: string | undefined): BinaryInfo {
   // 1. Explicit config
   if (configPath) {
     if (existsSync(configPath)) {
       return { name, resolvedPath: configPath, source: "config", version: tryVersion(configPath) };
+    }
+    if (COMPUTE_NODE_BINARIES.has(name)) {
+      return { name, resolvedPath: configPath, source: "config-deferred" };
     }
     // config path given but not accessible — still treat as config intent but flag missing
     return { name, resolvedPath: null, source: "config" };
@@ -200,6 +222,14 @@ export async function probeEnvironment(
     resolvedBins["lammps"] = resolveBinary(lammpsName, binCfg.lammps_fallback);
   }
 
+  // LigParGen is gated by config keys, not by a binary: lib/resolve_ligpargen.sh
+  // aborts on any of these being unset. Without this check a session with no
+  // molagent.json reports these skills "ready" and then fails at job submission.
+  const lg = (cfg.ligpargen ?? {}) as Record<string, string | undefined>;
+  const missingLigpargenKeys = (["container", "boss_dir", "src_dir", "conda_python"] as const)
+    .filter(k => !lg[k])
+    .map(k => `ligpargen.${k}`);
+
   // Compute per-skill readiness
   const skills: SkillReadiness[] = Object.entries(SKILL_REQUIREMENTS).map(
     ([skill, deps]) => {
@@ -210,9 +240,15 @@ export async function probeEnvironment(
         if (bin?.resolvedPath) resolved.push(dep);
         else missing.push(dep);
       }
+      if (SKILLS_NEEDING_LIGPARGEN.has(skill)) {
+        missing.push(...missingLigpargenKeys);
+        if (missingLigpargenKeys.length === 0) resolved.push("ligpargen.*");
+      }
+      const total = deps.length +
+        (SKILLS_NEEDING_LIGPARGEN.has(skill) ? LIGPARGEN_REQUIRED_KEYS : 0);
       const status: SkillStatus =
-        missing.length === 0   ? "ready"
-        : missing.length < deps.length ? "partial"
+        missing.length === 0 ? "ready"
+        : missing.length < total ? "partial"
         : "blocked";
       return { skill, status, missing, resolved };
     },
