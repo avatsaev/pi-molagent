@@ -539,6 +539,22 @@ export async function loadConfig(cwd: string): Promise<LoadResult> {
 }
 
 /**
+ * Was this dotted path actually set in the user's own config file?
+ *
+ * Distinguishes a value the user chose from one that fell through to a built-in
+ * default. Both the injected context (§2) and the doctor checklist (§5) depend
+ * on that distinction, so it lives here rather than being reimplemented in each.
+ */
+export function isConfigured(userCfg: Record<string, any>, path: string): boolean {
+  let node: any = userCfg;
+  for (const seg of path.split(".")) {
+    if (node == null || typeof node !== "object" || !(seg in node)) return false;
+    node = node[seg];
+  }
+  return node !== undefined && node !== null && node !== "";
+}
+
+/**
  * Return the effective config currently in $MOLAGENT_EFFECTIVE_CONFIG,
  * or null if not set / not readable.
  */
