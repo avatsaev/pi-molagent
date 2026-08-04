@@ -39,21 +39,27 @@ thresholds are compiled into the scripts.
 
 The only environment lever the stage-02/04/05 job scripts expose is
 `LAMMPS_PIPELINE_PARTITION`, consumed by `_slurm_partition_block()` in
-`scripts/lib/lammps_runner.py`. It recognizes exactly three literal values
-(`unset` -> a hardcoded high_priority block, `standard`, and `windfall` — never
-select `windfall` unless the user explicitly asks for it); ANY other value —
-including a typo — silently falls back to the hardcoded high_priority block with its own
-fixed account and qos. Export it before Step 6, then verify it actually took effect:
+`scripts/lib/lammps_runner.py`. It takes **any** partition name literally — there
+is no fixed list of accepted values:
+
+- **unset** → `runner.slurm.default_partition`, plus `account` and `qos` from
+  `runner.slurm.*` (each directive emitted only when its value is non-empty).
+- **set** → that partition name verbatim, with the configured `account` but
+  **no `qos`**, because a non-default partition rarely accepts the default qos.
+
+If no partition can be resolved from either source, the script exits with an
+error naming `runner.slurm.default_partition`. It never falls back to a
+hardcoded partition, account or qos.
 
 ```bash
-export LAMMPS_PIPELINE_PARTITION=<skills.dihedral_fit_pipeline.default_partition>
+export LAMMPS_PIPELINE_PARTITION=<partition name>   # only to override the default
 ```
 
 CHECK (after Step 6 prepare): the `#SBATCH --partition=` line of a generated `submit.slurm`
-equals `runner.slurm.default_partition`.
-ON FAIL: the value is not one of the three recognized strings — patch `--partition`,
-`--account` and `--qos` in every generated `submit.slurm` by hand (Step 6) instead of
-relying on the variable.
+equals `runner.slurm.default_partition`, or your override if you exported one.
+ON FAIL: the partition is empty in both config and environment — set
+`runner.slurm.default_partition` and re-run `/molagent:doctor`. Do not hand-patch
+the generated scripts and do not invent a partition name.
 
 If a submitted job is rejected for an invalid account, partition or qos: STOP, print the
 `sbatch` stderr, and ask the user for the correct `runner.slurm.*` values. Do not retry
