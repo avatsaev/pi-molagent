@@ -27,7 +27,7 @@
       "account":              "jlbredas",
       "default_partition":    "high_priority",
       "qos":                  "user_qos_jlbredas",
-      "fallback_partitions":  ["standard", "windfall"],
+      "fallback_partitions":  ["standard"],
       "submitter":            "sbatch",
       "max_walltime_h":       240,
       "request_walltime_h":   220

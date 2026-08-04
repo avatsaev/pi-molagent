@@ -1,175 +1,210 @@
-# UArizona HPC — Reference
+# HPC — Reference
 
-Reference material for Puma and Ocelote clusters. Loaded on demand from the main `CLAUDE.md` via pointer. If you are reading this in a conversation, an HPC task is active.
+Scheduler and cluster reference for molagent skills. Loaded on demand via
+`/hpc`. If you are reading this, an HPC task is active.
 
-## Clusters
+---
+
+## 0. Where facts live — read this first
+
+**This file contains no account names, partition names, QOS names or resource
+limits.** Every one of those is site-specific and lives in `molagent.json`:
+
+| You need | Read it from |
+|---|---|
+| account, partition, QOS to submit with | `runner.slurm.{account,default_partition,qos}` |
+| what accounts exist, what each may use | `cluster.accounts[]` |
+| CPU / GPU / walltime caps per partition | `cluster.partitions.<name>` |
+| how to check allocation and limits | `cluster.preflight.{allocation_cmd,limits_cmd,queue_cmd}` |
+| scratch directory | `cluster.scratch_dir` |
+| module load command, extra modules | `cluster.module_load_cmd`, `cluster.extra_modules` |
+
+```bash
+python3 -c 'import json,os;print(json.dumps(json.load(open(os.environ["MOLAGENT_EFFECTIVE_CONFIG"]))["cluster"],indent=1))'
+```
+
+**Never hardcode an account, partition or QOS into a command.** If the value you
+need is absent from config, that is not permission to guess it — stop and ask
+the user, then have them set the key and re-run `/molagent:doctor`.
+
+---
+
+## 1. Discovering your site's values
+
+If `cluster.accounts` / `cluster.partitions` are not yet filled in, these are the
+commands that reveal them. Names vary by site — the ones below are common on
+SLURM clusters, but **verify before trusting**:
+
+```bash
+sacctmgr show associations user=$USER format=Account,Partition,QOS   # what you may use
+sinfo -o "%P %l %D %c %m"                                            # partitions, walltime, nodes, CPU, RAM
+scontrol show partition <name>                                       # per-partition limits
+sacctmgr show qos format=Name,MaxTRES,MaxWall                        # QOS caps
+```
+
+Sites often add their own wrappers for allocation and limits — UArizona uses
+`va` and `job-limits`. Ask your site's documentation or admin what the
+equivalent is, then record it in `cluster.preflight`. If your site has no such
+command, set the key to `null`: the preflight will report **SKIPPED** rather
+than have a substitute invented for it.
+
+---
+
+## 2. Before submitting — the preflight
+
+Run `/molagent:preflight`. It reads `cluster.preflight.*`, compares usage
+against `cluster.partitions.<p>.cpu_limit`, and returns one verdict:
+
+| Verdict | What you do |
+|---|---|
+| `OK` | proceed |
+| `TIGHT` | report headroom and the job's request to the user, **ask** proceed-or-wait |
+| `FULL` | do not submit; report; list configured fallbacks; **ask** |
+| `SKIPPED` | proceed, and **say in your report that no limit check ran** |
+| `NOT-APPLICABLE` | local mode, no scheduler — proceed |
+| `UNPARSEABLE` | do not submit; show the raw output; **ask** |
+
+The preflight **never chooses** an account or partition. It reports; the user
+decides. Spending a colleague's allocation is not a decision an agent makes.
+
+---
+
+## 3. SLURM job template
+
+Values in `{{...}}` come from config. Do not substitute literals of your own.
+
+```bash
+#!/bin/bash
+#SBATCH --job-name={{job_name}}
+#SBATCH --nodes=1
+#SBATCH --ntasks={{ntasks}}
+#SBATCH --mem={{mem}}
+#SBATCH --time={{request_walltime_h}}:00:00
+#SBATCH --partition={{runner.slurm.default_partition}}
+#SBATCH --account={{runner.slurm.account}}          # omit the line if unset
+#SBATCH --qos={{runner.slurm.qos}}                  # omit the line if unset
+#SBATCH --output=%x_%j.log
+#SBATCH --error=%x_%j.err
+
+cd $SLURM_SUBMIT_DIR
+{{cluster.module_load_cmd}} {{binaries.lammps_module}}
+mpirun -np {{ntasks}} {{binaries.lammps}} -in INPUT.in -log results.out
+```
+
+Rules:
+
+- `--account` and `--qos` lines are **omitted entirely** when the config value is
+  empty. Never emit `--account=` with nothing after it.
+- `--time` must not exceed `cluster.partitions.<p>.max_walltime_h`. Request
+  `runner.slurm.request_walltime_h`, which is deliberately below the cap so a
+  job is not killed at the boundary.
+- `--ntasks` must not exceed the node's core count. Requesting more cores than a
+  node has is a silent scheduling stall, not an error.
+
+---
+
+## 4. Module discipline
+
+**Load the tool module alone. Do not pin its dependencies.**
+
+```bash
+module load lammps/7Feb2024        # correct — pulls its own compiler/MPI
+module load gnu13/13.2.0           # wrong — version pins go stale and break the load
+```
+
+Sites change compiler and MPI versions underneath a module. An explicit pin that
+worked last year fails silently this year.
+
+**Before adapting any template: copy the user's own working submit script.**
+
+```bash
+grep -rIn "module load" <the user's work directories>
+```
+
+A user with completed runs on the cluster has a submit script that is
+authoritative. This file is the fallback, not the source of truth.
+
+### When `module load <tool>` fails
+
+Module trees break. A real incident (2026-04-29): both available LAMMPS modules
+transitively required a `python/3.8` module the admins had deleted, which broke
+every system LAMMPS load at once.
+
+1. Try the other available version of the module (`module avail <tool>`).
+2. Fall back to a user-built binary if config names one —
+   `binaries.lammps_fallback`, `binaries.<tool>_fallback`. These are ordinary
+   binaries and drop-in replacements. They may need their runtime libraries
+   loaded explicitly; `cluster.extra_ld_library_path` exists for exactly that.
+3. If the fallback also fails, **report the exact error and ask.**
+
+**Do not install the tool yourself** — not with conda, not from source. See
+RULE #1. The cluster has the package; a broken module is an admin problem or a
+config problem, never a reason to build your own.
+
+---
+
+## 5. Storage
+
+Read `cluster.scratch_dir` for per-job scratch. For everything else, ask the
+user which filesystem to write to — quotas, retention and backup policy vary per
+site and per directory, and an agent cannot infer them.
+
+Common discovery commands (site-dependent): `quota -s`, `df -h <path>`,
+or a site wrapper such as `uquota`.
+
+**Assume nothing is backed up unless the user says it is.**
+
+---
+
+## Appendix — example site: UArizona (Puma / Ocelote)
+
+*This appendix describes one specific cluster. If you are not on UArizona HPC,
+none of it applies to you. It is kept as a worked example of a filled-in
+`cluster` block; the authoritative values are in
+`examples/site.uarizona-puma.json`.*
+
+### Hardware
 
 | Cluster | CPUs/node | RAM/node | GPU | OS |
 |---------|-----------|----------|-----|-----|
-| **Puma** | 94 (AMD EPYC 7642) | 512 GB (5 GB/CPU) | V100S 32GB (4/node), A100 MIG 20GB | Rocky Linux 9 |
-| **Ocelote** | 28 (Intel Xeon E5-2695) | 192 GB (6-8 GB/CPU) | P100 16GB (1-2/node, 60 nodes, 95 total) | CentOS 7 |
+| Puma | 94 (AMD EPYC 7642) | 512 GB (5 GB/CPU) | V100S 32GB (4/node), A100 MIG 20GB | Rocky Linux 9 |
+| Ocelote | 28 (Intel Xeon E5-2695) | 192 GB (6–8 GB/CPU) | P100 16GB (1–2/node, 95 total) | CentOS 7 |
 
-High-memory nodes: Puma 3 TB (32 GB/CPU, `--constraint=hi_mem`), Ocelote 2 TB (48 cores).
-
+High-memory nodes: Puma 3 TB (`--constraint=hi_mem`), Ocelote 2 TB (48 cores).
 Both clusters share `/xdisk`, `/home`, `/groups`.
 
-## Cluster switching
+### Cluster switching
 
 ```bash
-. /usr/local/bin/slurm-selector.sh puma       # switch to Puma
-. /usr/local/bin/slurm-selector.sh ocelote    # switch to Ocelote
+. /usr/local/bin/slurm-selector.sh puma
+. /usr/local/bin/slurm-selector.sh ocelote
 ```
 
-## Accounts
+### Site-specific hard limits
 
-| Account | Partitions | QoS (if needed) | Notes |
-|---------|------------|-----------------|-------|
-| **jlbredas** | high_priority, standard, gpu_standard | user_qos_jlbredas (for high_priority) | Primary. Buy-in group. |
-| **ssaiev** | standard | — | Personal |
-| **dlichten** | standard | — | Backup |
-| **coropceanu** | standard | — | Backup |
-| **hongli2** | standard | — | Backup |
+- Ocelote: **max 28 CPUs/node** — never request 32+.
+- Puma: max 94 CPUs/node.
+- Max walltime 240 h; request 220 h.
 
-Windfall partition: no account, free, preemptible.
+### Measured performance note
 
-## Resource checking
+Do **not** use Puma V100S for LAMMPS: 5.3 ns/day at 142k atoms, against
+8.8 ns/day on Ocelote P100. Route large LAMMPS GPU work to Ocelote.
+
+### GPU invocation (LAMMPS, Ocelote P100)
 
 ```bash
-va                           # all accounts: used/encumbered/remaining hours
-job-limits jlbredas          # CPU/memory/GPU in use vs limits
-job-limits ssaiev            # same for ssaiev
-squeue -u ssaiev             # running/pending jobs
-uquota                       # storage quotas
+{{cluster.module_load_cmd}} {{binaries.lammps_module}}
+{{cluster.module_load_cmd}} cuda12/12.5
+mpirun -np 8 {{binaries.lammps}} -sf gpu -pk gpu 1 binsize 12.0 pair/only off \
+       -in INPUT.in -log results.out
 ```
 
-Live queries — numbers change constantly.
+Add `#SBATCH --gres=gpu:1` and select a GPU-capable partition from
+`cluster.partitions` (one whose `gpu_limit` is above zero).
 
-## Resource thresholds (per account group)
+### Preflight commands at this site
 
-| Metric | Limit | OK to launch | Ask user first |
-|--------|-------|--------------|----------------|
-| Memory | 17 TB max/group | < 12 TB | ≥ 12 TB |
-| CPUs | varies by partition | < 4,000 | ≥ 4,000 |
-| GPUs (standard) | 4/group | < 4 | = 4 |
-| GPUs (Ocelote) | 10/group | < 8 | ≥ 8 |
-
-When approaching limits, tell the user exactly what's in use, what we need, and ask whether to proceed or wait. Example: "jlbredas high_priority: 3,800/5,210 CPUs, 10.5T/17T memory. We need 460 more CPUs. Proceed or wait?"
-
-## Partition strategy
-
-**high_priority (jlbredas only):** 5,210 CPU limit, 0 GPU. Fastest queue start — use for CPU jobs. Requires `--partition=high_priority --qos=user_qos_jlbredas --account=jlbredas`.
-
-**standard:** 3,290 CPU limit, 4 GPU limit. GPU jobs (Ocelote P100) or when high_priority is full. Spread load across backup accounts. Requires `--partition=standard --account=<account>` (or `gpu_standard` for GPU).
-
-**windfall:** free, no allocation consumed, preemptible. Non-urgent or test jobs. Omit `--account`.
-
-## Modules
-
-```bash
-module load lammps/7Feb2024     # auto-loads gnu13, openmpi5
-module load gnu13/13.2.0        # explicit (for safety)
-module load openmpi5/5.0.3
-module load cuda12/12.5         # GPU only
-```
-
-## SLURM templates
-
-**🛑 BEFORE adapting these — `grep -r "module load" /xdisk/ssaiev/` and copy the user's
-own working submit.slurm verbatim. The user has dozens of completed simulations on this
-cluster; their submit.slurm files are the source of truth, this template is the fallback.**
-
-**Canonical working launch pattern (verified from user's production runs):**
-- `module load lammps/7Feb2024` ALONE — auto-pulls correct gnu/openmpi/python deps.
-- Do **not** explicitly `module load gnu13/...` or `openmpi5/...`. Cluster has changed
-  versions over time (currently `gnu13/13.2.0` + `openmpi5/5.0.5`); explicit version
-  pins go stale and break the load.
-- Reference: `/xdisk/ssaiev/ssaiev1/ONR_2026/processing_clone/claude_work/mixed_systems/
-  equilibration/poly_2e_ampt/1_3_dioxane/submit.slurm`
-
-### Puma CPU 64-core (high_priority) — systems < 95k atoms
-
-```bash
-#!/bin/bash
-#SBATCH --job-name=JOBNAME
-#SBATCH --nodes=1
-#SBATCH --ntasks=64
-#SBATCH --mem=100gb
-#SBATCH --time=220:00:00
-#SBATCH --account=jlbredas
-#SBATCH --partition=high_priority
-#SBATCH --qos=user_qos_jlbredas
-#SBATCH --output=%x_%j.log
-#SBATCH --error=%x_%j.err
-
-export PGI_FASTMATH_CPU=sandybridge
-ulimit -l unlimited
-cd $SLURM_SUBMIT_DIR
-
-module load lammps/7Feb2024     # <-- ONE line.  Auto-loads gnu13 + openmpi5.
-
-mpirun -np 64 lmp_mpi -in INPUT.in -log results.out
-```
-
-### Puma CPU 92-core — systems ~100k atoms
-
-Same as above with `--ntasks=92`, `--mem=200gb`, `mpirun -np 92`.
-
-### Ocelote GPU (P100) — systems > 95k atoms
-
-```bash
-#!/bin/bash
-#SBATCH --job-name=JOBNAME
-#SBATCH --nodes=1
-#SBATCH --ntasks=8
-#SBATCH --mem=50gb
-#SBATCH --time=220:00:00
-#SBATCH --partition=gpu_standard
-#SBATCH --account=jlbredas
-#SBATCH --gres=gpu:1
-#SBATCH --output=%x_%j.log
-#SBATCH --error=%x_%j.err
-
-export PGI_FASTMATH_CPU=sandybridge
-ulimit -l unlimited
-cd $SLURM_SUBMIT_DIR
-
-module load lammps/7Feb2024     # ONE line — auto-loads gnu13 + openmpi5
-module load cuda12/12.5
-
-mpirun -np 8 lmp_mpi -sf gpu -pk gpu 1 binsize 12.0 pair/only off -in INPUT.in -log results.out
-```
-
-### If `module load lammps/...` fails
-
-Some lammps module versions transitively pull deps that may have been removed by cluster
-admins (e.g., 2026-04-29: both `lammps/7Feb2024` and `lammps/22Jul2025` transitively
-required `python/3.8` which had been deleted, breaking ALL system lammps loads).
-**DO NOT install LAMMPS yourself (conda, source build, etc.)** — see RULE #1 in CLAUDE.md.
-
-If a load fails:
-1. Try the OTHER lammps version (`lammps/22Jul2025` ↔ `lammps/7Feb2024`).
-2. **Switch to the user-build LAMMPS** at `<binaries.lammps_fallback from molagent.json>`. It is
-   a regular LAMMPS binary, drop-in replacement, runs on the same CPU partition. Loads:
-   ```
-   module load gnu13/13.2.0
-   module load openmpi5/5.0.5
-   module load cuda12/12.5     # for libcudart / libcufft (dynamic libs only)
-   mpirun -np N <binaries.lammps_fallback from molagent.json> -in INPUT.in -log results.out
-   ```
-   See `steering/knowledge/lammps.md` for the full canonical pattern.
-3. If the user build also fails (unlikely), report the exact failing message and ASK
-   the user before doing anything else.
-
-### Key limits
-
-- Ocelote: max 28 CPUs/node (NEVER request 32+)
-- Puma: max 94 CPUs/node
-- Max walltime: 240 h (10 days) — request 220 h
-- DO NOT use Puma V100S for LAMMPS — only 5.3 ns/day at 142k atoms (Ocelote P100 gets 8.8)
-
-## Storage
-
-- `<user-home>` — 50 GB personal
-- `/xdisk/ssaiev` — temporary group (up to 20 TB, 300 days)
-- `/groups/jlbredas` — 500 GB group shared
-- NOT backed up
+`va` (allocation), `job-limits <account>` (CPU/memory/GPU vs limits),
+`squeue -u <user>` (queue), `uquota` (storage). These are recorded in
+`cluster.preflight` — read them from there, do not hardcode them.

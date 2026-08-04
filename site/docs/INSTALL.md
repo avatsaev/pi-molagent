@@ -99,11 +99,18 @@ pi install ./pi-molagent
 After install, create your `molagent.json`:
 
 ```bash
-/molagent:init
+/molagent:init --global     # ~/.pi/agent/molagent.json — applies from every directory
+/molagent:init              # <cwd>/.pi/molagent.json — this project only
 ```
 
-This runs in pi and writes a starter config to `.pi/molagent.json` with
-auto-discovered binary paths. Edit the file to fill in cluster-specific paths.
+This runs in pi and writes a starter config with auto-discovered binary paths.
+Edit the file to fill in cluster-specific paths.
+
+**Use `--global` unless you specifically want a per-project override.** A config
+written without it is only found while pi's working directory is that project;
+run pi anywhere else and molagent silently falls back to built-in defaults,
+which carry no LigParGen paths — `ligpargen-from-mol` and `opls-pipeline` then
+fail at job submission. `/molagent:doctor` reports which file was loaded.
 
 ### Config file location
 
@@ -112,7 +119,7 @@ molagent searches for config in this order (first found wins):
 1. `$MOLAGENT_CONFIG` (env var — absolute path)
 2. `.molagent.json` or `molagent.json` in the current directory
 3. `.pi/molagent.json` in the current directory
-4. `~/.pi/agent/molagent.json` (global user config)
+4. `~/.pi/agent/molagent.json` (global user config — what `--global` writes)
 
 ### UArizona Puma (ssaiev / jlbredas group)
 

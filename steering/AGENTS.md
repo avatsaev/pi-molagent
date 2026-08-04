@@ -183,9 +183,11 @@ Project-specific agent rules and memories belong in `./AGENTS.md` at your projec
 
 ## Tool-specific quick refs (load on demand)
 
-- **HPC** (partitions `high_priority` > `standard` > `windfall`, `va` + `job-limits`
-  before every submit, 220 h walltime):
+- **HPC** (where site facts live in config, discovering your site's values,
+  preflight verdicts, SLURM template, module discipline):
   `$MOLAGENT_PKG_ROOT/steering/knowledge/hpc.md` — load with `/hpc`.
+  Accounts, partitions, QOS and limits are **not** in that file — they are in
+  `molagent.json` under `cluster.*` and `runner.slurm.*`. Never hardcode them.
 - **LAMMPS** (OPLS defaults, binary table, crashes, recovery, polymer-solvent merge):
   `$MOLAGENT_PKG_ROOT/steering/knowledge/lammps.md` — load with `/lammps`.
 - **Gaussian** — split across two references; load whichever matches the task:

@@ -88,7 +88,7 @@ Controls how SLURM jobs are submitted or whether they run locally.
 | `account` | — | SLURM account (`#SBATCH --account`) |
 | `default_partition` | `high_priority` | Primary partition |
 | `qos` | — | QOS string (omit to use cluster default) |
-| `fallback_partitions` | `["standard","windfall"]` | In order; used by skill docs |
+| `fallback_partitions` | `["standard"]` | In order. Reported by the preflight when the primary partition is full; never auto-selected — the user chooses |
 | `submitter` | `sbatch` | sbatch binary or wrapper script |
 | `max_walltime_h` | `240` | Hard cap used in validation |
 | `request_walltime_h` | `220` | Walltime written into job scripts |
