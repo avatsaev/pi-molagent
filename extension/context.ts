@@ -168,9 +168,10 @@ const ASK_DIRECTIVE = [
   "  mention it afterwards. Reporting an assumption after acting is not asking, and",
   "  neither is asking permission to run a command whose values you already invented.",
   "  NEVER PRODUCE A SKILL'S OUTPUT YOURSELF. If a skill is not ready, you may not",
-  "  hand-write what it would have produced — no force fields, charges, geometries or",
-  "  data files from memory, however well you know the molecule. Recall is not a",
-  "  substitute for a tool, and a plausible file is worse than no file.",
+  "  hand-write what it would have produced — no force fields, atom types, charges,",
+  "  geometries or data files from memory, however well you know the molecule. Recall",
+  "  is not a substitute for a tool, and a plausible file is worse than no file. A",
+  "  hedged version is no compromise: the caveat does not survive into the next turn.",
   "  CONFIG BEATS THE FILESYSTEM. Finding a binary, container or directory on disk is",
   "  not configuration. If a key is unset, it is unset, whatever `ls` shows.",
 ];
