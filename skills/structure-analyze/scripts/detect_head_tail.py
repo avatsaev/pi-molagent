@@ -70,8 +70,8 @@ def bfs_dist(adj, s):
 
 
 def find_candidates(atoms, bonds):
-    """Aromatic C with exactly 1 H substituent and 2 aromatic ring-neighbors."""
-    # Aromatic atoms = participate in any 'ar'/'Ar'/'2' bond
+    """Aromatic C with exactly 1 H substituent and 2 conjugated ring-neighbors."""
+    # Atoms participating in an aromatic or double bond.
     ar_atoms = set()
     for bd in bonds:
         if bd['order'] in ('ar', 'Ar', '2'):
@@ -80,6 +80,30 @@ def find_candidates(atoms, bonds):
     adj = defaultdict(set)
     for bd in bonds:
         adj[bd['a']].add(bd['b']); adj[bd['b']].add(bd['a'])
+
+    # Ring heteroatoms must count as conjugated neighbours even though they
+    # never carry an aromatic or double bond.
+    #
+    # In a Kekule-style mol2 -- which is what most builders emit -- a thiophene
+    # is written C=C-S-C=C with the two C-S bonds as plain single bonds. The
+    # sulfur therefore never enters ar_atoms, so requiring every non-H
+    # neighbour to be in ar_atoms rejected EVERY alpha-carbon of EVERY
+    # thiophene: each one is bonded to that sulfur. Only beta-carbons survived.
+    #
+    # For conjugated polymers the alpha position IS the polymerization site, so
+    # the detector could not return a correct head/tail for the entire molecule
+    # class this toolchain exists to handle. It silently returned beta-carbons
+    # and side-group carbons instead, which build without error.
+    #
+    # A heteroatom bridging two conjugated atoms is part of the conjugated ring
+    # regardless of how its bonds are written.
+    hetero_ring = set()
+    for aid, a in atoms.items():
+        if element_of(a) in ('S', 'N', 'O', 'Se'):
+            conj_nbrs = [n for n in adj[aid] if n in ar_atoms]
+            if len(conj_nbrs) >= 2:
+                hetero_ring.add(aid)
+    conjugated = ar_atoms | hetero_ring
 
     cands = []
     for aid, a in atoms.items():
@@ -90,9 +114,9 @@ def find_candidates(atoms, bonds):
         nbr_ids = list(adj[aid])
         h_nbrs = [n for n in nbr_ids if element_of(atoms[n]) == 'H']
         non_h = [n for n in nbr_ids if element_of(atoms[n]) != 'H']
-        # Aromatic C with 1 H + exactly 2 non-H neighbors that are aromatic
+        # Conjugated C with 1 H + exactly 2 non-H neighbours, all conjugated
         if len(h_nbrs) == 1 and len(non_h) == 2:
-            if all(n in ar_atoms for n in non_h):
+            if all(n in conjugated for n in non_h):
                 cands.append(aid)
     return cands, adj
 
