@@ -127,17 +127,20 @@ ${slurm_partition_block}
 #SBATCH --mem=4gb
 #SBATCH --time=02:00:00
 
-# LAMMPS module: pick whichever binary the system module provides.
-# Order: system lmp_mpi (Puma + Ocelote) → system lmp → user-build fallback.
-module load lammps/7Feb2024 2>/dev/null
+# LAMMPS module(s) from the config (cluster.extra_modules + binaries.lammps_module).
+${module_block}
+# Then pick whichever binary is available: lmp_mpi -> lmp -> configured fallback
+# (binaries.lammps_fallback).
 if command -v lmp_mpi >/dev/null 2>&1; then
     LMP=lmp_mpi
 elif command -v lmp >/dev/null 2>&1; then
     LMP=lmp
+elif [ -x "${lammps_fallback}" ]; then
+    LMP="${lammps_fallback}"
 else
-    # Last-resort user build (Puma-only; Ocelote lacks libpng16).
-    module load gnu13 openmpi5 cuda12 2>/dev/null || true
-    LMP=/home/u20/ssaiev/lammps_kokkos/bin/lmp
+    echo "ERROR: no LAMMPS binary. Set binaries.lammps_module or" >&2
+    echo "       binaries.lammps_fallback in molagent.json." >&2
+    exit 2
 fi
 
 cd $$SLURM_SUBMIT_DIR
@@ -228,29 +231,89 @@ def write_scan_inputs(out_dir, data_filename, scan_atoms,
     slurm = Template(SLURM_TEMPLATE).substitute(
         name=name,
         slurm_partition_block=_slurm_partition_block(),
+        module_block=_module_block(),
+        lammps_fallback=_lammps_fallback(),
     )
     (out_dir / "submit.slurm").write_text(slurm)
 
 
-def _slurm_partition_block():
-    """Return SLURM partition/qos/account directives.
+def _molagent_config():
+    """Effective molagent config, or {} when unavailable."""
+    import json, os as _os
+    path = _os.environ.get("MOLAGENT_EFFECTIVE_CONFIG")
+    if not path or not _os.path.isfile(path):
+        return {}
+    try:
+        with open(path) as fh:
+            return json.load(fh)
+    except (OSError, ValueError):
+        return {}
 
-    Override via env var LAMMPS_PIPELINE_PARTITION:
-      - unset (default): high_priority + user_qos_jlbredas + jlbredas
-      - "windfall": windfall + windfall account, no QOS
-      - "standard": standard partition + jlbredas account, no QOS
+
+def _slurm_partition_block():
+    """Return SLURM partition/qos/account directives, from molagent.json.
+
+    Values come from runner.slurm.* (default_partition / qos / account); a
+    directive is emitted only when its value is non-empty, so a site without
+    accounting gets a partition line alone.
+
+    LAMMPS_PIPELINE_PARTITION still selects WHICH partition is used:
+      - unset            -> runner.slurm.default_partition (+ qos + account)
+      - any other value  -> that partition name, taken literally, with the
+                            configured account but no qos (a non-default
+                            partition rarely accepts the default qos)
     """
     import os as _os
-    p = (_os.environ.get("LAMMPS_PIPELINE_PARTITION") or "high_priority").lower()
-    if p == "windfall":
-        return ("#SBATCH --partition=windfall\n"
-                "#SBATCH --account=windfall")
-    if p == "standard":
-        return ("#SBATCH --partition=standard\n"
-                "#SBATCH --account=jlbredas")
-    return ("#SBATCH --partition=high_priority\n"
-            "#SBATCH --qos=user_qos_jlbredas\n"
-            "#SBATCH --account=jlbredas")
+    slurm = (_molagent_config().get("runner") or {}).get("slurm") or {}
+    default_partition = slurm.get("default_partition") or ""
+    account = slurm.get("account") or ""
+    qos = slurm.get("qos") or ""
+
+    override = (_os.environ.get("LAMMPS_PIPELINE_PARTITION") or "").strip()
+    if override:
+        partition, qos = override, ""
+    else:
+        partition = default_partition
+
+    if not partition:
+        raise SystemExit(
+            "ERROR: no SLURM partition for the LAMMPS stage. Set "
+            "runner.slurm.default_partition in molagent.json (then run "
+            "/molagent:doctor), or export LAMMPS_PIPELINE_PARTITION=<name>.")
+
+    lines = ["#SBATCH --partition=%s" % partition]
+    if account:
+        lines.append("#SBATCH --account=%s" % account)
+    if qos:
+        lines.append("#SBATCH --qos=%s" % qos)
+    return "\n".join(lines)
+
+
+def _module_block():
+    """`module load` lines for the LAMMPS job, from the config.
+
+    cluster.extra_modules first, then binaries.lammps_module. Emits nothing when
+    no module is configured, in which case the job relies on lammps being on
+    PATH (the template still falls back through lmp_mpi -> lmp).
+    """
+    cfg = _molagent_config()
+    cluster = cfg.get("cluster") or {}
+    binaries = cfg.get("binaries") or {}
+    load = cluster.get("module_load_cmd") or "module load"
+    lines = ["%s %s 2>/dev/null || true" % (load, m)
+             for m in (cluster.get("extra_modules") or [])]
+    mod = binaries.get("lammps_module")
+    if mod:
+        lines.append("%s %s 2>/dev/null || true" % (load, mod))
+    else:
+        lines.append("# No binaries.lammps_module configured; relying on PATH. "
+                     "Run `module avail lammps` and set it in molagent.json.")
+    return "\n".join(lines)
+
+
+def _lammps_fallback():
+    """Absolute fallback binary from binaries.lammps_fallback, else empty."""
+    return ((_molagent_config().get("binaries") or {}).get("lammps_fallback") or "")
 
 
 def _rewrite_box_size(data_path, box_size):

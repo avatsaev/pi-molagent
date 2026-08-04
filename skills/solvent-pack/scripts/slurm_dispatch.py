@@ -1,11 +1,10 @@
 """
 solvent-pack: SLURM dispatch.
 
-Renders the SLURM template and (optionally) sbatch-submits.  Before
-submission, runs a `va` + `job-limits` preflight per the user's UArizona
-HPC rules (~/.claude/CLAUDE.md).  Per RULE-#1 we DO NOT install / swap
-modules: the template loads `lammps/7Feb2024` (and only that) as the
-user's verified working invocation.
+Renders the SLURM template and (optionally) sbatch-submits, running an
+allocation preflight first where the site provides one. Scheduler settings and
+the module list come from molagent.json (runner.slurm.*, cluster.extra_modules,
+binaries.lammps_module); modules are never installed or swapped.
 """
 import os
 import shlex
@@ -17,10 +16,56 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 TEMPLATE = os.path.join(HERE, 'pack_submit.slurm.tmpl')
 
 
-# Default partition / QoS / account for jlbredas.
-DEFAULT_PARTITION = 'high_priority'
-DEFAULT_QOS       = 'user_qos_jlbredas'
-DEFAULT_ACCOUNT   = 'jlbredas'
+def _config():
+    """Load the effective molagent config. Returns {} when it is unavailable."""
+    import json
+    path = os.environ.get('MOLAGENT_EFFECTIVE_CONFIG')
+    if not path or not os.path.isfile(path):
+        return {}
+    try:
+        with open(path) as fh:
+            return json.load(fh)
+    except (OSError, ValueError):
+        return {}
+
+
+def _slurm_cfg(key, default=''):
+    """runner.slurm.<key> from the config, else default."""
+    cfg = _config()
+    return ((cfg.get('runner') or {}).get('slurm') or {}).get(key, default) or default
+
+
+# Scheduler settings come from molagent.json (runner.slurm.*). An empty value
+# means "omit that directive", which is valid on sites without accounting.
+DEFAULT_PARTITION = _slurm_cfg('default_partition')
+DEFAULT_QOS       = _slurm_cfg('qos')
+DEFAULT_ACCOUNT   = _slurm_cfg('account')
+
+
+def module_block():
+    """`module load` lines for the generated job, from the config.
+
+    cluster.extra_modules are loaded first (site prerequisites such as compilers),
+    then binaries.lammps_module. When no LAMMPS module is configured, emit a
+    commented probe hint instead of guessing a module name: the job then relies on
+    lammps already being on PATH, and the hint tells the user what to configure.
+    """
+    cfg = _config()
+    cluster = cfg.get('cluster') or {}
+    binaries = cfg.get('binaries') or {}
+    load = cluster.get('module_load_cmd') or 'module load'
+    lines = []
+    for mod in (cluster.get('extra_modules') or []):
+        lines.append(f'{load} {mod}')
+    lammps_mod = binaries.get('lammps_module')
+    if lammps_mod:
+        lines.append(f'{load} {lammps_mod}')
+    else:
+        lines.append(
+            '# No binaries.lammps_module configured: relying on lammps being on '
+            'PATH.\n# To pin one, run `module avail lammps` and set '
+            'binaries.lammps_module in molagent.json.')
+    return '\n'.join(lines)
 
 
 def render_slurm(workdir,
@@ -43,19 +88,32 @@ def render_slurm(workdir,
 
     # Pure str.format won't help here because the template has many
     # literal $-vars from SLURM.  Use sentinel ${NAME} markers.
+    # Allocation directives: emit a line only when the value is non-empty, so a
+    # site without accounting does not get a broken `#SBATCH --account=`.
+    alloc = []
+    if partition:
+        alloc.append(f'#SBATCH --partition={partition}')
+    else:
+        raise SystemExit(
+            'ERROR: no SLURM partition. Set runner.slurm.default_partition in '
+            'molagent.json (then run /molagent:doctor), or pass partition=.')
+    if account:
+        alloc.append(f'#SBATCH --account={account}')
+    if qos:
+        alloc.append(f'#SBATCH --qos={qos}')
+
     fields = {
-        'JOB_NAME':   job_name,
-        'NODES':      str(nodes),
-        'NTASKS':     str(ntasks),
-        'MEM':        mem,
-        'WALLTIME':   walltime,
-        'PARTITION':  partition,
-        'QOS':        qos,
-        'ACCOUNT':    account,
-        'INPUT_YAML': input_yaml,
-        'WORKDIR':    workdir,
-        'PACK_PY':    os.path.join(HERE, 'pack.py'),
-        'EXTRA_ENV':  (extra_env or ''),
+        'JOB_NAME':     job_name,
+        'NODES':        str(nodes),
+        'NTASKS':       str(ntasks),
+        'MEM':          mem,
+        'WALLTIME':     walltime,
+        'SBATCH_ALLOC': '\n'.join(alloc),
+        'MODULE_BLOCK': module_block(),
+        'INPUT_YAML':   input_yaml,
+        'WORKDIR':      workdir,
+        'PACK_PY':      os.path.join(HERE, 'pack.py'),
+        'EXTRA_ENV':    (extra_env or ''),
     }
 
     out = tmpl
@@ -78,7 +136,10 @@ def preflight_va_joblimits(account=DEFAULT_ACCOUNT, verbose=True):
     """
     if verbose:
         print(f"\n  HPC preflight:")
-    for cmd in (['va'], ['job-limits', account]):
+    probes = [['va']]
+    if account:
+        probes.append(['job-limits', account])
+    for cmd in probes:
         try:
             r = subprocess.run(cmd, capture_output=True, text=True,
                                timeout=30)

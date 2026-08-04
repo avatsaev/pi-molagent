@@ -55,13 +55,13 @@ overwritten by DFT CM5).
 
 ```bash
 # Phase A (login) — design + carve + submit LigParGen SLURM
-bash ~/.claude/skills/opls-pipeline/scripts/09_run_pipeline.sh \
+bash opls-pipeline/scripts/09_run_pipeline.sh \
     molecule.mol2 workdir/ --partition hp --resname-prefix MOL
 
 # Wait for SLURM: squeue -u $USER
 
 # Phase B (login) — validate + compress + stitch + write final
-bash ~/.claude/skills/opls-pipeline/scripts/09b_finalize.sh \
+bash opls-pipeline/scripts/09b_finalize.sh \
     workdir/ --R 2 --best-available
 ```
 
@@ -75,48 +75,48 @@ All in `scripts/`. Numbered roughly in order of invocation.
 
 ### User-facing drivers
 
-| Script | Role |
-|---|---|
-| `09_run_pipeline.sh` | Phase A: design + carve + submit LigParGen |
-| `09b_finalize.sh` | Phase B: validate + compress + VMD + stitch + write final |
+| Script               | Role                                                      |
+| -------------------- | --------------------------------------------------------- |
+| `09_run_pipeline.sh` | Phase A: design + carve + submit LigParGen                |
+| `09b_finalize.sh`    | Phase B: validate + compress + VMD + stitch + write final |
 
 ### Design & fragmentation
 
-| Script | Role |
-|---|---|
-| `08_auto_design.py` | Chooses cuts + bridge fragments. Writes `design.json` |
-| `03_fragment_v2.py` | Carves one fragment with cap-H placement |
+| Script                 | Role                                                                                         |
+| ---------------------- | -------------------------------------------------------------------------------------------- |
+| `08_auto_design.py`    | Chooses cuts + bridge fragments. Writes `design.json`                                        |
+| `03_fragment_v2.py`    | Carves one fragment with cap-H placement                                                     |
 | `04_preflight_cuts.py` | Graph-only validator (coverage + 2R+1 cap separation + size cap). **Must PASS before SLURM** |
 
 ### Topology perception
 
-| Script | Role |
-|---|---|
-| `10_vmd_convert.sh` | VMD on original mol2 → LAMMPS data (fragmented path) |
+| Script                  | Role                                                                                     |
+| ----------------------- | ---------------------------------------------------------------------------------------- |
+| `10_vmd_convert.sh`     | VMD on original mol2 → LAMMPS data (fragmented path)                                     |
 | `15_vmd_whole_typed.sh` | VMD on original mol2 + rename atom types to chem-env after `guessimpropers` (whole path) |
 
 ### Force-field application
 
-| Script | Role |
-|---|---|
-| `06_index_merge.py` | Compressor: reads LigParGen `.lmp`, collapses redundant types, writes `FF.txt` + named mol2 + reduced `.lmp` |
-| `11_apply_ff.py` | Fill VMD skeleton's coeff sections by chem-env name match against `FF.txt` (whole path). Writes cvff impropers with integer `d, n` |
-| `12_stitch_v2.py` | Multi-fragment assembler (fragmented path). Reference skeleton for topology + box; coefficients from each fragment's reduced `.lmp` via trusted-zone logic. `--best-available` = deepest trusted wins; `--zero-fill-missing` = zero coeffs for instances no fragment covers (with `MISSES.txt` report) |
-| `16_fix_masses.py` | Replace VMD's isotope-rounded masses with LigParGen atomic weights (whole path) |
-| `17_fix_improper_centers.py` | For every improper, verify the atom at position 1 is the one bonded to the other three (the true sp2 centre). If not, reorder. Required for `improper_style harmonic`/`class2`. Applied to both paths |
-| `18_export_FF_from_lmp.py` | Parse a `final.lmp` and emit a name-keyed `FF.txt`. Lossless round-trip for both paths |
-| `19_round_trip.sh` | `final.mol2 + final.FF.txt → new final.lmp` via VMD + `11_apply_ff` + `17_fix_improper_centers` + `16_fix_masses`. ≤ 0.03 kcal/mol drift (text-float rounding) |
-| `21_expand_types.py` | Expand a LAMMPS data file so every atom/bond/angle/dihedral/improper instance becomes its own type. Bridge between stitched fragmented file (merged types) and `22_compress_nharmonic.py` |
-| `22_compress_nharmonic.py` | Sibling of `06_index_merge.py`: chem-env grouping + name assignment **without** dihedral Fourier→nharmonic conversion (stitched data is already nharmonic; a second conversion corrupts it). Gives the fragmented output the whole-path shape (~30 atom types for Y6 vs. 11 from bare stitch) |
+| Script                       | Role                                                                                                                                                                                                                                                                                                   |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `06_index_merge.py`          | Compressor: reads LigParGen `.lmp`, collapses redundant types, writes `FF.txt` + named mol2 + reduced `.lmp`                                                                                                                                                                                           |
+| `11_apply_ff.py`             | Fill VMD skeleton's coeff sections by chem-env name match against `FF.txt` (whole path). Writes cvff impropers with integer `d, n`                                                                                                                                                                     |
+| `12_stitch_v2.py`            | Multi-fragment assembler (fragmented path). Reference skeleton for topology + box; coefficients from each fragment's reduced `.lmp` via trusted-zone logic. `--best-available` = deepest trusted wins; `--zero-fill-missing` = zero coeffs for instances no fragment covers (with `MISSES.txt` report) |
+| `16_fix_masses.py`           | Replace VMD's isotope-rounded masses with LigParGen atomic weights (whole path)                                                                                                                                                                                                                        |
+| `17_fix_improper_centers.py` | For every improper, verify the atom at position 1 is the one bonded to the other three (the true sp2 centre). If not, reorder. Required for `improper_style harmonic`/`class2`. Applied to both paths                                                                                                  |
+| `18_export_FF_from_lmp.py`   | Parse a `final.lmp` and emit a name-keyed `FF.txt`. Lossless round-trip for both paths                                                                                                                                                                                                                 |
+| `19_round_trip.sh`           | `final.mol2 + final.FF.txt → new final.lmp` via VMD + `11_apply_ff` + `17_fix_improper_centers` + `16_fix_masses`. ≤ 0.03 kcal/mol drift (text-float rounding)                                                                                                                                         |
+| `21_expand_types.py`         | Expand a LAMMPS data file so every atom/bond/angle/dihedral/improper instance becomes its own type. Bridge between stitched fragmented file (merged types) and `22_compress_nharmonic.py`                                                                                                              |
+| `22_compress_nharmonic.py`   | Sibling of `06_index_merge.py`: chem-env grouping + name assignment **without** dihedral Fourier→nharmonic conversion (stitched data is already nharmonic; a second conversion corrupts it). Gives the fragmented output the whole-path shape (~30 atom types for Y6 vs. 11 from bare stitch)          |
 
 ### Output formatting & validation
 
-| Script | Role |
-|---|---|
-| `13_write_named_mol2.py` | mol2 with chem-env atom names + original bond orders |
-| `01_validate_topology.py` | LigParGen output sanity check |
-| `07_charges_from_log.py` | Import Gaussian Hirshfeld-CM5 charges via graph isomorphism (fixes per-fragment CM1A-LBCC issue) |
-| `bench_whole_vs_fragmented.py` | Per-instance regression comparator |
+| Script                         | Role                                                                                             |
+| ------------------------------ | ------------------------------------------------------------------------------------------------ |
+| `13_write_named_mol2.py`       | mol2 with chem-env atom names + original bond orders                                             |
+| `01_validate_topology.py`      | LigParGen output sanity check                                                                    |
+| `07_charges_from_log.py`       | Import Gaussian Hirshfeld-CM5 charges via graph isomorphism (fixes per-fragment CM1A-LBCC issue) |
+| `bench_whole_vs_fragmented.py` | Per-instance regression comparator                                                               |
 
 ---
 
@@ -180,7 +180,7 @@ LigParGen ships **CM1A-LBCC** charges. For OPLS-AA accuracy in conjugated
 systems, replace with DFT-derived **CM5** charges:
 
 1. Generate a Gaussian `M06-2X / 6-31G**` single-point with `pop=Hirshfeld
-   geom=connectivity` (or reuse a cached log).
+geom=connectivity` (or reuse a cached log).
 2. Run [`dft-charges`](dft-charges.md) on the `final.mol2` + `final.lmp`.
 
 `dft-charges` does Weisfeiler–Lehman atom-graph isomorphism to map cached

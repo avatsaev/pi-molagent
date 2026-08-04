@@ -4,9 +4,7 @@
 #SBATCH --ntasks=@@NTASKS@@
 #SBATCH --mem=@@MEM@@
 #SBATCH --time=@@WALLTIME@@
-#SBATCH --account=@@ACCOUNT@@
-#SBATCH --partition=@@PARTITION@@
-#SBATCH --qos=@@QOS@@
+@@SBATCH_ALLOC@@
 #SBATCH --output=pack_%j.log
 #SBATCH --error=pack_%j.err
 
@@ -15,10 +13,10 @@ set -e
 cd "@@WORKDIR@@"
 
 # -- modules -----------------------------------------------------------------
-# Single load.  lammps/7Feb2024 is the user's verified working invocation
-# (~/.claude/CLAUDE.md RULE #1; ~/.claude/knowledge/lammps.md). It ships
-# a Python runtime with numpy, so no separate python module is needed.
-module load lammps/7Feb2024
+# Module list comes from the config (cluster.extra_modules + binaries.lammps_module).
+# The LAMMPS module is expected to ship a Python runtime with numpy, so no
+# separate python module is loaded. Do not swap modules without re-verifying.
+@@MODULE_BLOCK@@
 
 @@EXTRA_ENV@@
 

@@ -43,8 +43,30 @@ mkdir -p "$STEP"
 # Run it as a SLURM job (not on the orchestrator/login node); wait and check success.
 # (Header mirrors the LAMMPS run.sh convention in 02_setup_jobs.py.)
 echo "[step04] 01_merge_ff (SLURM job — keeps the login node clean)"
+# Allocation from molagent.json (runner.slurm.*); flags omitted when unset.
+eval "$(python3 - "${MOLAGENT_EFFECTIVE_CONFIG:-}" <<'PYCFG'
+import json, sys
+p = sys.argv[1] if len(sys.argv) > 1 else ""
+cfg = {}
+if p:
+    try:
+        cfg = json.load(open(p))
+    except Exception:
+        cfg = {}
+s = (cfg.get("runner") or {}).get("slurm") or {}
+def q(v): return "'" + str(v or "").replace("'", "'\\''") + "'"
+print("SL_PARTITION=" + q(s.get("default_partition")))
+print("SL_ACCOUNT="   + q(s.get("account")))
+print("SL_QOS="       + q(s.get("qos")))
+PYCFG
+)"
+if [ -z "$SL_PARTITION" ]; then
+    echo "[step04] ERROR: no SLURM partition. Set runner.slurm.default_partition in molagent.json." >&2
+    exit 2
+fi
 MERGE_JID=$(sbatch --parsable \
-    --job-name=pcsp_merge --partition=high_priority --account=jlbredas --qos=user_qos_jlbredas \
+    --job-name=pcsp_merge --partition="$SL_PARTITION" \
+    ${SL_ACCOUNT:+--account="$SL_ACCOUNT"} ${SL_QOS:+--qos="$SL_QOS"} \
     --nodes=1 --ntasks=1 --mem=8gb --time=00:40:00 \
     --output="$STEP/merge_%j.log" --error="$STEP/merge_%j.err" \
     --wrap="source ~/miniconda3/etc/profile.d/conda.sh 2>/dev/null; conda activate base 2>/dev/null; exec python3 '$SCRIPT_DIR/01_merge_ff.py' '$WORKDIR'")

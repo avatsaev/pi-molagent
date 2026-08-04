@@ -27,6 +27,7 @@ Usage:
 """
 import argparse
 import json
+import os
 import math
 import sys
 from pathlib import Path
@@ -168,22 +169,81 @@ def write_gjf(out_path, template_lines, coords, dihedral_atoms, chkname):
 SLURM_TEMPLATE = """#!/bin/bash
 #SBATCH --job-name=g16_{label}
 #SBATCH --output=slurm-%j.out
-#SBATCH --partition=high_priority
-#SBATCH --qos=user_qos_jlbredas
-#SBATCH --account=jlbredas
+{alloc_block}
 #SBATCH --nodes=1
 #SBATCH --ntasks=32
 #SBATCH --cpus-per-task=1
 #SBATCH --mem=58gb
-#SBATCH --time=220:00:00
+#SBATCH --time={walltime}
 
-module load gaussian/g16
-export GAUSS_SCRDIR=/tmp/$SLURM_JOB_ID
+{module_block}
+export GAUSS_SCRDIR={scratch_dir}
 mkdir -p $GAUSS_SCRDIR
 cd $SLURM_SUBMIT_DIR
 g16 < scan.gjf > scan.log
 echo "DONE"
 """
+
+
+def _molagent_config():
+    """Effective molagent config, or {} when unavailable."""
+    path = os.environ.get("MOLAGENT_EFFECTIVE_CONFIG")
+    if not path or not os.path.isfile(path):
+        return {}
+    try:
+        with open(path) as fh:
+            return json.load(fh)
+    except (OSError, ValueError):
+        return {}
+
+
+def _job_env():
+    """Allocation directives, module lines, walltime and scratch dir from config.
+
+    A directive is emitted only when its value is non-empty, so a site without
+    accounting gets a partition line alone. Walltime keeps the pipeline's 220 h
+    request but is capped by runner.slurm.max_walltime_h when that is lower.
+    """
+    cfg = _molagent_config()
+    slurm = (cfg.get("runner") or {}).get("slurm") or {}
+    cluster = cfg.get("cluster") or {}
+    binaries = cfg.get("binaries") or {}
+
+    partition = slurm.get("default_partition") or ""
+    if not partition:
+        raise SystemExit(
+            "ERROR: no SLURM partition for the Gaussian scans. Set "
+            "runner.slurm.default_partition in molagent.json, then run "
+            "/molagent:doctor.")
+    alloc = ["#SBATCH --partition=%s" % partition]
+    if slurm.get("account"):
+        alloc.append("#SBATCH --account=%s" % slurm["account"])
+    if slurm.get("qos"):
+        alloc.append("#SBATCH --qos=%s" % slurm["qos"])
+
+    load = cluster.get("module_load_cmd") or "module load"
+    mods = ["%s %s" % (load, m) for m in (cluster.get("extra_modules") or [])]
+    gmod = binaries.get("gaussian_module")
+    if gmod:
+        mods.append("%s %s" % (load, gmod))
+    else:
+        mods.append("# No binaries.gaussian_module configured; relying on g16 "
+                    "being on PATH. Run `module avail gaussian` and set it.")
+
+    hours = 220
+    cap = slurm.get("max_walltime_h")
+    if isinstance(cap, (int, float)) and cap > 0:
+        hours = min(hours, int(cap))
+    req = slurm.get("request_walltime_h")
+    if isinstance(req, (int, float)) and req > 0:
+        hours = min(hours, int(req))
+
+    return {
+        "alloc_block": "\n".join(alloc),
+        "module_block": "\n".join(mods),
+        "walltime": "%d:00:00" % hours,
+        "scratch_dir": cluster.get("scratch_dir") or "/tmp/$SLURM_JOB_ID",
+    }
 
 
 def main():
@@ -225,7 +285,8 @@ def main():
         # Verify
         new_phi = compute_dihedral(new_coords[a-1][1:4], new_coords[b-1][1:4], new_coords[c-1][1:4], new_coords[dx-1][1:4])
         write_gjf(sub / "scan.gjf", template_lines, new_coords, d, f"{label}.chk")
-        (sub / "submit.slurm").write_text(SLURM_TEMPLATE.format(label=label))
+        (sub / "submit.slurm").write_text(
+            SLURM_TEMPLATE.format(label=label, **_job_env()))
         summary_jobs.append({"dihedral": d, "label": label, "dir": str(sub.resolve()),
                              "starting_phi": new_phi, "rotated_by": delta})
 

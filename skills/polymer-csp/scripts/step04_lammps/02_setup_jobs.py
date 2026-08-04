@@ -24,6 +24,38 @@ import json
 import os
 import sys
 
+
+def _molagent_config():
+    """Effective molagent config, or {} when unavailable."""
+    path = os.environ.get("MOLAGENT_EFFECTIVE_CONFIG")
+    if not path or not os.path.isfile(path):
+        return {}
+    try:
+        with open(path) as fh:
+            return json.load(fh)
+    except (OSError, ValueError):
+        return {}
+
+
+def _slurm_defaults():
+    """runner.slurm.* defaults for the CLI flags below."""
+    s = (_molagent_config().get("runner") or {}).get("slurm") or {}
+    return (s.get("default_partition") or "", s.get("account") or "", s.get("qos") or "")
+
+
+def _module_block():
+    """`module load` lines from cluster.extra_modules + binaries.lammps_module."""
+    cfg = _molagent_config()
+    cluster = cfg.get("cluster") or {}
+    load = cluster.get("module_load_cmd") or "module load"
+    lines = ["%s %s" % (load, m) for m in (cluster.get("extra_modules") or [])]
+    mod = (cfg.get("binaries") or {}).get("lammps_module")
+    if mod:
+        lines.append("%s %s" % (load, mod))
+    else:
+        lines.append("# No binaries.lammps_module configured; relying on PATH.")
+    return "\n".join(lines)
+
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 PROT_DIR = os.path.join(SCRIPT_DIR, "protocols")
 ALL_PROTOCOLS = sorted(p.replace(".in", "") for p in os.listdir(PROT_DIR) if p.endswith(".in"))
@@ -37,9 +69,13 @@ ap.add_argument("--cells", nargs="+", default=None, help="default = all step03 c
 ap.add_argument("--max-per-cell", type=int, default=None)
 ap.add_argument("--cores", type=int, default=16)
 ap.add_argument("--time", default="24:00:00")
-ap.add_argument("--partition", default="high_priority")
-ap.add_argument("--account", default="jlbredas")
-ap.add_argument("--qos", default="user_qos_jlbredas")
+_DEF_PARTITION, _DEF_ACCOUNT, _DEF_QOS = _slurm_defaults()
+ap.add_argument("--partition", default=_DEF_PARTITION,
+                help="default: runner.slurm.default_partition from molagent.json")
+ap.add_argument("--account", default=_DEF_ACCOUNT,
+                help="default: runner.slurm.account ('' omits the directive)")
+ap.add_argument("--qos", default=_DEF_QOS,
+                help="default: runner.slurm.qos ('' omits the directive)")
 args = ap.parse_args()
 WORKDIR = os.path.realpath(args.workdir)
 
@@ -60,7 +96,7 @@ def render_runsh(jobname, n_structs, protocol_name, cell, method):
 #SBATCH --output=slurm_%j.log
 #SBATCH --error=slurm_%j.err
 
-module load lammps/7Feb2024
+{_module_block()}
 BASEDIR=$SLURM_SUBMIT_DIR
 echo "START: $(date) | {protocol_name} method_{method} {cell}"
 

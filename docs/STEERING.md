@@ -71,12 +71,12 @@ so updates from `pi update` propagate automatically.
 Heavy reference documents live under `steering/knowledge/`. Load them when
 the task needs that context — not on every session (cost: each file is 100–280 lines).
 
-| Slash command | File loaded | When to use |
-|---------------|-------------|-------------|
-| `/hpc` | `steering/knowledge/hpc.md` | SLURM job submission, partitions, `va`/`job-limits` |
-| `/lammps` | `steering/knowledge/lammps.md` | LAMMPS input files, OPLS-AA defaults, crash recovery |
-| `/gaussian` | `steering/knowledge/gaussian.md` | g16 module, `%nprocshared`, `GAUSS_SCRDIR`, ω tuning |
-| `/molagent-rules` | `steering/AGENTS.md` | Re-inject full rule set mid-session |
+| Slash command     | File loaded                      | When to use                                          |
+| ----------------- | -------------------------------- | ---------------------------------------------------- |
+| `/hpc`            | `steering/knowledge/hpc.md`      | SLURM job submission, partitions, `va`/`job-limits`  |
+| `/lammps`         | `steering/knowledge/lammps.md`   | LAMMPS input files, OPLS-AA defaults, crash recovery |
+| `/gaussian`       | `steering/knowledge/gaussian.md` | g16 module, `%nprocshared`, `GAUSS_SCRDIR`, ω tuning |
+| `/molagent-rules` | `steering/AGENTS.md`             | Re-inject full rule set mid-session                  |
 
 ---
 
@@ -85,12 +85,12 @@ the task needs that context — not on every session (cost: each file is 100–2
 Lessons are the war stories behind the rules. Load them when you hit a related
 error or want full context for a RULE.
 
-| Command | File | Content |
-|---------|------|---------|
-| `/incident-log installs-and-login` | `steering/lessons/installs-and-login.md` | Incidents behind RULE #0 and #1; SLURM introspection template |
-| `/incident-log lammps-gotchas` | `steering/lessons/lammps-gotchas.md` | LAMMPS / Colvars / PLUMED debugging incidents |
-| `/incident-log verify-discipline` | `steering/lessons/verify-discipline.md` | Analysis Discipline operational tactics |
-| `/incident-log plot-discipline` | `steering/lessons/plot-discipline.md` | Figure conventions, audience-friendly polymer names, parity checklist |
+| Command                            | File                                     | Content                                                               |
+| ---------------------------------- | ---------------------------------------- | --------------------------------------------------------------------- |
+| `/incident-log installs-and-login` | `steering/lessons/installs-and-login.md` | Incidents behind RULE #0 and #1; SLURM introspection template         |
+| `/incident-log lammps-gotchas`     | `steering/lessons/lammps-gotchas.md`     | LAMMPS / Colvars / PLUMED debugging incidents                         |
+| `/incident-log verify-discipline`  | `steering/lessons/verify-discipline.md`  | Analysis Discipline operational tactics                               |
+| `/incident-log plot-discipline`    | `steering/lessons/plot-discipline.md`    | Figure conventions, audience-friendly polymer names, parity checklist |
 
 ---
 
@@ -101,12 +101,12 @@ them as separate processes — they are markdown protocols that the `/critic`
 and `/verify` prompt templates instruct the LLM to read and follow in the
 current session:
 
-| Definition | File | Invoked by |
-|------------|------|------------|
-| `critic` | `agents/critic.md` | `/critic <plan-or-claim>` (`prompts/critic.md`) |
+| Definition | File                 | Invoked by                                           |
+| ---------- | -------------------- | ---------------------------------------------------- |
+| `critic`   | `agents/critic.md`   | `/critic <plan-or-claim>` (`prompts/critic.md`)      |
 | `verifier` | `agents/verifier.md` | `/verify <claim> <data-paths>` (`prompts/verify.md`) |
-| `explorer` | `agents/explorer.md` | Reference only; cited from steering and prompts |
-| `planner` | `agents/planner.md` | Reference only; cited from steering and prompts |
+| `explorer` | `agents/explorer.md` | Reference only; cited from steering and prompts      |
+| `planner`  | `agents/planner.md`  | Reference only; cited from steering and prompts      |
 
 Full protocol for when and how to use each subagent:
 `steering/knowledge/team_protocol.md`. Both `prompts/critic.md` and
@@ -173,10 +173,10 @@ exist, the extension emits a yellow warning at session start.
 If you were using `share_molagent` with Claude Code, see `docs/MIGRATION.md`.
 The steering content has moved:
 
-| Old location | New location |
-|--------------|--------------|
-| `~/.claude/CLAUDE.md` | `steering/AGENTS.md` (auto-discovered by pi) |
-| `~/.claude/knowledge/*.md` | `steering/knowledge/*.md` + `/hpc` `/lammps` `/gaussian` slash commands |
-| `~/.claude/lessons/*.md` | `steering/lessons/*.md` + `/incident-log <slug>` |
-| `~/.claude/about.md` | `steering/about.example.md` (template) |
-| Claude Code subagents | `agents/critic.md`, `agents/verifier.md`, etc. |
+| Old location          | New location                                                            |
+| --------------------- | ----------------------------------------------------------------------- |
+| `/CLAUDE.md`          | `steering/AGENTS.md` (auto-discovered by pi)                            |
+| `/knowledge/*.md`     | `steering/knowledge/*.md` + `/hpc` `/lammps` `/gaussian` slash commands |
+| `/lessons/*.md`       | `steering/lessons/*.md` + `/incident-log <slug>`                        |
+| `/about.md`           | `steering/about.example.md` (template)                                  |
+| Claude Code subagents | `agents/critic.md`, `agents/verifier.md`, etc.                          |

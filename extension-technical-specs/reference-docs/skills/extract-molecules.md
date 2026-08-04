@@ -35,14 +35,14 @@
 ## CLI
 
 ```bash
-python3 ~/.claude/skills/extract-molecules/scripts/extract.py <input.data> \
+python3 extract-molecules/scripts/extract.py <input.data> \
     -m 2,3,6,7,10 -o polymer_5chains.data
 ```
 
-| Flag | Meaning |
-|---|---|
-| `-m M1,M2,...` | Comma-separated mol IDs to extract, **in selection order** |
-| `-o <out>` | Output path |
+| Flag                  | Meaning                                                    |
+| --------------------- | ---------------------------------------------------------- |
+| `-m M1,M2,...`        | Comma-separated mol IDs to extract, **in selection order** |
+| `-o <out>`            | Output path                                                |
 | `--keep-original-ids` | Keep original atom + mol IDs; only filter (no renumbering) |
 
 ---

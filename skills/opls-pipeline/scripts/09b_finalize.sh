@@ -29,8 +29,7 @@ done
 [ -z "$WORKDIR" ] && { echo "Usage: $0 <workdir> [--R N] [--best-available] [--zero-fill-missing] [--improper-style harmonic|cvff]" >&2; exit 2; }
 [ ! -d "$WORKDIR" ] && { echo "No such dir: $WORKDIR" >&2; exit 2; }
 
-# Patched: trap-based cleanup ensures .tmp is removed on BOTH success AND
-# failure paths (set -e + EXIT trap). Prevents the leak Defect #4 documented.
+# EXIT trap removes the .tmp on both success and failure paths (set -e safe).
 trap 'rm -f "$WORKDIR/final.lmp.tmp"' EXIT
 
 SCRIPTS="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -135,7 +134,7 @@ else
     done
     python3 "$SCRIPTS/12_stitch_v2.py" $STITCH_ARGS $EXTRA \
         > "$WORKDIR/stitch.log" 2>&1 || { echo "  STITCH FAIL — see $WORKDIR/stitch.log"; exit 1; }
-    # ---- v2 Option B: re-compress into whole-path-shape ----
+    # ---- re-compress into whole-path shape ----
     # Expand stitched types to per-atom unique, then run 22_compress_nharmonic
     # (variant of 06_index_merge that preserves already-nharmonic dihedrals
     # verbatim — no Fourier re-conversion, no double-transform bug). Output
@@ -184,7 +183,7 @@ PYEOF
         && mv "$WORKDIR/final.lmp.tmp" "$WORKDIR/final.lmp"
     python3 "$SCRIPTS/13_write_named_mol2.py" "$WORKDIR/final.lmp" \
         "$INPUT_MOL2" "$WORKDIR/final.mol2" > "$WORKDIR/named_mol2.log" 2>&1
-    # Patched: produce final.data analogous to whole branch. skeleton.data
+    # Produce final.data analogous to the whole branch. skeleton.data
     # is the VMD/TopoTools structural conversion of the input mol2 (SYBYL
     # types preserved) — same role as the whole branch's typed VMD output
     # that lands at $WORKDIR/final.data.

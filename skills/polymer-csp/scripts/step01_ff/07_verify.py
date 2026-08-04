@@ -29,6 +29,38 @@ import os
 import re
 import subprocess
 import sys
+
+
+def _molagent_config():
+    """Effective molagent config, or {} when unavailable."""
+    path = os.environ.get("MOLAGENT_EFFECTIVE_CONFIG")
+    if not path or not os.path.isfile(path):
+        return {}
+    try:
+        with open(path) as fh:
+            return json.load(fh)
+    except (OSError, ValueError):
+        return {}
+
+
+def _slurm_defaults():
+    """runner.slurm.* defaults for the CLI flags below."""
+    s = (_molagent_config().get("runner") or {}).get("slurm") or {}
+    return (s.get("default_partition") or "", s.get("account") or "", s.get("qos") or "")
+
+
+def _module_block():
+    """`module load` lines from cluster.extra_modules + binaries.lammps_module."""
+    cfg = _molagent_config()
+    cluster = cfg.get("cluster") or {}
+    load = cluster.get("module_load_cmd") or "module load"
+    lines = ["%s %s" % (load, m) for m in (cluster.get("extra_modules") or [])]
+    mod = (cfg.get("binaries") or {}).get("lammps_module")
+    if mod:
+        lines.append("%s %s" % (load, mod))
+    else:
+        lines.append("# No binaries.lammps_module configured; relying on PATH.")
+    return "\n".join(lines)
 import time
 
 if len(sys.argv) < 2:
@@ -199,6 +231,17 @@ run             0 post no
 print "SP_DONE PE=${{myPE}} BOND=${{myBond}} ANG=${{myAng}} DIH=${{myDih}} IMP=${{myImp}} VDWL=${{myVdwl}} COUL=${{myCoul}}"
 """)
 
+_p, _a, _q = _slurm_defaults()
+if not _p:
+    sys.exit("ERROR: no SLURM partition. Set runner.slurm.default_partition in "
+             "molagent.json, then run /molagent:doctor.")
+_alloc = "#SBATCH --partition=%s" % _p
+if _a:
+    _alloc += "\n#SBATCH --account=%s" % _a
+if _q:
+    _alloc += "\n#SBATCH --qos=%s" % _q
+_mods = _module_block()
+
 with open(SP_SLURM, "w") as fh:
     fh.write(f"""#!/bin/bash
 #SBATCH --job-name=cryst_sp
@@ -207,10 +250,9 @@ with open(SP_SLURM, "w") as fh:
 #SBATCH --time=00:05:00
 #SBATCH --nodes=1
 #SBATCH --ntasks=4
-#SBATCH --partition=standard
-#SBATCH --account=jlbredas
+{_alloc}
 
-module load lammps/7Feb2024
+{_mods}
 cd {OUT_DIR}
 mpirun -np 4 lmp_mpi -in {SP_IN} -log {SP_LOG}
 """)

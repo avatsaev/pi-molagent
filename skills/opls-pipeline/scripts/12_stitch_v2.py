@@ -692,6 +692,20 @@ def main():
             if lst:
                 print(f"  first 3 inconsistent {kind}: {lst[:3]}")
 
+    def write_misses_report(path):
+        """Write the missed/inconsistent-instance diagnostic. Used by BOTH the
+        zero-fill path (which proceeds) and the abort path (which exits)."""
+        with open(path, 'w') as f:
+            f.write(f"R={args.R}\n")
+            for kind, lst in assembled['missing_instances'].items():
+                f.write(f"{kind} misses ({len(lst)}):\n")
+                for x in lst[:100]:
+                    f.write(f"  {x}\n")
+            for kind, lst in assembled['inconsistencies'].items():
+                f.write(f"{kind} inconsistencies ({len(lst)}):\n")
+                for x in lst[:50]:
+                    f.write(f"  {x}\n")
+
     # Zero-fill missing instances if requested (junction regions of polymers)
     if args.zero_fill_missing and total_miss > 0:
         # Extend assembled instance dicts with zero-fill entries
@@ -717,6 +731,14 @@ def main():
             assembled['improper_instances'][canon_imp(orig_ids)] = ('0.0', '-1', '2')
             zero_fills['improper'] += 1
         print(f"ZERO-FILL: {zero_fills}")
+        # Record WHICH instances were faked before the counter is consumed —
+        # zero-filled coefficients are physically meaningless and must stay
+        # auditable. (Previously this report was lost: the counter was cleared
+        # before the writer below could fire.)
+        diag = args.output + '.MISSES.txt'
+        write_misses_report(diag)
+        print(f"DIAGNOSTIC={diag}  (zero-filled instances listed — patch them "
+              f"from a reference before production use)")
         total_miss = 0  # consumed
 
     # Abort cleanly on misses — no silent truncation. Inconsistencies are
@@ -728,16 +750,7 @@ def main():
               file=sys.stderr)
         # Still write a "DIAGNOSTIC" file listing missed instances for user to see
         diag = args.output + '.MISSES.txt'
-        with open(diag, 'w') as f:
-            f.write(f"R={args.R}\n")
-            for kind, lst in assembled['missing_instances'].items():
-                f.write(f"{kind} misses ({len(lst)}):\n")
-                for x in lst[:100]:
-                    f.write(f"  {x}\n")
-            for kind, lst in assembled['inconsistencies'].items():
-                f.write(f"{kind} inconsistencies ({len(lst)}):\n")
-                for x in lst[:50]:
-                    f.write(f"  {x}\n")
+        write_misses_report(diag)
         print(f"DIAGNOSTIC={diag}", file=sys.stderr)
         sys.exit(2)
 

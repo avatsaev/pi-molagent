@@ -30,7 +30,7 @@
 ## CLI
 
 ```bash
-python3 ~/.claude/skills/structure-analyze/scripts/describe_molecule.py molecule.mol2
+python3 structure-analyze/scripts/describe_molecule.py molecule.mol2
 # Add --json for machine-readable output, --raw for the full auto_detect dump.
 ```
 
@@ -56,16 +56,16 @@ No polymerization head/tail detected (NFA, not a polymer)
 
 ## What it reports
 
-| Feature | Example (Y6) | Why it matters |
-|---|---|---|
-| Atom count | 187 | Drives ≤ 200 / > 200 size decision for OPLS-pipeline |
-| Rings (aromatic vs. not) | 12 (all aromatic) | Sanity check vs. expected structure |
-| Ring sizes | 9 × 5-mem, 3 × 6-mem | Identifies thiophenes / benzenes / pyrimidines |
-| Ring systems (fused clusters) | 3 → [27, 9, 9] atoms | Fused cores CANNOT be cut through during fragmentation |
-| Junction atoms | 4 | sp3 C branching points where side chains attach |
-| Side-chain arms | 6 → [10, 5, 3, 10, 5, 3] | Candidate alkyl cut sites for fragmentation |
-| Backbone bonds | 0 | Inter-ring-system single bonds (polymer linkers) |
-| HEAD / TAIL | 31 / 82 (d=21) | Polymer attachment sites for neighbour monomers |
+| Feature                       | Example (Y6)             | Why it matters                                         |
+| ----------------------------- | ------------------------ | ------------------------------------------------------ |
+| Atom count                    | 187                      | Drives ≤ 200 / > 200 size decision for OPLS-pipeline   |
+| Rings (aromatic vs. not)      | 12 (all aromatic)        | Sanity check vs. expected structure                    |
+| Ring sizes                    | 9 × 5-mem, 3 × 6-mem     | Identifies thiophenes / benzenes / pyrimidines         |
+| Ring systems (fused clusters) | 3 → [27, 9, 9] atoms     | Fused cores CANNOT be cut through during fragmentation |
+| Junction atoms                | 4                        | sp3 C branching points where side chains attach        |
+| Side-chain arms               | 6 → [10, 5, 3, 10, 5, 3] | Candidate alkyl cut sites for fragmentation            |
+| Backbone bonds                | 0                        | Inter-ring-system single bonds (polymer linkers)       |
+| HEAD / TAIL                   | 31 / 82 (d=21)           | Polymer attachment sites for neighbour monomers        |
 
 ---
 
@@ -126,11 +126,11 @@ asymmetric monomers, graph topology picks the most terminal pair.
 
 ## Validated outputs
 
-| Molecule | Atoms | Rings | Ring systems | Junctions | Side chains | Head/Tail |
-|---|---|---|---|---|---|---|
-| Y6 (NFA) | 187 | 12 arom (9×5, 3×6) | 3 fused [27, 9, 9] | 4 | 6 [10,5,3,10,5,3] | 31 / 82 (d=21) |
-| BO (NFA) | 208 | 12 arom (10×5, 2×6) | 3 fused [27, 8, 9] | 4 | 6 [10,5,7,10,5,7] | — (not polymerizable) |
-| PM6 (polymer monomer) | 158 | 10 arom (8×5, 2×6) | 2 fused (BDT/BDD) + 4 thiophenes | 4 | 8 × [5,3] | 4 / 90 (d=14) |
+| Molecule              | Atoms | Rings               | Ring systems                     | Junctions | Side chains       | Head/Tail             |
+| --------------------- | ----- | ------------------- | -------------------------------- | --------- | ----------------- | --------------------- |
+| Y6 (NFA)              | 187   | 12 arom (9×5, 3×6)  | 3 fused [27, 9, 9]               | 4         | 6 [10,5,3,10,5,3] | 31 / 82 (d=21)        |
+| BO (NFA)              | 208   | 12 arom (10×5, 2×6) | 3 fused [27, 8, 9]               | 4         | 6 [10,5,7,10,5,7] | — (not polymerizable) |
+| PM6 (polymer monomer) | 158   | 10 arom (8×5, 2×6)  | 2 fused (BDT/BDD) + 4 thiophenes | 4         | 8 × [5,3]         | 4 / 90 (d=14)         |
 
 ---
 

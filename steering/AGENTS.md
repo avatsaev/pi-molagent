@@ -2,7 +2,7 @@
 
 <!-- Migrated from claude_config/CLAUDE.md per PI_EXTENSION_PREP_PLAN.md §7.3.
      Identity-specific lines moved to examples/about.uarizona-puma.md.
-     All ~/.claude/... pointers rewritten to use $MOLAGENT_PKG_ROOT.
+     All /... pointers rewritten to use $MOLAGENT_PKG_ROOT.
      Claude-specific subagent names replaced with pi-native equivalents.
      "Project memories" section removed (belongs in project-local AGENTS.md). -->
 
@@ -18,6 +18,7 @@ source builds (make/cmake/autotools), downloading binaries, modifying `~/.bashrc
 `LD_LIBRARY_PATH`, creating new conda envs.
 
 **Checklist before claiming "I need to install X":**
+
 1. **`$MOLAGENT_PKG_ROOT/steering/knowledge/<tool>.md`** — use the template verbatim, do not re-probe.
    Load with `/hpc`, `/lammps`, or `/gaussian` slash command as appropriate.
 2. **`grep -rIn "module load <tool>" <project_dir>/`** — copy the user's working
@@ -34,10 +35,10 @@ A small set of dependencies are **not** available via `module load` and are
 instead set up by the user. molagent locates them via `molagent.json`, not
 via PATH guessing or auto-install.
 
-| Tool | Config keys | Install routes supported |
-|------|-------------|--------------------------|
-| **VMD + TopoTools** | `binaries.vmd` | Native install on cluster `$HOME` or workstation. |
-| **LigParGen 2.1 + BOSS 5.1** | `ligpargen.*` | **(a)** Apptainer container (`ligpargen.container` + bind-mounted `boss_dir` / `src_dir`), **or** **(b)** Native conda env on cluster `$HOME` or local workstation (`conda_python` + `conda_profile` + `boss_dir` + `src_dir`; `container` left empty). |
+| Tool                         | Config keys    | Install routes supported                                                                                                                                                                                                                                |
+| ---------------------------- | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **VMD + TopoTools**          | `binaries.vmd` | Native install on cluster `$HOME` or workstation.                                                                                                                                                                                                       |
+| **LigParGen 2.1 + BOSS 5.1** | `ligpargen.*`  | **(a)** Apptainer container (`ligpargen.container` + bind-mounted `boss_dir` / `src_dir`), **or** **(b)** Native conda env on cluster `$HOME` or local workstation (`conda_python` + `conda_profile` + `boss_dir` + `src_dir`; `container` left empty). |
 
 Rules of engagement for these tools:
 
@@ -59,6 +60,7 @@ Rules of engagement for these tools:
 ## RULE #0 — Login node is off-limits for compute
 
 **Forbidden on login** (no exception, `run_in_background=true` does NOT change this):
+
 - Any `python` / `python3` invocation that imports numpy, scipy, pandas, torch,
   tensorflow, rdkit, openbabel/pybel, DECIMER, MolScribe, OCR, or any
   ML/cheminformatics library.
@@ -67,10 +69,11 @@ Rules of engagement for these tools:
 - `&`-backgrounded or forked Python loops (`xargs -P`, `parallel`).
 
 **Allowed on login** (lightweight orchestration only):
+
 - Pure-stdlib Python (`python3 script.py`, no third-party imports), single-threaded,
   sub-minute.
 - Standard shell binaries: `ls cat head tail grep jq awk sed wc sort find git
-  squeue sacct sbatch va job-limits`.
+squeue sacct sbatch va job-limits`.
 - **Narrow plotting exception** (2026-04-22): matplotlib + small pandas only, < 60 s,
   single-threaded. **Gate:** `pgrep -u $USER python` must return ≤ 1 before launch.
   Serial only.

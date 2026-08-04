@@ -51,11 +51,48 @@ fi
 
 if [ "$FRESH" = "1" ]; then
     python3 "$HERE/00_make_gaussian_com.py" final.mol2 final.com
-    echo ""
-    echo "  Generated final.com.  Submit DFT manually:"
-    echo "    cd $WORKDIR"
-    echo "    va && job-limits jlbredas       # gate-check before submit"
-    echo "    INPUT_COM=final.com sbatch $HERE/01_run_dft.slurm"
+    # Build the submit recipe from molagent.json (runner.slurm.* / binaries.* /
+    # cluster.scratch_dir) so no account, partition or module name is baked in.
+    eval "$(python3 - "${MOLAGENT_EFFECTIVE_CONFIG:-}" <<'PYCFG'
+import json, sys
+p = sys.argv[1] if len(sys.argv) > 1 else ""
+cfg = {}
+if p:
+    try:
+        cfg = json.load(open(p))
+    except Exception:
+        cfg = {}
+s = (cfg.get("runner") or {}).get("slurm") or {}
+b = cfg.get("binaries") or {}
+c = cfg.get("cluster") or {}
+def q(v): return "'" + str(v or "").replace("'", "'\\''") + "'"
+print("CFG_PARTITION=" + q(s.get("default_partition")))
+print("CFG_ACCOUNT="   + q(s.get("account")))
+print("CFG_QOS="       + q(s.get("qos")))
+print("CFG_SUBMITTER=" + q(s.get("submitter") or "sbatch"))
+print("CFG_GMODULE="   + q(b.get("gaussian_module")))
+print("CFG_GROOT="     + q(b.get("gaussian_root")))
+print("CFG_SCRATCH="   + q(c.get("scratch_dir")))
+PYCFG
+)"
+    if [ -z "$CFG_PARTITION" ]; then
+        echo ""
+        echo "  Generated final.com, but no SLURM partition is configured."
+        echo "  Set runner.slurm.default_partition in molagent.json (then run"
+        echo "  /molagent:doctor) and re-run, or submit with your own -p flag."
+    else
+        SUBMIT="INPUT_COM=final.com"
+        [ -n "$CFG_GMODULE" ] && SUBMIT="$SUBMIT GAUSS_MODULE=$CFG_GMODULE"
+        [ -n "$CFG_GROOT" ]   && SUBMIT="$SUBMIT GAUSS_ROOT=$CFG_GROOT"
+        [ -n "$CFG_SCRATCH" ] && SUBMIT="$SUBMIT SCR='$CFG_SCRATCH'"
+        SUBMIT="$SUBMIT $CFG_SUBMITTER -p $CFG_PARTITION"
+        [ -n "$CFG_ACCOUNT" ] && SUBMIT="$SUBMIT -A $CFG_ACCOUNT"
+        [ -n "$CFG_QOS" ]     && SUBMIT="$SUBMIT --qos $CFG_QOS"
+        echo ""
+        echo "  Generated final.com.  Submit DFT manually:"
+        echo "    cd $WORKDIR"
+        echo "    $SUBMIT $HERE/01_run_dft.slurm"
+    fi
     echo ""
     echo "  When the job finishes, re-run with:"
     echo "    $HERE/run.sh --workdir $WORKDIR --cached-com final.com --cached-log final.log"

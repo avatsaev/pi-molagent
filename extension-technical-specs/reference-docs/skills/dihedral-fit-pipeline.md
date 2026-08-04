@@ -45,15 +45,15 @@ bursts and wiping `results_test/`. This produced the hard guard.
 
 ## Pipeline overview
 
-| Stage | Script | Output folder | What it does |
-|---|---|---|---|
-| 0 | `00_topology.py` | `00_inputs/` | parse `molecule.data`, detect key dihedrals, ingest DFT csvs |
-| 0b | `00a_topology_report.py`, `00b_gaussian_setup.py`, `00c_gaussian_submit.py` | `00_topology/`, `00_gaussian/` | (optional, from-scratch) generate + submit DFT scans |
-| 1 | `01_dft_outlier_audit.py` | `01_dft_outlier_audit/` | correct bad DFT points (curvature MAD + drift cross-link) → writes `dft_scans_repaired/` |
-| 2 | `02_lammps_initial_scan.py` | `02_lammps_initial_scan/` | T×K sweep with key dihedrals zeroed, pick smoothest scan per path (default 4×5 = 20 jobs/path) |
-| 3 | `03_fit.py` | `Fitting/` | ΔE = DFT − LAMMPS_zero, joint fit `nharmonic` per family (N selection + half-winner inside) |
-| 4 | `04_verification.py` | `04_verification/` | LAMMPS replay per fit candidate, 3 phases: Phase 1 = each terminal-family candidate (other zeroed); Phase 2 = top-1 terminal + each internal candidate; Phase 3 = top-1 terminal + each Phase-2 winner, **rescan terminal paths** (crosscheck) |
-| 5 | `05_ordering_test.py` | `05_Ordering_test/` | cross-path ordering check (hard-fail if non-top-2 swap) |
+| Stage | Script                                                                      | Output folder                  | What it does                                                                                                                                                                                                                                   |
+| ----- | --------------------------------------------------------------------------- | ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0     | `00_topology.py`                                                            | `00_inputs/`                   | parse `molecule.data`, detect key dihedrals, ingest DFT csvs                                                                                                                                                                                   |
+| 0b    | `00a_topology_report.py`, `00b_gaussian_setup.py`, `00c_gaussian_submit.py` | `00_topology/`, `00_gaussian/` | (optional, from-scratch) generate + submit DFT scans                                                                                                                                                                                           |
+| 1     | `01_dft_outlier_audit.py`                                                   | `01_dft_outlier_audit/`        | correct bad DFT points (curvature MAD + drift cross-link) → writes `dft_scans_repaired/`                                                                                                                                                       |
+| 2     | `02_lammps_initial_scan.py`                                                 | `02_lammps_initial_scan/`      | T×K sweep with key dihedrals zeroed, pick smoothest scan per path (default 4×5 = 20 jobs/path)                                                                                                                                                 |
+| 3     | `03_fit.py`                                                                 | `Fitting/`                     | ΔE = DFT − LAMMPS_zero, joint fit `nharmonic` per family (N selection + half-winner inside)                                                                                                                                                    |
+| 4     | `04_verification.py`                                                        | `04_verification/`             | LAMMPS replay per fit candidate, 3 phases: Phase 1 = each terminal-family candidate (other zeroed); Phase 2 = top-1 terminal + each internal candidate; Phase 3 = top-1 terminal + each Phase-2 winner, **rescan terminal paths** (crosscheck) |
+| 5     | `05_ordering_test.py`                                                       | `05_Ordering_test/`            | cross-path ordering check (hard-fail if non-top-2 swap)                                                                                                                                                                                        |
 
 ---
 
@@ -76,7 +76,7 @@ bursts and wiping `results_test/`. This produced the hard guard.
 ## Run
 
 ```bash
-python3 ~/.claude/skills/dihedral-fit-pipeline/scripts/run_all.py \
+python3 dihedral-fit-pipeline/scripts/run_all.py \
     --run-root <MOL_DIR>/run \
     --data <MOL_DIR>/molecule.data \
     --dft-scans <MOL_DIR>/dft_scans_raw \
@@ -85,22 +85,23 @@ python3 ~/.claude/skills/dihedral-fit-pipeline/scripts/run_all.py \
 ```
 
 Each stage pauses with a `[y/N/s]` prompt; the agent reports `REPORT.md`
-+ plot paths to the user and waits.
+
+- plot paths to the user and waits.
 
 ---
 
 ## Defaults (overridable at the stage CLI)
 
-| Knob | Default |
-|---|---|
-| Outlier MAD threshold | `5 × MAD` AND `> 1.0` kcal/mol; closure tol `1.0` kcal/mol |
-| Drift threshold | `> 30°` from step-0 of non-scanned dihedral |
-| T×K sweep grid | T ∈ {20, 50, 100, 200} (300 K removed — bond atoms missing), K ∈ {500, 1000, 2000, 3000, 4000} |
-| Restraint mode | **always-on** (variant B) — validated DME 2026-05 |
-| N (`nharmonic` terms) | elbow over 4..10, tol 0.02 kcal/mol |
-| Half-range fit | `nharmonic` is mirror-symmetric → fit `[0,180]` = A and `[180,360]` = B; pick lower RMSE_full |
-| LAMMPS binary | `module load lammps/7Feb2024` → `lmp_mpi` (Puma + Ocelote); user-build fallback |
-| Partition | env var `LAMMPS_PIPELINE_PARTITION ∈ {high_priority, standard, windfall}` — default `high_priority` |
+| Knob                  | Default                                                                                             |
+| --------------------- | --------------------------------------------------------------------------------------------------- |
+| Outlier MAD threshold | `5 × MAD` AND `> 1.0` kcal/mol; closure tol `1.0` kcal/mol                                          |
+| Drift threshold       | `> 30°` from step-0 of non-scanned dihedral                                                         |
+| T×K sweep grid        | T ∈ {20, 50, 100, 200} (300 K removed — bond atoms missing), K ∈ {500, 1000, 2000, 3000, 4000}      |
+| Restraint mode        | **always-on** (variant B) — validated DME 2026-05                                                   |
+| N (`nharmonic` terms) | elbow over 4..10, tol 0.02 kcal/mol                                                                 |
+| Half-range fit        | `nharmonic` is mirror-symmetric → fit `[0,180]` = A and `[180,360]` = B; pick lower RMSE_full       |
+| LAMMPS binary         | `module load lammps/7Feb2024` → `lmp_mpi` (Puma + Ocelote); user-build fallback                     |
+| Partition             | env var `LAMMPS_PIPELINE_PARTITION ∈ {high_priority, standard, windfall}` — default `high_priority` |
 
 ---
 
@@ -113,7 +114,7 @@ Each stage pauses with a `[y/N/s]` prompt; the agent reports `REPORT.md`
   `(rows, step_for_array_idx)`.
 - LAMMPS `fix restrain dihedral` uses `E = K·[1 + cos(n·φ − d)]` →
   minimum at `d + 180°`, **not** at `d`. Templates always write `d =
-  (target + 180 + 180) % 360 − 180`. (The pre-fix incident, 2026-05-10:
+(target + 180 + 180) % 360 − 180`. (The pre-fix incident, 2026-05-10:
   told LAMMPS "hold T3 at 179° (trans)"; it minimised at −1° (cis); all
   ~100 scans in `02_lammps_initial_scan/` were discarded.)
 - Phase-1 restraints on OTHER backbone dihedrals are kept through T = 0

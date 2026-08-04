@@ -5,10 +5,10 @@ Runs a single-molecule LAMMPS NVT anneal + production in vacuum to harvest
 thermally-sampled conformers for the packer.
 
 Safety:
-- DEFAULT prod_temp = 500 K (was 1000 K in source).
+- DEFAULT prod_temp = 500 K.
 - Heavy-atom-aware cap: min(500, 200 + 50*sqrt(n_heavy)) unless overridden.
-- HARD-FORCES `timestep 1.0 fs` if any anneal stage T >= 600 K (LAMMPS rule
-  in ~/.claude/knowledge/lammps.md: dt=2 fs above 600 K -> "bond atoms missing").
+- HARD-FORCES `timestep 1.0 fs` if any anneal stage T >= 600 K (at dt=2 fs
+  above 600 K LAMMPS fails with "bond atoms missing").
 - HARD-WARNS at T >= 800 K, HARD-ERRORS at T >= 1000 K unless caller passes
   `allow_extreme_temp=True`.
 - HARD-ERRORS if the dump file is empty (zero frames) or missing.  Pass
@@ -30,7 +30,7 @@ from packer_core import (
 )
 
 
-# Default LAMMPS command blocks (OPLS-AA, per ~/.claude/knowledge/lammps.md)
+# Default LAMMPS command blocks (OPLS-AA)
 DEFAULT_SYSTEM = [
     'units            real',
     'atom_style       full',
@@ -316,7 +316,8 @@ def harvest_conformers(data,
     except FileNotFoundError:
         msg = (f"[conformer_gen] LAMMPS command not found: "
                f"'{lammps_cmd.split()[0]}'. Auto-detect failed; "
-               f"pass --lammps-cmd explicitly or load 'lammps/7Feb2024'.")
+               f"pass --lammps-cmd explicitly or load this cluster's LAMMPS "
+               f"module (binaries.lammps_module in molagent.json).")
         if allow_fallback:
             print(f"  [!!] {msg}\n  Falling back to single geometry.")
             return []
@@ -416,7 +417,7 @@ def autodetect_lammps_cmd(n_tasks=None):
     """Build a LAMMPS command string.
 
     Tries, in order:
-      1. `which lmp_mpi` (from `module load lammps/7Feb2024`)
+      1. `which lmp_mpi` (after the cluster's LAMMPS module is loaded)
       2. `which lmp`
     Then prefixes with `mpirun -np <n_tasks>` if n_tasks > 1.
 

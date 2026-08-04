@@ -724,7 +724,7 @@ def find_heavy_atom_backbone_dihedrals(data, graph):
     return out
 
 
-def detect_all(data, anchor_a=None, anchor_b=None):
+def detect_all(data, anchor_a=None, anchor_b=None, max_ring_size=7):
     """
     Master detection function.
 
@@ -756,7 +756,7 @@ def detect_all(data, anchor_a=None, anchor_b=None):
     graph = build_bond_graph(data)
 
     # --- Ring detection ---
-    raw_rings = find_rings(graph, max_size=7)
+    raw_rings = find_rings(graph, max_size=max_ring_size)
     independent_rings = filter_independent_rings(raw_rings, graph)
 
     # Convert to sets for convenience

@@ -1,785 +1,418 @@
 ---
 name: gaussian-deltae
-description: DeltaE / interaction-energy / binding-energy / stabilisation-energy / counterpoise (BSSE) input builder for Gaussian (Step 2-5). Generates the complex job plus per-fragment subjob inputs. Explicit fragment specification is preferred; auto-detected fragments are only proposals; one-fragment auto-detection is unsafe. Pair with `gaussian-deltae-analysis` to assemble final energies.
+description: Build the Gaussian input files for a complex/fragment energy-difference calculation — interaction energy, binding energy, stabilization energy, complexation energy, fragmentation energy, ΔE, ΔH, ΔG of association, or a counterpoise (BSSE) corrected interaction energy. Takes one complex geometry (.xyz/.com/.gjf/.log/.out) plus fragment definitions and writes the complex job, the per-fragment jobs, a text summary, and a JSON manifest. Use when the user says "interaction energy", "binding energy", "stabilization energy", "complexation energy", "ΔE between complex and fragments", "dimer minus monomers", "BSSE", "counterpoise", or "CP correction". This skill only writes inputs; it never submits Gaussian and never computes the final energy difference — pair it with `gaussian-deltae-analysis`.
 ---
 
-# Step 2-5 Skill: Complex/Fragment ΔE, Interaction Energy, Binding Energy, Stabilization Energy, and Counterpoise Workflow
+# gaussian-deltae
 
-This skill describes how the Gaussian agent should use:
+Produces, in the working directory: one Gaussian `.com` for the complex, one
+`.com` per fragment (or a single `Counterpoise=N` `.com`), a workflow summary
+`.txt`, and a manifest `.json` that `gaussian-deltae-analysis` consumes.
+
+Definition implemented: `ΔE = E(complex) − Σ_i factor_i × E(fragment_i)`.
+
+## When to use
+
+- User asks for interaction / binding / stabilization / complexation /
+  fragmentation energy, ΔE, ΔH, or ΔG between a complex and its parts.
+- User asks for BSSE / counterpoise / CP-corrected interaction energy.
+- Do NOT use when:
+  - the system has only one molecule and no fragments → use `gaussian-sp`.
+  - the Gaussian jobs have already run and the user wants the final number →
+    use `gaussian-deltae-analysis`.
+  - the user wants a plain optimization or frequency job → use `gaussian-freq`.
+  - the user wants a torsion/PES scan → use `gaussian-scan`.
+  - the input geometry has not been validated (unknown charge, broken
+    connectivity, unclear number of molecules) → run `gaussian-structure-check`
+    first, then come back here.
+
+## Dependencies
+
+This skill's script is stdlib-only and writes text files; it runs anywhere.
+The environment facts below are needed for the **generated inputs** and for the
+Gaussian run that happens after this skill, and must come from `molagent.json`.
+
+| need | molagent.json key | resolved via |
+|---|---|---|
+| Gaussian executable (for the later run, not for this script) | `binaries.gaussian` | `"$MOLAGENT_PKG_ROOT/lib/resolve_binary.sh" gaussian` |
+| scheduler + submission settings (for the later run) | `runner.mode`, `runner.slurm.{account,default_partition,qos,submitter}` | `lib/molagent_runner.py` |
+| Gaussian scratch dir (`GAUSS_SCRDIR`) for the later run | `cluster.scratch_dir` | `molagent_config.scratch_dir()` |
+| `%mem` / `%nprocshared` written into every generated `.com` | `skills.gaussian_deltae.mem`, `skills.gaussian_deltae.nprocshared` | read from `$MOLAGENT_EFFECTIVE_CONFIG` with the `python3 -c` command in step 8 and pass the result as `--mem` / `--nprocshared` (the script's built-in defaults are hardcoded — see Defaults) |
+
+## Inputs / outputs
+
+**Inputs**
+
+| item | form |
+|---|---|
+| complex geometry | `--complex-output <file>.log`/`.out` (optimized complex, final geometry is used) OR `--complex-input <file>.xyz`/`.com`/`.gjf` |
+| fragment definition | `--fragment "LABEL:1-40,55"` (1-based atom indices in the complex atom order, repeatable) and/or `--fragment-file "LABEL=frag.xyz"` (repeatable) |
+| optional route source | `--template-input <file>.com` (route + post-coordinate blocks reused) |
+
+No other suffix is accepted. `.xyz`, `.com`, `.gjf`, `.log`, `.out` only.
+
+**Outputs** (in the working dir; `BASE` = `--output-prefix`, else the sanitized
+stem of the complex source file)
+
+| mode | files |
+|---|---|
+| all modes | `BASE_deltaE_workflow_summary.txt`, `BASE_deltaE_manifest.json` |
+| `same-geometry` | `BASE_deltaE_complex_sp.com` (or `_complex_opt.com` with `--thermo`), `BASE_deltaE_<LABEL>_sp.com` per fragment |
+| `complex-opt-fragment-sp` | `BASE_deltaE_complex_opt.com`, `BASE_deltaE_<LABEL>_sp.com` per fragment |
+| `optimized-fragments` | `BASE_deltaE_complex_opt.com`, `BASE_deltaE_<LABEL>_opt.com` per retained fragment |
+| `counterpoise` | `BASE_counterpoise.com` only (single job, no separate fragment jobs) |
+
+## Procedure
+
+### 1. Pick the mode from the user's words
+
+Match the user's request against this table. The mode is a required decision;
+do not default silently.
+
+| user says | `--mode` |
+|---|---|
+| "interaction energy at the complex geometry", "frozen fragments", "same geometry" | `same-geometry` |
+| "optimize the complex but do single points for the fragments/molecules" | `complex-opt-fragment-sp` |
+| "binding energy relative to optimized/relaxed isolated molecules" | `optimized-fragments` |
+| "BSSE", "counterpoise", "CP correction", "basis-set superposition error" | `counterpoise` |
+
+CHECK: exactly one of the four mode strings has been selected.
+ON FAIL: ask the user verbatim: "Which energy do you want? (a) interaction
+energy with fragments frozen at the complex geometry, (b) complex optimized +
+fragments single-point, (c) binding energy vs. separately optimized isolated
+fragments, (d) counterpoise/BSSE-corrected interaction energy." Allowed
+answers: `a`, `b`, `c`, `d`. Do not proceed without an answer.
+
+Counterpoise is never added on your own initiative. If the user did not use one
+of the BSSE words, do not select `counterpoise` and do not pass `--bsse` or
+`--counterpoise`.
+
+### 2. Choose the complex source flag
 
 ```bash
-python 2-5_deltaE_workflow_v6.py
+ls -l <complex_file>
 ```
 
-to prepare Gaussian inputs for complex/fragment energy-difference workflows.
+- Complex geometry comes from a finished Gaussian optimization → use
+  `--complex-output <file>.log`.
+- Complex geometry is a structure file or an unrun input → use
+  `--complex-input <file>.xyz|.com|.gjf`.
 
-## Accepted production file for this stage
+CHECK: the file exists and its suffix is one of `.xyz .com .gjf .log .out`.
+ON FAIL (missing file): stop and ask the user for the path.
+ON FAIL (other suffix): stop and tell the user to convert to `.xyz`, or run
+`gaussian-structure-check` on it first. Do not convert silently.
 
-Use:
+In `complex-opt-fragment-sp` mode with `--complex-input`, the fragment SP
+geometries are taken from the supplied (unoptimized) geometry. If the user
+wants strict fragment SPs at the *optimized* complex geometry, run the complex
+optimization first, then rerun this skill with `--complex-output`.
 
-```text
-2-5_deltaE_workflow_v6.py
-```
+### 3. Fix method / basis / solvent for ALL components
 
-This script prepares Gaussian input files plus a workflow summary and JSON manifest. It does **not** submit jobs and does **not** compute the final ΔE from completed Gaussian outputs. A later Step 4 analysis script should read the completed outputs and the manifest to compute the final energy differences.
+Every energy in the ΔE must use the same method, basis, solvent model,
+dielectric, custom basis/ECP, and tuned-ω IOPs. The script applies one route to
+the complex and to every fragment — never hand-edit one generated `.com` to a
+different level of theory.
 
-## Purpose
+- Source has no Gaussian route (any `.xyz`, or a `.log` with no usable route)
+  → both `--method` and `--basis` are mandatory.
+- Custom basis / ECP / SCRF Read blocks → pass `--template-input <template>.com`
+  so the post-coordinate blocks are reused instead of duplicated.
+- Gas phase → pass nothing (or `--solvent none`).
+- Named solvent → `--solvent water --scrf-model IEFPCM`.
+- Custom dielectric → `--scrf-model IEFPCM --eps 3.0` (writes `SCRF=(model,Read)`
+  plus an `Eps=` post line).
 
-This workflow is for calculations such as:
+CHECK: `--method` and `--basis` are either both present or both absent.
+ON FAIL: the script raises `Both --method and --basis are required when
+overriding method/basis.` — ask the user for the missing one. If neither is
+available and the source has no route, ask: "Which functional/method and which
+basis set should be used for every component?" Do not invent a level of theory.
 
-```text
-complex = A-B-C-...
-ΔE = E(complex) - [E(A) + E(B) + E(C) + ...]
-```
+### 4. Define the fragments
 
-Depending on the user’s wording, this may mean:
+Preference order — use the first that applies:
 
-```text
-binding energy
-interaction energy
-stabilization energy
-complexation energy
-fragmentation energy
-```
+1. User supplied separate fragment structure files AND mode is
+   `optimized-fragments`:
+   ```bash
+   --fragment-file A=fragA.xyz --fragment-file B=fragB.xyz
+   ```
+2. User supplied atom ranges, or the fragments are identifiable in the complex:
+   ```bash
+   --fragment "A:1-40" --fragment "B:41-56,78,80-86"
+   ```
+   Indices are 1-based and follow the atom order of the complex file
+   (for `--complex-output`, the atom order of the last geometry block).
+   Non-contiguous lists are allowed and are required for interleaved numbering.
+3. Nothing supplied → produce a proposal only, with `--auto-detect-fragments`
+   in the dry run of step 6.
 
-The agent must distinguish the intended meaning before preparing inputs.
+CHECK: the number of fragments is ≥ 2.
+ON FAIL (1 fragment): stop. A one-fragment setup gives
+`ΔE = E(complex) − E(the same complex)` = meaningless. Ask the user for
+explicit atom lists, e.g. `--fragment "frag1:2-12,18" --fragment
+"frag2:1,13-17,19-24"`. This applies especially to π-stacked or close-contact
+complexes, where the distance rule merges the molecules into one component.
 
-## Supported modes
+Counterpoise extra requirements (mode `counterpoise` only):
+- `--fragment-file` is forbidden; atom ranges only.
+- Every atom of the complex must appear in exactly one fragment — no gaps, no
+  overlaps.
 
-### 1. Same-geometry interaction energy
+### 5. Set charge and multiplicity per component
 
-Use fragments extracted from the complex geometry and run single-point calculations on those frozen fragment geometries:
-
-```text
-ΔE_int = E(complex at complex geometry) - Σ E(fragment_i at complex geometry)
-```
-
-Use this when the user asks for interaction energy at the complex geometry.
-
-Command:
+Defaults are complex charge/multiplicity from the source file, and `0 1` for
+every fragment. Do not assume every fragment is a neutral singlet.
 
 ```bash
-python 2-5_deltaE_workflow_v6.py \
+--complex-charge 0 --complex-multiplicity 1 \
+--fragment-charge A=0 --fragment-multiplicity A=1 \
+--fragment-charge B=-1 --fragment-multiplicity B=2
+```
+
+CHECK: the sum of the fragment charges equals the complex charge.
+ON FAIL: ask the user: "The fragment charges (<list>) do not sum to the complex
+charge (<value>). What are the correct per-fragment charge and multiplicity?"
+Allowed answers: explicit `LABEL=charge` / `LABEL=multiplicity` values. If the
+fragment's chemistry is unclear, run `gaussian-structure-check` on that fragment
+before continuing.
+
+### 6. Dry run — nothing is written without `--write`
+
+Run every command in this skill from the working directory that holds the
+complex source file (`--complex-output`/`--complex-input` target) — that
+directory is where all outputs land. `$MOLAGENT_PKG_ROOT` is an environment
+variable already set by the runner (do not assign it yourself); the script is
+invoked by its full path so cwd never has to be the skill's own directory.
+
+Run exactly the intended command WITHOUT `--write`:
+
+```bash
+python3 "$MOLAGENT_PKG_ROOT/skills/gaussian-deltae/scripts/deltae_workflow.py" \
+  --complex-output complex_opt.log \
+  --fragment "A:1-40" \
+  --fragment "B:41-80" \
+  --mode same-geometry \
+  --method wB97XD \
+  --basis "6-31G(d,p)"
+```
+
+(Auto-detection proposal variant: replace the `--fragment` lines with
+`--auto-detect-fragments`.)
+
+CHECK: the printed summary ends with `No files written because --write was not
+used.`, the `Fragments` block lists ≥ 2 fragments, and every planned job's
+`route:` line shows the same method/basis/SCRF.
+ON FAIL (`ERROR: ...` printed): read the message and go to the Failure modes
+table.
+ON FAIL (routes differ between complex and fragments): stop and report — do not
+patch the generated files.
+
+### 7. Get explicit fragment confirmation from the user
+
+Show the `Fragments` block from the dry-run summary verbatim and ask:
+
+"These are the fragment atom ranges I will use: <block>. Confirm they are
+correct?" Allowed answers: `yes` → go to step 8; `no` + corrected ranges → go
+back to step 4 and rerun step 6.
+
+CHECK: the user answered `yes` to the exact ranges shown.
+ON FAIL: do not run step 8. Auto-detected ranges must never be written to
+production without this confirmation.
+
+### 8. Write the production inputs
+
+First resolve `%mem` / `%nprocshared` from `molagent.json` (same working
+directory as step 6):
+
+```bash
+MEM=$(python3 -c "import json,os;c=json.load(open(os.environ['MOLAGENT_EFFECTIVE_CONFIG']));print((c.get('skills') or {}).get('gaussian_deltae',{}).get('mem',''))")
+NPROCSHARED=$(python3 -c "import json,os;c=json.load(open(os.environ['MOLAGENT_EFFECTIVE_CONFIG']));print((c.get('skills') or {}).get('gaussian_deltae',{}).get('nprocshared',''))")
+```
+
+CHECK: both `$MEM` and `$NPROCSHARED` are non-empty.
+ON FAIL: ask the user for `%mem` and `%nprocshared` explicitly. Do not fall
+back to the script's hardcoded `24GB` / CPU-count defaults for a job that will
+actually be submitted (see Defaults).
+
+Rerun the step-6 command with `--confirm-fragments --write` appended, plus the
+resolved resource flags:
+
+```bash
+python3 "$MOLAGENT_PKG_ROOT/skills/gaussian-deltae/scripts/deltae_workflow.py" \
   --complex-output complex_opt.log \
   --fragment "A:1-40" \
   --fragment "B:41-80" \
   --mode same-geometry \
   --method wB97XD \
   --basis "6-31G(d,p)" \
+  --mem "$MEM" \
+  --nprocshared "$NPROCSHARED" \
   --confirm-fragments \
   --write
 ```
 
-### 2. Optimized-fragment ΔE
-
-Use separately optimized complex and separately optimized isolated fragments:
-
-```text
-ΔE_opt = E(complex optimized) - Σ E(fragment_i optimized)
-```
-
-Use this when the user asks for binding energy relative to relaxed isolated molecules.
-
-Command:
+Counterpoise variant (same flags, one output file):
 
 ```bash
-python 2-5_deltaE_workflow_v6.py \
-  --complex-input complex.xyz \
-  --fragment-file A=fragA.xyz \
-  --fragment-file B=fragB.xyz \
-  --mode optimized-fragments \
-  --method M062X \
-  --basis "6-31G(d,p)" \
-  --confirm-fragments \
-  --write
-```
-
-### 3. Complex optimization with fragment single-points
-
-Optimize the complex but run single-point calculations for the individual fragments:
-
-```text
-ΔE = E(complex optimized) - Σ E(fragment_i single point at selected complex geometry)
-```
-
-Use this when the user explicitly says:
-
-```text
-optimize the complex, but do single-point calculations for the individual molecules/fragments
-```
-
-Command:
-
-```bash
-python 2-5_deltaE_workflow_v6.py \
+python3 "$MOLAGENT_PKG_ROOT/skills/gaussian-deltae/scripts/deltae_workflow.py" \
   --complex-output complex_opt.log \
-  --fragment "A:1-40" \
-  --fragment "B:41-80" \
-  --mode complex-opt-fragment-sp \
-  --method wB97XD \
-  --basis "6-31G(d,p)" \
-  --confirm-fragments \
-  --write
-```
-
-If `--complex-input` is used instead of `--complex-output`, the script warns that fragment SP inputs are based on the supplied geometry, not necessarily the optimized complex geometry. For strict same-geometry fragment SP after optimization, run the complex optimization first and rerun the workflow with `--complex-output`.
-
-### 4. Counterpoise / BSSE-corrected interaction energy
-
-Use Gaussian `Counterpoise=N`:
-
-```text
-#P method/basis SP Counterpoise=N
-```
-
-Use this only when the user asks for:
-
-```text
-BSSE
-counterpoise
-CP correction
-basis-set superposition error
-```
-
-Command:
-
-```bash
-python 2-5_deltaE_workflow_v6.py \
-  --complex-output complex_opt.log \
-  --fragment "A:1-40" \
-  --fragment "B:41-80" \
+  --fragment "A:1-40" --fragment "B:41-80" \
   --mode counterpoise \
-  --method wB97XD \
-  --basis "6-31G(d,p)" \
-  --confirm-fragments \
-  --write
+  --method wB97XD --basis "6-31G(d,p)" \
+  --mem "$MEM" --nprocshared "$NPROCSHARED" \
+  --confirm-fragments --write
 ```
 
-or:
+Thermochemistry variant (only when the user asked for ZPE / ΔH / ΔG / thermal
+correction / 0 K corrected energy): append `--thermo gibbs` (or `zpe`,
+`enthalpy`, `all`).
 
-```bash
-python 2-5_deltaE_workflow_v6.py \
-  --complex-input complex.com \
-  --fragment "A:1-40" \
-  --fragment "B:41-80" \
-  --bsse \
-  --method wB97XD \
-  --basis "6-31G(d,p)" \
-  --confirm-fragments \
-  --write
-```
+CHECK: stdout contains `Wrote summary:`, `Wrote manifest:`, and one
+`Wrote input:` line per planned job.
+ON FAIL (`Refusing to write production inputs until fragments are confirmed`):
+add `--confirm-fragments`.
+ON FAIL (`Refusing to overwrite existing file`): ask the user "Files from a
+previous run exist (<name>). Overwrite them?" Allowed answers: `yes` → rerun
+with `--force`; `no` → rerun with a different `--output-prefix`.
 
-For counterpoise, every atom in the complex must belong to exactly one fragment. The generated charge/multiplicity line must include the complex followed by each fragment, e.g. `0 1 0 1 0 1` for a neutral singlet dimer. The generated atom lines must use Gaussian labels such as:
-
-```text
-C(Fragment=1)   x   y   z
-H(Fragment=2)   x   y   z
-```
-
-## `geom=connectivity` policy
-
-This is a mandatory v4/v5/v6 safety rule.
-
-### Main answer
-
-If the Gaussian input route contains:
-
-```text
-geom=connectivity
-```
-
-and a valid Gaussian connectivity block is actually present after the coordinates, the workflow may keep `geom=connectivity` and must also keep the corresponding connectivity block.
-
-If the route contains:
-
-```text
-geom=connectivity
-```
-
-but the connectivity block is missing or not compatible with the molecule being written, the workflow must remove `geom=connectivity` from the generated route and must not write a dangling connectivity block.
-
-### Why this matters
-
-A route like:
-
-```text
-#P HF/3-21G geom=connectivity SP Counterpoise=2
-```
-
-is unsafe if the file ends after the coordinate section and does not contain the connectivity table. In that case, generate:
-
-```text
-#P HF/3-21G SP Counterpoise=2
-```
-
-For ordinary SP, fragment SP, and counterpoise jobs, connectivity is normally unnecessary. Counterpoise requires correct `Fragment=N` labels; it does not require a Gaussian connectivity table.
-
-### Important implementation rule
-
-Do not blindly remove `geom=connectivity` in every case.
-
-Use this rule instead:
-
-```text
-keep geom=connectivity only when a valid post-coordinate connectivity block is present and is compatible with the molecule being written;
-otherwise remove geom=connectivity.
-```
-
-For extracted fragments, do not reuse the full-complex connectivity block. The fragment has fewer atoms and a different atom numbering, so the full-complex connectivity block is not compatible.
-
-The Step 2-5 script must check this itself. Do not assume Step 1 or Step 2 already fixed it.
-
-## Fragment identification policy
-
-### Best case: separate fragment files
-
-If the user gives individual molecule files, use:
+### 9. Verify the written files
 
 ```bash
---fragment-file A=fragA.xyz
---fragment-file B=fragB.xyz
+ls -l *_deltaE_manifest.json *_deltaE_*.com *_counterpoise.com 2>/dev/null
+grep -c "" *_deltaE_workflow_summary.txt
 ```
 
-This is the safest option for optimized-fragment workflows.
+CHECK, in the generated `.com` files:
+- every file has a `#P` route line, a blank line, a title, a blank line, and a
+  charge/multiplicity line;
+- the counterpoise file's charge/multiplicity line has `2 × (1 + N_fragments)`
+  integers (complex first, then each fragment, e.g. `0 1 0 1 0 1` for a neutral
+  singlet dimer) and every atom line carries a `Sym(Fragment=N)` label;
+- if any route still contains `geom=connectivity`, a connectivity block with one
+  line per atom, numbered `1..N`, is present after the coordinates.
 
-### Atom ranges from the complex
+ON FAIL on any of these: stop and report the file and the defect. Do not repair
+a generated `.com` by hand — rerun the script with corrected flags.
 
-If the user gives only the full complex, use atom ranges:
+Read the `Notes` section of the summary and relay to the user every line that
+starts with `Warning:` or mentions `removed geom=connectivity` /
+`removed dangling connectivity block`.
+
+### 10. Hand the jobs off to Gaussian — this skill does not submit
+
+Tell the user which `.com` files must be run and that all of them must complete
+before analysis. Build the job script from `runner.slurm.*`, `binaries.gaussian`
+and `cluster.scratch_dir` (never hardcode an account, partition, or `g16` path).
+
+CHECK: one Gaussian `.log`/`.out` exists per generated `.com`.
+ON FAIL: stop; the analysis step cannot run on a partial set.
+
+### 11. Post-run checks, then analysis
+
+For each completed output:
 
 ```bash
---fragment "A:1-40"
---fragment "B:41-56,78,80-86"
+python3 "$MOLAGENT_PKG_ROOT/skills/gaussian-parse-output/scripts/parse_output.py" <job>.log
 ```
 
-Atom indices are 1-based and follow the atom order in the complex file.
+CHECK: normal termination, and — for any `Opt Freq` job — no imaginary
+frequency below `-20 cm^-1`.
+ON FAIL (imaginary frequency present on an optimized complex or optimized
+fragment): route that output through `gaussian-fix-imag`, rerun the displaced
+`Opt Freq`, and re-check. Do not compute ΔG/ΔH from a structure with a
+significant imaginary frequency unless the user explicitly says it is a
+transition state. Fragment SP jobs extracted from the complex are not
+stationary points — do not frequency-check them.
 
-Non-contiguous fragment lists are allowed and are often required for reordered or mixed atom numbering:
+Then hand off:
 
 ```bash
---fragment "frag1:2-12,18"
---fragment "frag2:1,13-17,19-24"
+python3 "$MOLAGENT_PKG_ROOT/skills/gaussian-deltae-analysis/scripts/deltae_analysis.py" \
+  --manifest BASE_deltaE_manifest.json
 ```
 
-### Auto-detected fragments
-
-If the user does not provide fragment ranges or separate fragment files, the script can propose fragments:
-
-```bash
---auto-detect-fragments
-```
-
-This uses a simple distance/connectivity-based detection. The result is only a proposal. The agent must show the proposed atom ranges and require confirmation before production use.
-
-Do not write production Gaussian inputs from unconfirmed fragments unless the user uses:
-
-```bash
---confirm-fragments
-```
-
-or explicitly forces unconfirmed explicit fragments with:
-
-```bash
---force
-```
-
-### One-fragment auto-detection failure
-
-If `--auto-detect-fragments` gives only one fragment for a ΔE, interaction-energy, binding-energy, or counterpoise workflow, production writing must stop.
-
-This usually means the molecules are close in space, for example π-stacked dimers or close-contact complexes, and the distance rule merged different molecules into one connected component.
-
-In that case, require explicit fragment definitions:
-
-```bash
---fragment "frag1:2-12,18"
---fragment "frag2:1,13-17,19-24"
-```
-
-Do not accept a one-fragment auto-detection result as a real interaction-energy setup, because it would lead to:
-
-```text
-ΔE = E(complex) - E(the same whole complex)
-```
-
-which is meaningless.
-
-## Fragment-spec merging
-
-The script safely merges repeated fragment specifications. For example:
-
-```bash
---fragment "A:1-40" --fragment-file A=fragA.xyz
-```
-
-and:
-
-```bash
---fragment-file A=fragA.xyz --fragment "A:1-40"
-```
-
-should not lose information.
-
-## Charge and multiplicity policy
-
-The complex and each fragment may have different charge/multiplicity.
-
-Use:
-
-```bash
---complex-charge 0
---complex-multiplicity 1
---fragment-charge A=0
---fragment-multiplicity A=1
---fragment-charge B=-1
---fragment-multiplicity B=2
-```
-
-If fragment charge/multiplicity is chemically unclear, ask the user or run Step 1 validation for the individual fragment.
-
-Do not assume every fragment is neutral singlet.
-
-## Method, basis, solvent, and route consistency
-
-All energy components must use the same level of theory:
-
-```text
-same functional/method
-same basis set
-same solvent/SCRF model
-same dielectric/Eps settings
-same custom basis/ECP when relevant
-same tuned-omega IOPs if tuned omega is used
-```
-
-Do not compare complex and fragment energies computed at different levels unless the user explicitly asks for a diagnostic comparison.
-
-For named solvent:
-
-```bash
---solvent water
---scrf-model IEFPCM
-```
-
-For custom dielectric:
-
-```bash
---scrf-model IEFPCM --eps 3.0
-```
-
-For template-based route/post-section reuse:
-
-```bash
---template-input template.com
-```
-
-The workflow avoids duplicating post-geometry blocks when no template is used. This is important for `Gen`, `GenECP`, ECP blocks, SCRF Read lines, and ModRedundant sections. In v6, `geom=connectivity` and dangling connectivity sections are checked against the combined post-coordinate block from both the molecule and any template/SCRF post text.
-
-
-## Missing method/basis policy
-
-If the source is an `.xyz` file or any structure without a Gaussian route section, the agent must provide both:
-
-```bash
---method METHOD
---basis BASIS
-```
-
-The script must not write invalid route lines such as:
-
-```text
-#P SP
-```
-
-If no route/method-basis is available, stop and ask for method and basis.
-
-## Frequency and thermochemistry policy
-
-Default:
-
-```text
-No frequency calculation.
-Use electronic energies only.
-```
-
-If the user asks only for:
-
-```text
-ΔE
-binding energy
-interaction energy
-stabilization energy
-complexation energy
-```
-
-prepare only `Opt` or `SP` jobs according to the selected mode.
-
-If the user asks for:
-
-```text
-ZPE correction
-ΔH
-enthalpy
-ΔG
-Gibbs free energy
-thermal correction
-0 K corrected energy
-```
-
-then frequency calculations are required consistently for the stationary species in the thermochemical cycle.
-
-For thermochemical quantities:
-
-```text
-ΔG = G(complex) - Σ factor_i × G(fragment_i)
-ΔH = H(complex) - Σ factor_i × H(fragment_i)
-ΔZPE = ZPE(complex) - Σ factor_i × ZPE(fragment_i)
-```
-
-### Thermochemistry in same-geometry mode
-
-In same-geometry mode, fragment single-point geometries extracted from the complex are generally not stationary points. Their frequencies are usually not physically meaningful.
-
-The script upgrades the complex job to `Opt Freq` when thermochemistry is requested, but warns that same-geometry fragment frequencies are not meaningful.
-
-### Thermochemistry in complex-opt-fragment-sp mode
-
-If `--thermo` is requested with:
-
-```bash
---mode complex-opt-fragment-sp
-```
-
-the complex can be upgraded to `Opt Freq`, but fragment jobs remain `SP`. The script warns that this is not a complete ΔG/ΔH cycle for isolated fragments.
-
-Use `optimized-fragments` mode if the user truly wants thermochemical binding free energy relative to isolated optimized fragments.
-
-## Imaginary-frequency policy for ΔE / ΔG workflows
-
-`2-5_deltaE_workflow_v6.py` only prepares Gaussian inputs. It does not remove imaginary frequencies by itself.
-
-The agent must handle imaginary frequencies through the connected workflow:
-
-```text
-2-5 prepares Opt / Opt Freq / SP inputs
-→ Gaussian jobs run
-→ 4-0_parse_gaussian_output_v3.py checks each completed output
-→ if imaginary frequencies are present:
-      report the imaginary frequency/frequencies
-      do not treat that structure as a confirmed minimum
-      route the output through 2-2_fix_imaginary_frequency_v4.py
-      generate displaced Opt Freq input
-      rerun optimization/frequency
-      check again with 4-0
-```
-
-For plain electronic ΔE from optimized structures, imaginary frequencies are still a warning that the optimized structure may not be a true minimum.
-
-For thermochemical quantities:
-
-```text
-ΔG
-ΔH
-ZPE-corrected ΔE
-```
-
-all required stationary structures must be frequency-checked. Do not compute final ΔG/ΔH from a structure with significant imaginary frequencies unless the user explicitly says it is intended, for example a transition state.
-
-For same-geometry fragment single-point jobs, fragment frequency checks are normally not meaningful because extracted fragments are not stationary points. The imaginary-frequency rule mainly applies to optimized complex/fragment structures and any structure used for thermochemistry.
-
-## Identical-fragment deduplication
-
-For an `A-A-A-...` complex with `n` identical molecules:
-
-```text
-ΔE = E(complex) - n × E(A)
-```
-
-For optimized isolated fragments, the script may optimize only one representative `A` fragment and set:
-
-```text
-factor = n
-```
-
-The later analysis must multiply that representative fragment energy by `n`.
-
-The script uses an approximate topology-sensitive connectivity signature:
-
-```text
-same charge
-same multiplicity
-same formula
-same approximate bond/connectivity pattern
-```
-
-Connectivity is inferred from distances:
-
-```text
-bond if distance <= 1.25 × (covalent_radius_i + covalent_radius_j)
-```
-
-This is a practical approximation using a distance-built graph and neighborhood-refinement signature. It is stronger than simple formula/bond-type counts, but it is still not a full RDKit graph-isomorphism engine.
-
-### Important rule for single-point fragments
-
-For fragment single-point calculations extracted from the complex, do **not** deduplicate by connectivity by default.
-
-Reason:
-
-```text
-A1, A2, A3 may be chemically identical but have different conformations/geometries inside the complex.
-```
-
-So for same-geometry interaction energy:
-
-```text
-ΔE = E(complex) - [E(A1 at complex geometry) + E(A2 at complex geometry) + E(A3 at complex geometry) + ...]
-```
-
-If the user explicitly wants to deduplicate fragment SP jobs only when the internal geometries are exactly the same, use:
-
-```bash
---deduplicate-sp-exact
-```
-
-To disable optimized-fragment deduplication:
-
-```bash
---no-deduplicate-identical-fragments
-```
-
-## Ghost/dummy atom policy
-
-The script recognizes Gaussian dummy/ghost symbols:
-
-```text
-X
-Bq
-```
-
-This prevents silent geometry truncation. If an unsupported symbol is found, the script should raise a clear error rather than silently dropping atoms.
-
-## Gaussian route cleanup
-
-The workflow removes old job keywords before adding the requested job type, including forms such as:
-
-```text
-Opt=Loose
-Opt=CalcFC
-Freq=Raman
-Freq=NoRaman
-Opt=(...)
-Freq=(...)
-OptFreq
-Counterpoise=...
-```
-
-This prevents bad mixed routes such as:
-
-```text
-Opt=Loose SP
-```
-
-or:
-
-```text
-Freq=Raman Opt
-```
-
-## Overwrite policy
-
-The script protects existing files.
-
-If a generated file already exists, the script should refuse to overwrite it unless the user uses:
-
-```bash
---force
-```
-
-This applies to Gaussian input files, the summary file, and the manifest JSON.
-
-## Output files
-
-For a base name such as:
-
-```text
-complex_opt.log
-```
-
-the script writes files such as:
-
-```text
-complex_opt_deltaE_workflow_summary.txt
-complex_opt_deltaE_manifest.json
-complex_opt_deltaE_complex_sp.com
-complex_opt_deltaE_A_sp.com
-complex_opt_deltaE_B_sp.com
-```
-
-Exact names depend on the selected mode and job type.
-
-The manifest contains:
-
-```text
-workflow
-definition
-complex source
-mode
-thermo request
-counterpoise flag
-job list
-fragment factors
-notes
-next steps
-```
-
-The later analysis script should use this manifest.
-
-## Final energy analysis
-
-This script does not compute final ΔE.
-
-A later Step 4 script should read the completed Gaussian outputs and manifest, then compute:
-
-```text
-ΔE = E_complex - Σ factor_i × E_fragment_i
-```
-
-For thermochemistry:
-
-```text
-ΔG = G_complex - Σ factor_i × G_fragment_i
-ΔH = H_complex - Σ factor_i × H_fragment_i
-ΔZPE = ZPE_complex - Σ factor_i × ZPE_fragment_i
-```
-
-For counterpoise:
-
-```text
-Use Gaussian counterpoise-corrected interaction/BSSE output.
-```
-
-The likely next analysis script should be:
-
-```text
-4-3_deltaE_analysis.py
-```
-
-## Relation to other scripts
-
-This script connects to:
-
-```text
-1_check_structure_connectivity_checked_v10.py
-```
-
-for structure/connectivity and fragment confirmation.
-
-```text
-2_prepare_gaussian_input_v13.py
-```
-
-for general Gaussian input policy, method/basis/solvent consistency, and formatting rules.
-
-```text
-4-0_parse_gaussian_output_v3.py
-```
-
-for general energy and thermochemistry extraction after jobs finish.
-
-A future script should be added:
-
-```text
-4-3_deltaE_analysis.py
-```
-
-to compute ΔE, ΔH, ΔG, and counterpoise-corrected interaction energies.
-
-## User-facing behavior
-
-The final agent should translate natural language into modes.
-
-If user says:
-
-```text
-Calculate the interaction energy at the optimized complex geometry.
-```
-
-use:
-
-```bash
---mode same-geometry
-```
-
-If user says:
-
-```text
-Optimize the complex but do single points for the fragments.
-```
-
-use:
-
-```bash
---mode complex-opt-fragment-sp
-```
-
-If user says:
-
-```text
-Calculate binding energy relative to optimized isolated molecules.
-```
-
-use:
-
-```bash
---mode optimized-fragments
-```
-
-If user says:
-
-```text
-Include BSSE correction.
-```
-
-use:
-
-```bash
---mode counterpoise
-```
-
-If user says:
-
-```text
-Calculate ΔG.
-```
-
-use:
-
-```bash
---thermo gibbs
-```
-
-and explain that frequency calculations are required consistently for the thermochemical cycle.
-
-## What not to do
-
-Do not assume fragment definitions without user confirmation.
-
-Do not silently compare energies from different methods, basis sets, solvents, or tuned-omega IOPs.
-
-Do not deduplicate single-point fragments by connectivity.
-
-Do not compute ΔG or ΔH unless frequency data exist consistently for the intended thermochemical cycle.
-
-Do not duplicate Gen/GenECP, ECP, SCRF Read, ModRedundant blocks, or dangling connectivity sections.
-
-Do not keep `geom=connectivity` when the generated file does not contain a valid matching connectivity block.
-
-Do not overwrite existing files unless `--force` is used.
-
-Do not submit Gaussian jobs from this script.
-
-## Current accepted file
-
-```text
-2-5_deltaE_workflow_v6.py
-```
+CHECK: the analysis reports a ΔE for every manifest job.
+ON FAIL: report the missing job label; do not compute a partial ΔE by hand.
+
+## Defaults
+
+| quantity | default | override |
+|---|---|---|
+| mode | `same-geometry` | `--mode {optimized-fragments,same-geometry,complex-opt-fragment-sp,counterpoise}` (or `--bsse` / `--counterpoise`, both aliases of `counterpoise`) |
+| thermochemistry | `none` — electronic energies only, no `Freq` | `--thermo {zpe,enthalpy,gibbs,all}` |
+| fragment-only frequencies | off | `--freq-fragments-only` |
+| solvent | gas phase | `--solvent <name>` / `--eps <value>` |
+| SCRF model | `IEFPCM` | `--scrf-model {IEFPCM,PCM,CPCM,SMD}` |
+| complex charge / multiplicity | read from the complex source file | `--complex-charge`, `--complex-multiplicity` |
+| fragment charge / multiplicity | `0` / `1` | `--fragment-charge L=q`, `--fragment-multiplicity L=m` |
+| `%mem` | `24GB` (hardcoded — pass the config value) | `--mem` |
+| `%nprocshared` | `min(8, CPU count of the machine running the script)` (hardcoded — pass the config value) | `--nprocshared` |
+| dedup of optimized fragments | ON — identical connectivity signatures collapse to one job with `factor = n` | `--no-deduplicate-identical-fragments` |
+| dedup of fragment SP jobs | OFF | `--deduplicate-sp-exact` (collapses only bit-identical geometries) |
+| file writing | dry run, nothing written | `--write` |
+| overwriting | refused | `--force` |
+| extra route keywords | none | `--extra-keyword <kw>` (repeatable) |
+| output base name | sanitized stem of the complex source file | `--output-prefix` |
+| summary / manifest path | `BASE_deltaE_workflow_summary.txt` / `BASE_deltaE_manifest.json` | `--summary`, `--manifest-json` |
+
+Job type produced per mode (not overridable):
+
+| mode | complex job | fragment job |
+|---|---|---|
+| `same-geometry` | `SP`, or `Opt Freq` with `--thermo` | `SP` |
+| `complex-opt-fragment-sp` | `Opt`, or `Opt Freq` with `--thermo` | `SP` |
+| `optimized-fragments` | `Opt`, or `Opt Freq` with `--thermo` | `Opt`, or `Opt Freq` with `--thermo` or `--freq-fragments-only` |
+| `counterpoise` | one `SP Counterpoise=N` job | none |
+
+## Limits
+
+- **Never mix levels of theory** across complex and fragments; never hand-edit a
+  generated `.com` to change method/basis/solvent.
+- **Never keep `geom=connectivity` without a matching connectivity block**, and
+  never copy the full-complex connectivity block into an extracted fragment
+  (different atom count and numbering). The script enforces both; do not
+  reintroduce them manually.
+- **Do not deduplicate fragment SP jobs by connectivity.** Chemically identical
+  molecules `A1, A2, A3` inside a complex have different conformations;
+  same-geometry ΔE needs one SP per instance.
+- **`--thermo` in `same-geometry` mode** upgrades only the complex to
+  `Opt Freq`; extracted fragment frequencies are not meaningful.
+  **`--thermo` in `complex-opt-fragment-sp` mode** is not a complete ΔG/ΔH
+  cycle. For a true thermochemical binding free energy, use
+  `--mode optimized-fragments`.
+- **`--freq-fragments-only` alone is insufficient** for any Δ thermochemical
+  quantity — the complex also needs frequency corrections.
+- **`%mem` and `%nprocshared` defaults are hardcoded in the script** and the
+  `%nprocshared` default is derived from the CPU count of whatever machine runs
+  the script (a login node in most cases). Always pass `--mem` and
+  `--nprocshared` from `molagent.json`.
+
+## Failure modes
+
+| symptom | cause | action |
+|---|---|---|
+| `ERROR: Provide --complex-input or --complex-output.` | no complex source flag | add the flag chosen in step 2 |
+| `ERROR: Unsupported file type for <path>. Use .xyz, .com/.gjf, .log/.out.` | wrong suffix | convert / run `gaussian-structure-check`; do not rename the file |
+| `ERROR: No Gaussian route section found in <path>.` | `.com`/`.gjf` has no `#` line | supply `--method` and `--basis`, or a `--template-input` with a route |
+| `ERROR: Could not find charge/multiplicity line in <path>.` | malformed Gaussian input | ask the user to fix the source file |
+| `ERROR: No usable geometry found in Gaussian output <path>.` | log has no Standard/Input/Z-Matrix orientation block (job crashed early) | check the Gaussian job finished; rerun it |
+| `ERROR: Unsupported or malformed atom symbol '<s>' in <path>.` | element symbol not recognized (only `X` and `Bq` are accepted as dummy/ghost) | fix the symbol in the source; never let atoms be dropped silently |
+| `ERROR: No fragments were specified.` | no `--fragment`, `--fragment-file`, or `--auto-detect-fragments` | go back to step 4 |
+| `ERROR: Fragment range must look like A:1-10,15 or A=1-10.` | missing label or separator | rewrite the range with a `LABEL:` prefix |
+| `ERROR: Atom index <n> is outside 1..<N>.` | range refers to atoms not in the complex | recount atoms in the complex source; fix the ranges |
+| `ERROR: Refusing to write production inputs until fragments are confirmed.` | `--write` without `--confirm-fragments`/`--force` | complete step 7, then add `--confirm-fragments` |
+| `ERROR: Auto-detection found only one fragment; refusing to write production inputs.` | distance rule merged close-contact / π-stacked molecules | supply explicit non-contiguous `--fragment` lists; `--force` will not help |
+| `ERROR: Counterpoise requires every atom in exactly one fragment. Missing atoms: <ranges>` | incomplete coverage | add the listed atoms to a fragment |
+| `ERROR: Atom <n> appears in more than one fragment.` | overlapping ranges | remove the duplicate index |
+| `ERROR: Counterpoise mode requires atom ranges from the complex, not separate fragment files.` | `--fragment-file` in counterpoise mode | convert the fragment files to atom ranges of the complex |
+| `ERROR: Both method and basis are required when overriding method/basis.` | only one of `--method`/`--basis` given | supply both |
+| `ERROR: No route/method-basis found. Provide --method and --basis...` | `.xyz` source with no route | supply both `--method` and `--basis` |
+| `ERROR: Refusing to overwrite existing file <path>. Use --force to overwrite.` | previous run's files present | ask the user; then `--force` or a new `--output-prefix` |
+| summary note `removed geom=connectivity ...` | route asked for connectivity but no valid block exists for that molecule | expected and correct; relay the note, change nothing |
+| summary note `Warning: same-geometry fragment frequencies ...` | `--thermo` with `--mode same-geometry` | relay; if the user wants a real ΔG cycle, switch to `--mode optimized-fragments` |
+| summary note `Warning: complex-opt-fragment-sp with thermochemistry ...` | incomplete thermochemical cycle | relay; switch to `--mode optimized-fragments` if a true ΔG/ΔH is wanted |
+| a fragment job in the manifest has `factor: n > 1` | identical-fragment dedup collapsed `n` copies to one representative | leave it; `gaussian-deltae-analysis` multiplies by `factor` |
+| imaginary frequency in an optimized complex/fragment `.log` | structure is not a minimum | `gaussian-fix-imag` → rerun `Opt Freq` → re-check with `gaussian-parse-output` |

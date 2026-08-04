@@ -16,7 +16,17 @@
 # Produces <out.lmp> which should match the original final.lmp in every
 # bonded + LJ coefficient (atom-instance level).
 set -e
-VMD=${VMD:-/home/u20/ssaiev/vmd/bin/vmd}
+# VMD: an explicit $VMD wins (standalone escape hatch); otherwise resolve from
+# molagent.json binaries.vmd (which falls back to PATH) via the molagent resolver.
+if [ -z "${VMD:-}" ]; then
+    if [ -n "${MOLAGENT_PKG_ROOT:-}" ] && [ -x "$MOLAGENT_PKG_ROOT/lib/resolve_binary.sh" ]; then
+        VMD=$("$MOLAGENT_PKG_ROOT/lib/resolve_binary.sh" vmd) || exit 1
+    else
+        echo "ERROR: VMD not set and MOLAGENT_PKG_ROOT unavailable." >&2
+        echo "       Run inside pi (set binaries.vmd in molagent.json), or export VMD=/path/to/vmd." >&2
+        exit 1
+    fi
+fi
 HERE=$(dirname "$(readlink -f "$0")")
 
 IN=$1
