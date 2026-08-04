@@ -160,6 +160,16 @@ const COMPUTE_NODE_BINARIES = new Set(["apptainer"]);
 function resolveBinary(name: string, configPath: string | undefined): BinaryInfo {
   // 1. Explicit config
   if (configPath) {
+    // A bare command name ("lmp_mpi", "g16", "python3") is a PATH lookup, not a
+    // filesystem path — the schema defaults are bare names, so testing them with
+    // existsSync would report every one of them unresolved.
+    if (!configPath.includes("/")) {
+      const fromPath = which(configPath);
+      if (fromPath) {
+        return { name, resolvedPath: fromPath, source: "config", version: tryVersion(fromPath) };
+      }
+      return { name, resolvedPath: null, source: "config" };
+    }
     if (existsSync(configPath)) {
       return { name, resolvedPath: configPath, source: "config", version: tryVersion(configPath) };
     }
