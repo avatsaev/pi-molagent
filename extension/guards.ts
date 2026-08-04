@@ -95,10 +95,11 @@ function checkBlockedSkill(cmd: string, ctx: GuardContext): GuardVerdict | null 
     guard: "G2",
     reason:
       `The skill "${skill.skill}" is not ready: missing ${skill.missing.join(", ")}.\n\n` +
-      `Running its scripts now would fail partway through, often after submitting ` +
-      `work. Tell the user exactly which of those keys are unset in molagent.json ` +
-      `and ask them to set them, then run /molagent:doctor. Do not guess the values ` +
-      `and do not work around the missing dependency.`,
+      `Running its scripts now would fail partway through, often after work has ` +
+      `already been submitted.\n\n` +
+      `Ask the user to set exactly those keys in molagent.json, then run ` +
+      `/molagent:doctor to confirm. Do not guess the values, do not substitute ` +
+      `paths of your own, and do not work around the missing dependency.`,
   };
 }
 
@@ -124,6 +125,39 @@ function checkPreflight(cmd: string, ctx: GuardContext): GuardVerdict | null {
       `If this site has no allocation command, the preflight reports SKIPPED and ` +
       `you may proceed — but it must be run, and you must say in your report that ` +
       `no limit check was performed.`,
+  };
+}
+
+// ─── G3b — submitting with no account at a site that uses accounts ────────────
+//
+// An unset account is legitimate where the site does not use them, so it cannot
+// be blocked unconditionally. But when cluster.accounts lists accounts, the site
+// clearly does, and the job will be rejected by the scheduler after the model
+// has already reported success. cluster.accounts is what distinguishes the two.
+
+function checkAccountRequired(cmd: string, ctx: GuardContext): GuardVerdict | null {
+  if (!SUBMIT_RE.test(cmd)) return null;
+
+  const cluster = (ctx.cfg.cluster ?? {}) as any;
+  if (cluster.scheduler === "none" || ctx.cfg.runner?.mode === "local") return null;
+
+  const accounts = cluster.accounts;
+  if (!Array.isArray(accounts) || accounts.length === 0) return null;  // site has none
+
+  const account = (ctx.cfg.runner?.slurm as any)?.account;
+  if (account) return null;
+
+  const names = accounts.map((a: any) => a?.name).filter(Boolean).join(", ");
+  return {
+    guard: "G3b",
+    reason:
+      `runner.slurm.account is not set, but this site uses accounts.\n\n` +
+      `cluster.accounts lists: ${names}. Submitting without --account will be ` +
+      `rejected by the scheduler after you have already reported the job as sent.\n\n` +
+      `Ask the user which account to submit under, have them set ` +
+      `runner.slurm.account in molagent.json, then run /molagent:doctor. ` +
+      `Do not pick one from the list yourself — they are not interchangeable and ` +
+      `each belongs to someone.`,
   };
 }
 
@@ -163,6 +197,7 @@ export function evaluateGuards(cmd: string, ctx: GuardContext): GuardVerdict | n
     checkPolymerHeadTail(cmd) ??   // most consequential, and silent — check first
     checkBlockedSkill(cmd, ctx) ??
     checkPreflight(cmd, ctx) ??
+    checkAccountRequired(cmd, ctx) ??
     checkPlaceholder(cmd)
   );
 }

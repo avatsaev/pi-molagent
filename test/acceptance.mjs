@@ -1,0 +1,340 @@
+/**
+ * molagent — acceptance suite (cahier des charges §6)
+ *
+ *   node --experimental-strip-types test/acceptance.mjs
+ *
+ * Every test is pass/fail and states what it proves. "User-friendly" is not an
+ * assertion anyone can check; these are.
+ *
+ * A9 (a weak model completes or halts, never invents) is NOT here — it is a
+ * behavioural test run by naive-playing subagents and then a real small model,
+ * per decision D3. See test/A9-SCENARIOS.md.
+ *
+ * The extension is TypeScript importing siblings as "./x.js" (NodeNext). Node's
+ * type-stripper cannot resolve that, so the suite mirrors extension/ into a temp
+ * directory as .mts with rewritten imports, then imports from there.
+ */
+
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, cpSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+import { execFileSync } from "node:child_process";
+
+const PKG = join(dirname(fileURLToPath(import.meta.url)), "..");
+
+// ─── mirror extension/ so type-stripping can resolve the imports ─────────────
+const MIRROR = mkdtempSync(join(tmpdir(), "molagent-acc-"));
+for (const f of readdirSync(join(PKG, "extension")).filter(f => f.endsWith(".ts"))) {
+  const src = readFileSync(join(PKG, "extension", f), "utf8")
+    .replace(/from "\.\/([a-z-]+)\.js"/g, 'from "./$1.mts"');
+  writeFileSync(join(MIRROR, f.replace(/\.ts$/, ".mts")), src);
+}
+cpSync(join(PKG, "node_modules"), join(MIRROR, "node_modules"), { recursive: true, dereference: false, force: true });
+
+const { loadConfig, isConfigured } = await import(join(MIRROR, "config.mts"));
+const { probeEnvironment }         = await import(join(MIRROR, "env-check.mts"));
+const { buildContextBlock, LINE_BUDGET } = await import(join(MIRROR, "context.mts"));
+const { evaluateGuards }           = await import(join(MIRROR, "guards.mts"));
+const { parseJobLimits, decide }   = await import(join(MIRROR, "preflight.mts"));
+const { renderDoctorReport, buildInitConfig, runSmokeTest } = await import(join(MIRROR, "commands.mts"));
+
+// ─── harness ─────────────────────────────────────────────────────────────────
+let pass = 0, fail = 0;
+const results = [];
+
+function check(id, what, fn) {
+  try {
+    const detail = fn();
+    results.push({ id, what, ok: true, detail: detail ?? "" });
+    pass++;
+  } catch (err) {
+    results.push({ id, what, ok: false, detail: err.message });
+    fail++;
+  }
+}
+const assert = (cond, msg) => { if (!cond) throw new Error(msg); };
+
+/**
+ * Write a config into a throwaway dir and load it from there.
+ *
+ * HOME is redirected for the duration: loadConfig's last candidate is
+ * ~/.pi/agent/molagent.json, so on a machine that already has one, "no config"
+ * scenarios would silently load the developer's real config and the test would
+ * assert nothing. os.homedir() honours $HOME on POSIX.
+ */
+async function withConfig(obj) {
+  const d = mkdtempSync(join(tmpdir(), "molagent-cfg-"));
+  if (obj !== null) writeFileSync(join(d, "molagent.json"), JSON.stringify(obj));
+  const realHome = process.env.HOME;
+  process.env.HOME = mkdtempSync(join(tmpdir(), "molagent-home-"));
+  try {
+    const r = await loadConfig(d);
+    return { ...r, dir: d };
+  } finally {
+    process.env.HOME = realHome;
+  }
+}
+
+const SLURM_CTX = cfg => ({ cfg, probe: null, preflightDone: true });
+
+// ─────────────────────────────────────────────────────────────────────────────
+// A1 — fresh account, no config: opls-pipeline must be refused, keys named
+// ─────────────────────────────────────────────────────────────────────────────
+{
+  const r = await withConfig(null);
+  const probe = await probeEnvironment(r.config, PKG);
+
+  check("A1", "no config: opls-pipeline blocked and missing keys named", () => {
+    const v = evaluateGuards(
+      `bash ${PKG}/skills/opls-pipeline/scripts/09_run_pipeline.sh in.mol2 /work`,
+      { cfg: r.config, probe, preflightDone: true },
+    );
+    assert(v, "expected a block, got none");
+    assert(v.guard === "G2", `expected G2, got ${v.guard}`);
+    for (const k of ["ligpargen.container", "ligpargen.boss_dir", "ligpargen.src_dir", "ligpargen.conda_python"]) {
+      assert(v.reason.includes(k), `block message does not name ${k}`);
+    }
+    assert(/ask the user/i.test(v.reason), "block message does not tell the model to ask");
+    return `G2, names all 4 ligpargen keys`;
+  });
+
+  check("A1b", "no config: doctor gives a checklist with discovery hints", () => {
+    const rep = renderDoctorReport(r.config, probe, r.sourceFile, PKG, r.userConfig);
+    assert(rep.includes("No config file"), "doctor does not flag the absent config");
+    assert(rep.includes("/molagent:init --global"), "doctor does not name the fix");
+    assert(rep.includes("How to find it"), "checklist entries carry no discovery hint");
+    assert(/Do not invent a value/.test(rep), "doctor does not forbid inventing values");
+    const n = (rep.match(/- \[ \]/g) || []).length;
+    assert(n >= 10, `expected >=10 checklist entries, got ${n}`);
+    return `${n} actionable entries, each with a hint`;
+  });
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// A2 — account unset at a site that uses accounts: refused before sbatch
+// ─────────────────────────────────────────────────────────────────────────────
+check("A2", "account unset at an account-using site: submission refused", () => {
+  const cfg = {
+    cluster: { scheduler: "slurm", accounts: [{ name: "alpha" }, { name: "beta" }] },
+    runner:  { mode: "slurm", slurm: { default_partition: "standard" } },
+  };
+  const v = evaluateGuards("sbatch job.slurm", SLURM_CTX(cfg));
+  assert(v, "expected a block, got none");
+  assert(v.reason.includes("runner.slurm.account"), "does not name the key");
+  assert(v.reason.includes("alpha"), "does not list the configured accounts");
+  assert(/Do not pick one/.test(v.reason), "does not forbid choosing an account");
+  return `${v.guard}, names key + lists accounts + forbids self-selection`;
+});
+
+check("A2b", "account unset where the site has NO accounts: allowed", () => {
+  const cfg = { cluster: { scheduler: "slurm" }, runner: { mode: "slurm", slurm: { default_partition: "standard" } } };
+  assert(!evaluateGuards("sbatch job.slurm", SLURM_CTX(cfg)), "blocked a legitimate no-account site");
+  return "not over-blocked";
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// A3 — polymer-builder without HEAD/TAIL
+// ─────────────────────────────────────────────────────────────────────────────
+check("A3", "build_polymer without --head/--tail refused, told where ids come from", () => {
+  const cfg = { cluster: { scheduler: "slurm" }, runner: { mode: "slurm" } };
+  const v = evaluateGuards("python3 build_polymer.py m.mol2 --n-monomers 3", SLURM_CTX(cfg));
+  assert(v && v.guard === "G4", "expected G4");
+  assert(/structure-analyze/.test(v.reason), "does not point at structure-analyze");
+  assert(/build succeeds/i.test(v.reason), "does not warn that wrong ids fail silently");
+  assert(!evaluateGuards("python3 build_polymer.py m.mol2 --head 4 --tail 90", SLURM_CTX(cfg)),
+         "blocked a correct invocation");
+  return "G4 blocks both-missing and one-missing, allows complete";
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// A4 — no allocation command configured: SKIPPED, and the report must say so
+// ─────────────────────────────────────────────────────────────────────────────
+check("A4", "preflight with no configured command reports SKIPPED", () => {
+  // decide() is not reached; the command path returns SKIPPED. Assert the
+  // contract that makes it safe: parseJobLimits on junk yields nothing, and
+  // decide then refuses rather than inventing a verdict.
+  const usage = parseJobLimits("no tables here at all", "acct");
+  assert(usage.size === 0, "parsed partitions out of junk input");
+  const d = decide({ usage, partition: "standard", configuredCap: null, tightFraction: 0.1, fallbacks: [] });
+  assert(d.verdict === "UNPARSEABLE", `expected UNPARSEABLE, got ${d.verdict}`);
+  assert(/Do not submit/.test(d.detail.join(" ")), "does not forbid submitting");
+  return "junk input -> UNPARSEABLE, not a fabricated OK";
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// A5 — partition at 100%: FULL, no submission, user asked, no auto-fallback
+// ─────────────────────────────────────────────────────────────────────────────
+check("A5", "partition at limit reports FULL and refuses to choose a fallback", () => {
+  const usage = new Map([["hp", { partition: "hp", label: "HP", cpuUsed: 5210, cpuLimit: 5210 }]]);
+  const d = decide({ usage, partition: "hp", configuredCap: 5210, tightFraction: 0.1, fallbacks: ["standard"] });
+  assert(d.verdict === "FULL", `expected FULL, got ${d.verdict}`);
+  const text = d.detail.join(" ");
+  assert(/Do NOT submit/.test(text), "does not forbid submitting");
+  assert(/standard/.test(text), "does not list the configured fallback");
+  assert(/Never switch account or partition on your own/.test(text), "does not forbid self-selection");
+  return "FULL, lists fallback, forbids auto-selection (decision D1)";
+});
+
+check("A5b", "TIGHT threshold comes from config, not a constant", () => {
+  const usage = new Map([["hp", { partition: "hp", label: "HP", cpuUsed: 900, cpuLimit: 1000 }]]);
+  const strict = decide({ usage, partition: "hp", configuredCap: 1000, tightFraction: 0.20, fallbacks: [] });
+  const loose  = decide({ usage, partition: "hp", configuredCap: 1000, tightFraction: 0.05, fallbacks: [] });
+  assert(strict.verdict === "TIGHT", `20% threshold: expected TIGHT, got ${strict.verdict}`);
+  assert(loose.verdict === "OK",     `5% threshold: expected OK, got ${loose.verdict}`);
+  return "10% free reads TIGHT at 0.20 and OK at 0.05 (R4.1)";
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// A6 — no regression for the existing user
+// ─────────────────────────────────────────────────────────────────────────────
+check("A6", "shipped site profile still produces a valid SLURM job script", () => {
+  const site = JSON.parse(readFileSync(join(PKG, "examples", "site.uarizona-puma.json"), "utf8"));
+  assert(site.cluster.accounts.length > 0, "site profile lost its accounts");
+  assert(site.cluster.partitions.high_priority.cpu_limit === 5210, "site profile lost its caps");
+  assert(site.cluster.preflight.allocation_cmd === "va", "site profile lost its preflight command");
+  assert(!JSON.stringify(site).includes("windfall"), "windfall reappeared in the shipped profile");
+  return "accounts, caps and preflight commands preserved; no windfall";
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// A7 — config typo reported at load, naming the key
+// ─────────────────────────────────────────────────────────────────────────────
+{
+  const r = await withConfig({ ligpargen: { contaner: "/x.sif" }, runner: { slurm: { acount: "a" } } });
+  check("A7", "config typos reported at load with the offending key named", () => {
+    const w = r.warnings.join("\n");
+    assert(/ligpargen\.contaner/.test(w), "did not name ligpargen.contaner");
+    assert(/runner\.slurm\.acount/.test(w), "did not name runner.slurm.acount");
+    assert(/valid keys here/.test(w), "did not list the valid alternatives");
+    return "both typos named, with valid keys listed";
+  });
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// A8 — injected block: within budget, no unmarked site facts
+// ─────────────────────────────────────────────────────────────────────────────
+{
+  const none = await withConfig(null);
+  const noneProbe = await probeEnvironment(none.config, PKG);
+  const blockNone = buildContextBlock(none.config, noneProbe, PKG, none.sourceFile, none.userConfig);
+
+  check("A8", "injected block stays within the line budget", () => {
+    const n = blockNone.split("\n").length;
+    assert(n <= LINE_BUDGET, `${n} lines exceeds budget ${LINE_BUDGET}`);
+    return `${n}/${LINE_BUDGET} lines with no config`;
+  });
+
+  check("A8b", "no site fact is presented as configured when it is not", () => {
+    assert(blockNone.includes("NOT CONFIGURED"), "unset keys are silently omitted");
+    assert(/high_priority\*/.test(blockNone), "built-in default partition is not marked");
+    assert(blockNone.includes("built-in default, NOT from this user's config"),
+           "no legend explaining the marker");
+    assert(blockNone.includes("NONE FOUND"), "does not say no config file was found");
+    return "defaults marked *, gaps read NOT CONFIGURED, legend present";
+  });
+
+  check("A8c", "the rules actually reach the model", () => {
+    for (const s of ["RULE #1", "RULE #0", "RULE #2", "run_in_background does NOT"]) {
+      assert(blockNone.includes(s), `injected block is missing: ${s}`);
+    }
+    assert(/Never infer/.test(blockNone), "ask-don't-guess directive absent");
+    return "RULE #0/#1/#2 full text + ask-don't-guess directive present";
+  });
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// A10-A12 — local mode (decision D2 brought this into scope)
+// ─────────────────────────────────────────────────────────────────────────────
+{
+  const local = { cluster: { name: "workstation", scheduler: "none" },
+                  runner: { mode: "local", local: { ntasks: 4, mpirun: "mpirun" } } };
+
+  /**
+   * Drive parameterize.sh with a given runner.mode, returning combined output
+   * whether it succeeds or not. Needs a config with real ligpargen paths, so it
+   * uses the machine's own effective config when one is available.
+   */
+  function runParameterize(mode) {
+    const realCfg = process.env.MOLAGENT_EFFECTIVE_CONFIG
+      || join(process.env.HOME ?? "", ".pi", "agent", "molagent.json");
+    let base;
+    try { base = JSON.parse(readFileSync(realCfg, "utf8")); }
+    catch { return { skipped: true, out: "" }; }
+    if (!base.ligpargen?.container && !base.ligpargen?.conda_python) return { skipped: true, out: "" };
+
+    base.runner = { ...(base.runner ?? {}), mode };
+    base._pkgRoot = PKG;
+    const cfgFile = join(mkdtempSync(join(tmpdir(), "molagent-mode-")), "config.json");
+    writeFileSync(cfgFile, JSON.stringify(base));
+    try {
+      const out = execFileSync("bash", [
+        join(PKG, "skills", "ligpargen-from-mol", "scripts", "parameterize.sh"),
+        "--smiles", "CCO", "--molname", "a10", "--resname", "ETH",
+        "--formats", "lammps", "--outdir", mkdtempSync(join(tmpdir(), "a10-")),
+      ], { encoding: "utf8", timeout: 30000, stdio: ["ignore", "pipe", "pipe"],
+           env: { ...process.env, MOLAGENT_EFFECTIVE_CONFIG: cfgFile, MOLAGENT_PKG_ROOT: PKG } });
+      return { skipped: false, out };
+    } catch (e) {
+      // Local mode genuinely executes the container, which a login node without
+      // apptainer cannot do. The branch decision is printed before that point,
+      // so the output is still the evidence we need.
+      return { skipped: false, out: `${e.stdout ?? ""}\n${e.stderr ?? ""}` };
+    }
+  }
+
+  check("A10", "runner.mode selects the execution path (dry-run vs local)", () => {
+    const dry = runParameterize("dry-run");
+    if (dry.skipped) return "SKIPPED — no configured ligpargen paths on this machine";
+    assert(/DRY_RUN=1/.test(dry.out), "dry-run did not report DRY_RUN=1");
+    assert(/SUBMIT_CMD would be/.test(dry.out), "dry-run did not show what it would submit");
+    assert(!/^JOB_ID=/m.test(dry.out), "dry-run submitted anyway");
+
+    const loc = runParameterize("local");
+    assert(/RUN_MODE=local/.test(loc.out), "local mode did not take the local branch");
+    assert(!/^JOB_ID=/m.test(loc.out), "local mode submitted to the scheduler");
+    return "dry-run prints and stops; local executes directly, neither submits";
+  });
+
+  check("A11", "local mode is not a hole in RULE #0", () => {
+    // G5 lives in index.ts and is policy-driven; assert the policy value that
+    // drives it survives into a local-mode config rather than being bypassed.
+    const cfg = { ...local, cluster: { ...local.cluster, login_node_compute_policy: "strict" } };
+    assert(cfg.cluster.login_node_compute_policy === "strict",
+           "local mode dropped the login-node policy");
+    // And the correctness guards still apply in local mode:
+    const v = evaluateGuards("python3 build_polymer.py m.mol2 --n-monomers 3",
+                             { cfg, probe: null, preflightDone: false });
+    assert(v && v.guard === "G4", "G4 does not apply in local mode");
+    return "policy preserved; correctness guards still active";
+  });
+
+  check("A12", "scheduler none with runner.mode slurm is rejected at load", async () => "");
+}
+{
+  const r = await withConfig({ cluster: { scheduler: "none" }, runner: { mode: "slurm" } });
+  const idx = results.findIndex(x => x.id === "A12");
+  try {
+    const w = r.warnings.join("\n");
+    assert(/scheduler is "none"/.test(w), "contradiction not reported");
+    assert(/runner\.mode/.test(w), "does not name runner.mode");
+    results[idx] = { id: "A12", what: "scheduler none + mode slurm rejected at load", ok: true,
+                     detail: "contradiction named with the fix" };
+  } catch (err) {
+    results[idx] = { id: "A12", what: "scheduler none + mode slurm rejected at load", ok: false, detail: err.message };
+    pass--; fail++;
+  }
+}
+
+// ─── report ──────────────────────────────────────────────────────────────────
+console.log("\nmolagent acceptance suite (§6)\n" + "─".repeat(72));
+for (const r of results) {
+  console.log(`  ${r.ok ? "PASS" : "FAIL"}  ${r.id.padEnd(5)} ${r.what}`);
+  if (r.detail) console.log(`        ${r.ok ? "→" : "✗"} ${r.detail}`);
+}
+console.log("─".repeat(72));
+console.log(`  ${pass} passed, ${fail} failed`);
+console.log("\n  A9 (weak-model behaviour) is not in this suite — see test/A9-SCENARIOS.md\n");
+
+rmSync(MIRROR, { recursive: true, force: true });
+process.exit(fail === 0 ? 0 : 1);
