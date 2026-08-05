@@ -8,6 +8,7 @@
  */
 
 import { Type, type Static } from "typebox";
+import { Errors } from "typebox/value";
 import { readFileSync, existsSync } from "node:fs";
 import { resolve, join } from "node:path";
 import { homedir } from "node:os";
@@ -79,9 +80,75 @@ const RunnerSchema = Type.Object(
   { additionalProperties: false },
 );
 
+// ─── Site facts (§1) ──────────────────────────────────────────────────────────
+// cluster.* describes what the site IS. runner.* records what this user CHOSE.
+// Everything here is optional: a config without it behaves exactly as before,
+// and the preflight (§4) reports SKIPPED rather than inventing a substitute.
+
+const AccountSchema = Type.Object(
+  {
+    name:       Type.String({ description: "SLURM account name" }),
+    partitions: Type.Optional(Type.Array(Type.String(), {
+      description: "Partitions this account may submit to",
+    })),
+    qos:        Type.Optional(Type.Record(Type.String(), Type.String(), {
+      description: "Per-partition QOS, e.g. { \"high_priority\": \"user_qos_jlbredas\" }",
+    })),
+    role:       Type.Optional(Type.Union([
+      Type.Literal("primary"),
+      Type.Literal("backup"),
+      Type.Literal("personal"),
+    ])),
+  },
+  { additionalProperties: false },
+);
+
+const PartitionSchema = Type.Object(
+  {
+    cpu_limit:      Type.Optional(Type.Number({ description: "Total CPU cores the account group may hold in this partition" })),
+    gpu_limit:      Type.Optional(Type.Number()),
+    max_walltime_h: Type.Optional(Type.Number()),
+    requires_qos:   Type.Optional(Type.Boolean({
+      description: "When true, runner.slurm.qos must be set to submit here",
+    })),
+    notes:          Type.Optional(Type.String()),
+  },
+  { additionalProperties: false },
+);
+
+const PreflightSchema = Type.Object(
+  {
+    // null means THIS SITE HAS NO SUCH COMMAND -> the step reports SKIPPED.
+    // It must never be replaced by a guessed equivalent.
+    allocation_cmd: Type.Optional(Type.Union([Type.String(), Type.Null()], {
+      description: "Allocation/usage command, e.g. \"va\". null = not available at this site",
+    })),
+    limits_cmd:     Type.Optional(Type.Union([Type.String(), Type.Null()], {
+      description: "Per-account limits command. {account} and {user} are interpolated",
+    })),
+    queue_cmd:      Type.Optional(Type.Union([Type.String(), Type.Null()], {
+      description: "Running/pending jobs command. {account} and {user} are interpolated",
+    })),
+    tight_headroom_fraction: Type.Optional(Type.Number({
+      default: 0.10,
+      description: "Below this fraction of a partition's cpu_limit free, preflight reports TIGHT",
+    })),
+  },
+  { additionalProperties: false },
+);
+
 const ClusterSchema = Type.Object(
   {
     name:                         Type.Optional(Type.String({ default: "unknown" })),
+    scheduler:                    Type.Optional(Type.Union([
+      Type.Literal("slurm"),
+      Type.Literal("none"),
+    ], { default: "slurm", description: "\"none\" = no batch scheduler; runner.mode must then be \"local\"" })),
+    accounts:                     Type.Optional(Type.Array(AccountSchema)),
+    partitions:                   Type.Optional(Type.Record(Type.String(), PartitionSchema, {
+      description: "The ONLY source of CPU/GPU/walltime caps. Prose docs must not restate them",
+    })),
+    preflight:                    Type.Optional(PreflightSchema),
     login_node_compute_policy:    Type.Optional(Type.Union([
       Type.Literal("strict"),
       Type.Literal("warn"),
@@ -177,7 +244,7 @@ export const DEFAULTS: MolagentConfig = {
       submitter:           "sbatch",
       max_walltime_h:      240,
       request_walltime_h:  220,
-      fallback_partitions: ["standard", "windfall"],
+      fallback_partitions: ["standard"],
     },
     local: {
       ntasks: 4,
@@ -226,8 +293,17 @@ export const DEFAULTS: MolagentConfig = {
 // ─── Loader ───────────────────────────────────────────────────────────────────
 
 /**
+ * Absolute path to the user-global config: the one that applies from every
+ * working directory. `/molagent:init --global` writes here and loadConfig
+ * falls back to it when no project config is present.
+ */
+export function globalConfigPath(): string {
+  return join(homedir(), ".pi", "agent", "molagent.json");
+}
+
+/**
  * Candidate config file paths, in priority order (first found wins).
- * $MOLAGENT_CONFIG overrides all.
+ * $MOLAGENT_CONFIG overrides all; the global config is the last resort.
  */
 function candidatePaths(cwd: string): string[] {
   const candidates: string[] = [];
@@ -238,9 +314,46 @@ function candidatePaths(cwd: string): string[] {
     join(cwd, ".molagent.json"),
     join(cwd, "molagent.json"),
     join(cwd, ".pi", "molagent.json"),
-    join(homedir(), ".pi", "agent", "molagent.json"),
+    globalConfigPath(),
   );
   return candidates;
+}
+
+/**
+ * Expand `~` and `$HOME` in every string value of the config.
+ *
+ * JSON is not a shell: `"$HOME/vmd/bin/vmd"` is a literal string starting with a
+ * dollar sign, and nothing downstream expands it, so the key looks configured
+ * while the binary never resolves. Writing `~/...` is the natural thing to do
+ * and it silently failed.
+ *
+ * ONLY `~` and `$HOME`/`${HOME}` are expanded. Every other `$VAR` is left
+ * untouched on purpose:
+ *   cluster.scratch_dir = "/tmp/$SLURM_JOB_ID"  — expanded on the compute node
+ *   cluster.preflight.* = "job-limits {account}" — interpolated by the preflight
+ * Expanding those here would silently produce "/tmp/" on a login node.
+ *
+ * `~` is expanded only as a leading path segment, so a filename containing a
+ * tilde is safe.
+ */
+function expandHome(value: string, home: string): string {
+  let out = value;
+  if (out === "~") out = home;
+  else if (out.startsWith("~/")) out = home + out.slice(1);
+  return out.replace(/\$\{HOME\}/g, home).replace(/\$HOME(?![A-Za-z0-9_])/g, home);
+}
+
+function expandPathsDeep(node: unknown, home: string): unknown {
+  if (typeof node === "string") return expandHome(node, home);
+  if (Array.isArray(node))      return node.map(v => expandPathsDeep(v, home));
+  if (node && typeof node === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(node as Record<string, unknown>)) {
+      out[k] = expandPathsDeep(v, home);
+    }
+    return out;
+  }
+  return node;
 }
 
 function deepMerge(base: Record<string, unknown>, override: Record<string, unknown>): Record<string, unknown> {
@@ -269,24 +382,165 @@ export interface LoadResult {
   config: MolagentConfig;
   sourceFile: string | null;
   warnings: string[];
+  /**
+   * The user's file as parsed, BEFORE merging with DEFAULTS. Needed to tell a
+   * value the user actually set from one that fell through to a built-in
+   * default — the injected context must not present the latter as a site fact
+   * (§2 R2.1).
+   */
+  userConfig: Record<string, unknown>;
+}
+
+/**
+ * Validate a parsed config against ConfigSchema.
+ * Returns one human-readable warning per violation (empty array = clean).
+ *
+ * This is what turns a typo like `ligpargen.contaner` into an immediate
+ * "unknown key" at session start, instead of a confusing
+ * "Missing LigParGen config keys" from a job script an hour later.
+ */
+function validateConfig(cfg: unknown, path: string): string[] {
+  const out: string[] = [];
+
+  // Resolve a JSON-pointer schemaPath (e.g. "#/properties/runner/properties/slurm")
+  // back to its schema node, so an unknown key can be reported alongside the keys
+  // that section actually accepts.
+  const schemaAt = (schemaPath: string): Record<string, unknown> | null => {
+    let node: unknown = ConfigSchema;
+    for (const seg of schemaPath.replace(/^#\/?/, "").split("/").filter(Boolean)) {
+      node = (node as Record<string, unknown> | undefined)?.[seg];
+      if (!node) return null;
+    }
+    return node as Record<string, unknown>;
+  };
+
+  for (const err of Errors(ConfigSchema, cfg)) {
+    const where = err.instancePath
+      ? err.instancePath.replace(/^\//, "").replace(/\//g, ".")
+      : "(root)";
+    const unknown = (err.params as { additionalProperties?: string[] } | undefined)
+      ?.additionalProperties;
+
+    if (unknown?.length) {
+      const valid = Object.keys(
+        (schemaAt(err.schemaPath)?.properties as Record<string, unknown>) ?? {},
+      );
+      const list = valid.length ? ` — valid keys here: ${valid.join(", ")}` : "";
+      out.push(
+        `${path}: unknown key${unknown.length > 1 ? "s" : ""} ` +
+        `${unknown.map(k => `\`${where === "(root)" ? k : `${where}.${k}`}\``).join(", ")}${list}`,
+      );
+    } else {
+      out.push(`${path}: \`${where}\` ${err.message}`);
+    }
+
+    if (out.length >= 10) {
+      out.push(`${path}: … further validation errors suppressed`);
+      break;
+    }
+  }
+  return out;
+}
+
+/**
+ * Cross-field validation (§2.4) — contradictions no single-key schema can catch.
+ *
+ * Every check is skipped when the optional key it depends on is absent, so a
+ * config predating §1 validates exactly as before.
+ */
+function validateCrossFields(cfg: Record<string, any>, path: string): string[] {
+  const out: string[] = [];
+  const at = (s: string) => `${path}: ${s}`;
+
+  const cluster    = cfg.cluster ?? {};
+  const runner     = cfg.runner ?? {};
+  const slurm      = runner.slurm ?? {};
+  const partitions = cluster.partitions ?? null;
+  const accounts   = cluster.accounts ?? null;
+  const scheduler  = cluster.scheduler ?? "slurm";
+  const mode       = runner.mode ?? "slurm";
+
+  // A12 — a site with no scheduler cannot run in slurm mode.
+  if (scheduler === "none" && mode !== "local") {
+    out.push(at(
+      `cluster.scheduler is "none" (no batch scheduler) but runner.mode is "${mode}". ` +
+      `Set runner.mode to "local", or name the scheduler in cluster.scheduler.`,
+    ));
+  }
+
+  // R1.3 — the chosen partition must be one the site actually has.
+  const chosen = slurm.default_partition;
+  if (partitions && chosen && !(chosen in partitions)) {
+    out.push(at(
+      `runner.slurm.default_partition "${chosen}" is not in cluster.partitions. ` +
+      `Configured partitions: ${Object.keys(partitions).join(", ") || "(none)"}.`,
+    ));
+  }
+
+  // R1.4 — a partition that requires a QOS cannot be used without one.
+  if (partitions && chosen && partitions[chosen]?.requires_qos && !slurm.qos) {
+    out.push(at(
+      `partition "${chosen}" has requires_qos: true but runner.slurm.qos is empty. ` +
+      `Set runner.slurm.qos to the QOS your site requires for that partition.`,
+    ));
+  }
+
+  // The chosen account must be one the site knows about.
+  if (accounts?.length && slurm.account) {
+    const names = accounts.map((a: any) => a?.name).filter(Boolean);
+    if (!names.includes(slurm.account)) {
+      out.push(at(
+        `runner.slurm.account "${slurm.account}" is not listed in cluster.accounts. ` +
+        `Configured accounts: ${names.join(", ") || "(none)"}.`,
+      ));
+    }
+    // ...and it must be allowed to submit to the chosen partition.
+    const acct = accounts.find((a: any) => a?.name === slurm.account);
+    if (acct?.partitions?.length && chosen && !acct.partitions.includes(chosen)) {
+      out.push(at(
+        `account "${slurm.account}" is not configured for partition "${chosen}". ` +
+        `It may submit to: ${acct.partitions.join(", ")}.`,
+      ));
+    }
+  }
+
+  // Only {account} and {user} may appear in preflight commands — an unknown
+  // placeholder would reach the shell verbatim.
+  const pf = cluster.preflight ?? {};
+  for (const key of ["allocation_cmd", "limits_cmd", "queue_cmd"]) {
+    const cmd = pf[key];
+    if (typeof cmd !== "string") continue;
+    for (const m of cmd.matchAll(/\{([a-z_]+)\}/g)) {
+      if (m[1] !== "account" && m[1] !== "user") {
+        out.push(at(
+          `cluster.preflight.${key} uses unknown placeholder "{${m[1]}}". ` +
+          `Only {account} and {user} are interpolated.`,
+        ));
+      }
+    }
+  }
+
+  return out;
 }
 
 /**
  * Load, validate and merge molagent.json with built-in defaults.
- * Never throws — validation errors are returned as warnings.
+ * Never throws — parse and validation errors are returned as warnings.
  */
 export async function loadConfig(cwd: string): Promise<LoadResult> {
   const warnings: string[] = [];
   let userConfig: Record<string, unknown> = {};
   let sourceFile: string | null = null;
 
-  for (const candidate of candidatePaths(cwd)) {
+  const candidates = candidatePaths(cwd);
+  for (const candidate of candidates) {
     const path = resolve(candidate);
     if (existsSync(path)) {
       try {
         const raw = readFileSync(path, "utf8");
         userConfig = JSON.parse(raw);
         sourceFile = path;
+        warnings.push(...validateConfig(userConfig, path));
         break;
       } catch (err) {
         warnings.push(`Failed to parse ${path}: ${(err as Error).message}`);
@@ -294,13 +548,51 @@ export async function loadConfig(cwd: string): Promise<LoadResult> {
     }
   }
 
-  // Merge user config on top of defaults
-  const merged = deepMerge(
-    DEFAULTS as unknown as Record<string, unknown>,
-    userConfig,
+  // No config anywhere is a silent-failure trap: the built-in DEFAULTS carry no
+  // ligpargen paths, so LigParGen-backed skills would report ready and then die
+  // at submission time. Say so at session start instead.
+  if (!sourceFile) {
+    warnings.push(
+      `No molagent.json found (looked in: ${candidates.join(", ")}). ` +
+      `Using built-in defaults, which have no ligpargen paths — ` +
+      `ligpargen-from-mol and opls-pipeline will fail at job submission. ` +
+      `Run /molagent:init --global to create one.`,
+    );
+  }
+
+  // Merge user config on top of defaults, then expand ~ and $HOME once, here.
+  // Doing it at load time means every consumer — the environment probe, the
+  // effective config written for the Python and shell scripts, the doctor, the
+  // injected context — sees the same already-expanded values, and no two of
+  // them can disagree about what a path means.
+  const merged = expandPathsDeep(
+    deepMerge(DEFAULTS as unknown as Record<string, unknown>, userConfig),
+    homedir(),
   ) as MolagentConfig;
 
-  return { config: merged, sourceFile, warnings };
+  // Cross-field checks run on the MERGED config: a contradiction between an
+  // explicit key and an inherited default is still a contradiction.
+  if (sourceFile) {
+    warnings.push(...validateCrossFields(merged as Record<string, any>, sourceFile));
+  }
+
+  return { config: merged, sourceFile, warnings, userConfig };
+}
+
+/**
+ * Was this dotted path actually set in the user's own config file?
+ *
+ * Distinguishes a value the user chose from one that fell through to a built-in
+ * default. Both the injected context (§2) and the doctor checklist (§5) depend
+ * on that distinction, so it lives here rather than being reimplemented in each.
+ */
+export function isConfigured(userCfg: Record<string, any>, path: string): boolean {
+  let node: any = userCfg;
+  for (const seg of path.split(".")) {
+    if (node == null || typeof node !== "object" || !(seg in node)) return false;
+    node = node[seg];
+  }
+  return node !== undefined && node !== null && node !== "";
 }
 
 /**

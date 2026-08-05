@@ -1,94 +1,112 @@
 # LAMMPS — Reference
 
-Reference material for LAMMPS with OPLS-AA force field. Loaded on demand from main `CLAUDE.md`. If you are reading this, a LAMMPS task is active.
+Reference material for LAMMPS with the OPLS-AA force field. Loaded on demand via
+`/lammps`. If you are reading this, a LAMMPS task is active.
 
-## Available LAMMPS binaries (all interchangeable)
+**Site facts are not in this file.** Account, partition, QOS, module names and
+binary paths live in `molagent.json` — see `/hpc` §0. Never hardcode them; if a
+value is missing, stop and ask the user.
 
-Three valid LAMMPS executables exist on this cluster. **All accept the same input
-files** (real units, same dihedral_style nharmonic, etc.). Pick by capability needed:
+| You need | Config key |
+|---|---|
+| LAMMPS module name | `binaries.lammps_module` |
+| LAMMPS binary | `binaries.lammps` |
+| User-built fallback binary | `binaries.lammps_fallback` |
+| account / partition / QOS | `runner.slurm.*` |
+| extra modules, extra library path | `cluster.extra_modules`, `cluster.extra_ld_library_path` |
 
-| Binary | Invocation | Use when |
-|---|---|---|
-| `lammps/7Feb2024` (system module) | `module load lammps/7Feb2024; mpirun lmp_mpi …` | **Default** — try this first |
-| `<binaries.lammps_fallback from molagent.json>` (user build) | `module load gnu13 openmpi5 cuda12; mpirun <binaries.lammps_fallback from molagent.json> …` | **Fallback** when system module is broken; also when GPU wanted |
-| `<binaries.lammps from molagent.json>` (user build with PLUMED) | `module load gnu13 openmpi5 fftw/3.3.10 phdf5/1.14.0 netcdf/4.9.2; export LD_LIBRARY_PATH=<plumed-install-dir>/lib:<user-home>/lammps/lib64:$LD_LIBRARY_PATH; mpirun <binaries.lammps from molagent.json> …` | **Required when input has `fix plumed`**. LAMMPS 22Jul2025u4 + PLUMED 2.10.0. No Kokkos. PLUMED binary at `<plumed-install-dir>/bin/plumed`. |
+---
 
-PLUMED-build notes: 67 packages, NO Kokkos (use lammps_kokkos for GPU). Build doc: `<pkg-root>/docs/BUILD_NOTES.md`. Build script: `<build-script-path>`. When using PLUMED, `plumed.dat` must start with `UNITS LENGTH=A ENERGY=kcal/mol TIME=fs` — PLUMED defaults to nm/kJ/ps regardless of LAMMPS units.
+## Choosing a binary
 
-The user-build binary is **not** "the GPU version". It's plain LAMMPS that happens to
-have Kokkos+CUDA capabilities compiled in. Without GPU flags it runs on CPU like any
-other LAMMPS. Don't put it on a GPU partition unless the input asks for GPU.
+A site typically offers more than one valid LAMMPS. **All accept the same input
+files** (real units, same `dihedral_style nharmonic`, etc.). Pick by capability:
 
-`module load lammps/22Jul2025` is also available but has the same transitive-dep
-fragility.
+| Source | When |
+|---|---|
+| System module (`binaries.lammps_module`) | **Default — try first.** |
+| User build (`binaries.lammps_fallback`) | System module broken, or GPU wanted. |
+| A PLUMED-enabled build | **Required when the input contains `fix plumed`.** PLUMED is not in stock LAMMPS modules. |
+
+Two traps:
+
+- **A user-built binary is not "the GPU version."** It is plain LAMMPS that
+  happens to have GPU capability compiled in. Without GPU flags it runs on CPU
+  like any other build. Do not put it on a GPU partition unless the input
+  actually asks for GPU.
+- **PLUMED units.** `plumed.dat` must begin with
+  `UNITS LENGTH=A ENERGY=kcal/mol TIME=fs`. PLUMED defaults to nm/kJ/ps
+  regardless of what LAMMPS `units` says, and will silently produce wrong
+  biases otherwise.
+
+---
 
 ## Canonical launch pattern
 
-**Default (system module):**
+`{{...}}` comes from config. Emit no literals of your own.
+
 ```bash
-#SBATCH --partition=high_priority
-#SBATCH --account=jlbredas
-#SBATCH --qos=user_qos_jlbredas
-#SBATCH --ntasks=64
+#SBATCH --partition={{runner.slurm.default_partition}}
+#SBATCH --account={{runner.slurm.account}}     # omit line entirely if unset
+#SBATCH --qos={{runner.slurm.qos}}             # omit line entirely if unset
+#SBATCH --ntasks={{ntasks}}
 
-module load lammps/7Feb2024     # ONE line — auto-loads gnu13 + openmpi5
+{{cluster.module_load_cmd}} {{binaries.lammps_module}}
 
-mpirun -np 64 lmp_mpi -in INPUT.in -log results.out
+mpirun -np {{ntasks}} {{binaries.lammps}} -in INPUT.in -log results.out
 ```
 
-`module load lammps/7Feb2024` alone — auto-pulls `gnu13/13.2.0 + openmpi5/<current>`.
-Do **not** explicitly `module load gnu13/...` or `openmpi5/...` — cluster ships newer
-minor versions periodically (e.g., 5.0.3 → 5.0.5) and explicit pins fail.
+**Load the LAMMPS module alone.** It pulls its own compiler and MPI. Do not add
+explicit `module load <compiler>/<version>` lines — sites ship newer minor
+versions periodically and explicit pins fail.
 
-**Source-of-truth example** (user's production runs):
-`/xdisk/ssaiev/ssaiev1/ONR_2026/processing_clone/claude_work/mixed_systems/equilibration/poly_2e_ampt/1_3_dioxane/submit.slurm`
+**The user's own submit script overrides this file.** Before launching:
 
-Before launching: `grep -r "module load lammps" /xdisk/ssaiev*/` and copy the user's
-existing pattern. Their working submit.slurm overrides this file.
-
-**Fallback (user build) — same partition, same syntax:**
 ```bash
-#SBATCH --partition=high_priority
-#SBATCH --account=jlbredas
-#SBATCH --qos=user_qos_jlbredas
-#SBATCH --ntasks=64
-
-module load gnu13/13.2.0        # libstdc++ GLIBCXX_3.4.32
-module load openmpi5/5.0.5      # libmpi.so.40
-module load cuda12/12.5         # libcudart, libcufft (linker only, not called on CPU)
-
-mpirun -np 64 <binaries.lammps_fallback from molagent.json> -in INPUT.in -log results.out
+grep -rIn "module load lammps" <the user's work directories>
 ```
 
-If `module load lammps/7Feb2024` fails (e.g., transitive `python/3.8` dep removed),
-just switch to the user build above.  Same partition, same input, same speed.
-**DO NOT install LAMMPS yourself** (conda, source build, binary download). See RULE #1
-in CLAUDE.md.
+Copy their working pattern verbatim.
 
-## When GPU acceleration IS wanted
+### Fallback when the system module fails
 
-Use the user build with kokkos flags on a GPU partition:
+Module trees break — a transitive dependency gets removed by admins and every
+LAMMPS module stops loading at once. When that happens, switch to the user build
+named in `binaries.lammps_fallback`: same partition, same input, same speed.
+
+It may need its runtime libraries loaded explicitly (libstdc++ from the
+compiler, libmpi from the MPI stack, CUDA runtime libs for a CUDA-linked build
+even on CPU). `cluster.extra_modules` and `cluster.extra_ld_library_path` exist
+for exactly this.
+
+**DO NOT install LAMMPS yourself** — not conda, not source, not a binary
+download. See RULE #1.
+
+---
+
+## GPU
+
 ```bash
-#SBATCH --partition=gpu_standard --account=jlbredas --gres=gpu:1
+#SBATCH --partition={{a partition whose cluster.partitions entry has gpu_limit > 0}}
+#SBATCH --gres=gpu:1
 
-module load gnu13/13.2.0
-module load openmpi5/5.0.5
-module load cuda12/12.5
+{{cluster.module_load_cmd}} {{binaries.lammps_module}}
 
-mpirun -np 8 <binaries.lammps_fallback from molagent.json> -k on g 1 -sf kk -pk kokkos newton on \
-       -in INPUT.in -log results.out
+# GPU package:
+mpirun -np 8 {{binaries.lammps}} -sf gpu -pk gpu 1 binsize 12.0 pair/only off \
+       -in input.in -log results.out
+
+# Kokkos (a build that has it):
+mpirun -np 1 {{binaries.lammps_fallback}} -k on g 1 -sf kk \
+       -pk kokkos newton on neigh half gpu/aware off -in input.in
 ```
 
-The system `lammps/7Feb2024` *also* has a GPU package (`-sf gpu -pk gpu 1`) — see
-hpc.md GPU template. Either route works.
+Save GPU memory: add `atom/map no` to the `-pk kokkos` list.
+For Kokkos threading: `export OMP_PROC_BIND=spread; export OMP_PLACES=threads`.
 
-## Build notes (user build)
+---
 
-`<pkg-root>/docs/BUILD_NOTES.md` documents the source build.
-Originally targeted Puma V100S (sm_70) for GPU; the binary itself runs anywhere
-that has the listed dynamic libraries.
-
-## Force field defaults (OPLS-AA)
+## Force-field defaults (OPLS-AA)
 
 ```lammps
 units            real
@@ -107,7 +125,9 @@ dihedral_style   nharmonic
 special_bonds    lj/coul 0.0 0.0 0.5
 ```
 
-Styles MUST be defined BEFORE `read_data`. OPLS convention: `mix geometric` + `special_bonds 0.0 0.0 0.5`.
+These mirror `lammps_defaults` in config. **Styles MUST be defined BEFORE
+`read_data`.** OPLS convention is `mix geometric` with
+`special_bonds 0.0 0.0 0.5`.
 
 ## Standard thermo_style (copy exactly)
 
@@ -116,28 +136,35 @@ thermo_style     custom step time temp press vol etotal pe ke epair evdwl ecoul 
 thermo 500
 ```
 
-19 columns: step, time, temp, press, vol, etotal, pe, ke, epair, evdwl, ecoul, elong, ebond, eangle, edihed, eimp, density, lx, ly, lz.
+19 columns: step, time, temp, press, vol, etotal, pe, ke, epair, evdwl, ecoul,
+elong, ebond, eangle, edihed, eimp, density, lx, ly, lz.
 
 ## Input ordering (mandatory)
 
 1. `units`, `atom_style`, `dimension`, `newton`, `boundary`
-2. Styles (`pair_style`, `bond_style`, etc.) — BEFORE read_data
+2. Styles (`pair_style`, `bond_style`, …) — **before** `read_data`
 3. `read_data` / `read_restart` / `read_dump`
 4. `neighbor`, `neigh_modify`
-5. Variables, computes, thermo_style
+5. Variables, computes, `thermo_style`
 6. Fixes (thermostat, barostat, outputs)
 7. Dumps, restarts
 8. `run` commands
 
 ## Input verification checklist (MANDATORY before submit)
 
-- Every compute must be compatible with every fix that references it (especially `chunk/atom` — cannot be shared between fixes with different update frequencies)
-- Every group, variable, compute must be defined before use
-- Every `unfix`/`uncompute` must match a prior `fix`/`compute`; nothing dangling or double-freed
-- Cross-check `read_data` type counts, offsets, `extra/*` against actual data file headers
-- Verify `fix evaporate` atom counts match molecules × atoms_per_molecule
-- If a reference input exists, diff the logic against it — don't just loosely "adapt"
-- Treat each line as a claim validated against LAMMPS docs and the rest of the input
+- Every compute must be compatible with every fix that references it —
+  especially `chunk/atom`, which **cannot** be shared between fixes with
+  different update frequencies.
+- Every group, variable and compute defined before use.
+- Every `unfix` / `uncompute` matches a prior `fix` / `compute`; nothing dangling
+  or double-freed.
+- Cross-check `read_data` type counts, offsets and `extra/*` against the actual
+  data-file headers.
+- Verify `fix evaporate` atom counts match molecules × atoms per molecule.
+- If a reference input exists, **diff** the logic against it — do not loosely
+  "adapt" it.
+- Treat every line as a claim to be validated against the LAMMPS docs and the
+  rest of the input.
 
 ## Standard computes and outputs
 
@@ -149,58 +176,62 @@ compute          dih_prop all property/local dtype datom1 datom2 datom3 datom4
 compute          dih_phi all dihedral/local phi
 ```
 
-- Trajectory: every 250 ps
-- Density CSV via `fix print` — ALWAYS `append yes` in recovery
-- Restart files: alternating
-- `dump_modify ... append yes` — mandatory for continuations
+- Trajectory every 250 ps.
+- Density CSV via `fix print` — **always** `append yes` in recovery.
+- Restart files: alternating.
+- `dump_modify … append yes` — mandatory for continuations.
+
+---
 
 ## Crash types and solutions
 
 ### PPPM out-of-range atoms (density < 0.7 g/cc)
-- Use Ewald for initial compression, switch to PPPM once density ≥ 0.7
-- PPPM crashes below 0.7 g/cc — Ewald is ONLY for this case
+Use Ewald for initial compression, switch to PPPM once density ≥ 0.7.
+PPPM crashes below 0.7 g/cc — this is the **only** case for Ewald.
 
 ### PPPM crash during annealing (density > 0.7)
-- Root cause: dynamics blowup, NOT kspace problem
-- Fix: reduce timestep (2 → 1 → 0.5 fs) + minimize + NVT stabilization 25–50 ps
-- NEVER use Ewald during annealing — changes energy landscape
+Root cause is a dynamics blowup, **not** kspace. Reduce the timestep
+(2 → 1 → 0.5 fs), minimize, then stabilize with NVT for 25–50 ps.
+**Never use Ewald during annealing** — it changes the energy landscape.
 
 ### Bond atoms missing
-- When: 800K with 2 fs (C–H period ~11 fs, only 5.5 points/oscillation)
-- Fix: 1 fs for all phases above 600K, 2 fs below 600K
+Happens at 800 K with 2 fs: the C–H period is ~11 fs, giving only 5.5 points per
+oscillation. Use **1 fs above 600 K**, 2 fs below.
 
 ### Simultaneous kspace + temperature switch
-- NEVER switch kspace style and temperature at the same time
-- Always stabilize PPPM at 300K first, THEN heat gradually
+**Never** switch kspace style and temperature at the same time. Stabilize PPPM
+at 300 K first, then heat gradually.
 
-### GPU/CUDA errors (Ocelote P100)
-- Retry (usually transient). If persistent, switch to CPU.
+### GPU/CUDA errors
+Usually transient — retry. If persistent, switch to CPU.
 
 ## Syntax gotchas
 
-- `gyration/chunk` NOT `gyration/molecule`
-- `dump_modify ... append yes` — MUST add for recovery
-- `fix print ... append yes` — same for density CSV
+- `gyration/chunk`, **not** `gyration/molecule`
+- `dump_modify … append yes` — required for recovery
+- `fix print … append yes` — same, for the density CSV
 - `reset_timestep` after `read_dump` — preserves time continuity
 - `velocity all create T seed dist gaussian` — required after `read_dump`
-- Loop variables: `${Tcool1}` safer than `$Tcool1`
-- Styles MUST come before `read_data`
+- `${Tcool1}` is safer than `$Tcool1`
+- Styles must come before `read_data`
 
 ## Recovery checklist
 
-1. Read the ORIGINAL .in file for this specific calculation
-2. Find last good trajectory frame: `grep -c "ITEM: TIMESTEP" traj.lammpstrj`
-3. Copy original .in as starting point — minimal modifications only
-4. Change `read_restart` → `read_data` + `read_dump ... x y z box yes replace yes`
-5. Add `reset_timestep CORRECT_STEP` (phase-aware for mixed timesteps!)
-6. Set appropriate timestep (may reduce)
+1. Read the **ORIGINAL** `.in` for this specific calculation.
+2. Find the last good frame: `grep -c "ITEM: TIMESTEP" traj.lammpstrj`
+3. Copy the original `.in` as the starting point — minimal modifications only.
+4. Change `read_restart` → `read_data` + `read_dump … x y z box yes replace yes`
+5. Add `reset_timestep CORRECT_STEP` — **phase-aware** for mixed timesteps.
+6. Set the appropriate timestep (may need reducing).
 7. Add `velocity all create T_RECOVERY seed dist gaussian`
-8. Keep ALL compute/fix/variable/dump lines IDENTICAL to original
-9. Add `append yes` to ALL dump_modify and fix print
-10. Calculate remaining phases from crash point
-11. Use DISTINCT output filenames — never overwrite existing data
+8. Keep **all** compute/fix/variable/dump lines identical to the original.
+9. Add `append yes` to every `dump_modify` and `fix print`.
+10. Calculate remaining phases from the crash point.
+11. Use **distinct** output filenames — never overwrite existing data.
 
-## Polymer-solvent merging
+---
+
+## Polymer–solvent merging
 
 ```lammps
 # Styles BEFORE read_data
@@ -212,70 +243,81 @@ group polymers molecule 1 2 3 4
 read_data solvent.data add append offset A B C D E group solvent
 delete_atoms overlap 3.0 solvent polymers mol yes
 reset_atoms mol solvent
-# DO NOT add `reset_atoms id` — it's purely cosmetic and silently breaks
-# downstream Colvars/PLUMED setups that reference atoms by atomNumbersRange.
-# After delete_atoms, polymer atoms still occupy IDs 1..N_poly contiguously
-# (only solvent atoms get deleted). Adding `reset_atoms id` scatters polymer
-# atom IDs across the entire merged-system ID range and corrupts any
-# range-based atom selection. Documented gotcha 2026-05-09 (TPT-TT).
+# DO NOT add `reset_atoms id` — see gotcha below.
 write_data mixed_system.data
 ```
 
-Offset = polymer type counts. See project STATUS.md files for exact values per system.
+Offset = the polymer type counts.
 
-**Verification step** before any merge-based production: parse `merged.data` and confirm `mol_id k` corresponds to atom IDs `(k-1)·N_atoms_per_chain + 1` through `k·N_atoms_per_chain`. If yes, simple range-based atom selection (Colvars `atomNumbersRange 1-578` etc.) works. If atoms are scattered (i.e., someone added `reset_atoms id`), regenerate selectors from the merged data file using explicit per-chain atom lists.
+**`reset_atoms id` is purely cosmetic and silently destructive.** After
+`delete_atoms`, polymer atoms still occupy IDs 1..N_poly contiguously — only
+solvent atoms are deleted. Adding `reset_atoms id` scatters polymer atom IDs
+across the whole merged-system range and corrupts any range-based selector,
+including Colvars `atomNumbersRange`. Documented 2026-05-09 (TPT-TT).
 
-## Colvars + LAMMPS — anti-aggregation walls
+**Verification before any merge-based production run:** parse `merged.data` and
+confirm `mol_id k` corresponds to atom IDs `(k-1)·N_atoms_per_chain + 1` through
+`k·N_atoms_per_chain`. If it does, range-based selection works. If atoms are
+scattered, regenerate selectors from the merged file using explicit per-chain
+atom lists.
 
-Built into all `lammps/7Feb2024+` modules (PLUMED is NOT). For multi-chain dilute / mixed systems where chains aggregate during equilibration:
+## Colvars — anti-aggregation walls
+
+Built into stock LAMMPS modules (PLUMED is not). For multi-chain dilute or mixed
+systems where chains aggregate during equilibration:
 
 ```lammps
 fix col all colvars colvars.in
 # fix_modify col energy no   # default — bias NOT in thermo PE; comparable across runs
 ```
 
-`colvars.in` defines per-chain COMs and applies `harmonicWalls` with `lowerWalls` to enforce minimum chain-pair COM separation. By default the bias is one-sided (only repulsive when below threshold) and not included in `thermo pe`/`etotal` — biased and unbiased PE can be compared directly for χ. Verified production setting (TPT-TT): `lowerWalls 40.0` Å, `forceConstant 5.0` kcal/mol/Å² — keeps 10 chains separated at every T without distorting Rg or internal-chain energy. See `tpt_tt_colvars_workflow.md` for full settings and rationale.
+`colvars.in` defines per-chain COMs and applies `harmonicWalls` with
+`lowerWalls` to enforce a minimum chain-pair COM separation. The bias is
+one-sided by default (repulsive only below the threshold) and excluded from
+`thermo pe` / `etotal`, so biased and unbiased PE can be compared directly for χ.
+
+Verified production setting (TPT-TT): `lowerWalls 40.0` Å,
+`forceConstant 5.0` kcal/mol/Å² — keeps 10 chains separated at every temperature
+without distorting Rg or internal-chain energy.
+
+---
 
 ## Critical mistakes (do not repeat)
 
-1. **Writing LAMMPS inputs from scratch** — always copy original .in, minimal changes
-2. **reset_timestep doubling** — mixed timestep protocols need per-phase timestep tracking
-3. **Ewald during annealing** — changes energy landscape, only for initial compression
-4. **2 fs above 600K** — causes bond atoms missing. Read original .in for timestep.
-5. **Truncated density CSV** — `fix print` redefinition can truncate. Use .out thermo as fallback.
-6. **Forgetting `append yes`** — on dumps and fix print in continuations
-7. **`reset_atoms id` in merge** — purely cosmetic, scatters polymer atoms across the merged-system ID range, silently breaks Colvars `atomNumbersRange` and any range-based atom selector. Always omit; keep `reset_atoms mol solvent` if you want clean solvent mol_ids (harmless).
-8. **Inverted polymer/solvent group definitions** — verify `group polymer type ...` against actual atom-type assignment in the data file. TPT-TT 2026-05-08: 18 productions ran with `polymer = type > 4` while data was polymer-first (polymer = types 1-11), corrupting all interaction*.txt outputs. Audit procedure at `steering/lessons/lammps-gotchas.md` and `steering/lessons/verify-discipline.md`.
+1. **Writing LAMMPS inputs from scratch** — always copy the original `.in` and
+   make minimal changes.
+2. **`reset_timestep` doubling** — mixed-timestep protocols need per-phase
+   timestep tracking.
+3. **Ewald during annealing** — changes the energy landscape; initial
+   compression only.
+4. **2 fs above 600 K** — causes bond atoms missing. Read the original `.in` for
+   the timestep.
+5. **Truncated density CSV** — redefining `fix print` can truncate it. Use the
+   `.out` thermo as fallback.
+6. **Forgetting `append yes`** — on dumps and `fix print` in continuations.
+7. **`reset_atoms id` in a merge** — scatters polymer atom IDs and silently
+   breaks range-based selectors. Always omit. Keeping `reset_atoms mol solvent`
+   is harmless.
+8. **Inverted polymer/solvent group definitions** — verify
+   `group polymer type …` against the actual atom-type assignment in the data
+   file. TPT-TT 2026-05-08: 18 production runs used `polymer = type > 4` while
+   the data was polymer-first (`polymer = types 1-11`), corrupting every
+   `interaction*.txt` output. Audit procedure in
+   `steering/lessons/lammps-gotchas.md` and `steering/lessons/verify-discipline.md`.
+
+---
 
 ## Performance reference
 
+Measured on the UArizona example site (Puma CPU / Ocelote P100). Treat as
+order-of-magnitude guidance elsewhere — hardware differs.
+
 | System size | Platform | Speed | 66 ns in |
-|-------------|----------|-------|----------|
-| < 50K atoms | Puma 64-CPU high_priority | 14–20 ns/day | 3–5 days |
-| 50–80K atoms | Puma 64-CPU | 10–14 ns/day | 5–7 days |
-| 80–100K atoms | Puma 92-CPU or Ocelote GPU | 8–12 ns/day | 6–8 days |
-| > 100K atoms | Ocelote GPU (P100) | 6–9 ns/day | 7–11 days |
+|---|---|---|---|
+| < 50K atoms | 64-CPU CPU partition | 14–20 ns/day | 3–5 days |
+| 50–80K atoms | 64-CPU CPU partition | 10–14 ns/day | 5–7 days |
+| 80–100K atoms | 92-CPU CPU partition, or P100 GPU | 8–12 ns/day | 6–8 days |
+| > 100K atoms | P100 GPU | 6–9 ns/day | 7–11 days |
 
-Kokkos on P100: 2–5 ns/day — DO NOT USE (slower than GPU package).
-
-## Kokkos command-line reference
-
-```bash
-# Full GPU (recommended for Volta+):
-mpirun -np 1 lmp -k on g 1 -sf kk -pk kokkos newton on neigh half gpu/aware off -in input.in
-
-# Save GPU memory:
--pk kokkos newton on neigh half gpu/aware off atom/map no
-
-export OMP_PROC_BIND=spread
-export OMP_PLACES=threads
-```
-
-## GPU package command-line reference
-
-```bash
-# Ocelote (8 CPU + 1 P100):
-mpirun -np 8 lmp_mpi -sf gpu -pk gpu 1 binsize 12.0 pair/only off -in input.in
-```
-
-Requires `module load lammps/7Feb2024` (auto-loads cuda12).
+**Kokkos on P100: 2–5 ns/day — do not use.** It is slower than the GPU package
+on that hardware. (On Volta and newer, Kokkos is the better route.)

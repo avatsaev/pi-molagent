@@ -1,20 +1,28 @@
 # molagent — Configuration Reference
 
 All configuration lives in a single `molagent.json` file.
-Run `/molagent:init` inside pi to generate a starter file with auto-discovered paths.  
+Run `/molagent:init --global` inside pi to generate a starter file with
+auto-discovered paths that applies from every working directory.  
 Run `/molagent:doctor` to validate the current configuration.
 
 ## File locations (search order)
 
-| Priority | Path |
-|----------|------|
-| 1 | `$MOLAGENT_CONFIG` (env var, absolute path) |
-| 2 | `<cwd>/.molagent.json` |
-| 3 | `<cwd>/molagent.json` |
-| 4 | `<cwd>/.pi/molagent.json` |
-| 5 | `~/.pi/agent/molagent.json` |
+| Priority | Path | Written by |
+|----------|------|------------|
+| 1 | `$MOLAGENT_CONFIG` (env var, absolute path) | you |
+| 2 | `<cwd>/.molagent.json` | you |
+| 3 | `<cwd>/molagent.json` | you |
+| 4 | `<cwd>/.pi/molagent.json` | `/molagent:init` |
+| 5 | `~/.pi/agent/molagent.json` | `/molagent:init --global` |
 
 First found wins. All missing keys fall back to built-in defaults.
+
+Prefer #5 as your everyday config and use #2–#4 only for deliberate
+per-project overrides. The built-in defaults contain **no `ligpargen.*` paths**,
+so when no file is found at all, LigParGen-backed skills report blocked and
+would otherwise fail only at job submission. molagent warns at session start
+when no config file was found, and validates the one it does find — unknown
+keys and wrong types are reported immediately, naming the offending key.
 
 ---
 
@@ -80,7 +88,7 @@ Controls how SLURM jobs are submitted or whether they run locally.
 | `account` | — | SLURM account (`#SBATCH --account`) |
 | `default_partition` | `high_priority` | Primary partition |
 | `qos` | — | QOS string (omit to use cluster default) |
-| `fallback_partitions` | `["standard","windfall"]` | In order; used by skill docs |
+| `fallback_partitions` | `["standard"]` | In order. Reported by the preflight when the primary partition is full; never auto-selected — the user chooses |
 | `submitter` | `sbatch` | sbatch binary or wrapper script |
 | `max_walltime_h` | `240` | Hard cap used in validation |
 | `request_walltime_h` | `220` | Walltime written into job scripts |

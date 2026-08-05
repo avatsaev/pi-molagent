@@ -18,8 +18,9 @@ DIMER=$WORKDIR/01_ff_generation/dimer/dimer.mol2
 OUT_DIR=$WORKDIR/01_ff_generation/opls_dimer
 mkdir -p "$OUT_DIR"
 
-OPLS_SCRIPTS=$HOME/.claude/skills/opls-pipeline/scripts
-LIGPAR_SKILL=$HOME/.claude/skills/ligpargen-from-mol/scripts
+: "${MOLAGENT_PKG_ROOT:?MOLAGENT_PKG_ROOT not set — run inside pi with the molagent extension loaded}"
+OPLS_SCRIPTS=$MOLAGENT_PKG_ROOT/skills/opls-pipeline/scripts
+LIGPAR_SKILL=$MOLAGENT_PKG_ROOT/skills/ligpargen-from-mol/scripts
 
 N=$(awk '/^@<TRIPOS>MOLECULE/{getline; getline; print $1; exit}' "$DIMER")
 echo "  dimer atoms: $N"
@@ -42,8 +43,11 @@ OUT=$(bash "$LIGPAR_SKILL/parameterize.sh" \
         --molname whole \
         --resname "$RN" \
         --formats lammps,boss \
-        --outdir "$OUT_DIR" \
-        --partition hp 2>&1 || echo "PARAMETERIZE_FAIL")
+        --outdir "$OUT_DIR" 2>&1 || echo "PARAMETERIZE_FAIL")
+# No --partition here: parameterize.sh takes partition/account/qos from
+# molagent.json (runner.slurm) and rejects the flag with exit 2. Passing it made
+# every whole-dimer submission fail into the fragmented fallback, silently
+# changing the force field this step produces.
 JOB_ID=$(echo "$OUT" | awk -F= '/^JOB_ID=/{print $2}')
 
 if [ -z "$JOB_ID" ] || echo "$OUT" | grep -q "PARAMETERIZE_FAIL"; then

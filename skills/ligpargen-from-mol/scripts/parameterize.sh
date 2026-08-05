@@ -9,8 +9,27 @@
 # Optional:       --charge-model CM1A|CM1A-LBCC (default CM1A-LBCC)   --opt 0|1|2|3 (default 0)
 set -euo pipefail
 
-: "${MOLAGENT_PKG_ROOT:?MOLAGENT_PKG_ROOT not set — run inside pi (or export it).}"
-: "${MOLAGENT_EFFECTIVE_CONFIG:?MOLAGENT_EFFECTIVE_CONFIG not set — run /molagent:init then /molagent:doctor.}"
+# Both env vars are set by the molagent pi extension at session start. Checked
+# explicitly rather than with ${VAR:?msg}, whose output bash mangles into
+# "script.sh: line 12: MOLAGENT_PKG_ROOT: MOLAGENT_PKG_ROOT not set - ...".
+if [ -z "${MOLAGENT_PKG_ROOT:-}" ] || [ -z "${MOLAGENT_EFFECTIVE_CONFIG:-}" ]; then
+    {
+        echo "ERROR: this script reads its paths and scheduler settings from molagent.json,"
+        echo "       and needs the molagent extension to tell it where that is."
+        echo ""
+        [ -z "${MOLAGENT_PKG_ROOT:-}" ]         && echo "       MOLAGENT_PKG_ROOT        is not set"
+        [ -z "${MOLAGENT_EFFECTIVE_CONFIG:-}" ] && echo "       MOLAGENT_EFFECTIVE_CONFIG is not set"
+        echo ""
+        echo "       Run this from inside pi, where both are set automatically."
+        echo "       If molagent has never been configured:  /molagent:init --global"
+        echo "       To check what is configured:             /molagent:doctor"
+        echo ""
+        echo "       To run standalone, export both by hand:"
+        echo "         export MOLAGENT_PKG_ROOT=<the molagent package directory>"
+        echo "         export MOLAGENT_EFFECTIVE_CONFIG=<path to a molagent.json>"
+    } >&2
+    exit 1
+fi
 LIB="$MOLAGENT_PKG_ROOT/lib"
 
 CHARGE_MODEL="CM1A-LBCC"; OPT=0
@@ -75,9 +94,26 @@ if [ -n "$SLURM_QOS" ];     then DIRECTIVES+=$'\n'"#SBATCH --qos=$SLURM_QOS";   
 # ── Container binds: top-level dirs of the paths the job touches (generic form
 #    of the old hardcoded "/home,/xdisk") ──
 topdir() { printf '/%s' "$(realpath -m "$1" | cut -d/ -f2)"; }
-BIND=$(printf '%s\n' "$(topdir "$OUTDIR")" "$(topdir "$BOSS_DIR")" \
-                     "$(topdir "$LIGPARGEN_SRC")" "$(topdir "$CONDA_PY")" \
-       | sort -u | paste -sd, -)
+BIND_SRC=("$OUTDIR" "$BOSS_DIR" "$LIGPARGEN_SRC" "$CONDA_PY")
+# --input is handed to LigParGen INSIDE the container (see $MOL_ARG below), so
+# its filesystem has to be bound too. It was missing: an input on one top-level
+# filesystem with an outdir on another produced a bind list without the input's,
+# and the container cannot see a path it has not been given.
+# Resolve it once here so the bind list and the path written into the job script
+# can never disagree — realpath follows symlinks and absolutises a relative path,
+# and both sides must agree on the result. Empty for the --smiles route.
+if [ -n "$INPUT_FILE" ]; then
+    INPUT_FILE=$(realpath -m "$INPUT_FILE")
+    BIND_SRC+=("$INPUT_FILE")
+fi
+# topdir "" yields "/" without tripping set -e; binding host root over the
+# container root would be catastrophic, so drop it. LC_ALL=C pins collation so
+# the bind list is byte-identical across locales.
+BIND=$(for p in "${BIND_SRC[@]}"; do printf '%s\n' "$(topdir "$p")"; done \
+       | sed '\|^/$|d' | LC_ALL=C sort -u | paste -sd, -)
+if [ -z "$BIND" ]; then
+    echo "ERROR: computed an empty container bind list (outdir=$OUTDIR)." >&2; exit 5
+fi
 
 # ── Format → output-glob map, build the copy block ──
 declare -A FMT_GLOB=(
@@ -118,7 +154,7 @@ WD="$WORKROOT/$SAFE"
 rm -rf "\$WD"
 
 "\$APPTAINER" exec \\
-    --bind $BIND \\
+    --bind "$BIND" \\
     --env BOSSdir="$BOSS_DIR" \\
     --env PATH="$CONDA_BIN_DIR:/usr/bin:/bin" \\
     --env PYTHONPATH="$LIGPARGEN_SRC" \\
@@ -127,7 +163,7 @@ rm -rf "\$WD"
     $MOL_ARG -p "\$WD" -n "$SAFE" -r "$RESNAME" -cgen $CHARGE_MODEL -o $OPT
 
 $COPY_BLOCK
-echo "\$(date -u +%F)  $MOLNAME  $RESNAME  $FORMATS  job=\${SLURM_JOB_ID:-local}  ok" >> "$OUTDIR/parameterized.log"
+echo "\$(date -u +%F)  $MOLNAME  $RESNAME  ${SMI:-$INPUT_FILE}  $FORMATS  job=\${SLURM_JOB_ID:-local}  ok" >> "$OUTDIR/parameterized.log"
 echo "DONE \${SLURM_JOB_ID:-local}"
 EOF
 chmod +x "$SCRIPT"

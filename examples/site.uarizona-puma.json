@@ -1,0 +1,68 @@
+{
+  "$schema": "https://molagent.dev/schema/v1.json",
+
+  "_readme": [
+    "Site profile for UArizona HPC (Puma / Ocelote), Bredas group.",
+    "This is the cluster.* half of a molagent.json: what the SITE IS.",
+    "Copy the cluster block into your ~/.pi/agent/molagent.json and add your own",
+    "binaries.*, ligpargen.* and runner.* (what YOU chose) alongside it.",
+    "",
+    "These numbers were correct as of 2026-08. Verify against your own account:",
+    "  va                     -> allocation hours per account",
+    "  job-limits <account>   -> CPU / memory / GPU in use vs limits",
+    "Every value below is site-specific. Do NOT copy it to another cluster."
+  ],
+
+  "cluster": {
+    "name": "uarizona-puma",
+    "scheduler": "slurm",
+
+    "accounts": [
+      {
+        "name": "jlbredas",
+        "partitions": ["high_priority", "standard", "gpu_standard"],
+        "qos": { "high_priority": "user_qos_jlbredas" },
+        "role": "primary"
+      },
+      { "name": "ssaiev",      "partitions": ["standard"], "role": "personal" },
+      { "name": "dlichten",    "partitions": ["standard"], "role": "backup" },
+      { "name": "coropceanu",  "partitions": ["standard"], "role": "backup" },
+      { "name": "hongli2",     "partitions": ["standard"], "role": "backup" }
+    ],
+
+    "partitions": {
+      "high_priority": {
+        "cpu_limit": 5210,
+        "gpu_limit": 0,
+        "max_walltime_h": 240,
+        "requires_qos": true,
+        "notes": "Buy-in queue, jlbredas only. Fastest start for CPU jobs."
+      },
+      "standard": {
+        "cpu_limit": 3290,
+        "gpu_limit": 4,
+        "max_walltime_h": 240,
+        "requires_qos": false,
+        "notes": "Consumes the account's allocation hours."
+      },
+      "gpu_standard": {
+        "gpu_limit": 4,
+        "max_walltime_h": 240,
+        "requires_qos": false,
+        "notes": "GPU jobs (Ocelote P100)."
+      }
+    },
+
+    "preflight": {
+      "allocation_cmd": "va",
+      "limits_cmd": "job-limits {account}",
+      "queue_cmd": "squeue -u {user}",
+      "tight_headroom_fraction": 0.10
+    },
+
+    "login_node_compute_policy": "warn",
+    "login_node_python_stdlib_only": true,
+    "scratch_dir": "/tmp/$SLURM_JOB_ID",
+    "module_load_cmd": "module load"
+  }
+}

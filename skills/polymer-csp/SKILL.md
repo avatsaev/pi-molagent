@@ -35,7 +35,7 @@ file. On a mismatch, act per **Failure modes**.
 | POTCAR library | no key — embedded | `PP_DIR` in `PIPELINE/stage07_vasp/run_vasp.py` |
 | BOSS + LigParGen | `ligpargen.*` | resolved by the sibling skill `ligpargen-from-mol`, called from `scripts/step01_ff/03_opls_on_dimer.sh` |
 | python env with numpy + pymatgen + pygidsim | no key — embedded | conda profile + env activated inside `run_dedupe.sh`, `run_recall.sh`, `run_giwaxs.sh`, `scripts/step04_lammps/00_run_step04.sh` |
-| sibling skills `structure-analyze`, `polymer-builder`, `opls-pipeline`, `ligpargen-from-mol` | — | `$HOME/.claude/skills/<name>/scripts`, embedded in `scripts/step01_ff/{01_structure_analyze.sh,02_build_dimer.sh,03_opls_on_dimer.sh}`; they must be installed there |
+| sibling skills `structure-analyze`, `polymer-builder`, `opls-pipeline`, `ligpargen-from-mol` | — | `$MOLAGENT_PKG_ROOT/skills/<name>/scripts`, embedded in `scripts/step01_ff/{01_structure_analyze.sh,02_build_dimer.sh,03_opls_on_dimer.sh}`; they ship with this package |
 
 ## Inputs / outputs
 
@@ -324,7 +324,7 @@ Refuse and hand off / stop — do not work around any of these:
 | `elements [...] not in PREFERRED_ORDER` | element outside the supported set | stop, report |
 | `sbatch: invalid account / partition / qos`, `module: command not found`, `conda.sh: No such file` | stage scripts embed cluster values | stop; report the embedded value and the file that embeds it (see **Dependencies**). Do NOT edit the script |
 | `libhdf5_fortran.so.310: cannot open` | VASP module/HDF5 mismatch | stop, report the `module load` / `LD_LIBRARY_PATH` lines in `scripts/step07_vasp/run_template.sh` |
-| `No such file or directory: .../skills/<name>/scripts/...` | a sibling skill is not installed under `$HOME/.claude/skills/` | stop, report which sibling skill directory is missing |
+| `No such file or directory: .../skills/<name>/scripts/...` | `MOLAGENT_PKG_ROOT` is unset or a sibling skill is missing from the package | stop, report which sibling skill directory is missing |
 | recall `VERDICT: FAIL` | funnel discarded a true low-energy polymorph | stop, ask widen-or-stop (step 10) |
 | `n_rejects_missing > 0` | some adversarial VASP jobs left no CONTCAR | report that the PASS is weaker; offer to rerun stage recall |
 | `no rejects below the top-N cut` | `--topn` covers the whole leaderboard | rerun stage 04 with a smaller `--topn`, or report that the gate cannot run |

@@ -41,10 +41,11 @@ pi install -l ./pi-molagent
 
 ```bash
 # Inside pi:
-/molagent:init
+/molagent:init --global
 ```
 
-Then edit `.pi/molagent.json` to fill in your paths.  
+Then edit `~/.pi/agent/molagent.json` to fill in your paths. Drop `--global` only
+if you want a config scoped to the current project instead of every directory.  
 For UArizona Puma, start from:
 
 ```bash

@@ -2,8 +2,11 @@
 """
 describe_molecule.py — one-command molecular structure summary.
 
-Runs auto_detect (rings, ring systems, junctions, sidechains) + head/tail
-detection on a single input and emits a clean combined report.
+Runs auto_detect (rings, ring systems, junctions, sidechains) on a single
+input and emits a clean report.
+
+Polymerization HEAD/TAIL is NOT detected or reported. Those two atom ids come
+from the user, always -- never from analysis of the structure.
 
 Accepts .mol2 or LAMMPS .data/.lmp.
 - mol2 is parsed directly in Python; NO VMD in the loop.
@@ -149,8 +152,7 @@ def mol2_to_data_dict(path):
 
 
 # ============================================================
-# Output parsing — only needed if we call auto_detect as subprocess.
-# Not used here because we call detect_all() in-process.
+# Result summarization for the --json output.
 # ============================================================
 
 def summarize_result(data, result):
@@ -179,19 +181,9 @@ def summarize_result(data, result):
     }
 
 
-def run_head_tail(path):
-    """Run detect_head_tail.py on a mol2. Returns parsed JSON dict or None."""
-    if Path(path).suffix.lower() != '.mol2':
-        return None
-    script = HERE / 'detect_head_tail.py'
-    r = subprocess.run(['python3', str(script), path, '--json'],
-                       capture_output=True, text=True)
-    if r.returncode != 0 or not r.stdout:
-        return None
-    try:
-        return json.loads(r.stdout)
-    except json.JSONDecodeError:
-        return None
+# Polymerization HEAD/TAIL is deliberately NOT computed or reported here.
+# Those two atom ids come from the user, always. This skill must not produce a
+# value that could be mistaken for an answer.
 
 
 # ============================================================
@@ -223,12 +215,9 @@ def main():
     result = auto_detect.detect_all(data, max_ring_size=args.max_ring_size)
     s = summarize_result(data, result)
 
-    ht = run_head_tail(args.input) if ext == '.mol2' else None
-
     report = {
         'input': os.path.abspath(args.input),
         'structure': s,
-        'polymer_sites': ht,
     }
 
     if args.json:
@@ -254,12 +243,6 @@ def main():
     print(f"# ---- polymer / backbone ----")
     print(f"Backbone bonds (inter-ring-system): {s['n_backbone_bonds']}")
     print(f"Backbone dihedrals: {s['backbone_dihedrals']}")
-    if ht and ht.get('head_atom'):
-        print(f"Polymerization HEAD atom: {ht['head_atom']}")
-        print(f"Polymerization TAIL atom: {ht['tail_atom']}")
-        print(f"HEAD↔TAIL graph distance: {ht['head_tail_graph_distance']}")
-    else:
-        print(f"No polymerization head/tail detected (discrete molecule or input not mol2)")
 
     if args.raw:
         print('\n=== auto_detect full summary ===')

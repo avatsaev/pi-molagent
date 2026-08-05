@@ -1,20 +1,28 @@
 # molagent — Configuration Reference
 
 All configuration lives in a single `molagent.json` file.
-Run `/molagent:init` inside pi to generate a starter file with auto-discovered paths.  
+Run `/molagent:init --global` inside pi to generate a starter file with
+auto-discovered paths that applies from every working directory.  
 Run `/molagent:doctor` to validate the current configuration.
 
 ## File locations (search order)
 
-| Priority | Path |
-|----------|------|
-| 1 | `$MOLAGENT_CONFIG` (env var, absolute path) |
-| 2 | `<cwd>/.molagent.json` |
-| 3 | `<cwd>/molagent.json` |
-| 4 | `<cwd>/.pi/molagent.json` |
-| 5 | `~/.pi/agent/molagent.json` |
+| Priority | Path | Written by |
+|----------|------|------------|
+| 1 | `$MOLAGENT_CONFIG` (env var, absolute path) | you |
+| 2 | `<cwd>/.molagent.json` | you |
+| 3 | `<cwd>/molagent.json` | you |
+| 4 | `<cwd>/.pi/molagent.json` | `/molagent:init` |
+| 5 | `~/.pi/agent/molagent.json` | `/molagent:init --global` |
 
 First found wins. All missing keys fall back to built-in defaults.
+
+Prefer #5 as your everyday config and use #2–#4 only for deliberate
+per-project overrides. The built-in defaults contain **no `ligpargen.*` paths**,
+so when no file is found at all, LigParGen-backed skills report blocked and
+would otherwise fail only at job submission. molagent warns at session start
+when no config file was found, and validates the one it does find — unknown
+keys and wrong types are reported immediately, naming the offending key.
 
 ---
 
@@ -31,6 +39,10 @@ Paths to external executables. Omit any key to fall back to PATH lookup.
 | `lammps_module` | `lammps/7Feb2024` | SLURM `module load` statement in job scripts |
 | `lammps_fallback` | — | Fallback binary when module load fails |
 | `gaussian` | `g16` | `dft-charges`, `dihedral-fit-pipeline` |
+| `gaussian_module` | — | Module providing Gaussian (e.g. `gaussian/g16`), rendered into job scripts |
+| `gaussian_root` | — | Gaussian install root (`GAUSS_EXEDIR`). Derived from the binary path when unset |
+| `vasp` | — | VASP executable (e.g. `vasp_std`); `polymer-csp` |
+| `vasp_module` | — | Module providing VASP. Site-specific: licensed builds are usually private group modules |
 | `apptainer` | `apptainer` | `ligpargen-from-mol`, `opls-pipeline` |
 | `python` | `python3` | Rendered into SLURM scripts |
 
@@ -76,7 +88,7 @@ Controls how SLURM jobs are submitted or whether they run locally.
 | `account` | — | SLURM account (`#SBATCH --account`) |
 | `default_partition` | `high_priority` | Primary partition |
 | `qos` | — | QOS string (omit to use cluster default) |
-| `fallback_partitions` | `["standard","windfall"]` | In order; used by skill docs |
+| `fallback_partitions` | `["standard"]` | In order. Reported by the preflight when the primary partition is full; never auto-selected — the user chooses |
 | `submitter` | `sbatch` | sbatch binary or wrapper script |
 | `max_walltime_h` | `240` | Hard cap used in validation |
 | `request_walltime_h` | `220` | Walltime written into job scripts |
@@ -99,6 +111,8 @@ Cluster identity and RULE #0 enforcement policy.
 | `login_node_python_stdlib_only` | `true` | Informational; used in doctor report |
 | `scratch_dir` | `/tmp/$SLURM_JOB_ID` | `GAUSS_SCRDIR` and temporary directories |
 | `module_load_cmd` | `module load` | Rendered into job scripts |
+| `extra_modules` | — | Modules loaded before the tool module in every generated job, e.g. `["intel", "contrib"]` |
+| `extra_ld_library_path` | — | Prepended to `LD_LIBRARY_PATH` in generated jobs, for site libraries a tool build links against (e.g. HDF5) |
 
 ### `lammps_defaults`
 
@@ -132,6 +146,12 @@ Skill-specific knobs. All optional; built-in defaults are listed.
 | Key | Default |
 |-----|---------|
 | `default_overlap_cutoff` | `3.0` Å |
+
+#### `skills.polymer_csp`
+
+| Key | Default | Description |
+|-----|---------|-------------|
+| `default_partition` | — | Partition for the long CSP stages (VASP, dedupe, recall, GIWAXS). Falls back to `runner.slurm.default_partition` |
 
 #### `skills.dihedral_fit_pipeline`
 

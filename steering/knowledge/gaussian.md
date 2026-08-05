@@ -1,59 +1,76 @@
 # Gaussian — Reference
 
-Reference material for Gaussian on UArizona Puma. Loaded on demand from main `CLAUDE.md`. If you are reading this, a Gaussian task is active.
+Reference material for running Gaussian through molagent. Loaded on demand via
+`/gaussian`. If you are reading this, a Gaussian task is active.
+
+**Site facts are not in this file.** Account, partition, QOS, scratch directory
+and the module name live in `molagent.json` — see `/hpc` §0. Never hardcode
+them; if a value is missing, stop and ask the user.
 
 ---
 
-## Canonical SLURM template (generic — copy verbatim, no method opinions)
+## Canonical SLURM template
+
+Values in `{{...}}` come from config. Emit no literals of your own.
 
 ```bash
 #!/bin/bash
-#SBATCH --job-name=JOBNAME
+#SBATCH --job-name={{job_name}}
 #SBATCH --nodes=1
-#SBATCH --ntasks=32
-#SBATCH --mem=60gb
-#SBATCH --time=24:00:00
-#SBATCH --account=jlbredas
-#SBATCH --partition=high_priority
-#SBATCH --qos=user_qos_jlbredas
+#SBATCH --ntasks={{ntasks}}
+#SBATCH --mem={{mem}}
+#SBATCH --time={{walltime_h}}:00:00
+#SBATCH --partition={{runner.slurm.default_partition}}
+#SBATCH --account={{runner.slurm.account}}      # omit line entirely if unset
+#SBATCH --qos={{runner.slurm.qos}}              # omit line entirely if unset
 #SBATCH --output=%x_%j.log
 #SBATCH --error=%x_%j.err
 
-export PGI_FASTMATH_CPU=sandybridge
 ulimit -l unlimited
 
-# Gaussian scratch (very fast — never use /home or shared /xdisk)
-export GAUSS_SCRDIR=/tmp/$SLURM_JOB_ID
+# Gaussian scratch — must be node-local and fast.
+# Never point it at a home directory or a shared parallel filesystem.
+export GAUSS_SCRDIR={{cluster.scratch_dir}}
 mkdir -p $GAUSS_SCRDIR
 trap "rm -rf $GAUSS_SCRDIR" EXIT
 
-module load gaussian/g16
+{{cluster.module_load_cmd}} {{binaries.gaussian_module}}
 
 cd $SLURM_SUBMIT_DIR
-g16 INPUT.gjf
+{{binaries.gaussian}} INPUT.gjf
 ```
 
-**That's it.** The SLURM is generic. Method, basis, functional, scan setup all live in the `.gjf`, which the user controls — never assume one. If you don't know what method to use, ASK.
+**That is the whole template.** Method, basis, functional and scan setup live in
+the `.gjf`, which the user controls. **Never assume a method.** If you do not
+know which to use, ASK.
 
-Available modules: `gaussian/g16` (default) and `gaussian/g16C.02`. Use the default.
+---
 
 ## Resource matching (CRITICAL)
 
-The `%nprocshared` and `%mem` directives at the top of the .gjf MUST match the SLURM `--ntasks` and `--mem` request:
+`%nprocshared` and `%mem` in the `.gjf` **must** match the SLURM request:
 
 ```
-%nprocshared=32     <— must equal --ntasks
-%mem=50GB           <— must be ≤ --mem (leave 10–20 % headroom for OS)
+%nprocshared=32     <- must equal --ntasks
+%mem=50GB           <- must be <= --mem, leaving 10-20% headroom for the OS
 ```
 
-If `%mem=50GB` and SLURM only gave `--mem=20gb`, Gaussian will silently swap or get killed. If `%nprocshared=64` and SLURM gave `--ntasks=32`, Gaussian oversubscribes and slows down.
+Failure modes, both silent:
+
+- `%mem` above `--mem` → Gaussian swaps or is killed by the scheduler.
+- `%nprocshared` above `--ntasks` → oversubscription; the job runs slower, not
+  faster, and reports no error.
+
+Neither produces a clear message. Check the pair before every submission.
+
+---
 
 ## Standard input file format
 
 ```
 %chk=jobname.chk            # checkpoint (saves wavefunction, restartable)
 %nprocshared=32             # match SLURM --ntasks
-%mem=50GB                   # match SLURM --mem (with headroom)
+%mem=50GB                   # match SLURM --mem, with headroom
 #p <route line — method/basis + options>
 
 Title comment
@@ -65,14 +82,23 @@ charge multiplicity
 
 ```
 
-(Trailing blank line required — Gaussian fails silently without it.)
+**The trailing blank line is required.** Gaussian fails silently without it.
 
-## Source-of-truth examples (user's actual production runs)
+---
 
-User's existing inputs / logs for THIS project:
-`/xdisk/ssaiev/ssaiev/ONR/EDOT/MD/solvents_FF/DFT/torsion3_2.gjf` + `torsion*.log`
+## Copy the user's existing pattern first
 
-**Before launching a new Gaussian job: `grep -rIn "%nprocshared\|module load gaussian" /xdisk/ssaiev*/ | head` to find the user's existing pattern, and copy the route line / iop verbatim if they're the same kind of calculation.** The user picks the method; never substitute one of your own.
+A user with completed Gaussian runs has an authoritative input. Find it before
+writing a new one:
+
+```bash
+grep -rIn "%nprocshared\|module load gaussian" <the user's work directories> | head
+```
+
+Copy the route line and any `iop` settings verbatim when the calculation is of
+the same kind. **The user picks the method; never substitute your own.**
+
+---
 
 ## Restart from checkpoint
 
@@ -83,29 +109,57 @@ User's existing inputs / logs for THIS project:
 %mem=50GB
 #p <route> Geom=Checkpoint Guess=Read
 
-(no coordinates needed — read from chk)
+(no coordinates needed — read from the chk)
 ```
+
+---
 
 ## ModRedundant scan syntax
 
-For a relaxed scan of dihedral D(2,5,6,9), 36 steps of 10°:
+Relaxed scan of dihedral D(2,5,6,9), 36 steps of 10°:
 
 ```
 D 2 5 6 9 S 36 10.000
 ```
 
-Place in the .gjf footer (after the coordinates + blank line).
+Goes in the `.gjf` footer, after the coordinates and their blank line.
+
+---
 
 ## Output / log conventions
 
-- Optimized geometries: each scan step ends with `Optimization completed`. The preceding `Standard orientation:` block has the converged Cartesian coords.
-- Energies: `SCF Done:` lines, OR a separate `<jobname>_tot_ener.txt` file is auto-written by some Gaussian versions for scans (3-column: step, scan_coordinate, energy_Hartree).
-- Scratch: writes huge intermediates to `$GAUSS_SCRDIR`. The `trap` line above cleans up automatically.
+- **Optimized geometries** — each scan step ends with `Optimization completed`.
+  The `Standard orientation:` block immediately before it holds the converged
+  Cartesian coordinates.
+- **Energies** — `SCF Done:` lines. Some Gaussian versions additionally write
+  `<jobname>_tot_ener.txt` for scans: three columns, step / scan coordinate /
+  energy in Hartree.
+- **Scratch** — Gaussian writes very large intermediates to `$GAUSS_SCRDIR`.
+  The `trap` line above removes them on exit, including on failure.
 
-## When `module load gaussian/g16` fails
+---
 
-Try `module load gaussian/g16C.02` (specific version). If both fail, ASK the user — do NOT install Gaussian (commercial license; cannot be self-installed). See RULE #1.
+## When the Gaussian module fails to load
 
-## Running on Ocelote
+1. Try the site's other Gaussian module (`module avail gaussian`).
+2. If none loads, **ASK the user.**
 
-Same `gaussian/g16` module. Use `--partition=standard --account=jlbredas` (Ocelote has no high_priority for jlbredas). Max `--ntasks=28`. Memory ≤ 168 GB (6 GB/CPU × 28).
+**Gaussian cannot be self-installed** — it is commercially licensed. There is no
+conda or source-build fallback. See RULE #1. A failed module load is an admin or
+config problem, never a reason to attempt an install.
+
+---
+
+## Per-cluster ceilings
+
+Cores and memory per node vary between clusters at the same site, and a partition
+available on one may not exist on the other. Before submitting:
+
+- read `cluster.partitions` for what exists and its caps;
+- check the node core count — requesting more cores than a node has stalls the
+  job in the queue rather than erroring;
+- keep `%mem` within the per-CPU memory the node actually provides.
+
+The UArizona example: Ocelote caps at 28 cores/node and roughly 6 GB/CPU, and
+the buy-in `high_priority` partition does not exist there — see the appendix in
+`/hpc`.

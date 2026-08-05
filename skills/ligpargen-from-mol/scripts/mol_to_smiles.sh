@@ -50,14 +50,17 @@ PY
     fi
 fi
 
-TMPDIR=$(mktemp -d -t mol2smi-XXXXXX)
-trap "rm -rf $TMPDIR" EXIT
+# Deliberately NOT named TMPDIR: assigning that would inherit the export
+# attribute wherever the caller already exports it (SLURM does), redirecting
+# obabel's and RDKit's own temp files into a directory this trap then deletes.
+WORKTMP=$(mktemp -d -t mol2smi-XXXXXX)
+trap 'rm -rf "$WORKTMP"' EXIT
 
 # Normalize input
 if [[ "$INPUT" == smiles:* ]]; then
     SMI=${INPUT#smiles:}
-    echo "$SMI" > "$TMPDIR/in.smi"
-    SRC="$TMPDIR/in.smi"
+    echo "$SMI" > "$WORKTMP/in.smi"
+    SRC="$WORKTMP/in.smi"
     EXT="smi"
 else
     if [ ! -f "$INPUT" ]; then
@@ -73,8 +76,8 @@ OB_SMI=$(obabel -i"$EXT" "$SRC" -osmi 2>/dev/null | awk 'NF{print $1; exit}')
 OB_INCHI=$(obabel -i"$EXT" "$SRC" -oinchi 2>/dev/null | awk 'NF{print; exit}')
 
 # --- Path B: OpenBabel -> SDF -> RDKit  +  InChI roundtrip for a CLEAN SMILES ---
-SDF="$TMPDIR/conv.sdf"
-obabel -i"$EXT" "$SRC" -osdf -O "$SDF" --addh > "$TMPDIR/ob.log" 2>&1 || true
+SDF="$WORKTMP/conv.sdf"
+obabel -i"$EXT" "$SRC" -osdf -O "$SDF" --addh > "$WORKTMP/ob.log" 2>&1 || true
 
 RD_OUT=$(python3 - "$SDF" "$EXT" "$SRC" <<'PY'
 import sys

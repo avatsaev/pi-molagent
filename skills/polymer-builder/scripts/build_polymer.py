@@ -650,6 +650,8 @@ def main():
                     help='Å; lateral offset between chains (default 12)')
     ap.add_argument('--overlap-threshold', type=float, default=0.9,
                     help='Å; atoms closer than this trigger a warning')
+    ap.add_argument('--print-all-overlaps', action='store_true',
+                    help='list every overlapping pair instead of the first 10')
     ap.add_argument('--seed', type=int, default=42,
                     help='RNG seed for atactic tacticity')
     ap.add_argument('--junction-dihedral', type=float, default=0.0,
@@ -706,8 +708,13 @@ def main():
     if hp == tp:
         sys.exit('ERROR: head and tail resolve to the same heavy atom')
     audit_monomer(atoms, bonds, hp, hH, tp, tH, args.tacticity)
+    # Print the dihedral actually used, not a literal 0. The overlap gate
+    # (SKILL.md step 6) keeps one build per attempt and picks the best by
+    # overlap count; a log that always claims 0° makes that record unreadable.
+    _coplanar = ' (coplanar)' if args.junction_dihedral == 0 else ''
     print(f'# building: {args.n_monomers}-mer × {args.n_chains} chain(s); '
-          f'junctions aligned to dihedral=0° (coplanar) then tacticity applied')
+          f'junctions aligned to dihedral={args.junction_dihedral:g}°{_coplanar} '
+          f'then tacticity applied')
 
     # Center monomer, then rotate so that head→tail is along +z. This puts
     # the chain axis along z and lets us offset chains cleanly along x
@@ -748,14 +755,32 @@ def main():
         chains.append((chain_atoms, chain_bonds))
         junctions_seen.append(jk)
     if junctions_seen and junctions_seen[0]:
-        counts = {'HT': 0, 'TT': 0, 'HH': 0, 'TH': 0}
-        for jk in junctions_seen:
+        # "per chain" has to mean per chain. This summed every chain into one
+        # tally and still called it per-chain, overstating it by a factor of
+        # n_chains: a 4-mer has 3 junctions per chain whether you build 1 chain
+        # or 3, but the old line read HT=3 / HT=6 / HT=9. Chains can genuinely
+        # differ under --regio random, so report the shared tally when they
+        # agree and each chain's own when they do not.
+        def _tally(jk):
+            c = {'HT': 0, 'TT': 0, 'HH': 0, 'TH': 0}
             for j in jk:
-                counts[j] = counts.get(j, 0) + 1
-        # Normalize TH → HT (same junction, different labeling direction)
-        counts['HT'] = counts.get('HT', 0) + counts.pop('TH', 0)
-        summary = ', '.join(f"{k}={v}" for k, v in counts.items() if v)
-        print(f'# regio={args.regio}; junctions per chain: {summary}')
+                c[j] = c.get(j, 0) + 1
+            # Normalize TH → HT (same junction, different labeling direction)
+            c['HT'] = c.get('HT', 0) + c.pop('TH', 0)
+            return c
+
+        def _fmt(c):
+            return ', '.join(f'{k}={v}' for k, v in c.items() if v)
+
+        per = [_tally(jk) for jk in junctions_seen]
+        if all(p == per[0] for p in per):
+            suffix = f' (× {len(per)} chains)' if len(per) > 1 else ''
+            print(f'# regio={args.regio}; junctions per chain: '
+                  f'{_fmt(per[0])}{suffix}')
+        else:
+            each = '; '.join(f'chain {i + 1}: {_fmt(p)}'
+                             for i, p in enumerate(per))
+            print(f'# regio={args.regio}; junctions per chain differ — {each}')
 
     all_atoms, all_bonds = combine_chains(chains, args.inter_chain_spacing)
 
@@ -772,10 +797,23 @@ def main():
     close = find_overlaps(all_atoms, args.overlap_threshold)
     if close:
         print(f'# WARNING: {len(close)} atom pair(s) within {args.overlap_threshold} Å:')
-        for ida, idb, d in close[:10]:
+        shown = close if args.print_all_overlaps else close[:10]
+        for ida, idb, d in shown:
             print(f'    {ida}-{idb}: {d:.3f} Å')
-        if len(close) > 10:
-            print(f'    ... ({len(close) - 10} more)')
+        if len(close) > len(shown):
+            print(f'    ... ({len(close) - len(shown)} more — '
+                  f'rerun with --print-all-overlaps to list every pair)')
+        # Classify EVERY pair here, not just the ones printed above. The overlap
+        # gate (SKILL.md step 6) picks its remedy on one question — does any pair
+        # span two chains — and the list above is truncated by default, so a
+        # cross-chain pair in the hidden tail would silently never select the
+        # spacing remedy. Counting all of them removes that blind spot and takes
+        # the index arithmetic off the reader.
+        apc = len(atoms) * args.n_monomers - 2 * (args.n_monomers - 1)
+        n_inter = sum(1 for ida, idb, _ in close
+                      if (ida - 1) // apc != (idb - 1) // apc)
+        print(f'# overlap classes: intra-chain={len(close) - n_inter}  '
+              f'inter-chain={n_inter}  (atoms per chain={apc})')
     else:
         print(f'# overlap check: no atoms closer than {args.overlap_threshold} Å')
 

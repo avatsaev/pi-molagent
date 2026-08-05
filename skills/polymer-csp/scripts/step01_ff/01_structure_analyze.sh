@@ -13,7 +13,8 @@ OUT_DIR=$WORKDIR/01_ff_generation/structure_analyze
 mkdir -p "$OUT_DIR"
 
 INPUT=$WORKDIR/input/polymer.mol2
-SKILL_DIR=$HOME/.claude/skills/structure-analyze
+: "${MOLAGENT_PKG_ROOT:?MOLAGENT_PKG_ROOT not set — run inside pi with the molagent extension loaded}"
+SKILL_DIR=$MOLAGENT_PKG_ROOT/skills/structure-analyze
 
 # Find the script that produces JSON output
 if [ -f "$SKILL_DIR/scripts/analyze.sh" ]; then

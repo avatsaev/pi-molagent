@@ -94,16 +94,57 @@ pi install ./pi-molagent
 
 ---
 
-## Configure molagent
+## Configure molagent — the six-step path
 
-After install, create your `molagent.json`:
+Run these in pi, in order. You do not need to read any source to finish.
 
-```bash
-/molagent:init
+```
+1. /molagent:init --global      write ~/.pi/agent/molagent.json
+2. /molagent:doctor             lists every key still unset, and how to find each
+3. edit the config              fill in what step 2 named
+4. /molagent:doctor             repeat until the checklist is empty
+5. /molagent:preflight          confirm the scheduler and your allocation
+6. /molagent:test ligpargen-from-mol     first real run, nothing submitted
 ```
 
-This runs in pi and writes a starter config to `.pi/molagent.json` with
-auto-discovered binary paths. Edit the file to fill in cluster-specific paths.
+**Step 1** writes only what it could actually discover on this machine. Anything
+it could not find is *omitted* rather than filled with a placeholder — an absent
+key is flagged by `doctor`, whereas `"account": "<your-account>"` would look
+configured and fail much later, at submission.
+
+**Step 2** is a checklist, not a status dump. Each unset key comes with the
+command that reveals its value, for example:
+
+```
+- [ ] `runner.slurm.default_partition` — needed by every submitted job
+      How to find it: `sinfo -o "%P %l %c %m"` lists partitions with their
+      walltime, cores and memory
+```
+
+**Step 6** drives the real `parameterize.sh` in dry-run on ethanol. It resolves
+every `ligpargen.*` key, computes the container bind list and renders the
+scheduler directives, then stops without submitting. If the config is wrong it
+names the exact key that is missing.
+
+### Choosing global or per-project
+
+```bash
+/molagent:init --global     # ~/.pi/agent/molagent.json — applies from every directory
+/molagent:init              # <cwd>/.pi/molagent.json — this project only
+```
+
+**Use `--global` unless you specifically want a per-project override.** A config
+written without it is only found while pi's working directory is that project;
+run pi anywhere else and molagent falls back to built-in defaults, which carry
+no LigParGen paths — `ligpargen-from-mol` and `opls-pipeline` then fail at job
+submission. Sessions warn when no config file was found, and `/molagent:doctor`
+reports which file was loaded.
+
+**Use `--global` unless you specifically want a per-project override.** A config
+written without it is only found while pi's working directory is that project;
+run pi anywhere else and molagent silently falls back to built-in defaults,
+which carry no LigParGen paths — `ligpargen-from-mol` and `opls-pipeline` then
+fail at job submission. `/molagent:doctor` reports which file was loaded.
 
 ### Config file location
 
@@ -112,19 +153,24 @@ molagent searches for config in this order (first found wins):
 1. `$MOLAGENT_CONFIG` (env var — absolute path)
 2. `.molagent.json` or `molagent.json` in the current directory
 3. `.pi/molagent.json` in the current directory
-4. `~/.pi/agent/molagent.json` (global user config)
+4. `~/.pi/agent/molagent.json` (global user config — what `--global` writes)
 
-### UArizona Puma (ssaiev / jlbredas group)
+### Starting from an existing site profile
 
-Copy the preserved working config and fill in the absolute paths:
+If someone at your site already has a working config, start from theirs instead
+of discovering everything yourself. A worked example ships with the package:
 
 ```bash
 cp <pkg>/examples/molagent.uarizona-puma.json ~/.pi/agent/molagent.json
-# Edit and fill in:
-#   ligpargen.container, ligpargen.boss_dir, ligpargen.src_dir,
-#   ligpargen.conda_python, ligpargen.conda_profile,
-#   binaries.vmd, binaries.lammps_fallback
 ```
+
+`examples/site.uarizona-puma.json` holds just the `cluster` half — accounts,
+partitions and their caps, and the site's allocation commands. Copy that block
+in and add your own `binaries.*`, `ligpargen.*` and `runner.*` alongside it.
+
+**These values are specific to UArizona HPC.** On any other cluster they are
+wrong. Run `/molagent:doctor` after copying: it checks what is set, not whether
+it is correct for your site.
 
 ### Local desktop (no SLURM)
 
