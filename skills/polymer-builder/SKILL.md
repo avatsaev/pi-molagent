@@ -19,7 +19,9 @@ Takes one monomer (`.mol2`, `.data` or `.lmp`) and two atom IDs (HEAD, TAIL) and
 
 ## Dependencies
 
-None — pure local analysis; reads no config.
+Reads no config, submits no jobs, needs no network. `build_polymer.py` is pure Python stdlib and runs anywhere, including a login node.
+
+One optional sibling: step 3b calls `structure-analyze` for side-chain arm lengths, and only when `M` > 1. If it is unavailable, skip 3b — step 6 reaches the same spacing by measurement instead.
 
 `scripts/build_polymer.py` is Python 3 standard library only (no numpy, no RDKit, no VMD, no scheduler). Single-threaded and safe to run directly (see Limits for the atom-count ceiling).
 
@@ -88,24 +90,50 @@ ON FAIL: stop and ask the user again.
 
 ### 3. Fix the build options
 
-Apply these rules in order; every option not selected by a rule keeps its default from the Defaults table.
+Everything a rule does not set keeps its default from the Defaults table.
+
+**3a — set from what the user said.** Decide all of these now; they need nothing from the molecule.
+
+These are the shell variables step 4 uses; set them by name.
 
 | condition | set |
 |---|---|
-| user named a chain length N | `--n-monomers N` (required, no default) |
-| user did not name N | ask: "How many repeat units (integer N ≥ 1)?" |
-| user named a number of chains M | `--n-chains M` |
-| user said "regioregular", "head-to-tail", "rr-", or said nothing about regio | `--regio ht` |
-| user said "alternating TT/HH" | `--regio alt` |
-| user said "regiorandom" / "random regio" / "synthetic defects" | `--regio random` |
-| user said "isotactic" or said nothing about tacticity | `--tacticity iso` |
-| user said "syndiotactic" | `--tacticity syn` |
-| user said "atactic" | `--tacticity atac` |
-| `$OUT/build.log` from the first step-4 run contains `# polymer type: CONJUGATED` **and** the user did not name a junction dihedral | ask the question below, set `DIH=<answer>` and `DIH_SOURCE=user`, re-run step 4 |
-| the two junction atoms printed on the `# junction atoms:` line are not both C | ask the user: "What junction bond length in Å should I use for a `<el1>`–`<el2>` bond?" and set `BL=<answer>`; do not guess |
-| `M` > 1 and the monomer has an aliphatic side chain of ≥ 5 carbons (structure-analyze reports arm lengths) | `SPACING=35` |
+| user named a chain length | `N=<their number>` (required, no default) |
+| user did not name one | ask: "How many repeat units (integer N ≥ 1)?" |
+| user named a number of chains | `M=<their number>`, else `M=1` |
+| user said "regioregular", "head-to-tail", "rr-", or said nothing about regio | `REGIO=ht` |
+| user said "alternating TT/HH" | `REGIO=alt` |
+| user said "regiorandom" / "random regio" / "synthetic defects" | `REGIO=random` |
+| user said "isotactic" or said nothing about tacticity | `TACT=iso` |
+| user said "syndiotactic" | `TACT=syn` |
+| user said "atactic" | `TACT=atac` |
+| user named a junction dihedral | `DIH=<their value>`, `DIH_SOURCE=user` |
+| user did not name one | `DIH=0`, `DIH_SOURCE=default` — provisional, revisited in 3c |
 
-For the first build use `DIH=0` and `DIH_SOURCE=default`.
+**3b — set from the molecule, when `M` > 1.** Skip this entirely when `M` is 1: with a single chain there is nothing to space apart. Otherwise get the side-chain arm lengths from `structure-analyze`, which is the skill that measures them:
+
+```bash
+python3 "$MOLAGENT_PKG_ROOT/skills/structure-analyze/scripts/describe_molecule.py" \
+    "$MONOMER" --json > "$OUT/monomer_structure.json"
+python3 -c "
+import json; a = json.load(open('$OUT/monomer_structure.json'))['structure']['sidechain_arm_sizes'] or [0]
+print('arms =', a, ' longest =', max(a))"
+```
+
+On PM6 that prints `arms = [5, 3, 5, 3, 5, 3, 5, 3]  longest = 5`.
+
+If the longest arm is ≥ 5 heavy atoms, set `SPACING=35`. If the command fails, or reports no arms, leave `SPACING` at its default and move on — the overlap gate in step 6 detects inter-chain clashes directly and raises the spacing itself. This step saves one build; it is never required for correctness.
+
+**3c — set from the first build.** These two conditions read `$OUT/build.log`, which does not exist until step 4 has run. **Run step 4 first with the values from 3a/3b, then come back here.** If either row fires, change the variable and run step 4 again.
+
+| condition | action |
+|---|---|
+| `build.log` contains `# polymer type: CONJUGATED` **and** the user did not name a junction dihedral | ask the question below; set `DIH=<answer>` and `DIH_SOURCE=user`; re-run step 4 |
+| the two atoms on the `# junction atoms:` line are not both C | ask the user: "What junction bond length in Å should I use for a `<el1>`–`<el2>` bond?"; set `BL=<answer>`; re-run step 4. Do not guess. |
+
+If the user answers the dihedral question with `0`, the rebuild reproduces the first build exactly — that is expected and costs one run of a two-second script. Do not skip it: `DIH_SOURCE` must become `user`, and step 6 reads it.
+
+**If there is genuinely no user to ask** — an unattended or batch run — keep `DIH=0` and leave `DIH_SOURCE=default`, then say in the step-7 report that the junction dihedral was never confirmed. Do not set `DIH_SOURCE=user` for a value you chose yourself: that flag exists to protect the user's decision, and marking your own default as theirs both misreports it and silently disables remedy 3 in step 6.
 
 `DIH_SOURCE` records **where the dihedral came from**, and the overlap gate in step 6 reads it. A `0` you defaulted to and a `0` the user chose are the same number but not the same decision: the gate may override the first and must not override the second. Nothing in the log distinguishes them, so carry the flag yourself. Set it to `user` the moment the user answers, and never afterwards.
 
@@ -132,6 +160,7 @@ DIH=0               # junction dihedral in degrees, per step 3
 DIH_SOURCE=default  # 'default' or 'user' — set by step 3, read by step 6
 BL=1.54             # junction bond length in Å, per step 3
 SPACING=12.0        # inter-chain spacing in Å, per step 3
+SEED=42             # RNG seed; only affects --tacticity atac
 mkdir -p "$OUT"
 python3 "$SKILL_DIR/scripts/build_polymer.py" "$MONOMER" \
     --head "$HEAD" --tail "$TAIL" \
@@ -141,7 +170,7 @@ python3 "$SKILL_DIR/scripts/build_polymer.py" "$MONOMER" \
     --bond-length "$BL" \
     --inter-chain-spacing "$SPACING" \
     --overlap-threshold 0.9 \
-    --seed 42 \
+    --seed "$SEED" \
     --output-prefix "$OUT/polymer" 2>&1 | tee "$OUT/build.log"
 ```
 
@@ -180,7 +209,6 @@ ON FAIL (`# WARNING: <n> atom pair(s) within 0.9 Å`) you try one or more remedi
 #### 6a. Preserve the first build before changing anything
 
 ```bash
-SEED=42
 mkdir -p "$OUT/attempts/01_first"
 cp "$OUT/polymer.mol2" "$OUT/polymer.data" "$OUT/build.log" "$OUT/attempts/01_first/"
 BEST_DIR="$OUT/attempts/01_first"
@@ -202,11 +230,15 @@ Select every row whose condition holds. Try them in this order.
 
 | # | condition | remedy | do NOT apply when |
 |---|---|---|---|
-| 1 | `inter-chain` > 0 | `SPACING=35` | `M` is 1 — with one chain `inter-chain` is 0 by construction |
-| 2 | `intra-chain` > 0 and `TACT` is `syn` or `atac` | `TACT=iso` | the user explicitly demanded `syn`/`atac` — then set `SEED=7` instead and keep their `TACT` |
+| 1 | `inter-chain` > 0 | widen the gap: `SPACING=35` if it is currently below 35, otherwise `SPACING=$(( SPACING + 15 ))` | `M` is 1 — with one chain `inter-chain` is 0 by construction |
+| 2 | `intra-chain` > 0 **and** (`TACT` is `atac` or `REGIO` is `random`) | `SEED=7` — a different random packing, keeping the tacticity and regiochemistry the user asked for | — |
 | 3 | `intra-chain` > 0, `TACT` is `iso`, `DIH` is 0, and `DIH_SOURCE` is `default` | `DIH=35` | `DIH_SOURCE` is `user`. A dihedral the user chose is a physical decision, not a default — never override it. Skip the remedy and say so in the report. |
 
-If no row applies, go to 6d.
+Row 1 escalates rather than assigning a constant: step 3b may already have set `SPACING=35`, and re-running with the value already in force would measure as "no improvement" and dead-end with the clashes still there.
+
+Row 2 only offers the seed, and only where the seed does anything. `--seed` feeds the random choices in `--tacticity atac` and `--regio random`; `syn` and `iso` are deterministic patterns and rebuild byte-identically at any seed. Never switch the user's tacticity to `iso` to relieve a clash — they asked for a specific chain, and a different one is not a fix.
+
+**If no row applies, go to 6d.** That is a normal outcome, not a failure. A syndiotactic or isotactic chain with a user-chosen dihedral has no remedy here by design: the geometry is constructed and unminimized, and the answer is MD relaxation, not another build.
 
 #### 6c. Run each selected remedy and measure it
 

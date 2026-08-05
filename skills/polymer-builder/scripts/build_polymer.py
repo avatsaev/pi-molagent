@@ -755,14 +755,32 @@ def main():
         chains.append((chain_atoms, chain_bonds))
         junctions_seen.append(jk)
     if junctions_seen and junctions_seen[0]:
-        counts = {'HT': 0, 'TT': 0, 'HH': 0, 'TH': 0}
-        for jk in junctions_seen:
+        # "per chain" has to mean per chain. This summed every chain into one
+        # tally and still called it per-chain, overstating it by a factor of
+        # n_chains: a 4-mer has 3 junctions per chain whether you build 1 chain
+        # or 3, but the old line read HT=3 / HT=6 / HT=9. Chains can genuinely
+        # differ under --regio random, so report the shared tally when they
+        # agree and each chain's own when they do not.
+        def _tally(jk):
+            c = {'HT': 0, 'TT': 0, 'HH': 0, 'TH': 0}
             for j in jk:
-                counts[j] = counts.get(j, 0) + 1
-        # Normalize TH → HT (same junction, different labeling direction)
-        counts['HT'] = counts.get('HT', 0) + counts.pop('TH', 0)
-        summary = ', '.join(f"{k}={v}" for k, v in counts.items() if v)
-        print(f'# regio={args.regio}; junctions per chain: {summary}')
+                c[j] = c.get(j, 0) + 1
+            # Normalize TH → HT (same junction, different labeling direction)
+            c['HT'] = c.get('HT', 0) + c.pop('TH', 0)
+            return c
+
+        def _fmt(c):
+            return ', '.join(f'{k}={v}' for k, v in c.items() if v)
+
+        per = [_tally(jk) for jk in junctions_seen]
+        if all(p == per[0] for p in per):
+            suffix = f' (× {len(per)} chains)' if len(per) > 1 else ''
+            print(f'# regio={args.regio}; junctions per chain: '
+                  f'{_fmt(per[0])}{suffix}')
+        else:
+            each = '; '.join(f'chain {i + 1}: {_fmt(p)}'
+                             for i, p in enumerate(per))
+            print(f'# regio={args.regio}; junctions per chain differ — {each}')
 
     all_atoms, all_bonds = combine_chains(chains, args.inter_chain_spacing)
 

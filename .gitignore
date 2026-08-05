@@ -26,6 +26,11 @@ Thumbs.db
 # Logs
 *.log
 npm-debug.log*
+# ...except the logs shipped alongside a skill's worked examples. Those are
+# documentation: a user compares their own run against them. This blanket
+# *.log is why examples/outputs/*/build.log went missing while the README
+# still promised it was there.
+!skills/*/examples/**/*.log
 
 # Local scratch / checkpoints
 checkpoint_*.md
