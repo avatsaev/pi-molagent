@@ -266,7 +266,12 @@ echo "DONE \$SLURM_JOB_ID"
 EOF
         chmod +x "$EMBED_SCRIPT"
         echo "  submitting RDKit-embedding SLURM job (waiting for completion)" | tee -a "$TRIMER_LOG"
-        "$SLURM_SUBMITTER" --wait "$EMBED_SCRIPT" >> "$TRIMER_LOG" 2>&1
+        # `|| true` is load-bearing: sbatch --wait exits with the JOB's status, so
+        # a failed embedding job would trip set -e right here and kill the script
+        # before the diagnostic below could print. The user would get a bare exit
+        # code instead of being told what failed and what to do about it. The
+        # real check is the file test on the next line.
+        "$SLURM_SUBMITTER" --wait "$EMBED_SCRIPT" >> "$TRIMER_LOG" 2>&1 || true
         if [ ! -f "$TRIMER_MOL2" ]; then
             echo "  ERROR: SMILES/RDKit embedding fallback also failed."
             echo "    See $EMBED_LOG"
@@ -352,14 +357,105 @@ done
 #     fragment jobs. Deterministic — the caller makes no runtime decision.
 IS_WHOLE=$(python3 -c "import json; d=json.load(open('$WORKDIR/design.json')); print('yes' if [f['name'] for f in d['fragments']]==['whole'] else 'no')")
 if [ "$IS_WHOLE" = "yes" ] && [ "$FORCE_FRAGMENT" -ne 1 ]; then
-    WJOB=$(awk '$1=="whole"{print $2}' "$WORKDIR/jobs.manifest")
-    echo "[3b/4] whole-molecule attempt: waiting for LigParGen job $WJOB ..."
-    tries=0
-    while [ -n "$(squeue -h -j "$WJOB" -o %T 2>/dev/null)" ]; do
-        sleep 5
-        tries=$((tries + 1))
-        if [ "$tries" -ge 480 ]; then break; fi
-    done
+    # -F'\t' matters: a manifest line with an empty job id is "whole\t\tSUBMITTED",
+    # and awk's default whitespace FS collapses the empty field, making $2 the
+    # literal string "SUBMITTED" — which is then fed to squeue as a job id.
+    # Reproduced: runner.mode=dry-run wrote exactly that, squeue returned empty,
+    # and the run deleted whole.* and silently refragmented while reporting success.
+    WJOB=$(awk -F'\t' '$1=="whole"{print $2; exit}' "$WORKDIR/jobs.manifest")
+
+    RUNNER_MODE=$(python3 -c "import json,os;print((json.load(open(os.environ['MOLAGENT_EFFECTIVE_CONFIG'])).get('runner') or {}).get('mode','slurm'))" 2>/dev/null || echo slurm)
+
+    # Completion is judged from what the JOB LEFT BEHIND, not from whether we
+    # managed to catch it in the queue.
+    #
+    # The old loop treated "squeue printed nothing" as "finished". That is also
+    # what you get from a still-running job queried against the wrong cluster, a
+    # job already purged from the controller, squeue missing, or an empty job id
+    # -- and each of those went straight into the branch below, which deletes
+    # whole.*, truncates the manifest and refragments, reported as "BOSS failed".
+    #
+    # Polling is a race regardless: y6 finishes in ~34 s against a 5 s poll, so a
+    # fast job can start and finish between two samples and never be seen at all.
+    #
+    # The job script's final line is `echo "DONE $SLURM_JOB_ID"`, so its log ends
+    # with a DONE marker if and only if the script ran to the end. That survives
+    # the race, a wrong cluster, and a purged job id.
+    #
+    # It also separates the two failure kinds cleanly, because the generated job
+    # script carries no `set -e`: a BOSS crash still falls through to the DONE
+    # line and exits 0. So
+    #     DONE present + .lmp valid    -> whole route          (a)
+    #     DONE present + .lmp missing  -> real BOSS failure    (b) refragment
+    #     DONE absent                  -> outcome unknown      (c) stop, touch nothing
+    WOUTCOME=unknown
+    WLOG="$WORKDIR/.slurm/whole_${WJOB}.log"
+    if [ "$RUNNER_MODE" = "local" ] || [ "$RUNNER_MODE" = "dry-run" ]; then
+        WOUTCOME=$([ "$RUNNER_MODE" = "local" ] && echo finished || echo skip)
+        echo "[3b/4] runner.mode=$RUNNER_MODE — no scheduler job to wait for"
+    elif [ -z "$WJOB" ]; then
+        echo "[3b/4] whole-molecule attempt: NO job id was recorded"
+    else
+        echo "[3b/4] whole-molecule attempt: waiting for LigParGen job $WJOB ..."
+        tries=0; gone_since=-1
+        while [ "$tries" -lt 480 ]; do
+            if [ -s "$WLOG" ] && grep -q '^DONE ' "$WLOG" 2>/dev/null; then
+                WOUTCOME=finished; break
+            fi
+            inq=no
+            if command -v squeue >/dev/null 2>&1; then
+                [ -n "$(squeue -h -j "$WJOB" -o %T 2>/dev/null)" ] && inq=yes
+            fi
+            if [ "$inq" = "no" ]; then
+                # Not visible in the queue. That is not a verdict on its own --
+                # give the shared filesystem 60 s to show the log before giving
+                # up, and keep re-checking for DONE throughout.
+                [ "$gone_since" -lt 0 ] && gone_since=$tries
+                [ $((tries - gone_since)) -ge 12 ] && break
+            else
+                gone_since=-1
+            fi
+            sleep 5
+            tries=$((tries + 1))
+        done
+        if [ "$WOUTCOME" = finished ]; then
+            echo "    job $WJOB completed (DONE marker in $(basename "$WLOG"))"
+        else
+            echo "    no DONE marker from job $WJOB after $((tries * 5))s"
+        fi
+    fi
+
+    if [ "$WOUTCOME" = "skip" ]; then
+        echo "    dry-run — whole-molecule validation skipped, nothing touched"
+        WSKIP=1
+    elif [ "$WOUTCOME" != "finished" ]; then
+        {
+            echo ""
+            echo "ERROR [3b/4]: could not establish that the whole-molecule job finished."
+            echo "  job id : ${WJOB:-<none recorded>}"
+            echo "  log    : ${WLOG:-<none>}  (a completed job leaves a DONE line here)"
+            echo "  This is NOT being treated as a BOSS failure, because it has not been"
+            echo "  shown to be one. whole.*, design.json and jobs.manifest are untouched."
+            echo ""
+            echo "  Check it yourself:  squeue -u \"\$USER\" -n lpg_whole"
+            echo "  If the scheduler being queried is not the one the job was submitted to,"
+            echo "  that is the usual cause."
+            echo ""
+            echo "  Then either:"
+            echo "    * the job did finish and $WORKDIR/whole.lammps.lmp is good"
+            echo "        -> bash $SCRIPTS/09b_finalize.sh $WORKDIR"
+            echo "    * you want the fragmented route"
+            echo "        -> empty $WORKDIR and re-run with --force-fragment"
+        } >&2
+        exit 7
+    fi
+    if [ "${WSKIP:-0}" -eq 1 ]; then
+        :   # dry-run: nothing was submitted, so there is nothing to validate
+            # and nothing may be deleted. Falling through to the check below
+            # would find no whole.lammps.lmp, call it a BOSS failure, and
+            # refragment — which is exactly the silent destruction this guard
+            # exists to prevent.
+    else
     NEXP=$(awk '/@<TRIPOS>MOLECULE/{getline; getline; print $1; exit}' "$INPUT_ABS")
     WVALID=$(python3 - "$WORKDIR/whole.lammps.lmp" "$NEXP" <<'PYCHK'
 import sys, re
@@ -416,6 +512,7 @@ PYCARVE
             echo -e "${name}\t${jobid}\tSUBMITTED" >> "$WORKDIR/jobs.manifest"
             echo "    (fallback) $name → job $jobid"
         done
+    fi
     fi
 fi
 

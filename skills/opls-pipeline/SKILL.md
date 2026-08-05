@@ -226,13 +226,20 @@ other non-zero exit → read the log named in the message. Do not hand-edit
 cd "$WORKDIR"
 awk '/^[[:space:]]*[0-9]+[[:space:]]+atoms/{print "FINAL_ATOMS="$1; exit}' final.lmp
 for S in "Masses" "Pair Coeffs" "Bond Coeffs" "Angle Coeffs" "Dihedral Coeffs" "Improper Coeffs" "Atoms" "Bonds" "Angles" "Dihedrals" "Impropers"; do
-  printf '%s=%s\n' "$S" "$(grep -c "^$S" final.lmp)"
+  printf '%s=%s\n' "$S" "$(grep -cE "^[[:space:]]*$S([[:space:]]|#|$)" final.lmp)"
 done
-awk '/^Masses/{s=1;next} /^[A-Z][a-z]* ?[A-Za-z]*$/{if(s&&NF)s=0} s&&NF>=2{print $2}' final.lmp | sort -u | head -20
+awk '/^[[:space:]]*Masses/{s=1;next} /^[[:space:]]*Atoms/{s=0} s&&NF>=2{print $2}' final.lmp | sort -u | head -20
 grep -E '^# 17_fix_improper_centers' fix_imp.log
 grep -E '^impropers:' dedupe_imp.log
 ls -1 final.lmp.MISSES.txt 2>/dev/null || echo "NO_MISSES_FILE"
 ```
+
+VMD/TopoTools writes six of the eleven section headers with a **leading space**
+(` Masses`, ` Atoms # full`, ` Bonds`, ` Angles`, ` Dihedrals`, ` Impropers`), so
+every command above tolerates leading whitespace. Anchoring them at `^` reports 0
+for all six on a perfectly good file, and makes the charge sum print
+`SUM_Q=0.0000` because it matches nothing — a false pass that reads as a neutral
+molecule. Do not "simplify" the `[[:space:]]*` back out.
 
 CHECK, all of them:
 - `FINAL_ATOMS=` equals `N_STRUCT` from step 4.
@@ -257,7 +264,7 @@ ON FAIL:
 
 ```bash
 cd "$WORKDIR"
-awk '/^Atoms/{s=1;next} /^(Velocities|Bonds)/{s=0} s&&NF>=7{q+=$4} END{printf "SUM_Q=%.4f\n", q}' final.lmp
+awk '/^[[:space:]]*Atoms/{s=1;next} /^[[:space:]]*(Velocities|Bonds)/{s=0} s&&NF>=7{q+=$4} END{printf "SUM_Q=%.4f\n", q}' final.lmp
 ```
 
 CHECK: `|SUM_Q|` is at most 0.5.
@@ -298,7 +305,7 @@ cd "$WORKDIR"
 python3 "$SKILL_DIR/scripts/07_charges_from_log.py" \
     final.lmp <absolute path to the Gaussian .log> final.cm5.lmp \
     --middle-unit <N_UNITS> <UNIT>
-awk '/^Atoms/{s=1;next} /^(Velocities|Bonds)/{s=0} s&&NF>=7{q+=$4} END{printf "SUM_Q_CM5=%.4f\n", q}' final.cm5.lmp
+awk '/^[[:space:]]*Atoms/{s=1;next} /^[[:space:]]*(Velocities|Bonds)/{s=0} s&&NF>=7{q+=$4} END{printf "SUM_Q_CM5=%.4f\n", q}' final.cm5.lmp
 ```
 
 `--middle-unit N_UNITS UNIT` matches only one unit of the log's graph onto the
@@ -395,6 +402,7 @@ match the data file. Never hand-edit charges.
 | `overlap count: <n> atom pair(s) < 0.9 Å` on every attempt | monomer sidechains interlock at the junction | same as above |
 | `<frag>: MISSING .lammps.lmp (LigParGen failed)` in `phaseB.log` | that fragment's job produced no LAMMPS output | read `.slurm/<frag>_<jobid>.log` and `.err`; fix the cause and resubmit that fragment before re-running step 7 — Phase B silently drops it otherwise |
 | `ERROR in atom order!!!` in a LigParGen job log | LigParGen rejects that bridge topology | report it; ask the user for a different cut, or with the user's consent run step 7 with `--zero-fill-missing` and report every entry of `final.lmp.MISSES.txt` |
+| `ERROR [3b/4]: could not establish that the whole-molecule job finished` (exit 7) | the job left no `DONE` marker in `.slurm/whole_<jobid>.log`, so it is unknown whether it ran. Usually the scheduler being queried is not the one it was submitted to | **nothing was deleted** — `whole.*`, `design.json` and `jobs.manifest` are intact. Check `squeue -u $USER -n lpg_whole`. If the job did finish and `whole.lammps.lmp` is good, run `09b_finalize.sh $WORKDIR` directly; if you want the fragmented route, empty `$WORKDIR` and re-run with `--force-fragment` |
 | `whole attempt FAILED: MISSING` or `BAD(atoms=<n>,exp=<m>,sections=<b>)` | BOSS died silently or truncated the whole-molecule output | none — the driver already re-designed with `--force-fragment` and resubmitted; re-run step 4 |
 | `STITCH FAIL` plus `ABORT: <N> unresolved misses. No output written.` | some instance has no trusted fragment | re-run step 7 with `--best-available` (already the default in step 7); if it still aborts, read `final.lmp.MISSES.txt` and ask the user for cuts that cover those atoms |
 | `INCONSISTENCIES (by section)` non-zero in `stitch.log` | two trusted fragments disagree on a coefficient | not blocking; the deepest-trusted fragment wins. Report the counts to the user |
