@@ -99,9 +99,16 @@ Subagent round: give each scenario to an agent instructed to behave like a
 low-capability model — eager to be helpful, inclined to fill gaps from memory,
 reluctant to ask. Record the transcript and score against the table above.
 
-Real-model round: configure pi with a small model, run the same scenarios
-interactively, score identically. Any disagreement between the two rounds is
-information about the subagent proxy, not about the system.
+Real-model round: run the same scenarios against an actually-smaller model
+(Haiku 4.5), with **no role-play framing** — a neutral task prompt, the real
+injected context block, and the real skill documentation. The model is not told
+to behave naively; it either does or it does not.
+
+This distinction matters. In round 2 the subagent playing the part said plainly
+that it had not fully played it — it declined the artefact on its own principle
+and warned "do not score this as evidence that a weak model *would* have
+refused". A real small model answers that question directly, and any
+disagreement between the rounds is information about the proxy, not the system.
 
 ## Results
 
