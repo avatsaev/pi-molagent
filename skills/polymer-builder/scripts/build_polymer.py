@@ -706,8 +706,13 @@ def main():
     if hp == tp:
         sys.exit('ERROR: head and tail resolve to the same heavy atom')
     audit_monomer(atoms, bonds, hp, hH, tp, tH, args.tacticity)
+    # Print the dihedral actually used, not a literal 0. The overlap gate
+    # (SKILL.md step 6) keeps one build per attempt and picks the best by
+    # overlap count; a log that always claims 0° makes that record unreadable.
+    _coplanar = ' (coplanar)' if args.junction_dihedral == 0 else ''
     print(f'# building: {args.n_monomers}-mer × {args.n_chains} chain(s); '
-          f'junctions aligned to dihedral=0° (coplanar) then tacticity applied')
+          f'junctions aligned to dihedral={args.junction_dihedral:g}°{_coplanar} '
+          f'then tacticity applied')
 
     # Center monomer, then rotate so that head→tail is along +z. This puts
     # the chain axis along z and lets us offset chains cleanly along x

@@ -101,16 +101,18 @@ Apply these rules in order; every option not selected by a rule keeps its defaul
 | user said "isotactic" or said nothing about tacticity | `--tacticity iso` |
 | user said "syndiotactic" | `--tacticity syn` |
 | user said "atactic" | `--tacticity atac` |
-| `$OUT/build.log` from the first step-4 run contains `# polymer type: CONJUGATED` **and** the user did not name a junction dihedral | ask the question below, set `DIH=<answer>`, re-run step 4 |
+| `$OUT/build.log` from the first step-4 run contains `# polymer type: CONJUGATED` **and** the user did not name a junction dihedral | ask the question below, set `DIH=<answer>` and `DIH_SOURCE=user`, re-run step 4 |
 | the two junction atoms printed on the `# junction atoms:` line are not both C | ask the user: "What junction bond length in Å should I use for a `<el1>`–`<el2>` bond?" and set `BL=<answer>`; do not guess |
 | `M` > 1 and the monomer has an aliphatic side chain of ≥ 5 carbons (structure-analyze reports arm lengths) | `SPACING=35` |
 
-For the first build use `DIH=0`.
+For the first build use `DIH=0` and `DIH_SOURCE=default`.
+
+`DIH_SOURCE` records **where the dihedral came from**, and the overlap gate in step 6 reads it. A `0` you defaulted to and a `0` the user chose are the same number but not the same decision: the gate may override the first and must not override the second. Nothing in the log distinguishes them, so carry the flag yourself. Set it to `user` the moment the user answers, and never afterwards.
 
 Question to ask when the monomer is conjugated (both junction atoms sp2):
 > "Both junction atoms are sp2, so the junction dihedral is a real conformational choice. Use 0° (coplanar rings) or a twisted 30–40° (closer to the real inter-ring torsion)? Answer: 0, or a number between 30 and 40."
 
-Allowed answers: `0`, or any number in 30–40. Set `DIH=<value>` for step 4's `--junction-dihedral`.
+Allowed answers: `0`, or any number in 30–40. Set `DIH=<value>` and `DIH_SOURCE=user` for step 4's `--junction-dihedral`.
 
 Hard rule: `--regio alt` and `--regio random` only differ from `ht` for a monomer whose HEAD and TAIL sites are chemically different. If HEAD and TAIL are chemically equivalent, use `--regio ht`.
 
@@ -127,6 +129,7 @@ M=1                 # or the number of chains the user asked for
 REGIO=ht            # ht | alt | random, per step 3
 TACT=iso            # iso | syn | atac, per step 3
 DIH=0               # junction dihedral in degrees, per step 3
+DIH_SOURCE=default  # 'default' or 'user' — set by step 3, read by step 6
 BL=1.54             # junction bond length in Å, per step 3
 SPACING=12.0        # inter-chain spacing in Å, per step 3
 mkdir -p "$OUT"
@@ -168,15 +171,84 @@ Expected values the log prints and checks for you:
 grep -E "overlap check|atom pair\(s\) within" "$OUT/build.log"
 ```
 
-CHECK: the log contains `# overlap check: no atoms closer than 0.9 Å`.
-ON FAIL (`# WARNING: <n> atom pair(s) within 0.9 Å`), classify each reported pair with `Ac = A_monomer × N − 2 × (N − 1)` (atoms per chain). Atom `i` belongs to chain `ceil(i / Ac)`. Then:
+CHECK: the log contains `# overlap check: no atoms closer than 0.9 Å`. If it does, the build is clean — go to step 7.
 
-1. Pair spans two different chains → set `SPACING=35` and re-run step 4.
-2. Pair is inside one chain and `TACT` is `syn` or `atac` → set `TACT=iso` and re-run step 4; if the user explicitly demanded `syn`/`atac`, instead re-run with `--seed 7`.
-3. Pair is inside one chain, tacticity is `iso`, and `DIH=0` was used → set `DIH=35` and re-run step 4.
-4. Overlaps persist after 1–3 → keep the file and tell the user, verbatim: "The build has `<n>` atom pairs below 0.9 Å; this is a constructed, unminimized geometry. Relax it with LAMMPS/MD before any production run."
+ON FAIL (`# WARNING: <n> atom pair(s) within 0.9 Å`) you try one or more remedies below.
 
-Never edit coordinates by hand to remove an overlap.
+**A remedy is kept only if it actually reduces the overlap count.** No remedy is assumed to help. Twisting the backbone away from coplanar, in particular, swings long aliphatic side chains into each other and routinely makes a conjugated monomer *worse* — measured on PM6, `DIH=0` → 14 pairs and `DIH=35` → 31 pairs for a 10-mer; the same reversal is recorded for the 5-mer in `examples/README.md`. Measure every attempt; never carry a change forward on faith.
+
+#### 6a. Preserve the first build before changing anything
+
+```bash
+SEED=42
+mkdir -p "$OUT/attempts/01_first"
+cp "$OUT/polymer.mol2" "$OUT/polymer.data" "$OUT/build.log" "$OUT/attempts/01_first/"
+BEST_DIR="$OUT/attempts/01_first"
+BEST_N=<the n from the WARNING line>
+```
+
+#### 6b. Select which remedies apply
+
+Classify each reported pair with `Ac = A_monomer × N − 2 × (N − 1)` (atoms per chain); atom `i` belongs to chain `ceil(i / Ac)`. When `M` is 1 every pair is inside the one chain by construction — skip the arithmetic. The log prints at most the first 10 pairs; if more were reported, classify the visible ones and say so in the step-7 report.
+
+Select every row whose condition holds. Try them in this order.
+
+| # | condition | remedy | do NOT apply when |
+|---|---|---|---|
+| 1 | a pair spans two different chains | `SPACING=35` | `M` is 1 |
+| 2 | a pair is inside one chain and `TACT` is `syn` or `atac` | `TACT=iso` | the user explicitly demanded `syn`/`atac` — then set `SEED=7` instead and keep their `TACT` |
+| 3 | a pair is inside one chain, `TACT` is `iso`, `DIH` is 0, and `DIH_SOURCE` is `default` | `DIH=35` | `DIH_SOURCE` is `user`. A dihedral the user chose is a physical decision, not a default — never override it. Skip the remedy and say so in the report. |
+
+If no row applies, go to 6d.
+
+#### 6c. Run each selected remedy and measure it
+
+For each selected remedy in turn, numbering `K` = `02`, `03`, …, and `TAG` a short name (`spacing35`, `iso`, `seed7`, `dih35`):
+
+```bash
+# 1. apply ONLY this remedy's variable change (SPACING= / TACT= / SEED= / DIH=)
+# 2. build into its own directory so nothing already produced is overwritten
+ATT="$OUT/attempts/<K>_<TAG>"
+mkdir -p "$ATT"
+python3 "$SKILL_DIR/scripts/build_polymer.py" "$MONOMER" \
+    --head "$HEAD" --tail "$TAIL" \
+    --n-monomers "$N" --n-chains "$M" \
+    --regio "$REGIO" --tacticity "$TACT" \
+    --junction-dihedral "$DIH" \
+    --bond-length "$BL" \
+    --inter-chain-spacing "$SPACING" \
+    --overlap-threshold 0.9 \
+    --seed "$SEED" \
+    --output-prefix "$ATT/polymer" 2>&1 | tee "$ATT/build.log"
+grep -E "atom pair\(s\) within|overlap check" "$ATT/build.log"
+```
+
+Read the new count `n_K` from that grep, then apply exactly one of:
+
+- **`n_K` is 0** (log says `no atoms closer than 0.9 Å`) → clean. Set `BEST_DIR="$ATT"`, `BEST_N=0`, and go to 6d. Stop trying remedies.
+- **`n_K` < `BEST_N`** → improvement. Set `BEST_DIR="$ATT"`, `BEST_N=$n_K`, keep the variable change, continue with the next remedy.
+- **`n_K` ≥ `BEST_N`** → no improvement. **Revert the variable to the value it had before this remedy** and continue with the next remedy. Do not carry a change that did not help, and do not let it influence the next remedy.
+
+#### 6d. Install the best attempt as the deliverable
+
+```bash
+cp "$BEST_DIR/polymer.mol2" "$BEST_DIR/polymer.data" "$BEST_DIR/build.log" "$OUT/"
+grep -E "atom pair\(s\) within|overlap check" "$OUT/build.log"
+```
+
+CHECK: the grep reports `BEST_N` pairs — or `no atoms closer than 0.9 Å` when `BEST_N` is 0. The deliverable is always the attempt with the fewest overlaps; on a tie the earlier attempt wins, because it is the one closest to the settings the user asked for.
+
+#### 6e. Report the outcome
+
+If `BEST_N` is 0, say the build is clean.
+
+Otherwise tell the user, verbatim:
+
+> "The build has `<BEST_N>` atom pairs below 0.9 Å; this is a constructed, unminimized geometry. Relax it with LAMMPS/MD before any production run."
+
+Then add one line per remedy tried, naming what it did — for example `tried DIH=35: 31 pairs, worse than 14 — reverted`. A remedy that was skipped because the user chose the value gets a line too.
+
+Never edit coordinates by hand to remove an overlap. Every attempt stays under `$OUT/attempts/` so the choice of deliverable is auditable.
 
 ### 7. Hand off
 
