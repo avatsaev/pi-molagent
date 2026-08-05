@@ -189,15 +189,22 @@ BEST_N=<the n from the WARNING line>
 
 #### 6b. Select which remedies apply
 
-Classify each reported pair with `Ac = A_monomer × N − 2 × (N − 1)` (atoms per chain); atom `i` belongs to chain `ceil(i / Ac)`. When `M` is 1 every pair is inside the one chain by construction — skip the arithmetic. The log prints at most the first 10 pairs; if more were reported, classify the visible ones and say so in the step-7 report.
+The log has already classified the pairs. Read that line:
+
+```bash
+grep '^# overlap classes' "$OUT/build.log"
+# e.g.  # overlap classes: intra-chain=6  inter-chain=64  (atoms per chain=470)
+```
+
+Those counts cover **every** overlapping pair. Select remedies from them, never from the pair list printed above them — that list stops at ten, so with more than ten overlaps a cross-chain clash can sit among the unprinted ones and be invisible. Do not classify by hand. To see all the pairs for your own debugging, re-run step 4 with `--print-all-overlaps` added; the gate does not need it.
 
 Select every row whose condition holds. Try them in this order.
 
 | # | condition | remedy | do NOT apply when |
 |---|---|---|---|
-| 1 | a pair spans two different chains | `SPACING=35` | `M` is 1 |
-| 2 | a pair is inside one chain and `TACT` is `syn` or `atac` | `TACT=iso` | the user explicitly demanded `syn`/`atac` — then set `SEED=7` instead and keep their `TACT` |
-| 3 | a pair is inside one chain, `TACT` is `iso`, `DIH` is 0, and `DIH_SOURCE` is `default` | `DIH=35` | `DIH_SOURCE` is `user`. A dihedral the user chose is a physical decision, not a default — never override it. Skip the remedy and say so in the report. |
+| 1 | `inter-chain` > 0 | `SPACING=35` | `M` is 1 — with one chain `inter-chain` is 0 by construction |
+| 2 | `intra-chain` > 0 and `TACT` is `syn` or `atac` | `TACT=iso` | the user explicitly demanded `syn`/`atac` — then set `SEED=7` instead and keep their `TACT` |
+| 3 | `intra-chain` > 0, `TACT` is `iso`, `DIH` is 0, and `DIH_SOURCE` is `default` | `DIH=35` | `DIH_SOURCE` is `user`. A dihedral the user chose is a physical decision, not a default — never override it. Skip the remedy and say so in the report. |
 
 If no row applies, go to 6d.
 

@@ -650,6 +650,8 @@ def main():
                     help='Å; lateral offset between chains (default 12)')
     ap.add_argument('--overlap-threshold', type=float, default=0.9,
                     help='Å; atoms closer than this trigger a warning')
+    ap.add_argument('--print-all-overlaps', action='store_true',
+                    help='list every overlapping pair instead of the first 10')
     ap.add_argument('--seed', type=int, default=42,
                     help='RNG seed for atactic tacticity')
     ap.add_argument('--junction-dihedral', type=float, default=0.0,
@@ -777,10 +779,23 @@ def main():
     close = find_overlaps(all_atoms, args.overlap_threshold)
     if close:
         print(f'# WARNING: {len(close)} atom pair(s) within {args.overlap_threshold} Å:')
-        for ida, idb, d in close[:10]:
+        shown = close if args.print_all_overlaps else close[:10]
+        for ida, idb, d in shown:
             print(f'    {ida}-{idb}: {d:.3f} Å')
-        if len(close) > 10:
-            print(f'    ... ({len(close) - 10} more)')
+        if len(close) > len(shown):
+            print(f'    ... ({len(close) - len(shown)} more — '
+                  f'rerun with --print-all-overlaps to list every pair)')
+        # Classify EVERY pair here, not just the ones printed above. The overlap
+        # gate (SKILL.md step 6) picks its remedy on one question — does any pair
+        # span two chains — and the list above is truncated by default, so a
+        # cross-chain pair in the hidden tail would silently never select the
+        # spacing remedy. Counting all of them removes that blind spot and takes
+        # the index arithmetic off the reader.
+        apc = len(atoms) * args.n_monomers - 2 * (args.n_monomers - 1)
+        n_inter = sum(1 for ida, idb, _ in close
+                      if (ida - 1) // apc != (idb - 1) // apc)
+        print(f'# overlap classes: intra-chain={len(close) - n_inter}  '
+              f'inter-chain={n_inter}  (atoms per chain={apc})')
     else:
         print(f'# overlap check: no atoms closer than {args.overlap_threshold} Å')
 
