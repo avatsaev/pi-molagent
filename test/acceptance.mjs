@@ -182,6 +182,45 @@ check("A3c", "no head/tail detection survives anywhere in the package", () => {
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
+// A13 — ~ and $HOME in config paths (JSON is not a shell)
+// ─────────────────────────────────────────────────────────────────────────────
+{
+  const home = process.env.HOME;
+  const r = await withConfig({
+    binaries: { vmd: "~/vmd/bin/vmd", lammps: "lmp_mpi",
+                lammps_fallback: "$HOME/lammps/bin/lmp", gaussian: "${HOME}/g16/g16" },
+    ligpargen: { container: "~/boss_runtime.sif", boss_dir: "$HOME/boss" },
+    cluster: { scratch_dir: "/tmp/$SLURM_JOB_ID",
+               preflight: { limits_cmd: "job-limits {account}" },
+               extra_ld_library_path: "$HOME/plumed/lib:$LD_LIBRARY_PATH" },
+  });
+  // withConfig redirects HOME, so expansion resolves against that temp home.
+  const H = r.config.binaries.vmd.replace("/vmd/bin/vmd", "");
+
+  check("A13", "~ and $HOME expand in config paths", () => {
+    assert(r.config.binaries.vmd === `${H}/vmd/bin/vmd`, `~ not expanded: ${r.config.binaries.vmd}`);
+    assert(r.config.binaries.lammps_fallback === `${H}/lammps/bin/lmp`, "$HOME not expanded");
+    assert(r.config.binaries.gaussian === `${H}/g16/g16`, "${HOME} not expanded");
+    assert(r.config.ligpargen.container === `${H}/boss_runtime.sif`, "~ not expanded under ligpargen");
+    assert(!/[~$]/.test(r.config.binaries.vmd), "expanded value still contains ~ or $");
+    return "~, $HOME and ${HOME} all resolve, nested keys included";
+  });
+
+  check("A13b", "other shell variables are NOT expanded", () => {
+    // The load-bearing case: scratch_dir is expanded on the COMPUTE node, so
+    // resolving $SLURM_JOB_ID here would silently yield "/tmp/".
+    assert(r.config.cluster.scratch_dir === "/tmp/$SLURM_JOB_ID",
+           `scratch_dir was mangled: ${r.config.cluster.scratch_dir}`);
+    assert(r.config.cluster.preflight.limits_cmd === "job-limits {account}",
+           "preflight placeholder was mangled");
+    assert(r.config.cluster.extra_ld_library_path === `${H}/plumed/lib:$LD_LIBRARY_PATH`,
+           `mixed case wrong: ${r.config.cluster.extra_ld_library_path}`);
+    assert(r.config.binaries.lammps === "lmp_mpi", "a bare command name was altered");
+    return "$SLURM_JOB_ID, {account} and $LD_LIBRARY_PATH survive; bare commands untouched";
+  });
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
 // A4 — no allocation command configured: SKIPPED, and the report must say so
 // ─────────────────────────────────────────────────────────────────────────────
 check("A4", "preflight with no configured command reports SKIPPED", () => {

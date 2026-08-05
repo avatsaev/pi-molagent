@@ -319,6 +319,43 @@ function candidatePaths(cwd: string): string[] {
   return candidates;
 }
 
+/**
+ * Expand `~` and `$HOME` in every string value of the config.
+ *
+ * JSON is not a shell: `"$HOME/vmd/bin/vmd"` is a literal string starting with a
+ * dollar sign, and nothing downstream expands it, so the key looks configured
+ * while the binary never resolves. Writing `~/...` is the natural thing to do
+ * and it silently failed.
+ *
+ * ONLY `~` and `$HOME`/`${HOME}` are expanded. Every other `$VAR` is left
+ * untouched on purpose:
+ *   cluster.scratch_dir = "/tmp/$SLURM_JOB_ID"  — expanded on the compute node
+ *   cluster.preflight.* = "job-limits {account}" — interpolated by the preflight
+ * Expanding those here would silently produce "/tmp/" on a login node.
+ *
+ * `~` is expanded only as a leading path segment, so a filename containing a
+ * tilde is safe.
+ */
+function expandHome(value: string, home: string): string {
+  let out = value;
+  if (out === "~") out = home;
+  else if (out.startsWith("~/")) out = home + out.slice(1);
+  return out.replace(/\$\{HOME\}/g, home).replace(/\$HOME(?![A-Za-z0-9_])/g, home);
+}
+
+function expandPathsDeep(node: unknown, home: string): unknown {
+  if (typeof node === "string") return expandHome(node, home);
+  if (Array.isArray(node))      return node.map(v => expandPathsDeep(v, home));
+  if (node && typeof node === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(node as Record<string, unknown>)) {
+      out[k] = expandPathsDeep(v, home);
+    }
+    return out;
+  }
+  return node;
+}
+
 function deepMerge(base: Record<string, unknown>, override: Record<string, unknown>): Record<string, unknown> {
   const result: Record<string, unknown> = { ...base };
   for (const [key, val] of Object.entries(override)) {
@@ -523,10 +560,14 @@ export async function loadConfig(cwd: string): Promise<LoadResult> {
     );
   }
 
-  // Merge user config on top of defaults
-  const merged = deepMerge(
-    DEFAULTS as unknown as Record<string, unknown>,
-    userConfig,
+  // Merge user config on top of defaults, then expand ~ and $HOME once, here.
+  // Doing it at load time means every consumer — the environment probe, the
+  // effective config written for the Python and shell scripts, the doctor, the
+  // injected context — sees the same already-expanded values, and no two of
+  // them can disagree about what a path means.
+  const merged = expandPathsDeep(
+    deepMerge(DEFAULTS as unknown as Record<string, unknown>, userConfig),
+    homedir(),
   ) as MolagentConfig;
 
   // Cross-field checks run on the MERGED config: a contradiction between an
