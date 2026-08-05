@@ -5,7 +5,7 @@
   "binaries": {
     "lammps":          "lmp_mpi",
     "lammps_module":   "lammps/7Feb2024",
-    "lammps_fallback": "$HOME/lammps_kokkos/bin/lmp",
+    "lammps_fallback": "~/lammps/bin/lmp",
     "gaussian":        "g16",
     "gaussian_module": "gaussian/g16",
     "gaussian_root":   "/opt/ohpc/pub/apps/gaussian/g16",

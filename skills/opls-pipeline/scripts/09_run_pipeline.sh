@@ -45,8 +45,27 @@ set -e
 
 # Environment facts (container, conda python, account/partition/qos, submitter)
 # come from molagent.json — resolved below via lib/. Nothing here is hardcoded.
-: "${MOLAGENT_PKG_ROOT:?MOLAGENT_PKG_ROOT not set — run inside pi (or export it).}"
-: "${MOLAGENT_EFFECTIVE_CONFIG:?MOLAGENT_EFFECTIVE_CONFIG not set — run /molagent:init then /molagent:doctor.}"
+# Both env vars are set by the molagent pi extension at session start. Checked
+# explicitly rather than with ${VAR:?msg}, whose output bash mangles into
+# "script.sh: line 12: MOLAGENT_PKG_ROOT: MOLAGENT_PKG_ROOT not set - ...".
+if [ -z "${MOLAGENT_PKG_ROOT:-}" ] || [ -z "${MOLAGENT_EFFECTIVE_CONFIG:-}" ]; then
+    {
+        echo "ERROR: this script reads its paths and scheduler settings from molagent.json,"
+        echo "       and needs the molagent extension to tell it where that is."
+        echo ""
+        [ -z "${MOLAGENT_PKG_ROOT:-}" ]         && echo "       MOLAGENT_PKG_ROOT        is not set"
+        [ -z "${MOLAGENT_EFFECTIVE_CONFIG:-}" ] && echo "       MOLAGENT_EFFECTIVE_CONFIG is not set"
+        echo ""
+        echo "       Run this from inside pi, where both are set automatically."
+        echo "       If molagent has never been configured:  /molagent:init --global"
+        echo "       To check what is configured:             /molagent:doctor"
+        echo ""
+        echo "       To run standalone, export both by hand:"
+        echo "         export MOLAGENT_PKG_ROOT=<the molagent package directory>"
+        echo "         export MOLAGENT_EFFECTIVE_CONFIG=<path to a molagent.json>"
+    } >&2
+    exit 1
+fi
 
 INPUT=""
 WORKDIR=""
