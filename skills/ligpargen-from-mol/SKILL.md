@@ -13,8 +13,8 @@ was actually parameterized.
 ## When to use
 
 - The user wants OPLS-AA parameters for a single solvent, small drug, monomer or
-  dimer-sized molecule of **≤ 200 heavy atoms**.
-- Do NOT use when the molecule has **> 200 heavy atoms** → hand off to
+  dimer-sized molecule of **≤ 200 atoms, hydrogens included**.
+- Do NOT use when the molecule has **> 200 atoms** → hand off to
   `opls-pipeline` (fragment, parameterize each fragment, stitch back).
 - Do NOT use to replace the CM1A-LBCC charges with DFT/CM5 charges → run this
   skill first, then `dft-charges`.
@@ -127,22 +127,29 @@ was not a match — go back to the `IDENT_EXIT=1` action above.
 
 Report the formula and `USE_CHARGE` to the user before submitting anything.
 
-### 3. Heavy-atom gate (hard, before any submission)
+### 3. Size gate (hard, before any submission)
 
-The `Atoms (incl H):` line in `identity.txt` counts hydrogens and is NOT the
-heavy-atom count. Compute the heavy-atom count from the formula:
+The limit is on **total atoms, hydrogens included** — the same quantity
+`08_auto_design.py` gates on (`WHOLE_ATTEMPT_MAX`). Take it from the
+`Atoms (incl H):` line, which already counts them:
 
 ```bash
-HEAVY=$(python3 -c 'import re,sys; print(sum(int(c or 1) for el,c in re.findall(r"([A-Z][a-z]?)([0-9]*)", sys.argv[1]) if el != "H"))' "$USE_FORMULA")
-echo "HEAVY_ATOMS=$HEAVY"
+# the line is indented in identity.txt, so do not anchor this at ^
+NATOMS=$(awk '/Atoms \(incl H\)/{print $NF; exit}' "$OUTDIR/.slurm/identity.txt")
+echo "N_ATOMS=$NATOMS"
 ```
 
-CHECK: `HEAVY_ATOMS` is an integer, `1 <= HEAVY_ATOMS <= 200`.
+CHECK: `N_ATOMS` is an integer, `1 <= N_ATOMS <= 200`.
 ON FAIL:
-- `HEAVY_ATOMS > 200` → do NOT submit. BOSS fails silently above ~200 heavy
-  atoms. Tell the user now (not after a confusing empty output) and hand off to
-  the `opls-pipeline` skill.
-- `HEAVY_ATOMS` empty or `0` → `$USE_FORMULA` was not captured; redo step 2.
+- `N_ATOMS > 200` → do NOT submit. BOSS fails silently above that. Tell the user
+  now (not after a confusing empty output) and hand off to the `opls-pipeline`
+  skill.
+- `N_ATOMS` empty or `0` → the identity report was not captured; redo step 2.
+
+This gate previously counted **heavy** atoms, derived from the formula. That is
+the wrong quantity: heavy count is always lower than total, so a molecule with
+199 heavy atoms and roughly 380 total passed a gate meant to stop it and went
+straight into BOSS's silent failure.
 
 ### 4. Fix the residue name and the format list
 
@@ -266,14 +273,14 @@ CHECK: every requested file is listed with a size greater than 0 bytes AND the
 ON FAIL:
 - A file is missing or the `WARN: no <glob> produced` count is greater than 0,
   or a listed file is 0 bytes → treat this as the BOSS size limit: do NOT
-  resubmit. Re-check `HEAVY_ATOMS` from step 3 and hand off to `opls-pipeline`.
+  resubmit. Re-check `N_ATOMS` from step 3 and hand off to `opls-pipeline`.
 - The `.err` grep shows an apptainer/singularity or bind error → report it
   verbatim and use the Failure modes table; do not retry blindly.
 
 ### 9. Report
 
 Report to the user: the canonical SMILES and formula from step 2, `USE_CHARGE`,
-`HEAVY_ATOMS`, the charge model and `-o` level used, the absolute path of every
+`N_ATOMS`, the charge model and `-o` level used, the absolute path of every
 produced file with its size, and the job log path.
 
 ## Defaults
@@ -293,14 +300,16 @@ produced file with its size, and the job log path.
 ## Limits
 
 - **One molecule per run.** No boxes, no mixtures, no polymers.
-- **≤ 200 heavy atoms.** Above that BOSS fails silently and produces empty or
-  missing outputs instead of an error. Measured on this cluster (2026-04-19):
-  187 heavy atoms (Y6-class NFA) succeeds, BOSS z-matrix stage ~40 s; 208 heavy
-  atoms (Y6-4Cl / bo-class NFA) dies silently, leaving 0-byte `out`, `.z` and
-  `.pdb` files — the log shows "Running BOSS" then "Parsing BOSS molecule
-  outputs" and the next stage crashes with nothing to parse. Treat ≤ 150 as
-  safe and 150–200 as works-but-may-fail-silently; on a failure in that band do
-  not retry, hand off to `opls-pipeline`.
+- **≤ 200 atoms, hydrogens included.** Above that BOSS fails silently: it
+  returns success and leaves 0-byte `out`, `.z` and `.pdb` files. The log shows
+  "Running BOSS" then "Parsing BOSS molecule outputs", and the next stage
+  crashes with nothing to parse. The failure is size-dependent rather than
+  sharp, so treat the top of the range as works-but-may-fail; on a failure
+  there do not retry, hand off to `opls-pipeline`.
+
+  The count is on total atoms. Earlier versions of this file described the same
+  limit as "heavy atoms" and quoted two measurements as heavy counts; both were
+  total counts.
 - **Net charge comes only from the SMILES.** No charge flag is passed to
   LigParGen; report `USE_CHARGE` to the user and confirm it matches the intended
   protonation state before trusting the parameters.
@@ -338,6 +347,6 @@ produced file with its size, and the job log path.
 | submitter rejects the partition, account or qos | config values not valid on this cluster | quote the rejection to the user and ask which partition/account to put in molagent.json; `fallback_partitions` is not wired into this skill |
 | `ERROR: apptainer/singularity not found on node` in the `.log` | `binaries.apptainer` wrong and no runtime on `PATH` for that node | report the node and the configured path, ask the user for the correct runtime path; do not resubmit unchanged |
 | container bind / permission error in the `.err` | `OUTDIR`, `boss_dir`, `src_dir` or `conda_python` lives under a top-level directory the runtime cannot bind | surface the error to the user; do not retry blindly |
-| `WARN: no <glob> produced`, or a requested output is missing / 0 bytes | BOSS silently failed — almost always the ~200 heavy-atom limit | do not retry; re-check `HEAVY_ATOMS` and hand off to `opls-pipeline` |
+| `WARN: no <glob> produced`, or a requested output is missing / 0 bytes | BOSS silently failed — almost always the ~200-atom limit | do not retry; re-check `N_ATOMS` and hand off to `opls-pipeline` |
 | RDKit valence error inside the LigParGen traceback in the `.log` | an explicit-H or bracketed aromatic SMILES reached LigParGen | resubmit with `--smiles "$USE_SMILES"` from step 2 |
 | job disappears from `squeue` with no `.log` file | job was cancelled or never started | check the submitter output in `.slurm/submit.txt`, then ask the user |

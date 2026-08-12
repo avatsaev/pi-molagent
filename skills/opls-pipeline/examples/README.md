@@ -10,9 +10,18 @@ Four non-fullerene acceptors used in organic solar cells. All have atom coordina
 |---|---|---|
 | `y6.mol2` | 187 | Y6 (BTP-4F). Fits whole. Two C10 + two C5 + two C3 alkyl arms on a 3-ring-system A-D-A core. |
 | `bo.mol2` | 208 | Similar A-D-A to Y6 but with Cl instead of F and longer C7 arms. Fragmented (1 bridge + 3 keeps). |
-| `IEICO-4F.mol2` | ~220 | IEICO-4F. Fragmented (1 bridge + 3 keeps). |
-| `SF-PDI2.mol2` | ~180 | Spiro-fluorene-linked PDI dimer. Fragmented (1 bridge + 2 keeps). |
+| `IEICO-4F.mol2` | 244 | IEICO-4F. Fragmented (1 bridge + 3 keeps). |
+| `SF-PDI2.mol2` | 273 | Spiro-fluorene-linked PDI dimer. Fragmented (1 bridge + 2 keeps). |
 | `pm6.mol2` | 158 | PM6 repeat unit (treated as a single molecule). Fits whole. |
+
+> **These `final.lmp` files carry `improper_style cvff`.** `09b_finalize.sh`
+> now defaults to `improper_style harmonic` (K = 86.6, or 136.4 when any of the
+> four atoms is oxygen, chi0 = 0), so a fresh run differs from these files in
+> the `Improper Coeffs` section and in the improper type count. Every other
+> coefficient — pair, bond, angle, dihedral — is unchanged, and the improper
+> *quadruplets* are identical. Pass `--improper-style cvff` to reproduce these
+> exactly. They are otherwise current: all five pass the central-atom-at-
+> position-1 check.
 
 ## `outputs/<molecule>/`
 
