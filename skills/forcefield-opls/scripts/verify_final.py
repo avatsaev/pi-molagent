@@ -112,11 +112,7 @@ def verify(outdir):
         else f"final.lmp.MISSES.txt lists {n_miss} instance(s) that were zero-filled "
              f"or unmatched — those terms are physically meaningless")
 
-    # 5b. the declared box must contain every atom.
-    #     LAMMPS refuses to read a data file whose atoms sit outside the box.
-    #     A fixed 70 A cell used to be handed to VMD regardless of molecule
-    #     size, so a 99.8 A long chain wrote 216 atoms outside its own box and
-    #     nothing noticed until read_data failed.
+    # 5b. LAMMPS refuses to read a data file whose atoms sit outside the box.
     bounds = {}
     for ax in "xyz":
         mm = re.search(rf"^\s*(\S+)\s+(\S+)\s+{ax}lo\s+{ax}hi", text, re.M)
@@ -138,18 +134,9 @@ def verify(outdir):
         else (f"{outside} atom(s) outside the box — LAMMPS will refuse to read this"
               if len(bounds) == 3 else "no box bounds found in the file"))
 
-    # 6. improper geometry, checked DIRECTLY on the file.
-    #
-    #    improper_style harmonic requires the central atom at position 1 of every
-    #    quadruplet: the central atom must be bonded to the other three. That is
-    #    what 17_fix_improper_centers.py enforces, and it is a property of
-    #    final.lmp that can be read straight out of the Bonds section.
-    #
-    #    An earlier version of this gate grepped fix_imp.log and dedupe_imp.log
-    #    for a summary line instead. That checks that a STEP RAN, not that the
-    #    file is correct -- so a missing log quarantined a force field that was
-    #    perfectly good, and a log written by a pass that silently did nothing
-    #    would have been accepted. Verify the property, not the proxy.
+    # 6. improper_style harmonic takes atom I as the centre, so every quadruplet's
+    #    first atom must be bonded to the other three. Read that off the Bonds
+    #    section rather than trusting a log line from the step that sets it.
     bonded = set()
     for f in iter_section(text, "Bonds"):
         if len(f) >= 4:

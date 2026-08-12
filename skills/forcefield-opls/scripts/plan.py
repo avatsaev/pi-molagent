@@ -41,10 +41,8 @@ SCHEMA = 1
 # changes for it.
 #
 # Stepping down is safe because 04_preflight_cuts.py verifies COVERAGE
-# independently of size: it counts how many atoms, bonds and angles the fragment
-# set actually spans. Too small a bridge loses angles and fails -- observed at
-# radius 3 on a real molecule, 418 of 420 angles covered. So any radius that
-# passes preflight is a complete design, not a cheaper one.
+# independently of size: too small a bridge loses angles and fails preflight. So
+# any radius that passes is a complete design, not a cheaper one.
 BRIDGE_RADII = [8, 6, 5, 4, 3]
 
 FORMAT_KEYS = ["lammps", "gromacs", "openmm", "charmm", "tinker",
@@ -467,7 +465,7 @@ def emit_needs(outdir, plan, need_lines):
 
 def step_sanitize(paths, src, work, logs):
     """Materials Studio writes O.co2 on ester oxygens, which crashes RDKit
-    inside LigParGen. The sanitizer is the same one the validated driver uses."""
+    inside LigParGen."""
     out = work / (Path(src).stem + ".sanitized.mol2")
     rc, txt = run(["python3", paths["opls"] / "00_sanitize_sybyl.py", src, out],
                   logs / "sanitize.log")
@@ -722,10 +720,9 @@ def main():
     # Work directory is rebuilt from scratch every plan. A plan that inherits
     # leftovers from a previous route is how stale fragments get resubmitted.
     #
-    # prep's output deliberately lives in <outdir>/prepared/, not here, so it
-    # survives this. Assert that rather than trust it: pointing the structure
-    # source into a directory that is about to be deleted fails later, in
-    # sanitize, with a confusing message about a missing file.
+    # prep's output lives in <outdir>/prepared/, not here, so it survives this.
+    # Assert it rather than trust it: a structure source inside work/ would be
+    # deleted here and fail later with a confusing missing-file error.
     if work in Path(mol2_src).parents:
         die(3, f"ERROR: the structure source {mol2_src} is inside the work directory,",
                "       which this step rebuilds from scratch. This is a bug in the skill,",
@@ -792,9 +789,8 @@ def main():
 
     carved = step_carve(paths, design, work, logs)
 
-    # Deterministic per-fragment residue codes. The validated driver used
-    # "${PREFIX:0:1}$(printf '%02d' $RANDOM | head -c2)", which gives a different
-    # force field filename on every run and makes two runs impossible to diff.
+    # Per-fragment residue codes must be deterministic, or two runs of the same
+    # molecule produce different filenames and cannot be diffed.
     for i, c in enumerate(carved):
         c["resname"] = (resname if route == "whole"
                         else f"{resname[0]}{i:02d}")

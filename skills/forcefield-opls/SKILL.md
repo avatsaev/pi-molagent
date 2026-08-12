@@ -5,7 +5,7 @@ description: Build a complete OPLS-AA force field for one organic molecule and h
 
 # forcefield-opls
 
-Three commands. The scripts decide the route, do the arithmetic, run the
+Four commands. The scripts decide the route, do the arithmetic, run the
 scheduler job and verify the result. **You choose nothing and compute nothing.**
 
 ```
@@ -36,7 +36,7 @@ bash "$S" status <outdir>
 ```
 
 Guard G3 blocks every `sbatch` until this has run. Skipping it does not fail
-later, it fails at step 3 with a guard message.
+later, it fails at step 4 with a guard message.
 
 ### 1. Prep — only when the input is not a `.mol2`
 
@@ -62,7 +62,7 @@ Read **only the exit code**:
 
 | exit | meaning | what you do |
 |---|---|---|
-| 0 | planned | go to step 2 |
+| 0 | planned | go to step 3 |
 | 10 | a fact is missing | the output has `NEED:` lines. **Ask the user those questions verbatim.** Do not answer them yourself, do not guess, do not derive. Re-run step 1 with their answer as flags. |
 | 2 | bad usage / bad input path | fix the path, or ask the user for a valid Tripos mol2 |
 | 3 | the input could not be processed | the message names the log. Report it. Do not hand-edit the input. |

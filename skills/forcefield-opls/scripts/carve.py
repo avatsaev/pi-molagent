@@ -8,10 +8,8 @@ prints one line per fragment.
 Single implementation, used by plan.py at plan time and by job_body.sh in the
 whole -> fragment fallback, so the two can never drift.
 
-It iterates the design explicitly. The validated driver instead globbed
-$WORKDIR/*.mol2 and subtracted a list of known stems, which submits whatever
-else is sitting in the directory -- that is how a re-run resubmits fragments
-from a previous route.
+Only fragments named in design.json are carved. Never glob the work directory:
+that picks up whatever a previous run left behind.
 """
 
 import json

@@ -1,12 +1,9 @@
 #!/bin/bash
 # job_body.sh <outdir>
 #
-# Everything expensive, in one serial pass, inside ONE scheduler job.
-#
-# The validated driver split this across phases with an inline 40-minute wait
-# and a conditional resubmission in the middle. Here the whole -> fragment
-# fallback is a plain `if`, because by the time it is evaluated the LigParGen
-# call has already returned in this same process. One job id, one state file.
+# Everything expensive, in one serial pass, inside ONE scheduler job: one job id,
+# one state file. The whole -> fragment fallback is a plain `if`, because by the
+# time it is evaluated the LigParGen call has already returned in this process.
 #
 # Reads plan.json. Writes STATE, STATE.detail, REPORT.md.
 # Never edits the user's input; never invents a value that was not planned.

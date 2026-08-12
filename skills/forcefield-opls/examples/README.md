@@ -140,27 +140,6 @@ One 505-atom molecule needed 211-atom bridges at every radius; BOSS fails above
 roughly 200, so that molecule is simply out of reach of the fragmenter, and
 saying so is the correct outcome.
 
-## Two bugs these runs exposed
-
-Both were pre-existing, both silent, both found by the verification gate.
-
-**Impropers kept the wrong central atom on larger molecules.**
-`17_fix_improper_centers.py` matched atoms between the mol2 and the LAMMPS file by
-exact rounded coordinate, which fails on a rounding boundary: a mol2 value of
-`21.6725` rounds to `21.672`, while the same atom round-tripped through VMD comes
-back as `21.672501` and rounds to `21.673`. The atoms are 0.000001 Å apart. Every
-unmatched atom left its impropers with whatever VMD had guessed — position 4 for
-some fused-ring sp2 centres, which is wrong under `improper_style harmonic`. It
-grew with size: 0 bad on 158 atoms, 2 of 108 on 470 atoms, 10 of 180 on 782. The
-lookup now falls back to the neighbouring cells and takes the nearest atom within
-0.01 Å; bonded atoms are never closer than about 0.9 Å, so it cannot mis-match.
-
-**The box did not contain the molecule.** VMD was handed a fixed 70 Å cell
-regardless of molecule size, so a 99.8 Å chain wrote 216 atoms outside its own
-box and LAMMPS would refuse to read the file. The box is now sized from the
-molecule's extent plus a margin, with 70 Å kept as a floor so everything that
-already fitted is unchanged. The gate now also checks it.
-
 ## Reading `verify.log`
 
 ```
@@ -178,10 +157,7 @@ VERDICT: PASS
 Any `FAIL` renames the deliverables to `*.QUARANTINE` and sets `STATE=FAILED`.
 
 Both improper checks read `final.lmp` itself — every quadruplet's first atom must
-be bonded to the other three. An earlier version grepped `fix_imp.log` for a
-summary line instead; that checks that a step ran, not that the file is right, so
-it quarantined good files whose log was missing and would have passed a file
-whose fix silently did nothing.
+be bonded to the other three.
 
 ## Charge sums
 
