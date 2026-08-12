@@ -5,7 +5,7 @@ PLAN   pm6.mol2  ->  <OUTDIR>
                  HEAD=106  TAIL=1   [you gave these; nothing derived them]
                  regio=ht  tacticity=iso  junction dihedral=0deg  seed=42
   built          158 atoms (80 heavy)  C68H78F2O2S8
-  route          WHOLE  (158 atoms <= 200, one LigParGen run)
+  route          WHOLE  (158 atoms; designer said: whole-molecule LigParGen (atoms <= 200))
   molname        pm6
   resname        PM6
   formats        lammps  [molagent.json]

@@ -4,7 +4,7 @@ PLAN   pm6.mol2  ->  <OUTDIR>
   mode           AS-IS — parameterizing this file exactly as given
                  (no N-mer is built. To build one, re-run with
                   --head <id> --tail <id> --n-monomers <N>)
-  route          FRAGMENTED  (--force-fragment was given)
+  route          FRAGMENTED  (--force-fragment was given, fragment cap 120; designer said: fragment + bridge)
                  4 fragments, parameterized separately then stitched:
                    fragK1              9 atoms  1 cut(s)  resname P00
                    fragK2             66 atoms  2 cut(s)  resname P01

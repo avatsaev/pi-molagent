@@ -53,6 +53,23 @@ def render(plan):
             L.append(f"                   {f['name']:<16} {f['atoms']:>4} atoms  "
                      f"{f['n_cuts']} cut(s)  resname {f['resname']}")
 
+    if plan.get("bridge_radius_reduced"):
+        first = next((a for a in plan.get("bridge_attempts", [])), None)
+        L.append(f"  bridge radius  {plan['bridge_radius']}  [reduced from {plan['bridge_radius_default']}]")
+        if first:
+            L.append(f"                 at {first['radius']}: {first['why']}")
+        cov = plan.get("coverage") or {}
+        if cov:
+            L.append("                 this design covers "
+                     + ", ".join(f"{v[0]}/{v[1]} {k}s" for k, v in cov.items()))
+    prov = plan.get("provenance") or {}
+    if prov.get("converted"):
+        L.append(f"  source         {prov['source_format']} converted to mol2 by prep")
+        L.append(f"                 bond orders {prov['bond_orders'].upper()}"
+                 + ("  <-- PERCEIVED from geometry, you confirmed them"
+                    if prov["bond_orders"] == "perceived" else "  (read from the file)"))
+        if prov.get("net_charge") is not None:
+            L.append(f"  net charge     {prov['net_charge']}  (from prep)")
     L.append(f"  molname        {plan['molname']}")
     L.append(f"  resname        {plan['resname']}")
     L.append(f"  formats        {','.join(plan['formats'])}  {tag(plan.get('formats_source'))}")
@@ -66,7 +83,8 @@ def render(plan):
     opt_txt = ("single point at the input geometry, no BOSS optimization"
                if plan["opt"] == 0 else f"BOSS optimization level {plan['opt']}")
     L.append(f"  opt level      {plan['opt']}  ({opt_txt})")
-    L.append("  net charge     checked inside the job (needs RDKit, not available on the login node)")
+    if not (plan.get("provenance") or {}).get("converted"):
+        L.append("  net charge     checked inside the job (needs RDKit, not available on the login node)")
 
     s = plan["slurm"]
     if s["mode"] == "slurm":

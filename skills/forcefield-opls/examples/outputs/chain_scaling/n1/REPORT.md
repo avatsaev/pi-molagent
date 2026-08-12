@@ -2,7 +2,7 @@
 
 **STATE: DONE** — final.lmp passed every check
 
-Generated 2026-08-12 13:55 UTC by the `forcefield-opls` skill.
+Generated 2026-08-12 16:07 UTC by the `forcefield-opls` skill.
 
 ## What was asked for
 
@@ -14,7 +14,7 @@ Generated 2026-08-12 13:55 UTC by the `forcefield-opls` skill.
 | mode | POLYMER — 1-mer built from HEAD=106 TAIL=1 (both supplied by the user) |
 | geometry | regio=ht, tacticity=iso, junction dihedral=0°, seed=42 |
 | parameterized | 158 atoms, C68H78F2O2S8 |
-| route | WHOLE — 158 atoms <= 200, one LigParGen run |
+| route | WHOLE — 158 atoms; designer said: whole-molecule LigParGen (atoms <= 200) |
 | charge model | CM1A-LBCC (molagent.json) |
 | improper style | harmonic — OPLS override, K=86.6 or 136.4 when any of the four atoms is O, chi0=0 |
 | BOSS opt level | 0 |

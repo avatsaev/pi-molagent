@@ -2,7 +2,7 @@
 
 **STATE: DONE** — final.lmp passed every check
 
-Generated 2026-08-12 13:56 UTC by the `forcefield-opls` skill.
+Generated 2026-08-12 16:08 UTC by the `forcefield-opls` skill.
 
 ## What was asked for
 
@@ -12,7 +12,7 @@ Generated 2026-08-12 13:56 UTC by the `forcefield-opls` skill.
 | input size | 244 atoms (130 heavy), C114H114F4N4O4S4 |
 | input sha256 | `c6c6c4edf5c07240…` |
 | mode | AS-IS — the input file was parameterized exactly as given |
-| route | FRAGMENTED — 244 atoms > 200, BOSS fails silently above it |
+| route | FRAGMENTED — 244 atoms; designer said: fragment + bridge |
 | charge model | CM1A-LBCC (molagent.json) |
 | improper style | harmonic — OPLS override, K=86.6 or 136.4 when any of the four atoms is O, chi0=0 |
 | BOSS opt level | 0 |

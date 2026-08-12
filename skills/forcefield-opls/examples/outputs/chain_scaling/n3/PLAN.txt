@@ -6,7 +6,7 @@ PLAN   pm6.mol2  ->  <OUTDIR>
                  regio=ht  tacticity=iso  junction dihedral=0deg  seed=42
   built          470 atoms (240 heavy)  C204H230F6O6S24
   overlaps       3 pair(s) < 0.9 A at the junctions — normal for sp2-sp2 with bulky sidechains; MD relaxes them
-  route          FRAGMENTED  (470 atoms > 200, BOSS fails silently above it)
+  route          FRAGMENTED  (470 atoms; designer said: fragment + bridge)
                  5 fragments, parameterized separately then stitched:
                    fragK1            158 atoms  2 cut(s)  resname P00
                    fragK2            151 atoms  1 cut(s)  resname P01

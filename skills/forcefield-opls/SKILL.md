@@ -1,6 +1,6 @@
 ---
 name: forcefield-opls
-description: Build a complete OPLS-AA force field for one organic molecule from a .mol2 and hand back a LAMMPS data file. Handles any size — molecules of 200 atoms or fewer go through LigParGen whole, larger ones are fragmented, parameterized per fragment and stitched, and the script decides which. Optionally builds an N-mer first from user-supplied HEAD/TAIL. Use when the user says "OPLS", "OPLS-AA", "parameterize this molecule", "force field for my molecule/polymer/solvent", "LigParGen this", "I need a LAMMPS data file with parameters", "final.lmp", or hands over a mol2 and asks for MD input files.
+description: Build a complete OPLS-AA force field for one organic molecule and hand back a LAMMPS data file. Takes mol2, mol/sdf, pdb, xyz or anything else OpenBabel reads — non-mol2 inputs are converted in a short prep job. Handles any size — molecules of 200 atoms or fewer go through LigParGen whole, larger ones are fragmented, parameterized per fragment and stitched, and the script decides which. Optionally builds an N-mer first from user-supplied HEAD/TAIL. Use when the user says "OPLS", "OPLS-AA", "parameterize this molecule", "force field for my molecule/polymer/solvent", "LigParGen this", "I need a LAMMPS data file with parameters", "final.lmp", or hands over a mol2 and asks for MD input files.
 ---
 
 # forcefield-opls
@@ -11,7 +11,8 @@ scheduler job and verify the result. **You choose nothing and compute nothing.**
 ```
 S="$MOLAGENT_PKG_ROOT/skills/forcefield-opls/scripts/opls.sh"
 
-bash "$S" plan   <input.mol2> <outdir> [flags]
+bash "$S" prep   <input> <outdir>            # only if the input is not a .mol2
+bash "$S" plan   <input> <outdir> [flags]
 bash "$S" run    <outdir>
 bash "$S" status <outdir>
 ```
@@ -37,7 +38,21 @@ bash "$S" status <outdir>
 Guard G3 blocks every `sbatch` until this has run. Skipping it does not fail
 later, it fails at step 3 with a guard message.
 
-### 1. Plan
+### 1. Prep — only when the input is not a `.mol2`
+
+```bash
+bash "$S" prep <absolute input> <absolute outdir>
+```
+
+Skip this entirely for a `.mol2`. For anything else `plan` will refuse and print
+this exact command, so you never have to decide: run `plan` first and do what it
+says.
+
+It submits one short job that converts the file to mol2 and cross-checks the
+molecule's identity with RDKit and OpenBabel. It has to be a job — those two
+cannot run on a login node. Wait for it, then continue to step 2 unchanged.
+
+### 2. Plan
 
 ```bash
 bash "$S" plan <absolute input.mol2> <absolute outdir>
@@ -56,7 +71,7 @@ Read **only the exit code**:
 
 Nothing is submitted at this step, whatever the exit code.
 
-### 2. Confirm
+### 3. Confirm
 
 Print the plan block to the user **as it is**. It already states the route, the
 fragment list, every default and where each value came from. Wait for their
@@ -66,7 +81,7 @@ If the mode line says `AS-IS` and the user actually meant a polymer, that is
 what this gate is for — they will say so, and you re-run step 1 with
 `--head <id> --tail <id> --n-monomers <N>`.
 
-### 3. Run
+### 4. Run
 
 ```bash
 bash "$S" run <outdir>
@@ -77,7 +92,7 @@ identity check, LigParGen, the whole→fragment fallback, the stitching and the
 verification on its own. Do not poll it, do not run `squeue` in a loop, do not
 run anything from `opls-pipeline` or `ligpargen-from-mol` by hand.
 
-### 4. Status
+### 5. Status
 
 ```bash
 bash "$S" status <outdir>
@@ -94,7 +109,7 @@ bash "$S" status <outdir>
 
 The `NEXT=` line says exactly what to do. Follow it.
 
-### 5. Report
+### 6. Report
 
 Read `<outdir>/REPORT.md` and relay it. It contains the route, the fragment
 table, the net formal charge, the verification table and the file paths.
@@ -113,10 +128,43 @@ and nothing downstream questions it.
 | `--charge-model` | `ligpargen.charge_model`, else `CM1A-LBCC` | `CM1A` or `CM1A-LBCC` |
 | `--opt` | `0` | BOSS optimization level; `0` = single point at the input geometry |
 | `--improper-style` | **none — you must ask** | `cvff` or `harmonic`. See below. |
+| `--confirm-perceived` | off | required when the input carried no bond orders. See below. |
 | `--head` `--tail` `--n-monomers` | none | **all three together** switch on polymer mode |
 | `--regio` `--tacticity` `--junction-dihedral` `--seed` | `ht` `iso` `0` `42` | polymer geometry only |
 | `--force-fragment` | off | fragment even when the molecule would fit whole |
 | `--max-fragment-atoms` | designer's own cap | lower it to force a small molecule to fragment for real |
+
+## Input formats
+
+| format | bond orders | what happens |
+|---|---|---|
+| `.mol2` | read from the file | used directly, no prep |
+| `.mol` `.sdf` | read from the file | prep converts to mol2 |
+| `.pdb` `.xyz` and the rest | **perceived from geometry** | prep converts, then you must confirm |
+
+Everything converts to **mol2**, never xyz: xyz has no bonds, and bond orders are
+what LigParGen types from, what VMD builds angles/dihedrals/impropers from, and
+what the identity check compares. The converted file is kept at
+`<outdir>/prepared/input.converted.mol2`; your original is never touched.
+
+**Perceived orders are invented chemistry.** `plan` stops and shows the perceived
+formula, net charge, atom count and SMILES, and continues only once the user has
+confirmed and you re-run with `--confirm-perceived`. Do not confirm for them:
+RDKit and OpenBabel agreeing is not proof, since both can infer the same wrong
+orders from the same coordinates.
+
+## Bridge radius
+
+On the fragmented route each cut gets a *bridge* covering the chemistry around
+it. On a molecule whose ring systems are joined by only one or two bonds the
+bridge can grow past the size cap. `plan` then retries with a smaller radius
+(8, 6, 5, 4, 3) and takes the first that passes preflight, which checks that the
+fragment set still covers every atom, bond and angle. A pass is therefore a
+complete design, not a cheaper one — too small and preflight fails on coverage.
+
+The plan states the radius used and why whenever it is not the default. If none
+of them work, the plan refuses and lists every radius with its reason; that is a
+real limit of the fragmenter, not a setting to override.
 
 ## Improper style — always ask, never assume
 
@@ -154,19 +202,16 @@ Ask for two integers and wait:
 ## Route
 
 `08_auto_design.py` decides, on **total atoms, hydrogens included**. At or below
-its limit the molecule goes through LigParGen whole; above it, the molecule is
-carved into fragments, each parameterized, then stitched back together. The
-plan quotes the designer's own decision line, so the limit lives in one place
-and this skill never predicts it.
+its limit the molecule goes whole through LigParGen; above it, it is carved,
+parameterized per fragment and stitched. The plan quotes the designer's own
+decision line, so the limit lives in one place and this skill never predicts it.
 
-The limit exists because BOSS does not fail loudly above it — it returns success
-and writes empty output. **If the whole attempt produces nothing anyway, the job
-re-designs as fragmented and carries on inside the same job.** You do not
-resubmit anything and you are not asked.
+BOSS does not fail loudly above that limit — it returns success and writes empty
+output. **If the whole attempt produces nothing anyway, the job re-designs as
+fragmented and carries on inside the same job.** You resubmit nothing.
 
-`--force-fragment` sends a molecule down the fragmented route regardless. On a
-molecule below the cut gate it needs `--max-fragment-atoms <N>` as well,
-otherwise the designer returns one uncut piece and the plan stops and says so.
+`--force-fragment` fragments regardless; below the cut gate it also needs
+`--max-fragment-atoms <N>`, and says so if you forget.
 
 ## Verification
 
@@ -182,12 +227,14 @@ hand-edit it, do not resubmit unchanged.
 
 ```
 <outdir>/
-  plan.json     the frozen contract — the run refuses if the input changed since
+  prep.json     what the input was, and what it was converted from
+  prepared/     input.converted.mol2 — the file actually parameterized
+  plan.json     the frozen contract; run refuses if the input changed since
   PLAN.txt      the block you showed the user
   STATE         one word
   REPORT.md     what was asked, what was produced, what was verified
-  work/         final.lmp  final.mol2  final.data  final.FF.txt  + the pipeline
-  logs/         job.log identity.txt ligpargen_<frag>.log finalize.log verify.log
+  work/         final.lmp  final.mol2  final.data  final.FF.txt
+  logs/         prep.log identity.txt job.log ligpargen_*.log verify.log
 ```
 
 ## Limits

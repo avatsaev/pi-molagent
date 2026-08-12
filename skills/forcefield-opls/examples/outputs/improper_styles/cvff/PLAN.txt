@@ -4,7 +4,7 @@ PLAN   pm6.mol2  ->  <OUTDIR>
   mode           AS-IS — parameterizing this file exactly as given
                  (no N-mer is built. To build one, re-run with
                   --head <id> --tail <id> --n-monomers <N>)
-  route          WHOLE  (158 atoms <= 200, one LigParGen run)
+  route          WHOLE  (158 atoms; designer said: whole-molecule LigParGen (atoms <= 200))
   molname        pm6
   resname        PM6
   formats        lammps  [molagent.json]

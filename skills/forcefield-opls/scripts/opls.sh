@@ -1,7 +1,8 @@
 #!/bin/bash
 # opls.sh — the only entry point of the forcefield-opls skill.
 #
-#   opls.sh plan   <input.mol2> <outdir> [flags]   decide everything, submit nothing
+#   opls.sh prep   <input> <outdir>                any format -> mol2, identify it
+#   opls.sh plan   <input> <outdir> [flags]        decide everything, submit nothing
 #   opls.sh run    <outdir>                        submit ONE job that does the rest
 #   opls.sh status <outdir>                        one screen: state and next action
 #
@@ -12,7 +13,7 @@ set -uo pipefail
 SCRIPTS="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 usage() {
-    sed -n '2,10p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+    sed -n '2,11p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
     exit "${1:-2}"
 }
 
@@ -47,6 +48,78 @@ cur=d
 for k in sys.argv[2].split('.'):
     cur=(cur or {}).get(k)
 print(cur if cur is not None else '')" "$1" "$2"; }
+
+# ── prep ─────────────────────────────────────────────────────────────────────
+cmd_prep() {
+    need_env
+    [ $# -eq 2 ] || usage
+    local SRC OUTDIR
+    SRC=$(readlink -f "$1" 2>/dev/null) || { echo "ERROR: no such file: $1" >&2; exit 2; }
+    [ -f "$SRC" ] || { echo "ERROR: no such file: $1" >&2; exit 2; }
+    mkdir -p "$2" || exit 2
+    OUTDIR=$(cd "$2" && pwd)
+    local JOBD="$OUTDIR/.job"; mkdir -p "$JOBD"
+
+    local MODE PART ACCT QOS SUB
+    MODE=$(cfgval runner.mode); [ -n "$MODE" ] || MODE=slurm
+    PART=$(cfgval runner.slurm.default_partition)
+    ACCT=$(cfgval runner.slurm.account)
+    QOS=$(cfgval runner.slurm.qos)
+    SUB=$(cfgval runner.slurm.submitter); [ -n "$SUB" ] || SUB=sbatch
+    if [ "$MODE" = "slurm" ] && [ -z "$PART" ]; then
+        echo "ERROR: runner.slurm.default_partition is not set in molagent.json." >&2
+        echo "       Set it, then run /molagent:doctor." >&2
+        exit 4
+    fi
+
+    local SAFE JS
+    SAFE=$(basename "$SRC" | tr -d '\n' | tr -c 'A-Za-z0-9_-' '_')
+    JS="$JOBD/prep.sh"
+    {
+        echo "#!/bin/bash"
+        echo "#SBATCH --job-name=prep_${SAFE}"
+        echo "#SBATCH --nodes=1"
+        echo "#SBATCH --ntasks=1"
+        echo "#SBATCH --mem=4gb"
+        echo "#SBATCH --time=00:15:00"
+        [ -n "$PART" ] && echo "#SBATCH --partition=${PART}"
+        [ -n "$ACCT" ] && echo "#SBATCH --account=${ACCT}"
+        [ -n "$QOS"  ] && echo "#SBATCH --qos=${QOS}"
+        echo "#SBATCH --output=${JOBD}/prep_%j.log"
+        echo "#SBATCH --error=${JOBD}/prep_%j.err"
+        echo ""
+        echo "export MOLAGENT_PKG_ROOT='${MOLAGENT_PKG_ROOT}'"
+        echo "export MOLAGENT_EFFECTIVE_CONFIG='${MOLAGENT_EFFECTIVE_CONFIG}'"
+        echo "bash '${SCRIPTS}/prep_body.sh' '${SRC}' '${OUTDIR}'"
+    } > "$JS"
+    chmod +x "$JS"
+
+    case "$MODE" in
+      dry-run)
+        echo "DRY_RUN=1  (runner.mode=dry-run — nothing submitted)"
+        cat "$JS" ;;
+      local)
+        echo "RUN_MODE=local — running prep here, in the foreground."
+        bash "$JS" ;;
+      *)
+        local OUT JOBID
+        OUT=$("$SUB" "$JS" 2>&1); JOBID=$(echo "$OUT" | awk '{print $NF}')
+        if ! [[ "$JOBID" =~ ^[0-9]+$ ]]; then
+            echo "ERROR: the submitter did not return a job id." >&2
+            echo "       $SUB said: $OUT" >&2
+            exit 6
+        fi
+        printf '%s\n' "$JOBID" > "$JOBD/prep_jobid"
+        printf 'PREPARING\n' > "$OUTDIR/STATE"
+        printf 'prep job %s queued\n' "$JOBID" > "$OUTDIR/STATE.detail"
+        echo "STATE=PREPARING"
+        echo "JOB=$JOBID"
+        echo ""
+        echo "It converts the file to mol2 and identifies the molecule."
+        echo "Do not poll it. When it is done:"
+        echo "    opls.sh plan $SRC $OUTDIR" ;;
+    esac
+}
 
 # ── plan ─────────────────────────────────────────────────────────────────────
 cmd_plan() {
@@ -182,7 +255,8 @@ cmd_status() {
     # A job killed by walltime or OOM never runs its own epilogue, so STATE is
     # still whatever it was mid-run. Queue absence plus an unfinished STATE is
     # the only way to see that from outside.
-    if [ -n "$JOBID" ] && [ "$STATE" = "SUBMITTED" -o "$STATE" = "RUNNING" ]; then
+    [ -z "$JOBID" ] && JOBID=$(cat "$OUTDIR/.job/prep_jobid" 2>/dev/null || echo "")
+    if [ -n "$JOBID" ] && [ "$STATE" = "SUBMITTED" -o "$STATE" = "RUNNING" -o "$STATE" = "PREPARING" ]; then
         if command -v squeue >/dev/null 2>&1; then
             if [ -z "$(squeue -h -j "$JOBID" -o %T 2>/dev/null)" ]; then
                 STATE=VANISHED
@@ -197,7 +271,9 @@ cmd_status() {
     [ -f "$OUTDIR/plan.json" ] && echo "ROUTE=$(planval "$OUTDIR/plan.json" route)"
 
     case "$STATE" in
-      NO_PLAN)     echo "NEXT=run 'opls.sh plan <input.mol2> $OUTDIR'";;
+      NO_PLAN)     echo "NEXT=run 'opls.sh plan <input> $OUTDIR'  (non-mol2 input: 'opls.sh prep <input> $OUTDIR' first)";;
+      PREPARING)   echo "NEXT=nothing. The prep job is converting and identifying the molecule.";;
+      PREPARED)    echo "NEXT=run 'opls.sh plan <input> $OUTDIR'";;
       NEEDS_INPUT) echo "NEXT=ask the user the NEED question in $OUTDIR/STATE.detail, then re-run plan";;
       PLANNED)     echo "NEXT=show $OUTDIR/PLAN.txt to the user; on their go-ahead run 'opls.sh run $OUTDIR'";;
       SUBMITTED|RUNNING)
@@ -210,6 +286,7 @@ cmd_status() {
 }
 
 case "${1:-}" in
+    prep)   shift; cmd_prep   "$@";;
     plan)   shift; cmd_plan   "$@";;
     run)    shift; cmd_run    "$@";;
     status) shift; cmd_status "$@";;

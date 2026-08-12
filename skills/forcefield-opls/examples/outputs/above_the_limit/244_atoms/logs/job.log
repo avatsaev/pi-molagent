@@ -1,4 +1,4 @@
-=== forcefield-opls job start: 2026-08-12T13:55:20Z ===
+=== forcefield-opls job start: 2026-08-12T16:07:27Z ===
 route=fragmented  structure=<OUTDIR>/work/IEICO-4F.sanitized.mol2  atoms=244  impropers=harmonic
 
 [1/5] identity cross-check (RDKit + OpenBabel InChI)
@@ -44,10 +44,10 @@ route=fragmented  structure=<OUTDIR>/work/IEICO-4F.sanitized.mol2  atoms=244  im
         fragJ2: validate + compress
         fragmented path (stitch)
         → final.lmp + final.mol2 + final.data ready
-      -rw-r--r--. 1 ssaiev ssaiev 41618 Aug 12 06:56 <OUTDIR>/work/final.data
-      -rw-r--r--. 1 ssaiev ssaiev 22702 Aug 12 06:56 <OUTDIR>/work/final.FF.txt
-      -rw-r--r--. 1 ssaiev ssaiev 61263 Aug 12 06:56 <OUTDIR>/work/final.lmp
-      -rw-r--r--. 1 ssaiev ssaiev 25950 Aug 12 06:56 <OUTDIR>/work/final.mol2
+      -rw-r--r--. 1 ssaiev ssaiev 41618 Aug 12 09:08 <OUTDIR>/work/final.data
+      -rw-r--r--. 1 ssaiev ssaiev 22702 Aug 12 09:08 <OUTDIR>/work/final.FF.txt
+      -rw-r--r--. 1 ssaiev ssaiev 61263 Aug 12 09:08 <OUTDIR>/work/final.lmp
+      -rw-r--r--. 1 ssaiev ssaiev 25950 Aug 12 09:08 <OUTDIR>/work/final.mol2
 
 [4/5] verification
 VERDICT: PASS
@@ -63,4 +63,4 @@ VERDICT: PASS
 [5/5] report
 REPORT=<OUTDIR>/REPORT.md
 
-=== forcefield-opls job end: 2026-08-12T13:56:35Z  STATE=DONE ===
+=== forcefield-opls job end: 2026-08-12T16:08:44Z  STATE=DONE ===

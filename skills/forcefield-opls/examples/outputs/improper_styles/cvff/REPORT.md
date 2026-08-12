@@ -2,7 +2,7 @@
 
 **STATE: DONE** — final.lmp passed every check
 
-Generated 2026-08-12 13:55 UTC by the `forcefield-opls` skill.
+Generated 2026-08-12 16:07 UTC by the `forcefield-opls` skill.
 
 ## What was asked for
 
@@ -12,7 +12,7 @@ Generated 2026-08-12 13:55 UTC by the `forcefield-opls` skill.
 | input size | 158 atoms (80 heavy), C68H78F2O2S8 |
 | input sha256 | `a2109d070152402e…` |
 | mode | AS-IS — the input file was parameterized exactly as given |
-| route | WHOLE — 158 atoms <= 200, one LigParGen run |
+| route | WHOLE — 158 atoms; designer said: whole-molecule LigParGen (atoms <= 200) |
 | charge model | CM1A-LBCC (molagent.json) |
 | improper style | cvff — as LigParGen produces them (K, d, n) |
 | BOSS opt level | 0 |

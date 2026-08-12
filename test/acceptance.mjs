@@ -649,6 +649,134 @@ check("A22", "--force-fragment on a small molecule refuses instead of crashing",
   return `refuses without a cap; with --max-fragment-atoms 120 it carves ${pl.fragments.length} real fragments`;
 });
 
+// helper: a config + env for driving plan.py directly
+function ffEnv() {
+  const cfgDir = mkdtempSync(join(tmpdir(), "molagent-ff2-cfg-"));
+  writeFileSync(join(cfgDir, "molagent.json"), JSON.stringify({
+    runner: { mode: "slurm", slurm: { default_partition: "standard" } } }));
+  return { cfgDir, env: { ...process.env, MOLAGENT_PKG_ROOT: PKG,
+                          MOLAGENT_EFFECTIVE_CONFIG: join(cfgDir, "molagent.json") } };
+}
+function runPlanRaw(env, argv) {
+  try { return { rc: 0, out: execFileSync("python3", [join(FFS, "plan.py"), ...argv],
+                                          { env, encoding: "utf8" }) }; }
+  catch (e) { return { rc: e.status, out: (e.stdout || "") + (e.stderr || "") }; }
+}
+
+check("A23", "a non-mol2 input must go through prep, and the prep must match it", () => {
+  const { cfgDir, env } = ffEnv();
+  const out = mkdtempSync(join(tmpdir(), "molagent-prep-"));
+  const mol2 = join(PKG, "skills/opls-pipeline/examples/inputs/pm6.mol2");
+  // a stand-in for a user's non-mol2 file
+  const fake = join(out, "thing.pdb");
+  writeFileSync(fake, "REMARK not really a pdb\nEND\n");
+
+  // 1. no prep yet -> refuse, and name the exact command to run
+  let r = runPlanRaw(env, [fake, join(out, "d"), "--improper-style", "harmonic"]);
+  assert(r.rc === 10, `expected NEEDS_INPUT (10), got ${r.rc}`);
+  assert(/opls\.sh prep /.test(r.out), "does not tell the caller to run prep");
+  assert(/login node/.test(r.out), "does not say why it cannot convert here");
+  assert(!existsSync(join(out, "d", "work", "design.json")), "work was done anyway");
+
+  // 2. a prep.json from a DIFFERENT file must not be accepted
+  const d = join(out, "d");
+  mkdirSync(join(d, "prepared"), { recursive: true });
+  const conv = join(d, "prepared", "input.converted.mol2");
+  writeFileSync(conv, readFileSync(mol2, "utf8"));
+  const writePrep = (sha, orders) => writeFileSync(join(d, "prep.json"), JSON.stringify({
+    schema: 1, source: { path: fake, format: "pdb", sha256: sha }, mol2: conv,
+    converted: true, bond_orders: orders, atoms: 158, heavy: 80, hydrogens: 78,
+    smiles: "c1ccccc1", formula: "C68H78F2O2S8", net_charge: 0 }));
+  writePrep("0".repeat(64), "read");
+  r = runPlanRaw(env, [fake, d, "--improper-style", "harmonic"]);
+  assert(r.rc === 10, "a prep from a different input was accepted");
+  assert(/different input|has changed/.test(r.out), "does not explain the mismatch");
+
+  // 3. a matching prep -> proceeds, and records where the structure came from
+  const sha = execFileSync("python3", ["-c",
+    "import hashlib,sys;print(hashlib.sha256(open(sys.argv[1],'rb').read()).hexdigest())",
+    fake], { encoding: "utf8" }).trim();
+  writePrep(sha, "read");
+  r = runPlanRaw(env, [fake, d, "--improper-style", "harmonic"]);
+  assert(r.rc === 0, `a matching prep was rejected:\n${r.out}`);
+  const pl = JSON.parse(readFileSync(join(d, "plan.json"), "utf8"));
+  assert(pl.provenance.converted === true, "provenance does not record the conversion");
+  assert(pl.provenance.source_format === "pdb", "provenance lost the source format");
+  assert(pl.structure.atoms === 158, "planned against the wrong structure");
+  rmSync(cfgDir, { recursive: true, force: true });
+  rmSync(out, { recursive: true, force: true });
+  return "prep required, sha-matched, and its provenance carried into the plan";
+});
+
+check("A24", "perceived bond orders are not used until the user confirms them", () => {
+  const { cfgDir, env } = ffEnv();
+  const out = mkdtempSync(join(tmpdir(), "molagent-perc-"));
+  const d = join(out, "d");
+  const fake = join(out, "thing.pdb");
+  writeFileSync(fake, "REMARK not really a pdb\nEND\n");
+  mkdirSync(join(d, "prepared"), { recursive: true });
+  const conv = join(d, "prepared", "input.converted.mol2");
+  writeFileSync(conv, readFileSync(join(PKG, "skills/opls-pipeline/examples/inputs/pm6.mol2"), "utf8"));
+  const sha = execFileSync("python3", ["-c",
+    "import hashlib,sys;print(hashlib.sha256(open(sys.argv[1],'rb').read()).hexdigest())",
+    fake], { encoding: "utf8" }).trim();
+  writeFileSync(join(d, "prep.json"), JSON.stringify({
+    schema: 1, source: { path: fake, format: "pdb", sha256: sha }, mol2: conv,
+    converted: true, bond_orders: "perceived", atoms: 158, heavy: 80, hydrogens: 78,
+    smiles: "CCO", formula: "C68H78F2O2S8", net_charge: 0 }));
+
+  // pdb and xyz carry no bond orders, so they were inferred from geometry.
+  // Two toolkits agreeing is not proof; they can infer the same wrong thing.
+  let r = runPlanRaw(env, [fake, d, "--improper-style", "harmonic"]);
+  assert(r.rc === 10, `expected NEEDS_INPUT (10), got ${r.rc}`);
+  assert(/PERCEIVED/.test(r.out), "does not say the orders were perceived");
+  for (const must of ["C68H78F2O2S8", "CCO", "158"])
+    assert(r.out.includes(must), `the confirmation omits ${must}`);
+  assert(/--confirm-perceived/.test(r.out), "does not say how to confirm");
+  assert(!existsSync(join(d, "work", "design.json")), "work was done before confirmation");
+
+  r = runPlanRaw(env, [fake, d, "--improper-style", "harmonic", "--confirm-perceived"]);
+  assert(r.rc === 0, `confirmation was not accepted:\n${r.out}`);
+  const pl = JSON.parse(readFileSync(join(d, "plan.json"), "utf8"));
+  assert(pl.provenance.bond_orders === "perceived", "the plan forgets they were perceived");
+  rmSync(cfgDir, { recursive: true, force: true });
+  rmSync(out, { recursive: true, force: true });
+  return "refused until confirmed, formula/SMILES/atom count shown, and still recorded afterwards";
+});
+
+check("A25", "the bridge radius is reduced only when it has to be, and reported", () => {
+  const { cfgDir, env } = ffEnv();
+  const out = mkdtempSync(join(tmpdir(), "molagent-rad-"));
+  const input = join(PKG, "skills/opls-pipeline/examples/inputs/IEICO-4F.mol2");
+
+  // A molecule that already worked must be untouched: first radius, no reduction.
+  let r = runPlanRaw(env, [input, join(out, "a"), "--improper-style", "harmonic"]);
+  assert(r.rc === 0, `plan failed: ${r.out}`);
+  const pl = JSON.parse(readFileSync(join(out, "a", "plan.json"), "utf8"));
+  assert(pl.bridge_radius === pl.bridge_radius_default,
+         `radius changed for a molecule that did not need it: ${pl.bridge_radius}`);
+  assert(pl.bridge_radius_reduced === false, "reported as reduced when it was not");
+  // coverage is what makes a reduced radius safe, so it must be recorded
+  for (const k of ["atom", "bond", "angle"]) {
+    assert(pl.coverage && pl.coverage[k], `coverage for ${k} not recorded`);
+    assert(pl.coverage[k][0] === pl.coverage[k][1],
+           `${k} coverage incomplete: ${pl.coverage[k].join("/")}`);
+  }
+
+  // When nothing can work, every radius must be reported with its reason
+  // rather than one vague failure.
+  r = runPlanRaw(env, [input, join(out, "b"), "--improper-style", "harmonic",
+                       "--force-fragment", "--max-fragment-atoms", "40"]);
+  assert(r.rc === 10, `expected NEEDS_INPUT (10), got ${r.rc}`);
+  const radii = (r.out.match(/radius \d+\s+->/g) || []).length;
+  assert(radii >= 5, `only ${radii} radii reported; all of them should be`);
+  assert(/BRIDGE/.test(r.out) || /cannot be fragmented/.test(r.out),
+         "does not explain what actually blocked it");
+  rmSync(cfgDir, { recursive: true, force: true });
+  rmSync(out, { recursive: true, force: true });
+  return "unchanged when it fits; every radius and its reason reported when nothing fits";
+});
+
 // ─── report ──────────────────────────────────────────────────────────────────
 console.log("\nmolagent acceptance suite (§6)\n" + "─".repeat(72));
 for (const r of results) {

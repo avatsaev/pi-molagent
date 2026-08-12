@@ -36,6 +36,17 @@ SCHEMA = 1
 # hydrogens included, because that is what the designer counts and what BOSS
 # actually chokes on. If the whole attempt still fails at run time, the job
 # refragments and carries on without asking.
+# Bridge growth radius, tried in this fixed order. 8 is 08_auto_design.py's own
+# default, so a molecule that already worked takes the first value and nothing
+# changes for it.
+#
+# Stepping down is safe because 04_preflight_cuts.py verifies COVERAGE
+# independently of size: it counts how many atoms, bonds and angles the fragment
+# set actually spans. Too small a bridge loses angles and fails -- observed at
+# radius 3 on a real molecule, 418 of 420 angles covered. So any radius that
+# passes preflight is a complete design, not a cheaper one.
+BRIDGE_RADII = [8, 6, 5, 4, 3]
+
 FORMAT_KEYS = ["lammps", "gromacs", "openmm", "charmm", "tinker",
                "q", "desmond", "xplor", "pqr", "boss"]
 
@@ -205,6 +216,9 @@ def build_argparser():
     ap.add_argument("--junction-dihedral", type=float, default=0.0)
     ap.add_argument("--seed", type=int, default=42)
 
+    ap.add_argument("--confirm-perceived", action="store_true",
+                    help="the user has confirmed the bond orders perceived from a "
+                         "format that carries none (pdb/xyz)")
     ap.add_argument("--force-fragment", action="store_true",
                     help="fragment even if the molecule fits the whole route")
     ap.add_argument("--max-fragment-atoms", type=int, default=None,
@@ -294,6 +308,89 @@ def route_reason(design_txt, route, args, n_atoms):
     return f"{n_atoms} atoms; designer said: {said}"
 
 
+def resolve_structure_source(src, outdir, args):
+    """Return (mol2 to work from, provenance dict).
+
+    A .mol2 is used directly, exactly as today. Anything else has to come
+    through `prep`, which runs OpenBabel and RDKit in a scheduler job because
+    neither may run on a login node.
+
+    Conversion targets mol2 and never xyz. xyz carries no bonds at all, and
+    bond orders are what LigParGen types from, what VMD builds angles,
+    dihedrals and impropers from, and what the identity check compares. Going
+    through xyz would discard the only thing that matters here.
+    """
+    prep_path = Path(outdir) / "prep.json"
+
+    if src.suffix.lower() == ".mol2":
+        return src, {"source_format": "mol2", "converted": False,
+                     "bond_orders": "read", "prep": None}
+
+    if not prep_path.is_file():
+        raise Need(
+            f"This input is a '{src.suffix.lstrip('.')}' file, not a mol2, so it has to be",
+            "converted first. That needs OpenBabel and RDKit, which may not run on a",
+            "login node, so it happens in a short scheduler job.",
+            "",
+            "Run this, wait for it to finish, then re-run plan unchanged:",
+            "",
+            f"    opls.sh prep {src} {outdir}",
+            "",
+            "Nothing was submitted by this command.")
+
+    prep = json.loads(prep_path.read_text())
+    if prep.get("source", {}).get("sha256") != sha256_of(src):
+        raise Need(
+            "The prepared file in this directory came from a different input, or the",
+            "input has changed since it was prepared.",
+            f"    prepared from : {prep.get('source', {}).get('path')}",
+            f"    asked for now : {src}",
+            "",
+            "Re-run prep on the current file:",
+            f"    opls.sh prep {src} {outdir}")
+
+    mol2 = Path(prep["mol2"])
+    if not mol2.is_file():
+        raise Need(f"prep.json points at {mol2}, which does not exist.",
+                   f"Re-run:  opls.sh prep {src} {outdir}")
+
+    prov = {"source_format": prep["source"]["format"],
+            "converted": prep["converted"],
+            "bond_orders": prep["bond_orders"],
+            "prep": str(prep_path),
+            "formula": prep.get("formula"),
+            "net_charge": prep.get("net_charge"),
+            "smiles": prep.get("smiles"),
+            "hydrogens": prep.get("hydrogens")}
+
+    # Formats without bond orders had them inferred from geometry. That is
+    # invented chemistry: the InChI cross-check only proves the two toolkits
+    # agreed, and two toolkits can agree on the same wrong answer. So the user
+    # confirms the molecule before any compute is spent on it.
+    if prep["bond_orders"] == "perceived" and not args.confirm_perceived:
+        nh = prep.get("hydrogens", 0)
+        raise Need(
+            f"This input is a '{prep['source']['format']}' file, which carries no bond orders.",
+            "They were PERCEIVED from the geometry, not read from the file.",
+            "",
+            "Show the user exactly this and ask whether it is the molecule they mean:",
+            "",
+            f"    formula     {prep.get('formula')}",
+            f"    net charge  {prep.get('net_charge')}",
+            f"    atoms       {prep.get('atoms')} total, {nh} hydrogen"
+            + ("  <-- NO HYDROGENS: the file has none and none were added" if nh == 0 else ""),
+            f"    SMILES      {prep.get('smiles')}",
+            "",
+            "    converted file: " + str(mol2),
+            "",
+            "RDKit and OpenBabel agreed on this, but agreement is not proof: both can",
+            "perceive the same wrong bond orders from the same geometry. Aromatic rings,",
+            "conjugated backbones and carboxylates are where it goes wrong.",
+            "",
+            "Only once the user has confirmed it, re-run plan with --confirm-perceived")
+    return mol2, prov
+
+
 def resolve_improper_style(args):
     """No default, by design.
 
@@ -353,6 +450,9 @@ def write_state(outdir, state, detail=""):
 
 
 def emit_needs(outdir, plan, need_lines):
+    # A need may carry an embedded table; split it so every printed line keeps
+    # the NEED: prefix and the block stays copy-pasteable to the user.
+    need_lines = [ln for block in need_lines for ln in str(block).split("\n")]
     plan["needs"] = need_lines
     (Path(outdir) / "plan.json").write_text(json.dumps(plan, indent=2) + "\n")
     write_state(outdir, "NEEDS_INPUT", need_lines[0] if need_lines else "")
@@ -411,54 +511,106 @@ def step_polymer(paths, monomer, poly, work, logs):
     return built
 
 
-def step_design(paths, src, work, logs, force_fragment, max_fragment_atoms=None):
+def _design_once(paths, src, work, logs, force_fragment, max_fragment_atoms, radius):
     design_json = work / "design.json"
-    cmd = ["python3", paths["opls"] / "08_auto_design.py", src, design_json]
+    cmd = ["python3", paths["opls"] / "08_auto_design.py", src, design_json,
+           "--radius", radius]
     if force_fragment:
         cmd.append("--force-fragment")
-    env = None
-    if max_fragment_atoms:
-        env = dict(os.environ, OPLS_FRAG_HARDCAP=str(max_fragment_atoms))
+    env = dict(os.environ, OPLS_FRAG_HARDCAP=str(max_fragment_atoms)) \
+        if max_fragment_atoms else None
     rc, txt = run(cmd, logs / "design.log", env=env)
-    if rc != 0 or not design_json.exists():
-        die(3, "ERROR: auto-design failed.", txt.rstrip(),
-               f"       see {logs / 'design.log'}")
-    design = json.loads(design_json.read_text())
-    names = [f["name"] for f in design["fragments"]]
-    route = "whole" if names == ["whole"] else "fragmented"
-
-    # A fragmented design whose single fragment carries no cuts is not a design.
-    # --force-fragment only skips the whole attempt; it does not lower the cut
-    # gate, so a molecule below that gate comes back as one uncut piece. Carving
-    # then produces no _info.json, and the stitcher aborts on a missing --frag.
-    if route == "fragmented" and len(design["fragments"]) == 1 \
-            and not design["fragments"][0]["cuts"]:
-        raise Need(
-            "The fragmented route was requested, but the designer found nothing to cut:",
-            "it returned one fragment covering the whole molecule with zero cuts.",
-            "That cannot be stitched, so nothing was submitted.",
-            "",
-            "--force-fragment only skips the whole-molecule attempt. It does not lower",
-            "the cut-selection gate, so a molecule already under that gate comes back",
-            "in one piece.",
-            "",
-            "Ask the user which they want:",
-            "  (a) drop --force-fragment and let it take the whole route, or",
-            "  (b) add --max-fragment-atoms <N> below the molecule's atom count",
-            "      to force real cuts (this is how the whole-vs-fragmented",
-            "      comparison is run on one molecule).")
-    return design, design_json, route, txt
+    return rc, txt, design_json
 
 
-def step_preflight_cuts(paths, design_json, logs):
-    rc, txt = run(["python3", paths["opls"] / "04_preflight_cuts.py", design_json],
-                  logs / "preflight_cuts.log")
-    if "PREFLIGHT: PASS" not in txt:
-        die(3, "ERROR: the chosen fragment cuts did not pass preflight.",
-               "       Nothing was submitted.",
-               f"       Read the # ERRORS block in {logs / 'preflight_cuts.log'}",
-               "       and report it to the user. Do not hand-edit the cut list.")
-    return txt
+def _coverage(preflight_txt):
+    out = {}
+    for kind in ("ATOM", "BOND", "ANGLE"):
+        m = re.search(rf"^# {kind} COVERAGE: (\d+)/(\d+)", preflight_txt, re.M)
+        if m:
+            out[kind.lower()] = (int(m.group(1)), int(m.group(2)))
+    return out
+
+
+def step_design(paths, src, work, logs, force_fragment, max_fragment_atoms=None):
+    """Design the fragmentation, reducing the bridge radius until it passes.
+
+    The default radius leaves a bridge that overshoots the preflight size cap on
+    some topologies -- a molecule whose ring systems are joined by only one or
+    two bonds grows a bridge spanning both of them. Reducing the radius shrinks
+    the bridge; preflight then checks that the smaller fragment set still covers
+    every atom, bond and angle, so a pass is a pass on the merits.
+    """
+    attempts = []
+    for radius in BRIDGE_RADII:
+        rc, dtxt, design_json = _design_once(
+            paths, src, work, logs, force_fragment, max_fragment_atoms, radius)
+        if rc != 0 or not design_json.exists():
+            reason = "design failed"
+            m = re.search(r"^RuntimeError: (.+)$", dtxt, re.M)
+            if m:
+                reason = m.group(1)
+            attempts.append((radius, False, reason))
+            continue
+
+        ptxt = run(["python3", paths["opls"] / "04_preflight_cuts.py", design_json],
+                   logs / "preflight_cuts.log")[1]
+        if "PREFLIGHT: PASS" in ptxt:
+            design = json.loads(design_json.read_text())
+            names = [f["name"] for f in design["fragments"]]
+            route = "whole" if names == ["whole"] else "fragmented"
+
+            # A fragmented design whose single fragment carries no cuts is not a
+            # design. --force-fragment only skips the whole attempt; it does not
+            # lower the cut gate, so a molecule below that gate comes back as one
+            # uncut piece. Carving then writes no _info.json and the stitcher
+            # aborts on a missing --frag.
+            if route == "fragmented" and len(design["fragments"]) == 1 \
+                    and not design["fragments"][0]["cuts"]:
+                raise Need(
+                    "The fragmented route was requested, but the designer found nothing to cut:",
+                    "it returned one fragment covering the whole molecule with zero cuts.",
+                    "That cannot be stitched, so nothing was submitted.",
+                    "",
+                    "--force-fragment only skips the whole-molecule attempt. It does not lower",
+                    "the cut-selection gate, so a molecule already under that gate comes back",
+                    "in one piece.",
+                    "",
+                    "Ask the user which they want:",
+                    "  (a) drop --force-fragment and let it take the whole route, or",
+                    "  (b) add --max-fragment-atoms <N> below the molecule's atom count",
+                    "      to force real cuts (this is how the whole-vs-fragmented",
+                    "      comparison is run on one molecule).")
+            return design, design_json, route, dtxt, radius, attempts, _coverage(ptxt)
+
+        errs = re.findall(r"^  \[(\S+)\] (.+)$", ptxt, re.M)
+        cov = _coverage(ptxt)
+        lost = [f"{k} {v[0]}/{v[1]}" for k, v in cov.items() if v[0] != v[1]]
+        why = "; ".join(f"{a}: {b}" for a, b in errs[:2]) or "size limits met"
+        if lost:
+            why = (why + "; " if errs else "") + "incomplete coverage (" + ", ".join(lost) + ")"
+        attempts.append((radius, False, why))
+
+    tried = "\n".join(f"    radius {r:<2} -> {why}" for r, _, why in attempts)
+    raise Need(
+        "This molecule cannot be fragmented within the size limits.",
+        "",
+        "The cut-selection is not the problem; the BRIDGE is. A bridge covers the",
+        "chemistry around a cut, and on a molecule whose ring systems are joined by",
+        "only one or two bonds it grows to span both of them.",
+        "",
+        "Every bridge radius was tried:",
+        tried,
+        "",
+        "A bridge above the cap cannot go to LigParGen: BOSS fails silently above",
+        "roughly 200 atoms, returning success and writing empty files. A smaller",
+        "radius is not available either -- preflight reports the coverage it loses.",
+        "",
+        "Report this to the user. Do not raise the cap and do not hand-edit the cut",
+        "list. What can be done instead:",
+        "  (a) parameterize a smaller representative fragment of this molecule, or",
+        "  (b) if it is a polymer, supply the monomer with --head/--tail and a small",
+        "      --n-monomers instead of the assembled structure.")
 
 
 def step_carve(paths, design, work, logs):
@@ -511,21 +663,24 @@ def main():
     src = Path(args.input).expanduser()
     if not src.is_file():
         die(2, f"ERROR: input file not found: {src}")
-    if src.suffix.lower() != ".mol2":
-        die(2, f"ERROR: input must be a .mol2 (got '{src.suffix}').",
-               "       This skill parameterizes a Tripos mol2 with real bond orders.",
-               "       xyz/pdb carry none and would be perceived, not read.")
     src = src.resolve()
-
-    in_atoms = parse_mol2_atoms(src)
-    if not in_atoms:
-        die(3, f"ERROR: no parseable @<TRIPOS>ATOM block in {src}.",
-               "       Ask the user for a valid Tripos mol2.")
 
     outdir = Path(args.outdir).expanduser().resolve()
     work, logs, jobdir = outdir / "work", outdir / "logs", outdir / ".job"
     for d in (outdir, logs, jobdir):
         d.mkdir(parents=True, exist_ok=True)
+
+    prep_stub = {"schema": SCHEMA, "skill": "forcefield-opls",
+                 "config_path": cfg_path, "outdir": str(outdir), "needs": []}
+    try:
+        mol2_src, prov = resolve_structure_source(src, outdir, args)
+    except Need as n:
+        emit_needs(outdir, prep_stub, n.lines)
+
+    in_atoms = parse_mol2_atoms(mol2_src)
+    if not in_atoms:
+        die(3, f"ERROR: no parseable @<TRIPOS>ATOM block in {mol2_src}.",
+               "       Ask the user for a valid Tripos mol2.")
 
     molname = args.name or safe_name(src.stem)
     resname = (args.resname or derive_resname(molname)).upper()
@@ -536,6 +691,7 @@ def main():
         "schema": SCHEMA,
         "skill": "forcefield-opls",
         "config_path": cfg_path,
+        "provenance": prov,
         "input": {
             "path": str(src),
             "sha256": sha256_of(src),
@@ -568,11 +724,20 @@ def main():
 
     # Work directory is rebuilt from scratch every plan. A plan that inherits
     # leftovers from a previous route is how stale fragments get resubmitted.
+    #
+    # prep's output deliberately lives in <outdir>/prepared/, not here, so it
+    # survives this. Assert that rather than trust it: pointing the structure
+    # source into a directory that is about to be deleted fails later, in
+    # sanitize, with a confusing message about a missing file.
+    if work in Path(mol2_src).parents:
+        die(3, f"ERROR: the structure source {mol2_src} is inside the work directory,",
+               "       which this step rebuilds from scratch. This is a bug in the skill,",
+               "       not something to work around. Report it.")
     if work.exists():
         shutil.rmtree(work)
     work.mkdir(parents=True)
 
-    sanitized = step_sanitize(paths, src, work, logs)
+    sanitized = step_sanitize(paths, mol2_src, work, logs)
 
     if mode == "polymer":
         struct = step_polymer(paths, sanitized, poly, work, logs)
@@ -586,15 +751,21 @@ def main():
         "atoms": len(st_atoms),
         "heavy": sum(1 for _, _, e in st_atoms if e.upper() != "H"),
         "formula": formula_of(st_atoms),
-        "is_input": str(struct) == str(src),
+        "is_input": str(struct) == str(mol2_src),
     }
 
     try:
-        design, design_json, route, design_txt = step_design(
+        (design, design_json, route, design_txt,
+         bridge_radius, attempts, coverage) = step_design(
             paths, struct, work, logs, args.force_fragment, args.max_fragment_atoms)
     except Need as n:
         emit_needs(outdir, plan, n.lines)
     plan["max_fragment_atoms"] = args.max_fragment_atoms
+    plan["bridge_radius"] = bridge_radius
+    plan["bridge_radius_default"] = BRIDGE_RADII[0]
+    plan["bridge_radius_reduced"] = bridge_radius != BRIDGE_RADII[0]
+    plan["bridge_attempts"] = [{"radius": r, "why": w} for r, _, w in attempts]
+    plan["coverage"] = {k: list(v) for k, v in coverage.items()}
     plan["route"] = route
     plan["route_reason"] = route_reason(design_txt, route, args, len(st_atoms))
 
@@ -622,7 +793,6 @@ def main():
         formats = ["lammps"]
     plan["formats"] = formats
 
-    step_preflight_cuts(paths, design_json, logs)
     carved = step_carve(paths, design, work, logs)
 
     # Deterministic per-fragment residue codes. The validated driver used

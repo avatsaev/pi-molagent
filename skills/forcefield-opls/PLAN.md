@@ -312,7 +312,52 @@ the cut gate, and the stitcher died on a missing `--frag`. `FRAG_HARDCAP` in
 unchanged), exposed as `--max-fragment-atoms`. Without a cap the plan refuses
 with an explanation instead of crashing.
 
-### Still open, not fixed
+### Any input format, converted in a prep job
+
+`prep` converts to **mol2**, never xyz. xyz carries no bonds at all, and bond
+orders are what LigParGen types from, what VMD builds angles, dihedrals and
+impropers from, and what the identity check compares.
+
+It runs as a job because OpenBabel and RDKit cannot run on a login node. Output
+lands in `<outdir>/prepared/`, deliberately not `work/`, which `plan` rebuilds
+from scratch on every run — that cost one debugging round when the converted
+file was deleted between resolution and use. `plan` now asserts it rather than
+trusting it.
+
+Formats whose files carry bond orders (`mol2`, `mol`, `sdf`) are used as read.
+Formats that do not (`pdb`, `xyz`) have them inferred from geometry, which is
+invented chemistry, so `plan` stops and shows the perceived formula, charge,
+atom count and SMILES until the user confirms with `--confirm-perceived`.
+
+Verified on five real files: 24, 123, 210, 273 and 505 atoms across V2000 and
+PDB. Every converted formula matched an independent element count of the raw
+file, and all five InChI cross-checks passed. A V2000 counts line is fixed-width
+— `123129` is 123 atoms and 129 bonds run together — which is exactly why the
+conversion goes through OpenBabel rather than a parser written here.
+
+The strongest result: the same molecule read as a mol2 (orders read) and as a
+PDB written from it (orders perceived) produced **bit-identical** force fields,
+`TOTAL_INSTANCE_MISMATCHES = 0`. That validates the perception on that molecule;
+it does not retire the gate, because two toolkits can infer the same wrong
+orders from the same coordinates and nothing downstream would notice.
+
+### Bridge radius steps down when it has to
+
+Some topologies grow a bridge past the size cap: two ring systems joined by a
+single bond pull the whole of both into the bridge. `plan` retries at 8, 6, 5, 4,
+3 and takes the first design that passes preflight.
+
+This is not a remedy ladder of the kind removed from `polymer-builder`. There the
+loop retried until a number got smaller, with nothing checking the result. Here
+`04_preflight_cuts.py` verifies coverage independently of size: at radius 3 a real
+molecule covered 418 of 420 angles and was rejected; radius 4 covered 420/420 and
+passed. A pass is a complete design.
+
+Two molecules that previously failed now work at radius 5 and 4. One at 505 atoms
+needs 211-atom bridges at every radius, above BOSS's limit, so the plan refuses
+and lists every radius with its reason. That is a real limit of the fragmenter.
+
+### Still open, not fixed### Still open, not fixed
 
 1. **`ligpargen-from-mol/SKILL.md` mislabels its size limit** as heavy atoms when
    the cited figures are total counts. Its step-3 gate measures the wrong

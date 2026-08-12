@@ -4,7 +4,7 @@ PLAN   IEICO-4F.mol2  ->  <OUTDIR>
   mode           AS-IS — parameterizing this file exactly as given
                  (no N-mer is built. To build one, re-run with
                   --head <id> --tail <id> --n-monomers <N>)
-  route          FRAGMENTED  (244 atoms > 200, BOSS fails silently above it)
+  route          FRAGMENTED  (244 atoms; designer said: fragment + bridge)
                  5 fragments, parameterized separately then stitched:
                    fragK1            140 atoms  2 cut(s)  resname I00
                    fragK2             54 atoms  1 cut(s)  resname I01

@@ -1,10 +1,11 @@
 # forcefield-opls examples
 
-Ten real runs. Every one was produced by exactly two commands and nothing else:
+Twelve real runs. Every one was produced by these commands and nothing else:
 
 ```bash
 S="$MOLAGENT_PKG_ROOT/skills/forcefield-opls/scripts/opls.sh"
-bash "$S" plan <input.mol2> <outdir> --improper-style harmonic
+bash "$S" prep <input> <outdir>                                  # non-mol2 only
+bash "$S" plan <input> <outdir> --improper-style harmonic
 bash "$S" run  <outdir>
 ```
 
@@ -81,6 +82,27 @@ both the oxygen-bearing type is the stiffer one.
 different constants, so the answer changes the physics of every out-of-plane
 term. (`nharmonic` is a **dihedral** style; there is no `improper_style nharmonic`.)
 
+## `input_formats/` — the same molecule read two different ways
+
+`from_mol2/` reads a Tripos mol2, whose bond orders come out of the file.
+`from_pdb/` starts from `inputs/pm6_derived.pdb`, a PDB written from that same
+mol2. PDB carries **no bond orders at all**, so OpenBabel had to infer them from
+the geometry — and `plan` refused to continue until that was confirmed.
+
+| | bond orders | atom | bond | angle | dihedral | improper |
+|---|---|---:|---:|---:|---:|---:|
+| `from_mol2/` | read | 24 | 41 | 82 | 141 | 22 |
+| `from_pdb/` | **perceived** | 24 | 41 | 82 | 141 | 22 |
+
+`TOTAL_INSTANCE_MISMATCHES = 0`. The perceived orders were right here, and the
+force field is bit-identical.
+
+**That is not a licence to skip the confirmation.** It shows perception worked on
+*this* molecule. The gate exists because RDKit and OpenBabel can infer the same
+wrong orders from the same coordinates, and nothing downstream would catch it —
+the run would succeed and the numbers would be wrong. `from_pdb/prep.json`
+records `"bond_orders": "perceived"` so the provenance survives into `REPORT.md`.
+
 ## `above_the_limit/` — molecules that fragment on their own
 
 Two molecules past the designer's size limit, taking the fragmented route with no
@@ -95,6 +117,28 @@ per instance. `23_dedupe_impropers.py` merges types that share both a coefficien
 and an atom-type signature, and it runs on both routes deliberately so the two
 converge on the same minimal set. The tables above show that working: 22 types on
 both routes, at every chain length.
+
+## Bridge radius
+
+`chain_scaling/` and the rest all used the default bridge radius. Some
+topologies cannot: where two ring systems are joined by a single bond, the
+bridge around that cut grows to span both of them and overshoots the size cap.
+
+`plan` then steps the radius down (8, 6, 5, 4, 3) and takes the first design
+that passes preflight. That is safe because preflight checks **coverage**
+independently of size — on one real molecule radius 3 covered only 418 of 420
+angles and was rejected, while radius 4 covered 420/420 and passed. A radius
+that passes is a complete design, not a cheaper one.
+
+Verified on a molecule outside this tree: reading it as a native mol2 (radius 8)
+and as a converted V2000 `.mol` with a different atom ordering (radius 4)
+produced the same 21/32/62/102/20 type counts and identical pair, bond, angle
+and dihedral parameter sets.
+
+When no radius works the plan refuses and lists all five with their reasons.
+One 505-atom molecule needed 211-atom bridges at every radius; BOSS fails above
+roughly 200, so that molecule is simply out of reach of the fragmenter, and
+saying so is the correct outcome.
 
 ## Two bugs these runs exposed
 

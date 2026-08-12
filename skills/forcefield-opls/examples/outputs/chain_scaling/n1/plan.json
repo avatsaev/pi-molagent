@@ -2,6 +2,12 @@
   "schema": 1,
   "skill": "forcefield-opls",
   "config_path": "$HOME/.pi/agent/molagent.json",
+  "provenance": {
+    "source_format": "mol2",
+    "converted": false,
+    "bond_orders": "read",
+    "prep": null
+  },
   "input": {
     "path": "$MOLAGENT_PKG_ROOT/skills/opls-pipeline/examples/inputs/pm6.mol2",
     "sha256": "a2109d070152402e1bacbf40e57b46b8c1fdd4ccca2a55b7e58f24c3eeab1e8d",
@@ -39,8 +45,26 @@
     "is_input": false
   },
   "max_fragment_atoms": null,
+  "bridge_radius": 8,
+  "bridge_radius_default": 8,
+  "bridge_radius_reduced": false,
+  "bridge_attempts": [],
+  "coverage": {
+    "atom": [
+      158,
+      158
+    ],
+    "bond": [
+      167,
+      167
+    ],
+    "angle": [
+      308,
+      308
+    ]
+  },
   "route": "whole",
-  "route_reason": "158 atoms <= 200, one LigParGen run",
+  "route_reason": "158 atoms; designer said: whole-molecule LigParGen (atoms <= 200)",
   "formats_source": "molagent.json",
   "formats": [
     "lammps"

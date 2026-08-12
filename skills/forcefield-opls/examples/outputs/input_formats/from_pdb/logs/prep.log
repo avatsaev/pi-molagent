@@ -1,0 +1,33 @@
+=== prep start: 2026-08-12T16:12:20Z ===
+input: <INPUTS>/pm6_from_pdb.pdb
+format: pdb   bond orders: perceived
+converting pdb -> mol2 with OpenBabel
+      1 molecule converted
+atoms: 158 total, 80 heavy, 78 hydrogen
+
+identity cross-check (RDKit + OpenBabel InChI)
+      === Dual-tool molecular identity check ===
+      Input:           <OUTDIR>/prepared/input.converted.mol2
+      
+      PATH A — OpenBabel direct:
+        SMILES:        c1sc(cc1)c1c2c(c(s1)c1sc(cc1)c1sc3c(c1)c(c1c(c3c3cc(c(s3)C[C@@H](CCCC)CC)F)ccs1)c1cc(c(s1)C[C@@H](CCCC)CC)F)C(=O)c1c(C2=O)c(sc1C[C@@H](CCCC)CC)C[C@@H](CCCC)CC
+        InChI:         InChI=1S/C68H78F2O2S8/c1-9-17-22-39(13-5)32-50-45(69)37-55(76-50)57-43-29-31-74-65(43)58(56-38-46(70)51(77-56)33-40(14-6)23-18-10-2)44-36-52(79-66(44)57)47-27-28-49(75-47)68-62-61(67(80-68)48-26-21-30-73-48)63(71)59-53(34-41(15-7)24-19-11-3)78-54(60(59)64(62)72)35-42(16-8)25-20-12-4/h21,26-31,36-42H,9-20,22-25,32-35H2,1-8H3/t39-,40-,41-,42-/m1/s1
+      
+      PATH B — RDKit (direct mol2 read where possible, else via OB→SDF):
+        SMILES:        [H]c1sc(-c2sc(-c3sc(-c4sc5c(-c6sc(C([H])([H])[C@]([H])(C([H])([H])C([H])([H])[H])C([H])([H])C([H])([H])C([H])([H])C([H])([H])[H])c(F)c6[H])c6c([H])c([H])sc6c(-c6sc(C([H])([H])[C@]([H])(C([H])([H])C([H])([H])[H])C([H])([H])C([H])([H])C([H])([H])C([H])([H])[H])c(F)c6[H])c5c4[H])c([H])c3[H])c3c2C(=O)c2c(C([H])([H])[C@]([H])(C([H])([H])C([H])([H])[H])C([H])([H])C([H])([H])C([H])([H])C([H])([H])[H])sc(C([H])([H])[C@]([H])(C([H])([H])C([H])([H])[H])C([H])([H])C([H])([H])C([H])([H])C([H])([H])[H])c2C3=O)c([H])c1[H]
+        InChI:         InChI=1S/C68H78F2O2S8/c1-9-17-22-39(13-5)32-50-45(69)37-55(76-50)57-43-29-31-74-65(43)58(56-38-46(70)51(77-56)33-40(14-6)23-18-10-2)44-36-52(79-66(44)57)47-27-28-49(75-47)68-62-61(67(80-68)48-26-21-30-73-48)63(71)59-53(34-41(15-7)24-19-11-3)78-54(60(59)64(62)72)35-42(16-8)25-20-12-4/h21,26-31,36-42H,9-20,22-25,32-35H2,1-8H3/t39-,40-,41-,42-/m1/s1
+        Formula:       C68H78F2O2S8
+        Formal charge: 0
+        Atoms (incl H): 158
+      
+      CLEAN SMILES (InChI roundtrip, safe to feed LigParGen):
+        CCCC[C@@H](CC)Cc1sc(-c2c3cc(-c4ccc(-c5sc(-c6cccs6)c6c5C(=O)c5c(C[C@H](CC)CCCC)sc(C[C@H](CC)CCCC)c5C6=O)s4)sc3c(-c3cc(F)c(C[C@H](CC)CCCC)s3)c3ccsc23)cc1F
+      
+      VERDICT: ✅ InChI MATCH — molecule unambiguously identified
+      USE_SMILES: CCCC[C@@H](CC)Cc1sc(-c2c3cc(-c4ccc(-c5sc(-c6cccs6)c6c5C(=O)c5c(C[C@H](CC)CCCC)sc(C[C@H](CC)CCCC)c5C6=O)s4)sc3c(-c3cc(F)c(C[C@H](CC)CCCC)s3)c3ccsc23)cc1F
+      USE_FORMULA: C68H78F2O2S8
+      USE_CHARGE: 0
+
+PREP_JSON=<OUTDIR>/prep.json
+MOL2=<OUTDIR>/prepared/input.converted.mol2
+=== prep end: 2026-08-12T16:12:22Z ===

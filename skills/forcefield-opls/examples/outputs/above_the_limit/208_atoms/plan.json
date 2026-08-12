@@ -2,6 +2,12 @@
   "schema": 1,
   "skill": "forcefield-opls",
   "config_path": "$HOME/.pi/agent/molagent.json",
+  "provenance": {
+    "source_format": "mol2",
+    "converted": false,
+    "bond_orders": "read",
+    "prep": null
+  },
   "input": {
     "path": "$MOLAGENT_PKG_ROOT/skills/opls-pipeline/examples/inputs/bo.mol2",
     "sha256": "e78a49e5516011c6bad26dc8a2bdde66af966df85a0a15f52f458264213e777a",
@@ -28,8 +34,26 @@
     "is_input": false
   },
   "max_fragment_atoms": null,
+  "bridge_radius": 8,
+  "bridge_radius_default": 8,
+  "bridge_radius_reduced": false,
+  "bridge_attempts": [],
+  "coverage": {
+    "atom": [
+      208,
+      208
+    ],
+    "bond": [
+      219,
+      219
+    ],
+    "angle": [
+      408,
+      408
+    ]
+  },
   "route": "fragmented",
-  "route_reason": "208 atoms > 200, BOSS fails silently above it",
+  "route_reason": "208 atoms; designer said: fragment + bridge",
   "formats_source": "molagent.json",
   "formats": [
     "lammps"

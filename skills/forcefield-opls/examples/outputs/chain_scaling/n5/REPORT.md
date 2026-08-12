@@ -2,7 +2,7 @@
 
 **STATE: DONE** — final.lmp passed every check
 
-Generated 2026-08-12 13:58 UTC by the `forcefield-opls` skill.
+Generated 2026-08-12 16:10 UTC by the `forcefield-opls` skill.
 
 ## What was asked for
 
@@ -14,7 +14,7 @@ Generated 2026-08-12 13:58 UTC by the `forcefield-opls` skill.
 | mode | POLYMER — 5-mer built from HEAD=106 TAIL=1 (both supplied by the user) |
 | geometry | regio=ht, tacticity=iso, junction dihedral=0°, seed=42 |
 | parameterized | 782 atoms, C340H382F10O10S40 |
-| route | FRAGMENTED — 782 atoms > 200, BOSS fails silently above it |
+| route | FRAGMENTED — 782 atoms; designer said: fragment + bridge |
 | charge model | CM1A-LBCC (molagent.json) |
 | improper style | harmonic — OPLS override, K=86.6 or 136.4 when any of the four atoms is O, chi0=0 |
 | BOSS opt level | 0 |
