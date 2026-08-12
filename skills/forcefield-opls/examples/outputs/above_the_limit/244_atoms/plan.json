@@ -1,0 +1,85 @@
+{
+  "schema": 1,
+  "skill": "forcefield-opls",
+  "config_path": "$HOME/.pi/agent/molagent.json",
+  "input": {
+    "path": "$MOLAGENT_PKG_ROOT/skills/opls-pipeline/examples/inputs/IEICO-4F.mol2",
+    "sha256": "c6c6c4edf5c072400da34f65ec377f7d02e782b5f5976aec0d12016c4d270757",
+    "atoms": 244,
+    "heavy": 130,
+    "formula": "C114H114F4N4O4S4"
+  },
+  "outdir": "<OUTDIR>",
+  "molname": "IEICO-4F",
+  "resname": "IEI",
+  "needs": [],
+  "mode": "as-is",
+  "improper_style": "harmonic",
+  "charge_model": "CM1A-LBCC",
+  "charge_model_source": "molagent.json",
+  "opt": 0,
+  "opt_source": "default",
+  "polymer": null,
+  "structure": {
+    "path": "<OUTDIR>/work/IEICO-4F.sanitized.mol2",
+    "atoms": 244,
+    "heavy": 130,
+    "formula": "C114H114F4N4O4S4",
+    "is_input": false
+  },
+  "max_fragment_atoms": null,
+  "route": "fragmented",
+  "route_reason": "244 atoms > 200, BOSS fails silently above it",
+  "formats_source": "molagent.json",
+  "formats": [
+    "lammps"
+  ],
+  "fragments": [
+    {
+      "name": "fragK1",
+      "mol2": "<OUTDIR>/work/fragK1.mol2",
+      "atoms": 140,
+      "n_cuts": 2,
+      "resname": "I00"
+    },
+    {
+      "name": "fragK2",
+      "mol2": "<OUTDIR>/work/fragK2.mol2",
+      "atoms": 54,
+      "n_cuts": 1,
+      "resname": "I01"
+    },
+    {
+      "name": "fragK3",
+      "mol2": "<OUTDIR>/work/fragK3.mol2",
+      "atoms": 54,
+      "n_cuts": 1,
+      "resname": "I02"
+    },
+    {
+      "name": "fragJ1",
+      "mol2": "<OUTDIR>/work/fragJ1.mol2",
+      "atoms": 118,
+      "n_cuts": 22,
+      "resname": "I03"
+    },
+    {
+      "name": "fragJ2",
+      "mol2": "<OUTDIR>/work/fragJ2.mol2",
+      "atoms": 118,
+      "n_cuts": 22,
+      "resname": "I04"
+    }
+  ],
+  "slurm": {
+    "mode": "slurm",
+    "partition": "high_priority",
+    "account": "jlbredas",
+    "qos": "user_qos_jlbredas",
+    "submitter": "sbatch",
+    "time": "01:40:00",
+    "mem": "8gb"
+  },
+  "design_json": "<OUTDIR>/work/design.json",
+  "workdir": "<OUTDIR>/work"
+}

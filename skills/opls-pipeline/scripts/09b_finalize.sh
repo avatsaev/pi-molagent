@@ -76,7 +76,7 @@ if [ "$IS_WHOLE" = "yes" ]; then
     # correct central atoms). After topology perception, rename atom types
     # to chem-env names so 11_apply_ff can match against FF.txt keys.
     bash "$SCRIPTS/15_vmd_whole_typed.sh" "$INPUT_MOL2" \
-        "$COMPDIR/mol2/whole.mol2" "$WORKDIR/final.data" 70 \
+        "$COMPDIR/mol2/whole.mol2" "$WORKDIR/final.data" \
         > "$WORKDIR/vmd.log" 2>&1
     python3 "$SCRIPTS/11_apply_ff.py" "$WORKDIR/final.data" "$COMPDIR/FF.txt" \
         "$WORKDIR/final.lmp" > "$WORKDIR/apply_ff.log" 2>&1
@@ -120,7 +120,7 @@ if [ "$IS_WHOLE" = "yes" ]; then
         "$WORKDIR/final.FF.txt" > "$WORKDIR/export_ff.log" 2>&1
 else
     echo "  fragmented path (stitch)"
-    bash "$SCRIPTS/10_vmd_convert.sh" "$INPUT_MOL2" "$WORKDIR/skeleton.data" 70 \
+    bash "$SCRIPTS/10_vmd_convert.sh" "$INPUT_MOL2" "$WORKDIR/skeleton.data" \
         > "$WORKDIR/vmd.log" 2>&1
     STITCH_ARGS="--reference $WORKDIR/skeleton.data --R $R --output $WORKDIR/final.lmp"
     for F in $FRAGS; do

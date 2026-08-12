@@ -73,6 +73,11 @@ def main():
         A("| mode | AS-IS — the input file was parameterized exactly as given |")
     A(f"| route | {plan['route'].upper()} — {plan['route_reason']} |")
     A(f"| charge model | {plan['charge_model']} ({plan.get('charge_model_source')}) |")
+    _imp = plan.get("improper_style")
+    A(f"| improper style | {_imp} — "
+      + ("as LigParGen produces them (K, d, n)" if _imp == "cvff"
+         else "OPLS override, K=86.6 or 136.4 when any of the four atoms is O, chi0=0")
+      + " |")
     A(f"| BOSS opt level | {plan['opt']} |")
     A(f"| formats | {', '.join(plan['formats'])} |")
     if plan.get("formats_note"):

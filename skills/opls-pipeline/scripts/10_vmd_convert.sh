@@ -36,8 +36,35 @@ if [ -z "$IN" ] || [ ! -f "$IN" ]; then
     echo "Usage: $0 <input.mol2> [output.data] [box_size]" >&2
     exit 2
 fi
+# Box edge. A fixed 70 A silently produced a cell smaller than the molecule for
+# anything longer than that: a 782-atom 5-mer measures 99.8 A end to end and left
+# 216 atoms outside the declared box, which LAMMPS refuses to read. The box only
+# declares the cell -- bonds come from the mol2 and angles/dihedrals/impropers
+# from connectivity -- so enlarging it changes no topology. The 70 A floor is
+# kept so every molecule that already fitted is byte-identical.
+autobox() {
+    python3 - "$1" <<'PYBOX'
+import sys, math
+xs = []; ys = []; zs = []; mode = None
+for line in open(sys.argv[1], errors="replace"):
+    t = line.strip()
+    if t.startswith('@<TRIPOS>ATOM'):
+        mode = 'a'; continue
+    if t.startswith('@<TRIPOS>'):
+        if mode == 'a':
+            break
+        mode = None; continue
+    if mode == 'a' and t:
+        f = t.split()
+        if len(f) >= 5 and f[0].isdigit():
+            xs.append(float(f[2])); ys.append(float(f[3])); zs.append(float(f[4]))
+ext = max(max(v) - min(v) for v in (xs, ys, zs)) if xs else 0.0
+print(max(70, int(math.ceil(ext)) + 30))
+PYBOX
+}
+
 OUT=${2:-${IN%.mol2}.data}
-BOX=${3:-70}
+BOX=${3:-$(autobox "$IN")}
 
 TCL=$(mktemp --suffix=.tcl)
 cat > "$TCL" <<EOF

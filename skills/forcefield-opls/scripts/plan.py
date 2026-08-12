@@ -30,19 +30,12 @@ from pathlib import Path
 
 SCHEMA = 1
 
-# The route gate lives in opls-pipeline/scripts/08_auto_design.py as
-# WHOLE_ATTEMPT_MAX = 200 and is measured on TOTAL atoms, hydrogens included.
-# It is mirrored here only so the plan can explain the decision before running
-# the designer; the designer remains the authority and is what actually decides.
-#
-# Note for anyone updating this: ligpargen-from-mol/SKILL.md calls the same
-# limit "200 heavy atoms" and cites y6 at "187 heavy" and bo at "208 heavy".
-# Both numbers are TOTAL atom counts (y6 is 187 total / 101 heavy, bo is 208
-# total / 109 heavy). The limit is on total atoms. Gating on heavy atoms would
-# route a 199-heavy / ~380-total molecule to the whole path, where BOSS fails
-# silently and leaves 0-byte output.
-WHOLE_ATTEMPT_MAX = 200
-
+# The route is decided by opls-pipeline/scripts/08_auto_design.py and by nothing
+# here: this skill reports that decision rather than predicting it, so there is
+# one place to change if the limit ever moves. The limit is on TOTAL atoms,
+# hydrogens included, because that is what the designer counts and what BOSS
+# actually chokes on. If the whole attempt still fails at run time, the job
+# refragments and carries on without asking.
 FORMAT_KEYS = ["lammps", "gromacs", "openmm", "charmm", "tinker",
                "q", "desmond", "xplor", "pqr", "boss"]
 
@@ -162,10 +155,10 @@ def derive_resname(molname):
 
 # ── subprocess helper ────────────────────────────────────────────────────────
 
-def run(cmd, logpath=None, cwd=None):
+def run(cmd, logpath=None, cwd=None, env=None):
     """Run a command, tee its output to logpath. Returns (rc, combined output)."""
     r = subprocess.run([str(c) for c in cmd], capture_output=True,
-                       text=True, cwd=cwd)
+                       text=True, cwd=cwd, env=env)
     out = (r.stdout or "") + (r.stderr or "")
     if logpath:
         Path(logpath).write_text(out)
@@ -191,6 +184,12 @@ def build_argparser():
                     choices=["CM1A", "CM1A-LBCC"])
     ap.add_argument("--opt", type=int, default=None, choices=[0, 1, 2, 3],
                     help="BOSS optimization level (default 0: single point)")
+    # No default. LigParGen emits cvff; the pipeline can override to harmonic
+    # with a different functional form and different constants. That is a
+    # physics choice about the model, not a formatting detail, so it is asked
+    # rather than defaulted.
+    ap.add_argument("--improper-style", default=None, choices=["cvff", "harmonic"],
+                    help="cvff (as LigParGen produces) or harmonic (OPLS override)")
 
     # Polymer mode. All three are required together; RULE #3 means head and
     # tail have exactly one legitimate source, the user, so there is no
@@ -208,6 +207,9 @@ def build_argparser():
 
     ap.add_argument("--force-fragment", action="store_true",
                     help="fragment even if the molecule fits the whole route")
+    ap.add_argument("--max-fragment-atoms", type=int, default=None,
+                    help="cap on carved fragment size; lower it to force a small "
+                         "molecule down the fragmented route (whole-vs-fragmented test)")
     return ap
 
 
@@ -278,6 +280,51 @@ def decide_mode(args):
         "junction_dihedral": args.junction_dihedral, "seed": args.seed,
         "n_chains": 1,
     }
+
+
+def route_reason(design_txt, route, args, n_atoms):
+    """Quote the designer's own DECISION line. It owns the threshold; repeating
+    the number here would create a second copy to keep in step with it."""
+    m = re.search(r"^DECISION:\s*(.+)$", design_txt, re.M)
+    said = m.group(1).strip() if m else route
+    if args.force_fragment:
+        cap = (f", fragment cap {args.max_fragment_atoms}"
+               if args.max_fragment_atoms else "")
+        return f"--force-fragment was given{cap}; designer said: {said}"
+    return f"{n_atoms} atoms; designer said: {said}"
+
+
+def resolve_improper_style(args):
+    """No default, by design.
+
+    LigParGen produces impropers in cvff form (K, d, n). 09b_finalize.sh's own
+    default silently converts them to harmonic with K = 86.6, or 136.4 when any
+    of the four atoms is oxygen, and chi0 = 0. Those are different functional
+    forms with different constants, so the answer changes the physics of every
+    out-of-plane term in the model. It is not a formatting detail and it is not
+    something to pick on the user's behalf.
+    """
+    if args.improper_style:
+        return args.improper_style
+    raise Need(
+        "Which improper style should this force field use? There is no default.",
+        "",
+        "  cvff       what LigParGen itself produces.",
+        "             Three coefficients: K (about 2.2 kcal/mol), d, n.",
+        "",
+        "  harmonic   the OPLS production override applied by",
+        "             18_apply_harmonic_impropers.py.",
+        "             Two coefficients: K = 86.6, or 136.4 when any of the four",
+        "             atoms is oxygen, and chi0 = 0.",
+        "",
+        "These are different functional forms with different constants, so this",
+        "changes the physics of every out-of-plane term. Ask the user which one",
+        "their simulations use, and wait for an answer.",
+        "",
+        "Note: `nharmonic` is a DIHEDRAL style, not an improper style. There is no",
+        "improper_style nharmonic in LAMMPS.",
+        "",
+        "Then re-run plan with --improper-style cvff  or  --improper-style harmonic")
 
 
 def resolve_formats(args, cfg):
@@ -364,18 +411,42 @@ def step_polymer(paths, monomer, poly, work, logs):
     return built
 
 
-def step_design(paths, src, work, logs, force_fragment):
+def step_design(paths, src, work, logs, force_fragment, max_fragment_atoms=None):
     design_json = work / "design.json"
     cmd = ["python3", paths["opls"] / "08_auto_design.py", src, design_json]
     if force_fragment:
         cmd.append("--force-fragment")
-    rc, txt = run(cmd, logs / "design.log")
+    env = None
+    if max_fragment_atoms:
+        env = dict(os.environ, OPLS_FRAG_HARDCAP=str(max_fragment_atoms))
+    rc, txt = run(cmd, logs / "design.log", env=env)
     if rc != 0 or not design_json.exists():
         die(3, "ERROR: auto-design failed.", txt.rstrip(),
                f"       see {logs / 'design.log'}")
     design = json.loads(design_json.read_text())
     names = [f["name"] for f in design["fragments"]]
     route = "whole" if names == ["whole"] else "fragmented"
+
+    # A fragmented design whose single fragment carries no cuts is not a design.
+    # --force-fragment only skips the whole attempt; it does not lower the cut
+    # gate, so a molecule below that gate comes back as one uncut piece. Carving
+    # then produces no _info.json, and the stitcher aborts on a missing --frag.
+    if route == "fragmented" and len(design["fragments"]) == 1 \
+            and not design["fragments"][0]["cuts"]:
+        raise Need(
+            "The fragmented route was requested, but the designer found nothing to cut:",
+            "it returned one fragment covering the whole molecule with zero cuts.",
+            "That cannot be stitched, so nothing was submitted.",
+            "",
+            "--force-fragment only skips the whole-molecule attempt. It does not lower",
+            "the cut-selection gate, so a molecule already under that gate comes back",
+            "in one piece.",
+            "",
+            "Ask the user which they want:",
+            "  (a) drop --force-fragment and let it take the whole route, or",
+            "  (b) add --max-fragment-atoms <N> below the molecule's atom count",
+            "      to force real cuts (this is how the whole-vs-fragmented",
+            "      comparison is run on one molecule).")
     return design, design_json, route, txt
 
 
@@ -480,10 +551,12 @@ def main():
     try:
         mode, poly = decide_mode(args)
         formats, formats_source = resolve_formats(args, cfg)
+        improper_style = resolve_improper_style(args)
     except Need as n:
         emit_needs(outdir, plan, n.lines)
 
     plan["mode"] = mode
+    plan["improper_style"] = improper_style
     plan["charge_model"] = (args.charge_model
                             or dig(cfg, "ligpargen", "charge_model")
                             or "CM1A-LBCC")
@@ -516,14 +589,14 @@ def main():
         "is_input": str(struct) == str(src),
     }
 
-    design, design_json, route, design_txt = step_design(
-        paths, struct, work, logs, args.force_fragment)
+    try:
+        design, design_json, route, design_txt = step_design(
+            paths, struct, work, logs, args.force_fragment, args.max_fragment_atoms)
+    except Need as n:
+        emit_needs(outdir, plan, n.lines)
+    plan["max_fragment_atoms"] = args.max_fragment_atoms
     plan["route"] = route
-    plan["route_reason"] = (
-        f"{len(st_atoms)} atoms <= {WHOLE_ATTEMPT_MAX}, one LigParGen run"
-        if route == "whole" and not args.force_fragment else
-        "--force-fragment was given" if args.force_fragment else
-        f"{len(st_atoms)} atoms > {WHOLE_ATTEMPT_MAX}, BOSS fails silently above it")
+    plan["route_reason"] = route_reason(design_txt, route, args, len(st_atoms))
 
     # The fragmented route stitches a LAMMPS data file; there is no stitcher for
     # the other nine LigParGen formats. Narrowing a DEFAULT is fine and is

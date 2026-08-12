@@ -59,6 +59,10 @@ def render(plan):
     if plan.get("formats_note"):
         L.append(f"                 {plan['formats_note']}")
     L.append(f"  charge model   {plan['charge_model']}  {tag(plan.get('charge_model_source'))}")
+    imp = plan.get("improper_style")
+    imp_txt = ("as LigParGen produces them: K, d, n" if imp == "cvff"
+               else "OPLS override: K=86.6, or 136.4 if any of the 4 atoms is O, chi0=0")
+    L.append(f"  improper style {imp}  [you asked]  ({imp_txt})")
     opt_txt = ("single point at the input geometry, no BOSS optimization"
                if plan["opt"] == 0 else f"BOSS optimization level {plan['opt']}")
     L.append(f"  opt level      {plan['opt']}  ({opt_txt})")

@@ -256,37 +256,69 @@ skills/forcefield-opls/
 
 ## 12. Result
 
-All three acceptance runs finished `DONE` with `VERDICT: PASS` on all seven
-checks. Job times: pm6 33 s, IEICO-4F 80 s, bo 76 s.
+Ten real runs, each from exactly `plan` then `run`. **All ten `DONE`, all
+`VERDICT: PASS`.** Full detail in `examples/README.md`.
 
-Compared against the reference `final.lmp` for the same molecule in
-`opls-pipeline/examples/outputs/`, using that skill's own instance-level
-comparator:
+### Same molecule, both routes
 
-- **0 mismatches** on every atom, bond, angle and dihedral instance, all three molecules.
-- Impropers differ **in style only**. The quadruplets are identical (36/36, 68/68,
-  40/40, `only_whole=0 only_frag=0`); the reference carries three coefficients per
-  line (`cvff`: K, d, n) and the new output two (`harmonic`: K, chi0). `harmonic`
-  is `09b_finalize.sh`'s own default and what `lammps_defaults.improper_style`
-  asks for, so the shipped references are the stale side.
+| | atom | bond | angle | dihedral | improper | fragments |
+|---|---:|---:|---:|---:|---:|---:|
+| whole | 24 | 41 | 82 | 141 | 22 | 1 |
+| fragmented | 24 | 41 | 82 | 141 | 22 | 4 |
 
-### Found along the way, not fixed here
+`TOTAL_INSTANCE_MISMATCHES = 0` — every bond, angle, dihedral and improper
+instance identical. The routes are interchangeable.
 
-1. **`ligpargen-from-mol/SKILL.md` mislabels its own size limit.** It calls the
-   ~200 limit "heavy atoms" and cites y6 at "187 heavy" and bo at "208 heavy".
-   Both are total counts (y6 is 187 total / 101 heavy). Its step-3 gate therefore
-   measures the wrong quantity and would pass a 199-heavy / ~380-total molecule to
-   the whole route, into BOSS's silent failure. The new skill gates on total atoms.
-2. **The `opls-pipeline` reference outputs are stale** — cvff impropers against a
-   pipeline that now defaults to harmonic.
-3. **`09_run_pipeline.sh` picks fragment residue names with `$RANDOM`**, so two
-   runs of the same molecule cannot be diffed. The new skill uses index-based names.
-4. **`09_run_pipeline.sh` globs `$WORKDIR/*.mol2` and subtracts known stems** to
-   decide what to submit, so a re-run in a dirty directory resubmits stale
-   fragments. The new skill iterates `design.json` explicitly.
-5. **The old polymer path cycles six tacticity/dihedral/seed combinations** until
-   the overlap count reaches zero, silently changing which conformer gets
-   parameterized. The new skill builds once and reports the count.
+### Chain-length scaling
 
-None of these were touched: they live in scripts that work and are covered by
-RULE #2. Items 1 and 2 are worth a decision.
+158 → 314 → 470 → 782 atoms, crossing from the whole route to the fragmented
+one. Type counts constant at 24 / 41 / 82 / 141 / 22 throughout, and every
+adjacent pair compares as `ALL PARAMETER SETS IDENTICAL`.
+
+### Two pre-existing bugs, found by the gate and fixed
+
+**Impropers kept the wrong central atom on larger molecules.**
+`17_fix_improper_centers.py` matched mol2 to LAMMPS atoms by exact rounded
+coordinate. On a rounding boundary that fails: `21.6725` rounds to `21.672`,
+the same atom back from VMD reads `21.672501` and rounds to `21.673`. They are
+1e-6 Å apart. Unmatched atoms kept whatever VMD guessed — position 4 for some
+fused-ring sp2 centres, wrong under `improper_style harmonic`. It scaled with
+size: 0 bad at 158 atoms, 2 of 108 at 470, 10 of 180 at 782. The old pipeline
+printed a WARN into a log and carried on. Fixed with a neighbour-cell fallback
+taking the nearest atom within 0.01 Å; bonded atoms are never closer than ~0.9 Å.
+Verified: 2→0 and 10→0, smaller molecules unchanged.
+
+**The box did not contain the molecule.** VMD was handed a fixed 70 Å cell
+regardless of size, so a 99.8 Å chain left 216 atoms outside its own box and
+LAMMPS would refuse the file. The box is now computed from the molecule's extent
+plus a margin, with 70 Å kept as a floor so every molecule that already fitted is
+byte-identical. A box-contains-atoms check was added to the gate.
+
+### Improper style is now asked, never assumed
+
+`plan` refuses to run without `--improper-style`. `cvff` is what LigParGen
+produces (K, d, n); `harmonic` is the override in `18_apply_harmonic_impropers.py`
+(K = 86.6, or 136.4 when any of the four atoms is oxygen, chi0 = 0). Different
+functional forms with different constants — a physics choice, not a default.
+Both paths are proven in `examples/outputs/improper_styles/`.
+
+Note: `nharmonic` is a **dihedral** style. There is no `improper_style nharmonic`.
+
+### `--force-fragment` is usable now
+
+It previously produced a design with one uncut fragment on any molecule under
+the cut gate, and the stitcher died on a missing `--frag`. `FRAG_HARDCAP` in
+`08_auto_design.py` is now overridable by environment variable (default
+unchanged), exposed as `--max-fragment-atoms`. Without a cap the plan refuses
+with an explanation instead of crashing.
+
+### Still open, not fixed
+
+1. **`ligpargen-from-mol/SKILL.md` mislabels its size limit** as heavy atoms when
+   the cited figures are total counts. Its step-3 gate measures the wrong
+   quantity. Needs a decision.
+2. **The `opls-pipeline` reference outputs carry cvff impropers** against a
+   pipeline whose own default is harmonic. Needs a decision.
+3. `09_run_pipeline.sh` uses `$RANDOM` for fragment residue names and globs
+   `*.mol2` to decide what to submit. Avoided in the new skill; the old script is
+   untouched under RULE #2.

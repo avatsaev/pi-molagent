@@ -1,0 +1,69 @@
+=== forcefield-opls job start: 2026-08-12T13:55:15Z ===
+route=fragmented  structure=<OUTDIR>/work/bo.sanitized.mol2  atoms=208  impropers=harmonic
+
+[1/5] identity cross-check (RDKit + OpenBabel InChI)
+      [06:55:17] WARNING: Accepted unusual valence(s): C(3)
+      === Dual-tool molecular identity check ===
+      Input:           <OUTDIR>/work/bo.sanitized.mol2
+      
+      PATH A — OpenBabel direct:
+        SMILES:        [C]12C3=NSN=C3[C]3[C]([C]1N(C1=C2S[C]2[C]1S[C]([C]2CCCCCCCCCCC)/C=C/1\C(=O)C2=C([C]([C]([C]([C]2C1=C(C#N)C#N)Cl)Cl)Cl)Cl)C[C@@H](CCCC)CCCCCC)N([C]1[C]3S[C]2[C]1S[C]([C]2CCCCCCCCCCC)/C=C\1/C(=C(C#N)C#N)C2=CSC(=C2C1=O)Cl)C[C@@H](CCCC)CCCCCC
+        InChI:         InChI=1S/C88H99Cl5N8O2S6/c1-7-13-19-23-25-27-29-31-35-41-56-61(43-58-63(54(45-94)46-95)60-51-104-88(93)65(60)80(58)102)105-86-78-84(107-82(56)86)68-74-75(99-109-98-74)69-77(76(68)100(78)49-52(37-17-11-5)39-33-21-15-9-3)101(50-53(38-18-12-6)40-34-22-16-10-4)79-85(69)108-83-57(42-36-32-30-28-26-24-20-14-8-2)62(106-87(79)83)44-59-64(55(47-96)48-97)66-67(81(59)103)71(90)73(92)72(91)70(66)89/h43-44,51-53H,7-42,49-50H2,1-6H3/b58-43-,59-44-/t52-,53-/m0/s1
+      
+      PATH B — RDKit (direct mol2 read where possible, else via OB→SDF):
+        SMILES:        [H]C([C]1S[C]2[C](SC3=C2N(C([H])([H])[C@@]([H])(C([H])([H])C([H])([H])C([H])([H])C([H])([H])[H])C([H])([H])C([H])([H])C([H])([H])C([H])([H])C([H])([H])C([H])([H])[H])[C]2[C]3c3nsnc3[C]3[C]4S[C]5[C](S[C](C([H])=C6C(=O)c7c(Cl)sc([H])c7C6=C(C#N)C#N)[C]5C([H])([H])C([H])([H])C([H])([H])C([H])([H])C([H])([H])C([H])([H])C([H])([H])C([H])([H])C([H])([H])C([H])([H])C([H])([H])[H])[C]4N(C([H])([H])[C@@]([H])(C([H])([H])C([H])([H])C([H])([H])C([H])([H])[H])C([H])([H])C([H])([H])C([H])([H])C([H])([H])C([H])([H])C([H])([H])[H])[C]32)[C]1C([H])([H])C([H])([H])C([H])([H])C([H])([H])C([H])([H])C([H])([H])C([H])([H])C([H])([H])C([H])([H])C([H])([H])C([H])([H])[H])=C1C(=O)C2=C(Cl)[C](Cl)[C](Cl)[C](Cl)[C]2C1=C(C#N)C#N
+        InChI:         InChI=1S/C88H99Cl5N8O2S6/c1-7-13-19-23-25-27-29-31-35-41-56-61(43-58-63(54(45-94)46-95)60-51-104-88(93)65(60)80(58)102)105-86-78-84(107-82(56)86)68-74-75(99-109-98-74)69-77(76(68)100(78)49-52(37-17-11-5)39-33-21-15-9-3)101(50-53(38-18-12-6)40-34-22-16-10-4)79-85(69)108-83-57(42-36-32-30-28-26-24-20-14-8-2)62(106-87(79)83)44-59-64(55(47-96)48-97)66-67(81(59)103)71(90)73(92)72(91)70(66)89/h43-44,51-53H,7-42,49-50H2,1-6H3/b58-43-,59-44-/t52-,53-/m0/s1
+        Formula:       C88H99Cl5N8O2S6
+        Formal charge: 0
+        Atoms (incl H): 208
+      
+      CLEAN SMILES (InChI roundtrip, safe to feed LigParGen):
+        CCCCCCCCCCCc1c(/C=C2\C(=O)c3c(csc3Cl)C2=C(C#N)C#N)sc2c1sc1c3c4nsnc4c4c5sc6c(CCCCCCCCCCC)c(/C=C7\C(=O)c8c(Cl)c(Cl)c(Cl)c(Cl)c8C7=C(C#N)C#N)sc6c5n(C[C@@H](CCCC)CCCCCC)c4c3n(C[C@@H](CCCC)CCCCCC)c21
+      
+      VERDICT: ✅ InChI MATCH — molecule unambiguously identified
+      USE_SMILES: CCCCCCCCCCCc1c(/C=C2\C(=O)c3c(csc3Cl)C2=C(C#N)C#N)sc2c1sc1c3c4nsnc4c4c5sc6c(CCCCCCCCCCC)c(/C=C7\C(=O)c8c(Cl)c(Cl)c(Cl)c(Cl)c8C7=C(C#N)C#N)sc6c5n(C[C@@H](CCCC)CCCCCC)c4c3n(C[C@@H](CCCC)CCCCCC)c21
+      USE_FORMULA: C88H99Cl5N8O2S6
+      USE_CHARGE: 0
+      net formal charge: 0
+
+[2/5] LigParGen + BOSS  (route=fragmented)
+      fragK1 (resname B00)
+      fragK2 (resname B01)
+      fragK3 (resname B02)
+      fragK4 (resname B03)
+      fragJ1 (resname B04)
+      fragJ2 (resname B05)
+      6 succeeded, 0 failed
+
+[3/5] finalize: validate, compress, VMD, stitch/apply
+      === finalize: bo.sanitized ===
+        input_mol2: <OUTDIR>/work/bo.sanitized.mol2
+        fragments:  fragK1 fragK2 fragK3 fragK4 fragJ1 fragJ2
+        fragK1: validate + compress
+        fragK2: validate + compress
+        fragK3: validate + compress
+        fragK4: validate + compress
+        fragJ1: validate + compress
+        fragJ2: validate + compress
+        fragmented path (stitch)
+        → final.lmp + final.mol2 + final.data ready
+      -rw-r--r--. 1 ssaiev ssaiev 37930 Aug 12 06:56 <OUTDIR>/work/final.data
+      -rw-r--r--. 1 ssaiev ssaiev 24396 Aug 12 06:56 <OUTDIR>/work/final.FF.txt
+      -rw-r--r--. 1 ssaiev ssaiev 57504 Aug 12 06:56 <OUTDIR>/work/final.lmp
+      -rw-r--r--. 1 ssaiev ssaiev 22134 Aug 12 06:56 <OUTDIR>/work/final.mol2
+
+[4/5] verification
+VERDICT: PASS
+  atom count              ok    208 in final.lmp, 208 in the structure
+  sections                ok    all 11 present
+  masses                  ok    no isotope-rounded values
+  charge sum              ok    SUM_Q=-0.0504 over 208 atoms (tolerance +/-0.5)
+  no missed instances     ok    no MISSES file
+  box contains atoms      ok    all atoms inside the declared box
+  improper centres        ok    all 40 have the central atom at position 1
+  no duplicate impropers  ok    none
+
+[5/5] report
+REPORT=<OUTDIR>/REPORT.md
+
+=== forcefield-opls job end: 2026-08-12T13:56:24Z  STATE=DONE ===

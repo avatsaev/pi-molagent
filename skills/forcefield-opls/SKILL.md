@@ -1,6 +1,6 @@
 ---
 name: forcefield-opls
-description: Build a complete OPLS-AA force field for one organic molecule from a .mol2 and hand back a LAMMPS data file. Handles any size — molecules of 200 atoms or fewer go through LigParGen whole, larger ones are fragmented, parameterized per fragment and stitched, and the script decides which. Optionally builds an N-mer first from user-supplied HEAD/TAIL. Use when the user says "OPLS", "OPLS-AA", "parameterize this molecule", "force field for my molecule/polymer/solvent/NFA", "LigParGen this", "I need a LAMMPS data file with parameters", "final.lmp", or hands over a mol2 and asks for MD input files.
+description: Build a complete OPLS-AA force field for one organic molecule from a .mol2 and hand back a LAMMPS data file. Handles any size — molecules of 200 atoms or fewer go through LigParGen whole, larger ones are fragmented, parameterized per fragment and stitched, and the script decides which. Optionally builds an N-mer first from user-supplied HEAD/TAIL. Use when the user says "OPLS", "OPLS-AA", "parameterize this molecule", "force field for my molecule/polymer/solvent", "LigParGen this", "I need a LAMMPS data file with parameters", "final.lmp", or hands over a mol2 and asks for MD input files.
 ---
 
 # forcefield-opls
@@ -112,9 +112,28 @@ and nothing downstream questions it.
 | `--formats` | `ligpargen.default_formats`, else `lammps` | the fragmented route can produce **only** `lammps` |
 | `--charge-model` | `ligpargen.charge_model`, else `CM1A-LBCC` | `CM1A` or `CM1A-LBCC` |
 | `--opt` | `0` | BOSS optimization level; `0` = single point at the input geometry |
+| `--improper-style` | **none — you must ask** | `cvff` or `harmonic`. See below. |
 | `--head` `--tail` `--n-monomers` | none | **all three together** switch on polymer mode |
 | `--regio` `--tacticity` `--junction-dihedral` `--seed` | `ht` `iso` `0` `42` | polymer geometry only |
 | `--force-fragment` | off | fragment even when the molecule would fit whole |
+| `--max-fragment-atoms` | designer's own cap | lower it to force a small molecule to fragment for real |
+
+## Improper style — always ask, never assume
+
+`plan` refuses to run without `--improper-style`. There is no default, on purpose.
+
+| | what it is | coefficients |
+|---|---|---|
+| `cvff` | what LigParGen itself produces | K (about 2.2), d, n |
+| `harmonic` | the OPLS production override in `18_apply_harmonic_impropers.py` | K = **86.6**, or **136.4** when any of the four atoms is oxygen; chi0 = 0 |
+
+These are different functional forms with different constants, so the answer
+changes the physics of every out-of-plane term. Ask the user which their
+simulations use and wait.
+
+`nharmonic` is a **dihedral** style. There is no `improper_style nharmonic`. If
+the user says "nharmonic" about impropers, they mean `harmonic`; confirm rather
+than assume.
 
 ## HEAD and TAIL
 
@@ -134,19 +153,20 @@ Ask for two integers and wait:
 
 ## Route
 
-| structure | route | why |
-|---|---|---|
-| ≤ 200 atoms | WHOLE — one LigParGen run | BOSS handles it |
-| > 200 atoms | FRAGMENTED — carve, parameterize each, stitch | BOSS fails **silently** above ~200 atoms, leaving 0-byte output rather than an error |
+`08_auto_design.py` decides, on **total atoms, hydrogens included**. At or below
+its limit the molecule goes through LigParGen whole; above it, the molecule is
+carved into fragments, each parameterized, then stitched back together. The
+plan quotes the designer's own decision line, so the limit lives in one place
+and this skill never predicts it.
 
-The threshold is on **total atoms, hydrogens included**, matching
-`08_auto_design.py`. (`ligpargen-from-mol/SKILL.md` calls the same limit "200
-heavy atoms" and cites y6 at "187 heavy" and bo at "208 heavy"; both are total
-counts — y6 is 187 total / 101 heavy. Gating on heavy atoms would send a
-199-heavy, ~380-total molecule down the whole route, where BOSS dies silently.)
+The limit exists because BOSS does not fail loudly above it — it returns success
+and writes empty output. **If the whole attempt produces nothing anyway, the job
+re-designs as fragmented and carries on inside the same job.** You do not
+resubmit anything and you are not asked.
 
-If the whole attempt does produce nothing, the job re-designs as fragmented and
-carries on **inside the same job**. You do not resubmit anything.
+`--force-fragment` sends a molecule down the fragmented route regardless. On a
+molecule below the cut gate it needs `--max-fragment-atoms <N>` as well,
+otherwise the designer returns one uncut piece and the plan stops and says so.
 
 ## Verification
 

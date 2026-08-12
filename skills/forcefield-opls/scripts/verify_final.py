@@ -112,6 +112,32 @@ def verify(outdir):
         else f"final.lmp.MISSES.txt lists {n_miss} instance(s) that were zero-filled "
              f"or unmatched — those terms are physically meaningless")
 
+    # 5b. the declared box must contain every atom.
+    #     LAMMPS refuses to read a data file whose atoms sit outside the box.
+    #     A fixed 70 A cell used to be handed to VMD regardless of molecule
+    #     size, so a 99.8 A long chain wrote 216 atoms outside its own box and
+    #     nothing noticed until read_data failed.
+    bounds = {}
+    for ax in "xyz":
+        mm = re.search(rf"^\s*(\S+)\s+(\S+)\s+{ax}lo\s+{ax}hi", text, re.M)
+        if mm:
+            bounds[ax] = (float(mm.group(1)), float(mm.group(2)))
+    outside = 0
+    if len(bounds) == 3:
+        for f in iter_section(text, "Atoms"):
+            if len(f) >= 7:
+                try:
+                    xyz = (float(f[4]), float(f[5]), float(f[6]))
+                except ValueError:
+                    continue
+                if any(not (bounds[ax][0] <= v <= bounds[ax][1])
+                       for ax, v in zip("xyz", xyz)):
+                    outside += 1
+    add("box contains atoms", len(bounds) == 3 and outside == 0,
+        "all atoms inside the declared box" if len(bounds) == 3 and outside == 0
+        else (f"{outside} atom(s) outside the box — LAMMPS will refuse to read this"
+              if len(bounds) == 3 else "no box bounds found in the file"))
+
     # 6. improper geometry, checked DIRECTLY on the file.
     #
     #    improper_style harmonic requires the central atom at position 1 of every
@@ -142,12 +168,18 @@ def verify(outdir):
         n_imp += 1
         if not all(frozenset((a, x)) in bonded for x in (b, c, d)):
             bad_imp.append(f[0])
+    #    17_fix_improper_centers.py runs on both styles, so this must hold either
+    #    way; what differs is the consequence of it not holding.
+    _style = plan.get("improper_style", "harmonic")
+    _why = ("wrong physics under improper_style harmonic, which takes atom I as "
+            "the centre" if _style == "harmonic" else
+            "under cvff the four atoms define the angle, so a mis-ordered "
+            "quadruplet measures a different one")
     add("improper centres", not bad_imp,
         f"all {n_imp} have the central atom at position 1"
         if not bad_imp else
         f"{len(bad_imp)} of {n_imp} impropers do NOT have their central atom at "
-        f"position 1 (first offending id: {bad_imp[0]}) — wrong physics under "
-        f"improper_style harmonic")
+        f"position 1 (first offending id: {bad_imp[0]}) — {_why}")
 
     # Duplicate impropers: same four atoms listed twice is double-counted energy.
     seen, dup = set(), 0

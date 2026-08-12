@@ -50,7 +50,12 @@ BRIDGE_HARDCAP = 150
 #   PREFLIGHT_HARDCAP  — written to design.json; preflight's bound on mol2 atoms
 #                      (kept+caps). Empirically must stay <= ~180 to avoid BOSS
 #                      silent death (184-atom LigParGen input = 181 mol2 + 3 dummy).
-FRAG_HARDCAP = 170
+# Overridable so a molecule that would fit the whole route can still be forced
+# down the fragmented one -- the whole-vs-fragmented regression test needs the
+# same molecule through both paths, and --force-fragment alone only skips the
+# whole attempt: it leaves this gate at 170, so a smaller molecule yields one
+# fragment with zero cuts and the stitcher has nothing to stitch.
+FRAG_HARDCAP = int(os.environ.get("OPLS_FRAG_HARDCAP", 170))
 BRIDGE_MERGE_LIMIT = 130   # below 140 (PM6's two-bridge union heavy-atom count)
 PREFLIGHT_HARDCAP = 175    # written to design.json
 # Whole-molecule LigParGen is attempted first for any molecule at or below this

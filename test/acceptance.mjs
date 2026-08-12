@@ -454,7 +454,8 @@ check("A16", "plan is deterministic: same input twice gives byte-identical plan.
     MOLAGENT_EFFECTIVE_CONFIG: join(cfgDir, "molagent.json") };
   const input = join(PKG, "skills/opls-pipeline/examples/inputs/pm6.mol2");
   const runPlan = () => execFileSync("python3",
-    [join(FFS, "plan.py"), input, join(out, "d")], { env, encoding: "utf8" });
+    [join(FFS, "plan.py"), input, join(out, "d"), "--improper-style", "harmonic"],
+    { env, encoding: "utf8" });
 
   runPlan();
   const first = readFileSync(join(out, "d", "plan.json"), "utf8");
@@ -467,6 +468,7 @@ check("A16", "plan is deterministic: same input twice gives byte-identical plan.
   assert(plan.mode === "as-is", "no polymer flags must mean AS-IS");
   assert(plan.needs.length === 0, "a complete request should need nothing");
   assert(plan.input.sha256 && plan.input.sha256.length === 64, "input not pinned by hash");
+  assert(plan.improper_style === "harmonic", "improper style not recorded in the plan");
   rmSync(cfgDir, { recursive: true, force: true });
   rmSync(out, { recursive: true, force: true });
   return "identical bytes on re-plan; route=whole, mode=as-is, input pinned by sha256";
@@ -532,6 +534,119 @@ check("A18", "forcefield-opls is the only user-facing OPLS entry point", () => {
   const lines = readFileSync(join(FFO, "SKILL.md"), "utf8").split("\n").length;
   assert(lines < 250, `SKILL.md has grown to ${lines} lines — it is turning back into a program`);
   return `both old skills marked INTERNAL and redirected; new SKILL.md is ${lines} lines`;
+});
+
+check("A19", "improper style is asked, never defaulted", () => {
+  const cfgDir = mkdtempSync(join(tmpdir(), "molagent-imp-cfg-"));
+  writeFileSync(join(cfgDir, "molagent.json"), JSON.stringify({
+    runner: { mode: "slurm", slurm: { default_partition: "standard" } } }));
+  const out = mkdtempSync(join(tmpdir(), "molagent-imp-out-"));
+  const env = { ...process.env, MOLAGENT_PKG_ROOT: PKG,
+                MOLAGENT_EFFECTIVE_CONFIG: join(cfgDir, "molagent.json") };
+  const input = join(PKG, "skills/opls-pipeline/examples/inputs/pm6.mol2");
+
+  // LigParGen emits cvff; 09b_finalize.sh's own default silently rewrites them
+  // to harmonic with different constants. That is a physics choice, so the plan
+  // must stop rather than pick.
+  let rc = 0, output = "";
+  try { output = execFileSync("python3", [join(FFS, "plan.py"), input, join(out, "d")],
+                              { env, encoding: "utf8" }); }
+  catch (e) { rc = e.status; output = e.stdout || ""; }
+  assert(rc === 10, `expected NEEDS_INPUT (10), got ${rc}`);
+  assert(/improper style/i.test(output), "the question does not name the improper style");
+  for (const must of ["cvff", "harmonic", "86.6", "136.4"])
+    assert(output.includes(must), `the question omits ${must}`);
+  // nharmonic is a dihedral style; the question must say so rather than accept it
+  assert(/nharmonic` is a DIHEDRAL style|nharmonic. is a DIHEDRAL style/.test(output),
+         "does not correct the nharmonic/harmonic confusion");
+  assert(!existsSync(join(out, "d", "work", "design.json")),
+         "the question was asked but work was done anyway");
+
+  // and it must be accepted when given
+  for (const style of ["cvff", "harmonic"]) {
+    execFileSync("python3", [join(FFS, "plan.py"), input, join(out, style),
+                             "--improper-style", style], { env, encoding: "utf8" });
+    const pl = JSON.parse(readFileSync(join(out, style, "plan.json"), "utf8"));
+    assert(pl.improper_style === style, `${style} was not recorded`);
+  }
+  rmSync(cfgDir, { recursive: true, force: true });
+  rmSync(out, { recursive: true, force: true });
+  return "no default; both styles accepted; K values and the nharmonic correction are in the question";
+});
+
+check("A20", "whole and fragmented routes produce the same force field", () => {
+  // The shipped example pair is one molecule taken down both routes.
+  const W = join(FFO, "examples/outputs/whole_vs_fragmented/whole/final.lmp");
+  const F = join(FFO, "examples/outputs/whole_vs_fragmented/fragmented/final.lmp");
+  assert(existsSync(W) && existsSync(F), "the whole/fragmented example pair is missing");
+
+  const counts = f => Object.fromEntries(
+    [...readFileSync(f, "utf8").matchAll(/^\s*(\d+)\s+(atom|bond|angle|dihedral|improper) types/gm)]
+      .map(m => [m[2], Number(m[1])]));
+  const cw = counts(W), cf = counts(F);
+  for (const k of ["atom", "bond", "angle", "dihedral", "improper"])
+    assert(cw[k] === cf[k], `${k} type count differs: whole ${cw[k]} vs fragmented ${cf[k]}`);
+
+  const out = execFileSync("python3",
+    [join(PKG, "skills/opls-pipeline/scripts/bench_whole_vs_fragmented.py"),
+     "--whole", W, "--fragmented", F], { encoding: "utf8" });
+  const m = out.match(/TOTAL_INSTANCE_MISMATCHES=(\d+)/);
+  assert(m, "the comparator printed no total");
+  assert(Number(m[1]) === 0, `${m[1]} instance mismatches between the two routes:\n${out}`);
+  return `identical type counts (${cw.atom}/${cw.bond}/${cw.angle}/${cw.dihedral}/${cw.improper}) and 0 instance mismatches`;
+});
+
+check("A21", "the gate catches a box that does not contain the molecule", () => {
+  const d = mkdtempSync(join(tmpdir(), "molagent-box-"));
+  mkdirSync(join(d, "work"), { recursive: true });
+  const good = readFileSync(join(FFO, "examples/outputs/whole_vs_fragmented/whole/final.lmp"), "utf8");
+  writeFileSync(join(d, "plan.json"), JSON.stringify({
+    structure: { atoms: Number(good.match(/^\s*(\d+)\s+atoms/m)[1]) },
+    improper_style: "harmonic" }));
+  // shrink the box so the molecule no longer fits, exactly what a fixed 70 A
+  // edge did to any molecule longer than that
+  const shrunk = good.replace(/^\s*\S+\s+\S+\s+zlo zhi\s*$/m, "0.0 1.0 zlo zhi");
+  writeFileSync(join(d, "work", "final.lmp"), shrunk);
+  let rc = 0, out = "";
+  try { out = execFileSync("python3", [join(FFS, "verify_final.py"), d], { encoding: "utf8" }); }
+  catch (e) { rc = e.status; out = e.stdout || ""; }
+  assert(rc !== 0, "a molecule outside its own box was accepted");
+  assert(/box contains atoms\s+FAIL/.test(out), `the box check did not fire:\n${out}`);
+  assert(existsSync(join(d, "work", "final.lmp.QUARANTINE")), "not quarantined");
+  rmSync(d, { recursive: true, force: true });
+  return "atoms outside the declared box fail the gate and are quarantined";
+});
+
+check("A22", "--force-fragment on a small molecule refuses instead of crashing", () => {
+  const cfgDir = mkdtempSync(join(tmpdir(), "molagent-ff-cfg-"));
+  writeFileSync(join(cfgDir, "molagent.json"), JSON.stringify({
+    runner: { mode: "slurm", slurm: { default_partition: "standard" } } }));
+  const out = mkdtempSync(join(tmpdir(), "molagent-ff-out-"));
+  const env = { ...process.env, MOLAGENT_PKG_ROOT: PKG,
+                MOLAGENT_EFFECTIVE_CONFIG: join(cfgDir, "molagent.json") };
+  const input = join(PKG, "skills/opls-pipeline/examples/inputs/pm6.mol2");
+  const run = extra => {
+    try { return { rc: 0, out: execFileSync("python3",
+      [join(FFS, "plan.py"), input, join(out, extra.length ? "b" : "a"),
+       "--improper-style", "harmonic", "--force-fragment", ...extra],
+      { env, encoding: "utf8" }) }; }
+    catch (e) { return { rc: e.status, out: e.stdout || "" }; }
+  };
+  // no cap: the designer returns one uncut piece, which the stitcher cannot use
+  const bare = run([]);
+  assert(bare.rc === 10, `expected NEEDS_INPUT (10), got ${bare.rc}`);
+  assert(/nothing to cut/.test(bare.out), "does not explain that there is nothing to cut");
+  assert(/--max-fragment-atoms/.test(bare.out), "does not offer the fix");
+  // with a cap: real cuts
+  const capped = run(["--max-fragment-atoms", "120"]);
+  assert(capped.rc === 0, `capped run failed: ${capped.out}`);
+  const pl = JSON.parse(readFileSync(join(out, "b", "plan.json"), "utf8"));
+  assert(pl.route === "fragmented" && pl.fragments.length > 1,
+         `expected several fragments, got ${pl.fragments.length}`);
+  assert(pl.fragments.every(f => f.n_cuts > 0), "a fragment came back with no cuts");
+  rmSync(cfgDir, { recursive: true, force: true });
+  rmSync(out, { recursive: true, force: true });
+  return `refuses without a cap; with --max-fragment-atoms 120 it carves ${pl.fragments.length} real fragments`;
 });
 
 // ─── report ──────────────────────────────────────────────────────────────────

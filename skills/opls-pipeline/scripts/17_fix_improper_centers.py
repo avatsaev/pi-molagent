@@ -35,6 +35,7 @@ def parse_mol2_bonds_by_coord(path):
     """Return (coord_of_mol2_atom_id → mol2_id, adjacency dict keyed by mol2_id).
     We match LAMMPS atoms to mol2 atoms by coordinate (3dp rounding with -0.0→0.0)."""
     atoms_by_coord = {}
+    xyz_by_id = {}
     adj = defaultdict(set)
     with open(path) as f:
         lines = f.readlines()
@@ -55,10 +56,49 @@ def parse_mol2_bonds_by_coord(path):
             def norm(v): return 0.0 if abs(v) < 5e-4 else v
             x, y, z = norm(float(p[2])), norm(float(p[3])), norm(float(p[4]))
             atoms_by_coord[(round(x, 3), round(y, 3), round(z, 3))] = aid
+            xyz_by_id[aid] = (x, y, z)
         elif mode == 'b' and len(p) >= 3 and p[0].isdigit():
             a, b = int(p[1]), int(p[2])
             adj[a].add(b); adj[b].add(a)
-    return atoms_by_coord, adj
+    return atoms_by_coord, adj, xyz_by_id
+
+
+COORD_TOL = 1e-2
+
+
+def nearest_within(key, xyz, atoms_by_coord, xyz_by_id, tol=COORD_TOL):
+    """Neighbour-cell fallback for the exact rounded-key lookup.
+
+    An exact key match fails whenever a coordinate sits on a rounding boundary.
+    A mol2 written with four decimals can hold 21.6725, which rounds to 21.672;
+    the same atom round-tripped through VMD comes back as 21.672501, which
+    rounds to 21.673. The two are 1e-6 A apart and are the same atom, but their
+    keys differ, so the atom was silently dropped from the mapping and every
+    improper touching it kept whatever centre VMD had guessed -- position 4 for
+    some fused-ring sp2 centres, which is wrong under improper_style harmonic.
+    It grew with molecule size: 0 dropped atoms on a 158-atom monomer, 9 on a
+    470-atom 3-mer, 18 on a 782-atom 5-mer.
+
+    So: look in the 26 neighbouring cells too and take the nearest real atom
+    within tol. Bonded atoms are never closer than ~0.9 A, so a 0.01 A window
+    cannot match the wrong one.
+    """
+    best = None
+    for dx in (-1, 0, 1):
+        for dy in (-1, 0, 1):
+            for dz in (-1, 0, 1):
+                k = (round(key[0] + dx * 0.001, 3),
+                     round(key[1] + dy * 0.001, 3),
+                     round(key[2] + dz * 0.001, 3))
+                aid = atoms_by_coord.get(k)
+                if aid is None:
+                    continue
+                p = xyz_by_id[aid]
+                d = ((p[0] - xyz[0]) ** 2 + (p[1] - xyz[1]) ** 2
+                     + (p[2] - xyz[2]) ** 2) ** 0.5
+                if d <= tol and (best is None or d < best[0]):
+                    best = (d, aid)
+    return best[1] if best else None
 
 
 def parse_lmp(path):
@@ -102,7 +142,7 @@ def main():
     ap.add_argument('output_lmp')
     args = ap.parse_args()
 
-    mol2_by_coord, mol2_adj = parse_mol2_bonds_by_coord(args.original_mol2)
+    mol2_by_coord, mol2_adj, mol2_xyz = parse_mol2_bonds_by_coord(args.original_mol2)
     lmp_lines, lmp_coords = parse_lmp(args.input_lmp)
 
     # Map LAMMPS atom_id → mol2 atom_id via coord match
@@ -110,8 +150,12 @@ def main():
     lmp_to_mol2 = {}
     for lid, (x, y, z) in lmp_coords.items():
         k = (round(norm(x), 3), round(norm(y), 3), round(norm(z), 3))
-        if k in mol2_by_coord:
-            lmp_to_mol2[lid] = mol2_by_coord[k]
+        hit = mol2_by_coord.get(k)
+        if hit is None:
+            hit = nearest_within(k, (norm(x), norm(y), norm(z)),
+                                 mol2_by_coord, mol2_xyz)
+        if hit is not None:
+            lmp_to_mol2[lid] = hit
     if len(lmp_to_mol2) != len(lmp_coords):
         print(f"WARN coord mapping: {len(lmp_to_mol2)}/{len(lmp_coords)} atoms matched",
               file=sys.stderr)

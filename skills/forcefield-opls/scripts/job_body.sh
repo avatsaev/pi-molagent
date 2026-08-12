@@ -50,7 +50,8 @@ EXPECT_ATOMS=$(jq_get "d['structure']['atoms']")
 CHARGE_MODEL=$(jq_get "d['charge_model']")
 OPT=$(jq_get "d['opt']")
 FORMATS=$(jq_get "','.join(d['formats'])")
-echo "route=$ROUTE  structure=$STRUCT  atoms=$EXPECT_ATOMS"
+IMPROPER=$(jq_get "d['improper_style']")
+echo "route=$ROUTE  structure=$STRUCT  atoms=$EXPECT_ATOMS  impropers=$IMPROPER"
 
 # ── 1. Identity cross-check ──────────────────────────────────────────────────
 # RDKit + OpenBabel must agree on the InChI before a single core-second goes
@@ -169,6 +170,7 @@ fi
 echo ""
 echo "[3/5] finalize: validate, compress, VMD, stitch/apply"
 bash "$OPLS/09b_finalize.sh" "$WORK" --R 2 --best-available \
+    --improper-style "$IMPROPER" \
     > "$LOGS/finalize.log" 2>&1
 FIN_RC=$?
 tail -25 "$LOGS/finalize.log" | sed 's/^/      /'

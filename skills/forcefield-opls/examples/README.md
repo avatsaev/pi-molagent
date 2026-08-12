@@ -1,82 +1,121 @@
 # forcefield-opls examples
 
-Three real runs, produced by exactly two commands each and nothing else:
+Ten real runs. Every one was produced by exactly two commands and nothing else:
 
 ```bash
 S="$MOLAGENT_PKG_ROOT/skills/forcefield-opls/scripts/opls.sh"
-I="$MOLAGENT_PKG_ROOT/skills/opls-pipeline/examples/inputs"
-
-bash "$S" plan "$I/pm6.mol2"      <outdir>   &&  bash "$S" run <outdir>
-bash "$S" plan "$I/IEICO-4F.mol2" <outdir>   &&  bash "$S" run <outdir>
-bash "$S" plan "$I/bo.mol2"       <outdir>   &&  bash "$S" run <outdir>
+bash "$S" plan <input.mol2> <outdir> --improper-style harmonic
+bash "$S" run  <outdir>
 ```
 
-No flags, no hand steps, no intervention between plan and the finished file.
-That is the point of the test: a step you have to remember is a step the skill
-failed to own.
+No hand steps and no intervention between the plan and the finished file. A step
+you have to remember is a step the skill failed to own.
 
 Absolute paths in the shipped copies are rewritten to `<OUTDIR>`,
 `$MOLAGENT_PKG_ROOT` and `$HOME`. Everything else is verbatim.
 
-| dir | molecule | atoms | route | fragments | job time | verdict |
-|---|---|---:|---|---:|---:|---|
-| `outputs/pm6`   | PM6      | 158 | WHOLE      | 1 | 33 s | PASS |
-| `outputs/ieico` | IEICO-4F | 244 | FRAGMENTED | 5 | 80 s | PASS |
-| `outputs/bo`    | bo       | 208 | FRAGMENTED | 6 | 76 s | PASS |
+---
 
-Each directory holds `plan.json` (the frozen contract), `PLAN.txt` (what the
-user was shown and confirmed), `REPORT.md`, `final.lmp`, `final.mol2` and the
-two logs that matter: `logs/verify.log` and `logs/job.log`.
+## `whole_vs_fragmented/` — the same molecule down both routes
 
-## Route
-
-The route is decided by total atom count, hydrogens included, against
-`WHOLE_ATTEMPT_MAX = 200` in `opls-pipeline/scripts/08_auto_design.py`.
-
-Above that, BOSS does not fail — it produces 0-byte output and returns success,
-which is why the limit is enforced before submission rather than discovered
-afterwards.
-
-Note that `ligpargen-from-mol/SKILL.md` describes the same limit as "200 **heavy**
-atoms" and cites y6 at "187 heavy" and bo at "208 heavy". Both figures are total
-atom counts: y6 is 187 total / 101 heavy, bo is 208 total / 109 heavy. Gating on
-heavy atoms would route a 199-heavy, roughly 380-total molecule down the whole
-path, straight into the silent failure.
-
-## Agreement with the opls-pipeline reference outputs
-
-Every one of these was compared against the reference `final.lmp` for the same
-molecule in `opls-pipeline/examples/outputs/`, using that skill's own
-instance-level comparator:
+The strongest test of the fragmented path: take one molecule small enough for
+the whole route, then force it through fragmentation and compare.
 
 ```bash
-python3 ../../opls-pipeline/scripts/bench_whole_vs_fragmented.py \
-    --whole      ../../opls-pipeline/examples/outputs/pm6/final.lmp \
-    --fragmented outputs/pm6/final.lmp
+bash "$S" plan mol.mol2 whole/      --improper-style harmonic
+bash "$S" plan mol.mol2 fragmented/ --improper-style harmonic \
+     --force-fragment --max-fragment-atoms 120
 ```
 
-| molecule | atoms | bonds | angles | dihedrals | impropers |
-|---|---:|---:|---:|---:|---:|
-| pm6      | 0/158 | 0/167 | 0/308 | 0/456 | see below |
-| IEICO-4F | 0/244 | 0/258 | 0/466 | 0/700 | see below |
-| bo       | 0/208 | 0/219 | 0/408 | 0/616 | see below |
+| | atom | bond | angle | dihedral | improper | fragments |
+|---|---:|---:|---:|---:|---:|---:|
+| `whole/` | 24 | 41 | 82 | 141 | 22 | 1 |
+| `fragmented/` | 24 | 41 | 82 | 141 | 22 | 4 (9 / 66 / 87 / 110 atoms) |
 
-Zero mismatches on every atom, bond, angle and dihedral instance.
-
-**Impropers differ, and the difference is the style, not the topology.** The
-improper *quadruplets* are identical — 36/36, 68/68 and 40/40 atom sets match
-exactly, with `only_whole=0 only_frag=0`, so both files restrain the same atoms
-about the same centres. Only the coefficients differ:
+Every type count identical. Every distinct parameter value identical. And at the
+instance level, using `opls-pipeline/scripts/bench_whole_vs_fragmented.py`:
 
 ```
-reference:   1 2.5 -1 2      <- improper_style cvff      (K, d, n)
-new:         1 136.4 0       <- improper_style harmonic  (K, chi0)
+ATOM_MISMATCH:      0/158
+BOND_MISMATCH:      0/167   only_whole=0  only_frag=0
+ANGLE_MISMATCH:     0/308   only_whole=0  only_frag=0
+DIHEDRAL_MISMATCH:  0/456   only_whole=0  only_frag=0
+IMPROPER_MISMATCH:  0/36    only_whole=0  only_frag=0
+TOTAL_INSTANCE_MISMATCHES = 0
 ```
 
-`harmonic` is the default in `09b_finalize.sh` (`IMPROPER_STYLE="harmonic"`,
-K = 86.6 / 136.4 per project convention) and is what `lammps_defaults.improper_style`
-asks for. The shipped `opls-pipeline` reference outputs predate that default and
-are the stale side of this comparison, not this one.
+**The two routes are interchangeable.** Impropers included — see "Improper types"
+below for why that is not automatic.
+
+## `chain_scaling/` — the same chemistry at four chain lengths
+
+A monomer grown to 1, 2, 3 and 5 repeat units. The first stays under the size
+limit and goes whole; the rest cross it and fragment. If the pipeline is sound,
+growing the chain must not change the force field.
+
+| | atoms | route | fragments | atom | bond | angle | dihedral | improper |
+|---|---:|---|---:|---:|---:|---:|---:|---:|
+| `n1` | 158 | whole | 1 | 24 | 41 | 82 | 141 | 22 |
+| `n2` | 314 | fragmented | 3 | 24 | 41 | 82 | 141 | 22 |
+| `n3` | 470 | fragmented | 5 | 24 | 41 | 82 | 141 | 22 |
+| `n5` | 782 | fragmented | 9 | 24 | 41 | 82 | 141 | 22 |
+
+Identical throughout, and every adjacent pair compares as `ALL PARAMETER SETS
+IDENTICAL`. A five-fold change in size and a change of route move nothing.
+
+## `improper_styles/` — the choice the skill refuses to make for you
+
+Same molecule, same route, both answers to `--improper-style`:
+
+```
+cvff/      1  10.5 -1 2  # ..._O1        harmonic/  1  136.4 0  # ..._O1
+           2   2.5 -1 2  # ..._S1                   2   86.6 0  # ..._S1
+```
+
+`cvff` is what LigParGen produces (K, d, n). `harmonic` is the OPLS production
+override applied by `18_apply_harmonic_impropers.py`: K = 86.6, or 136.4 when any
+of the four atoms is oxygen, chi0 = 0. Both give 22 improper types here, and in
+both the oxygen-bearing type is the stiffer one.
+
+`plan` will not run without the flag. These are different functional forms with
+different constants, so the answer changes the physics of every out-of-plane
+term. (`nharmonic` is a **dihedral** style; there is no `improper_style nharmonic`.)
+
+## `above_the_limit/` — molecules that fragment on their own
+
+Two molecules past the designer's size limit, taking the fragmented route with no
+flags: 208 atoms into 6 fragments, 244 atoms into 5.
+
+---
+
+## Improper types
+
+Improper *types* are only coefficient containers — the atoms and their order live
+per instance. `23_dedupe_impropers.py` merges types that share both a coefficient
+and an atom-type signature, and it runs on both routes deliberately so the two
+converge on the same minimal set. The tables above show that working: 22 types on
+both routes, at every chain length.
+
+## Two bugs these runs exposed
+
+Both were pre-existing, both silent, both found by the verification gate.
+
+**Impropers kept the wrong central atom on larger molecules.**
+`17_fix_improper_centers.py` matched atoms between the mol2 and the LAMMPS file by
+exact rounded coordinate, which fails on a rounding boundary: a mol2 value of
+`21.6725` rounds to `21.672`, while the same atom round-tripped through VMD comes
+back as `21.672501` and rounds to `21.673`. The atoms are 0.000001 Å apart. Every
+unmatched atom left its impropers with whatever VMD had guessed — position 4 for
+some fused-ring sp2 centres, which is wrong under `improper_style harmonic`. It
+grew with size: 0 bad on 158 atoms, 2 of 108 on 470 atoms, 10 of 180 on 782. The
+lookup now falls back to the neighbouring cells and takes the nearest atom within
+0.01 Å; bonded atoms are never closer than about 0.9 Å, so it cannot mis-match.
+
+**The box did not contain the molecule.** VMD was handed a fixed 70 Å cell
+regardless of molecule size, so a 99.8 Å chain wrote 216 atoms outside its own
+box and LAMMPS would refuse to read the file. The box is now sized from the
+molecule's extent plus a margin, with 70 Å kept as a floor so everything that
+already fitted is unchanged. The gate now also checks it.
 
 ## Reading `verify.log`
 
@@ -87,23 +126,24 @@ VERDICT: PASS
   masses                  ok    no isotope-rounded values
   charge sum              ok    SUM_Q=+0.0000 over 158 atoms (tolerance +/-0.5)
   no missed instances     ok    no MISSES file
+  box contains atoms      ok    all atoms inside the declared box
   improper centres        ok    all 36 have the central atom at position 1
   no duplicate impropers  ok    none
 ```
 
 Any `FAIL` renames the deliverables to `*.QUARANTINE` and sets `STATE=FAILED`.
 
-The two improper checks read `final.lmp` itself — every quadruplet's first atom
-must be bonded to the other three, which is what `improper_style harmonic`
-requires. An earlier version grepped `fix_imp.log` for a summary line instead;
-that checks that a step ran, not that the file is right, so it quarantined good
-files whose log was absent and would have passed a file whose fix silently did
-nothing.
+Both improper checks read `final.lmp` itself — every quadruplet's first atom must
+be bonded to the other three. An earlier version grepped `fix_imp.log` for a
+summary line instead; that checks that a step ran, not that the file is right, so
+it quarantined good files whose log was missing and would have passed a file
+whose fix silently did nothing.
 
 ## Charge sums
 
-`SUM_Q` is `+0.0000` for pm6 (whole route) and `+0.1228` / `-0.0504` for the two
-fragmented ones. That is expected: on the fragmented route CM1A-LBCC charges are
-computed per fragment, so the total need not land on an exact integer. For
-production accuracy run the `dft-charges` skill on the `final.mol2` + `final.lmp`
-pair.
+`SUM_Q` is `+0.0000` on the whole route and small but non-zero on the fragmented
+one. That is expected: there CM1A-LBCC charges are computed per fragment, so the
+total need not land on an exact integer. It is also the one term that differs
+between the two routes — the bonded and van der Waals terms are bit-identical.
+For production accuracy run the `dft-charges` skill on the `final.mol2` +
+`final.lmp` pair.
