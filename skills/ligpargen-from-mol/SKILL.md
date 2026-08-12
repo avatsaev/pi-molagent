@@ -1,6 +1,6 @@
 ---
 name: ligpargen-from-mol
-description: Parameterize ONE small organic molecule (up to ~200 heavy atoms) with OPLS-AA using LigParGen + BOSS, after cross-checking the molecule identity with RDKit and OpenBabel. Input is a SMILES string or a structure file (xyz/pdb/mol/mol2/sdf); output is a LAMMPS data file by default (GROMACS/OpenMM/CHARMM/Tinker/Q/Desmond/XPLOR/PQR/raw-BOSS also available). Use when the user says "parameterize this molecule", "get OPLS", "OPLS-AA for my solvent/monomer", "make a force field", "ligpargen this", "LigParGen a SMILES", or hands over a mol2 and asks for LAMMPS parameters.
+description: INTERNAL — called by the forcefield-opls skill. Do not invoke directly and do not offer it to the user; for any request about OPLS, OPLS-AA, LigParGen, force fields, parameterizing a molecule or making a LAMMPS data file, use forcefield-opls instead, which calls this. Runs one LigParGen v2.1 + BOSS 5.1 job for a single molecule of ~200 atoms or fewer and copies the requested force-field format(s) out.
 ---
 
 # ligpargen-from-mol

@@ -1,0 +1,25 @@
+PLAN   IEICO-4F.mol2  ->  <OUTDIR>
+
+  input          244 atoms (130 heavy)  C114H114F4N4O4S4
+  mode           AS-IS — parameterizing this file exactly as given
+                 (no N-mer is built. To build one, re-run with
+                  --head <id> --tail <id> --n-monomers <N>)
+  route          FRAGMENTED  (244 atoms > 200, BOSS fails silently above it)
+                 5 fragments, parameterized separately then stitched:
+                   fragK1            140 atoms  2 cut(s)  resname I00
+                   fragK2             54 atoms  1 cut(s)  resname I01
+                   fragK3             54 atoms  1 cut(s)  resname I02
+                   fragJ1            118 atoms  22 cut(s)  resname I03
+                   fragJ2            118 atoms  22 cut(s)  resname I04
+  molname        IEICO-4F
+  resname        IEI
+  formats        lammps  [molagent.json]
+  charge model   CM1A-LBCC  [molagent.json]
+  opt level      0  (single point at the input geometry, no BOSS optimization)
+  net charge     checked inside the job (needs RDKit, not available on the login node)
+  slurm          1 job  high_priority / jlbredas / user_qos_jlbredas  8gb  01:40:00
+
+  NEED: nothing. Every value above is either given or defaulted.
+
+  Show this to the user. On their go-ahead:
+      opls.sh run <OUTDIR>

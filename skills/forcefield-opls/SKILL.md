@@ -1,0 +1,179 @@
+---
+name: forcefield-opls
+description: Build a complete OPLS-AA force field for one organic molecule from a .mol2 and hand back a LAMMPS data file. Handles any size — molecules of 200 atoms or fewer go through LigParGen whole, larger ones are fragmented, parameterized per fragment and stitched, and the script decides which. Optionally builds an N-mer first from user-supplied HEAD/TAIL. Use when the user says "OPLS", "OPLS-AA", "parameterize this molecule", "force field for my molecule/polymer/solvent/NFA", "LigParGen this", "I need a LAMMPS data file with parameters", "final.lmp", or hands over a mol2 and asks for MD input files.
+---
+
+# forcefield-opls
+
+Three commands. The scripts decide the route, do the arithmetic, run the
+scheduler job and verify the result. **You choose nothing and compute nothing.**
+
+```
+S="$MOLAGENT_PKG_ROOT/skills/forcefield-opls/scripts/opls.sh"
+
+bash "$S" plan   <input.mol2> <outdir> [flags]
+bash "$S" run    <outdir>
+bash "$S" status <outdir>
+```
+
+## When to use
+
+- The user hands over a `.mol2` and wants OPLS-AA parameters for LAMMPS, at any size.
+- The user wants an N-mer of a monomer parameterized (they must supply HEAD and TAIL).
+- Do NOT use to replace CM1A-LBCC charges with DFT/CM5 charges → run this first, then `dft-charges`.
+- Do NOT use to build a periodic box or a mixture → run this on the single molecule, then `solvent-pack` / `merge-data`.
+- Do NOT use to only inspect rings / sidechains / backbone → `structure-analyze`.
+- Do NOT use to only build polymer geometry with no force field → `polymer-builder`.
+- Do NOT invoke `ligpargen-from-mol` or `opls-pipeline` yourself. They are the internals of this skill and this skill calls them.
+
+## Procedure
+
+### 0. Preflight — once per session
+
+```
+/molagent:preflight
+```
+
+Guard G3 blocks every `sbatch` until this has run. Skipping it does not fail
+later, it fails at step 3 with a guard message.
+
+### 1. Plan
+
+```bash
+bash "$S" plan <absolute input.mol2> <absolute outdir>
+```
+
+Read **only the exit code**:
+
+| exit | meaning | what you do |
+|---|---|---|
+| 0 | planned | go to step 2 |
+| 10 | a fact is missing | the output has `NEED:` lines. **Ask the user those questions verbatim.** Do not answer them yourself, do not guess, do not derive. Re-run step 1 with their answer as flags. |
+| 2 | bad usage / bad input path | fix the path, or ask the user for a valid Tripos mol2 |
+| 3 | the input could not be processed | the message names the log. Report it. Do not hand-edit the input. |
+| 4 | molagent.json is incomplete | the message names the exact key. Ask the user to set it, then `/molagent:doctor`. Never invent a partition, account or path. |
+| 5 | a sibling skill is missing | report it. Do not copy or substitute scripts. |
+
+Nothing is submitted at this step, whatever the exit code.
+
+### 2. Confirm
+
+Print the plan block to the user **as it is**. It already states the route, the
+fragment list, every default and where each value came from. Wait for their
+go-ahead.
+
+If the mode line says `AS-IS` and the user actually meant a polymer, that is
+what this gate is for — they will say so, and you re-run step 1 with
+`--head <id> --tail <id> --n-monomers <N>`.
+
+### 3. Run
+
+```bash
+bash "$S" run <outdir>
+```
+
+Prints `STATE=SUBMITTED` and one job id. **Stop there.** The job does the
+identity check, LigParGen, the whole→fragment fallback, the stitching and the
+verification on its own. Do not poll it, do not run `squeue` in a loop, do not
+run anything from `opls-pipeline` or `ligpargen-from-mol` by hand.
+
+### 4. Status
+
+```bash
+bash "$S" status <outdir>
+```
+
+| STATE | meaning |
+|---|---|
+| `PLANNED` | planned, not submitted |
+| `NEEDS_INPUT` | waiting on a user answer; `STATE.detail` has the question |
+| `SUBMITTED` / `RUNNING` | the job is working. Nothing for you to do. |
+| `DONE` | `work/final.lmp` passed every check |
+| `FAILED` | outputs quarantined; `REPORT.md` names the failed check |
+| `VANISHED` | the job left the queue without finishing — walltime, memory or node failure |
+
+The `NEXT=` line says exactly what to do. Follow it.
+
+### 5. Report
+
+Read `<outdir>/REPORT.md` and relay it. It contains the route, the fragment
+table, the net formal charge, the verification table and the file paths.
+
+Report the net formal charge to the user explicitly and ask them to confirm it
+matches the protonation state they intended — it comes from the structure alone
+and nothing downstream questions it.
+
+## Flags for `plan`
+
+| flag | default | notes |
+|---|---|---|
+| `--name` | input basename | used for filenames and the residue code |
+| `--resname` | first 3 letters of the name, X-padded | exactly 3 characters |
+| `--formats` | `ligpargen.default_formats`, else `lammps` | the fragmented route can produce **only** `lammps` |
+| `--charge-model` | `ligpargen.charge_model`, else `CM1A-LBCC` | `CM1A` or `CM1A-LBCC` |
+| `--opt` | `0` | BOSS optimization level; `0` = single point at the input geometry |
+| `--head` `--tail` `--n-monomers` | none | **all three together** switch on polymer mode |
+| `--regio` `--tacticity` `--junction-dihedral` `--seed` | `ht` `iso` `0` `42` | polymer geometry only |
+| `--force-fragment` | off | fragment even when the molecule would fit whole |
+
+## HEAD and TAIL
+
+**They come from the user. Always.** No script in this package finds them and
+none will be added. Never derive them from charges, atom order, bond orders,
+symmetry, a structural analysis, or a polymer you recognise.
+
+A wrong pair does not fail loudly: the build succeeds, the atom and bond counts
+come out exactly as expected — they depend only on how many atoms are removed,
+never on which — and the overlap check passes. Nothing downstream catches it.
+
+Ask for two integers and wait:
+
+> "I need the two polymerization sites as 1-based atom ids from this monomer.
+> Give HEAD and TAIL as two integers. Each may be the dangling terminal H at
+> the site, or the heavy atom it is bonded to."
+
+## Route
+
+| structure | route | why |
+|---|---|---|
+| ≤ 200 atoms | WHOLE — one LigParGen run | BOSS handles it |
+| > 200 atoms | FRAGMENTED — carve, parameterize each, stitch | BOSS fails **silently** above ~200 atoms, leaving 0-byte output rather than an error |
+
+The threshold is on **total atoms, hydrogens included**, matching
+`08_auto_design.py`. (`ligpargen-from-mol/SKILL.md` calls the same limit "200
+heavy atoms" and cites y6 at "187 heavy" and bo at "208 heavy"; both are total
+counts — y6 is 187 total / 101 heavy. Gating on heavy atoms would send a
+199-heavy, ~380-total molecule down the whole route, where BOSS dies silently.)
+
+If the whole attempt does produce nothing, the job re-designs as fragmented and
+carries on **inside the same job**. You do not resubmit anything.
+
+## Verification
+
+Every run ends with seven checks on `final.lmp`: atom count, all eleven
+sections, no isotope-rounded masses, `|SUM_Q| ≤ 0.5`, no `MISSES` file, every
+improper's central atom at position 1, and no duplicate impropers.
+
+Any failure renames the outputs to `*.QUARANTINE` and sets `STATE=FAILED`.
+**A quarantined file is not a force field.** Do not hand it over, do not
+hand-edit it, do not resubmit unchanged.
+
+## Outputs
+
+```
+<outdir>/
+  plan.json     the frozen contract — the run refuses if the input changed since
+  PLAN.txt      the block you showed the user
+  STATE         one word
+  REPORT.md     what was asked, what was produced, what was verified
+  work/         final.lmp  final.mol2  final.data  final.FF.txt  + the pipeline
+  logs/         job.log identity.txt ligpargen_<frag>.log finalize.log verify.log
+```
+
+## Limits
+
+- **One molecule per run.** No boxes, no mixtures.
+- **`.mol2` only.** `xyz` and `pdb` carry no bond orders and would be perceived, not read. Bond orders decide everything here.
+- **Charges on the fragmented route are per-fragment CM1A-LBCC**, so the total need not be an exact integer and the distribution is not identical to a whole-molecule run. For production accuracy, run `dft-charges` afterwards.
+- **The fragmented route produces LAMMPS only.** The stitcher is LAMMPS-specific; there is none for the other nine LigParGen formats.
+- **`plan` is login-safe** — pure stdlib, single-threaded, seconds. Everything that needs RDKit, BOSS or VMD runs in the scheduler job.

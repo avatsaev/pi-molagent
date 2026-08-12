@@ -173,12 +173,12 @@ check("A3c", "no head/tail detection survives anywhere in the package", () => {
   const out = execFileSync("bash", ["-lc",
     `cd ${PKG} && grep -rIl "detect_head_tail\\|head_atom\\|tail_atom\\|polymer_sites" ` +
     `skills/structure-analyze skills/polymer-builder skills/ligpargen-from-mol ` +
-    `skills/opls-pipeline extension 2>/dev/null || true`],
+    `skills/opls-pipeline skills/forcefield-opls extension 2>/dev/null || true`],
     { encoding: "utf8" }).trim();
   assert(out === "", `head/tail detection still present in:\n${out}`);
   assert(!existsSync(join(PKG, "skills/structure-analyze/scripts/detect_head_tail.py")),
          "detect_head_tail.py still exists");
-  return "no detector, no head_atom/tail_atom, no polymer_sites in the four skills or the extension";
+  return "no detector, no head_atom/tail_atom, no polymer_sites in the five skills or the extension";
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -398,6 +398,141 @@ check("A6", "shipped site profile still produces a valid SLURM job script", () =
     pass--; fail++;
   }
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// A14-A18 — forcefield-opls: the single deterministic OPLS entry point
+// ─────────────────────────────────────────────────────────────────────────────
+const FFO = join(PKG, "skills/forcefield-opls");
+const FFS = join(FFO, "scripts");
+
+check("A14", "G4 covers forcefield-opls: partial polymer blocked, AS-IS allowed", () => {
+  const cfg = { cluster: { scheduler: "slurm" }, runner: { mode: "slurm" } };
+  const c = extra => `bash ${FFS}/opls.sh plan m.mol2 /out ${extra}`;
+
+  // AS-IS is the documented default and must not be nagged.
+  assert(!evaluateGuards(c(""), SLURM_CTX(cfg)), "plain AS-IS plan was blocked");
+  // A complete trio is the user having answered.
+  assert(!evaluateGuards(c("--head 106 --tail 1 --n-monomers 3"), SLURM_CTX(cfg)),
+         "complete polymer request was blocked");
+  // Any partial state means the rest is about to come from somewhere.
+  for (const partial of ["--head 106", "--tail 1", "--n-monomers 3",
+                         "--head 106 --tail 1", "--head 106 --n-monomers 3"]) {
+    const v = evaluateGuards(c(partial), SLURM_CTX(cfg));
+    assert(v && v.guard === "G4", `partial request "${partial}" was allowed through`);
+    assert(/come from the USER/.test(v.reason), `"${partial}" does not name the user as the source`);
+  }
+  return "0 flags and 3 flags pass; all five partial combinations are refused";
+});
+
+check("A15", "plan runs on the login node: no chemistry libraries anywhere in it", () => {
+  // RULE #0. plan.py and everything it calls at plan time must be pure stdlib,
+  // because it runs on the login node. RDKit/OpenBabel live in the job.
+  const banned = /^\s*(import|from)\s+(numpy|scipy|pandas|torch|tensorflow|rdkit|openbabel|pybel|matplotlib)\b/m;
+  const planTime = ["plan.py", "render_plan.py", "carve.py", "verify_final.py", "report.py"];
+  for (const f of planTime) {
+    const src = readFileSync(join(FFS, f), "utf8");
+    assert(!banned.test(src), `${f} imports a non-stdlib library and cannot run on a login node`);
+  }
+  // The identity check DOES need RDKit — it must therefore only be reachable
+  // from the job body, never from plan.
+  assert(/mol_to_smiles\.sh/.test(readFileSync(join(FFS, "job_body.sh"), "utf8")),
+         "job_body.sh does not run the identity check");
+  assert(!/mol_to_smiles\.sh/.test(readFileSync(join(FFS, "plan.py"), "utf8")),
+         "plan.py reaches the RDKit identity check on the login node");
+  return `${planTime.length} plan-time scripts are stdlib-only; the RDKit check is job-side only`;
+});
+
+check("A16", "plan is deterministic: same input twice gives byte-identical plan.json", () => {
+  const cfgDir = mkdtempSync(join(tmpdir(), "molagent-ffo-cfg-"));
+  writeFileSync(join(cfgDir, "molagent.json"), JSON.stringify({
+    runner: { mode: "slurm", slurm: { default_partition: "standard", account: "acct" } },
+    ligpargen: { default_formats: ["lammps"] },
+  }));
+  const out = mkdtempSync(join(tmpdir(), "molagent-ffo-out-"));
+  const env = { ...process.env,
+    MOLAGENT_PKG_ROOT: PKG,
+    MOLAGENT_EFFECTIVE_CONFIG: join(cfgDir, "molagent.json") };
+  const input = join(PKG, "skills/opls-pipeline/examples/inputs/pm6.mol2");
+  const runPlan = () => execFileSync("python3",
+    [join(FFS, "plan.py"), input, join(out, "d")], { env, encoding: "utf8" });
+
+  runPlan();
+  const first = readFileSync(join(out, "d", "plan.json"), "utf8");
+  runPlan();
+  const second = readFileSync(join(out, "d", "plan.json"), "utf8");
+  assert(first === second, "plan.json differs between two identical runs");
+
+  const plan = JSON.parse(first);
+  assert(plan.route === "whole", `pm6 (158 atoms) should route whole, got ${plan.route}`);
+  assert(plan.mode === "as-is", "no polymer flags must mean AS-IS");
+  assert(plan.needs.length === 0, "a complete request should need nothing");
+  assert(plan.input.sha256 && plan.input.sha256.length === 64, "input not pinned by hash");
+  rmSync(cfgDir, { recursive: true, force: true });
+  rmSync(out, { recursive: true, force: true });
+  return "identical bytes on re-plan; route=whole, mode=as-is, input pinned by sha256";
+});
+
+check("A17", "the verification gate passes known-good output and catches damage", () => {
+  const d = mkdtempSync(join(tmpdir(), "molagent-ffo-ver-"));
+  mkdirSync(join(d, "work"), { recursive: true });
+  const ref = join(PKG, "skills/opls-pipeline/examples/outputs/pm6/final.lmp");
+  const good = readFileSync(ref, "utf8");
+  writeFileSync(join(d, "plan.json"), JSON.stringify({ structure: { atoms: 158 } }));
+
+  const verify = () => {
+    try {
+      return { rc: 0, out: execFileSync("python3", [join(FFS, "verify_final.py"), d], { encoding: "utf8" }) };
+    } catch (e) { return { rc: e.status, out: e.stdout || "" }; }
+  };
+
+  writeFileSync(join(d, "work", "final.lmp"), good);
+  let r = verify();
+  assert(r.rc === 0 && /VERDICT: PASS/.test(r.out),
+         `the shipped known-good pm6 final.lmp was rejected:\n${r.out}`);
+
+  // Damage it four different ways; each must fail AND quarantine.
+  const damage = {
+    "missing section": t => t.replace("Improper Coeffs", "XXXroper Coeffs"),
+    "isotope-rounded mass": t => t.replace(/(\n\s*1\s+)12\.011/, "$1" + "12.000"),
+    "wrong atom count": t => t.replace(/^(\s*)158(\s+atoms)/m, "$1157$2"),
+  };
+  for (const [what, fn] of Object.entries(damage)) {
+    rmSync(join(d, "work"), { recursive: true, force: true });
+    mkdirSync(join(d, "work"), { recursive: true });
+    writeFileSync(join(d, "work", "final.lmp"), fn(good));
+    r = verify();
+    assert(r.rc !== 0 && /VERDICT: FAIL/.test(r.out), `"${what}" was accepted`);
+    assert(existsSync(join(d, "work", "final.lmp.QUARANTINE")),
+           `"${what}" failed but the output was not quarantined`);
+    assert(!existsSync(join(d, "work", "final.lmp")),
+           `"${what}" left final.lmp in place for someone to pick up`);
+  }
+  rmSync(d, { recursive: true, force: true });
+  return "known-good pm6 passes; missing section / bad mass / wrong atom count all fail and quarantine";
+});
+
+check("A18", "forcefield-opls is the only user-facing OPLS entry point", () => {
+  const desc = f => {
+    const t = readFileSync(join(PKG, "skills", f, "SKILL.md"), "utf8");
+    return (t.match(/^description: (.*)$/m) || [])[1] || "";
+  };
+  for (const old of ["ligpargen-from-mol", "opls-pipeline"]) {
+    const d = desc(old);
+    assert(/^INTERNAL/.test(d), `${old} is still advertised as user-facing`);
+    assert(/forcefield-opls/.test(d), `${old} does not point at forcefield-opls`);
+    assert(!/parameterize this molecule/i.test(d),
+           `${old} still claims the trigger phrase "parameterize this molecule"`);
+  }
+  const nu = desc("forcefield-opls");
+  for (const phrase of ["OPLS-AA", "parameterize this molecule", "LigParGen"]) {
+    assert(nu.toLowerCase().includes(phrase.toLowerCase()),
+           `forcefield-opls does not claim the trigger phrase "${phrase}"`);
+  }
+  // SKILL.md is a contract, not a program. The two it replaces total 761 lines.
+  const lines = readFileSync(join(FFO, "SKILL.md"), "utf8").split("\n").length;
+  assert(lines < 250, `SKILL.md has grown to ${lines} lines — it is turning back into a program`);
+  return `both old skills marked INTERNAL and redirected; new SKILL.md is ${lines} lines`;
+});
 
 // ─── report ──────────────────────────────────────────────────────────────────
 console.log("\nmolagent acceptance suite (§6)\n" + "─".repeat(72));

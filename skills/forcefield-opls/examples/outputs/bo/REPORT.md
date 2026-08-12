@@ -1,0 +1,83 @@
+# OPLS-AA force field — bo
+
+**STATE: DONE** — final.lmp passed every check
+
+Generated 2026-08-12 13:18 UTC by the `forcefield-opls` skill.
+
+## What was asked for
+
+| | |
+|---|---|
+| input | `$MOLAGENT_PKG_ROOT/skills/opls-pipeline/examples/inputs/bo.mol2` |
+| input size | 208 atoms (109 heavy), C88H99Cl5N8O2S6 |
+| input sha256 | `e78a49e5516011c6…` |
+| mode | AS-IS — the input file was parameterized exactly as given |
+| route | FRAGMENTED — 208 atoms > 200, BOSS fails silently above it |
+| charge model | CM1A-LBCC (molagent.json) |
+| BOSS opt level | 0 |
+| formats | lammps |
+
+### Fragments
+
+| fragment | atoms | cuts | resname | LigParGen output |
+|---|---:|---:|---|---|
+| fragK1 | 166 | 3 | B00 | 97.9 KB |
+| fragK2 | 14 | 1 | B01 | 6.7 KB |
+| fragK3 | 17 | 1 | B02 | 8.5 KB |
+| fragK4 | 17 | 1 | B03 | 8.4 KB |
+| fragJ1 | 139 | 17 | B04 | 80.6 KB |
+| fragJ2 | 79 | 13 | B05 | 47.3 KB |
+
+## Net formal charge
+
+The identity check read a net formal charge of **0** from the structure.
+
+Confirm this matches the protonation state you intended before trusting the parameters — the charge comes from the structure alone and nothing downstream questions it.
+
+## Verification
+
+```
+VERDICT: PASS
+  atom count              ok    208 in final.lmp, 208 in the structure
+  sections                ok    all 11 present
+  masses                  ok    no isotope-rounded values
+  charge sum              ok    SUM_Q=-0.0504 over 208 atoms (tolerance +/-0.5)
+  no missed instances     ok    no MISSES file
+  improper centres        ok    all 40 have the central atom at position 1
+  no duplicate impropers  ok    none
+```
+
+## Files
+
+| path | size | status |
+|---|---:|---|
+| `<OUTDIR>/work/final.lmp` | 56.2 KB | ok |
+| `<OUTDIR>/work/final.mol2` | 21.6 KB | ok |
+| `<OUTDIR>/work/final.data` | 37.0 KB | ok |
+| `<OUTDIR>/work/final.FF.txt` | 23.8 KB | ok |
+
+### Using it
+
+```
+read_data <OUTDIR>/work/final.lmp
+```
+
+Pair/bond/angle/dihedral/improper styles come from `lammps_defaults` in molagent.json. The charges are CM1A-LBCC computed per fragment, so the total need not be an exact integer. For production-accuracy charges run the `dft-charges` skill on this `final.mol2` + `final.lmp` pair.
+
+## Logs
+
+- `<OUTDIR>/logs/carve.log` (226 B)
+- `<OUTDIR>/logs/design.log` (739 B)
+- `<OUTDIR>/logs/finalize.log` (937 B)
+- `<OUTDIR>/logs/identity.txt` (2.8 KB)
+- `<OUTDIR>/logs/job.log` (4.9 KB)
+- `<OUTDIR>/logs/ligpargen_fragJ1.log` (119 B)
+- `<OUTDIR>/logs/ligpargen_fragJ2.log` (119 B)
+- `<OUTDIR>/logs/ligpargen_fragK1.log` (119 B)
+- `<OUTDIR>/logs/ligpargen_fragK2.log` (119 B)
+- `<OUTDIR>/logs/ligpargen_fragK3.log` (119 B)
+- `<OUTDIR>/logs/ligpargen_fragK4.log` (119 B)
+- `<OUTDIR>/logs/preflight_cuts.log` (1.9 KB)
+- `<OUTDIR>/logs/sanitize.log` (51 B)
+- `<OUTDIR>/logs/verify.log` (429 B)
+

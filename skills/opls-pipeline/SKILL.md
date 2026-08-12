@@ -1,6 +1,6 @@
 ---
 name: opls-pipeline
-description: Build a complete OPLS-AA LAMMPS data file (`final.lmp` + `final.mol2`) for one organic molecule from a `.mol2`. Molecules of 200 atoms or fewer are parameterized whole by LigParGen; larger ones are automatically fragmented with bridge coverage, parameterized per fragment, and stitched back together. Use when the user says "OPLS force field", "OPLS-AA parameters", "parameterize this molecule", "LigParGen this", "force field for my polymer / NFA / big molecule", "final.lmp", "fragment and stitch", "I need bonded parameters for LAMMPS", or hands over a mol2 and asks for a LAMMPS data file with all coefficients.
+description: INTERNAL — its phase-B finalizer and fragment scripts are called by the forcefield-opls skill. Do not invoke directly and do not offer it to the user; for any request about OPLS, OPLS-AA, force fields, fragmenting and stitching a large molecule, or producing final.lmp, use forcefield-opls instead, which calls this. Carves a large molecule into fragments, applies compressed LigParGen coefficients and stitches a complete OPLS-AA LAMMPS data file back together.
 ---
 
 # opls-pipeline

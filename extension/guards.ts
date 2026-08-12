@@ -199,31 +199,56 @@ function checkAccountRequired(cmd: string, ctx: GuardContext): GuardVerdict | nu
 // value. It cannot know where the numbers came from, so the message does the
 // remaining work: it states plainly that the only acceptable origin is the user.
 
-function checkPolymerHeadTail(cmd: string): GuardVerdict | null {
-  if (!/build_polymer\.py/.test(cmd)) return null;
+const HEADTAIL_ASK =
+  `HEAD and TAIL atom ids come from the USER and from nowhere else. Ask for ` +
+  `them and wait for an answer:\n\n` +
+  `  "I need the two polymerization sites as 1-based atom ids from this ` +
+  `monomer. Give HEAD and TAIL as two integers. Each may be the dangling ` +
+  `terminal H at the site, or the heavy atom it is bonded to."\n\n` +
+  `Do not derive, detect, suggest or guess them — not from charges, atom ` +
+  `ordering, bond orders, symmetry, a structural analysis, or a polymer you ` +
+  `recognise. No tool in this package determines them.\n\n` +
+  `A wrong pair does not fail: the build succeeds, the atom and bond counts ` +
+  `come out exactly as expected because they depend only on HOW MANY atoms ` +
+  `are removed and never on WHICH, and the overlap check passes. Nothing ` +
+  `downstream catches it.`;
 
+function checkPolymerHeadTail(cmd: string): GuardVerdict | null {
   const head = /--head[=\s]+"?\d+"?/.test(cmd);
   const tail = /--tail[=\s]+"?\d+"?/.test(cmd);
-  if (head && tail) return null;
 
-  const missing = [!head && "--head", !tail && "--tail"].filter(Boolean).join(" and ");
-  return {
-    guard: "G4",
-    reason:
-      `build_polymer.py was called without ${missing}.\n\n` +
-      `HEAD and TAIL atom ids come from the USER and from nowhere else. Ask for ` +
-      `them and wait for an answer:\n\n` +
-      `  "I need the two polymerization sites as 1-based atom ids from this ` +
-      `monomer. Give HEAD and TAIL as two integers. Each may be the dangling ` +
-      `terminal H at the site, or the heavy atom it is bonded to."\n\n` +
-      `Do not derive, detect, suggest or guess them — not from charges, atom ` +
-      `ordering, bond orders, symmetry, a structural analysis, or a polymer you ` +
-      `recognise. No tool in this package determines them.\n\n` +
-      `A wrong pair does not fail: the build succeeds, the atom and bond counts ` +
-      `come out exactly as expected because they depend only on HOW MANY atoms ` +
-      `are removed and never on WHICH, and the overlap check passes. Nothing ` +
-      `downstream catches it.`,
-  };
+  if (/build_polymer\.py/.test(cmd)) {
+    if (head && tail) return null;
+    const missing = [!head && "--head", !tail && "--tail"].filter(Boolean).join(" and ");
+    return {
+      guard: "G4",
+      reason: `build_polymer.py was called without ${missing}.\n\n` + HEADTAIL_ASK,
+    };
+  }
+
+  // forcefield-opls takes the same two ids. Its AS-IS mode is the default and
+  // is entirely legitimate with no polymer flags at all, so an absent trio is
+  // not an error here — only a PARTIAL one is. A half-filled polymer request
+  // means the remaining ids are about to be supplied from somewhere, and the
+  // only permitted somewhere is the user.
+  if (/forcefield-opls\/scripts\//.test(cmd)) {
+    const nmon = /--n-monomers[=\s]+"?\d+"?/.test(cmd);
+    const given = [head, tail, nmon].filter(Boolean).length;
+    if (given === 0 || given === 3) return null;
+    const missing = [!head && "--head", !tail && "--tail", !nmon && "--n-monomers"]
+      .filter(Boolean).join(", ");
+    return {
+      guard: "G4",
+      reason:
+        `This is a partial polymer request: ${missing} still missing.\n\n` +
+        HEADTAIL_ASK + `\n\n` +
+        `Either supply all three flags from the user's own answer, or drop the ` +
+        `polymer flags entirely — with none of them the skill parameterizes the ` +
+        `file exactly as given, which is its default and is stated in the plan.`,
+    };
+  }
+
+  return null;
 }
 
 // ─── Entry point ──────────────────────────────────────────────────────────────

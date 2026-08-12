@@ -1,0 +1,8 @@
+VERDICT: PASS
+  atom count              ok    208 in final.lmp, 208 in the structure
+  sections                ok    all 11 present
+  masses                  ok    no isotope-rounded values
+  charge sum              ok    SUM_Q=-0.0504 over 208 atoms (tolerance +/-0.5)
+  no missed instances     ok    no MISSES file
+  improper centres        ok    all 40 have the central atom at position 1
+  no duplicate impropers  ok    none
