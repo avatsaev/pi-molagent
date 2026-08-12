@@ -418,9 +418,6 @@ def resolve_improper_style(args):
         "changes the physics of every out-of-plane term. Ask the user which one",
         "their simulations use, and wait for an answer.",
         "",
-        "Note: `nharmonic` is a DIHEDRAL style, not an improper style. There is no",
-        "improper_style nharmonic in LAMMPS.",
-        "",
         "Then re-run plan with --improper-style cvff  or  --improper-style harmonic")
 
 

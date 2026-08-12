@@ -556,9 +556,6 @@ check("A19", "improper style is asked, never defaulted", () => {
   assert(/improper style/i.test(output), "the question does not name the improper style");
   for (const must of ["cvff", "harmonic", "86.6", "136.4"])
     assert(output.includes(must), `the question omits ${must}`);
-  // nharmonic is a dihedral style; the question must say so rather than accept it
-  assert(/nharmonic` is a DIHEDRAL style|nharmonic. is a DIHEDRAL style/.test(output),
-         "does not correct the nharmonic/harmonic confusion");
   assert(!existsSync(join(out, "d", "work", "design.json")),
          "the question was asked but work was done anyway");
 
@@ -571,7 +568,7 @@ check("A19", "improper style is asked, never defaulted", () => {
   }
   rmSync(cfgDir, { recursive: true, force: true });
   rmSync(out, { recursive: true, force: true });
-  return "no default; both styles accepted; K values and the nharmonic correction are in the question";
+  return "no default; both styles accepted; K values shown for each";
 });
 
 check("A20", "whole and fragmented routes produce the same force field", () => {

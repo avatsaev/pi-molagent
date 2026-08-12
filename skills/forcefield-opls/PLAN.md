@@ -302,8 +302,6 @@ produces (K, d, n); `harmonic` is the override in `18_apply_harmonic_impropers.p
 functional forms with different constants — a physics choice, not a default.
 Both paths are proven in `examples/outputs/improper_styles/`.
 
-Note: `nharmonic` is a **dihedral** style. There is no `improper_style nharmonic`.
-
 ### `--force-fragment` is usable now
 
 It previously produced a design with one uncut fragment on any molecule under

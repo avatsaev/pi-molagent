@@ -179,10 +179,6 @@ These are different functional forms with different constants, so the answer
 changes the physics of every out-of-plane term. Ask the user which their
 simulations use and wait.
 
-`nharmonic` is a **dihedral** style. There is no `improper_style nharmonic`. If
-the user says "nharmonic" about impropers, they mean `harmonic`; confirm rather
-than assume.
-
 ## HEAD and TAIL
 
 **They come from the user. Always.** No script in this package finds them and

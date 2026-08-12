@@ -80,7 +80,7 @@ both the oxygen-bearing type is the stiffer one.
 
 `plan` will not run without the flag. These are different functional forms with
 different constants, so the answer changes the physics of every out-of-plane
-term. (`nharmonic` is a **dihedral** style; there is no `improper_style nharmonic`.)
+term.
 
 ## `input_formats/` — the same molecule read two different ways
 
