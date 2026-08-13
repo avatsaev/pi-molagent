@@ -38,7 +38,7 @@ def main():
 
     try:
         (design, design_json, route, dtxt,
-         radius, attempts, coverage) = planmod.step_design(
+         radius, window, coverage) = planmod.step_design(
             paths, struct, work, logs, force_fragment=True, max_fragment_atoms=cap)
     except planmod.Need as n:
         print("REDESIGN FAILED:", file=sys.stderr)
@@ -62,7 +62,8 @@ def main():
     plan["fragments"] = carved
     plan["bridge_radius"] = radius
     plan["bridge_radius_reduced"] = radius != planmod.BRIDGE_RADII[0]
-    plan["bridge_attempts"] = [{"radius": r, "why": w} for r, _, w in attempts]
+    plan["bridge_window"] = [{"radius": r, "ok": ok, "verdict": v, "detail": d}
+                             for r, ok, v, d in window]
     plan["coverage"] = {k: list(v) for k, v in coverage.items()}
     plan_path.write_text(json.dumps(plan, indent=2) + "\n")
 

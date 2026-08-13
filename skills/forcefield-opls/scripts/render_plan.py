@@ -11,6 +11,26 @@ import sys
 from pathlib import Path
 
 
+def _rng(nums):
+    """Compact a radius list: [8,7,6] -> '8-6', [4] -> '4', [8,5] -> '8,5'."""
+    n = sorted(set(nums), reverse=True)
+    if len(n) > 2 and n == list(range(n[0], n[0] - len(n), -1)):
+        return f"{n[0]}-{n[-1]}"
+    return ",".join(str(x) for x in n)
+
+
+def _runs(win):
+    """Group the scanned radii into consecutive runs sharing a verdict."""
+    w = sorted(win, key=lambda x: -x["radius"])
+    out = []
+    for e in w:
+        if out and out[-1][2] == e["verdict"] and out[-1][0] - 1 == e["radius"]:
+            out[-1] = (e["radius"], out[-1][1], e["verdict"], out[-1][3], e["ok"])
+        else:
+            out.append((e["radius"], e["radius"], e["verdict"], e["detail"], e["ok"]))
+    return out
+
+
 def tag(source):
     return {"user": "[you asked]", "molagent.json": "[molagent.json]",
             "default": "[default]", "derived": "[derived]"}.get(source, "")
@@ -54,15 +74,24 @@ def render(plan):
             L.append(f"                   {f['name']:<16} {f['atoms']:>4} atoms  "
                      f"{f['n_cuts']} cut(s)  resname {f['resname']}")
 
-    if plan.get("bridge_radius_reduced"):
-        first = next((a for a in plan.get("bridge_attempts", [])), None)
-        L.append(f"  bridge radius  {plan['bridge_radius']}  [reduced from {plan['bridge_radius_default']}]")
-        if first:
-            L.append(f"                 at {first['radius']}: {first['why']}")
+    win = plan.get("bridge_window") or []
+    if win:
+        used = plan.get("bridge_radius")
+        ok = [w["radius"] for w in win if w["ok"]]
+        head = (" (you pinned it)" if plan.get("bridge_radius_pinned")
+                else " (the only value that works)" if len(ok) == 1
+                else f" (largest of {_rng(ok)} that fit)" if len(ok) > 1 else "")
+        L.append(f"  bridge radius  {used}{head}")
         cov = plan.get("coverage") or {}
-        if cov:
-            L.append("                 this design covers "
-                     + ", ".join(f"{v[0]}/{v[1]} {k}s" for k, v in cov.items()))
+        covtxt = ", ".join(f"{v[0]}/{v[1]} {k}s" for k, v in cov.items())
+        # one line per run of consecutive radii sharing a verdict, largest first
+        for lo, hi, verdict, detail, is_ok in _runs(win):
+            label = _rng(list(range(hi, lo - 1, -1)))
+            if is_ok:
+                what = f"valid ({used} used)" if lo != hi else "valid, used"
+                L.append(f"                 {label:<6} {what:<16} {covtxt}")
+            else:
+                L.append(f"                 {label:<6} {verdict:<16} {detail}")
     prov = plan.get("provenance") or {}
     if prov.get("converted"):
         L.append(f"  source         {prov['source_format']} converted to mol2 by prep")

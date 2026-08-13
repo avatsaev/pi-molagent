@@ -92,10 +92,8 @@ What it does depends on `runner.mode`:
 | `local` | runs in the foreground and returns when finished |
 | `dry-run` | prints the job script, sets `STATE=DRY_RUN`, submits nothing |
 
-The work itself is identical in all three: identity check, LigParGen, the
-whole→fragment fallback, stitching and verification. Do not poll it, do not run
-`squeue` in a loop, do not run anything from `opls-pipeline` or
-`ligpargen-from-mol` by hand.
+The work is identical in all three. Do not poll it, do not loop on `squeue`, and
+do not run anything from `opls-pipeline` or `ligpargen-from-mol` by hand.
 
 ### 5. Status
 
@@ -159,16 +157,25 @@ orders from the same coordinates.
 
 ## Bridge radius
 
-On the fragmented route each cut gets a *bridge* covering the chemistry around
-it. On a molecule whose ring systems are joined by only one or two bonds the
-bridge can grow past the size cap. `plan` then retries with a smaller radius
-(8, 6, 5, 4, 3) and takes the first that passes preflight, which checks that the
-fragment set still covers every atom, bond and angle. A pass is therefore a
-complete design, not a cheaper one — too small and preflight fails on coverage.
+On the fragmented route each cut also gets a *bridge* fragment spanning it, which
+supplies the bonded terms crossing the cut. Its size is set by a radius.
 
-The plan states the radius used and why whenever it is not the default. If none
-of them work, the plan refuses and lists every radius with its reason; that is a
-real limit of the fragmenter, not a setting to override.
+`plan` tries every radius from 8 down to 3, checks each candidate with
+`04_preflight_cuts.py` — which walks the real fragment set and confirms every
+atom, bond and angle is covered and no fragment is over the size limit — and uses
+the **largest that passes**. Nothing is predicted; a design is accepted because
+it was measured. The plan prints the whole window:
+
+```
+  bridge radius  5 (largest of 5,4 that fit)
+                 8-6    too large        fragJ1 186 exceeds hardcap 175
+                 5,4    valid (5 used)   210/210 atoms, 223/223 bonds, 420/420 angles
+                 3      loses coverage   418/420 angles
+```
+
+Most molecules have one usable value: too large will not go through LigParGen,
+too small stops covering the joint. `--bridge-radius N` pins it. If none work the
+plan refuses and lists them all — a limit of the fragmenter, not a setting.
 
 ## Improper style — always ask, never assume
 
@@ -236,7 +243,6 @@ hand-edit it, do not resubmit unchanged.
   work/         final.lmp  final.mol2  final.data  final.FF.txt
   logs/         prep.log identity.txt job.log ligpargen_*.log verify.log
 ```
-
 ## Limits
 
 - **One molecule per run.** No boxes, no mixtures.

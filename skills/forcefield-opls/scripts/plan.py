@@ -36,14 +36,14 @@ SCHEMA = 1
 # hydrogens included, because that is what the designer counts and what BOSS
 # actually chokes on. If the whole attempt still fails at run time, the job
 # refragments and carries on without asking.
-# Bridge growth radius, tried in this fixed order. 8 is 08_auto_design.py's own
-# default, so a molecule that already worked takes the first value and nothing
-# changes for it.
+# Bridge growth radius. Every value is tried and the largest that passes is used,
+# so the bridge is never smaller than it needs to be. 8 is 08_auto_design.py's own
+# default, so a molecule that already worked keeps exactly the design it had.
 #
 # Stepping down is safe because 04_preflight_cuts.py verifies COVERAGE
 # independently of size: too small a bridge loses angles and fails preflight. So
 # any radius that passes is a complete design, not a cheaper one.
-BRIDGE_RADII = [8, 6, 5, 4, 3]
+BRIDGE_RADII = [8, 7, 6, 5, 4, 3]
 
 # One LigParGen/BOSS call is ~40 s on a 187-atom molecule. These are deliberately
 # generous: the whole pipeline is one serial job, and a job that dies on walltime
@@ -523,93 +523,106 @@ def _coverage(preflight_txt):
     return out
 
 
+def _classify(preflight_txt, design_rc, design_txt):
+    """One short reason per attempt, for the window summary."""
+    if design_rc != 0:
+        m = re.search(r"^RuntimeError: (.+)$", design_txt, re.M)
+        return "no design", (m.group(1) if m else "the designer failed")
+    cov = _coverage(preflight_txt)
+    lost = [f"{v[0]}/{v[1]} {k}s" for k, v in cov.items() if v[0] != v[1]]
+    if lost:
+        return "loses coverage", ", ".join(lost)
+    errs = re.findall(r"^  \[(\S+)\] (.+)$", preflight_txt, re.M)
+    over = [e for e in errs if "hardcap" in e[1]]
+    if over:
+        return "too large", f"{over[0][0]} {over[0][1].split('size ')[-1]}"
+    if errs:
+        return "rejected", "; ".join(f"{a}: {b}" for a, b in errs[:1])
+    return "rejected", "preflight failed without naming a reason"
+
+
 def step_design(paths, src, work, logs, force_fragment, max_fragment_atoms=None,
                 pinned_radius=None):
-    """Design the fragmentation, reducing the bridge radius until it passes.
+    """Design the fragmentation and pick the bridge radius.
 
-    The default radius leaves a bridge that overshoots the preflight size cap on
-    some topologies -- a molecule whose ring systems are joined by only one or
-    two bonds grows a bridge spanning both of them. Reducing the radius shrinks
-    the bridge; preflight then checks that the smaller fragment set still covers
-    every atom, bond and angle, so a pass is a pass on the merits.
+    Every radius is tried and each candidate design is checked by
+    04_preflight_cuts.py, which walks the actual fragment set and confirms that
+    every atom, bond and angle is covered and that no fragment exceeds the size
+    limit. The largest radius that passes is used, so the bridge carries as much
+    context as will fit.
+
+    Nothing is predicted. A design is accepted because it was measured complete,
+    not because a rule said it should be.
     """
-    attempts = []
     radii = [pinned_radius] if pinned_radius else BRIDGE_RADII
+    window = []          # (radius, ok, verdict, detail)
+    best = None
     for radius in radii:
         rc, dtxt, design_json = _design_once(
             paths, src, work, logs, force_fragment, max_fragment_atoms, radius)
-        if rc != 0 or not design_json.exists():
-            reason = "design failed"
-            m = re.search(r"^RuntimeError: (.+)$", dtxt, re.M)
-            if m:
-                reason = m.group(1)
-            attempts.append((radius, False, reason))
-            continue
+        ptxt = ""
+        if rc == 0 and design_json.exists():
+            ptxt = run(["python3", paths["opls"] / "04_preflight_cuts.py", design_json],
+                       logs / "preflight_cuts.log")[1]
+        ok = "PREFLIGHT: PASS" in ptxt
+        if ok:
+            window.append((radius, True, "ok", ""))
+            if best is None:
+                best = radius
+        else:
+            verdict, detail = _classify(ptxt, rc, dtxt)
+            window.append((radius, False, verdict, detail))
 
-        ptxt = run(["python3", paths["opls"] / "04_preflight_cuts.py", design_json],
-                   logs / "preflight_cuts.log")[1]
-        if "PREFLIGHT: PASS" in ptxt:
-            design = json.loads(design_json.read_text())
-            names = [f["name"] for f in design["fragments"]]
-            route = "whole" if names == ["whole"] else "fragmented"
-
-            # A fragmented design whose single fragment carries no cuts is not a
-            # design. --force-fragment only skips the whole attempt; it does not
-            # lower the cut gate, so a molecule below that gate comes back as one
-            # uncut piece. Carving then writes no _info.json and the stitcher
-            # aborts on a missing --frag.
-            if route == "fragmented" and len(design["fragments"]) == 1 \
-                    and not design["fragments"][0]["cuts"]:
-                raise Need(
-                    "The fragmented route was requested, but the designer found nothing to cut:",
-                    "it returned one fragment covering the whole molecule with zero cuts.",
-                    "That cannot be stitched, so nothing was submitted.",
-                    "",
-                    "--force-fragment only skips the whole-molecule attempt. It does not lower",
-                    "the cut-selection gate, so a molecule already under that gate comes back",
-                    "in one piece.",
-                    "",
-                    "Ask the user which they want:",
-                    "  (a) drop --force-fragment and let it take the whole route, or",
-                    "  (b) add --max-fragment-atoms <N> below the molecule's atom count",
-                    "      to force real cuts (this is how the whole-vs-fragmented",
-                    "      comparison is run on one molecule).")
-            return design, design_json, route, dtxt, radius, attempts, _coverage(ptxt)
-
-        errs = re.findall(r"^  \[(\S+)\] (.+)$", ptxt, re.M)
-        cov = _coverage(ptxt)
-        lost = [f"{k} {v[0]}/{v[1]}" for k, v in cov.items() if v[0] != v[1]]
-        why = "; ".join(f"{a}: {b}" for a, b in errs[:2]) or "size limits met"
-        if lost:
-            why = (why + "; " if errs else "") + "incomplete coverage (" + ", ".join(lost) + ")"
-        attempts.append((radius, False, why))
-
-    tried = "\n".join(f"    radius {r:<2} -> {why}" for r, _, why in attempts)
-    if pinned_radius:
+    if best is None:
+        tried = "\n".join(f"    radius {r:<2} {v}" + (f" ({d})" if d else "")
+                           for r, _, v, d in window)
+        if pinned_radius:
+            raise Need(f"--bridge-radius {pinned_radius} does not produce a usable design:",
+                       tried, "", "Drop the flag to let the plan choose.")
         raise Need(
-            f"--bridge-radius {pinned_radius} does not produce a usable design:",
+            "This molecule cannot be fragmented within the size limits.",
+            "",
+            "The cuts are not the problem; the BRIDGE is. A bridge covers the chemistry",
+            "around a cut, and where two ring systems are joined by a single bond it grows",
+            "to span both of them.",
+            "",
+            "Every bridge radius was tried:",
             tried,
             "",
-            "Drop the flag to let the plan search for a radius that works.")
-    raise Need(
-        "This molecule cannot be fragmented within the size limits.",
-        "",
-        "The cut-selection is not the problem; the BRIDGE is. A bridge covers the",
-        "chemistry around a cut, and on a molecule whose ring systems are joined by",
-        "only one or two bonds it grows to span both of them.",
-        "",
-        "Every bridge radius was tried:",
-        tried,
-        "",
-        "A bridge above the cap cannot go to LigParGen: BOSS fails silently above",
-        "roughly 200 atoms, returning success and writing empty files. A smaller",
-        "radius is not available either -- preflight reports the coverage it loses.",
-        "",
-        "Report this to the user. Do not raise the cap and do not hand-edit the cut",
-        "list. What can be done instead:",
-        "  (a) parameterize a smaller representative fragment of this molecule, or",
-        "  (b) if it is a polymer, supply the monomer with --head/--tail and a small",
-        "      --n-monomers instead of the assembled structure.")
+            "Too large cannot go to LigParGen: BOSS fails silently above roughly 200 atoms,",
+            "returning success and writing empty files. Smaller is not available either --",
+            "preflight reports the coverage it would lose.",
+            "",
+            "Report this to the user. Do not raise the cap and do not hand-edit the cuts.",
+            "What can be done instead:",
+            "  (a) parameterize a smaller representative fragment, or",
+            "  (b) if it is a polymer, supply the monomer with --head/--tail and a small",
+            "      --n-monomers instead of the assembled structure.")
+
+    # Re-run the winner so design.json and the logs describe what will be built.
+    rc, dtxt, design_json = _design_once(
+        paths, src, work, logs, force_fragment, max_fragment_atoms, best)
+    ptxt = run(["python3", paths["opls"] / "04_preflight_cuts.py", design_json],
+               logs / "preflight_cuts.log")[1]
+    design = json.loads(design_json.read_text())
+    names = [f["name"] for f in design["fragments"]]
+    route = "whole" if names == ["whole"] else "fragmented"
+
+    if route == "fragmented" and len(design["fragments"]) == 1 \
+            and not design["fragments"][0]["cuts"]:
+        raise Need(
+            "The fragmented route was requested, but the designer found nothing to cut:",
+            "it returned one fragment covering the whole molecule with zero cuts.",
+            "That cannot be stitched, so nothing was submitted.",
+            "",
+            "--force-fragment only skips the whole-molecule attempt. It does not lower",
+            "the cut-selection gate, so a molecule already under that gate comes back",
+            "in one piece.",
+            "",
+            "Ask the user which they want:",
+            "  (a) drop --force-fragment and let it take the whole route, or",
+            "  (b) add --max-fragment-atoms <N> below the molecule's atom count.")
+    return design, design_json, route, dtxt, best, window, _coverage(ptxt)
 
 
 def step_carve(paths, design, work, logs):
@@ -763,7 +776,8 @@ def main():
     plan["bridge_radius_default"] = BRIDGE_RADII[0]
     plan["bridge_radius_reduced"] = bridge_radius != BRIDGE_RADII[0]
     plan["bridge_radius_pinned"] = args.bridge_radius is not None
-    plan["bridge_attempts"] = [{"radius": r, "why": w} for r, _, w in attempts]
+    plan["bridge_window"] = [{"radius": r, "ok": ok, "verdict": v, "detail": d}
+                             for r, ok, v, d in attempts]
     plan["coverage"] = {k: list(v) for k, v in coverage.items()}
     plan["route"] = route
     plan["route_reason"] = route_reason(design_txt, route, args, len(st_atoms))

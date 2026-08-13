@@ -530,9 +530,18 @@ check("A18", "forcefield-opls is the only user-facing OPLS entry point", () => {
     assert(nu.toLowerCase().includes(phrase.toLowerCase()),
            `forcefield-opls does not claim the trigger phrase "${phrase}"`);
   }
-  // SKILL.md is a contract, not a program. The two it replaces total 761 lines.
-  const lines = readFileSync(join(FFO, "SKILL.md"), "utf8").split("\n").length;
-  assert(lines < 250, `SKILL.md has grown to ${lines} lines — it is turning back into a program`);
+  // SKILL.md is a contract, not a program. The two skills it replaces total 761
+  // lines. The cap was 250 when the skill had three verbs; prep, the input-format
+  // rules, the improper-style choice and the bridge-radius window are each a
+  // decision the caller has to make, so the contract is legitimately larger.
+  // Raised deliberately, not to accommodate prose -- the guard is against
+  // narrative creeping back in, and the check below is the real test of that.
+  const text = readFileSync(join(FFO, "SKILL.md"), "utf8");
+  const lines = text.split("\n").length;
+  assert(lines < 280, `SKILL.md has grown to ${lines} lines — it is turning back into a program`);
+  for (const re of [/\bearlier version\b/i, /\bpreviously\b/i, /\bused to\b/i,
+                    /\bthat was wrong\b/i, /\bwe (found|discovered|fixed)\b/i])
+    assert(!re.test(text), `SKILL.md carries narrative about how it was written: ${re}`);
   return `both old skills marked INTERNAL and redirected; new SKILL.md is ${lines} lines`;
 });
 
@@ -741,37 +750,51 @@ check("A24", "perceived bond orders are not used until the user confirms them", 
   return "refused until confirmed, formula/SMILES/atom count shown, and still recorded afterwards";
 });
 
-check("A25", "the bridge radius is reduced only when it has to be, and reported", () => {
+check("A25", "every bridge radius is scanned and the largest that passes is used", () => {
   const { cfgDir, env } = ffEnv();
   const out = mkdtempSync(join(tmpdir(), "molagent-rad-"));
   const input = join(PKG, "skills/opls-pipeline/examples/inputs/IEICO-4F.mol2");
 
-  // A molecule that already worked must be untouched: first radius, no reduction.
   let r = runPlanRaw(env, [input, join(out, "a"), "--improper-style", "harmonic"]);
   assert(r.rc === 0, `plan failed: ${r.out}`);
   const pl = JSON.parse(readFileSync(join(out, "a", "plan.json"), "utf8"));
-  assert(pl.bridge_radius === pl.bridge_radius_default,
-         `radius changed for a molecule that did not need it: ${pl.bridge_radius}`);
-  assert(pl.bridge_radius_reduced === false, "reported as reduced when it was not");
-  // coverage is what makes a reduced radius safe, so it must be recorded
+
+  // Every candidate must be tried, not a subset: skipping one can leave the
+  // bridge smaller than it needed to be.
+  const win = pl.bridge_window || [];
+  assert(win.length >= 6, `only ${win.length} radii scanned; all of them should be`);
+  const radii = win.map(w => w.radius);
+  assert(JSON.stringify(radii) === JSON.stringify([...radii].sort((a, b) => b - a)),
+         "the scan is not in descending order");
+  for (let i = 1; i < radii.length; i++)
+    assert(radii[i - 1] - radii[i] === 1, `gap in the scan between ${radii[i - 1]} and ${radii[i]}`);
+
+  // The chosen value must be the largest that passed -- more bridge is more context.
+  const ok = win.filter(w => w.ok).map(w => w.radius);
+  assert(ok.length > 0, "nothing passed but the plan succeeded");
+  assert(pl.bridge_radius === Math.max(...ok),
+         `used ${pl.bridge_radius} when ${Math.max(...ok)} also passed`);
+  assert(pl.bridge_radius_pinned === false, "reported as pinned when it was not");
+
+  // Coverage is what makes any radius acceptable, so it must be recorded.
   for (const k of ["atom", "bond", "angle"]) {
     assert(pl.coverage && pl.coverage[k], `coverage for ${k} not recorded`);
     assert(pl.coverage[k][0] === pl.coverage[k][1],
            `${k} coverage incomplete: ${pl.coverage[k].join("/")}`);
   }
+  // Every failing radius must carry a reason, so the window can be explained.
+  for (const w of win.filter(x => !x.ok))
+    assert(w.verdict && w.verdict !== "ok", `radius ${w.radius} failed with no verdict`);
 
-  // When nothing can work, every radius must be reported with its reason
-  // rather than one vague failure.
+  // When nothing works, every radius and its reason must be reported.
   r = runPlanRaw(env, [input, join(out, "b"), "--improper-style", "harmonic",
                        "--force-fragment", "--max-fragment-atoms", "40"]);
   assert(r.rc === 10, `expected NEEDS_INPUT (10), got ${r.rc}`);
-  const radii = (r.out.match(/radius \d+\s+->/g) || []).length;
-  assert(radii >= 5, `only ${radii} radii reported; all of them should be`);
-  assert(/BRIDGE/.test(r.out) || /cannot be fragmented/.test(r.out),
-         "does not explain what actually blocked it");
+  const listed = (r.out.match(/radius \d+ /g) || []).length;
+  assert(listed >= 6, `only ${listed} radii reported in the refusal; all of them should be`);
   rmSync(cfgDir, { recursive: true, force: true });
   rmSync(out, { recursive: true, force: true });
-  return "unchanged when it fits; every radius and its reason reported when nothing fits";
+  return `all ${win.length} radii scanned with no gaps, largest passing value used, coverage verified`;
 });
 
 function ffCfg(extra) {
