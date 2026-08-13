@@ -1080,6 +1080,25 @@ check("A34", "tidy reorganises the run and never reaches outside it", () => {
   return "deliverables filed, scratch dropped, stale job logs pruned, plan.json truthful, nothing outside touched";
 });
 
+check("A35", "the whole route is checked against LigParGen's own output", () => {
+  // On the whole route LigParGen wrote a LAMMPS file for this exact molecule, so
+  // there are two independent routes to the same answer: its file, and ours
+  // (VMD topology + FF.txt lookup). Comparing them checks the pipeline against
+  // its source rather than against itself.
+  const src = readFileSync(join(FFS, "verify_final.py"), "utf8");
+  assert(/def crosscheck_ligpargen/.test(src), "the cross-check is gone");
+  assert(/route.*==.*"whole"/.test(src), "it is not restricted to the whole route");
+  // The comparator exits non-zero when it finds mismatches -- which is the
+  // answer, not a failure. Judging it by exit code made the check silently
+  // report "the comparator failed" on every molecule that had any difference.
+  assert(!src.includes('return (None, "the comparator failed")'),
+         "the comparator's exit code is being read as an error again");
+  // Impropers are only comparable when they were not deliberately replaced.
+  assert(/improper_style == "cvff"/.test(src),
+         "impropers are compared even when the style was overridden");
+  return "present, whole-route only, exit code not misread, impropers style-aware";
+});
+
 // ─── report ──────────────────────────────────────────────────────────────────
 console.log("\nmolagent acceptance suite (§6)\n" + "─".repeat(72));
 for (const r of results) {

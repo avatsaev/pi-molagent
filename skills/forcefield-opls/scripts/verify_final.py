@@ -15,7 +15,10 @@ Exit 0 = PASS, 1 = FAIL (outputs renamed *.QUARANTINE), 2 = usage.
 """
 
 import json
+import os
 import re
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -45,6 +48,62 @@ def iter_section(text, name):
         s = line.split("#")[0].strip()
         if s:
             yield s.split()
+
+
+def crosscheck_ligpargen(work, final_lmp, improper_style):
+    """Whole route only: compare our file against LigParGen's own.
+
+    On the whole route LigParGen wrote a LAMMPS file for this exact molecule, so
+    there are two independent routes to the same answer -- its file, and ours
+    (VMD topology + FF.txt lookup). Push its output through the same compressor
+    and compare instance by instance.
+
+    Returns (ok, detail) or None when the check does not apply.
+    """
+    raw = work / "whole.lammps.lmp"
+    if not raw.is_file():
+        return None
+    opls = Path(__file__).resolve().parent.parent.parent / "opls-pipeline" / "scripts"
+    merge, bench = opls / "06_index_merge.py", opls / "bench_whole_vs_fragmented.py"
+    if not (merge.is_file() and bench.is_file()):
+        return None
+
+    tmp = work / ".xcheck"
+    shutil.rmtree(tmp, ignore_errors=True)
+    tmp.mkdir(parents=True)
+    cleanup = tmp
+    shutil.copy(raw, tmp / "whole.lmp")
+    env = dict(os.environ, OPLS_OUTDIR=str(tmp), OPLS_PREFIX_NAME="XCK")
+    r = subprocess.run(["python3", str(merge), "whole.lmp"],
+                       cwd=tmp, env=env, capture_output=True, text=True)
+    reduced = tmp / "lammps" / "whole_reduced.lmp"
+    if r.returncode != 0 or not reduced.is_file():
+        return (None, "could not compress LigParGen's output for comparison")
+
+    # The comparator exits non-zero when it finds mismatches, which is the very
+    # thing being asked about -- so judge it by whether it printed counts, not by
+    # its exit code.
+    r = subprocess.run(["python3", str(bench), "--whole", str(reduced),
+                        "--fragmented", str(final_lmp)], capture_output=True, text=True)
+
+    per = {m[0]: (int(m[1]), int(m[2])) for m in re.findall(
+        r"^(ATOM|BOND|ANGLE|DIHEDRAL|IMPROPER)_MISMATCH: (\d+)/(\d+)", r.stdout, re.M)}
+    if not per:
+        return (None, "the comparator printed no per-section counts")
+
+    # Impropers are only comparable when they were not deliberately replaced:
+    # LigParGen writes cvff, and the harmonic option overrides it on purpose.
+    kinds = ["ATOM", "BOND", "ANGLE", "DIHEDRAL"]
+    if improper_style == "cvff":
+        kinds.append("IMPROPER")
+    bad = {k: per[k] for k in kinds if k in per and per[k][0] != 0}
+    tot = sum(per[k][1] for k in kinds if k in per)
+    if bad:
+        return (False, "differs from LigParGen's own output: "
+                       + ", ".join(f"{v[0]}/{v[1]} {k.lower()}s" for k, v in bad.items()))
+    shutil.rmtree(cleanup, ignore_errors=True)
+    note = "" if improper_style == "cvff" else " (impropers excluded: style overridden)"
+    return (True, f"identical to LigParGen's own output, {tot} instances{note}")
 
 
 def verify(outdir):
@@ -187,6 +246,16 @@ def verify(outdir):
             seen.add(k)
     add("no duplicate impropers", dup == 0,
         "none" if dup == 0 else f"{dup} duplicate quadruplet(s) — energy double-counted")
+
+    # 7. whole route only: an independent comparison against the source
+    if plan.get("route") == "whole":
+        xc = crosscheck_ligpargen(work, final, plan.get("improper_style", "harmonic"))
+        if xc is not None:
+            ok, detail = xc
+            if ok is None:
+                print(f"  (cross-check skipped: {detail})")
+            else:
+                add("matches LigParGen", ok, detail)
 
     return checks, all(c[1] for c in checks)
 

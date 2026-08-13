@@ -222,9 +222,16 @@ fragmented and carries on inside the same job.** You resubmit nothing.
 
 ## Verification
 
-Every run ends with seven checks on `final.lmp`: atom count, all eleven
+Every run ends with checks on `final.lmp`: atom count, all eleven
 sections, no isotope-rounded masses, `|SUM_Q| ≤ 0.5`, no `MISSES` file, every
 improper's central atom at position 1, and no duplicate impropers.
+
+On the **whole route** there is one more: LigParGen wrote its own LAMMPS file for
+that molecule, so it is pushed through the same compressor and compared instance
+by instance. Two independent routes to the same answer — its file, and ours from
+VMD topology plus FF.txt. Impropers are excluded when `--improper-style harmonic`
+replaced them on purpose. The fragmented route has no such reference, since the
+molecule never goes through LigParGen intact.
 
 Any failure renames the outputs to `*.QUARANTINE` and sets `STATE=FAILED`.
 **A quarantined file is not a force field.** Do not hand it over, do not
