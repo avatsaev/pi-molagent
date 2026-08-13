@@ -20,11 +20,18 @@ def _rng(nums):
 
 
 def _runs(win):
-    """Group the scanned radii into consecutive runs sharing a verdict."""
+    """Group consecutive radii that share a verdict AND the same detail.
+
+    Merging on the verdict alone kept only the first radius's numbers, so two
+    radii that failed the same way with different sizes collapsed into one line
+    showing one of them -- the reader would take those numbers as applying to
+    both.
+    """
     w = sorted(win, key=lambda x: -x["radius"])
     out = []
     for e in w:
-        if out and out[-1][2] == e["verdict"] and out[-1][0] - 1 == e["radius"]:
+        if (out and out[-1][2] == e["verdict"] and out[-1][3] == e["detail"]
+                and out[-1][0] - 1 == e["radius"]):
             out[-1] = (e["radius"], out[-1][1], e["verdict"], out[-1][3], e["ok"])
         else:
             out.append((e["radius"], e["radius"], e["verdict"], e["detail"], e["ok"]))

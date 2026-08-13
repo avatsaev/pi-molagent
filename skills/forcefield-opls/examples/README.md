@@ -127,8 +127,7 @@ both routes, at every chain length.
 topologies cannot: where two ring systems are joined by a single bond, the
 bridge around that cut grows to span both of them and overshoots the size cap.
 
-`plan` then steps the radius down (8, 6, 5, 4, 3) and takes the first design
-that passes preflight. That is safe because preflight checks **coverage**
+`plan` then tries every radius from 8 down to 3 and takes the largest that passes preflight. That is safe because preflight checks **coverage**
 independently of size — on one real molecule radius 3 covered only 418 of 420
 angles and was rejected, while radius 4 covered 420/420 and passed. A radius
 that passes is a complete design, not a cheaper one.
@@ -138,7 +137,7 @@ and as a converted V2000 `.mol` with a different atom ordering (radius 4)
 produced the same 21/32/62/102/20 type counts and identical pair, bond, angle
 and dihedral parameter sets.
 
-When no radius works the plan refuses and lists all five with their reasons.
+When no radius works the plan refuses and lists all six with their reasons.
 One 505-atom molecule needed 211-atom bridges at every radius; BOSS fails above
 roughly 200, so that molecule is simply out of reach of the fragmenter, and
 saying so is the correct outcome.

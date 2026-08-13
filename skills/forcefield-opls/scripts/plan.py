@@ -216,7 +216,7 @@ def build_argparser():
                     help="fragment even if the molecule fits the whole route")
     ap.add_argument("--bridge-radius", type=int, default=None,
                     help="pin the bridge growth radius instead of searching for "
-                         "the first that passes preflight")
+                         "the largest that passes preflight")
     ap.add_argument("--max-fragment-atoms", type=int, default=None,
                     help="cap on carved fragment size; lower it to force a small "
                          "molecule down the fragmented route (whole-vs-fragmented test)")
