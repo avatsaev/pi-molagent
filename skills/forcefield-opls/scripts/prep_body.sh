@@ -54,6 +54,14 @@ fail() { echo ""; echo "FAILED: $1"; set_state FAILED "$1"; exit 1; }
    Do not substitute a script of your own. Report this."
 
 # ── the config must be readable HERE, not merely where this was submitted ────
+# The job inherits the environment of whatever submitted it -- for pi that is the
+# daemon's, not an interactive shell's -- so PATH is not guaranteed to carry even
+# python3. Check it here, where the cause is still obvious.
+command -v python3 >/dev/null 2>&1 || fail "python3 is not on PATH on $(hostname).
+   The job inherits the submitting process's environment, which for a daemon may
+   not be a login shell. Set binaries.python in molagent.json or load the module
+   your site needs."
+
 CFG=${MOLAGENT_EFFECTIVE_CONFIG:-}
 [ -n "$CFG" ] || fail "MOLAGENT_EFFECTIVE_CONFIG is not set in this job's environment."
 [ -f "$CFG" ] || fail "the molagent config is not readable from $(hostname):
