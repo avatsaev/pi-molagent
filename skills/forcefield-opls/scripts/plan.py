@@ -45,9 +45,6 @@ SCHEMA = 1
 # any radius that passes is a complete design, not a cheaper one.
 BRIDGE_RADII = [8, 6, 5, 4, 3]
 
-FORMAT_KEYS = ["lammps", "gromacs", "openmm", "charmm", "tinker",
-               "q", "desmond", "xplor", "pqr", "boss"]
-
 # One LigParGen/BOSS call is ~40 s on a 187-atom molecule. These are deliberately
 # generous: the whole pipeline is one serial job, and a job that dies on walltime
 # wastes far more than an over-request.
@@ -187,8 +184,6 @@ def build_argparser():
                     help="molecule name (default: input basename)")
     ap.add_argument("--resname", default=None,
                     help="3-character residue code (default: derived from name)")
-    ap.add_argument("--formats", default=None,
-                    help="comma-separated: " + " ".join(FORMAT_KEYS))
     ap.add_argument("--charge-model", default=None,
                     choices=["CM1A", "CM1A-LBCC"])
     ap.add_argument("--opt", type=int, default=None, choices=[0, 1, 2, 3],
@@ -365,11 +360,17 @@ def resolve_structure_source(src, outdir, args):
     # invented chemistry: the InChI cross-check only proves the two toolkits
     # agreed, and two toolkits can agree on the same wrong answer. So the user
     # confirms the molecule before any compute is spent on it.
-    if prep["bond_orders"] == "perceived" and not args.confirm_perceived:
+    if prep["bond_orders"] in ("perceived", "unknown") and not args.confirm_perceived:
+        unknown = prep["bond_orders"] == "unknown"
         nh = prep.get("hydrogens", 0)
         raise Need(
-            f"This input is a '{prep['source']['format']}' file, which carries no bond orders.",
-            "They were PERCEIVED from the geometry, not read from the file.",
+            (f"This input is a '{prep['source']['format']}' file. This skill does not know "
+             f"whether that format carries bond orders,"
+             if unknown else
+             f"This input is a '{prep['source']['format']}' file, which carries no bond orders."),
+            ("so they may have been read from the file or inferred from the geometry."
+             if unknown else
+             "They were PERCEIVED from the geometry, not read from the file."),
             "",
             "Show the user exactly this and ask whether it is the molecule they mean:",
             "",
@@ -418,23 +419,6 @@ def resolve_improper_style(args):
         "",
         "Then re-run plan with --improper-style cvff  or  --improper-style harmonic")
 
-
-def resolve_formats(args, cfg):
-    """Returns (formats, source). Source matters: a default may be narrowed
-    silently, a user's explicit request may not."""
-    if args.formats:
-        fmts = [f.strip() for f in args.formats.split(",") if f.strip()]
-        bad = [f for f in fmts if f not in FORMAT_KEYS]
-        if bad:
-            raise Need(
-                f"Unknown output format(s): {', '.join(bad)}.",
-                "Valid keys: " + " ".join(FORMAT_KEYS),
-                "Ask the user which of those they meant, then re-run plan.")
-        return fmts, "user"
-    cfgfmt = dig(cfg, "ligpargen", "default_formats")
-    if isinstance(cfgfmt, list) and cfgfmt:
-        return [str(f) for f in cfgfmt], "molagent.json"
-    return ["lammps"], "default"
 
 
 # ── state on disk (never in the agent's shell) ───────────────────────────────
@@ -500,8 +484,17 @@ def step_polymer(paths, monomer, poly, work, logs):
                f"       see {logs / 'polymer_build.log'}",
                "       HEAD and TAIL come from the user; if they are wrong the build",
                "       can still succeed with wrong chemistry. Re-check them with the user.")
+    # build_polymer.py prints the class breakdown only when there ARE close
+    # contacts, and a different line when there are none. Distinguish "clean"
+    # from "the builder said nothing I recognise" -- they are not the same, and
+    # reporting the second as the first would claim a check that never ran.
     m = re.search(r"intra-chain=(\d+)\s+inter-chain=(\d+)", txt)
-    poly["overlaps"] = {"intra": int(m.group(1)), "inter": int(m.group(2))} if m else None
+    if m:
+        poly["overlaps"] = {"intra": int(m.group(1)), "inter": int(m.group(2))}
+    elif re.search(r"^# overlap check: no atoms closer", txt, re.M):
+        poly["overlaps"] = {"intra": 0, "inter": 0}
+    else:
+        poly["overlaps"] = None
     poly["built_mol2"] = str(built)
     return built
 
@@ -701,7 +694,6 @@ def main():
 
     try:
         mode, poly = decide_mode(args)
-        formats, formats_source = resolve_formats(args, cfg)
         improper_style = resolve_improper_style(args)
     except Need as n:
         emit_needs(outdir, plan, n.lines)
@@ -763,29 +755,6 @@ def main():
     plan["route"] = route
     plan["route_reason"] = route_reason(design_txt, route, args, len(st_atoms))
 
-    # The fragmented route stitches a LAMMPS data file; there is no stitcher for
-    # the other nine LigParGen formats. Narrowing a DEFAULT is fine and is
-    # reported. Narrowing what the USER asked for is not — that would deliver
-    # less than was requested without saying so, so it becomes a question.
-    plan["formats_source"] = formats_source
-    if route == "fragmented" and formats != ["lammps"]:
-        if formats_source == "user":
-            extra = [f for f in formats if f != "lammps"]
-            emit_needs(outdir, plan, [
-                f"You asked for {', '.join(extra)}, but this molecule takes the",
-                f"FRAGMENTED route ({len(st_atoms)} atoms > {WHOLE_ATTEMPT_MAX}), and only",
-                "lammps can be produced there: the stitching step that reassembles the",
-                "fragments is LAMMPS-specific. No stitcher exists for the other formats.",
-                "",
-                "Ask the user which they want:",
-                "  (a) --formats lammps  — accept LAMMPS only, or",
-                "  (b) a smaller molecule / a single fragment parameterized on its own.",
-            ])
-        plan["formats_note"] = (
-            f"narrowed from {','.join(formats)} to lammps "
-            f"(source: {formats_source}; the fragmented route can produce no other)")
-        formats = ["lammps"]
-    plan["formats"] = formats
 
     carved = step_carve(paths, design, work, logs)
 

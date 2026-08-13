@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "skill": "forcefield-opls",
-  "config_path": "$HOME/.pi/agent/molagent.json",
+  "config_path": "<PI_SESSION_TMP>/config.json",
   "provenance": {
     "source_format": "mol2",
     "converted": false,
@@ -54,10 +54,6 @@
   },
   "route": "fragmented",
   "route_reason": "244 atoms; designer said: fragment + bridge",
-  "formats_source": "molagent.json",
-  "formats": [
-    "lammps"
-  ],
   "fragments": [
     {
       "name": "fragK1",

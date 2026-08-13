@@ -1,8 +1,8 @@
-=== forcefield-opls job start: 2026-08-12T16:07:28Z ===
+=== forcefield-opls job start: 2026-08-13T11:27:50Z ===
 route=fragmented  structure=<OUTDIR>/work/bo.sanitized.mol2  atoms=208  impropers=harmonic
 
 [1/5] identity cross-check (RDKit + OpenBabel InChI)
-      [09:07:30] WARNING: Accepted unusual valence(s): C(3)
+      [04:27:52] WARNING: Accepted unusual valence(s): C(3)
       === Dual-tool molecular identity check ===
       Input:           <OUTDIR>/work/bo.sanitized.mol2
       
@@ -47,10 +47,10 @@ route=fragmented  structure=<OUTDIR>/work/bo.sanitized.mol2  atoms=208  improper
         fragJ2: validate + compress
         fragmented path (stitch)
         → final.lmp + final.mol2 + final.data ready
-      -rw-r--r--. 1 ssaiev ssaiev 37930 Aug 12 09:08 <OUTDIR>/work/final.data
-      -rw-r--r--. 1 ssaiev ssaiev 24396 Aug 12 09:08 <OUTDIR>/work/final.FF.txt
-      -rw-r--r--. 1 ssaiev ssaiev 57504 Aug 12 09:08 <OUTDIR>/work/final.lmp
-      -rw-r--r--. 1 ssaiev ssaiev 22134 Aug 12 09:08 <OUTDIR>/work/final.mol2
+      -rw-r--r--. 1 ssaiev ssaiev 37930 Aug 13 04:28 <OUTDIR>/work/final.data
+      -rw-r--r--. 1 ssaiev ssaiev 24396 Aug 13 04:28 <OUTDIR>/work/final.FF.txt
+      -rw-r--r--. 1 ssaiev ssaiev 57504 Aug 13 04:28 <OUTDIR>/work/final.lmp
+      -rw-r--r--. 1 ssaiev ssaiev 22134 Aug 13 04:28 <OUTDIR>/work/final.mol2
 
 [4/5] verification
 VERDICT: PASS
@@ -66,4 +66,4 @@ VERDICT: PASS
 [5/5] report
 REPORT=<OUTDIR>/REPORT.md
 
-=== forcefield-opls job end: 2026-08-12T16:08:38Z  STATE=DONE ===
+=== forcefield-opls job end: 2026-08-13T11:28:58Z  STATE=DONE ===

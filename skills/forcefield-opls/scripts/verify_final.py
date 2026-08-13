@@ -105,12 +105,21 @@ def verify(outdir):
         f"SUM_Q={q:+.4f} over {n_at} atoms (tolerance +/-{MAX_ABS_CHARGE})")
 
     # 5. misses
+    # 12_stitch_v2.py writes "R=<n>", then one "<kind> misses (N):" header per
+    # section, then one "<kind> inconsistencies (N):" header per section, each
+    # followed by up to 100/50 sample items. Counting non-blank lines therefore
+    # counts 11 headers as instances, truncates at the sample cap, and folds
+    # inconsistencies -- which the stitcher resolved -- into the zero-filled
+    # total. Read the counts out of the "misses" headers instead.
     misses = work / "final.lmp.MISSES.txt"
-    n_miss = len([l for l in misses.read_text().splitlines() if l.strip()]) if misses.is_file() else 0
+    n_miss = 0
+    if misses.is_file():
+        n_miss = sum(int(m) for m in
+                     re.findall(r"^\S+ misses \((\d+)\):", misses.read_text(), re.M))
     add("no missed instances", not misses.is_file(),
         "no MISSES file" if not misses.is_file()
-        else f"final.lmp.MISSES.txt lists {n_miss} instance(s) that were zero-filled "
-             f"or unmatched — those terms are physically meaningless")
+        else f"final.lmp.MISSES.txt reports {n_miss} zero-filled instance(s) — "
+             f"those terms carry no force field and are physically meaningless")
 
     # 5b. LAMMPS refuses to read a data file whose atoms sit outside the box.
     bounds = {}

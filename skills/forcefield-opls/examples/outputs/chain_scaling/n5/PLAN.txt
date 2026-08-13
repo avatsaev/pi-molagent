@@ -5,7 +5,7 @@ PLAN   pm6.mol2  ->  <OUTDIR>
                  HEAD=106  TAIL=1   [you gave these; nothing derived them]
                  regio=ht  tacticity=iso  junction dihedral=0deg  seed=42
   built          782 atoms (400 heavy)  C340H382F10O10S40
-  overlaps       6 pair(s) < 0.9 A at the junctions — normal for sp2-sp2 with bulky sidechains; MD relaxes them
+  close contacts 6 atom pair(s) below 0.9 A (6 within a chain, 0 between chains)
   route          FRAGMENTED  (782 atoms; designer said: fragment + bridge)
                  9 fragments, parameterized separately then stitched:
                    fragK1            158 atoms  2 cut(s)  resname P00
@@ -19,7 +19,6 @@ PLAN   pm6.mol2  ->  <OUTDIR>
                    fragJ4            133 atoms  16 cut(s)  resname P08
   molname        pm6
   resname        PM6
-  formats        lammps  [molagent.json]
   charge model   CM1A-LBCC  [molagent.json]
   improper style harmonic  [you asked]  (OPLS override: K=86.6, or 136.4 if any of the 4 atoms is O, chi0=0)
   opt level      0  (single point at the input geometry, no BOSS optimization)

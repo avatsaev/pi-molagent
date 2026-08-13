@@ -12,7 +12,6 @@ PLAN   pm6.mol2  ->  <OUTDIR>
                    fragJ1            110 atoms  10 cut(s)  resname P03
   molname        pm6
   resname        PM6
-  formats        lammps  [molagent.json]
   charge model   CM1A-LBCC  [molagent.json]
   improper style harmonic  [you asked]  (OPLS override: K=86.6, or 136.4 if any of the 4 atoms is O, chi0=0)
   opt level      0  (single point at the input geometry, no BOSS optimization)

@@ -1,14 +1,14 @@
-# OPLS-AA force field — pm6_from_pdb
+# OPLS-AA force field — pm6_derived
 
 **STATE: DONE** — final.lmp passed every check
 
-Generated 2026-08-12 16:12 UTC by the `forcefield-opls` skill.
+Generated 2026-08-13 11:37 UTC by the `forcefield-opls` skill.
 
 ## What was asked for
 
 | | |
 |---|---|
-| input | `<INPUTS>/pm6_from_pdb.pdb` |
+| input | `$MOLAGENT_PKG_ROOT/skills/forcefield-opls/examples/inputs/pm6_derived.pdb` |
 | input size | 158 atoms (80 heavy), C68H78F2O2S8 |
 | input sha256 | `e62e11b3b3ea7919…` |
 | mode | AS-IS — the input file was parameterized exactly as given |
@@ -16,7 +16,6 @@ Generated 2026-08-12 16:12 UTC by the `forcefield-opls` skill.
 | charge model | CM1A-LBCC (molagent.json) |
 | improper style | harmonic — OPLS override, K=86.6 or 136.4 when any of the four atoms is O, chi0=0 |
 | BOSS opt level | 0 |
-| formats | lammps |
 
 ## Net formal charge
 
@@ -58,14 +57,14 @@ Pair/bond/angle/dihedral/improper styles come from `lammps_defaults` in molagent
 ## Logs
 
 - `<OUTDIR>/logs/carve.log` (44 B)
-- `<OUTDIR>/logs/design.log` (281 B)
-- `<OUTDIR>/logs/finalize.log` (897 B)
+- `<OUTDIR>/logs/design.log` (271 B)
+- `<OUTDIR>/logs/finalize.log` (867 B)
 - `<OUTDIR>/logs/identity.txt` (2.2 KB)
 - `<OUTDIR>/logs/job.log` (4.2 KB)
 - `<OUTDIR>/logs/ligpargen_whole.log` (119 B)
 - `<OUTDIR>/logs/obabel.log` (21 B)
-- `<OUTDIR>/logs/preflight_cuts.log` (528 B)
-- `<OUTDIR>/logs/prep.log` (2.8 KB)
+- `<OUTDIR>/logs/preflight_cuts.log` (523 B)
+- `<OUTDIR>/logs/prep.log` (2.9 KB)
 - `<OUTDIR>/logs/sanitize.log` (51 B)
 - `<OUTDIR>/logs/verify.log` (495 B)
 

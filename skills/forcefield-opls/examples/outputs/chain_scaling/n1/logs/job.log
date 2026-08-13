@@ -1,8 +1,8 @@
-=== forcefield-opls job start: 2026-08-12T16:07:21Z ===
+=== forcefield-opls job start: 2026-08-13T11:27:41Z ===
 route=whole  structure=<OUTDIR>/work/pm6.sanitized_1mer.mol2  atoms=158  impropers=harmonic
 
 [1/5] identity cross-check (RDKit + OpenBabel InChI)
-      [09:07:24] WARNING: Accepted unusual valence(s): C(3)
+      [04:27:44] WARNING: Accepted unusual valence(s): C(3)
       === Dual-tool molecular identity check ===
       Input:           <OUTDIR>/work/pm6.sanitized_1mer.mol2
       
@@ -37,11 +37,11 @@ route=whole  structure=<OUTDIR>/work/pm6.sanitized_1mer.mol2  atoms=158  imprope
         whole: validate + compress
         whole-molecule path
         → final.lmp + final.mol2 + final.data ready
-      -rw-r--r--. 1 ssaiev ssaiev 35809 Aug 12 09:07 <OUTDIR>/work/final.data
-      -rw-r--r--. 1 ssaiev ssaiev  8883 Aug 12 09:07 <OUTDIR>/work/final.data.vmd.log
-      -rw-r--r--. 1 ssaiev ssaiev 14377 Aug 12 09:07 <OUTDIR>/work/final.FF.txt
-      -rw-r--r--. 1 ssaiev ssaiev 43624 Aug 12 09:07 <OUTDIR>/work/final.lmp
-      -rw-r--r--. 1 ssaiev ssaiev 16860 Aug 12 09:07 <OUTDIR>/work/final.mol2
+      -rw-r--r--. 1 ssaiev ssaiev 35809 Aug 13 04:28 <OUTDIR>/work/final.data
+      -rw-r--r--. 1 ssaiev ssaiev  8883 Aug 13 04:28 <OUTDIR>/work/final.data.vmd.log
+      -rw-r--r--. 1 ssaiev ssaiev 14377 Aug 13 04:28 <OUTDIR>/work/final.FF.txt
+      -rw-r--r--. 1 ssaiev ssaiev 43624 Aug 13 04:28 <OUTDIR>/work/final.lmp
+      -rw-r--r--. 1 ssaiev ssaiev 16860 Aug 13 04:28 <OUTDIR>/work/final.mol2
 
 [4/5] verification
 VERDICT: PASS
@@ -57,4 +57,4 @@ VERDICT: PASS
 [5/5] report
 REPORT=<OUTDIR>/REPORT.md
 
-=== forcefield-opls job end: 2026-08-12T16:07:47Z  STATE=DONE ===
+=== forcefield-opls job end: 2026-08-13T11:28:09Z  STATE=DONE ===

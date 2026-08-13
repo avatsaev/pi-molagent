@@ -1,6 +1,6 @@
 # forcefield-opls examples
 
-Twelve real runs. Every one was produced by these commands and nothing else:
+Twelve worked examples. Every one was produced by these commands and nothing else:
 
 ```bash
 S="$MOLAGENT_PKG_ROOT/skills/forcefield-opls/scripts/opls.sh"
@@ -11,6 +11,9 @@ bash "$S" run  <outdir>
 
 No hand steps and no intervention between the plan and the finished file. A step
 you have to remember is a step the skill failed to own.
+
+Every one was run with the config in a per-session temp directory, the way pi
+supplies it, so these outputs exercise the same path a real session takes.
 
 Absolute paths in the shipped copies are rewritten to `<OUTDIR>`,
 `$MOLAGENT_PKG_ROOT` and `$HOME`. Everything else is verbatim.

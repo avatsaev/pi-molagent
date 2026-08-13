@@ -33,12 +33,13 @@ def render(plan):
                  f"junction dihedral={p['junction_dihedral']:g}deg  seed={p['seed']}")
         L.append(f"  built          {st['atoms']} atoms ({st['heavy']} heavy)  {st['formula']}")
         ov = p.get("overlaps")
-        if ov is not None:
-            n = ov["intra"] + ov["inter"]
-            note = ("none" if n == 0 else
-                    f"{n} pair(s) < 0.9 A at the junctions — normal for sp2-sp2 "
-                    f"with bulky sidechains; MD relaxes them")
-            L.append(f"  overlaps       {note}")
+        if ov is None:
+            L.append("  close contacts not reported by the builder")
+        elif ov["intra"] + ov["inter"] == 0:
+            L.append("  close contacts none below 0.9 A")
+        else:
+            L.append(f"  close contacts {ov['intra'] + ov['inter']} atom pair(s) below 0.9 A "
+                     f"({ov['intra']} within a chain, {ov['inter']} between chains)")
     else:
         L.append("  mode           AS-IS — parameterizing this file exactly as given")
         L.append("                 (no N-mer is built. To build one, re-run with")
@@ -72,9 +73,6 @@ def render(plan):
             L.append(f"  net charge     {prov['net_charge']}  (from prep)")
     L.append(f"  molname        {plan['molname']}")
     L.append(f"  resname        {plan['resname']}")
-    L.append(f"  formats        {','.join(plan['formats'])}  {tag(plan.get('formats_source'))}")
-    if plan.get("formats_note"):
-        L.append(f"                 {plan['formats_note']}")
     L.append(f"  charge model   {plan['charge_model']}  {tag(plan.get('charge_model_source'))}")
     imp = plan.get("improper_style")
     imp_txt = ("as LigParGen produces them: K, d, n" if imp == "cvff"

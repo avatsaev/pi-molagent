@@ -774,6 +774,173 @@ check("A25", "the bridge radius is reduced only when it has to be, and reported"
   return "unchanged when it fits; every radius and its reason reported when nothing fits";
 });
 
+function ffCfg(extra) {
+  const d = mkdtempSync(join(tmpdir(), "molagent-ff3-"));
+  writeFileSync(join(d, "config.json"), JSON.stringify({
+    runner: { mode: "slurm", slurm: { default_partition: "standard", submitter: "sbatch" } },
+    ligpargen: { conda_profile: "/nonexistent/conda.sh", conda_env: "x" },
+    ...(extra || {}) }));
+  return d;
+}
+function sh(args, env) {
+  try { return { rc: 0, out: execFileSync("bash", [join(FFS, "opls.sh"), ...args],
+                                          { env, encoding: "utf8" }) }; }
+  catch (e) { return { rc: e.status, out: (e.stdout || "") + (e.stderr || "") }; }
+}
+
+check("A26", "the config is staged into the outdir, not referenced where it lives", () => {
+  // pi writes its effective config into a per-session dir under the system temp
+  // dir, which on a cluster is node-local: the submitting host and the compute
+  // host see different /tmp. Passing that path into a job script is how the
+  // payload ends up unable to read its own settings.
+  const cfgDir = ffCfg({ runner: { mode: "dry-run" } });
+  const out = mkdtempSync(join(tmpdir(), "molagent-stage-out-"));
+  const env = { ...process.env, MOLAGENT_PKG_ROOT: PKG,
+                MOLAGENT_EFFECTIVE_CONFIG: join(cfgDir, "config.json") };
+  const input = join(PKG, "skills/opls-pipeline/examples/inputs/pm6.mol2");
+
+  let r = sh(["plan", input, join(out, "d"), "--improper-style", "harmonic"], env);
+  assert(r.rc === 0, `plan failed: ${r.out}`);
+  r = sh(["run", join(out, "d")], env);
+  assert(r.rc === 0, `dry-run failed: ${r.out}`);
+
+  const staged = join(out, "d", ".job", "config.json");
+  assert(existsSync(staged), "the config was not staged into the outdir");
+  const js = readFileSync(join(out, "d", ".job", "job.sh"), "utf8");
+  assert(js.includes(staged), "the job script does not point at the staged copy");
+  assert(!js.includes(join(cfgDir, "config.json")),
+         "the job script still carries the original (possibly node-local) config path");
+  // and it must be rewritten, never inherited from an earlier session
+  writeFileSync(staged, '{"stale":true}');
+  sh(["run", join(out, "d")], env);
+  assert(!JSON.parse(readFileSync(staged, "utf8")).stale,
+         "a stale staged config survived a new submit");
+  rmSync(cfgDir, { recursive: true, force: true });
+  rmSync(out, { recursive: true, force: true });
+  return "staged into <outdir>/.job/config.json, referenced from there, rewritten on every submit";
+});
+
+check("A27", "a node-local output directory is refused before anything is submitted", () => {
+  // Everything the job reads and writes lives under the outdir, including its own
+  // scheduler log. If it is node-local the job dies with no output anywhere.
+  const cfgDir = ffCfg();
+  const env = { ...process.env, MOLAGENT_PKG_ROOT: PKG,
+                MOLAGENT_EFFECTIVE_CONFIG: join(cfgDir, "config.json") };
+  const input = join(PKG, "skills/opls-pipeline/examples/inputs/pm6.mol2");
+  const bad = join(tmpdir(), "molagent-nodelocal-test");
+  mkdirSync(bad, { recursive: true });
+  const r = sh(["prep", input, bad], env);
+  assert(r.rc === 2, `expected exit 2, got ${r.rc}: ${r.out}`);
+  assert(/node-local/.test(r.out), "does not say why the directory is unusable");
+  assert(/shared storage/.test(r.out), "does not say what to do instead");
+  assert(!existsSync(join(bad, ".job", "prep.sh")), "it built a job script anyway");
+  rmSync(cfgDir, { recursive: true, force: true });
+  rmSync(bad, { recursive: true, force: true });
+  return "refused with exit 2, nothing written, and the reason named";
+});
+
+check("A28", "there is no --formats promise the run cannot keep", () => {
+  // The plan used to print "formats lammps,gromacs [you asked]" while the job
+  // hardcoded lammps. A confirmation block must not promise what the executor
+  // discards, so the option is gone rather than half-honoured.
+  const planSrc = readFileSync(join(FFS, "plan.py"), "utf8");
+  assert(!/add_argument\("--formats"/.test(planSrc), "--formats is still a flag");
+  assert(!/FORMAT_KEYS/.test(planSrc), "the format key list is still there");
+  const render = readFileSync(join(FFS, "render_plan.py"), "utf8");
+  assert(!/formats/.test(render), "the plan still displays a formats line");
+  const jb = readFileSync(join(FFS, "job_body.sh"), "utf8");
+  const declared = (jb.match(/^FORMATS=/gm) || []).length;
+  assert(declared === 0, "job_body.sh still computes a FORMATS variable");
+  assert(/--formats "lammps,boss"/.test(jb),
+         "the internal LigParGen call should still request lammps+boss");
+  return "flag, key list, plan line and unused variable all gone; internal call unchanged";
+});
+
+check("A29", "the in-job fallback re-designs through the same search the plan used", () => {
+  // Calling 08_auto_design.py directly here reset the bridge radius to its
+  // default and dropped --max-fragment-atoms, so the job built a fragment set
+  // that differed from the one in PLAN.txt.
+  const jb = readFileSync(join(FFS, "job_body.sh"), "utf8");
+  assert(/redesign\.py/.test(jb), "the fallback does not call redesign.py");
+  assert(!/08_auto_design\.py/.test(jb),
+         "job_body.sh still invokes the designer directly, bypassing the radius search");
+  const rd = readFileSync(join(FFS, "redesign.py"), "utf8");
+  assert(/planmod\.step_design/.test(rd), "redesign.py does not reuse plan.py's search");
+  assert(/max_fragment_atoms/.test(rd), "redesign.py does not carry the fragment cap over");
+  return "fallback goes through redesign.py, which reuses step_design and the cap";
+});
+
+check("A30", "the MISSES count reports zero-filled instances, not file lines", () => {
+  // 12_stitch_v2.py writes "R=n", five "<kind> misses (N):" headers and five
+  // "<kind> inconsistencies (N):" headers before any item, and caps the samples.
+  // Counting non-blank lines inflated the number and folded in inconsistencies,
+  // which the stitcher resolved rather than zero-filled.
+  const d = mkdtempSync(join(tmpdir(), "molagent-miss-"));
+  mkdirSync(join(d, "work"), { recursive: true });
+  const good = readFileSync(join(FFO, "examples/outputs/whole_vs_fragmented/whole/final.lmp"), "utf8");
+  writeFileSync(join(d, "plan.json"), JSON.stringify({
+    structure: { atoms: Number(good.match(/^\s*(\d+)\s+atoms/m)[1]) }, improper_style: "harmonic" }));
+  writeFileSync(join(d, "work", "final.lmp"), good);
+  writeFileSync(join(d, "work", "final.lmp.MISSES.txt"),
+    ["R=2",
+     "atom misses (2):", "  1", "  2",
+     "bond misses (1):", "  3",
+     "angle misses (0):", "dihedral misses (0):", "improper misses (0):",
+     "atom inconsistencies (7):", "  x", "  y",
+     "bond inconsistencies (0):", "angle inconsistencies (0):",
+     "dihedral inconsistencies (0):", "improper inconsistencies (0):"].join("\n") + "\n");
+  let out = "";
+  try { out = execFileSync("python3", [join(FFS, "verify_final.py"), d], { encoding: "utf8" }); }
+  catch (e) { out = e.stdout || ""; }
+  assert(/3 zero-filled instance/.test(out),
+         `expected 3 zero-filled (2 atom + 1 bond), got:\n${out}`);
+  assert(!/1[0-9] /.test(out.split("\n").find(l => /MISSES/.test(l)) || ""),
+         "the count still includes header lines");
+  rmSync(d, { recursive: true, force: true });
+  return "2 atom + 1 bond = 3 reported; 11 headers and 7 inconsistencies excluded";
+});
+
+check("A31", "dry-run leaves a state the caller can act on", () => {
+  // It used to write no STATE at all, so `status` said NO_PLAN after prep and
+  // told the agent to re-run the command it had just run after `run`.
+  const cfgDir = ffCfg({ runner: { mode: "dry-run" } });
+  const out = mkdtempSync(join(tmpdir(), "molagent-dry-"));
+  const env = { ...process.env, MOLAGENT_PKG_ROOT: PKG,
+                MOLAGENT_EFFECTIVE_CONFIG: join(cfgDir, "config.json") };
+  const input = join(PKG, "skills/opls-pipeline/examples/inputs/pm6.mol2");
+  sh(["plan", input, join(out, "d"), "--improper-style", "harmonic"], env);
+  const r = sh(["run", join(out, "d")], env);
+  assert(/STATE=DRY_RUN/.test(r.out), "dry-run does not report its own state");
+  assert(readFileSync(join(out, "d", "STATE"), "utf8").trim() === "DRY_RUN",
+         "dry-run wrote no STATE file");
+  const st = sh(["status", join(out, "d")], env);
+  assert(/STATE=DRY_RUN/.test(st.out), "status does not see it");
+  assert(!/opls\.sh run /.test(st.out), "status tells the caller to re-run what it just ran");
+  rmSync(cfgDir, { recursive: true, force: true });
+  rmSync(out, { recursive: true, force: true });
+  return "STATE=DRY_RUN written and status stops instead of looping";
+});
+
+check("A32", "the shell runs outside GNU/bash-4 userland", () => {
+  // macOS ships bash 3.2 and BSD userland: ${v,,} is a parse error there, and
+  // `readlink -f` does not canonicalise a regular file.
+  const bad = [
+    [/\$\{[A-Za-z_][A-Za-z0-9_]*,,\}/, "${v,,} (bash 4 only)"],
+    [/\$\{[A-Za-z_][A-Za-z0-9_]*\^\^\}/, "${v^^} (bash 4 only)"],
+    [/^\s*declare -A/m, "declare -A (bash 4 only)"],
+    [/readlink -f/, "readlink -f (GNU only)"],
+    [/mktemp --suffix/, "mktemp --suffix (GNU only)"],
+    [/realpath -m/, "realpath -m (GNU only)"],
+  ];
+  for (const f of ["opls.sh", "prep_body.sh", "job_body.sh"]) {
+    const src = readFileSync(join(FFS, f), "utf8")
+      .split("\n").filter(l => !/^\s*#/.test(l)).join("\n");   // comments may name them
+    for (const [re, what] of bad)
+      assert(!re.test(src), `${f} uses ${what}`);
+  }
+  return "no bash-4 or GNU-only constructs in any of the three shell scripts";
+});
+
 // ─── report ──────────────────────────────────────────────────────────────────
 console.log("\nmolagent acceptance suite (§6)\n" + "─".repeat(72));
 for (const r of results) {

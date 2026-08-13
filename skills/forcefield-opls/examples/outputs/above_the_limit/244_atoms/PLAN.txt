@@ -13,7 +13,6 @@ PLAN   IEICO-4F.mol2  ->  <OUTDIR>
                    fragJ2            118 atoms  22 cut(s)  resname I04
   molname        IEICO-4F
   resname        IEI
-  formats        lammps  [molagent.json]
   charge model   CM1A-LBCC  [molagent.json]
   improper style harmonic  [you asked]  (OPLS override: K=86.6, or 136.4 if any of the 4 atoms is O, chi0=0)
   opt level      0  (single point at the input geometry, no BOSS optimization)

@@ -35,8 +35,9 @@ bash "$S" status <outdir>
 /molagent:preflight
 ```
 
-Guard G3 blocks every `sbatch` until this has run. Skipping it does not fail
-later, it fails at step 4 with a guard message.
+It reports whether the partition has room. Run it when the site has a scheduler;
+under `runner.mode` `local` or `dry-run` there is nothing to check and it is
+skipped.
 
 ### 1. Prep — only when the input is not a `.mol2`
 
@@ -70,16 +71,12 @@ Read **only the exit code**:
 | 5 | a sibling skill is missing | report it. Do not copy or substitute scripts. |
 
 Nothing is submitted at this step, whatever the exit code.
-
 ### 3. Confirm
 
 Print the plan block to the user **as it is**. It already states the route, the
 fragment list, every default and where each value came from. Wait for their
-go-ahead.
-
-If the mode line says `AS-IS` and the user actually meant a polymer, that is
-what this gate is for — they will say so, and you re-run step 1 with
-`--head <id> --tail <id> --n-monomers <N>`.
+go-ahead. If the mode line reads `AS-IS` and they meant a polymer, that is what
+this gate is for: re-run step 2 with `--head`, `--tail` and `--n-monomers`.
 
 ### 4. Run
 
@@ -87,10 +84,18 @@ what this gate is for — they will say so, and you re-run step 1 with
 bash "$S" run <outdir>
 ```
 
-Prints `STATE=SUBMITTED` and one job id. **Stop there.** The job does the
-identity check, LigParGen, the whole→fragment fallback, the stitching and the
-verification on its own. Do not poll it, do not run `squeue` in a loop, do not
-run anything from `opls-pipeline` or `ligpargen-from-mol` by hand.
+What it does depends on `runner.mode`:
+
+| mode | behaviour |
+|---|---|
+| `slurm` | prints `STATE=SUBMITTED` and one job id, then returns. **Stop there.** |
+| `local` | runs in the foreground and returns when finished |
+| `dry-run` | prints the job script, sets `STATE=DRY_RUN`, submits nothing |
+
+The work itself is identical in all three: identity check, LigParGen, the
+whole→fragment fallback, stitching and verification. Do not poll it, do not run
+`squeue` in a loop, do not run anything from `opls-pipeline` or
+`ligpargen-from-mol` by hand.
 
 ### 5. Status
 
@@ -105,7 +110,7 @@ bash "$S" status <outdir>
 | `SUBMITTED` / `RUNNING` | the job is working. Nothing for you to do. |
 | `DONE` | `work/final.lmp` passed every check |
 | `FAILED` | outputs quarantined; `REPORT.md` names the failed check |
-| `VANISHED` | the job left the queue without finishing — walltime, memory or node failure |
+| `VANISHED` | the job left the queue without writing a final state |
 
 The `NEXT=` line says exactly what to do. Follow it.
 
@@ -124,7 +129,6 @@ and nothing downstream questions it.
 |---|---|---|
 | `--name` | input basename | used for filenames and the residue code |
 | `--resname` | first 3 letters of the name, X-padded | exactly 3 characters |
-| `--formats` | `ligpargen.default_formats`, else `lammps` | the fragmented route can produce **only** `lammps` |
 | `--charge-model` | `ligpargen.charge_model`, else `CM1A-LBCC` | `CM1A` or `CM1A-LBCC` |
 | `--opt` | `0` | BOSS optimization level; `0` = single point at the input geometry |
 | `--improper-style` | **none — you must ask** | `cvff` or `harmonic`. See below. |
@@ -238,5 +242,6 @@ hand-edit it, do not resubmit unchanged.
 - **One molecule per run.** No boxes, no mixtures.
 - **`.mol2` only.** `xyz` and `pdb` carry no bond orders and would be perceived, not read. Bond orders decide everything here.
 - **Charges on the fragmented route are per-fragment CM1A-LBCC**, so the total need not be an exact integer and the distribution is not identical to a whole-molecule run. For production accuracy, run `dft-charges` afterwards.
-- **The fragmented route produces LAMMPS only.** The stitcher is LAMMPS-specific; there is none for the other nine LigParGen formats.
-- **`plan` is login-safe** — pure stdlib, single-threaded, seconds. Everything that needs RDKit, BOSS or VMD runs in the scheduler job.
+- **Output is a LAMMPS data file.** That is what this skill produces; there is no option for the other LigParGen formats, because the fragmented route stitches a LAMMPS file and there is no stitcher for the rest.
+- **`plan` needs nothing but Python** — pure stdlib, single-threaded, seconds, so it is safe on a login node. Everything that needs RDKit, OpenBabel, BOSS or VMD happens in `prep` and `run`.
+- **The output directory must be on shared storage** when a scheduler is used. Everything the job reads and writes lives under it, including its own log. `prep` and `run` refuse a node-local path rather than let the job die silently.

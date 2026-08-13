@@ -14,7 +14,6 @@ PLAN   bo.mol2  ->  <OUTDIR>
                    fragJ2             79 atoms  13 cut(s)  resname B05
   molname        bo
   resname        BOX
-  formats        lammps  [molagent.json]
   charge model   CM1A-LBCC  [molagent.json]
   improper style harmonic  [you asked]  (OPLS override: K=86.6, or 136.4 if any of the 4 atoms is O, chi0=0)
   opt level      0  (single point at the input geometry, no BOSS optimization)

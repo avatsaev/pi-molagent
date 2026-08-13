@@ -7,7 +7,6 @@ PLAN   pm6.mol2  ->  <OUTDIR>
   route          WHOLE  (158 atoms; designer said: whole-molecule LigParGen (atoms <= 200))
   molname        pm6
   resname        PM6
-  formats        lammps  [molagent.json]
   charge model   CM1A-LBCC  [molagent.json]
   improper style cvff  [you asked]  (as LigParGen produces them: K, d, n)
   opt level      0  (single point at the input geometry, no BOSS optimization)

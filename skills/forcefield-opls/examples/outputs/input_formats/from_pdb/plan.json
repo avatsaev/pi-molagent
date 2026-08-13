@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "skill": "forcefield-opls",
-  "config_path": "$HOME/.pi/agent/molagent.json",
+  "config_path": "<PI_SESSION_TMP>/config.json",
   "provenance": {
     "source_format": "pdb",
     "converted": true,
@@ -13,14 +13,14 @@
     "hydrogens": 78
   },
   "input": {
-    "path": "<INPUTS>/pm6_from_pdb.pdb",
+    "path": "$MOLAGENT_PKG_ROOT/skills/forcefield-opls/examples/inputs/pm6_derived.pdb",
     "sha256": "e62e11b3b3ea79190b5b161dc834af8b471e215a7363ee852360263e430eaf80",
     "atoms": 158,
     "heavy": 80,
     "formula": "C68H78F2O2S8"
   },
   "outdir": "<OUTDIR>",
-  "molname": "pm6_from_pdb",
+  "molname": "pm6_derived",
   "resname": "PM6",
   "needs": [],
   "mode": "as-is",
@@ -58,10 +58,6 @@
   },
   "route": "whole",
   "route_reason": "158 atoms; designer said: whole-molecule LigParGen (atoms <= 200)",
-  "formats_source": "molagent.json",
-  "formats": [
-    "lammps"
-  ],
   "fragments": [
     {
       "name": "whole",

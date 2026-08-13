@@ -53,6 +53,12 @@ const SKILL_REQUIREMENTS: Record<string, string[]> = {
   "polymer-builder":           [],
   "ligpargen-from-mol":        ["apptainer"],
   "opls-pipeline":             ["apptainer", "vmd"],
+  // The user-facing entry point for OPLS. It calls the two above, so it needs
+  // everything they need. Without an entry here G2 finds no readiness record
+  // and treats it as ready (guards.ts), so a missing dependency surfaces inside
+  // the scheduler job instead of before submission -- and the two skills that
+  // DO carry the requirements are the ones SKILL.md forbids invoking directly.
+  "forcefield-opls":           ["apptainer", "vmd"],
   "solvent-pack":              ["lammps"],
   "merge-data":                [],
   "wrap-unwrap":               [],
@@ -83,7 +89,7 @@ const SKILL_REQUIREMENTS: Record<string, string[]> = {
 
 // Skills whose scripts go through lib/resolve_ligpargen.sh, which hard-aborts
 // unless all four ligpargen.* config keys are set.
-const SKILLS_NEEDING_LIGPARGEN = new Set(["ligpargen-from-mol", "opls-pipeline"]);
+const SKILLS_NEEDING_LIGPARGEN = new Set(["ligpargen-from-mol", "opls-pipeline", "forcefield-opls"]);
 const LIGPARGEN_REQUIRED_KEYS = 4;
 
 // Common install locations to fall back to if PATH lookup fails
@@ -155,7 +161,7 @@ function tryVersion(binary: string): string | undefined {
 // `command -v apptainer || command -v singularity`. Probing the login node for
 // these produces a permanent false "blocked", so a configured path is accepted
 // as-is and verified at run time instead.
-const COMPUTE_NODE_BINARIES = new Set(["apptainer"]);
+const COMPUTE_NODE_BINARIES = new Set(["apptainer", "vmd"]);
 
 function resolveBinary(name: string, configPath: string | undefined): BinaryInfo {
   // 1. Explicit config

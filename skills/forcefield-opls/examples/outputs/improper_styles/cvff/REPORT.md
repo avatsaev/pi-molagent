@@ -2,7 +2,7 @@
 
 **STATE: DONE** — final.lmp passed every check
 
-Generated 2026-08-12 16:07 UTC by the `forcefield-opls` skill.
+Generated 2026-08-13 11:28 UTC by the `forcefield-opls` skill.
 
 ## What was asked for
 
@@ -16,7 +16,6 @@ Generated 2026-08-12 16:07 UTC by the `forcefield-opls` skill.
 | charge model | CM1A-LBCC (molagent.json) |
 | improper style | cvff — as LigParGen produces them (K, d, n) |
 | BOSS opt level | 0 |
-| formats | lammps |
 
 ## Net formal charge
 

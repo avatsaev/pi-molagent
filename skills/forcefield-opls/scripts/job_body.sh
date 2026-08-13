@@ -11,15 +11,21 @@
 set -uo pipefail
 
 OUTDIR=${1:?usage: job_body.sh <outdir>}
-OUTDIR=$(cd "$OUTDIR" && pwd)
+OUTDIR=$(cd -- "$OUTDIR" 2>/dev/null && pwd) || {
+    echo "ERROR: the output directory is not reachable from $(hostname): $1" >&2
+    echo "       If this ran as a scheduler job, that directory is not shared" >&2
+    echo "       with the compute nodes. Choose one that is." >&2
+    exit 2; }
 WORK="$OUTDIR/work"; LOGS="$OUTDIR/logs"; JOBD="$OUTDIR/.job"
 PLAN="$OUTDIR/plan.json"
-SCRIPTS="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-SKILLS_ROOT="$(cd "$SCRIPTS/../.." && pwd)"
+SCRIPTS="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)" || {
+    echo "ERROR: cannot resolve the skill's script directory." >&2; exit 5; }
+SKILLS_ROOT="$(cd -- "$SCRIPTS/../.." && pwd)" || {
+    echo "ERROR: the skill package is not reachable from $(hostname)." >&2; exit 5; }
 OPLS="$SKILLS_ROOT/opls-pipeline/scripts"
 LIGPAR="$SKILLS_ROOT/ligpargen-from-mol/scripts"
 
-mkdir -p "$LOGS" "$JOBD"
+mkdir -p "$LOGS" "$JOBD" || { echo "ERROR: cannot write into $OUTDIR" >&2; exit 2; }
 exec > >(tee -a "$LOGS/job.log") 2>&1
 echo "=== forcefield-opls job start: $(date -u +%FT%TZ) ==="
 
@@ -38,7 +44,18 @@ fail() {
     exit 1
 }
 
-[ -f "$PLAN" ] || { echo "no plan.json in $OUTDIR" >&2; exit 12; }
+if [ ! -f "$PLAN" ]; then
+    set_state FAILED "no plan.json in $OUTDIR - run 'opls.sh plan' first"
+    echo "FAILED: no plan.json in $OUTDIR" >&2; exit 12
+fi
+CFG=${MOLAGENT_EFFECTIVE_CONFIG:-}
+[ -n "$CFG" ] || fail "MOLAGENT_EFFECTIVE_CONFIG is not set in this job's environment."
+[ -f "$CFG" ] || fail "the molagent config is not readable from $(hostname):
+     $CFG
+   opls.sh stages a copy into the output directory precisely so the payload can
+   read it, so this means that directory is not shared with this machine."
+python3 -c "import json,sys; json.load(open(sys.argv[1]))" "$CFG" 2>/dev/null \
+    || fail "the staged molagent config is not valid JSON: $CFG"
 set_state RUNNING "job started"
 
 ROUTE=$(jq_get "d['route']")
@@ -46,7 +63,6 @@ STRUCT=$(jq_get "d['structure']['path']")
 EXPECT_ATOMS=$(jq_get "d['structure']['atoms']")
 CHARGE_MODEL=$(jq_get "d['charge_model']")
 OPT=$(jq_get "d['opt']")
-FORMATS=$(jq_get "','.join(d['formats'])")
 IMPROPER=$(jq_get "d['improper_style']")
 echo "route=$ROUTE  structure=$STRUCT  atoms=$EXPECT_ATOMS  impropers=$IMPROPER"
 
@@ -81,13 +97,14 @@ printf '%s\n' "${NETQ:-unknown}" > "$JOBD/net_charge"
 # (RULE #2), point it at a copy of the config whose runner.mode is "local";
 # it then runs the container in the foreground. Nothing else in the config
 # is altered, so partition/account/qos stay exactly as the user set them.
-python3 - "$MOLAGENT_EFFECTIVE_CONFIG" "$JOBD/config.local.json" <<'PY'
+rm -f "$JOBD/config.local.json"
+python3 - "$CFG" "$JOBD/config.local.json" <<'PY'
 import json, sys
 cfg = json.load(open(sys.argv[1]))
 cfg.setdefault("runner", {})["mode"] = "local"
 json.dump(cfg, open(sys.argv[2], "w"), indent=2)
 PY
-[ -s "$JOBD/config.local.json" ] || fail "could not write the local-mode config copy"
+[ -s "$JOBD/config.local.json" ] || fail "could not derive the local-mode config from $CFG"
 export MOLAGENT_EFFECTIVE_CONFIG="$JOBD/config.local.json"
 
 # ── 3. LigParGen / BOSS, one fragment at a time ─────────────────────────────
@@ -129,30 +146,21 @@ FRAG_FAILED=$?
 # ── 4. whole -> fragment fallback: a plain `if`, not a resubmission ─────────
 if [ "$ROUTE" = "whole" ] && [ "$FRAG_FAILED" -ne 0 ]; then
     echo ""
-    echo "[2b/5] the whole-molecule attempt produced nothing — BOSS's silent size"
-    echo "       limit. Re-designing as fragmented and continuing in this same job."
-    rm -f "$WORK"/whole.mol2 "$WORK"/whole.lammps.lmp "$WORK"/whole.*.lmp
-    python3 "$OPLS/08_auto_design.py" "$STRUCT" "$WORK/design.json" --force-fragment \
-        > "$LOGS/design_fallback.log" 2>&1 || fail "fallback re-design failed — see logs/design_fallback.log"
-    python3 "$OPLS/04_preflight_cuts.py" "$WORK/design.json" \
-        > "$LOGS/preflight_cuts_fallback.log" 2>&1
-    grep -q '^PREFLIGHT: PASS' "$LOGS/preflight_cuts_fallback.log" \
-        || fail "fallback cut preflight failed — see logs/preflight_cuts_fallback.log"
-    python3 "$SCRIPTS/carve.py" "$WORK/design.json" "$WORK" \
-        > "$LOGS/carve_fallback.log" 2>&1 || fail "fallback carving failed — see logs/carve_fallback.log"
+    echo "[2b/5] the whole-molecule attempt produced no LigParGen output."
+    echo "       Re-designing as fragmented and continuing in this same job."
+    echo "       The cause is not diagnosed here: BOSS's silent size limit and an"
+    echo "       environment failure are indistinguishable from outside."
+    echo "       logs/ligpargen_whole.log has the detail. If the fragments also"
+    echo "       produce nothing, size was not the problem."
+    mv -f "$WORK/whole.mol2" "$WORK/whole.mol2.failed" 2>/dev/null
+    rm -f "$WORK"/whole.lammps.lmp "$WORK"/whole.*.lmp
+    python3 "$SCRIPTS/redesign.py" "$PLAN" > "$LOGS/redesign.log" 2>&1
+    RD_RC=$?
+    sed 's/^/      /' "$LOGS/redesign.log"
+    [ "$RD_RC" -eq 0 ] || fail "the whole-molecule attempt produced nothing, and the molecule
+   could not be re-designed as fragments either. logs/redesign.log lists every
+   bridge radius that was tried and why each failed."
     ROUTE=fragmented
-    python3 - "$PLAN" <<'PY'
-import json, sys
-p = json.load(open(sys.argv[1]))
-p["route"] = "fragmented"
-p["route_reason"] = "whole attempt produced no output (BOSS silent size limit); refragmented in-job"
-d = json.load(open(p["design_json"]))
-p["fragments"] = [{"name": f["name"], "cuts_n": len(f["cuts"]),
-                   "resname": f"{p['resname'][0]}{i:02d}"}
-                  for i, f in enumerate(d["fragments"])]
-json.dump(p, open(sys.argv[1], "w"), indent=2)
-PY
-    echo ""
     echo "[2c/5] LigParGen + BOSS on the fragments"
     frag_loop
     FRAG_FAILED=$?

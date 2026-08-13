@@ -79,9 +79,6 @@ def main():
          else "OPLS override, K=86.6 or 136.4 when any of the four atoms is O, chi0=0")
       + " |")
     A(f"| BOSS opt level | {plan['opt']} |")
-    A(f"| formats | {', '.join(plan['formats'])} |")
-    if plan.get("formats_note"):
-        A(f"| formats note | {plan['formats_note']} |")
     A("")
 
     if plan["route"] == "fragmented":
