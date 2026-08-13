@@ -11,6 +11,11 @@ because every intermediate is evidence at that point.
 Kept
     REPORT.md PLAN.txt STATE STATE.detail plan.json prep.json
     forcefield/   final.lmp final.mol2 final.FF.txt
+    ligpargen/    whole route only: LigParGen's own output for the molecule, in
+                  all ten formats it writes (GROMACS, CHARMM, OpenMM, Tinker, Q,
+                  Desmond, XPLOR, PQR, LAMMPS, BOSS). Not kept on the fragmented
+                  route, where those files describe fragments rather than the
+                  molecule and cannot be simulated.
     input/        the mol2 that was actually parameterized
     logs/         every log, in one place
     .job/         the scheduler script, ids and job output
@@ -63,6 +68,25 @@ def main():
 
     for d in DELIVERABLES:
         shutil.move(str(work / d), str(ff / d))
+
+    # On the whole route LigParGen ran on the molecule itself, so its output is a
+    # ready-made export of it in nine other formats. On the fragmented route the
+    # same files describe fragments, which is why they are only kept here.
+    kept_lpg = 0
+    if plan.get("route") == "whole":
+        src = work / ".ligpargen_work" / "whole"
+        if src.is_dir():
+            lpg = out / "ligpargen"
+            lpg.mkdir(exist_ok=True)
+            stem = plan.get("molname") or "molecule"
+            for f in sorted(src.iterdir()):
+                if not f.is_file():
+                    continue
+                # "whole" is LigParGen's internal name for the single-molecule
+                # run. Nothing inside the files refers to it, so renaming to the
+                # molecule's name is safe and makes the directory self-explanatory.
+                shutil.move(str(f), str(lpg / f.name.replace("whole", stem, 1)))
+                kept_lpg += 1
 
     # the structure that was actually parameterized, plus prep's converted file
     #
@@ -132,6 +156,8 @@ def main():
     print(f"tidied: {n} files remain")
     print(f"  forcefield/  {'  '.join(DELIVERABLES)}")
     print(f"  input/       {'  '.join(p.name for p in kept_inputs) or '(none)'}")
+    if kept_lpg:
+        print(f"  ligpargen/   {kept_lpg} files — the molecule in every format LigParGen writes")
     print(f"  logs/        {sum(1 for _ in logs.iterdir())} files")
     return 0
 

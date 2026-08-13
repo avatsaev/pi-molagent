@@ -242,10 +242,17 @@ A run that passes is filed like this:
   plan.json     the frozen contract
   prep.json     what the input was, and what it was converted from
   forcefield/   final.lmp  final.mol2  final.FF.txt   <- the answer
+  ligpargen/    whole route only: the molecule as LigParGen wrote it, in all
+                ten formats (GROMACS, CHARMM, OpenMM, Tinker, Q, Desmond,
+                XPLOR, PQR, LAMMPS, BOSS)
   input/        the mol2 that was actually parameterized
   logs/         every log, one place
   .job/         scheduler script, ids and job output
 ```
+
+`ligpargen/` appears on the whole route only. On the fragmented route LigParGen
+runs once per fragment, so those files describe fragments rather than your
+molecule and cannot be simulated — they are dropped.
 
 A run that **fails** keeps everything, including `work/` with the fragments and
 the LigParGen scratch, because at that point they are the evidence. So an

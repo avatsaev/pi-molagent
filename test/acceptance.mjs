@@ -1051,6 +1051,27 @@ check("A34", "tidy reorganises the run and never reaches outside it", () => {
   assert(!pl.workdir && !pl.design_json, "plan.json still points at removed paths");
   assert(!pl.fragments[0].mol2, "plan.json still points at a removed fragment file");
 
+  // LigParGen's own output is kept only when it describes the molecule itself.
+  // On the fragmented route the same files describe fragments and cannot be
+  // simulated, so keeping them would be 13 MB of misleading material on a 5-mer.
+  assert(!existsSync(join(d, "ligpargen")),
+         "LigParGen output was kept for a run with no route recorded");
+  for (const [route, want] of [["whole", true], ["fragmented", false]]) {
+    const e = mkdtempSync(join(tmpdir(), "molagent-lpg-"));
+    mkdirSync(join(e, "work", ".ligpargen_work", "whole"), { recursive: true });
+    for (const f of ["final.lmp", "final.mol2", "final.FF.txt"])
+      writeFileSync(join(e, "work", f), "x");
+    writeFileSync(join(e, "work", ".ligpargen_work", "whole", "whole.gmx.itp"), "itp");
+    writeFileSync(join(e, "plan.json"), JSON.stringify({ route, molname: "mymol" }));
+    execFileSync("python3", [join(FFS, "tidy.py"), e], { encoding: "utf8" });
+    assert(existsSync(join(e, "ligpargen")) === want,
+           `route=${route}: ligpargen/ ${want ? "should" : "should not"} be kept`);
+    if (want)
+      assert(existsSync(join(e, "ligpargen", "mymol.gmx.itp")),
+             "the kept files were not renamed to the molecule");
+    rmSync(e, { recursive: true, force: true });
+  }
+
   // running it again must be safe
   const again = execFileSync("python3", [join(FFS, "tidy.py"), d], { encoding: "utf8" });
   assert(/nothing to tidy/.test(again), "a second run did something");
