@@ -941,6 +941,41 @@ check("A32", "the shell runs outside GNU/bash-4 userland", () => {
   return "no bash-4 or GNU-only constructs in any of the three shell scripts";
 });
 
+check("A33", "the bridge radius can be pinned, for reproducing a run", () => {
+  const cfgDir = ffCfg();
+  const out = mkdtempSync(join(tmpdir(), "molagent-pin-"));
+  const env = { ...process.env, MOLAGENT_PKG_ROOT: PKG,
+                MOLAGENT_EFFECTIVE_CONFIG: join(cfgDir, "config.json") };
+  const input = join(PKG, "skills/opls-pipeline/examples/inputs/IEICO-4F.mol2");
+  const run = (extra) => runPlanRaw(env, [input, join(out, extra.length ? "b" : "a"),
+                                          "--improper-style", "harmonic", ...extra]);
+
+  const free = run([]);
+  assert(free.rc === 0, `unpinned plan failed: ${free.out}`);
+  const p1 = JSON.parse(readFileSync(join(out, "a", "plan.json"), "utf8"));
+  assert(p1.bridge_radius_pinned === false, "an unpinned run claims it was pinned");
+
+  // Pinning the value the search already chose must reproduce it exactly.
+  const pinned = run(["--bridge-radius", String(p1.bridge_radius)]);
+  assert(pinned.rc === 0, `pinned plan failed: ${pinned.out}`);
+  const p2 = JSON.parse(readFileSync(join(out, "b", "plan.json"), "utf8"));
+  assert(p2.bridge_radius === p1.bridge_radius, "pinning changed the radius");
+  assert(p2.bridge_radius_pinned === true, "a pinned run does not record it");
+  assert(JSON.stringify(p2.fragments.map(f => f.atoms)) ===
+         JSON.stringify(p1.fragments.map(f => f.atoms)), "pinning changed the fragments");
+
+  // A radius that cannot work must say so, not silently search past it.
+  const bad = runPlanRaw(env, [input, join(out, "c"), "--improper-style", "harmonic",
+                               "--bridge-radius", "3"]);
+  assert(bad.rc === 10, `expected NEEDS_INPUT (10), got ${bad.rc}`);
+  assert(/--bridge-radius 3 does not produce a usable design/.test(bad.out),
+         "does not name the pinned radius as the problem");
+  assert(/Drop the flag/.test(bad.out), "does not offer the way out");
+  rmSync(cfgDir, { recursive: true, force: true });
+  rmSync(out, { recursive: true, force: true });
+  return "pinning reproduces the searched result; an unusable pin is refused, not silently replaced";
+});
+
 // ─── report ──────────────────────────────────────────────────────────────────
 console.log("\nmolagent acceptance suite (§6)\n" + "─".repeat(72));
 for (const r of results) {

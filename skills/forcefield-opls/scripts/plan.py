@@ -214,6 +214,9 @@ def build_argparser():
                          "format that carries none (pdb/xyz)")
     ap.add_argument("--force-fragment", action="store_true",
                     help="fragment even if the molecule fits the whole route")
+    ap.add_argument("--bridge-radius", type=int, default=None,
+                    help="pin the bridge growth radius instead of searching for "
+                         "the first that passes preflight")
     ap.add_argument("--max-fragment-atoms", type=int, default=None,
                     help="cap on carved fragment size; lower it to force a small "
                          "molecule down the fragmented route (whole-vs-fragmented test)")
@@ -520,7 +523,8 @@ def _coverage(preflight_txt):
     return out
 
 
-def step_design(paths, src, work, logs, force_fragment, max_fragment_atoms=None):
+def step_design(paths, src, work, logs, force_fragment, max_fragment_atoms=None,
+                pinned_radius=None):
     """Design the fragmentation, reducing the bridge radius until it passes.
 
     The default radius leaves a bridge that overshoots the preflight size cap on
@@ -530,7 +534,8 @@ def step_design(paths, src, work, logs, force_fragment, max_fragment_atoms=None)
     every atom, bond and angle, so a pass is a pass on the merits.
     """
     attempts = []
-    for radius in BRIDGE_RADII:
+    radii = [pinned_radius] if pinned_radius else BRIDGE_RADII
+    for radius in radii:
         rc, dtxt, design_json = _design_once(
             paths, src, work, logs, force_fragment, max_fragment_atoms, radius)
         if rc != 0 or not design_json.exists():
@@ -580,6 +585,12 @@ def step_design(paths, src, work, logs, force_fragment, max_fragment_atoms=None)
         attempts.append((radius, False, why))
 
     tried = "\n".join(f"    radius {r:<2} -> {why}" for r, _, why in attempts)
+    if pinned_radius:
+        raise Need(
+            f"--bridge-radius {pinned_radius} does not produce a usable design:",
+            tried,
+            "",
+            "Drop the flag to let the plan search for a radius that works.")
     raise Need(
         "This molecule cannot be fragmented within the size limits.",
         "",
@@ -743,13 +754,15 @@ def main():
     try:
         (design, design_json, route, design_txt,
          bridge_radius, attempts, coverage) = step_design(
-            paths, struct, work, logs, args.force_fragment, args.max_fragment_atoms)
+            paths, struct, work, logs, args.force_fragment, args.max_fragment_atoms,
+            args.bridge_radius)
     except Need as n:
         emit_needs(outdir, plan, n.lines)
     plan["max_fragment_atoms"] = args.max_fragment_atoms
     plan["bridge_radius"] = bridge_radius
     plan["bridge_radius_default"] = BRIDGE_RADII[0]
     plan["bridge_radius_reduced"] = bridge_radius != BRIDGE_RADII[0]
+    plan["bridge_radius_pinned"] = args.bridge_radius is not None
     plan["bridge_attempts"] = [{"radius": r, "why": w} for r, _, w in attempts]
     plan["coverage"] = {k: list(v) for k, v in coverage.items()}
     plan["route"] = route
