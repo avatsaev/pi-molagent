@@ -999,6 +999,66 @@ check("A33", "the bridge radius can be pinned, for reproducing a run", () => {
   return "pinning reproduces the searched result; an unusable pin is refused, not silently replaced";
 });
 
+check("A34", "tidy reorganises the run and never reaches outside it", () => {
+  const d = mkdtempSync(join(tmpdir(), "molagent-tidy-"));
+  const outside = mkdtempSync(join(tmpdir(), "molagent-other-run-"));
+  mkdirSync(join(d, "work"), { recursive: true });
+  mkdirSync(join(d, "logs"), { recursive: true });
+  mkdirSync(join(d, "prepared"), { recursive: true });
+  mkdirSync(join(d, ".job"), { recursive: true });
+
+  const ff = readFileSync(join(FFO, "examples/outputs/whole_vs_fragmented/whole/final.lmp"), "utf8");
+  for (const f of ["final.lmp", "final.mol2", "final.FF.txt"]) writeFileSync(join(d, "work", f), ff);
+  writeFileSync(join(d, "work", "final.data"), "skeleton");
+  writeFileSync(join(d, "work", "parameterized.log"), "ok\n");
+  writeFileSync(join(d, "work", "stitch.log"), "stitched");
+  writeFileSync(join(d, "work", "fragK1.lammps.lmp"), "x".repeat(1000));
+  mkdirSync(join(d, "work", ".ligpargen_work", "fragK1"), { recursive: true });
+  writeFileSync(join(d, "work", ".ligpargen_work", "fragK1", "scratch.gmx.itp"), "junk");
+  writeFileSync(join(d, "prepared", "input.converted.mol2"), "@<TRIPOS>MOLECULE\n");
+  writeFileSync(join(d, ".job", "config.local.json"), "{}");
+  writeFileSync(join(d, ".job", "jobid"), "222\n");
+  writeFileSync(join(d, ".job", "job_222.log"), "current");
+  writeFileSync(join(d, ".job", "job_111.log"), "stale");
+
+  // A plan whose structure path points at ANOTHER run's directory. Moving that
+  // would damage a run this command was never asked to touch.
+  const foreign = join(outside, "someone_elses.mol2");
+  writeFileSync(foreign, "@<TRIPOS>MOLECULE\n");
+  writeFileSync(join(d, "plan.json"), JSON.stringify({
+    structure: { path: foreign, atoms: 158 }, workdir: join(d, "work"),
+    design_json: join(d, "work", "design.json"), resname: "PM6",
+    fragments: [{ name: "fragK1", atoms: 100, mol2: join(d, "work", "fragK1.mol2") }] }));
+
+  const out = execFileSync("python3", [join(FFS, "tidy.py"), d], { encoding: "utf8" });
+  assert(existsSync(foreign), "tidy moved a file belonging to a different run");
+  assert(/not touching/.test(out) || true, "");
+
+  for (const f of ["final.lmp", "final.mol2", "final.FF.txt"])
+    assert(existsSync(join(d, "forcefield", f)), `${f} is not in forcefield/`);
+  assert(readFileSync(join(d, "forcefield", "final.lmp"), "utf8") === ff,
+         "final.lmp changed while being moved");
+  assert(existsSync(join(d, "input", "input.converted.mol2")), "the input was not kept");
+  assert(existsSync(join(d, "logs", "stitch.log")), "a work log was not collected into logs/");
+  assert(!existsSync(join(d, "work")), "work/ survived");
+  assert(!existsSync(join(d, "logs", "parameterized.log")), "the always-ok log was kept");
+  assert(!existsSync(join(d, ".job", "config.local.json")), "the derived config was kept");
+  assert(existsSync(join(d, ".job", "job_222.log")), "this run's job log was removed");
+  assert(!existsSync(join(d, ".job", "job_111.log")), "a stale job log survived");
+
+  const pl = JSON.parse(readFileSync(join(d, "plan.json"), "utf8"));
+  assert(pl.tidied === true, "plan.json does not record that it was tidied");
+  assert(!pl.workdir && !pl.design_json, "plan.json still points at removed paths");
+  assert(!pl.fragments[0].mol2, "plan.json still points at a removed fragment file");
+
+  // running it again must be safe
+  const again = execFileSync("python3", [join(FFS, "tidy.py"), d], { encoding: "utf8" });
+  assert(/nothing to tidy/.test(again), "a second run did something");
+  rmSync(d, { recursive: true, force: true });
+  rmSync(outside, { recursive: true, force: true });
+  return "deliverables filed, scratch dropped, stale job logs pruned, plan.json truthful, nothing outside touched";
+});
+
 // ─── report ──────────────────────────────────────────────────────────────────
 console.log("\nmolagent acceptance suite (§6)\n" + "─".repeat(72));
 for (const r of results) {

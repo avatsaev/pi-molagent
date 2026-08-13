@@ -39,6 +39,10 @@ def main():
         return 2
     outdir = Path(sys.argv[1]).resolve()
     work, logs = outdir / "work", outdir / "logs"
+    # After a successful run the deliverables move to forcefield/ and work/ is
+    # removed. A failed run keeps work/ intact. Look in both.
+    ffdir = outdir / "forcefield"
+    home = ffdir if (ffdir / "final.lmp").is_file() else work
     plan = json.loads((outdir / "plan.json").read_text())
     state = (outdir / "STATE").read_text().strip() if (outdir / "STATE").is_file() else "UNKNOWN"
     detail = (outdir / "STATE.detail").read_text().strip() if (outdir / "STATE.detail").is_file() else ""
@@ -88,7 +92,9 @@ def main():
         A("|---|---:|---:|---|---|")
         for f in plan["fragments"]:
             lmp = work / f"{f['name']}.lammps.lmp"
-            got = human(lmp.stat().st_size) if lmp.is_file() else "**missing**"
+            got = (human(lmp.stat().st_size) if lmp.is_file()
+                   else "stitched in, intermediate removed" if plan.get("tidied")
+                   else "**missing**")
             A(f"| {f['name']} | {f.get('atoms','?')} | {f.get('n_cuts', f.get('cuts_n','?'))} "
               f"| {f['resname']} | {got} |")
         A("")
@@ -119,16 +125,16 @@ def main():
     # ── deliverables ─────────────────────────────────────────────────────
     A("## Files")
     A("")
-    wanted = ["final.lmp", "final.mol2", "final.data", "final.FF.txt"]
+    wanted = ["final.lmp", "final.mol2", "final.FF.txt"]
     rows = []
     for name in wanted:
-        p, q = work / name, work / (name + ".QUARANTINE")
+        p, q = home / name, work / (name + ".QUARANTINE")
         if p.is_file():
             rows.append(f"| `{p}` | {human(p.stat().st_size)} | ok |")
         elif q.is_file():
             rows.append(f"| `{q}` | {human(q.stat().st_size)} | **QUARANTINED** |")
         else:
-            rows.append(f"| `{work / name}` | — | **missing** |")
+            rows.append(f"| `{home / name}` | — | **missing** |")
     A("| path | size | status |")
     A("|---|---:|---|")
     L.extend(rows)
@@ -138,7 +144,7 @@ def main():
         A("### Using it")
         A("")
         A("```")
-        A(f"read_data {work / 'final.lmp'}")
+        A(f"read_data {home / 'final.lmp'}")
         A("```")
         A("")
         A("Pair/bond/angle/dihedral/improper styles come from `lammps_defaults` "

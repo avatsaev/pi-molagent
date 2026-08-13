@@ -232,17 +232,25 @@ hand-edit it, do not resubmit unchanged.
 
 ## Outputs
 
+A run that passes is filed like this:
+
 ```
 <outdir>/
+  REPORT.md     read this first
+  PLAN.txt      what was decided
+  STATE         DONE
+  plan.json     the frozen contract
   prep.json     what the input was, and what it was converted from
-  prepared/     input.converted.mol2 — the file actually parameterized
-  plan.json     the frozen contract; run refuses if the input changed since
-  PLAN.txt      the block you showed the user
-  STATE         one word
-  REPORT.md     what was asked, what was produced, what was verified
-  work/         final.lmp  final.mol2  final.data  final.FF.txt
-  logs/         prep.log identity.txt job.log ligpargen_*.log verify.log
+  forcefield/   final.lmp  final.mol2  final.FF.txt   <- the answer
+  input/        the mol2 that was actually parameterized
+  logs/         every log, one place
+  .job/         scheduler script, ids and job output
 ```
+
+A run that **fails** keeps everything, including `work/` with the fragments and
+the LigParGen scratch, because at that point they are the evidence. So an
+untidied directory means something went wrong.
+
 ## Limits
 
 - **One molecule per run.** No boxes, no mixtures.

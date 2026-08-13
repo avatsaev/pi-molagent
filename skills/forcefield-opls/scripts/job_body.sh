@@ -198,6 +198,9 @@ VERIFY_RC=${PIPESTATUS[0]}
 echo ""
 echo "[5/5] report"
 if [ "$VERIFY_RC" -eq 0 ]; then
+    # Tidy only on success. A failed run keeps every intermediate, because at
+    # that point they are the evidence.
+    python3 "$SCRIPTS/tidy.py" "$OUTDIR" | sed 's/^/      /'
     set_state DONE "final.lmp passed every check"
 else
     set_state FAILED "verification failed — outputs quarantined, see REPORT.md"
