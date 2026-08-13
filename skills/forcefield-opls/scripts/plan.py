@@ -524,21 +524,36 @@ def _coverage(preflight_txt):
 
 
 def _classify(preflight_txt, design_rc, design_txt):
-    """One short reason per attempt, for the window summary."""
+    """Summarise one attempt.
+
+    A design can fail for more than one reason at once -- a bridge that is over
+    the size cap AND a few terms that no fragment covers. Reporting only the
+    first one found hides half of what is wrong, and the reader draws the wrong
+    conclusion about whether a different setting could help.
+    """
     if design_rc != 0:
         m = re.search(r"^RuntimeError: (.+)$", design_txt, re.M)
         return "no design", (m.group(1) if m else "the designer failed")
-    cov = _coverage(preflight_txt)
-    lost = [f"{v[0]}/{v[1]} {k}s" for k, v in cov.items() if v[0] != v[1]]
-    if lost:
-        return "loses coverage", ", ".join(lost)
+
+    problems, details = [], []
     errs = re.findall(r"^  \[(\S+)\] (.+)$", preflight_txt, re.M)
     over = [e for e in errs if "hardcap" in e[1]]
     if over:
-        return "too large", f"{over[0][0]} {over[0][1].split('size ')[-1]}"
-    if errs:
-        return "rejected", "; ".join(f"{a}: {b}" for a, b in errs[:1])
-    return "rejected", "preflight failed without naming a reason"
+        problems.append("too large")
+        n = len(over)
+        details.append(f"{over[0][0]} {over[0][1].split('size ')[-1]}"
+                       + (f" (and {n - 1} more)" if n > 1 else ""))
+    cov = _coverage(preflight_txt)
+    lost = [f"{v[0]}/{v[1]} {k}s" for k, v in cov.items() if v[0] != v[1]]
+    if lost:
+        problems.append("loses coverage")
+        details.append(", ".join(lost))
+    if not problems:
+        other = [e for e in errs if "hardcap" not in e[1]]
+        if other:
+            return "rejected", f"{other[0][0]}: {other[0][1]}"
+        return "rejected", "preflight failed without naming a reason"
+    return " + ".join(problems), "; ".join(details)
 
 
 def step_design(paths, src, work, logs, force_fragment, max_fragment_atoms=None,
