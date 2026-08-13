@@ -238,8 +238,15 @@ def grow_bridge(u, v, adj, bonds_by_key, ring_systems, radius=8):
 
     # Final boundary pass: if any boundary bond is still aromatic/amide/triple,
     # extend through that ring system.
+    #
+    # This runs to completion regardless of size. It used to stop once the bridge
+    # reached BRIDGE_HARDCAP, which meant a bridge that overshot during BFS was
+    # handed to bridge_to_cuts still open; that raises RuntimeError and kills the
+    # whole design for this cut, even when closing it would have produced a valid
+    # bridge that preflight could then judge on size. Size is preflight's call --
+    # closure is not optional, because an aromatic ring cannot be capped.
     changed = True
-    while changed and len(bridge) < BRIDGE_HARDCAP:
+    while changed:
         changed = False
         for a in list(bridge):
             for b in adj[a]:
