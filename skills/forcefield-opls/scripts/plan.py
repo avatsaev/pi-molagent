@@ -556,6 +556,41 @@ def _classify(preflight_txt, design_rc, design_txt):
     return " + ".join(problems), "; ".join(details)
 
 
+def _try_multibridge(paths, src, work, logs, force_fragment, max_fragment_atoms):
+    """Second chance when no bridge radius produces a usable design.
+
+    08_auto_design.py builds one bridge per cut, and that bridge has to cover
+    every term crossing the cut at once. Where several ring systems meet at a
+    single hub atom it is forced to swallow all of them and overshoots the size
+    cap -- even though no individual term needs them all. 08b_multibridge.py
+    keeps the fragments that fit and rebuilds the rest as several smaller ones,
+    each grown around a term nothing covers.
+
+    Returns the same shape as step_design, or None if it cannot help.
+    """
+    mb = paths["opls"] / "08b_multibridge.py"
+    if not mb.is_file():
+        return None
+    rc, dtxt, design_json = _design_once(
+        paths, src, work, logs, force_fragment, max_fragment_atoms, BRIDGE_RADII[0])
+    if rc != 0 or not design_json.exists():
+        return None
+    out = work / "design.multibridge.json"
+    cmd = ["python3", mb, src, design_json, out]
+    if max_fragment_atoms:
+        cmd += ["--hardcap", max_fragment_atoms]
+    rc, txt = run(cmd, logs / "multibridge.log")
+    if rc != 0 or not out.exists():
+        return None
+    shutil.copy(out, design_json)
+    ptxt = run(["python3", paths["opls"] / "04_preflight_cuts.py", design_json],
+               logs / "preflight_cuts.log")[1]
+    if "PREFLIGHT: PASS" not in ptxt:
+        return None
+    design = json.loads(design_json.read_text())
+    return design, design_json, dtxt + "\n" + txt, _coverage(ptxt)
+
+
 def step_design(paths, src, work, logs, force_fragment, max_fragment_atoms=None,
                 pinned_radius=None):
     """Design the fragmentation and pick the bridge radius.
@@ -588,6 +623,15 @@ def step_design(paths, src, work, logs, force_fragment, max_fragment_atoms=None,
             verdict, detail = _classify(ptxt, rc, dtxt)
             window.append((radius, False, verdict, detail))
 
+    if best is None and not pinned_radius:
+        # Nothing the single-bridge designer can express works. Try covering the
+        # leftover terms with several smaller fragments instead.
+        mbr = _try_multibridge(paths, src, work, logs, force_fragment, max_fragment_atoms)
+        if mbr is not None:
+            design, design_json, dtxt, cov = mbr
+            window.append((0, True, "multi-bridge", "several small fragments"))
+            return design, design_json, "fragmented", dtxt, "multi", window, cov
+
     if best is None:
         tried = "\n".join(f"    radius {r:<2} {v}" + (f" ({d})" if d else "")
                            for r, _, v, d in window)
@@ -601,7 +645,7 @@ def step_design(paths, src, work, logs, force_fragment, max_fragment_atoms=None,
             "around a cut, and where two ring systems are joined by a single bond it grows",
             "to span both of them.",
             "",
-            "Every bridge radius was tried:",
+            "Every bridge radius was tried, and a multi-bridge cover after them:",
             tried,
             "",
             "Too large cannot go to LigParGen: BOSS fails silently above roughly 200 atoms,",

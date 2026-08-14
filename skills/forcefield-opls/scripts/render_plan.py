@@ -82,6 +82,16 @@ def render(plan):
                      f"{f['n_cuts']} cut(s)  resname {f['resname']}")
 
     win = plan.get("bridge_window") or []
+    if plan.get("bridge_radius") == "multi":
+        L.append("  bridge radius  n/a — multi-bridge cover")
+        L.append("                 no single bridge fits: several ring systems meet at one")
+        L.append("                 atom, so one bridge would have to contain all of them.")
+        L.append("                 Covered with several smaller fragments instead.")
+        cov = plan.get("coverage") or {}
+        if cov:
+            L.append("                 covers " + ", ".join(
+                f"{v[0]}/{v[1]} {k}s" for k, v in cov.items()))
+        win = []
     if win:
         used = plan.get("bridge_radius")
         ok = [w["radius"] for w in win if w["ok"]]

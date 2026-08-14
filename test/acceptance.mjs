@@ -537,7 +537,9 @@ check("A18", "forcefield-opls is the only user-facing OPLS entry point", () => {
   // Raised deliberately, not to accommodate prose -- the guard is against
   // narrative creeping back in, and the check below is the real test of that.
   const text = readFileSync(join(FFO, "SKILL.md"), "utf8");
-  const lines = text.split("\n").length;
+  // trailing newline would otherwise count as an extra line, so this read one
+  // more than `wc -l` and the cap was effectively one tighter than it says
+  const lines = text.replace(/\n$/, "").split("\n").length;
   assert(lines < 280, `SKILL.md has grown to ${lines} lines — it is turning back into a program`);
   for (const re of [/\bearlier version\b/i, /\bpreviously\b/i, /\bused to\b/i,
                     /\bthat was wrong\b/i, /\bwe (found|discovered|fixed)\b/i])
@@ -1097,6 +1099,35 @@ check("A35", "the whole route is checked against LigParGen's own output", () => 
   assert(/improper_style == "cvff"/.test(src),
          "impropers are compared even when the style was overridden");
   return "present, whole-route only, exit code not misread, impropers style-aware";
+});
+
+check("A36", "a molecule no single bridge can cover is covered by several", () => {
+  // 08_auto_design.py builds one bridge per cut, and that bridge must cover
+  // every term crossing the cut at once. Where several ring systems meet at one
+  // hub atom it has to swallow all of them and overshoots the size cap -- even
+  // though no individual term needs them all: an angle needs two of the hub's
+  // neighbours, never four. 08b_multibridge.py rebuilds those as several
+  // smaller fragments.
+  const mb = join(PKG, "skills/opls-pipeline/scripts/08b_multibridge.py");
+  assert(existsSync(mb), "the multi-bridge pass is missing");
+  const src = readFileSync(join(FFS, "plan.py"), "utf8");
+  assert(/_try_multibridge/.test(src), "plan.py does not call it");
+
+  // It must be a LAST resort: only reachable once every radius has failed, and
+  // never when the user pinned one.
+  const body = src.slice(src.indexOf("def step_design("));
+  const call = body.indexOf("_try_multibridge(");
+  const guard = body.lastIndexOf("if best is None and not pinned_radius:", call);
+  assert(guard !== -1 && guard < call,
+         "the multi-bridge pass is not guarded behind 'no radius worked'");
+
+  // It reuses preflight's own coverage functions, so it cannot disagree with
+  // the check that judges the result.
+  const mbsrc = readFileSync(mb, "utf8");
+  assert(/pf\.process_fragment/.test(mbsrc) && /pf\.compute_dist_from_caps/.test(mbsrc),
+         "it reimplements coverage instead of importing preflight's");
+  assert(/hardcap|cap/.test(mbsrc), "it does not bound fragment size");
+  return "present, reachable only after every radius fails, and scored by preflight's own code";
 });
 
 // ─── report ──────────────────────────────────────────────────────────────────

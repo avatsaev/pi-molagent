@@ -174,8 +174,13 @@ it was measured. The plan prints the whole window:
 ```
 
 Most molecules have one usable value: too large will not go through LigParGen,
-too small stops covering the joint. `--bridge-radius N` pins it. If none work the
-plan refuses and lists them all — a limit of the fragmenter, not a setting.
+too small stops covering the joint. `--bridge-radius N` pins it.
+
+If **no** radius works, one more pass runs: a single bridge must cover every term
+crossing its cut at once, so where ring systems meet at one atom it must contain
+all of them. That pass keeps what fits and covers the rest with several smaller
+fragments — an angle needs two of the hub's neighbours, never four. The plan says
+`multi-bridge cover` when used; if that fails too it refuses, listing every radius.
 
 ## Improper style — always ask, never assume
 
@@ -227,11 +232,10 @@ sections, no isotope-rounded masses, `|SUM_Q| ≤ 0.5`, no `MISSES` file, every
 improper's central atom at position 1, and no duplicate impropers.
 
 On the **whole route** there is one more: LigParGen wrote its own LAMMPS file for
-that molecule, so it is pushed through the same compressor and compared instance
-by instance. Two independent routes to the same answer — its file, and ours from
-VMD topology plus FF.txt. Impropers are excluded when `--improper-style harmonic`
-replaced them on purpose. The fragmented route has no such reference, since the
-molecule never goes through LigParGen intact.
+that molecule, so it goes through the same compressor and is compared instance by
+instance — two independent routes to one answer. Impropers are excluded when
+`--improper-style harmonic` replaced them on purpose. The fragmented route has no
+such reference: the molecule never goes through LigParGen intact.
 
 Any failure renames the outputs to `*.QUARANTINE` and sets `STATE=FAILED`.
 **A quarantined file is not a force field.** Do not hand it over, do not
