@@ -30,7 +30,14 @@ import type { EnvironmentProbe } from "./env-check.js";
 // (HEAD/TAIL come from the user) were added. Both are hard user requirements;
 // the budget is a self-imposed guard against bloat, so the rules win and the
 // number moves. Still small enough to carry on every turn.
-export const LINE_BUDGET = 70;
+//
+// Raised again from 70: RULE #0 and RULE #3 were being read more broadly than
+// they mean, and were refusing work they never covered -- a water molecule
+// declined as "inventing chemistry", a sub-second file write sent to the
+// scheduler. Saying what each rule does NOT cover costs three lines and stops a
+// class of wrong refusals, so it is signal, not bloat. Both forbidden lists were
+// compressed first; this is what is left after that.
+export const LINE_BUDGET = 75;
 
 const RULES_START = "<!-- MOLAGENT:RULES:START -->";
 const RULES_END   = "<!-- MOLAGENT:RULES:END -->";
