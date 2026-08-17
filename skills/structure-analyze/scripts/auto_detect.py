@@ -520,6 +520,30 @@ def find_backbone_bonds(data, graph, rings, ring_systems):
             if atom_to_system[a1] != atom_to_system[a2]:
                 backbone_bonds.append((a1, a2))
 
+    # A ring-to-ring bond is only one kind of backbone. In a vinyl polymer --
+    # polystyrene, polyacrylate -- the backbone is a chain of sp3 carbons and the
+    # rings hang off it as side groups, each attached at a single point, so no
+    # bond ever joins two ring systems and the rule above finds nothing at all.
+    # A 40-mer of polystyrene has 79 such bonds and this reported 0, leaving the
+    # fragmenter with no cut points on a 642-atom molecule.
+    #
+    # Fall back to the chain form: a bond between two non-ring heavy atoms where
+    # both ends carry another heavy neighbour, so the bond continues a chain
+    # rather than ending at a terminal group. Only when the ring-to-ring rule
+    # found nothing, so molecules that already worked are untouched.
+    if not backbone_bonds:
+        ring_atoms = set(atom_to_system)
+        for entry in data["bonds"]:
+            _, _, a1, a2 = entry
+            if a1 in ring_atoms or a2 in ring_atoms:
+                continue
+            if is_hydrogen(data, a1) or is_hydrogen(data, a2):
+                continue
+            n1 = [n for n in graph[a1] if n != a2 and not is_hydrogen(data, n)]
+            n2 = [n for n in graph[a2] if n != a1 and not is_hydrogen(data, n)]
+            if n1 and n2:
+                backbone_bonds.append((a1, a2))
+
     return backbone_bonds
 
 

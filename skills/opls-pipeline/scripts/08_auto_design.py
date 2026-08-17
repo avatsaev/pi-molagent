@@ -407,8 +407,57 @@ def design_fragmented(input_mol2, atoms, adj, bonds_by_key, result,
                 best = c
         return best, (best_key[0] if best_key else baseline)
 
+    def pick_best_oversize(threshold=None):
+        """Rank by TOTAL oversize instead of the single largest fragment.
+
+        pick_best() requires every cut to lower the maximum immediately. On a
+        symmetric chain that stops after one cut: a 40-mer splits into two equal
+        halves, and cutting either half leaves the other at the same maximum, so
+        no candidate qualifies and the search ends with fragments twice the cap.
+
+        Summing how far every fragment exceeds the target instead lets a cut that
+        fixes one half be accepted while the other is still large, and the next
+        iteration deals with that one. Same candidate pool, same tie-breaks.
+        """
+        t = target_hi if threshold is None else threshold
+
+        def oversize(sizes):
+            return sum(max(0, x - t) for x in sizes)
+        baseline = oversize(frag_sizes(chosen_cuts)) if chosen_cuts \
+            else oversize([len(atoms)])
+        best = None
+        best_key = None
+        for c in pool:
+            if c in chosen_cuts:
+                continue
+            sizes = frag_sizes(chosen_cuts + [c])
+            o = oversize(sizes)
+            if o >= baseline:
+                continue
+            key = (o, max(sizes), c['tier'], -c.get('N', 0), c['u'], c['v'])
+            if best_key is None or key < best_key:
+                best_key = key
+                best = c
+        return best
+
     while current_max() > target_hi:
         best, new_max = pick_best()
+        if best is None:
+            # Nothing lowers the maximum on its own. Fall back to reducing total
+            # oversize, which keeps making progress on a chain of equal pieces.
+            best = pick_best_oversize()
+            if best is None:
+                break
+        chosen_cuts.append(best)
+        continue
+
+    # target_hi is 180, deliberately above FRAG_HARDCAP (170) because it matches
+    # a validated design whose main fragment is 178. That is fine when the cap is
+    # checked separately -- but the loop above stops as soon as it reaches 180,
+    # so a chain can exit at 178 and be rejected. Keep cutting while anything is
+    # still over the cap, aiming the oversize pass at the cap rather than at 180.
+    while current_max() > FRAG_HARDCAP:
+        best = pick_best()[0] or pick_best_oversize(FRAG_HARDCAP)
         if best is None:
             break
         chosen_cuts.append(best)
@@ -422,11 +471,23 @@ def design_fragmented(input_mol2, atoms, adj, bonds_by_key, result,
     # 4-cut combinations from the full pool.
     if current_max() > FRAG_HARDCAP:
         from itertools import combinations
+        from math import comb
+        # Bound the exhaustive search. It is C(pool, K) with the fragment sizes
+        # recomputed for every combination, and the pool is the alkyl candidates
+        # plus the backbone ones. On a 40-mer of polystyrene the pool is 2927,
+        # so C(pool, 4) is 3e12 -- an hour of CPU that cannot finish, and that
+        # could not have helped anyway, since a chain that long needs far more
+        # than four cuts. Greedy has already done the work that matters.
+        MAX_COMBOS = 200_000
         # Prefer backbone cuts (tier 3) for inter-monomer cleavage.
         best_combo = None
         best_combo_max = current_max()
         for K in (2, 3, 4):
             if len(pool) < K:
+                continue
+            if comb(len(pool), K) > MAX_COMBOS:
+                print(f"# skipping exhaustive {K}-cut search: "
+                      f"C({len(pool)},{K}) = {comb(len(pool), K):,} > {MAX_COMBOS:,}")
                 continue
             found_target = False
             for combo in combinations(pool, K):
