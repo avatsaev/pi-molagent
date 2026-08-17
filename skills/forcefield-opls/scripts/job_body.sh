@@ -99,6 +99,9 @@ EXPECT_ATOMS=$(jq_get "d['structure']['atoms']")
 CHARGE_MODEL=$(jq_get "d['charge_model']")
 OPT=$(jq_get "d['opt']")
 IMPROPER=$(jq_get "d['improper_style']")
+# "none" means the molecule has no impropers at all. Downstream takes cvff, which
+# is LigParGen's own form and applies no override -- a no-op on an empty section.
+[ "$IMPROPER" = "none" ] && IMPROPER=cvff
 echo "route=$ROUTE  structure=$STRUCT  atoms=$EXPECT_ATOMS  impropers=$IMPROPER"
 
 # ── 1. Identity cross-check ──────────────────────────────────────────────────

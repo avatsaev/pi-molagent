@@ -121,9 +121,16 @@ def render(plan):
     L.append(f"  resname        {plan['resname']}")
     L.append(f"  charge model   {plan['charge_model']}  {tag(plan.get('charge_model_source'))}")
     imp = plan.get("improper_style")
-    imp_txt = ("as LigParGen produces them: K, d, n" if imp == "cvff"
-               else "OPLS override: K=86.6, or 136.4 if any of the 4 atoms is O, chi0=0")
-    L.append(f"  improper style {imp}  [you asked]  ({imp_txt})")
+    if imp == "none":
+        L.append("  impropers      none — no atom in this molecule has exactly three")
+        L.append("                 neighbours, so there is no improper to define")
+    else:
+        imp_txt = ("as LigParGen produces them: K, d, n" if imp == "cvff"
+                   else "OPLS override: K=86.6, or 136.4 if any of the 4 atoms is O, chi0=0")
+        n = plan.get("impropers")
+        L.append(f"  improper style {imp}  [you asked]  ({imp_txt})")
+        if n:
+            L.append(f"                 {n} improper(s) expected")
     opt_txt = ("single point at the input geometry, no BOSS optimization"
                if plan["opt"] == 0 else f"BOSS optimization level {plan['opt']}")
     L.append(f"  opt level      {plan['opt']}  ({opt_txt})")

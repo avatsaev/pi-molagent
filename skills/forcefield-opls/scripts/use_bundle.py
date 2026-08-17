@@ -52,7 +52,8 @@ def main():
     rt = HERE.parent.parent / "opls-pipeline" / "scripts" / "19_round_trip.sh"
     ref = bdir / "basis.lmp"
     cmd = ["bash", str(rt), str(named), str(work / "final.FF.txt"),
-           str(work / "final.lmp"), plan["improper_style"]]
+           str(work / "final.lmp"),
+           "cvff" if plan["improper_style"] == "none" else plan["improper_style"]]
     if ref.is_file():
         cmd.append(str(ref))
     r = subprocess.run(cmd, capture_output=True, text=True)

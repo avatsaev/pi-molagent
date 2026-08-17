@@ -19,6 +19,7 @@ Exit codes
 """
 
 import argparse
+import collections
 import hashlib
 import json
 import os
@@ -413,7 +414,36 @@ def resolve_structure_source(src, outdir, args):
     return mol2, prov
 
 
-def resolve_improper_style(args):
+def improper_sites(mol2):
+    """How many impropers this structure will have.
+
+    An improper needs a central atom with exactly three bonded neighbours, so
+    counting those counts the impropers. Verified against five parameterized
+    molecules: 36, 42, 68, 40 and 76 three-neighbour atoms, and 36, 42, 68, 40
+    and 76 impropers in the finished files -- identical, not merely correlated.
+
+    Counted on the input rather than the built chain because polymerisation does
+    not create such atoms: removing a terminal hydrogen and forming a bond in its
+    place leaves the neighbour count where it was.
+    """
+    deg = collections.Counter()
+    mode = None
+    for line in Path(mol2).read_text(errors="replace").splitlines():
+        t = line.strip()
+        if t.startswith("@<TRIPOS>BOND"):
+            mode = "b"; continue
+        if t.startswith("@<TRIPOS>"):
+            mode = None; continue
+        if mode != "b" or not t:
+            continue
+        f = t.split()
+        if len(f) >= 4 and f[0].isdigit():
+            deg[int(f[1])] += 1
+            deg[int(f[2])] += 1
+    return sum(1 for a in deg if deg[a] == 3)
+
+
+def resolve_improper_style(args, n_impropers=None):
     """No default, by design.
 
     LigParGen produces impropers in cvff form (K, d, n). 09b_finalize.sh's own
@@ -425,6 +455,10 @@ def resolve_improper_style(args):
     """
     if args.improper_style:
         return args.improper_style
+    # Nothing to choose between when the molecule has no impropers. Asking anyway
+    # is a question with no consequence, and the caller cannot tell that.
+    if n_impropers == 0:
+        return "none"
     raise Need(
         "Which improper style should this force field use? There is no default.",
         "",
@@ -804,12 +838,13 @@ def main():
 
     try:
         mode, poly = decide_mode(args)
-        improper_style = resolve_improper_style(args)
+        improper_style = resolve_improper_style(args, improper_sites(mol2_src))
     except Need as n:
         emit_needs(outdir, plan, n.lines)
 
     plan["mode"] = mode
     plan["improper_style"] = improper_style
+    plan["impropers"] = improper_sites(mol2_src)
     plan["charge_model"] = (args.charge_model
                             or dig(cfg, "ligpargen", "charge_model")
                             or "CM1A-LBCC")

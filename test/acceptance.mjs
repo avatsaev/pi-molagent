@@ -1177,6 +1177,42 @@ check("A38", "lammps-run asks for CPUs and refuses invented dynamics", () => {
   return "mode and CPUs both asked; dynamics refused without a force field; soft push-off present";
 });
 
+check("A39", "a molecule with no impropers is not asked which improper style", () => {
+  const { cfgDir, env } = ffEnv();
+  const out = mkdtempSync(join(tmpdir(), "molagent-imp-"));
+  // Three atoms: no atom has three neighbours, so no improper can exist, and no
+  // four-atom path exists either, so there is no dihedral.
+  const water = join(out, "water.mol2");
+  writeFileSync(water, ["@<TRIPOS>MOLECULE", "water", " 3 2 1 0 0", "SMALL",
+    "USER_CHARGES", "", "@<TRIPOS>ATOM",
+    "      1 O          0.0000    0.0000    0.0000 O.3       1 WAT      -0.8340",
+    "      2 H          0.9572    0.0000    0.0000 H         1 WAT       0.4170",
+    "      3 H         -0.2400    0.9266    0.0000 H         1 WAT       0.4170",
+    "@<TRIPOS>BOND", "     1    1    2 1", "     2    1    3 1", ""].join("\n"));
+
+  let r = runPlanRaw(env, [water, join(out, "w")]);
+  assert(r.rc === 0, `water should plan without a question, got ${r.rc}:\n${r.out}`);
+  const pl = JSON.parse(readFileSync(join(out, "w", "plan.json"), "utf8"));
+  assert(pl.improper_style === "none", `expected style "none", got ${pl.improper_style}`);
+  assert(pl.impropers === 0, `expected 0 impropers, got ${pl.impropers}`);
+
+  // A molecule that does have impropers must still be asked.
+  r = runPlanRaw(env, [join(PKG, "skills/opls-pipeline/examples/inputs/pm6.mol2"),
+                       join(out, "p")]);
+  assert(r.rc === 10 && /improper style/i.test(r.out),
+         "a molecule with impropers was not asked");
+
+  // The gate must not demand sections a molecule cannot have, and must not let a
+  // lost section pass as "this molecule has none".
+  const src = readFileSync(join(FFS, "verify_final.py"), "utf8");
+  assert(/counts\[kind\]/.test(src), "required sections are still hardcoded");
+  assert(/improper count/.test(src),
+         "nothing cross-checks the improper count against the topology");
+  rmSync(cfgDir, { recursive: true, force: true });
+  rmSync(out, { recursive: true, force: true });
+  return "water plans silently with style none; pm6 still asked; sections follow the molecule";
+});
+
 // ─── report ──────────────────────────────────────────────────────────────────
 console.log("\nmolagent acceptance suite (§6)\n" + "─".repeat(72));
 for (const r of results) {

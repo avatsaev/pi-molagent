@@ -184,16 +184,17 @@ fragments — an angle needs two of the hub's neighbours, never four. The plan s
 
 ## Improper style — always ask, never assume
 
-`plan` refuses to run without `--improper-style`. There is no default, on purpose.
+`plan` refuses to run without `--improper-style`, unless the molecule cannot have
+impropers — one needs a central atom with exactly three neighbours, so a structure
+with none has nothing to choose between. Then it does not ask, and says so.
 
 | | what it is | coefficients |
 |---|---|---|
 | `cvff` | what LigParGen itself produces | K (about 2.2), d, n |
-| `harmonic` | the OPLS production override in `18_apply_harmonic_impropers.py` | K = **86.6**, or **136.4** when any of the four atoms is oxygen; chi0 = 0 |
+| `harmonic` | the OPLS override in `18_apply_harmonic_impropers.py` | K = **86.6**, or **136.4** when any of the four atoms is oxygen; chi0 = 0 |
 
-These are different functional forms with different constants, so the answer
-changes the physics of every out-of-plane term. Ask the user which their
-simulations use and wait.
+Different functional forms with different constants, so the answer changes the
+physics of every out-of-plane term. Ask which their simulations use, and wait.
 
 ## HEAD and TAIL
 
@@ -227,19 +228,19 @@ fragmented and carries on inside the same job.** You resubmit nothing.
 
 ## Verification
 
-Every run ends with checks on `final.lmp`: atom count, all eleven
-sections, no isotope-rounded masses, `|SUM_Q| ≤ 0.5`, no `MISSES` file, every
-improper's central atom at position 1, and no duplicate impropers.
+Every run ends with checks on `final.lmp`: atom count, the sections this molecule
+should have, the improper count against what the topology implies, no
+isotope-rounded masses, `|SUM_Q| ≤ 0.5`, no `MISSES` file, and every improper
+centred at position 1 with no duplicates.
 
 On the **whole route** there is one more: LigParGen wrote its own LAMMPS file for
 that molecule, so it goes through the same compressor and is compared instance by
 instance — two independent routes to one answer. Impropers are excluded when
-`--improper-style harmonic` replaced them on purpose. The fragmented route has no
-such reference: the molecule never goes through LigParGen intact.
+`harmonic` replaced them. The fragmented route has no such reference.
 
 Any failure renames the outputs to `*.QUARANTINE` and sets `STATE=FAILED`.
-**A quarantined file is not a force field.** Do not hand it over, do not
-hand-edit it, do not resubmit unchanged.
+**A quarantined file is not a force field.** Do not hand it over, hand-edit it,
+or resubmit unchanged.
 
 ## Outputs
 
@@ -272,7 +273,6 @@ untidied directory means something went wrong.
 ## Limits
 
 - **One molecule per run.** No boxes, no mixtures.
-- **`.mol2` only.** `xyz` and `pdb` carry no bond orders and would be perceived, not read. Bond orders decide everything here.
 - **Charges on the fragmented route are per-fragment CM1A-LBCC**, so the total need not be an exact integer and the distribution is not identical to a whole-molecule run. For production accuracy, run `dft-charges` afterwards.
 - **Output is a LAMMPS data file.** That is what this skill produces; there is no option for the other LigParGen formats, because the fragmented route stitches a LAMMPS file and there is no stitcher for the rest.
 - **`plan` needs nothing but Python** — pure stdlib and single-threaded, so it is login-safe, but it is not instant: it runs the fragment search, which costs roughly 2 s at 150-250 atoms, 3-4 s at 250-300, and about a minute at 500+ where several bridge radii are tried. Everything that needs RDKit, OpenBabel, BOSS or VMD happens in `prep` and `run`.

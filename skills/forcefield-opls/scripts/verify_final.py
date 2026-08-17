@@ -130,10 +130,39 @@ def verify(outdir):
         f"{got} in final.lmp, {expect} in the structure"
         + ("" if got == expect else "  <- the structure and the force field disagree"))
 
-    # 2. all eleven sections
-    missing = [s for s in SECTIONS if not section_present(text, s)]
+    # 2. sections. Which ones a file must have depends on the molecule: a 3-atom
+    #    molecule has no dihedral (that needs a 4-atom path) and no improper (that
+    #    needs an atom with three neighbours), so demanding all eleven fails a
+    #    perfectly good water. The header declares the counts; a section is
+    #    required exactly when its count is non-zero.
+    #
+    #    A count of zero is not taken on trust -- check 2b below compares the
+    #    impropers actually present against what the topology says there should
+    #    be, so a section silently lost cannot pass as "this molecule has none".
+    counts = {}
+    for kind in ("bonds", "angles", "dihedrals", "impropers"):
+        m = re.search(rf"^\s*(\d+)\s+{kind}\s*$", text, re.M)
+        counts[kind] = int(m.group(1)) if m else 0
+    required = ["Masses", "Pair Coeffs", "Atoms"]
+    for kind, pair in (("bonds", ("Bond Coeffs", "Bonds")),
+                       ("angles", ("Angle Coeffs", "Angles")),
+                       ("dihedrals", ("Dihedral Coeffs", "Dihedrals")),
+                       ("impropers", ("Improper Coeffs", "Impropers"))):
+        if counts[kind]:
+            required.extend(pair)
+    missing = [s for s in required if not section_present(text, s)]
+    absent = [k for k, v in counts.items() if not v]
     add("sections", not missing,
-        "all 11 present" if not missing else "MISSING: " + ", ".join(missing))
+        (f"all {len(required)} present"
+         + (f"; no {', '.join(absent)} in this molecule" if absent else ""))
+        if not missing else "MISSING: " + ", ".join(missing))
+
+    # 2b. the improper count must be what the structure implies. An improper needs
+    #     a central atom with exactly three neighbours, so those atoms count them.
+    expect_imp = plan.get("impropers")
+    if expect_imp is not None:
+        add("improper count", counts["impropers"] == expect_imp,
+            f"{counts['impropers']} present, {expect_imp} implied by the topology")
 
     # 3. masses. A mass of exactly 12.000 means VMD's isotope-rounded value
     #    survived and the LigParGen atomic weights were never applied.
