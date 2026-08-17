@@ -67,6 +67,33 @@ python3 -c "import json,sys; json.load(open(sys.argv[1]))" "$CFG" 2>/dev/null \
 set_state RUNNING "job started"
 
 ROUTE=$(jq_get "d['route']")
+
+# A stored force field for this monomer means the whole expensive half is already
+# done: assign names from the basis and apply the coefficients. No LigParGen, no
+# fragments, no design.
+if [ "$ROUTE" = "reuse" ]; then
+    BDIR=$(jq_get "d['bundle']['dir']")
+    echo ""
+    echo "[1/2] applying the stored force field from $BDIR"
+    python3 "$SCRIPTS/use_bundle.py" "$OUTDIR" "$BDIR" 2>&1 | sed 's/^/      /'
+    [ "${PIPESTATUS[0]}" -eq 0 ] || fail "could not apply the stored force field.
+   See logs/round_trip.log. Re-run plan with --fresh-bundle to parameterize this
+   monomer again instead of reusing what is stored."
+    echo ""
+    echo "[2/2] verification"
+    python3 "$SCRIPTS/verify_final.py" "$OUTDIR" | tee "$LOGS/verify.log"
+    VERIFY_RC=${PIPESTATUS[0]}
+    if [ "$VERIFY_RC" -eq 0 ]; then
+        python3 "$SCRIPTS/tidy.py" "$OUTDIR" | sed 's/^/      /'
+        set_state DONE "final.lmp passed every check (stored force field)"
+    else
+        set_state FAILED "verification failed — outputs quarantined, see REPORT.md"
+    fi
+    python3 "$SCRIPTS/report.py" "$OUTDIR"
+    echo ""
+    echo "=== forcefield-opls job end: $(date -u +%FT%TZ)  STATE=$(cat "$OUTDIR/STATE") ==="
+    exit "$VERIFY_RC"
+fi
 STRUCT=$(jq_get "d['structure']['path']")
 EXPECT_ATOMS=$(jq_get "d['structure']['atoms']")
 CHARGE_MODEL=$(jq_get "d['charge_model']")
@@ -196,6 +223,33 @@ python3 "$SCRIPTS/verify_final.py" "$OUTDIR" | tee "$LOGS/verify.log"
 VERIFY_RC=${PIPESTATUS[0]}
 
 echo ""
+# A polymer run parameterized a BASIS oligomer. Store it, then build the chain
+# length that was actually asked for from it.
+BUNDLE_ROUTE=$(python3 -c "
+import json,sys
+p=json.load(open('$PLAN'))
+print((p.get('bundle') or {}).get('route',''))" 2>/dev/null)
+if [ "$VERIFY_RC" -eq 0 ] && [ "$BUNDLE_ROUTE" = "build" ]; then
+    echo ""
+    echo "[5/6] storing the force field for reuse"
+    python3 "$SCRIPTS/write_bundle.py" "$OUTDIR" 2>&1 | sed 's/^/      /'
+    BDIR=$(python3 -c "
+import json
+p=json.load(open('$PLAN'))['bundle']
+print(p['store'] + '/' + p['id'])")
+    if [ -f "$BDIR/manifest.json" ]; then
+        echo ""
+        echo "[6/6] building the requested chain from it"
+        python3 "$SCRIPTS/use_bundle.py" "$OUTDIR" "$BDIR" 2>&1 | sed 's/^/      /'
+        [ "${PIPESTATUS[0]}" -eq 0 ] || fail "the basis was parameterized and stored, but
+   building the requested chain from it failed. See logs/round_trip.log."
+        python3 "$SCRIPTS/verify_final.py" "$OUTDIR" | tee "$LOGS/verify.log"
+        VERIFY_RC=${PIPESTATUS[0]}
+    else
+        fail "the basis was parameterized but the bundle was not written to $BDIR"
+    fi
+fi
+
 echo "[5/5] report"
 if [ "$VERIFY_RC" -eq 0 ]; then
     # Tidy only on success. A failed run keeps every intermediate, because at

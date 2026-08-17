@@ -214,6 +214,9 @@ def build_argparser():
                          "format that carries none (pdb/xyz)")
     ap.add_argument("--force-fragment", action="store_true",
                     help="fragment even if the molecule fits the whole route")
+    ap.add_argument("--fresh-bundle", action="store_true",
+                    help="ignore any stored force field for this monomer and "
+                         "parameterize a new basis oligomer")
     ap.add_argument("--bridge-radius", type=int, default=None,
                     help="pin the bridge growth radius instead of searching for "
                          "the largest that passes preflight")
@@ -290,6 +293,21 @@ def decide_mode(args):
         "junction_dihedral": args.junction_dihedral, "seed": args.seed,
         "n_chains": 1,
     }
+
+
+# A basis needs a real interior unit, so at least 3. It also needs to be long
+# enough that an interior unit's atom typing is not contaminated by the terminal
+# caps -- typing looks a few bonds out, and on a short monomer a 3-mer's middle
+# unit can still see the ends. 150 atoms is the floor used here.
+BASIS_MIN_UNITS = 3
+BASIS_MIN_ATOMS = 150
+
+
+def basis_units(monomer_atoms):
+    n = BASIS_MIN_UNITS
+    while (monomer_atoms - 2) * n + 2 < BASIS_MIN_ATOMS:
+        n += 1
+    return n
 
 
 def route_reason(design_txt, route, args, n_atoms):
@@ -462,7 +480,7 @@ def step_sanitize(paths, src, work, logs):
     return out
 
 
-def step_polymer(paths, monomer, poly, work, logs):
+def step_polymer(paths, monomer, poly, work, logs, n_units, suffix=None):
     """Build the N-mer once, with the parameters shown in the plan.
 
     Deliberately ONE build, not a search. The old driver cycled six
@@ -472,15 +490,16 @@ def step_polymer(paths, monomer, poly, work, logs):
     swapping to a different conformer is not something to do behind the user.
     The count is reported in the plan so the user decides.
     """
-    prefix = work / f"{Path(monomer).stem}_{poly['n_monomers']}mer"
+    tag = suffix or f"{n_units}mer"
+    prefix = work / f"{Path(monomer).stem}_{tag}"
     cmd = ["python3", paths["poly"], monomer,
            "--head", poly["head"], "--tail", poly["tail"],
-           "--n-monomers", poly["n_monomers"], "--n-chains", poly["n_chains"],
+           "--n-monomers", n_units, "--n-chains", poly["n_chains"],
            "--regio", poly["regio"], "--tacticity", poly["tacticity"],
            "--junction-dihedral", poly["junction_dihedral"],
            "--bond-length", 1.54, "--seed", poly["seed"],
            "--output-prefix", prefix]
-    rc, txt = run(cmd, logs / "polymer_build.log")
+    rc, txt = run(cmd, logs / f"polymer_build{'_' + suffix if suffix else ''}.log")
     built = Path(str(prefix) + ".mol2")
     if rc != 0 or not built.exists():
         die(3, "ERROR: polymer build failed.", txt.rstrip(),
@@ -809,7 +828,63 @@ def main():
     sanitized = step_sanitize(paths, mol2_src, work, logs)
 
     if mode == "polymer":
-        struct = step_polymer(paths, sanitized, poly, work, logs)
+        # Build what the user asked for. This is always produced; the only
+        # question is where its coefficients come from.
+        target = step_polymer(paths, sanitized, poly, work, logs, poly["n_monomers"])
+        plan["target"] = {"path": str(target), "n_monomers": poly["n_monomers"],
+                          "atoms": len(parse_mol2_atoms(target))}
+
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import bundle as bundlemod
+        skills_root = paths["opls"].parent.parent
+        key = bundlemod.make_key(sanitized, poly["head"], poly["tail"],
+                                 poly["regio"], plan["improper_style"],
+                                 plan["charge_model"], skills_root)
+        bdir, diffs = bundlemod.find(src, key)
+
+        if bdir is not None and not args.fresh_bundle:
+            # Everything this chain needs is already parameterized. No design, no
+            # fragments, no LigParGen -- the job assigns names and applies them.
+            man = json.loads((bdir / "manifest.json").read_text())
+            plan["bundle"] = {
+                "route": "reuse", "dir": str(bdir), "id": bdir.name,
+                "built": man.get("built"), "basis_n": man.get("basis_n"),
+                "built_geometry": man.get("geometry"),
+            }
+            plan["polymer"] = poly
+            plan["route"] = "reuse"
+            plan["route_reason"] = (
+                f"stored force field for this monomer ({bdir.name}), "
+                f"built from a {man.get('basis_n')}-mer basis")
+            plan["structure"] = {
+                "path": str(target), "atoms": len(parse_mol2_atoms(target)),
+                "heavy": sum(1 for _, _, e in parse_mol2_atoms(target)
+                             if e.upper() != "H"),
+                "formula": formula_of(parse_mol2_atoms(target)),
+                "is_input": False,
+            }
+            plan["fragments"] = []
+            plan["slurm"] = resolve_slurm(cfg, 1)
+            plan["workdir"] = str(work)
+            (outdir / "plan.json").write_text(json.dumps(plan, indent=2) + "\n")
+            write_state(outdir, "PLANNED", "route=reuse, stored force field")
+            print("STATE=PLANNED")
+            print(f"PLAN_JSON={outdir / 'plan.json'}")
+            return 0
+
+        # No stored force field, or it does not apply. Parameterize a basis
+        # oligomer -- short enough to be cheap, long enough that an interior
+        # unit's typing is not contaminated by the chain ends.
+        nb = basis_units(len(in_atoms))
+        basis = step_polymer(paths, sanitized, dict(poly), work, logs, nb,
+                             suffix="basis")
+        plan["bundle"] = {
+            "route": "build", "basis_n": nb, "key": key,
+            "id": bundlemod.key_id(key),
+            "store": str(bundlemod.store_dir(src)),
+            "differences": diffs,
+        }
+        struct = basis
     else:
         struct = sanitized
     plan["polymer"] = poly

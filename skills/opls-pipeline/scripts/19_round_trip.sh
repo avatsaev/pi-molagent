@@ -33,10 +33,35 @@ IN=$1
 FF=$2
 OUT=$3
 IMPROPER_STYLE="${4:-harmonic}"   # default harmonic K=86.6/136.4; pass 'cvff' to skip
+REF_MASSES="${5:-}"   # .lmp carrying LigParGen atomic weights
 if [ -z "$IN" ] || [ -z "$FF" ] || [ -z "$OUT" ]; then
     echo "Usage: $0 <final.mol2> <FF.txt> <out.lmp> [harmonic|cvff]" >&2
     exit 2
 fi
+
+# A fixed 70 A cell is smaller than the molecule for anything longer than that:
+# a 5-mer measures 99.8 A end to end and would leave atoms outside the box, which
+# LAMMPS refuses to read. Size it from the structure, with 70 as a floor so
+# everything that already fitted is unchanged.
+BOX=$(python3 - "$IN" <<'PYBOX'
+import sys, math
+xs = []; ys = []; zs = []; mode = None
+for line in open(sys.argv[1], errors="replace"):
+    t = line.strip()
+    if t.startswith('@<TRIPOS>ATOM'):
+        mode = 'a'; continue
+    if t.startswith('@<TRIPOS>'):
+        if mode == 'a':
+            break
+        mode = None; continue
+    if mode == 'a' and t:
+        f = t.split()
+        if len(f) >= 5 and f[0].isdigit():
+            xs.append(float(f[2])); ys.append(float(f[3])); zs.append(float(f[4]))
+ext = max(max(v) - min(v) for v in (xs, ys, zs)) if xs else 0.0
+print(max(70, int(math.ceil(ext)) + 30))
+PYBOX
+)
 
 TMP=$(mktemp -d)
 NAMEMAP=$TMP/names.txt
@@ -62,7 +87,7 @@ TCL=$TMP/conv.tcl
 cat > "$TCL" <<EOF
 package require topotools
 set mol [mol new "$IN" type mol2 waitfor all]
-molinfo \$mol set {a b c} {70 70 70}
+molinfo \$mol set {a b c} {$BOX $BOX $BOX}
 molinfo \$mol set {alpha beta gamma} {90 90 90}
 topo retypebonds
 topo guessangles
@@ -108,11 +133,15 @@ if [ "$IMPROPER_STYLE" = "harmonic" ]; then
     python3 "$HERE/18_apply_harmonic_impropers.py" "$OUT" \
         > "$TMP/imp_harmonic.log" 2>&1
 fi
-# Masses: VMD writes isotope-rounded values. If a reference .lmp with
-# LigParGen atomic weights sits beside the FF (e.g. the pipeline's
-# original final.lmp), use it to overwrite masses.
-REF_LMP="${FF%.FF.txt}.lmp"
-if [ -f "$REF_LMP" ]; then
+# Masses: VMD writes isotope-rounded values, so carbon comes out at 12.000. A
+# reference .lmp carrying LigParGen's atomic weights corrects them. Pass one as
+# the 5th argument; otherwise look beside the FF, which is where the pipeline's
+# own final.lmp sits.
+REF_LMP="${REF_MASSES:-${FF%.FF.txt}.lmp}"
+# Never use the file being written as its own reference -- it would be a no-op
+# that looks like it worked.
+[ "$REF_LMP" = "$OUT" ] && REF_LMP=""
+if [ -n "$REF_LMP" ] && [ -f "$REF_LMP" ]; then
     python3 "$HERE/16_fix_masses.py" "$OUT" "$REF_LMP" "$OUT.tmp" \
         > "$TMP/fix_mass.log" 2>&1 && mv "$OUT.tmp" "$OUT"
 fi
