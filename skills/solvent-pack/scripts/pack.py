@@ -2,9 +2,16 @@
 """
 solvent-pack: CLI entry.
 
-Pack copies of a single molecule into an orthorhombic LAMMPS data file
-at a target density / count / box.  Optionally harvests thermally sampled
-conformers via LAMMPS NVT in vacuum before packing.
+Pack copies of a single molecule into an orthorhombic box at a target
+density / count / box.
+
+The output format follows the input format.  A LAMMPS data file in gives a
+LAMMPS data file out, carrying its force field.  A mol2, pdb or xyz in gives
+the same format out -- that route is pure geometry and needs no LAMMPS, no
+force field and no scheduler.
+
+The conformer harvest runs LAMMPS NVT in vacuum, so it needs a force field and
+is available on the LAMMPS route only.
 
 This skill is single-species.  For polymer + solvent systems chain it
 with the merge-data skill -- see SKILL.md.
@@ -13,8 +20,7 @@ Usage (config-driven):
     python3 pack.py --config run.yaml
 
 Usage (flag-driven):
-    python3 pack.py --input molecule.data --mode count-density \
-        --count 500 --density 0.87 --output packed.data --num-structures 1
+    python3 pack.py --input molecule.data --count 500 --density 0.87
 
 Run `python3 pack.py --help` for the full flag list.
 """
@@ -40,6 +46,12 @@ from conformer_gen import (
     heavy_atom_temp_cap,
     DEFAULT_EQUIL_STAGES, DEFAULT_PROD_TEMP, DEFAULT_DUMP_EVERY_PS,
 )
+import molio
+import feasibility
+
+# Fixed so the same input and flags reproduce the same box.  Override with
+# --seed to get a different packing.
+DEFAULT_SEED = 20260817
 
 
 # ----------------------------------------------------------------------
@@ -133,12 +145,16 @@ Examples:
     p.add_argument('--config', help='Path to YAML config (flat key: value). '
                    'Per-flag args override YAML values.')
 
-    p.add_argument('--input', help='Single-molecule LAMMPS data file.')
-    p.add_argument('--output', default='packed_system.data',
-                   help='Output filename (default: packed_system.data)')
+    p.add_argument('--input', help='Single-molecule file: LAMMPS data '
+                                   '(.data/.lmp), .mol2, .pdb or .xyz.')
+    p.add_argument('--output', default=None,
+                   help='Output filename.  Default: <input stem>_packed with '
+                        'the input extension, beside the input.')
     p.add_argument('--mode', choices=['box-count', 'count-density',
                                       'box-density'],
-                   help='Workflow mode.  See -h epilog.')
+                   help='Workflow mode.  Inferred from which two of '
+                        '--count / --density / --box you give; pass it only '
+                        'to be explicit.')
 
     p.add_argument('--count', type=int,
                    help='Number of molecule copies (box-count, count-density).')
@@ -159,18 +175,24 @@ Examples:
                    help='Best-of-K dispersion candidates (default 2).')
     p.add_argument('--max-attempts', type=int, default=300000, dest='max_attempts',
                    help='Max placement trials per molecule (default 300000).')
+    p.add_argument('--allow-dense', action='store_true', dest='allow_dense',
+                   help='Pack anyway when the feasibility check says the '
+                        'request will stall.  Expect it to run for a very '
+                        'long time or never finish.')
 
     p.add_argument('--randomize', action='store_true', default=True,
                    help='Randomize placement queue (default ON).')
     p.add_argument('--no-randomize', action='store_false', dest='randomize',
                    help='Pack species block-by-block in input order.')
 
-    p.add_argument('--seed', type=int, default=None,
-                   help='Random seed for reproducibility.')
+    p.add_argument('--seed', type=int, default=DEFAULT_SEED,
+                   help=f'Random seed (default {DEFAULT_SEED}, so a run is '
+                        f'reproducible).  Change it for a different packing.')
 
     # Conformer generation
-    p.add_argument('--conformers', action='store_true', default=True,
-                   help='Run LAMMPS NVT to harvest conformers (default ON).')
+    p.add_argument('--conformers', action='store_true', default=False,
+                   help='Run LAMMPS NVT to harvest conformers (default OFF).  '
+                        'LAMMPS-input route only -- it needs a force field.')
     p.add_argument('--no-conformers', action='store_false', dest='conformers',
                    help='Use only the input geometry (rotated copies).')
     p.add_argument('--conformer-temp', type=float, default=None,
@@ -365,18 +387,117 @@ def audit_and_gate(args, parsed, counts, Lx, Ly, Lz, mol_mass,
 #  Main packing run (local)
 # ----------------------------------------------------------------------
 
+def infer_mode(args):
+    """Work out the mode from which quantities were given.
+
+    Packing is fixed by any two of {count, density, box}.  Given two, the mode
+    follows; given one, the missing one is the single question to put to the
+    user; given none, so are both.
+    """
+    if args.mode:
+        return args.mode
+    has_count = args.count is not None
+    has_density = args.density is not None
+    has_box = args.box is not None or args.box_cubic is not None
+
+    if has_count and has_box:
+        return 'box-count'
+    if has_count and has_density:
+        return 'count-density'
+    if has_box and has_density:
+        return 'box-density'
+
+    if has_count:
+        sys.exit("  [ERR] you gave a count but no box and no density.  Packing "
+                 "needs two of the three.\n"
+                 "        ASK THE USER for ONE of:\n"
+                 "          --density <g/cm^3>   target density, box is computed\n"
+                 "          --box-cubic <Ang>    box edge, density is a consequence\n"
+                 "        Do not pick one yourself.")
+    if has_density:
+        sys.exit("  [ERR] you gave a density but no count and no box.\n"
+                 "        ASK THE USER for ONE of: --count <n>  or  "
+                 "--box-cubic <Ang>.")
+    if has_box:
+        sys.exit("  [ERR] you gave a box but no count and no density.\n"
+                 "        ASK THE USER for ONE of: --count <n>  or  "
+                 "--density <g/cm^3>.")
+    sys.exit("  [ERR] nothing to pack from.  ASK THE USER for two of: "
+             "--count, --density, --box-cubic.")
+
+
+def derive_output(input_path, fmt, explicit):
+    """Output path.  Given explicitly, or <stem>_packed<ext> beside the input."""
+    if explicit:
+        return explicit
+    stem, ext = os.path.splitext(os.path.abspath(input_path))
+    return f"{stem}_packed{ext}"
+
+
+def guard_output_format(input_fmt, out_path):
+    """A geometry file carries no force field, so it can never become a .data."""
+    out_ext = os.path.splitext(out_path)[1].lower()
+    out_fmt = molio._EXT_MAP.get(out_ext)
+    if input_fmt == 'lammps':
+        if out_fmt not in (None, 'lammps'):
+            sys.exit(f"  [ERR] input is a LAMMPS data file but --output is "
+                     f"'{out_ext}'.  Writing {out_fmt} would silently drop the "
+                     f"force field.  Use a .data/.lmp output.")
+        return
+    if out_fmt == 'lammps':
+        sys.exit(
+            f"  [ERR] input is {input_fmt}, which carries no force field, so a "
+            f"LAMMPS data file cannot be written from it.\n"
+            f"        A .data file needs Masses and Pair/Bond/Angle/Dihedral "
+            f"Coeffs; a {input_fmt} has none of them.\n"
+            f"        Parameterize first with the forcefield-opls skill, then "
+            f"pack the .lmp it produces.")
+    if out_fmt not in (None, input_fmt):
+        sys.exit(f"  [ERR] input is {input_fmt} but --output is '{out_ext}'.  "
+                 f"This skill writes the format it was given; it does not "
+                 f"convert.  Use a .{input_fmt} output, or convert the input "
+                 f"first.")
+
+
 def run_locally(args):
     # -- Validate basic args --
     if not args.input or not os.path.isfile(args.input):
         sys.exit(f"  [ERR] --input not found: {args.input!r}")
-    if not args.mode:
-        sys.exit(f"  [ERR] --mode is required "
-                 f"(one of: box-count, count-density, box-density)")
+
+    try:
+        fmt = molio.detect_format(args.input)
+    except molio.FormatError as e:
+        sys.exit(f"  [ERR] {e}")
+
+    args.mode = infer_mode(args)
+    args.output = derive_output(args.input, fmt, args.output)
+    guard_output_format(fmt, args.output)
+
+    if args.conformers and fmt != 'lammps':
+        sys.exit(
+            f"  [ERR] the conformer harvest runs LAMMPS NVT in vacuum, which "
+            f"needs a force field.  The input is {fmt}, which has none.\n"
+            f"        Pack the rigid input geometry instead (drop "
+            f"--conformers), or parameterize with forcefield-opls first.")
+    if args.submit and fmt != 'lammps':
+        sys.exit(
+            f"  [ERR] --submit exists for the LAMMPS conformer harvest.  "
+            f"Packing a {fmt} is pure geometry and runs here in seconds; "
+            f"there is nothing to submit.")
 
     label = os.path.splitext(os.path.basename(args.input))[0]
 
     # -- Parse input --
-    parsed = parse_lammps_data(args.input)
+    meta = None
+    if fmt == 'lammps':
+        parsed = parse_lammps_data(args.input)
+    else:
+        try:
+            parsed, meta = molio.read_molecule(args.input)
+        except molio.FormatError as e:
+            sys.exit(f"  [ERR] {e}")
+        print(f"\n  Route: geometry only ({fmt}) -- no force field, no LAMMPS, "
+              f"no scheduler.")
     center_molecule(parsed['atoms'])
     ext  = molecule_extent(parsed['atoms'])
     dims = molecule_dimensions(parsed['atoms'])
@@ -433,8 +554,22 @@ def run_locally(args):
         'dimensions': dims,
     }]
 
-    # -- Pre-check --
+    # -- Pre-check: does one molecule fit the box --
     precheck(templates, Lx, Ly, Lz)
+
+    # -- Pre-check: can `count` of them be placed at this min_dist --
+    coords = [(a['x'], a['y'], a['z']) for a in parsed['atoms']]
+    fz = feasibility.assess(coords, counts[0], Lx, Ly, Lz, args.min_dist)
+    print()
+    print(feasibility.report(fz, counts[0]))
+    if fz['verdict'] in ('stall', 'jam') and not args.allow_dense:
+        sys.exit(
+            "\n  [STOP] not attempting this pack -- it would grind rather than "
+            "fail.\n"
+            "         Lowering min_dist or lowering the density is a physical "
+            "choice.\n"
+            "         ASK THE USER which one they want.  Do not pick one.\n"
+            "         --allow-dense forces the attempt.")
 
     # -- Plan conformer generation --
     conformer_plan = None
@@ -529,9 +664,12 @@ def run_locally(args):
         else:
             base, ext_ = os.path.splitext(args.output)
             out_name = f"{base}_{s_idx+1}{ext_}"
-        write_lammps_data(combined, out_name,
-                          title=f"LAMMPS data -- solvent-pack {label} "
-                                f"(structure {s_idx+1}/{args.num_structures})")
+        if meta is None:
+            write_lammps_data(combined, out_name,
+                              title=f"LAMMPS data -- solvent-pack {label} "
+                                    f"(structure {s_idx+1}/{args.num_structures})")
+        else:
+            molio.write_packed(combined, meta, out_name, counts[0])
         outputs.append(out_name)
 
     print("\n  Done.  Outputs:")
@@ -651,6 +789,20 @@ def _dump_args_to_yaml(args, path):
 def main(argv=None):
     args = resolve_args(argv)
     if args.submit:
+        # The scheduler path exists for the LAMMPS conformer harvest. Packing a
+        # geometry file is pure stdlib+numpy and finishes here in seconds, so
+        # there is nothing to submit. Checked before dispatch, because
+        # submit_via_slurm() never reaches run_locally()'s guards.
+        if args.input and os.path.isfile(args.input):
+            try:
+                fmt = molio.detect_format(args.input)
+            except molio.FormatError as e:
+                sys.exit(f"  [ERR] {e}")
+            if fmt != 'lammps':
+                sys.exit(
+                    f"  [ERR] --submit exists for the LAMMPS conformer "
+                    f"harvest.  Packing a {fmt} is pure geometry and runs here "
+                    f"in seconds; there is nothing to submit.")
         submit_via_slurm(args)
     else:
         run_locally(args)
