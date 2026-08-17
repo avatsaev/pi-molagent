@@ -214,6 +214,8 @@ def build_argparser():
                          "format that carries none (pdb/xyz)")
     ap.add_argument("--force-fragment", action="store_true",
                     help="fragment even if the molecule fits the whole route")
+    ap.add_argument("--accept-contacts", action="store_true",
+                    help="build even though atoms in the chain overlap")
     ap.add_argument("--fresh-bundle", action="store_true",
                     help="ignore any stored force field for this monomer and "
                          "parameterize a new basis oligomer")
@@ -510,6 +512,12 @@ def step_polymer(paths, monomer, poly, work, logs, n_units, suffix=None):
     # contacts, and a different line when there are none. Distinguish "clean"
     # from "the builder said nothing I recognise" -- they are not the same, and
     # reporting the second as the first would claim a check that never ran.
+    # The builder's own check is a flat 0.9 A on every pair, ignoring elements
+    # and ignoring whether the pair is bonded. Run the element-aware one, which
+    # separates "perception would call this a bond" from "this is merely tight".
+    import check_contacts
+    poly["contacts"] = check_contacts.check(built)
+
     m = re.search(r"intra-chain=(\d+)\s+inter-chain=(\d+)", txt)
     if m:
         poly["overlaps"] = {"intra": int(m.group(1)), "inter": int(m.group(2))}
@@ -833,6 +841,43 @@ def main():
         target = step_polymer(paths, sanitized, poly, work, logs, poly["n_monomers"])
         plan["target"] = {"path": str(target), "n_monomers": poly["n_monomers"],
                           "atoms": len(parse_mol2_atoms(target))}
+
+        # Checked on the chain that will actually be delivered, on either route.
+        plan["polymer"] = poly
+        fused = ((poly).get("contacts") or {}).get("fused") or []
+        if fused and not args.accept_contacts:
+            lines = [
+                f"The built chain has {len(fused)} pair(s) of atoms closer together than a",
+                "chemical bond, without being bonded:",
+                "",
+            ]
+            for r in fused[:6]:
+                lines.append(f"    atom {r['a']} ({r['ela']}) and atom {r['b']} ({r['elb']}) "
+                             f"are {r['d']} A apart")
+            lines += [
+                "",
+                "This is a geometry problem, not a chemistry one. It matters because",
+                "LigParGen re-derives connectivity from coordinates when it reorders atoms:",
+                "a non-bonded pair at bonding distance becomes a spurious bond, the atom",
+                "ends up over-valent, and it returns nothing. The bond list in the mol2 does",
+                "not protect against this, because that step does not read it.",
+                "",
+                "The builder places each unit by fixed geometric rules and never relaxes",
+                "the result, so on a monomer with bulky side groups the units can land on",
+                "top of each other. The junction knobs do not reliably help: on one real",
+                "monomer, --junction-dihedral 35 left the same 2 overlaps, --tacticity syn",
+                "gave 16 and --tacticity atac gave 11. They are worth a try, but do not",
+                "assume they fix it -- re-run plan and read this check again.",
+                "",
+                "Ask the user which they want:",
+                "  (a) try a different junction geometry (--junction-dihedral, --tacticity)",
+                "      and re-run plan, which reports these numbers again,",
+                "  (b) --accept-contacts to build anyway, knowing parameterization may fail",
+                "      and that any charges computed on this geometry come from overlapping",
+                "      atoms.",
+            ]
+            emit_needs(outdir, plan, lines)
+
 
         sys.path.insert(0, str(Path(__file__).resolve().parent))
         import bundle as bundlemod
