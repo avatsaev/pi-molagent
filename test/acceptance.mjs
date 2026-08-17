@@ -1130,6 +1130,53 @@ check("A36", "a molecule no single bridge can cover is covered by several", () =
   return "present, reachable only after every radius fails, and scored by preflight's own code";
 });
 
+check("A38", "lammps-run asks for CPUs and refuses invented dynamics", () => {
+  const LR = join(PKG, "skills/lammps-run/scripts");
+  assert(existsSync(join(LR, "lammps.sh")), "the skill is missing");
+  const cfgDir = mkdtempSync(join(tmpdir(), "molagent-lr-"));
+  writeFileSync(join(cfgDir, "config.json"), JSON.stringify({
+    runner: { mode: "slurm", slurm: { default_partition: "standard" },
+              local: { ntasks: 4 } } }));
+  const out = mkdtempSync(join(tmpdir(), "molagent-lr-out-"));
+  const env = { ...process.env, MOLAGENT_PKG_ROOT: PKG,
+                MOLAGENT_EFFECTIVE_CONFIG: join(cfgDir, "config.json") };
+  const mol2 = join(PKG, "skills/opls-pipeline/examples/inputs/pm6.mol2");
+  const run = (...a) => {
+    try { return { rc: 0, out: execFileSync("python3", [join(LR, "plan.py"), ...a],
+                                            { env, encoding: "utf8" }) }; }
+    catch (e) { return { rc: e.status, out: (e.stdout || "") + (e.stderr || "") }; }
+  };
+
+  // No mode is a question, not a default.
+  let r = run(mol2, join(out, "a"));
+  assert(r.rc === 10 && /Which run is this/.test(r.out), "no mode did not ask");
+
+  // CPU count is never assumed: too many ranks on a small system is slower, and
+  // more than the allocation is a hard failure. molagent.json's ntasks is a site
+  // convenience, not a statement about this molecule.
+  r = run(mol2, join(out, "b"), "--mode", "relax");
+  assert(r.rc === 10 && /How many CPUs/.test(r.out), "CPUs were defaulted");
+  assert(!/^\s*"ntasks": 4/m.test(r.out), "silently took the config value");
+
+  // Dynamics on a .mol2 would be a trajectory computed from invented numbers.
+  r = run(mol2, join(out, "c"), "--mode", "nvt", "--cpus", "2");
+  assert(r.rc === 10 && /does not carry one/.test(r.out),
+         "ran dynamics on a structure with no force field");
+
+  // With both answers it plans, and requests exactly the CPUs asked for.
+  r = run(mol2, join(out, "d"), "--mode", "relax", "--cpus", "2");
+  assert(r.rc === 0, `relax plan failed: ${r.out}`);
+  const pl = JSON.parse(readFileSync(join(out, "d", "plan.json"), "utf8"));
+  assert(pl.slurm.ntasks === 2, `asked for 2 cpus, plan says ${pl.slurm.ntasks}`);
+  assert(/generic/.test(pl.force_field), "a mol2 relax should use the generic field");
+  const deck = readFileSync(pl.deck, "utf8");
+  assert(/pair_style\s+soft/.test(deck),
+         "no soft push-off: overlapping atoms cannot be minimised directly");
+  rmSync(cfgDir, { recursive: true, force: true });
+  rmSync(out, { recursive: true, force: true });
+  return "mode and CPUs both asked; dynamics refused without a force field; soft push-off present";
+});
+
 // ─── report ──────────────────────────────────────────────────────────────────
 console.log("\nmolagent acceptance suite (§6)\n" + "─".repeat(72));
 for (const r of results) {

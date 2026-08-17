@@ -1,0 +1,104 @@
+---
+name: lammps-run
+description: Run LAMMPS on a structure — minimise a geometry, or equilibrate it at fixed volume (NVT) or fixed pressure (NPT). Takes a .mol2 (cleaned up with a generic field, geometry only) or a .data/.lmp carrying its own force field. Use when the user says "relax this", "minimise", "clean up the geometry", "atoms are overlapping", "run NVT", "run NPT", "equilibrate", "run MD", or when a built polymer has atoms too close together to parameterize.
+---
+
+# lammps-run
+
+Three commands. The scripts write the deck, submit the job and check the result.
+**You choose nothing and write no input file.**
+
+```
+S="$MOLAGENT_PKG_ROOT/skills/lammps-run/scripts/lammps.sh"
+
+bash "$S" plan   <structure> <outdir> --mode relax|nvt|npt --cpus N
+bash "$S" run    <outdir>
+bash "$S" status <outdir>
+```
+
+## When to use
+
+- A built polymer has atoms on top of each other and cannot be parameterized → `--mode relax`.
+- A structure needs equilibrating before production → `--mode nvt` or `--mode npt`.
+- Do NOT use to produce a force field → `forcefield-opls`.
+- Do NOT use to build a polymer geometry → `polymer-builder`.
+- Do NOT use to pack a box → `solvent-pack`.
+
+## Modes
+
+| mode | what it does | needs |
+|---|---|---|
+| `relax` | minimise the geometry | a `.mol2` or a `.data`/`.lmp` |
+| `nvt` | equilibrate at fixed volume and temperature | a `.data`/`.lmp` with its force field |
+| `npt` | equilibrate at fixed pressure | a `.data`/`.lmp` with its force field |
+
+## Input, and the generic field
+
+A `.data`/`.lmp` carries its own force field and is used as given. Styles come
+from `lammps_defaults` in molagent.json.
+
+A `.mol2` carries no force field. For `relax` that is fine: a generic one is
+built from the topology — harmonic bonds at the summed covalent radii, harmonic
+angles from hybridisation, element-based Lennard-Jones, no charges, no dihedrals.
+It exists only to separate atoms.
+
+**Those numbers are never a deliverable.** The relaxed structure still has to be
+parameterized properly before anything is simulated. For that reason `nvt` and
+`npt` refuse a `.mol2`: a trajectory computed from invented parameters would look
+like a real result.
+
+Overlapping atoms cannot be minimised directly — r⁻¹² at 0.45 Å throws the
+structure apart on the first step — so a `relax` from a `.mol2` ramps a soft
+potential first, then switches to the real one. That is handled; you do not
+configure it.
+
+## CPUs
+
+`--cpus N` is required. It is not defaulted, because the right number depends on
+system size and on what the queue will give: below a few hundred atoms per rank
+the communication costs more than the work, and the job requests exactly this
+many, so asking for more than the allocation fails outright. `plan` stops and
+suggests a number based on the atom count.
+
+## Procedure
+
+1. `/molagent:preflight` — once per session, where there is a scheduler.
+2. `bash "$S" plan <structure> <outdir> --mode <mode> --cpus N`
+   - exit 0 → go to 3
+   - exit 10 → `NEED:` lines. **Ask the user those questions verbatim**, then re-run.
+   - exit 2 → bad input; exit 4 → molagent.json incomplete, the message names the key.
+3. Show the plan block to the user. Wait for their go-ahead.
+4. `bash "$S" run <outdir>` — prints one job id, then stop. Do not poll.
+5. `bash "$S" status <outdir>` — the `NEXT=` line says what to do.
+
+## Verification
+
+Every run is checked: the result exists, the atom count is unchanged, LAMMPS
+reported no errors, the energy and coordinates are finite, and every atom is
+inside the box. A `relax` from a `.mol2` also re-checks the contacts that
+prompted it — "2 fused before, 0 after" — so a minimisation that did not achieve
+anything is not reported as a success.
+
+Any failure renames the result to `*.QUARANTINE` and sets `STATE=FAILED`.
+
+## Outputs
+
+```
+<outdir>/
+  REPORT.md     what was run, what was checked
+  PLAN.txt      what you confirmed
+  STATE         one word
+  result/       relaxed.data | nvt.data | npt.data  (+ traj.lammpstrj with --dump)
+  work/         the generated deck and the input data
+  logs/         job.log lammps.log verify.log
+  .job/         scheduler script and ids
+```
+
+## Limits
+
+- **Orthorhombic boxes.** No triclinic handling.
+- **One structure per run.** No replicas, no multi-system decks.
+- **Equilibration, not production.** Long production runs belong in your own
+  project scripts; this exists to get a structure into a usable state.
+- The output directory must be on shared storage when a scheduler is used —
+  `plan` and `run` refuse a node-local path rather than let the job die silently.

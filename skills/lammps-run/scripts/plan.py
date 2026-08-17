@@ -1,0 +1,234 @@
+#!/usr/bin/env python3
+"""
+plan.py — decide a LAMMPS run and write the deck. Submits nothing.
+
+Pure stdlib, so it is safe to run anywhere. Every setting is either taken from
+molagent.json, given on the command line, or defaulted here, and the plan says
+which for each one.
+
+Exit codes
+  0   PLANNED
+  2   usage / bad input
+  4   config incomplete
+  10  NEEDS_INPUT — a question for the user
+"""
+
+import argparse
+import hashlib
+import json
+import os
+import shutil
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import deck as deckmod          # noqa: E402
+import generic_ff               # noqa: E402
+
+SCHEMA = 1
+MODES = ("relax", "nvt", "npt")
+
+
+def die(code, *msg):
+    for m in msg:
+        print(m, file=sys.stderr)
+    sys.exit(code)
+
+
+def sha256_of(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as fh:
+        for chunk in iter(lambda: fh.read(65536), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def load_config():
+    p = os.environ.get("MOLAGENT_EFFECTIVE_CONFIG", "")
+    if not p or not Path(p).is_file():
+        die(4, "ERROR: molagent.json was not found.",
+               f"       MOLAGENT_EFFECTIVE_CONFIG={p or '(unset)'}",
+               "       Run this from inside pi, or run /molagent:doctor.")
+    return json.loads(Path(p).read_text()), p
+
+
+def emit_needs(outdir, lines):
+    (Path(outdir) / "STATE").write_text("NEEDS_INPUT\n")
+    (Path(outdir) / "STATE.detail").write_text((lines[0] if lines else "") + "\n")
+    print("STATE=NEEDS_INPUT")
+    print("")
+    for ln in lines:
+        print(("NEED: " + ln) if ln else "NEED:")
+    print("")
+    print("Nothing was submitted. Ask the user the question above, verbatim.")
+    sys.exit(10)
+
+
+def main():
+    ap = argparse.ArgumentParser(prog="lammps.sh plan")
+    ap.add_argument("structure", help=".mol2 (generic cleanup) or .data/.lmp (own force field)")
+    ap.add_argument("outdir")
+    ap.add_argument("--mode", choices=MODES, default=None)
+    ap.add_argument("--temperature", type=float, default=300.0)
+    ap.add_argument("--pressure", type=float, default=1.0)
+    ap.add_argument("--steps", type=int, default=None)
+    ap.add_argument("--timestep", type=float, default=1.0)
+    ap.add_argument("--seed", type=int, default=48291)
+    ap.add_argument("--cpus", type=int, default=None,
+                    help="MPI ranks to run on. Asked for if not given.")
+    ap.add_argument("--dump", action="store_true",
+                    help="write a trajectory (dynamics modes only)")
+    args = ap.parse_args()
+
+    cfg, cfg_path = load_config()
+    src = Path(args.structure).expanduser()
+    if not src.is_file():
+        die(2, f"ERROR: no such file: {src}")
+    src = src.resolve()
+    out = Path(args.outdir).expanduser().resolve()
+    for d in (out, out / "logs", out / ".job", out / "work", out / "result"):
+        d.mkdir(parents=True, exist_ok=True)
+
+    if args.mode is None:
+        emit_needs(out, [
+            "Which run is this?",
+            "",
+            "  relax  minimise the geometry. Use this to clean up a structure whose",
+            "         atoms overlap, before anything else is done with it.",
+            "  nvt    equilibrate at fixed volume and temperature.",
+            "  npt    equilibrate at fixed pressure — for a packed box, not a single",
+            "         molecule in vacuum.",
+            "",
+            "Re-run with --mode relax, --mode nvt or --mode npt.",
+        ])
+
+    ext = src.suffix.lower()
+    is_structure = ext in (".mol2",)
+    if not is_structure and ext not in (".data", ".lmp"):
+        die(2, f"ERROR: unsupported input '{ext}'.",
+               "       Give a .mol2 (cleanup with a generic field) or a .data/.lmp",
+               "       carrying its own force field.")
+
+    # A mol2 has no force field. For cleanup that is fine -- a generic one is
+    # built from the topology. For dynamics it is not: running MD on invented
+    # parameters would produce numbers that look real and are not.
+    if is_structure and args.mode != "relax":
+        emit_needs(out, [
+            f"--mode {args.mode} needs a force field, and a .mol2 does not carry one.",
+            "",
+            "A geometry can be cleaned up with generic parameters because the result",
+            "is only a set of coordinates. Dynamics is different: the trajectory would",
+            "be a consequence of invented numbers, and would look like a real result.",
+            "",
+            "Ask the user which they want:",
+            "  (a) --mode relax on this .mol2 to clean the geometry, then parameterize",
+            "      it with forcefield-opls and run dynamics on the .lmp that produces,",
+            "  (b) give a .data or .lmp that already carries its force field.",
+        ])
+
+    plan = {
+        "schema": SCHEMA, "skill": "lammps-run", "config_path": cfg_path,
+        "outdir": str(out), "mode": args.mode,
+        "name": src.stem,
+        "input": {"path": str(src), "sha256": sha256_of(src), "format": ext.lstrip(".")},
+        "force_field": "generic (cleanup only)" if is_structure else "from the input file",
+        "temperature": args.temperature,
+        "seed": args.seed,
+        "needs": [],
+    }
+
+    work, result = out / "work", out / "result"
+    if is_structure:
+        data = work / "generic.data"
+        info_path = work / "generic.json"
+        m = generic_ff.build(str(src))
+        generic_ff.write_data(m, data)
+        info = generic_ff.pair_info(m)
+        info_path.write_text(json.dumps(info, indent=2) + "\n")
+        plan["generic"] = info
+        steps = args.steps if args.steps is not None else 20000
+        text = deckmod.generic_relax(str(data), str(result / "relaxed.data"), info,
+                                     temp=args.temperature, seed=args.seed,
+                                     min_steps=steps)
+        plan["atoms"] = info["atoms"]
+        plan["data"] = str(data)
+        plan["result"] = str(result / "relaxed.data")
+        plan["steps"] = steps
+    else:
+        data = work / "input.data"
+        shutil.copy(src, data)
+        plan["data"] = str(data)
+        if args.mode == "relax":
+            steps = args.steps if args.steps is not None else 20000
+            text = deckmod.real_relax(str(data), str(result / "relaxed.data"),
+                                      cfg, min_steps=steps)
+            plan["result"] = str(result / "relaxed.data")
+        else:
+            steps = args.steps if args.steps is not None else 100000
+            dump = str(result / "traj.lammpstrj") if args.dump else None
+            text = deckmod.dynamics(str(data), str(result / f"{args.mode}.data"),
+                                    cfg, args.mode, temp=args.temperature,
+                                    press=args.pressure, steps=steps,
+                                    timestep=args.timestep, seed=args.seed,
+                                    dump=dump)
+            plan["result"] = str(result / f"{args.mode}.data")
+            plan["dump"] = dump
+        plan["steps"] = steps
+        n = 0
+        for line in Path(data).read_text(errors="replace").splitlines():
+            f = line.split()
+            if len(f) >= 2 and f[1] == "atoms" and f[0].isdigit():
+                n = int(f[0]); break
+        plan["atoms"] = n
+
+    (work / "in.lammps").write_text(text)
+    plan["deck"] = str(work / "in.lammps")
+
+    # CPU count is not defaulted. runner.local.ntasks is a site convenience, not
+    # a statement about this molecule, and the right number depends on system
+    # size and on what the queue will give -- too many ranks on a small system is
+    # slower than fewer, and asking for more than the allocation is a hard fail.
+    if args.cpus is None:
+        atoms = plan["atoms"]
+        suggest = max(1, min(16, atoms // 200 or 1))
+        cfg_n = ((cfg.get("runner") or {}).get("local") or {}).get("ntasks")
+        emit_needs(out, [
+            "How many CPUs should this run use?",
+            "",
+            f"  this system is {atoms} atoms, mode {args.mode}",
+            f"  a reasonable starting point is {suggest} "
+            f"(roughly one rank per 200 atoms)"
+            + (f"; molagent.json suggests {cfg_n}" if cfg_n else ""),
+            "",
+            "More ranks is not automatically faster: below a few hundred atoms per",
+            "rank the communication costs more than the work. The job requests exactly",
+            "this many, so asking for more than the queue will give fails outright.",
+            "",
+            "Re-run with --cpus N.",
+        ])
+
+    runner = (cfg.get("runner") or {})
+    s = (runner.get("slurm") or {})
+    mode_run = runner.get("mode", "slurm")
+    if mode_run == "slurm" and not s.get("default_partition"):
+        die(4, "ERROR: runner.slurm.default_partition is not set in molagent.json.")
+    # Minimisation is short; dynamics is not.
+    hours = 1 if args.mode == "relax" else 24
+    plan["slurm"] = {
+        "mode": mode_run, "partition": s.get("default_partition", ""),
+        "account": s.get("account", ""), "qos": s.get("qos", ""),
+        "submitter": s.get("submitter", "sbatch"),
+        "time": f"{hours:02d}:00:00", "mem": "8gb",
+        "ntasks": int(args.cpus),
+    }
+    (out / "plan.json").write_text(json.dumps(plan, indent=2) + "\n")
+    (out / "STATE").write_text("PLANNED\n")
+    (out / "STATE.detail").write_text(f"mode={args.mode}, {plan['atoms']} atoms\n")
+    print("STATE=PLANNED")
+    print(f"PLAN_JSON={out / 'plan.json'}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

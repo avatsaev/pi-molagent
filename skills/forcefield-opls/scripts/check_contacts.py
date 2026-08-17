@@ -94,6 +94,12 @@ def excluded_pairs(bonds):
 
 def check(path):
     atoms, bonds = parse(path)
+    return check_atoms(atoms, bonds)
+
+
+def check_atoms(atoms, bonds):
+    """Same check, for a caller that already has the atoms and the topology --
+    coordinates from a LAMMPS data file, say, with the bonds from the mol2."""
     skip, _ = excluded_pairs(bonds)
 
     # Cell list: only pairs within the largest threshold can matter, so bucket by

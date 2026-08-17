@@ -60,6 +60,9 @@ const SKILL_REQUIREMENTS: Record<string, string[]> = {
   // DO carry the requirements are the ones SKILL.md forbids invoking directly.
   "forcefield-opls":           ["apptainer", "vmd"],
   "solvent-pack":              ["lammps"],
+  // Relax and equilibrate. It needs LAMMPS and nothing else: a .mol2 is cleaned
+  // up with a field built from its own topology, so there is no LigParGen here.
+  "lammps-run":                ["lammps"],
   "merge-data":                [],
   "wrap-unwrap":               [],
   "extract-molecules":         [],
