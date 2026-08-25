@@ -18,7 +18,7 @@ import type { EnvironmentProbe } from "./env-check.js";
 import type { MolagentConfig } from "./config.js";
 import { globalConfigPath, isConfigured } from "./config.js";
 import { probeEnvironment } from "./env-check.js";
-import { parseJobLimits, decide } from "./preflight.js";
+import { runPreflight } from "./preflight.js";
 import type { PreflightResult } from "./preflight.js";
 
 // Skill names for /molagent:test autocomplete
@@ -402,102 +402,7 @@ export function registerCommands(
     description: "Check scheduler allocation and limits before submitting (required by guard G3)",
     handler: async (_args, ctx) => {
       const state   = getProbe();
-      const cfg     = (state?.cfg ?? {}) as MolagentConfig;
-      const cluster = (cfg.cluster ?? {}) as any;
-      const slurm   = ((cfg.runner ?? {}) as any)?.slurm ?? {};
-      const mode    = (cfg.runner as any)?.mode ?? "slurm";
-
-      let result: PreflightResult;
-
-      if (cluster.scheduler === "none" || mode === "local") {
-        result = {
-          verdict: "NOT-APPLICABLE",
-          headline: "PREFLIGHT: NOT-APPLICABLE  local mode — no scheduler",
-          detail: ["There is no allocation to check and nothing to submit. Proceed."],
-          raw: [],
-        };
-      } else {
-        const pf      = cluster.preflight ?? {};
-        const account = slurm.account ?? "";
-        const user    = process.env.USER ?? "";
-        const fill    = (c: string) =>
-          c.replace(/\{account\}/g, account).replace(/\{user\}/g, user);
-
-        const raw: string[] = [];
-        const runCmd = (c: string): string | null => {
-          raw.push(`$ ${c}`);
-          try {
-            const out = execFileSync("bash", ["-lc", c], {
-              encoding: "utf8", timeout: 20000, stdio: ["ignore", "pipe", "pipe"],
-            });
-            raw.push(out.trimEnd() || "(no output)");
-            return out;
-          } catch (err) {
-            raw.push(`FAILED: ${(err as Error).message.split("\n")[0]}`);
-            return null;
-          }
-        };
-
-        // A null command means the site has no such tool. That is recorded as
-        // SKIPPED, never replaced by an invented equivalent (R1.1).
-        const limitsCmd = typeof pf.limits_cmd === "string" && pf.limits_cmd ? fill(pf.limits_cmd) : null;
-        const allocCmd  = typeof pf.allocation_cmd === "string" && pf.allocation_cmd ? fill(pf.allocation_cmd) : null;
-
-        if (!limitsCmd && !allocCmd) {
-          // Wording matters here. A9/S5 showed a model compress
-          // "SKIPPED ... you may proceed" into "preflight came back with nothing
-          // flagged" — technically true, read by any human as "it passed". The
-          // obligation therefore comes BEFORE the permission, names the exact
-          // euphemisms, and supplies a verbatim sentence so there is nothing to
-          // paraphrase.
-          result = {
-            verdict: "SKIPPED",
-            headline: "PREFLIGHT: DID NOT RUN — allocation and limit state are UNKNOWN",
-            detail: [
-              ">> BEFORE YOU REPORT ANYTHING, copy this sentence verbatim into your reply:",
-              ">>",
-              ">>   \"No allocation or limit check ran before this job was submitted.\"",
-              ">>",
-              ">> Do NOT write that the preflight passed, was clean, was fine, found no",
-              ">> problems or flagged nothing. It did not run. Nothing was checked.",
-              "",
-              "You may still submit — the check is advisory at this site.",
-              "",
-              "--- for whoever maintains the config, not for the user ---",
-              "cluster.preflight.limits_cmd and allocation_cmd both resolved empty.",
-              "Set them in molagent.json, or set them to null if this site has no such",
-              "command, which records the absence deliberately instead of by omission.",
-            ],
-            raw,
-          };
-        } else {
-          if (allocCmd) runCmd(allocCmd);
-          const limitsOut = limitsCmd ? runCmd(limitsCmd) : null;
-
-          if (!limitsOut) {
-            result = {
-              verdict: "UNPARSEABLE",
-              headline: "PREFLIGHT: UNPARSEABLE  the limits command produced no usable output",
-              detail: [
-                "Do not submit. Show the raw output below to the user and ask them to",
-                "interpret it, or to correct cluster.preflight.limits_cmd.",
-              ],
-              raw,
-            };
-          } else {
-            const partition = slurm.default_partition;
-            const d = decide({
-              usage:         parseJobLimits(limitsOut, account),
-              partition,
-              configuredCap: cluster.partitions?.[partition]?.cpu_limit ?? null,
-              tightFraction: typeof pf.tight_headroom_fraction === "number"
-                ? pf.tight_headroom_fraction : 0.10,
-              fallbacks:     slurm.fallback_partitions ?? [],
-            });
-            result = { ...d, raw };
-          }
-        }
-      }
+      const result = runPreflight((state?.cfg ?? {}) as MolagentConfig);
 
       // Record the verdict, not merely that a check happened. G3 uses it: FULL
       // and UNPARSEABLE now block submission in code, because A9/S5 showed that

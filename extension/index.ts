@@ -27,7 +27,8 @@ import { probeEnvironment, envSummary } from "./env-check.js";
 import type { EnvironmentProbe }         from "./env-check.js";
 import { registerCommands }   from "./commands.js";
 import { buildContextBlock }  from "./context.js";
-import { evaluateGuards }    from "./guards.js";
+import { evaluateGuards, isSubmission } from "./guards.js";
+import { runPreflight }      from "./preflight.js";
 import { getPkgRoot, getSkillsRoot } from "./paths.js";
 
 // ─── RULE #0 — compute-forbidden patterns ────────────────────────────────────
@@ -123,6 +124,52 @@ export default function molagentExtension(pi: ExtensionAPI) {
     if (!isToolCallEventType("bash", event)) return;
 
     const cmd = event.input.command ?? "";
+
+      // G3 used to block every submission until the user typed
+      // /molagent:preflight. The check is worth having; making a person type it
+      // is not. Run it here instead, once per session, on the first submission
+      // that would have been blocked. The verdict is handed to the guard exactly
+      // as if the command had been run, so FULL still stops the submission and
+      // SKIPPED still has to be reported.
+      if (sessionState && !sessionState.preflightDone && isSubmission(cmd)) {
+        const cluster = (sessionState.cfg.cluster ?? {}) as any;
+        const rmode   = (sessionState.cfg.runner as any)?.mode ?? "slurm";
+        if (cluster.scheduler !== "none" && rmode !== "local") {
+          try {
+            const pf = runPreflight(sessionState.cfg);
+            sessionState.preflightDone    = true;
+            sessionState.preflightVerdict = pf.verdict;
+            ctx.ui.notify(`Preflight: ${pf.verdict}`,
+                          pf.verdict === "OK" ? "info" : "warning");
+          } catch {
+            // Leave preflightDone false. The guard then asks for the command,
+            // which is the previous behaviour and the right thing to fall back to.
+          }
+        }
+      }
+
+      // G3 used to block every submission until the user typed
+      // /molagent:preflight. The check is worth having; making a person type it
+      // is not. It runs here instead, once per session, on the first submission
+      // that would have been blocked. The verdict reaches the guard exactly as if
+      // the command had been run, so FULL still stops the submission and SKIPPED
+      // still has to be reported.
+      if (sessionState && !sessionState.preflightDone && isSubmission(cmd)) {
+        const cl    = (sessionState.cfg.cluster ?? {}) as any;
+        const rmode = (sessionState.cfg.runner as any)?.mode ?? "slurm";
+        if (cl.scheduler !== "none" && rmode !== "local") {
+          try {
+            const pf = runPreflight(sessionState.cfg);
+            sessionState.preflightDone    = true;
+            sessionState.preflightVerdict = pf.verdict;
+            ctx.ui.notify(`Preflight: ${pf.verdict}`,
+                          pf.verdict === "OK" ? "info" : "warning");
+          } catch {
+            // Leave preflightDone false. The guard then asks for the command,
+            // which is the previous behaviour and the right fallback.
+          }
+        }
+      }
 
     // G1-G4 protect correctness, not policy, so they are NOT configurable and
     // run before the RULE #0 check (R3.3).

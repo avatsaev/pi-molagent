@@ -29,15 +29,6 @@ bash "$S" status <outdir>
 
 ## Procedure
 
-### 0. Preflight — once per session
-
-```
-/molagent:preflight
-```
-
-It reports whether the partition has room. Run it where there is a scheduler;
-under `runner.mode` `local` or `dry-run` there is nothing to check.
-
 ### 1. Prep — only when the input is not a `.mol2`
 
 ```bash

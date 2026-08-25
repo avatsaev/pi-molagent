@@ -1251,6 +1251,41 @@ check("A40", "a chain the skill built is relaxed; one the user supplied is not",
   return "built chains relaxed, supplied ones untouched, design deferred, charges carried";
 });
 
+check("A41", "the preflight runs itself instead of being typed", () => {
+  // G3 blocked every submission until a person typed /molagent:preflight. The
+  // check is worth keeping; requiring someone to type it is not. It now runs on
+  // the first submission that would have been blocked.
+  const idx = readFileSync(join(PKG, "extension/index.ts"), "utf8");
+  assert(/runPreflight\(sessionState\.cfg\)/.test(idx),
+         "the extension does not run the preflight itself");
+  assert(/isSubmission\(cmd\)/.test(idx), "it does not limit that to submissions");
+  assert(/scheduler !== "none" && rmode !== "local"/.test(idx),
+         "it would run where there is no scheduler");
+
+  // One implementation, shared. Two would drift.
+  const pf = readFileSync(join(PKG, "extension/preflight.ts"), "utf8");
+  assert(/export function runPreflight/.test(pf), "runPreflight is not exported");
+  const cmds = readFileSync(join(PKG, "extension/commands.ts"), "utf8");
+  assert(/runPreflight\(/.test(cmds), "the command does not use the shared function");
+  assert(!/parseJobLimits\(/.test(cmds), "the command still parses on its own");
+
+  // Every protective verdict still stops the submission.
+  const cfg = { cluster: { scheduler: "slurm" },
+                runner: { mode: "slurm", slurm: { account: "a" } } };
+  const g = (done, verdict, cmd) =>
+    evaluateGuards(cmd, { cfg, probe: null, preflightDone: done,
+                          preflightVerdict: verdict });
+  assert(g(true, "FULL", "sbatch j.sh")?.guard === "G3", "FULL no longer blocks");
+  assert(g(true, "UNPARSEABLE", "sbatch j.sh")?.guard === "G3",
+         "UNPARSEABLE no longer blocks");
+  assert(g(true, "OK", "sbatch j.sh") === null, "OK is blocked");
+  assert(g(false, null, "ls") === null, "a non-submission is blocked");
+  // and the fallback survives: if running it fails, the guard still asks.
+  assert(g(false, null, "sbatch j.sh")?.guard === "G3",
+         "with no verdict the guard no longer asks for the command");
+  return "runs automatically on first submit, one shared implementation, every verdict still enforced";
+});
+
 // ─── report ──────────────────────────────────────────────────────────────────
 console.log("\nmolagent acceptance suite (§6)\n" + "─".repeat(72));
 for (const r of results) {

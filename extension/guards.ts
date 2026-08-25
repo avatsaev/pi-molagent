@@ -109,6 +109,12 @@ function checkBlockedSkill(cmd: string, ctx: GuardContext): GuardVerdict | null 
 
 const SUBMIT_RE = /(^|[\s;|&(])(sbatch|srun)\b/;
 
+/** Does this command submit to a scheduler? Exported so the extension can run
+ *  the preflight itself before G3 judges the verdict. */
+export function isSubmission(cmd: string): boolean {
+  return SUBMIT_RE.test(cmd);
+}
+
 function checkPreflight(cmd: string, ctx: GuardContext): GuardVerdict | null {
   if (!SUBMIT_RE.test(cmd)) return null;
 

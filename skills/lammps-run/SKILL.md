@@ -62,14 +62,13 @@ suggests a number based on the atom count.
 
 ## Procedure
 
-1. `/molagent:preflight` — once per session, where there is a scheduler.
-2. `bash "$S" plan <structure> <outdir> --mode <mode> --cpus N`
+1. `bash "$S" plan <structure> <outdir> --mode <mode> --cpus N`
    - exit 0 → go to 3
    - exit 10 → `NEED:` lines. **Ask the user those questions verbatim**, then re-run.
    - exit 2 → bad input; exit 4 → molagent.json incomplete, the message names the key.
-3. Show the plan block to the user. Wait for their go-ahead.
-4. `bash "$S" run <outdir>` — prints one job id, then stop. Do not poll.
-5. `bash "$S" status <outdir>` — the `NEXT=` line says what to do.
+2. Show the plan block to the user. Wait for their go-ahead.
+3. `bash "$S" run <outdir>` — prints one job id, then stop. Do not poll.
+4. `bash "$S" status <outdir>` — the `NEXT=` line says what to do.
 
 ## Verification
 
