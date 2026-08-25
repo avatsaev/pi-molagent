@@ -67,6 +67,10 @@ style, `pppm/tip4p`, and `fix shake`, and its pair style names the atom, bond an
 angle types of the water — properties of one data file, not of a site. Putting
 that in the global config would make every other run wrong.
 
+`settings.lammps` sitting beside the data file is used automatically. Do not ask
+the user about anything in it: a constraint like `fix shake` is part of the model,
+not a preference — TIP4P without it is a different model. To point elsewhere:
+
     --settings <file>
 
 Any `pair_style`, `bond_style`, `angle_style`, `dihedral_style`,

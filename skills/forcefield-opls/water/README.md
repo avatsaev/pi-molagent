@@ -22,6 +22,9 @@ Copy the data file and the settings. Nothing needs generating.
     cp <skill>/water/tip4p.data      .
     cp <skill>/water/settings.lammps .
 
+`lammps-run` picks the settings up from beside the data file, so a run needs no
+flags and asks nothing.
+
 One molecule, in a 30 A box. For a filled box, replicate it or use
 `solvent-pack`; the parameters do not change with the number of molecules.
 

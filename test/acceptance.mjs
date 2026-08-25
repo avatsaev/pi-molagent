@@ -15,7 +15,7 @@
  * directory as .mts with rewritten imports, then imports from there.
  */
 
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, cpSync, rmSync, existsSync } from "node:fs";
+import { mkdtempSync, mkdirSync, copyFileSync, writeFileSync, readFileSync, readdirSync, cpSync, rmSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -1331,6 +1331,41 @@ check("A42", "water is handed a model, not parameterized", () => {
   assert(/def is_water/.test(src), "water is not detected");
   assert(/water is not parameterized here/.test(src), "water is still parameterized");
   return "both models present, single header line, charges on O, qdist and shake required";
+});
+
+check("A43", "a system's own settings are used without being asked for", () => {
+  // fix shake is not a decision. TIP4P without its constraint is a different,
+  // unvalidated model, so there is nothing for the user to choose and nothing to
+  // ask. Copy the data file and the settings, run, done.
+  const { cfgDir, env } = ffEnv();
+  const out = mkdtempSync(join(tmpdir(), "molagent-set-"));
+  const w = join(FFO, "water");
+  copyFileSync(join(w, "tip4p.data"), join(out, "tip4p.data"));
+  copyFileSync(join(w, "settings.lammps"), join(out, "settings.lammps"));
+
+  const r = (() => {
+    try {
+      return { rc: 0, out: execFileSync("python3",
+        [join(PKG, "skills/lammps-run/scripts/plan.py"), join(out, "tip4p.data"),
+         join(out, "run"), "--mode", "npt", "--cpus", "1"],
+        { env, encoding: "utf8" }) };
+    } catch (e) { return { rc: e.status, out: (e.stdout || "") + (e.stderr || "") }; }
+  })();
+  assert(r.rc === 0, `no flags should be needed, got ${r.rc}:\n${r.out}`);
+
+  const deck = readFileSync(join(out, "run", "work", "in.lammps"), "utf8");
+  assert(/^fix\s+\S+\s+all shake/m.test(deck),
+         "fix shake is missing — the water would be flexible, and not TIP4P");
+  assert(/lj\/cut\/tip4p\/long/.test(deck), "the tip4p pair style is missing");
+  assert(/pppm\/tip4p/.test(deck), "the tip4p kspace style is missing");
+  assert(!/^dihedral_style/m.test(deck),
+         "a dihedral style is declared for a molecule that has none");
+  const pl = JSON.parse(readFileSync(join(out, "run", "plan.json"), "utf8"));
+  assert(pl.settings && pl.settings.endsWith("settings.lammps"),
+         "the plan does not record which settings are in force");
+  rmSync(cfgDir, { recursive: true, force: true });
+  rmSync(out, { recursive: true, force: true });
+  return "settings beside the data file are picked up; shake, tip4p styles present, nothing asked";
 });
 
 // ─── report ──────────────────────────────────────────────────────────────────

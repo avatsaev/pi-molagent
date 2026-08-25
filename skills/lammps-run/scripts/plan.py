@@ -98,12 +98,22 @@ def main():
     args = ap.parse_args()
 
     cfg, cfg_path = load_config()
-    override = None
+    # A system's settings travel with it. If settings.lammps sits beside the data
+    # file, use it without being told: rigid water is not a choice the user makes
+    # -- TIP4P without its constraint is a different model -- so there is nothing
+    # to ask about and nothing to type.
+    override, settings_src = None, None
     if args.settings:
         sp = Path(args.settings).expanduser()
         if not sp.is_file():
             die(2, f"ERROR: no such settings file: {sp}")
-        override = deckmod.load_settings(sp)
+        settings_src = sp
+    else:
+        beside = Path(args.structure).expanduser().resolve().with_name("settings.lammps")
+        if beside.is_file():
+            settings_src = beside
+    if settings_src:
+        override = deckmod.load_settings(settings_src)
     src = Path(args.structure).expanduser()
     if not src.is_file():
         die(2, f"ERROR: no such file: {src}")
@@ -155,6 +165,7 @@ def main():
         "name": src.stem,
         "input": {"path": str(src), "sha256": sha256_of(src), "format": ext.lstrip(".")},
         "force_field": "generic (cleanup only)" if is_structure else "from the input file",
+        "settings": str(settings_src) if settings_src else None,
         "temperature": args.temperature,
         "seed": args.seed,
         "needs": [],

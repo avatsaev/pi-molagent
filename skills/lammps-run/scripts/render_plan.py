@@ -15,6 +15,9 @@ def render(p):
     L.append(f"  mode           {p['mode'].upper()} — {WHAT.get(p['mode'], '')}")
     L.append(f"  input          {p['atoms']} atoms, {p['input']['format']}")
     L.append(f"  force field    {p['force_field']}")
+    if p.get("settings"):
+        L.append(f"  settings       {p['settings']}")
+        L.append("                 its styles and constraints replace the configured ones")
     if p["force_field"].startswith("generic"):
         g = p.get("generic", {})
         L.append(f"                 harmonic bonds and angles from the topology "
