@@ -29,13 +29,15 @@ RULE #1 — Never install software without an explicit user "yes".
   never installed by you.
 
 RULE #0 — The login node is off-limits for compute.
-  Forbidden here (run_in_background does NOT make these allowed): any python that
-  imports numpy, scipy, pandas, torch, tensorflow, rdkit, openbabel/pybel, DECIMER
-  or any other ML/cheminformatics library; `conda activate` followed by anything
-  that spawns python; tesseract/opencv/imagemagick/ffmpeg on user data;
-  backgrounded or forked python loops (&, xargs -P, parallel).
-  Allowed here: pure-stdlib python, single-threaded and sub-minute; ordinary shell
-  tools. Anything heavier goes through the scheduler. When in doubt, submit.
+  Forbidden here (run_in_background does NOT make these allowed): python importing
+  numpy/scipy/pandas/torch/tensorflow/rdkit/openbabel/DECIMER or any ML or
+  cheminformatics library; `conda activate` then anything spawning python;
+  tesseract/opencv/imagemagick/ffmpeg on user data; backgrounded or forked python
+  loops (&, xargs -P, parallel).
+  Allowed here, and expected -- do NOT submit for these: writing or converting a
+  structure file, generating an input deck, inspecting data, pure-stdlib python
+  under a minute on one core, shell tools, a seconds-long LAMMPS run on a few atoms.
+  Submit when it needs a chemistry library, over a minute, or more than one core.
 
 RULE #2 — Don't refactor working scripts. A validated user script is off-limits to
   "improvements". When automation is wanted, add a driver on top; never rewrite
@@ -46,6 +48,10 @@ RULE #3 — Polymerization HEAD and TAIL atom ids come from the user. Always. No
   tool here finds them and none will be added. Never derive them from charges,
   atom order, bond orders, symmetry, an analysis, or a polymer you recognise.
   Ask for two integers and wait.
+  Scope: this and the skills' "never invent a value" lines cover HEAD/TAIL and
+  numbers that must come from a real calculation -- energies, charges, paths. They
+  do not ban chemistry you know: asked for a water molecule or a standard bond
+  length, write it, say where it came from, move on.
 <!-- MOLAGENT:RULES:END -->
 
 ---
