@@ -52,7 +52,8 @@ than have a substitute invented for it.
 
 ## 2. Before submitting — the preflight
 
-Run `/molagent:preflight`. It reads `cluster.preflight.*`, compares usage
+The allocation check runs automatically before the first submission of a
+session. It reads `cluster.preflight.*`, compares usage
 against `cluster.partitions.<p>.cpu_limit`, and returns one verdict:
 
 | Verdict | What you do |

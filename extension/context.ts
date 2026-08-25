@@ -226,8 +226,8 @@ export function buildContextBlock(
   lines.push(...[
     "ENFORCED IN CODE, not advised — blocked: unfilled placeholders, scripts of a",
     "  not-ready skill, build_polymer.py without --head/--tail, submitting before",
-    "  /molagent:preflight ran or after it returned FULL/UNPARSEABLE.",
-    "MORE ON DEMAND — /molagent:preflight · /molagent:doctor · /hpc · /lammps · /gaussian",
+    "  the allocation check returned FULL or UNPARSEABLE.",
+    "MORE ON DEMAND — /molagent:doctor · /hpc · /lammps · /gaussian",
   ]);
 
   return lines.join("\n");

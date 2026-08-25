@@ -103,7 +103,6 @@ Run these in pi, in order. You do not need to read any source to finish.
 2. /molagent:doctor             lists every key still unset, and how to find each
 3. edit the config              fill in what step 2 named
 4. /molagent:doctor             repeat until the checklist is empty
-5. /molagent:preflight          confirm the scheduler and your allocation
 6. /molagent:test ligpargen-from-mol     first real run, nothing submitted
 ```
 

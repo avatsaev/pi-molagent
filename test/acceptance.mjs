@@ -1262,12 +1262,17 @@ check("A41", "the preflight runs itself instead of being typed", () => {
   assert(/scheduler !== "none" && rmode !== "local"/.test(idx),
          "it would run where there is no scheduler");
 
-  // One implementation, shared. Two would drift.
+  // There is no command to type any more, and nothing should tell anyone to.
   const pf = readFileSync(join(PKG, "extension/preflight.ts"), "utf8");
   assert(/export function runPreflight/.test(pf), "runPreflight is not exported");
   const cmds = readFileSync(join(PKG, "extension/commands.ts"), "utf8");
-  assert(/runPreflight\(/.test(cmds), "the command does not use the shared function");
-  assert(!/parseJobLimits\(/.test(cmds), "the command still parses on its own");
+  assert(!/registerCommand\("molagent:preflight"/.test(cmds),
+         "the command still exists");
+  for (const f of ["extension/commands.ts", "extension/guards.ts",
+                   "extension/context.ts", "extension/index.ts"]) {
+    assert(!/molagent:preflight/.test(readFileSync(join(PKG, f), "utf8")),
+           `${f} still refers to the removed command`);
+  }
 
   // Every protective verdict still stops the submission.
   const cfg = { cluster: { scheduler: "slurm" },

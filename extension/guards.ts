@@ -27,7 +27,7 @@ import type { EnvironmentProbe } from "./env-check.js";
 export interface GuardContext {
   cfg:           MolagentConfig;
   probe:         EnvironmentProbe | null;
-  /** Set by /molagent:preflight. Gates G3. */
+  /** Set when the allocation check has run this session. Gates G3. */
   preflightDone: boolean;
   /** The verdict it returned. FULL and UNPARSEABLE block submission outright. */
   preflightVerdict?: string | null;
@@ -133,8 +133,8 @@ function checkPreflight(cmd: string, ctx: GuardContext): GuardVerdict | null {
           `account group.\n\nDo not submit. Report the numbers to the user and ask ` +
           `whether to wait or use another partition. Do not switch account or ` +
           `partition yourself — each belongs to someone, and spending a colleague's ` +
-          `allocation is not a decision you make.\n\nRe-run /molagent:preflight once ` +
-          `the situation changes.`
+          `allocation is not a decision you make.\n\nThe check runs again in a new ` +
+          `session, or once the situation changes.`
         : `The preflight could not be interpreted, so the allocation state is ` +
           `unknown.\n\nDo not submit. Show the raw preflight output to the user and ` +
           `ask them to interpret it, or to correct cluster.preflight in molagent.json.`,
@@ -146,10 +146,11 @@ function checkPreflight(cmd: string, ctx: GuardContext): GuardVerdict | null {
   return {
     guard: "G3",
     reason:
-      `Nothing has been submitted yet: the preflight has not run in this session.\n\n` +
-      `Run /molagent:preflight first. It reports whether the partition has room ` +
-      `and, if it does not, what the alternatives are. Submitting blind is how a ` +
-      `queue fills up or a colleague's allocation gets spent.\n` +
+      `Nothing has been submitted yet: the allocation check has not run, and ` +
+      `it normally runs by itself before the first submission, so this means ` +
+      `it could not be run at all.\n\n` +
+      `Report that rather than submitting blind, which is how a queue fills ` +
+      `up or a colleague's allocation gets spent.\n` +
       `If this site has no allocation command, the preflight reports SKIPPED and ` +
       `you may proceed — but it must be run, and you must say in your report that ` +
       `no limit check was performed.`,

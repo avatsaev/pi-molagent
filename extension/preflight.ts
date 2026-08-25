@@ -125,10 +125,9 @@ export interface DecideInput {
 /**
  * Run the site's allocation and limit commands and reach a verdict.
  *
- * Shared by `/molagent:preflight` and by guard G3. G3 used to block every
- * submission until the user typed that command; it now calls this instead, so
- * the check still happens and there is nothing to type. The command remains, for
- * checking on demand.
+ * Called by guard G3 on the first submission of a session. It used to block
+ * until the user typed a command; the check is worth having, requiring someone
+ * to type it was not.
  */
 export function runPreflight(cfg: MolagentConfig): PreflightResult {
   const cluster = (cfg.cluster ?? {}) as any;

@@ -18,7 +18,6 @@ import type { EnvironmentProbe } from "./env-check.js";
 import type { MolagentConfig } from "./config.js";
 import { globalConfigPath, isConfigured } from "./config.js";
 import { probeEnvironment } from "./env-check.js";
-import { runPreflight } from "./preflight.js";
 import type { PreflightResult } from "./preflight.js";
 
 // Skill names for /molagent:test autocomplete
@@ -111,7 +110,7 @@ export function renderDoctorReport(
   if (missing.length === 0) {
     lines.push("## ✅ Configuration complete");
     lines.push("");
-    lines.push("Every key the OPLS skills need is set. Next: `/molagent:preflight`, then run a skill.");
+    lines.push("Every key the OPLS skills need is set. Run a skill.");
     lines.push("");
   } else {
     lines.push(`## Next actions — ${missing.length} key${missing.length === 1 ? "" : "s"} to set`);
@@ -197,8 +196,7 @@ export function renderDoctorReport(
   lines.push("2. /molagent:doctor            lists every key still unset, with how to find it");
   lines.push("3. edit the config             fill in what step 2 named");
   lines.push("4. /molagent:doctor            repeat until the checklist is empty");
-  lines.push("5. /molagent:preflight         confirm the scheduler and your allocation");
-  lines.push("6. /molagent:test ligpargen-from-mol    first real run");
+  lines.push("5. /molagent:test ligpargen-from-mol    first real run");
   lines.push("```");
 
   return lines.join("\n");
@@ -391,39 +389,7 @@ export function registerCommands(
   pi: ExtensionAPI,
   pkgRoot: string,
   getProbe: () => { cfg: MolagentConfig; probe: EnvironmentProbe; sourceFile: string | null; userConfig?: Record<string, unknown> } | null,
-  markPreflightDone: (verdict: string) => void = () => {},
 ): void {
-
-  // ── /molagent:preflight ───────────────────────────────────────────────────
-  //
-  // Gates G3: nothing may be submitted until this has run in the session.
-  // Emits one machine-readable verdict line plus the action it implies (§4).
-  pi.registerCommand("molagent:preflight", {
-    description: "Check scheduler allocation and limits before submitting (required by guard G3)",
-    handler: async (_args, ctx) => {
-      const state   = getProbe();
-      const result = runPreflight((state?.cfg ?? {}) as MolagentConfig);
-
-      // Record the verdict, not merely that a check happened. G3 uses it: FULL
-      // and UNPARSEABLE now block submission in code, because A9/S5 showed that
-      // leaving "do not submit" to the model's judgement does not survive
-      // contact with a job id that looks like success.
-      markPreflightDone(result.verdict);
-
-      const body = [
-        result.headline,
-        "",
-        ...result.detail,
-        ...(result.raw.length ? ["", "--- raw command output ---", ...result.raw] : []),
-      ].join("\n");
-
-      pi.sendMessage(
-        { customType: "molagent-preflight", content: body, display: true },
-        { deliverAs: "nextTurn" },
-      );
-      ctx.ui.notify(`Preflight: ${result.verdict}`, result.verdict === "OK" ? "info" : "warning");
-    },
-  });
 
   // ── /molagent:doctor ──────────────────────────────────────────────────────
   pi.registerCommand("molagent:doctor", {

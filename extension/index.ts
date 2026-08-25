@@ -54,7 +54,7 @@ export default function molagentExtension(pi: ExtensionAPI) {
     sourceFile:  string | null;
     profileText: string | null;  // content of examples/about.<profile>.md, if any
     userConfig:  Record<string, unknown>;  // pre-merge, to distinguish set values from defaults
-    preflightDone: boolean;                // set by /molagent:preflight; gates G3
+    preflightDone: boolean;                // the allocation check has run; gates G3
     preflightVerdict: string | null;       // FULL / UNPARSEABLE block submission outright
   } | null = null;
 
@@ -125,12 +125,10 @@ export default function molagentExtension(pi: ExtensionAPI) {
 
     const cmd = event.input.command ?? "";
 
-      // G3 used to block every submission until the user typed
-      // /molagent:preflight. The check is worth having; making a person type it
-      // is not. Run it here instead, once per session, on the first submission
-      // that would have been blocked. The verdict is handed to the guard exactly
-      // as if the command had been run, so FULL still stops the submission and
-      // SKIPPED still has to be reported.
+      // The allocation check, run once per session before the first
+      // submission. It used to be a command a person had to type, which is not
+      // something a person should have to do. The verdict reaches G3 either way,
+      // so FULL still stops the submission and SKIPPED still has to be reported.
       if (sessionState && !sessionState.preflightDone && isSubmission(cmd)) {
         const cluster = (sessionState.cfg.cluster ?? {}) as any;
         const rmode   = (sessionState.cfg.runner as any)?.mode ?? "slurm";
@@ -144,29 +142,6 @@ export default function molagentExtension(pi: ExtensionAPI) {
           } catch {
             // Leave preflightDone false. The guard then asks for the command,
             // which is the previous behaviour and the right thing to fall back to.
-          }
-        }
-      }
-
-      // G3 used to block every submission until the user typed
-      // /molagent:preflight. The check is worth having; making a person type it
-      // is not. It runs here instead, once per session, on the first submission
-      // that would have been blocked. The verdict reaches the guard exactly as if
-      // the command had been run, so FULL still stops the submission and SKIPPED
-      // still has to be reported.
-      if (sessionState && !sessionState.preflightDone && isSubmission(cmd)) {
-        const cl    = (sessionState.cfg.cluster ?? {}) as any;
-        const rmode = (sessionState.cfg.runner as any)?.mode ?? "slurm";
-        if (cl.scheduler !== "none" && rmode !== "local") {
-          try {
-            const pf = runPreflight(sessionState.cfg);
-            sessionState.preflightDone    = true;
-            sessionState.preflightVerdict = pf.verdict;
-            ctx.ui.notify(`Preflight: ${pf.verdict}`,
-                          pf.verdict === "OK" ? "info" : "warning");
-          } catch {
-            // Leave preflightDone false. The guard then asks for the command,
-            // which is the previous behaviour and the right fallback.
           }
         }
       }
@@ -244,9 +219,5 @@ export default function molagentExtension(pi: ExtensionAPI) {
   });
 
   // ── Register commands ─────────────────────────────────────────────────────
-  registerCommands(pi, pkgRoot, getState, (verdict: string) => {
-    if (!sessionState) return;
-    sessionState.preflightDone    = true;
-    sessionState.preflightVerdict = verdict;
-  });
+  registerCommands(pi, pkgRoot, getState);
 }
