@@ -22,7 +22,7 @@ import json
 import re
 from pathlib import Path
 
-SCHEMA = 1
+SCHEMA = 2
 
 # The scripts whose output the stored coefficients are. If any of them changes,
 # stored numbers may no longer match freshly computed ones, so every bundle stops
@@ -36,6 +36,7 @@ PIPELINE_FILES = [
     "opls-pipeline/scripts/23_dedupe_impropers.py",
     "opls-pipeline/scripts/17_fix_improper_centers.py",
     "polymer-builder/scripts/build_polymer.py",
+    "forcefield-opls/scripts/bundle.py",
 ]
 
 
@@ -157,13 +158,21 @@ def roles_from_basis(named_mol2, monomer_atoms, n_basis):
     names for the first unit, for every interior unit, and for the last unit --
     so this is an index mapping, not a matching problem.
     """
-    names = [n for n, _ in _named_atoms(named_mol2)]
+    atoms = _named_atoms(named_mol2)
+    names = [n for n, _ in atoms]
+    qs = [q for _, q in atoms]
     unit, total = unit_layout(monomer_atoms, n_basis)
     if len(names) != total:
         raise ValueError(f"basis has {len(names)} atoms, expected {total} "
                          f"for a {n_basis}-mer of a {monomer_atoms}-atom monomer")
     if n_basis < 3:
         raise ValueError("a basis needs at least 3 units to contain an interior one")
+    # Charges travel with the names. FF.txt carries coefficients only, so without
+    # them the chain would keep whatever charges the builder copied from the
+    # monomer -- on a 40-mer that came to -2.11 e against a basis of +0.09.
+    # They are stored per position rather than per name because atoms sharing a
+    # chemical environment do not share a charge: one name here covers 29
+    # distinct values.
     return {
         "unit_atoms": unit,
         "monomer_atoms": monomer_atoms,
@@ -171,6 +180,9 @@ def roles_from_basis(named_mol2, monomer_atoms, n_basis):
         "first": names[:unit],
         "interior": names[unit:2 * unit],
         "last": names[(n_basis - 1) * unit:],
+        "q_first": qs[:unit],
+        "q_interior": qs[unit:2 * unit],
+        "q_last": qs[(n_basis - 1) * unit:],
     }
 
 
@@ -183,9 +195,20 @@ def names_for(roles, n_units):
             + roles["last"])
 
 
+def charges_for(roles, n_units):
+    """Charges for every atom of an n_units-mer, in the same order as names_for."""
+    if "q_interior" not in roles:
+        raise ValueError("this bundle predates charge storage; rebuild it")
+    if n_units < 2:
+        raise ValueError("chain length must be at least 2 to use a bundle")
+    return (roles["q_first"]
+            + roles["q_interior"] * (n_units - 2)
+            + roles["q_last"])
+
+
 def _named_atoms(mol2):
-    """[(atom_name, sybyl_type)] in file order. final.mol2 carries the chem-env
-    name in the atom-name column and the Sybyl type in the type column."""
+    """[(atom_name, charge)] in file order. final.mol2 carries the chem-env name
+    in the atom-name column and the atom's own charge in the last column."""
     out, mode = [], None
     for line in Path(mol2).read_text(errors="replace").splitlines():
         t = line.strip()
@@ -198,16 +221,17 @@ def _named_atoms(mol2):
         if mode != "a" or not t:
             continue
         f = t.split()
-        if len(f) >= 6 and f[0].isdigit():
-            out.append((f[1], f[5]))
+        if len(f) >= 9 and f[0].isdigit():
+            out.append((f[1], float(f[8])))
     return out
 
 
-def apply_names(src_mol2, names, out_mol2):
-    """Write src_mol2 with its atom-name column replaced by `names`.
+def apply_names(src_mol2, names, out_mol2, charges=None):
+    """Write src_mol2 with its atom-name column replaced by `names`, and its
+    charge column by `charges` when given.
 
-    Only the name column changes; coordinates, Sybyl types, bonds and every other
-    section are copied through untouched.
+    Nothing else changes: coordinates, Sybyl types, bonds and every other section
+    are copied through untouched.
     """
     lines = Path(src_mol2).read_text(errors="replace").splitlines(keepends=True)
     out, mode, i = [], None, 0
@@ -221,7 +245,10 @@ def apply_names(src_mol2, names, out_mol2):
         if mode == "a" and len(f) >= 6 and f[0].isdigit():
             if i >= len(names):
                 raise ValueError("more atoms in the structure than names to assign")
-            out.append(re.sub(r"^(\s*\S+\s+)(\S+)", r"\g<1>" + names[i], line, count=1))
+            new = re.sub(r"^(\s*\S+\s+)(\S+)", r"\g<1>" + names[i], line, count=1)
+            if charges is not None:
+                new = re.sub(r"(\S+)(\s*)$", f"{charges[i]:.4f}\\g<2>", new, count=1)
+            out.append(new)
             i += 1
             continue
         out.append(line)

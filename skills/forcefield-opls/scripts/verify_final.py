@@ -159,7 +159,17 @@ def verify(outdir):
 
     # 2b. the improper count must be what the structure implies. An improper needs
     #     a central atom with exactly three neighbours, so those atoms count them.
-    expect_imp = plan.get("impropers")
+    #
+    #     Derived from the structure this file was made from, not from a number
+    #     stored at plan time: a polymer run parameterizes a short basis first and
+    #     verifies that, then verifies the full chain, and the two have different
+    #     counts. A stored number describes only one of them.
+    expect_imp = None
+    st = (plan.get("structure") or {}).get("path")
+    if st and Path(st).is_file() and Path(st).suffix.lower() == ".mol2":
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import plan as planmod
+        expect_imp = planmod.improper_sites(st)
     if expect_imp is not None:
         add("improper count", counts["impropers"] == expect_imp,
             f"{counts['impropers']} present, {expect_imp} implied by the topology")
@@ -277,7 +287,9 @@ def verify(outdir):
         "none" if dup == 0 else f"{dup} duplicate quadruplet(s) — energy double-counted")
 
     # 7. whole route only: an independent comparison against the source
-    if plan.get("route") == "whole":
+    # Only when LigParGen produced this very molecule. A chain assembled from a
+    # stored basis was never given to it, so there is nothing to compare against.
+    if plan.get("route") == "whole" and not plan.get("from_bundle"):
         xc = crosscheck_ligpargen(work, final, plan.get("improper_style", "harmonic"))
         if xc is not None:
             ok, detail = xc

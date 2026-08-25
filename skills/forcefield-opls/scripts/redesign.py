@@ -1,8 +1,13 @@
 #!/usr/bin/env python3
 """
-redesign.py <plan.json>
+redesign.py <plan.json> [--force-fragment]
 
-Re-design the fragmentation in place, for the whole -> fragment fallback.
+Re-design in place, in the job.
+
+Two callers. The whole -> fragment fallback passes --force-fragment, because the
+whole route has already been tried and produced nothing. A run whose geometry was
+not final at plan time passes nothing, and gets the ordinary decision: a small
+molecule still goes whole.
 
 Calls the same search plan.py used, so the fragment cap and the bridge-radius
 selection the user approved are applied again rather than dropped. Invoking
@@ -27,6 +32,7 @@ def main():
     if len(sys.argv) != 2:
         print(__doc__.strip(), file=sys.stderr)
         return 2
+    force = "--force-fragment" in sys.argv[1:]
     plan_path = Path(sys.argv[1])
     plan = json.loads(plan_path.read_text())
 
@@ -39,7 +45,7 @@ def main():
     try:
         (design, design_json, route, dtxt,
          radius, window, coverage) = planmod.step_design(
-            paths, struct, work, logs, force_fragment=True, max_fragment_atoms=cap)
+            paths, struct, work, logs, force_fragment=force, max_fragment_atoms=cap)
     except planmod.Need as n:
         print("REDESIGN FAILED:", file=sys.stderr)
         for ln in n.lines:

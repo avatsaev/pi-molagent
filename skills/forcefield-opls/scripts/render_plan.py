@@ -81,6 +81,14 @@ def render(plan):
             L.append(f"                   {f['name']:<16} {f['atoms']:>4} atoms  "
                      f"{f['n_cuts']} cut(s)  resname {f['resname']}")
 
+    rx = plan.get("relax")
+    if rx:
+        L.append(f"  geometry       {rx['target']} overlapping pair(s) in the built chain, "
+                 f"closest {rx['worst']} A")
+        L.append("                 the run relaxes it before parameterizing — atoms that")
+        L.append("                 close are read as bonded and LigParGen returns nothing")
+        L.append("                 fragmentation is decided after that, on the relaxed chain")
+
     win = plan.get("bridge_window") or []
     if plan.get("bridge_radius") == "multi":
         L.append("  bridge radius  n/a — multi-bridge cover")

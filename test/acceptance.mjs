@@ -1213,6 +1213,44 @@ check("A39", "a molecule with no impropers is not asked which improper style", (
   return "water plans silently with style none; pm6 still asked; sections follow the molecule";
 });
 
+check("A40", "a chain the skill built is relaxed; one the user supplied is not", () => {
+  const src = readFileSync(join(FFS, "plan.py"), "utf8");
+
+  // Built here -> relaxing it is part of building it, and the plan says so before
+  // anything is spent. The design is left to the job, because fragmentation is
+  // decided from the geometry and the geometry is not final yet.
+  assert(/plan\["relax"\] = \{/.test(src), "the polymer route does not record a relax");
+  assert(/plan\["route"\] = "deferred"/.test(src), "the design is not deferred");
+  const gate = src.indexOf('plan["relax"] = {');
+  const defer = src.indexOf('plan["route"] = "deferred"');
+  assert(gate !== -1 && defer > gate, "the deferral does not follow the check");
+
+  // Supplied by the user -> never modified. That path still stops and explains.
+  assert(/This file was supplied, not built here, so it is not modified\./.test(src),
+         "a user-supplied structure is not protected");
+
+  // The job relaxes, then runs the ordinary design -- not the whole->fragment
+  // fallback, which would force a small basis to fragment when it should not.
+  const job = readFileSync(join(FFS, "job_body.sh"), "utf8");
+  assert(/ROUTE" = "deferred"/.test(job), "the job does not handle the deferred route");
+  const rd = readFileSync(join(FFS, "redesign.py"), "utf8");
+  assert(/force = "--force-fragment" in sys\.argv/.test(rd),
+         "redesign still hardcodes force_fragment");
+  const calls = job.match(/redesign\.py" "\$PLAN"[^\n]*/g) || [];
+  assert(calls.length === 2, `expected two redesign calls, found ${calls.length}`);
+  assert(calls.filter(c => c.includes("--force-fragment")).length === 1,
+         "exactly one call — the whole->fragment fallback — should force fragments");
+
+  // Coefficients alone are not enough: FF.txt carries no charges, so a bundle
+  // must carry them too or the chain keeps the builder's monomer charges.
+  const bun = readFileSync(join(FFS, "bundle.py"), "utf8");
+  assert(/q_interior/.test(bun), "the bundle stores no charges");
+  assert(/def charges_for/.test(bun), "no way to expand charges to a chain length");
+  assert(/bundle\.py/.test(bun.slice(bun.indexOf("PIPELINE_FILES"))),
+         "bundle.py is not in its own pipeline signature, so old bundles survive it");
+  return "built chains relaxed, supplied ones untouched, design deferred, charges carried";
+});
+
 // ─── report ──────────────────────────────────────────────────────────────────
 console.log("\nmolagent acceptance suite (§6)\n" + "─".repeat(72));
 for (const r of results) {

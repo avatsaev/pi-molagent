@@ -68,12 +68,98 @@ set_state RUNNING "job started"
 
 ROUTE=$(jq_get "d['route']")
 
+# Relax a structure this skill built, in this job, using lammps-run. Not a new
+# scheduler job: lammps-run's planner and payload are ordinary scripts, and this
+# is already on a compute node.
+LMR="$(cd -- "$SCRIPTS/../../lammps-run/scripts" 2>/dev/null && pwd)"
+relax_here() {   # <in.mol2> <tag>; echoes the relaxed mol2 on success
+    # Every failure says which step failed and where to look. A helper that just
+    # returns 1 leaves the caller reporting "could not relax" with nothing to read.
+    # Declared separately: under `set -u` a name assigned in the same `local`
+    # statement is not yet visible to the ones after it.
+    local in=$1 tag=$2
+    local rd="$WORK/relax_$tag"
+    if [ -z "${LMR:-}" ] || [ ! -f "$LMR/plan.py" ]; then
+        echo "the lammps-run skill was not found next to this one" >&2
+        echo "looked in ${LMR:-$SCRIPTS/../../lammps-run/scripts}" >&2
+        return 1
+    fi
+    if ! python3 "$LMR/plan.py" "$in" "$rd" --mode relax \
+            --cpus "${SLURM_NTASKS:-1}" > "$LOGS/relax_$tag.plan.log" 2>&1; then
+        echo "planning the relaxation failed; see logs/relax_$tag.plan.log" >&2
+        return 1
+    fi
+    if ! bash "$LMR/job_body.sh" "$rd" > "$LOGS/relax_$tag.log" 2>&1; then
+        echo "the relaxation itself failed; see logs/relax_$tag.log" >&2
+        return 1
+    fi
+    if [ ! -s "$rd/result/relaxed.mol2" ]; then
+        echo "the relaxation reported success but wrote no mol2 at" >&2
+        echo "$rd/result/relaxed.mol2" >&2
+        return 1
+    fi
+    printf '%s\n' "$rd/result/relaxed.mol2"
+}
+
+# The chain the user asked for is delivered, so its geometry has to be usable
+# too -- coefficients come from the bundle, but atoms on top of each other make
+# the file useless whatever the coefficients say.
+relax_target_if_needed() {
+    python3 -c "
+import json,sys
+d=json.load(open('$PLAN'))
+sys.exit(0 if (d.get('relax') and not d.get('target',{}).get('relaxed')) else 1)" || return 0
+    local t rt
+    t=$(jq_get "d['target']['path']")
+    echo "      relaxing the requested chain before applying the coefficients"
+    rt=$(relax_here "$t" target) || return 1
+    grep -E "overlaps cleared" "$LOGS/relax_target.log" | sed 's/^/      /'
+    python3 - "$PLAN" "$rt" <<'PYUP'
+import json, sys
+d = json.load(open(sys.argv[1]))
+d["target"]["path"] = sys.argv[2]
+d["target"]["relaxed"] = True
+json.dump(d, open(sys.argv[1], "w"), indent=2)
+PYUP
+}
+
+# The plan left the fragmentation undecided because the geometry was not final.
+# Relax what was built, then run the same search the plan would have run.
+if [ "$ROUTE" = "deferred" ]; then
+    STRUCT=$(jq_get "d['structure']['path']")
+    echo ""
+    echo "[1/6] relaxing the built chain ($(jq_get "d['relax']['target']") overlapping pair(s))"
+    RELAXED=$(relax_here "$STRUCT" struct) || fail "could not relax the built chain.
+   logs/relax_struct.log has the detail. Re-run plan with --accept-contacts to
+   parameterize the overlapping geometry anyway, knowing LigParGen may return
+   nothing and that any charges would come from atoms sitting on top of each other."
+    grep -E "overlaps cleared|VERDICT" "$LOGS/relax_struct.log" | sed 's/^/      /'
+    python3 - "$PLAN" "$RELAXED" <<'PYUP'
+import json, sys
+p, new = sys.argv[1], sys.argv[2]
+d = json.load(open(p))
+d["structure"]["path"] = new
+d["structure"]["relaxed"] = True
+json.dump(d, open(p, "w"), indent=2)
+PYUP
+    echo ""
+    echo "[2/6] deciding the fragmentation on the relaxed chain"
+    python3 "$SCRIPTS/redesign.py" "$PLAN" > "$LOGS/redesign.log" 2>&1
+    [ $? -eq 0 ] || { sed 's/^/      /' "$LOGS/redesign.log"
+        fail "the relaxed chain could not be fragmented. logs/redesign.log lists
+   every bridge radius that was tried and why each failed."; }
+    sed 's/^/      /' "$LOGS/redesign.log"
+    ROUTE=$(jq_get "d['route']")
+fi
+
 # A stored force field for this monomer means the whole expensive half is already
 # done: assign names from the basis and apply the coefficients. No LigParGen, no
 # fragments, no design.
 if [ "$ROUTE" = "reuse" ]; then
     BDIR=$(jq_get "d['bundle']['dir']")
     echo ""
+    relax_target_if_needed || fail "could not relax the requested chain before
+   applying the stored coefficients. logs/relax_target.log has the detail."
     echo "[1/2] applying the stored force field from $BDIR"
     python3 "$SCRIPTS/use_bundle.py" "$OUTDIR" "$BDIR" 2>&1 | sed 's/^/      /'
     [ "${PIPESTATUS[0]}" -eq 0 ] || fail "could not apply the stored force field.
@@ -192,7 +278,7 @@ if [ "$ROUTE" = "whole" ] && [ "$FRAG_FAILED" -ne 0 ]; then
     echo "       produce nothing, size was not the problem."
     mv -f "$WORK/whole.mol2" "$WORK/whole.mol2.failed" 2>/dev/null
     rm -f "$WORK"/whole.lammps.lmp "$WORK"/whole.*.lmp
-    python3 "$SCRIPTS/redesign.py" "$PLAN" > "$LOGS/redesign.log" 2>&1
+    python3 "$SCRIPTS/redesign.py" "$PLAN" --force-fragment > "$LOGS/redesign.log" 2>&1
     RD_RC=$?
     sed 's/^/      /' "$LOGS/redesign.log"
     [ "$RD_RC" -eq 0 ] || fail "the whole-molecule attempt produced nothing, and the molecule
@@ -242,6 +328,8 @@ p=json.load(open('$PLAN'))['bundle']
 print(p['store'] + '/' + p['id'])")
     if [ -f "$BDIR/manifest.json" ]; then
         echo ""
+        relax_target_if_needed || fail "the basis was parameterized and stored, but
+   the requested chain could not be relaxed. logs/relax_target.log has the detail."
         echo "[6/6] building the requested chain from it"
         python3 "$SCRIPTS/use_bundle.py" "$OUTDIR" "$BDIR" 2>&1 | sed 's/^/      /'
         [ "${PIPESTATUS[0]}" -eq 0 ] || fail "the basis was parameterized and stored, but

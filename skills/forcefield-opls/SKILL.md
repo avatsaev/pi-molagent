@@ -35,9 +35,8 @@ bash "$S" status <outdir>
 /molagent:preflight
 ```
 
-It reports whether the partition has room. Run it when the site has a scheduler;
-under `runner.mode` `local` or `dry-run` there is nothing to check and it is
-skipped.
+It reports whether the partition has room. Run it where there is a scheduler;
+under `runner.mode` `local` or `dry-run` there is nothing to check.
 
 ### 1. Prep — only when the input is not a `.mol2`
 
@@ -45,13 +44,12 @@ skipped.
 bash "$S" prep <absolute input> <absolute outdir>
 ```
 
-Skip this entirely for a `.mol2`. For anything else `plan` will refuse and print
-this exact command, so you never have to decide: run `plan` first and do what it
-says.
+Skip it for a `.mol2`. For anything else `plan` refuses and prints this exact
+command, so run `plan` first and do what it says.
 
-It submits one short job that converts the file to mol2 and cross-checks the
-molecule's identity with RDKit and OpenBabel. It has to be a job — those two
-cannot run on a login node. Wait for it, then continue to step 2 unchanged.
+One short job converts the file to mol2 and cross-checks the molecule's identity
+with RDKit and OpenBabel, neither of which runs on a login node. Wait, then
+continue to step 2 unchanged.
 
 ### 2. Plan
 
@@ -92,8 +90,8 @@ What it does depends on `runner.mode`:
 | `local` | runs in the foreground and returns when finished |
 | `dry-run` | prints the job script, sets `STATE=DRY_RUN`, submits nothing |
 
-The work is identical in all three. Do not poll it, do not loop on `squeue`, and
-do not run anything from `opls-pipeline` or `ligpargen-from-mol` by hand.
+The work is identical in all three. Do not poll it, and do not run anything from
+`opls-pipeline` or `ligpargen-from-mol` by hand.
 
 ### 5. Status
 
@@ -106,7 +104,7 @@ bash "$S" status <outdir>
 | `PLANNED` | planned, not submitted |
 | `NEEDS_INPUT` | waiting on a user answer; `STATE.detail` has the question |
 | `SUBMITTED` / `RUNNING` | the job is working. Nothing for you to do. |
-| `DONE` | `work/final.lmp` passed every check |
+| `DONE` | `forcefield/final.lmp` passed every check |
 | `FAILED` | outputs quarantined; `REPORT.md` names the failed check |
 | `VANISHED` | the job left the queue without writing a final state |
 
@@ -114,12 +112,10 @@ The `NEXT=` line says exactly what to do. Follow it.
 
 ### 6. Report
 
-Read `<outdir>/REPORT.md` and relay it. It contains the route, the fragment
-table, the net formal charge, the verification table and the file paths.
-
-Report the net formal charge to the user explicitly and ask them to confirm it
-matches the protonation state they intended — it comes from the structure alone
-and nothing downstream questions it.
+Read `<outdir>/REPORT.md` and relay it: route, fragment table, net formal charge,
+verification table, file paths. Report the net formal charge explicitly and ask
+the user to confirm it matches the protonation state they intended — it comes
+from the structure alone and nothing downstream questions it.
 
 ## Flags for `plan`
 
@@ -175,6 +171,11 @@ it was measured. The plan prints the whole window:
 
 Most molecules have one usable value: too large will not go through LigParGen,
 too small stops covering the joint. `--bridge-radius N` pins it.
+
+A chain built from a monomer is relaxed when its atoms overlap — the plan reports
+how many pairs, the run fixes them, and fragmentation is decided afterwards
+because it follows the geometry. A structure **you** supply is never modified:
+that stops and tells you.
 
 If **no** radius works, one more pass runs: a single bridge must cover every term
 crossing its cut at once, so where ring systems meet at one atom it must contain
@@ -262,13 +263,11 @@ A run that passes is filed like this:
   .job/         scheduler script, ids and job output
 ```
 
-`ligpargen/` appears on the whole route only. On the fragmented route LigParGen
-runs once per fragment, so those files describe fragments rather than your
-molecule and cannot be simulated — they are dropped.
+On the fragmented route LigParGen runs once per fragment, so those files describe
+fragments rather than your molecule; they are dropped.
 
-A run that **fails** keeps everything, including `work/` with the fragments and
-the LigParGen scratch, because at that point they are the evidence. So an
-untidied directory means something went wrong.
+A run that **fails** keeps everything, `work/` included — at that point it is the
+evidence. An untidied directory means something went wrong.
 
 ## Limits
 

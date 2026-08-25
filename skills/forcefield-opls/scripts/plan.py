@@ -876,54 +876,20 @@ def main():
         target = step_polymer(paths, sanitized, poly, work, logs, poly["n_monomers"])
         plan["target"] = {"path": str(target), "n_monomers": poly["n_monomers"],
                           "atoms": len(parse_mol2_atoms(target))}
+        # Counted on the chain, not on one unit: 6 per styrene unit is 240 in a
+        # 40-mer, and the plan states what the finished file will contain.
+        plan["impropers"] = improper_sites(target)
 
         # Checked on the chain that will actually be delivered, on either route.
         plan["polymer"] = poly
+        # This chain was built here, so making it usable is part of building it.
+        # The run relaxes it, and the plan says so before anything is spent. A
+        # structure the user supplied is never touched -- that path still stops.
         fused = ((poly).get("contacts") or {}).get("fused") or []
         if fused and not args.accept_contacts:
-            lines = [
-                f"The built chain has {len(fused)} pair(s) of atoms closer together than a",
-                "chemical bond, without being bonded:",
-                "",
-            ]
-            for r in fused[:6]:
-                lines.append(f"    atom {r['a']} ({r['ela']}) and atom {r['b']} ({r['elb']}) "
-                             f"are {r['d']} A apart")
-            lines += [
-                "",
-                "This is a geometry problem, not a chemistry one. It matters because",
-                "LigParGen re-derives connectivity from coordinates when it reorders atoms:",
-                "a non-bonded pair at bonding distance becomes a spurious bond, the atom",
-                "ends up over-valent, and it returns nothing. The bond list in the mol2 does",
-                "not protect against this, because that step does not read it.",
-                "",
-                "The builder places each unit by fixed geometric rules and never relaxes",
-                "the result, so on a monomer with bulky side groups the units can land on",
-                "top of each other. The junction knobs do not reliably help: on one real",
-                "monomer, --junction-dihedral 35 left the same 2 overlaps, --tacticity syn",
-                "gave 16 and --tacticity atac gave 11. They are worth a try, but do not",
-                "assume they fix it -- re-run plan and read this check again.",
-                "",
-                "Ask the user which they want:",
-                "",
-                "  (a) relax the geometry, then parameterize the result:",
-                "",
-                f"        bash $MOLAGENT_PKG_ROOT/skills/lammps-run/scripts/lammps.sh \\",
-                f"             plan {target} <relax-dir> --mode relax --cpus N",
-                "        bash .../lammps.sh run <relax-dir>",
-                "",
-                "      then re-run this plan on <relax-dir>/result/relaxed.data.",
-                "      That run reports how many overlaps it cleared, so it is checkable",
-                "      rather than hopeful.",
-                "",
-                "  (b) try a different junction geometry (--junction-dihedral, --tacticity)",
-                "      and re-run plan, which reports these numbers again,",
-                "",
-                "  (c) --accept-contacts to build anyway, knowing parameterization may fail",
-                "      and that any charges computed on this geometry come from overlapping",
-                "      atoms.",
-            ]
-            emit_needs(outdir, plan, lines)
+            plan["relax"] = {"target": len(fused),
+                             "worst": fused[0]["d"],
+                             "pairs": [(f["a"], f["b"], f["d"]) for f in fused[:4]]}
 
 
         sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -979,6 +945,36 @@ def main():
         struct = basis
     else:
         struct = sanitized
+        # A structure the user supplied is never modified -- report and stop, so
+        # they decide. Only chains this skill built itself are relaxed for them.
+        import check_contacts
+        fused = check_contacts.check(str(struct)).get("fused") or []
+        if fused and not args.accept_contacts:
+            emit_needs(outdir, plan, [
+                f"This structure has {len(fused)} pair(s) of atoms closer together than",
+                "a chemical bond, without being bonded:",
+                "",
+            ] + [f"    atom {r['a']} ({r['ela']}) and atom {r['b']} ({r['elb']}) "
+                 f"are {r['d']} A apart" for r in fused[:6]] + [
+                "",
+                "LigParGen re-derives connectivity from coordinates when it reorders",
+                "atoms, so a non-bonded pair at bonding distance becomes a spurious bond",
+                "and it returns nothing. The bond list in the file does not prevent this,",
+                "because that step does not read it.",
+                "",
+                "This file was supplied, not built here, so it is not modified.",
+                "Ask the user which they want:",
+                "",
+                "  (a) relax it first:",
+                "",
+                f"        bash $MOLAGENT_PKG_ROOT/skills/lammps-run/scripts/lammps.sh \\",
+                f"             plan {struct} <relax-dir> --mode relax --cpus N",
+                "        bash .../lammps.sh run <relax-dir>",
+                "",
+                "      then re-run this plan on <relax-dir>/result/relaxed.mol2,",
+                "",
+                "  (b) --accept-contacts to parameterize it as it is.",
+            ])
     plan["polymer"] = poly
 
     st_atoms = parse_mol2_atoms(struct)
@@ -989,6 +985,27 @@ def main():
         "formula": formula_of(st_atoms),
         "is_input": str(struct) == str(mol2_src),
     }
+
+    # Fragmentation is decided from the geometry, so it cannot be decided before
+    # the geometry is finished. When the run has to relax first, the design is
+    # left to the job, which re-runs the same search on the relaxed structure.
+    if plan.get("relax"):
+        plan["route"] = "deferred"
+        plan["route_reason"] = ("decided in the job, after the built chain is "
+                                "relaxed -- fragmentation follows the geometry")
+        plan["fragments"] = []
+        # Two relaxations, a design search and an unknown number of fragments.
+        # The count is not known until the geometry is final, so ask for the time
+        # a mid-sized fragmented run would take rather than a single fragment's.
+        plan["slurm"] = resolve_slurm(cfg, 6)
+        plan["workdir"] = str(work)
+        (outdir / "plan.json").write_text(json.dumps(plan, indent=2) + "\n")
+        write_state(outdir, "PLANNED",
+                    f"relax then parameterize "
+                    f"({plan['relax']['target']} overlapping pair(s))")
+        print("STATE=PLANNED")
+        print(f"PLAN_JSON={outdir / 'plan.json'}")
+        return 0
 
     try:
         (design, design_json, route, design_txt,

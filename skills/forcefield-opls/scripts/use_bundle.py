@@ -41,10 +41,12 @@ def main():
     n = plan["target"]["n_monomers"]
 
     names = B.names_for(roles, n)
+    charges = B.charges_for(roles, n)
     named = work / "final.mol2"
-    B.apply_names(target, names, named)
+    B.apply_names(target, names, named, charges)
     print(f"  named {len(names)} atoms of the {n}-mer from a "
-          f"{roles['n_basis']}-mer basis")
+          f"{roles['n_basis']}-mer basis, total charge "
+          f"{sum(charges):+.4f}")
 
     shutil.copy(bdir / "FF.txt", work / "final.FF.txt")
 
@@ -67,6 +69,10 @@ def main():
     # parameterized. The verification gate compares final.lmp's atom count
     # against plan["structure"], so that has to describe the target.
     atoms = B.parse_mol2(named)[0]
+    # LigParGen never saw this chain -- it produced the basis. The whole-route
+    # cross-check would otherwise compare the chain against the basis's file and
+    # report every extra unit as a difference.
+    plan["from_bundle"] = True
     plan["structure"] = {
         "path": str(named),
         "atoms": len(atoms),
