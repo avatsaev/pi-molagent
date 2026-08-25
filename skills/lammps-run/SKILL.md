@@ -59,6 +59,27 @@ structure apart on the first step — so a `relax` from a `.mol2` ramps a soft
 potential first, then switches to the real one. That is handled; you do not
 configure it.
 
+## Styles for one system
+
+Styles come from `lammps_defaults` in molagent.json, which describes a site's
+usual organic system. Some systems need their own: TIP4P water needs a tip4p pair
+style, `pppm/tip4p`, and `fix shake`, and its pair style names the atom, bond and
+angle types of the water — properties of one data file, not of a site. Putting
+that in the global config would make every other run wrong.
+
+    --settings <file>
+
+Any `pair_style`, `bond_style`, `angle_style`, `dihedral_style`,
+`improper_style`, `pair_modify`, `kspace_style`, `special_bonds` or `timestep`
+line in that file replaces the configured one, and every `fix` line is kept and
+emitted after `read_data`. A style set to `none` is omitted. Nothing else in the
+file is read.
+
+Water ships with one: `forcefield-opls/water/settings.lammps`.
+
+A cutoff longer than half the shortest box side is refused before submission,
+with the numbers — LAMMPS would otherwise count the same pair twice.
+
 ## CPUs
 
 `--cpus N` is required. It is not defaulted, because the right number depends on

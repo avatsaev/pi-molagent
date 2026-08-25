@@ -12,6 +12,8 @@ units           real
 atom_style      full
 bond_style      harmonic
 angle_style     harmonic
+dihedral_style  none
+improper_style  none
 
 # --- TIP4P (Jorgensen 1983) --- the model OPLS-AA was parameterized alongside
 pair_style      lj/cut/tip4p/long 1 2 1 1 0.1500 12.0 12.0
@@ -33,3 +35,8 @@ special_bonds   lj/coul 0.0 0.0 0.5
 
 # A timestep above 2 fs is not safe even with SHAKE.
 timestep        1.0
+
+# The cutoff must fit: LAMMPS refuses anything beyond half the shortest box side.
+# 12 A therefore needs a box of at least 24 A. Do not shorten it to fit a small
+# box instead -- below about 10 A the electrostatics change the answer. Pack more
+# molecules.

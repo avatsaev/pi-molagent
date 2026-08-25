@@ -53,6 +53,19 @@ def load_config():
     return json.loads(Path(p).read_text()), p
 
 
+def box_lengths(data_file):
+    """(Lx, Ly, Lz) from a LAMMPS data file, or None if it has no box."""
+    import re
+    txt = Path(data_file).read_text(errors="replace")
+    out = []
+    for ax in "xyz":
+        m = re.search(rf"^\s*(\S+)\s+(\S+)\s+{ax}lo\s+{ax}hi", txt, re.M)
+        if not m:
+            return None
+        out.append(float(m.group(2)) - float(m.group(1)))
+    return out
+
+
 def emit_needs(outdir, lines):
     (Path(outdir) / "STATE").write_text("NEEDS_INPUT\n")
     (Path(outdir) / "STATE.detail").write_text((lines[0] if lines else "") + "\n")
@@ -75,6 +88,9 @@ def main():
     ap.add_argument("--steps", type=int, default=None)
     ap.add_argument("--timestep", type=float, default=1.0)
     ap.add_argument("--seed", type=int, default=48291)
+    ap.add_argument("--settings", default=None,
+                    help="a LAMMPS settings file for this system; its styles and "
+                         "fix lines replace the ones in molagent.json")
     ap.add_argument("--cpus", type=int, default=None,
                     help="MPI ranks to run on. Asked for if not given.")
     ap.add_argument("--dump", action="store_true",
@@ -82,6 +98,12 @@ def main():
     args = ap.parse_args()
 
     cfg, cfg_path = load_config()
+    override = None
+    if args.settings:
+        sp = Path(args.settings).expanduser()
+        if not sp.is_file():
+            die(2, f"ERROR: no such settings file: {sp}")
+        override = deckmod.load_settings(sp)
     src = Path(args.structure).expanduser()
     if not src.is_file():
         die(2, f"ERROR: no such file: {src}")
@@ -162,7 +184,7 @@ def main():
         if args.mode == "relax":
             steps = args.steps if args.steps is not None else 20000
             text = deckmod.real_relax(str(data), str(result / "relaxed.data"),
-                                      cfg, min_steps=steps)
+                                      cfg, min_steps=steps, override=override)
             plan["result"] = str(result / "relaxed.data")
         else:
             steps = args.steps if args.steps is not None else 100000
@@ -171,7 +193,7 @@ def main():
                                     cfg, args.mode, temp=args.temperature,
                                     press=args.pressure, steps=steps,
                                     timestep=args.timestep, seed=args.seed,
-                                    dump=dump)
+                                    dump=dump, override=override)
             plan["result"] = str(result / f"{args.mode}.data")
             plan["dump"] = dump
         plan["steps"] = steps
@@ -181,6 +203,28 @@ def main():
             if len(f) >= 2 and f[1] == "atoms" and f[0].isdigit():
                 n = int(f[0]); break
         plan["atoms"] = n
+
+    # A cutoff longer than half the shortest box side is not a setting LAMMPS
+    # will accept: every pair would be counted more than once. Catching it here
+    # means a clear sentence instead of a failed job.
+    cut = deckmod.longest_cutoff(text)
+    box = box_lengths(data)
+    if cut and box and cut > min(box) / 2:
+        emit_needs(out, [
+            f"The cutoff is {cut} A but the shortest box side is {min(box):.2f} A,",
+            f"so the largest cutoff this box can take is {min(box) / 2:.2f} A.",
+            "",
+            "LAMMPS will refuse this: a cutoff beyond half the box counts the same",
+            "pair more than once.",
+            "",
+            "Ask the user which they want:",
+            "  (a) a bigger box — for water, 10-12 A of cutoff needs at least a",
+            f"      {2 * 12.0:.0f} A box, so pack more molecules at the density they want,",
+            "  (b) a shorter cutoff, if the physics of their system allows it.",
+            "",
+            "Do not simply shorten it to fit. For water electrostatics a cutoff",
+            "below about 10 A changes the answer.",
+        ])
 
     (work / "in.lammps").write_text(text)
     plan["deck"] = str(work / "in.lammps")

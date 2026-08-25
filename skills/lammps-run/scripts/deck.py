@@ -8,6 +8,9 @@ cleanup field is different: it has no charges, no dihedrals and no impropers, so
 it declares its own minimal set.
 """
 
+from pathlib import Path
+
+
 SOFT_PUSH = """
 # ---- soft push-off -------------------------------------------------------
 # Overlapping atoms cannot be minimised directly: r^-12 at 0.45 A is enormous
@@ -60,35 +63,100 @@ print           "RELAX_DONE"
 """
 
 
-def _styles(cfg):
-    d = (cfg.get("lammps_defaults") or {})
-    return "\n".join(f"{k:<15} {v}" for k, v in (
-        ("pair_style", d.get("pair_style", "lj/cut/coul/long 12.0")),
-        ("bond_style", d.get("bond_style", "harmonic")),
-        ("angle_style", d.get("angle_style", "harmonic")),
-        ("dihedral_style", d.get("dihedral_style", "nharmonic")),
-        ("improper_style", d.get("improper_style", "harmonic")),
-    ))
+def longest_cutoff(deck_text):
+    """The largest cutoff the deck asks for, in angstrom.
+
+    pair_style puts its cutoffs last, after any style-specific arguments, so the
+    trailing numbers are the ones that must fit in the box.
+    """
+    best = None
+    for line in deck_text.splitlines():
+        t = line.split("#")[0].strip()
+        if not t.startswith("pair_style"):
+            continue
+        nums = []
+        for tok in reversed(t.split()[2:]):
+            try:
+                nums.append(float(tok))
+            except ValueError:
+                break
+        for n in nums:
+            if 1.0 < n < 1000.0 and (best is None or n > best):
+                best = n
+    return best
 
 
-def _post_read(cfg):
-    d = (cfg.get("lammps_defaults") or {})
-    out = [f"pair_modify     {d.get('pair_modify', 'mix geometric tail yes')}",
-           f"kspace_style    {d.get('kspace_style', 'pppm 1.0e-4')}",
-           f"special_bonds   {d.get('special_bonds', 'lj/coul 0.0 0.0 0.5')}"]
+def load_settings(path):
+    """Read a system's own LAMMPS settings.
+
+    lammps_defaults in molagent.json describes a site's usual organic system. It
+    cannot describe every system: TIP4P water needs a tip4p pair style, a tip4p
+    kspace style and a rigid constraint, and the pair style names the atom, bond
+    and angle types of the water, which are properties of one data file rather
+    than of a site. Putting that in the global config would make every other run
+    wrong.
+
+    So a system may carry its own file. Any `pair_style`, `bond_style`,
+    `angle_style`, `dihedral_style`, `improper_style`, `pair_modify`,
+    `kspace_style` or `special_bonds` line replaces the configured one, and any
+    `fix` line is kept and emitted after read_data. Everything else is ignored,
+    including read_data itself -- the deck decides what it reads.
+    """
+    styles, fixes = {}, []
+    for line in Path(path).read_text(errors="replace").splitlines():
+        t = line.split("#")[0].strip()
+        if not t:
+            continue
+        head, _, rest = t.partition(" ")
+        if head in ("pair_style", "bond_style", "angle_style", "dihedral_style",
+                    "improper_style", "pair_modify", "kspace_style",
+                    "special_bonds", "timestep"):
+            styles[head] = rest.strip()
+        elif head == "fix":
+            fixes.append(t)
+    return {"styles": styles, "fixes": fixes}
+
+
+def _styles(cfg, override=None):
+    d = dict(cfg.get("lammps_defaults") or {})
+    d.update((override or {}).get("styles", {}))
+    out = []
+    for k, fallback in (("pair_style", "lj/cut/coul/long 12.0"),
+                        ("bond_style", "harmonic"),
+                        ("angle_style", "harmonic"),
+                        ("dihedral_style", "nharmonic"),
+                        ("improper_style", "harmonic")):
+        v = d.get(k, fallback)
+        # A style set to "none" is omitted: a rigid water has no dihedrals, and
+        # declaring a style with no terms makes LAMMPS ask for coefficients.
+        if str(v).strip().lower() != "none":
+            out.append(f"{k:<15} {v}")
     return "\n".join(out)
 
 
-def real_relax(data, out_data, cfg, min_steps=20000, thermo=500):
+def _post_read(cfg, override=None):
+    d = dict(cfg.get("lammps_defaults") or {})
+    d.update((override or {}).get("styles", {}))
+    out = [f"pair_modify     {d.get('pair_modify', 'mix geometric tail yes')}",
+           f"kspace_style    {d.get('kspace_style', 'pppm 1.0e-4')}",
+           f"special_bonds   {d.get('special_bonds', 'lj/coul 0.0 0.0 0.5')}"]
+    # Constraints come from the system's own file. Rigid water is not TIP4P
+    # without them -- it becomes a flexible model whose published properties no
+    # longer hold.
+    out.extend((override or {}).get("fixes", []))
+    return "\n".join(out)
+
+
+def real_relax(data, out_data, cfg, min_steps=20000, thermo=500, override=None):
     return f"""# Minimisation with the molecule's own force field.
 units           real
 atom_style      full
 boundary        p p p
 
-{_styles(cfg)}
+{_styles(cfg, override)}
 
 read_data       {data}
-{_post_read(cfg)}
+{_post_read(cfg, override)}
 
 thermo          {thermo}
 min_style       cg
@@ -100,7 +168,7 @@ print           "RELAX_DONE"
 
 
 def dynamics(data, out_data, cfg, mode, temp=300.0, press=1.0, steps=100000,
-             timestep=1.0, seed=48291, thermo=1000, dump=None):
+             timestep=1.0, seed=48291, thermo=1000, dump=None, override=None):
     if mode == "npt":
         ens = (f"fix             run all npt temp {temp} {temp} 100.0 "
                f"iso {press} {press} 1000.0")
@@ -114,10 +182,10 @@ units           real
 atom_style      full
 boundary        p p p
 
-{_styles(cfg)}
+{_styles(cfg, override)}
 
 read_data       {data}
-{_post_read(cfg)}
+{_post_read(cfg, override)}
 
 timestep        {timestep}
 velocity        all create {temp} {seed} mom yes rot yes dist gaussian
