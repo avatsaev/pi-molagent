@@ -27,6 +27,15 @@ bash "$S" status <outdir>
 - Do NOT use to only build polymer geometry with no force field → `polymer-builder`.
 - Do NOT invoke `ligpargen-from-mol` or `opls-pipeline` yourself. They are the internals of this skill and this skill calls them.
 
+## Polymers
+
+"Build me a pentamer ready for simulation" is one command, not two skills:
+
+    opls.sh plan <monomer> <outdir> --head H --tail T --n-monomers 5
+
+It builds the chain and parameterizes it. Do not run `polymer-builder` first —
+that builds the geometry twice and stops twice.
+
 ## Scope
 
 Do what was asked and stop. Asked for a file, produce the file — do not run it,
@@ -69,10 +78,9 @@ Read **only the exit code**:
 Nothing is submitted at this step, whatever the exit code.
 ### 3. Confirm
 
-Print the plan block to the user **as it is**. It already states the route, the
-fragment list, every default and where each value came from. Wait for their
-go-ahead. If the mode line reads `AS-IS` and they meant a polymer, that is what
-this gate is for: re-run step 2 with `--head`, `--tail` and `--n-monomers`.
+Print the plan block **as it is** — it states the route, the fragments, every
+default and where each came from — and wait. If the mode line reads `AS-IS` and
+they meant a polymer, re-run step 2 with `--head`, `--tail`, `--n-monomers`.
 
 ### 4. Run
 
@@ -80,16 +88,11 @@ this gate is for: re-run step 2 with `--head`, `--tail` and `--n-monomers`.
 bash "$S" run <outdir>
 ```
 
-What it does depends on `runner.mode`:
-
-| mode | behaviour |
-|---|---|
-| `slurm` | prints `STATE=SUBMITTED` and one job id, then returns. **Stop there.** |
-| `local` | runs in the foreground and returns when finished |
-| `dry-run` | prints the job script, sets `STATE=DRY_RUN`, submits nothing |
-
-The work is identical in all three. Do not poll it, and do not run anything from
-`opls-pipeline` or `ligpargen-from-mol` by hand.
+Depends on `runner.mode`: `slurm` prints `STATE=SUBMITTED` and one job id then
+returns — **stop there**; `local` runs in the foreground; `dry-run` prints the
+job script and submits nothing. The work is identical in all three. Do not poll
+it, and do not run anything from `opls-pipeline` or `ligpargen-from-mol` by
+hand.
 
 ### 5. Status
 
@@ -138,16 +141,15 @@ from the structure alone and nothing downstream questions it.
 | `.mol` `.sdf` | read from the file | prep converts to mol2 |
 | `.pdb` `.xyz` and the rest | **perceived from geometry** | prep converts, then you must confirm |
 
-Everything converts to **mol2**, never xyz: xyz has no bonds, and bond orders are
-what LigParGen types from, what VMD builds angles/dihedrals/impropers from, and
-what the identity check compares. The converted file is kept at
-`<outdir>/prepared/input.converted.mol2`; your original is never touched.
+Everything converts to **mol2**: bond orders are what LigParGen types from, what
+VMD builds angles and dihedrals from, and what the identity check compares. The
+converted file is kept at `<outdir>/prepared/input.converted.mol2`; your original
+is never touched.
 
 **Perceived orders are invented chemistry.** `plan` stops and shows the perceived
-formula, net charge, atom count and SMILES, and continues only once the user has
-confirmed and you re-run with `--confirm-perceived`. Do not confirm for them:
-RDKit and OpenBabel agreeing is not proof, since both can infer the same wrong
-orders from the same coordinates.
+formula, charge, atom count and SMILES, and continues only once the user confirms
+and you re-run with `--confirm-perceived`. Do not confirm for them: RDKit and
+OpenBabel agreeing is not proof — both can infer the same wrong orders.
 
 ## Bridge radius
 

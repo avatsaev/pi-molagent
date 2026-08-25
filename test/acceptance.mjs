@@ -1326,11 +1326,32 @@ check("A42", "water is handed a model, not parameterized", () => {
   assert(/pppm\/tip4p/.test(set), "no tip4p kspace style");
   assert(/fix\s+\w+\s+all shake/.test(set), "the model is not constrained rigid");
 
-  // And plan hands it over instead of parameterizing it.
+  // Asked for water ready to simulate, the files land. Which model to copy is
+  // not a decision worth interrupting anyone for: TIP4P is what OPLS-AA was
+  // parameterized alongside, and --water-model picks the other.
   const src = readFileSync(join(FFS, "plan.py"), "utf8");
   assert(/def is_water/.test(src), "water is not detected");
-  assert(/water is not parameterized here/.test(src), "water is still parameterized");
-  return "both models present, single header line, charges on O, qdist and shake required";
+  assert(/--water-model/.test(src), "there is no way to pick the other model");
+  assert(!/emit_needs\(outdir, plan, \[\s*\n\s*"This is water/.test(src),
+         "water still stops to ask");
+
+  const { cfgDir: cd2, env: env2 } = ffEnv();
+  const wout = mkdtempSync(join(tmpdir(), "molagent-wat-"));
+  writeFileSync(join(wout, "w.mol2"), ["@<TRIPOS>MOLECULE", "water", " 3 2 1 0 0",
+    "SMALL", "NO_CHARGES", "", "@<TRIPOS>ATOM",
+    "      1 O          0.0000    0.0000    0.0000 O.3       1 WAT       0.0000",
+    "      2 H          0.9572    0.0000    0.0000 H         1 WAT       0.0000",
+    "      3 H         -0.2400    0.9266    0.0000 H         1 WAT       0.0000",
+    "@<TRIPOS>BOND", "     1    1    2 1", "     2    1    3 1", ""].join("\n"));
+  const rr = runPlanRaw(env2, [join(wout, "w.mol2"), join(wout, "out")]);
+  assert(rr.rc === 0, `water should finish, not ask; got ${rr.rc}:\n${rr.out}`);
+  assert(existsSync(join(wout, "out", "forcefield", "tip4p.data")),
+         "the data file was not delivered");
+  assert(existsSync(join(wout, "out", "forcefield", "settings.lammps")),
+         "settings.lammps was not delivered beside it");
+  rmSync(cd2, { recursive: true, force: true });
+  rmSync(wout, { recursive: true, force: true });
+  return "files delivered without a question; both models present, charges on O, qdist and shake required";
 });
 
 check("A43", "a system's own settings are used without being asked for", () => {

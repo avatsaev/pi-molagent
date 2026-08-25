@@ -224,7 +224,9 @@ function checkPolymerHeadTail(cmd: string): GuardVerdict | null {
   const head = /--head[=\s]+"?\d+"?/.test(cmd);
   const tail = /--tail[=\s]+"?\d+"?/.test(cmd);
 
-  if (/build_polymer\.py/.test(cmd)) {
+  // Only when the script is being RUN. Naming it — ls, cat, grep — is not a
+  // polymer request, and blocking that costs a round trip and explains nothing.
+  if (/\bpython3?\b[^;|&]*\bbuild_polymer\.py/.test(cmd)) {
     if (head && tail) return null;
     const missing = [!head && "--head", !tail && "--tail"].filter(Boolean).join(" and ");
     return {

@@ -215,6 +215,9 @@ def build_argparser():
                          "format that carries none (pdb/xyz)")
     ap.add_argument("--force-fragment", action="store_true",
                     help="fragment even if the molecule fits the whole route")
+    ap.add_argument("--water-model", choices=("tip4p", "tip4p-2005"), default="tip4p",
+                    help="which water model to hand over; TIP4P is what OPLS-AA "
+                         "was parameterized alongside")
     ap.add_argument("--accept-contacts", action="store_true",
                     help="build even though atoms in the chain overlap")
     ap.add_argument("--fresh-bundle", action="store_true",
@@ -988,24 +991,34 @@ def main():
     # bulk water. TIP4P is what OPLS-AA was parameterized alongside, so a solute
     # here and water from anywhere else would not be a consistent system.
     if is_water(in_atoms):
-        w = paths["skill"] / "water"
-        emit_needs(outdir, plan, [
-            "This is water, and water is not parameterized here.",
-            "",
-            "OPLS-AA was parameterized alongside TIP4P, so that is the consistent",
-            "choice for a system with an OPLS solute. Ready to use, nothing to run:",
-            "",
-            f"    cp {w / 'tip4p.data'} .",
-            f"    cp {w / 'settings.lammps'} .",
-            "",
-            f"{w / 'tip4p-2005.data'} instead when bulk density and phase",
-            "behaviour matter more than matching OPLS.",
-            "",
-            "settings.lammps is not optional: the model needs a tip4p pair style,",
-            "pppm/tip4p and fix shake. Without them it is a different model.",
-            "",
-            f"Read {w / 'README.md'} for the numbers and why.",
-        ])
+        # Water is not parameterized here -- LigParGen types it as an
+        # alcohol-like oxygen, and those parameters were never fitted for bulk
+        # water. TIP4P is what OPLS-AA was parameterized alongside, so it is the
+        # default rather than a question: asking which model to copy is not a
+        # decision anyone needs to be interrupted for. --water-model picks the
+        # other one.
+        wsrc = paths["skill"] / "water"
+        model = args.water_model
+        ff = outdir / "forcefield"
+        ff.mkdir(parents=True, exist_ok=True)
+        for name in (f"{model}.data", "settings.lammps"):
+            shutil.copy(wsrc / name, ff / name)
+        plan["route"] = "water"
+        plan["water_model"] = model
+        plan["files"] = [str(ff / f"{model}.data"), str(ff / "settings.lammps")]
+        (outdir / "plan.json").write_text(json.dumps(plan, indent=2) + "\n")
+        write_state(outdir, "DONE", f"{model}, ready to run")
+        print("STATE=DONE")
+        print(f"DATA={ff / f'{model}.data'}")
+        print(f"SETTINGS={ff / 'settings.lammps'}")
+        print(f"MODEL={model}")
+        print("")
+        print(f"{model.upper()} water, one molecule, ready for LAMMPS. settings.lammps")
+        print("carries the pair style, kspace style and the rigid constraint; lammps-run")
+        print("picks it up from beside the data file.")
+        if model == "tip4p":
+            print("--water-model tip4p-2005 for better bulk density and phase behaviour.")
+        return 0
 
     st_atoms = parse_mol2_atoms(struct)
     plan["structure"] = {

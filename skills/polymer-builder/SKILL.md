@@ -10,6 +10,14 @@ Takes one monomer (`.mol2`, `.data` or `.lmp`) and two atom IDs (HEAD, TAIL) and
 ## When to use
 
 - User asks to build/polymerize/extend a monomer into an N-mer, oligomer, or multi-chain bundle.
+**Wanted it ready to simulate?** Then this is the wrong skill on its own: geometry
+without a force field cannot be run. `forcefield-opls` builds the chain *and*
+parameterizes it from the same monomer and the same two ids, in one command —
+
+    opls.sh plan <monomer> <outdir> --head H --tail T --n-monomers N
+
+Use `polymer-builder` alone only when the geometry is all that is wanted.
+
 - User asks for regioregular (HT), regiorandom, alternating TT-HH, isotactic / syndiotactic / atactic chains, or a specific inter-ring junction dihedral.
 - Do NOT use to obtain force-field parameters. Build here first, then hand the `.mol2` to `opls-pipeline` (molecule > 200 atoms) or `ligpargen-from-mol` (≤ 200 atoms).
 - Do NOT use to find rings or side chains — use `structure-analyze` for those.
@@ -128,19 +136,17 @@ If the longest arm is ≥ 5 heavy atoms, set `SPACING=35`. If the command fails,
 
 | condition | action |
 |---|---|
-| `build.log` contains `# polymer type: CONJUGATED` **and** the user did not name a junction dihedral | ask the question below; set `DIH=<answer>` and `DIH_SOURCE=user`; re-run step 4 |
+| `build.log` contains `# polymer type: CONJUGATED` **and** the user did not name a junction dihedral | keep `DIH=0` and `DIH_SOURCE=default`. Do not ask, do not rebuild. Report it in step 7 as shown below. |
 | the two atoms on the `# junction atoms:` line are not both C | ask the user: "What junction bond length in Å should I use for a `<el1>`–`<el2>` bond?"; set `BL=<answer>`; re-run step 4. Do not guess. |
 
-If the user answers the dihedral question with `0`, the rebuild reproduces the first build exactly — that is expected and costs one run of a two-second script. Do not skip it: `DIH_SOURCE` must become `user`, and step 6 reads it.
+`DIH_SOURCE` records **where the dihedral came from**, and the overlap gate in
+step 6 reads it: a `0` you defaulted to may be overridden, a value the user named
+may not. Set it to `user` only when they named one.
 
-**If there is genuinely no user to ask** — an unattended or batch run — keep `DIH=0` and leave `DIH_SOURCE=default`, then say in the step-7 report that the junction dihedral was never confirmed. Do not set `DIH_SOURCE=user` for a value you chose yourself: that flag exists to protect the user's decision, and marking your own default as theirs both misreports it and silently disables remedy 3 in step 6.
+For a conjugated monomer, say this once in the step-7 report and move on:
 
-`DIH_SOURCE` records **where the dihedral came from**, and the overlap gate in step 6 reads it. A `0` you defaulted to and a `0` the user chose are the same number but not the same decision: the gate may override the first and must not override the second. Nothing in the log distinguishes them, so carry the flag yourself. Set it to `user` the moment the user answers, and never afterwards.
-
-Question to ask when the monomer is conjugated (both junction atoms sp2):
-> "Both junction atoms are sp2, so the junction dihedral is a real conformational choice. Use 0° (coplanar rings) or a twisted 30–40° (closer to the real inter-ring torsion)? Answer: 0, or a number between 30 and 40."
-
-Allowed answers: `0`, or any number in 30–40. Set `DIH=<value>` and `DIH_SOURCE=user` for step 4's `--junction-dihedral`.
+> Junction dihedral 0 deg (coplanar). Real inter-ring torsion is nearer 30-40 deg
+> — rebuild with `--junction-dihedral 35` if that matters for your work.
 
 Hard rule: `--regio alt` and `--regio random` only differ from `ht` for a monomer whose HEAD and TAIL sites are chemically different. If HEAD and TAIL are chemically equivalent, use `--regio ht`.
 
