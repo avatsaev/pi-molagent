@@ -79,6 +79,18 @@ tail -20 "$LOGS/lammps.log" | sed 's/^/      /'
 [ "$RC" -eq 0 ] || fail "LAMMPS exited $RC — see logs/lammps.log"
 [ -s "$RES" ] || fail "LAMMPS finished but wrote no result at $RES — see logs/lammps.log"
 
+# A .data carries positions but no bond orders, so nothing downstream can use it
+# directly. When the run started from a mol2, hand back a mol2: the original
+# topology, which was never what needed fixing, with the relaxed coordinates.
+SRC=$(python3 -c "import json;print(json.load(open('$PLAN'))['input']['path'])")
+case "$SRC" in
+  *.mol2)
+    OUTMOL2="$RESULT/$(basename "${RES%.*}").mol2"
+    python3 "$SCRIPTS/writeback_mol2.py" "$SRC" "$RES" "$OUTMOL2" 2>&1 | sed 's/^/      /'
+    [ -s "$OUTMOL2" ] || fail "could not write the relaxed structure back as a mol2"
+    ;;
+esac
+
 echo ""
 echo "[2/2] verification"
 python3 "$SCRIPTS/verify_run.py" "$OUTDIR" | tee "$LOGS/verify.log"

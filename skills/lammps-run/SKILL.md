@@ -89,6 +89,8 @@ Any failure renames the result to `*.QUARANTINE` and sets `STATE=FAILED`.
   PLAN.txt      what you confirmed
   STATE         one word
   result/       relaxed.data | nvt.data | npt.data  (+ traj.lammpstrj with --dump)
+                relaxed.mol2 — same topology as the input, relaxed coordinates.
+                This is what forcefield-opls takes; a .data has no bond orders.
   work/         the generated deck and the input data
   logs/         job.log lammps.log verify.log
   .job/         scheduler script and ids
