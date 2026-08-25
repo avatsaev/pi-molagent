@@ -1180,18 +1180,22 @@ check("A38", "lammps-run asks for CPUs and refuses invented dynamics", () => {
 check("A39", "a molecule with no impropers is not asked which improper style", () => {
   const { cfgDir, env } = ffEnv();
   const out = mkdtempSync(join(tmpdir(), "molagent-imp-"));
-  // Three atoms: no atom has three neighbours, so no improper can exist, and no
-  // four-atom path exists either, so there is no dihedral.
-  const water = join(out, "water.mol2");
-  writeFileSync(water, ["@<TRIPOS>MOLECULE", "water", " 3 2 1 0 0", "SMALL",
+  // Methane: the carbon has four neighbours and each hydrogen has one, so no
+  // atom has exactly three and no improper can exist. Not water, which has a
+  // model of its own and never reaches the improper question.
+  const meth = join(out, "methane.mol2");
+  writeFileSync(meth, ["@<TRIPOS>MOLECULE", "methane", " 5 4 1 0 0", "SMALL",
     "USER_CHARGES", "", "@<TRIPOS>ATOM",
-    "      1 O          0.0000    0.0000    0.0000 O.3       1 WAT      -0.8340",
-    "      2 H          0.9572    0.0000    0.0000 H         1 WAT       0.4170",
-    "      3 H         -0.2400    0.9266    0.0000 H         1 WAT       0.4170",
-    "@<TRIPOS>BOND", "     1    1    2 1", "     2    1    3 1", ""].join("\n"));
+    "      1 C          0.0000    0.0000    0.0000 C.3       1 MET      -0.2400",
+    "      2 H          0.6290    0.6290    0.6290 H         1 MET       0.0600",
+    "      3 H         -0.6290   -0.6290    0.6290 H         1 MET       0.0600",
+    "      4 H         -0.6290    0.6290   -0.6290 H         1 MET       0.0600",
+    "      5 H          0.6290   -0.6290   -0.6290 H         1 MET       0.0600",
+    "@<TRIPOS>BOND", "     1    1    2 1", "     2    1    3 1",
+    "     3    1    4 1", "     4    1    5 1", ""].join("\n"));
 
-  let r = runPlanRaw(env, [water, join(out, "w")]);
-  assert(r.rc === 0, `water should plan without a question, got ${r.rc}:\n${r.out}`);
+  let r = runPlanRaw(env, [meth, join(out, "w")]);
+  assert(r.rc === 0, `methane should plan without a question, got ${r.rc}:\n${r.out}`);
   const pl = JSON.parse(readFileSync(join(out, "w", "plan.json"), "utf8"));
   assert(pl.improper_style === "none", `expected style "none", got ${pl.improper_style}`);
   assert(pl.impropers === 0, `expected 0 impropers, got ${pl.impropers}`);
@@ -1210,7 +1214,7 @@ check("A39", "a molecule with no impropers is not asked which improper style", (
          "nothing cross-checks the improper count against the topology");
   rmSync(cfgDir, { recursive: true, force: true });
   rmSync(out, { recursive: true, force: true });
-  return "water plans silently with style none; pm6 still asked; sections follow the molecule";
+  return "methane plans silently with style none; pm6 still asked; sections follow the molecule";
 });
 
 check("A40", "a chain the skill built is relaxed; one the user supplied is not", () => {
@@ -1289,6 +1293,44 @@ check("A41", "the preflight runs itself instead of being typed", () => {
   assert(g(false, null, "sbatch j.sh")?.guard === "G3",
          "with no verdict the guard no longer asks for the command");
   return "runs automatically on first submit, one shared implementation, every verdict still enforced";
+});
+
+check("A42", "water is handed a model, not parameterized", () => {
+  // LigParGen types water as an alcohol-like oxygen and the file passes every
+  // check, but those parameters were fitted for oxygen inside larger molecules.
+  // TIP4P is what OPLS-AA was parameterized alongside.
+  const w = join(FFO, "water");
+  for (const f of ["tip4p.data", "tip4p-2005.data", "settings.lammps", "README.md"]) {
+    assert(existsSync(join(w, f)), `water/${f} is missing`);
+  }
+
+  // A LAMMPS data file allows exactly one line of free text. A second one is
+  // read as data and the file will not load — which is what happened first.
+  for (const f of ["tip4p.data", "tip4p-2005.data"]) {
+    const lines = readFileSync(join(w, f), "utf8").split("\n");
+    assert(lines[1].trim() === "" || lines[1].trimStart().startsWith("#"),
+           `${f}: line 2 is neither blank nor a comment, so LAMMPS will read it as data`);
+  }
+
+  // The charge sits on O because the tip4p pair styles place the M site.
+  const tip4p = readFileSync(join(w, "tip4p.data"), "utf8");
+  assert(/1 1 1 -1\.0400/.test(tip4p), "TIP4P oxygen does not carry -1.04");
+  assert(/0\.5200/.test(tip4p), "TIP4P hydrogens do not carry +0.52");
+  const t2005 = readFileSync(join(w, "tip4p-2005.data"), "utf8");
+  assert(/1 1 1 -1\.1128/.test(t2005), "TIP4P/2005 oxygen does not carry -1.1128");
+
+  // qdist belongs to the model. Swapping them silently changes the water.
+  const set = readFileSync(join(w, "settings.lammps"), "utf8");
+  assert(/lj\/cut\/tip4p\/long 1 2 1 1 0\.1500/.test(set), "TIP4P qdist is not 0.15");
+  assert(/0\.1546/.test(set), "TIP4P/2005 qdist is not offered");
+  assert(/pppm\/tip4p/.test(set), "no tip4p kspace style");
+  assert(/fix\s+\w+\s+all shake/.test(set), "the model is not constrained rigid");
+
+  // And plan hands it over instead of parameterizing it.
+  const src = readFileSync(join(FFS, "plan.py"), "utf8");
+  assert(/def is_water/.test(src), "water is not detected");
+  assert(/water is not parameterized here/.test(src), "water is still parameterized");
+  return "both models present, single header line, charges on O, qdist and shake required";
 });
 
 // ─── report ──────────────────────────────────────────────────────────────────

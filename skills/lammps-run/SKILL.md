@@ -16,6 +16,13 @@ bash "$S" run    <outdir>
 bash "$S" status <outdir>
 ```
 
+## Scope
+
+Do what was asked and stop. Asked for a file, produce the file — do not run it,
+do not equilibrate it, do not choose a temperature. Asked to run something with
+a setting missing, say which setting and what the default is, in one line, and
+wait.
+
 ## When to use
 
 - A built polymer has atoms on top of each other and cannot be parameterized → `--mode relax`.

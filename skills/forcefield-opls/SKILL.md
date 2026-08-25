@@ -27,6 +27,13 @@ bash "$S" status <outdir>
 - Do NOT use to only build polymer geometry with no force field → `polymer-builder`.
 - Do NOT invoke `ligpargen-from-mol` or `opls-pipeline` yourself. They are the internals of this skill and this skill calls them.
 
+## Scope
+
+Do what was asked and stop. Asked for a file, produce the file — do not run it,
+do not equilibrate it, do not choose a temperature. Asked to run something with
+a setting missing, say which setting and what the default is, in one line, and
+wait.
+
 ## Procedure
 
 ### 1. Prep — only when the input is not a `.mol2`

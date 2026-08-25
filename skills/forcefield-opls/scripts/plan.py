@@ -414,6 +414,12 @@ def resolve_structure_source(src, outdir, args):
     return mol2, prov
 
 
+def is_water(atoms):
+    """One oxygen, two hydrogens, nothing else."""
+    els = sorted(e.upper() for _, _, e in atoms)
+    return els == ["H", "H", "O"]
+
+
 def improper_sites(mol2):
     """How many impropers this structure will have.
 
@@ -976,6 +982,30 @@ def main():
                 "  (b) --accept-contacts to parameterize it as it is.",
             ])
     plan["polymer"] = poly
+
+    # Water has a model of its own. LigParGen types it as an alcohol-like oxygen
+    # and the file passes every check, but those parameters were never fitted for
+    # bulk water. TIP4P is what OPLS-AA was parameterized alongside, so a solute
+    # here and water from anywhere else would not be a consistent system.
+    if is_water(in_atoms):
+        w = paths["skill"] / "water"
+        emit_needs(outdir, plan, [
+            "This is water, and water is not parameterized here.",
+            "",
+            "OPLS-AA was parameterized alongside TIP4P, so that is the consistent",
+            "choice for a system with an OPLS solute. Ready to use, nothing to run:",
+            "",
+            f"    cp {w / 'tip4p.data'} .",
+            f"    cp {w / 'settings.lammps'} .",
+            "",
+            f"{w / 'tip4p-2005.data'} instead when bulk density and phase",
+            "behaviour matter more than matching OPLS.",
+            "",
+            "settings.lammps is not optional: the model needs a tip4p pair style,",
+            "pppm/tip4p and fix shake. Without them it is a different model.",
+            "",
+            f"Read {w / 'README.md'} for the numbers and why.",
+        ])
 
     st_atoms = parse_mol2_atoms(struct)
     plan["structure"] = {
