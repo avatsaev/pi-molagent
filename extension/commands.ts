@@ -492,6 +492,11 @@ export function registerCommands(
       }
 
       if (verb === "status") {
+        // `nextTurn` means the message lands when the next turn begins, so on
+        // its own this command looked dead: asking a question and being shown
+        // the answer only after saying something else is not an answer. The
+        // notify is what the person actually sees, so status says it there.
+        ctx.ui.notify(out.split("\n").join("  ·  "), "info");
         pi.sendMessage(
           { customType: "molagent-demo", content: out, display: true },
           { deliverAs: "nextTurn" },
