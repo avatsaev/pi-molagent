@@ -167,9 +167,10 @@ function skillBlock(probe: EnvironmentProbe | null): string[] {
     out.push("  every output directory goes INSIDE the folder its input came from:");
     out.push("    pentamer/pentamer.mol2 -> pentamer/pentamer_opls/, water/tip4p.data");
     out.push("    -> water/npt/. Never a sibling of that folder.");
-    out.push("  a polymer ready to simulate -> forcefield-opls with --head/--tail/");
-    out.push("    --n-monomers: it builds the chain AND parameterizes it. Not polymer-builder,");
-    out.push("    which is geometry only and would build it a second time.");
+    out.push("  build a polymer -> polymer-builder, which writes the .mol2 and stops.");
+    out.push("    Only when the SAME request also asks to parameterize it, or for a data");
+    out.push("    file, use forcefield-opls with --head/--tail/--n-monomers instead: it");
+    out.push("    builds and parameterizes in one go, so neither runs twice.");
   }
   if (blocked.length) {
     out.push("  NOT ready — do not invoke these; report the missing key and ask the user:");

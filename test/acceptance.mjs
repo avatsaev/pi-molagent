@@ -1423,7 +1423,12 @@ check("A44", "routing that the model gets wrong is in the injected block", () =>
   assert(/water -> forcefield-opls/.test(after), "water is not routed in the block");
   assert(/opls\.sh water/.test(after), "the command is not named");
   assert(/[Nn]ever ask which water model/.test(after), "the block does not forbid the question");
-  assert(/polymer ready to simulate -> forcefield-opls/.test(after),
+  // Both halves, because getting one right by dropping the other is how this
+  // went wrong: routing every polymer to forcefield-opls answered "build a
+  // tetramer" with a force field nobody asked for.
+  assert(/build a polymer -> polymer-builder/.test(after),
+         "a plain build request is not routed to polymer-builder");
+  assert(/SAME request also asks to parameterize it, or for a data/.test(after),
          "the polymer double-build is not headed off");
 
   // It must not appear when the skill cannot run — routing to a blocked skill is
