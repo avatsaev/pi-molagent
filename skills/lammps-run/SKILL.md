@@ -20,8 +20,8 @@ bash "$S" status <outdir>
 
 Run the scripts. Do not reason about what they would produce, lay out routes and
 trade-offs, or offer a menu of options they already decide. When a decision is
-genuinely the user's the script stops and prints the question — relay that and
-nothing else. Run only the mode the user named, and stop. Do not chain a second mode
+genuinely the user's the script stops and prints the question — put that to them
+with `ask_user_question` and add nothing. Run only the mode the user named, and stop. Do not chain a second mode
 afterwards, do not equilibrate on your own initiative, do not suggest what to run
 next.
 
@@ -102,7 +102,7 @@ suggests a number based on the atom count.
 
 1. `bash "$S" plan <structure> <outdir> --mode <mode> --cpus N`
    - exit 0 → go to 3
-   - exit 10 → `NEED:` lines. **Ask the user those questions verbatim**, then re-run.
+   - exit 10 → `NEED:` lines. **Put them to the user with `ask_user_question`**, then re-run.
    - exit 2 → bad input; exit 4 → molagent.json incomplete, the message names the key.
 2. Print PLAN.txt verbatim and wait.
 3. `bash "$S" run <outdir>` — prints one job id, then stop. Do not poll.

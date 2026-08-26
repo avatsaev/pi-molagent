@@ -160,6 +160,8 @@ function skillBlock(probe: EnvironmentProbe | null): string[] {
     out.push("  water -> forcefield-opls: `opls.sh water <outdir>` writes tip4p.data +");
     out.push("    settings.lammps and exits. Never ask which water model, never ask");
     out.push("    single-molecule-or-box, never write water charges or LJ terms yourself.");
+    out.push("  a script's NEED: question goes to the user through ask_user_question,");
+    out.push("    never as prose in the reply. Its options are the ones the NEED lists.");
     out.push("  report what a script printed — its paths and verdict — and stop.");
     out.push("    Do not open the files it wrote to explain them.");
     out.push("  every output directory goes INSIDE the folder its input came from:");

@@ -46,8 +46,8 @@ that builds the geometry twice and stops twice.
 
 Run the scripts. Do not reason about what they would produce, lay out routes and
 trade-offs, or offer a menu of options they already decide. When a decision is
-genuinely the user's the script stops and prints the question — relay that and
-nothing else. Asked for a file, produce the file: do not run it, do not
+genuinely the user's the script stops and prints the question — put that to them
+with `ask_user_question` and add nothing. Asked for a file, produce the file: do not run it, do not
 equilibrate it, do not pick a temperature, do not ask whether they meant a box.
 
 Report what the script printed — its paths and its verdict — and stop. Do not
@@ -80,7 +80,7 @@ Read **only the exit code**:
 | exit | meaning | what you do |
 |---|---|---|
 | 0 | planned | go to step 3 |
-| 10 | a fact is missing | the output has `NEED:` lines. **Ask the user those questions verbatim.** Do not answer them yourself, do not guess, do not derive. Re-run step 2 with their answer as flags. |
+| 10 | a fact is missing | the output has `NEED:` lines. **Put them to the user with `ask_user_question`**, options as listed. Do not answer them yourself, do not guess, do not derive. Re-run step 2 with their answer as flags. |
 | 2 | bad usage / bad input path | fix the path, or ask the user for a valid Tripos mol2 |
 | 3 | the input could not be processed | the message names the log. Report it. Do not hand-edit the input. |
 | 4 | molagent.json is incomplete | the message names the exact key. Ask the user to set it, then `/molagent:doctor`. Never invent a partition, account or path. |
