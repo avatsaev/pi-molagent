@@ -1156,7 +1156,7 @@ check("A38", "lammps-run asks for CPUs and refuses invented dynamics", () => {
   // standing in the way.
   r = run(mol2, join(out, "b"), "--mode", "relax");
   assert(r.rc === 0, `relax should not stop to ask about CPUs:\n${r.out}`);
-  const auto = JSON.parse(readFileSync(join(out, "b", "plan.json"), "utf8"));
+  const auto = JSON.parse(readFileSync(join(out, "b", ".job", "plan.json"), "utf8"));
   assert(auto.cpus_auto === true, "the plan does not record that CPUs were chosen for the user");
   assert(auto.slurm.ntasks >= 1, "no CPU count was set");
 
@@ -1168,7 +1168,7 @@ check("A38", "lammps-run asks for CPUs and refuses invented dynamics", () => {
   // With both answers it plans, and requests exactly the CPUs asked for.
   r = run(mol2, join(out, "d"), "--mode", "relax", "--cpus", "2");
   assert(r.rc === 0, `relax plan failed: ${r.out}`);
-  const pl = JSON.parse(readFileSync(join(out, "d", "plan.json"), "utf8"));
+  const pl = JSON.parse(readFileSync(join(out, "d", ".job", "plan.json"), "utf8"));
   assert(pl.slurm.ntasks === 2, `asked for 2 cpus, plan says ${pl.slurm.ntasks}`);
   assert(/generic/.test(pl.force_field), "a mol2 relax should use the generic field");
   const deck = readFileSync(pl.deck, "utf8");
@@ -1389,7 +1389,7 @@ check("A43", "a system's own settings are used without being asked for", () => {
   assert(/pppm\/tip4p/.test(deck), "the tip4p kspace style is missing");
   assert(!/^dihedral_style/m.test(deck),
          "a dihedral style is declared for a molecule that has none");
-  const pl = JSON.parse(readFileSync(join(out, "run", "plan.json"), "utf8"));
+  const pl = JSON.parse(readFileSync(join(out, "run", ".job", "plan.json"), "utf8"));
   assert(pl.settings && pl.settings.endsWith("settings.lammps"),
          "the plan does not record which settings are in force");
   rmSync(cfgDir, { recursive: true, force: true });

@@ -104,8 +104,9 @@ def box_lengths(data_file):
 
 
 def emit_needs(outdir, lines):
-    (Path(outdir) / "STATE").write_text("NEEDS_INPUT\n")
-    (Path(outdir) / "STATE.detail").write_text((lines[0] if lines else "") + "\n")
+    (Path(outdir) / ".job").mkdir(parents=True, exist_ok=True)
+    (Path(outdir) / ".job" / "STATE").write_text("NEEDS_INPUT\n")
+    (Path(outdir) / ".job" / "STATE.detail").write_text((lines[0] if lines else "") + "\n")
     print("STATE=NEEDS_INPUT")
     print("")
     for ln in lines:
@@ -162,7 +163,10 @@ def main():
     # Flat. A run directory holds the deck, the structure it reads, the job
     # script and the result -- the four things a person opens. Bookkeeping lives
     # in .job, logs in logs, and nothing else is created.
-    for d in (out, out / "logs", out / ".job"):
+    # A run directory holds three files: the deck, the structure it reads, and
+    # the job script. Bookkeeping goes in .job, which `ls` does not show, and
+    # everything LAMMPS emits goes in results/. Nothing else is created here.
+    for d in (out, out / ".job", out / "results"):
         d.mkdir(parents=True, exist_ok=True)
 
     if args.mode is None:
@@ -214,7 +218,7 @@ def main():
         "needs": [],
     }
 
-    work = result = out
+    work, result = out, out / "results"
     if is_structure:
         data = work / "generic.data"
         info_path = work / "generic.json"
@@ -320,11 +324,11 @@ def main():
         "time": f"{hours:02d}:00:00", "mem": "8gb",
         "ntasks": int(args.cpus),
     }
-    (out / "plan.json").write_text(json.dumps(plan, indent=2) + "\n")
-    (out / "STATE").write_text("PLANNED\n")
-    (out / "STATE.detail").write_text(f"mode={args.mode}, {plan['atoms']} atoms\n")
+    (out / ".job" / "plan.json").write_text(json.dumps(plan, indent=2) + "\n")
+    (out / ".job" / "STATE").write_text("PLANNED\n")
+    (out / ".job" / "STATE.detail").write_text(f"mode={args.mode}, {plan['atoms']} atoms\n")
     print("STATE=PLANNED")
-    print(f"PLAN_JSON={out / 'plan.json'}")
+    print(f"PLAN_JSON={out / '.job' / 'plan.json'}")
     return 0
 
 

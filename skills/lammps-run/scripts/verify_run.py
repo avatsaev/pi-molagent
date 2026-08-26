@@ -46,9 +46,9 @@ def main():
         print(__doc__.strip(), file=sys.stderr)
         return 2
     out = Path(sys.argv[1]).resolve()
-    plan = json.loads((out / "plan.json").read_text())
+    plan = json.loads((out / ".job" / "plan.json").read_text())
     res = Path(plan["result"])
-    log = (out / "logs" / "lammps.log")
+    log = (out / "results" / "lammps.log")
     logtxt = log.read_text(errors="replace") if log.is_file() else ""
 
     checks = []

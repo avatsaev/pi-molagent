@@ -9,15 +9,15 @@ OUTDIR=$(cd -- "$OUTDIR" 2>/dev/null && pwd) || {
     echo "       If this ran as a scheduler job, it is not shared with the" >&2
     echo "       compute nodes. Choose a directory that is." >&2
     exit 2; }
-WORK="$OUTDIR"; LOGS="$OUTDIR/logs"; RESULT="$OUTDIR"
-PLAN="$OUTDIR/plan.json"
+WORK="$OUTDIR"; LOGS="$OUTDIR/results"; RESULT="$OUTDIR/results"
+PLAN="$OUTDIR/.job/plan.json"
 SCRIPTS="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)" || exit 5
 mkdir -p "$LOGS" || { echo "ERROR: cannot write into $OUTDIR" >&2; exit 2; }
 exec > >(tee -a "$LOGS/job.log") 2>&1
 echo "=== lammps-run start: $(date -u +%FT%TZ) on $(hostname) ==="
 
-set_state() { printf '%s\n' "$1" > "$OUTDIR/STATE"
-              printf '%s\n' "${2:-}" > "$OUTDIR/STATE.detail"; }
+set_state() { printf '%s\n' "$1" > "$OUTDIR/.job/STATE"
+              printf '%s\n' "${2:-}" > "$OUTDIR/.job/STATE.detail"; }
 fail() { echo ""; echo "FAILED: $1"; set_state FAILED "$1"; exit 1; }
 
 command -v python3 >/dev/null 2>&1 || fail "python3 is not on PATH on $(hostname)."
@@ -102,5 +102,5 @@ else
 fi
 python3 "$SCRIPTS/report.py" "$OUTDIR" || true
 echo ""
-echo "=== lammps-run end: $(date -u +%FT%TZ)  STATE=$(cat "$OUTDIR/STATE") ==="
+echo "=== lammps-run end: $(date -u +%FT%TZ)  STATE=$(cat "$OUTDIR/.job/STATE") ==="
 exit "$VRC"

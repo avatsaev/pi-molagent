@@ -160,6 +160,8 @@ function skillBlock(probe: EnvironmentProbe | null): string[] {
     out.push("  water -> forcefield-opls: `opls.sh water <outdir>` writes tip4p.data +");
     out.push("    settings.lammps and exits. Never ask which water model, never ask");
     out.push("    single-molecule-or-box, never write water charges or LJ terms yourself.");
+    out.push("  a run goes INSIDE the folder its structure came from: water/npt/,");
+    out.push("    never a sibling of water/.");
     out.push("  a polymer ready to simulate -> forcefield-opls with --head/--tail/");
     out.push("    --n-monomers: it builds the chain AND parameterizes it. Not polymer-builder,");
     out.push("    which is geometry only and would build it a second time.");

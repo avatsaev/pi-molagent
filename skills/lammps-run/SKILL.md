@@ -118,13 +118,16 @@ Any failure renames the result to `*.QUARANTINE` and sets `STATE=FAILED`.
 
 ```
 <outdir>/
-  in.lammps       the deck that was run
-  <name>.data     the structure it read
+  in.lammps       the deck
+  <name>.data     the structure it reads
   job.sh          the job script
-  relaxed.data | nvt.data | npt.data     the result
-  relaxed.mol2    same topology, relaxed coordinates (relax from a mol2)
-  REPORT.md  logs/  .job/
+  results/        everything the run produced — the output .data, log.lammps,
+                  the trajectory, REPORT.md
+  .job/           bookkeeping; nothing you need to open
 ```
+
+Three files and `results/`. Put the run directory **inside** the folder the
+structure came from — `water/npt/`, not a sibling of `water/`.
 
 ## Limits
 

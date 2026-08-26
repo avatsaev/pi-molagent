@@ -18,10 +18,10 @@ def main():
     if len(sys.argv) != 2:
         return 2
     out = Path(sys.argv[1]).resolve()
-    plan = json.loads((out / "plan.json").read_text())
-    state = (out / "STATE").read_text().strip() if (out / "STATE").is_file() else "UNKNOWN"
-    detail = (out / "STATE.detail").read_text().strip() if (out / "STATE.detail").is_file() else ""
-    ver = out / "logs" / "verify.log"
+    plan = json.loads((out / ".job" / "plan.json").read_text())
+    state = (out / ".job" / "STATE").read_text().strip() if (out / ".job" / "STATE").is_file() else "UNKNOWN"
+    detail = (out / ".job" / "STATE.detail").read_text().strip() if (out / ".job" / "STATE.detail").is_file() else ""
+    ver = out / "results" / "verify.log"
 
     L = [f"# LAMMPS {plan['mode']} — {plan['name']}", "",
          f"**STATE: {state}**" + (f" — {detail}" if detail else ""), "",
@@ -45,16 +45,16 @@ def main():
     if ver.is_file():
         L += ["## Verification", "", "```", ver.read_text().rstrip(), "```", ""]
     L += ["## Files", "", "| path | size |", "|---|---:|"]
-    for p in sorted(out.iterdir()) if out.is_dir() else []:
+    for p in sorted((out / "results").iterdir()) if (out / "results").is_dir() else []:
         if p.is_file():
             L.append(f"| `{p}` | {human(p.stat().st_size)} |")
     L += ["", "## Logs", ""]
-    for f in sorted((out / "logs").iterdir()) if (out / "logs").is_dir() else []:
+    for f in sorted((out / "results").iterdir()) if (out / "results").is_dir() else []:
         if f.is_file():
             L.append(f"- `{f}` ({human(f.stat().st_size)})")
     L.append("")
-    (out / "REPORT.md").write_text("\n".join(L) + "\n")
-    print(f"REPORT={out / 'REPORT.md'}")
+    (out / "results" / "REPORT.md").write_text("\n".join(L) + "\n")
+    print(f"REPORT={out / 'results' / 'REPORT.md'}")
     return 0
 
 
