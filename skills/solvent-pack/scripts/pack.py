@@ -304,6 +304,16 @@ def resolve_args(argv=None):
             if cli_val is None:
                 setattr(args, dest, raw_val)
 
+    # Absolute, once, before anything reads them. A relative --input is correct
+    # where the caller typed it and meaningless on the compute node, which runs
+    # the job from the run directory: it is copied into the compute-node YAML
+    # verbatim and the job dies with "input not found". Resolving here settles
+    # the YAML, the run folder derived from the input, and the output together.
+    for _dest in ('input', 'output', 'config'):
+        _val = getattr(args, _dest, None)
+        if _val:
+            setattr(args, _dest, os.path.abspath(os.path.expanduser(_val)))
+
     return args
 
 
