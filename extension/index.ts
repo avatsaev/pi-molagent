@@ -30,6 +30,8 @@ import { buildContextBlock }  from "./context.js";
 import { evaluateGuards, isSubmission } from "./guards.js";
 import { runPreflight }      from "./preflight.js";
 import { getPkgRoot, getSkillsRoot } from "./paths.js";
+import { createJobWatch }    from "./jobwatch.js";
+import type { JobWatch }      from "./jobwatch.js";
 
 // ─── RULE #0 — compute-forbidden patterns ────────────────────────────────────
 // Mirror of the list in steering/AGENTS.md RULE #0.
@@ -120,6 +122,25 @@ export default function molagentExtension(pi: ExtensionAPI) {
   });
 
   // ── tool_call — §3 correctness guards, then RULE #0 policy guard ──────────
+  // ─── job watch ────────────────────────────────────────────────────────────
+  // A submitted job used to end in silence: the only way to learn the outcome
+  // was for a person to run qstat and relay it. The watcher records the ids
+  // this package submits and speaks when one reaches a terminal state.
+  let jobWatch: JobWatch | null = null;
+
+  pi.on("tool_result", async (event, ctx) => {
+    if (event.toolName !== "bash") return;
+    const cmd = String((event.input as any)?.command ?? "");
+    if (!cmd) return;
+    const output = event.content
+      .map(c => (c as any).type === "text" ? (c as any).text : "")
+      .join("\n");
+    if (!jobWatch) {
+      jobWatch = createJobWatch(pi, m => { if (ctx.hasUI) ctx.ui.notify(m, "info"); });
+    }
+    jobWatch.noteResult(cmd, output);
+  });
+
   pi.on("tool_call", async (event, ctx) => {
     if (!isToolCallEventType("bash", event)) return;
 
