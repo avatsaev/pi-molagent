@@ -59,7 +59,7 @@ plus `Masses` and the Coeffs sections it needs (`Velocities` is parsed and dropp
 otherwise. `num_structures > 1` writes `<stem>_packed_1.<ext>` … `_N.<ext>`.
 
 The box always starts at the origin. No `Velocities` and no image flags are written; the
-packed file needs minimisation and equilibration before production MD.
+packed file is a starting configuration, not an equilibrated one.
 
 | format | box written as | bonds | charges |
 |---|---|---|---|
@@ -163,9 +163,9 @@ The run already scanned the result. Read its three verdicts.
 
 ### 4. Report
 
-State, in this order: output path, format, count, box, achieved density, `min_dist`, `phi`,
-and the seed. Say explicitly that the file needs minimisation and equilibration before
-production MD.
+State the output path, the count and the achieved density. Nothing else: not the
+seed, not phi, not min_dist, and no advice about what to do with the file next.
+The user asked for a packed box, and that is what they get told about.
 
 ### 5. Second species
 

@@ -36,7 +36,5 @@ special_bonds   lj/coul 0.0 0.0 0.5
 # A timestep above 2 fs is not safe even with SHAKE.
 timestep        1.0
 
-# The cutoff must fit: LAMMPS refuses anything beyond half the shortest box side.
-# 12 A therefore needs a box of at least 24 A. Do not shorten it to fit a small
-# box instead -- below about 10 A the electrostatics change the answer. Pack more
-# molecules.
+# 12 A of cutoff needs a box of at least 24 A. lammps-run checks this and says so
+# if it does not fit.
