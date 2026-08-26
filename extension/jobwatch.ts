@@ -114,6 +114,11 @@ export function createJobWatch(pi: ExtensionAPI, notify?: (m: string) => void): 
   }
 
   function poll() {
+    try { pollOnce(); }
+    catch (e: any) { notify?.(`job watch error: ${e?.message ?? e}`); }
+  }
+
+  function pollOnce() {
     const live = [...jobs.values()].filter(j => !j.announced);
     if (!live.length) { stop(); return; }
 
@@ -141,6 +146,7 @@ export function createJobWatch(pi: ExtensionAPI, notify?: (m: string) => void): 
       job.announced = true;
 
       const ok = done === "COMPLETED";
+      notify?.(`job ${job.id} ${done} — telling the agent`);
       pi.sendMessage(
         {
           customType: "molagent-job",
@@ -170,6 +176,10 @@ export function createJobWatch(pi: ExtensionAPI, notify?: (m: string) => void): 
           const id = m[1];
           if (jobs.has(id)) continue;
           jobs.set(id, { id, what, state: "SUBMITTED", announced: false });
+          // Visible on purpose. Built silent, this could fail at capture or at
+          // delivery and look identical from the outside; saying so at capture
+          // separates the two without guessing.
+          notify?.(`watching ${what} job ${id}`);
           start();
         }
       }

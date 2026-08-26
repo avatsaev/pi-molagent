@@ -129,16 +129,23 @@ export default function molagentExtension(pi: ExtensionAPI) {
   let jobWatch: JobWatch | null = null;
 
   pi.on("tool_result", async (event, ctx) => {
-    if (event.toolName !== "bash") return;
-    const cmd = String((event.input as any)?.command ?? "");
-    if (!cmd) return;
-    const output = event.content
-      .map(c => (c as any).type === "text" ? (c as any).text : "")
-      .join("\n");
-    if (!jobWatch) {
-      jobWatch = createJobWatch(pi, m => { if (ctx.hasUI) ctx.ui.notify(m, "info"); });
+    // Everything here is wrapped: a throw in this handler is indistinguishable
+    // from the watcher simply not noticing, and one of those is a bug while the
+    // other is not.
+    try {
+      if ((event as any).toolName !== "bash") return;
+      const cmd = String((event.input as any)?.command ?? "");
+      if (!cmd) return;
+      const output = (event.content ?? [])
+        .map((c: any) => c?.type === "text" ? String(c.text ?? "") : "")
+        .join("\n");
+      if (!jobWatch) {
+        jobWatch = createJobWatch(pi, m => { if (ctx.hasUI) ctx.ui.notify(m, "info"); });
+      }
+      jobWatch.noteResult(cmd, output);
+    } catch (e: any) {
+      if (ctx.hasUI) ctx.ui.notify(`job watch hook failed: ${e?.message ?? e}`, "error");
     }
-    jobWatch.noteResult(cmd, output);
   });
 
   pi.on("tool_call", async (event, ctx) => {
