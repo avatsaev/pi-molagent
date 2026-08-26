@@ -265,9 +265,42 @@ def translate_atoms(atoms, tx, ty, tz):
         a['x'] += tx;  a['y'] += ty;  a['z'] += tz
 
 
+def self_image_ok(coords, min_dist, Lx, Ly, Lz):
+    """Is this molecule clear of its own periodic images?
+
+    A molecule wider than the cell meets itself through the boundary. The
+    inter-molecular test never sees that -- it compares a candidate only against
+    OTHER molecules -- so such a pack finishes carrying overlaps nothing
+    reported.
+
+    Bonded neighbours are legitimately closer than min_dist, so a pair counts
+    only when the minimum image is nearer than the direct separation. That is
+    what "reached through a wall" means; every other pair is the molecule's own
+    geometry.
+    """
+    box = np.array([Lx, Ly, Lz], dtype=float)
+    span = coords.max(axis=0) - coords.min(axis=0)
+    if (span < box / 2.0).all():
+        return True                      # too small to reach its own image
+
+    d = np.abs(coords[:, None, :] - coords[None, :, :])
+    img = np.minimum(d, box - d)
+    wrapped = (img < d - 1e-9).any(axis=2)
+    if not wrapped.any():
+        return True
+    dist_sq = (img * img).sum(axis=2)
+    return not bool((wrapped & (dist_sq < min_dist * min_dist)).any())
+
+
+
 def check_atom_distance_ok(candidate_global, placed_coords_list,
                             placed_centers, min_dist, Lx, Ly, Lz,
                             cand_extent):
+    # First, and for every candidate including the first placed: a molecule
+    # overlapping itself is wrong however empty the box is.
+    if not self_image_ok(candidate_global, min_dist, Lx, Ly, Lz):
+        return False
+
     if not placed_centers:
         return True
 

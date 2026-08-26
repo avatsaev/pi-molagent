@@ -559,17 +559,43 @@ def run_locally(args):
     # Its verdict used to be discarded, so a 103 A chain asked into an 83 A box
     # printed a warning and then placed at random forever: no rotation makes it
     # fit, so every attempt fails and the run never ends.
-    if not precheck(templates, Lx, Ly, Lz) and not args.allow_dense:
-        longest = max(max(t['dimensions']) for t in templates)
+    # precheck compares the molecule's longest dimension against the box's
+    # shortest side, which rejects a box that is simply the wrong way round: a
+    # 103 Ang chain fits a 70 x 70 x 115 cell along z. Compare the sorted
+    # dimensions instead -- a fitting orientation exists when each of the
+    # molecule's dimensions, smallest to largest, is within the box's.
+    precheck(templates, Lx, Ly, Lz)
+    box_dims = sorted((Lx, Ly, Lz))
+    too_big = [t for t in templates
+               if any(m > b for m, b in zip(sorted(t['dimensions']), box_dims))]
+    if too_big and not args.allow_dense:
+        t = too_big[0]
+        longest = max(t['dimensions'])
+        shortest = min(Lx, Ly, Lz)
         sys.exit(
-            f"\n  [STOP] the molecule is {longest:.1f} Ang across and the box is "
-            f"{min(Lx, Ly, Lz):.1f} Ang.\n"
-            f"         It does not fit at any rotation, so placement cannot "
-            f"succeed.\n"
-            f"         Ask the user for a lower density or a larger box: at this "
-            f"count the\n"
-            f"         box must be at least {longest:.0f} Ang on its shortest "
-            f"side.\n"
+            f"\n  [STOP] the molecule is {longest:.1f} Ang across and the shortest "
+            f"box side is {shortest:.1f} Ang.\n"
+            f"         Placement is not impossible -- coordinates are unwrapped and "
+            f"contacts use\n"
+            f"         the minimum image -- but two things go wrong.\n\n"
+            f"         Every copy spans the whole cell, so almost any position and "
+            f"rotation puts\n"
+            f"         some pair within min_dist of another copy. The rejection rate "
+            f"approaches 1\n"
+            f"         and the run does not end.\n\n"
+            f"         And a molecule longer than the box necessarily meets its own "
+            f"periodic\n"
+            f"         image, which is never checked: a candidate is compared only "
+            f"against OTHER\n"
+            f"         molecules. A pack that did finish here would contain overlaps "
+            f"nothing\n"
+            f"         reported.\n\n"
+            f"         Count and density fix the volume, not the shape. Ask the user "
+            f"for one of:\n"
+            f"           - a box elongated along the chain, same volume and density\n"
+            f"           - a lower density, so the shortest side clears "
+            f"{longest:.0f} Ang\n"
+            f"           - fewer molecules, together with either of the above\n"
             f"         --allow-dense forces the attempt anyway.")
 
     # -- Pre-check: can `count` of them be placed at this min_dist --
