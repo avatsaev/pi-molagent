@@ -501,7 +501,8 @@ def emit_needs(outdir, plan, need_lines):
     # the NEED: prefix and the block stays copy-pasteable to the user.
     need_lines = [ln for block in need_lines for ln in str(block).split("\n")]
     plan["needs"] = need_lines
-    (Path(outdir) / "plan.json").write_text(json.dumps(plan, indent=2) + "\n")
+    (Path(outdir) / ".job").mkdir(parents=True, exist_ok=True)
+    (Path(outdir) / ".job" / "plan.json").write_text(json.dumps(plan, indent=2) + "\n")
     write_state(outdir, "NEEDS_INPUT", need_lines[0] if need_lines else "")
     print("STATE=NEEDS_INPUT")
     print("")
@@ -953,7 +954,7 @@ def main():
             (outdir / ".job" / "plan.json").write_text(json.dumps(plan, indent=2) + "\n")
             write_state(outdir, "PLANNED", "route=reuse, stored force field")
             print("STATE=PLANNED")
-            print(f"PLAN_JSON={outdir / 'plan.json'}")
+            print(f"PLAN_JSON={outdir / '.job' / 'plan.json'}")
             return 0
 
         # No stored force field, or it does not apply. Parameterize a basis
@@ -1020,7 +1021,7 @@ def main():
                     f"relax then parameterize "
                     f"({plan['relax']['target']} overlapping pair(s))")
         print("STATE=PLANNED")
-        print(f"PLAN_JSON={outdir / 'plan.json'}")
+        print(f"PLAN_JSON={outdir / '.job' / 'plan.json'}")
         return 0
 
     try:
@@ -1057,7 +1058,7 @@ def main():
     (outdir / ".job" / "plan.json").write_text(json.dumps(plan, indent=2) + "\n")
     write_state(outdir, "PLANNED", f"route={route}, {len(carved)} fragment(s)")
     print("STATE=PLANNED")
-    print(f"PLAN_JSON={outdir / 'plan.json'}")
+    print(f"PLAN_JSON={outdir / '.job' / 'plan.json'}")
     return 0
 
 

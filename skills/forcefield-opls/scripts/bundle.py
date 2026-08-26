@@ -268,7 +268,7 @@ def cmd_write(argv):
         print("usage: bundle.py write <outdir>", file=sys.stderr)
         return 2
     out = Path(argv[0]).resolve()
-    plan = json.loads((out / "plan.json").read_text())
+    plan = json.loads((out / ".job" / "plan.json").read_text())
     info = plan.get("bundle") or {}
     if info.get("route") != "build":
         print("nothing to store: this run did not build a basis")
@@ -370,7 +370,7 @@ def cmd_use(argv):
         print("usage: bundle.py use <outdir> <bundle>", file=sys.stderr)
         return 2
     out, bdir = Path(argv[0]).resolve(), Path(argv[1]).resolve()
-    plan = json.loads((out / "plan.json").read_text())
+    plan = json.loads((out / ".job" / "plan.json").read_text())
     work = Path(plan["workdir"])
     work.mkdir(parents=True, exist_ok=True)
 
@@ -418,7 +418,7 @@ def cmd_use(argv):
         "formula": plan.get("structure", {}).get("formula", ""),
         "is_input": False,
     }
-    (out / "plan.json").write_text(json.dumps(plan, indent=2) + "\n")
+    (out / ".job" / "plan.json").write_text(json.dumps(plan, indent=2) + "\n")
     print(f"  wrote {work / 'final.lmp'}  ({len(atoms)} atoms)")
     return 0
 
