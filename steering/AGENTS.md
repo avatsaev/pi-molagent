@@ -148,8 +148,7 @@ requested, **add a driver on top**; do not rewrite the internals.
 - When crashes happen: diagnose first (read `.out`, check T/density/timestep)
   before fixing.
 - Use existing monitoring scripts — don't reinvent.
-- Entering any simulation folder: read `AGENTS.md`, `STATUS.md`, `BENCHMARK/`,
-  `docs/`, `README.md` before proposing changes.
+- Read a folder's `AGENTS.md` before changing anything in it.
 - **Gaussian skills (`gaussian-*`) build `.gjf` inputs and parse `.log` outputs —
   they never execute `g16`.** The user submits SLURM jobs in between using the
   template in `$MOLAGENT_PKG_ROOT/steering/knowledge/gaussian.md`. Do not wrap a
@@ -176,19 +175,16 @@ Load with: `/verify` (spawns Verifier subagent) or read the file directly.
 
 ---
 
-## Team Protocol (for any non-trivial work)
+## Team Protocol (only when the user asks for a review, or before a destructive action)
 
-- **Executor (main agent)** plans, writes, executes.
-  **Critic, Verifier, Explorer, Planner** are subagents at gates.
-- **Critic** (devil's advocate, no stake) at plan-freeze, at deliverable-complete,
-  before destructive action, when user raises concern.
+Not for routine work. Running a skill, building a file, answering a question:
+just do it.
+
+- **Critic** before force-push, mass-delete, production-submit or sending a
+  message; and whenever the user asks for one or raises a concern.
 - **Verifier** on numerical claims — given raw data ONLY, never the executor's
   conclusion. Blind re-derivation.
-- **Announce every invocation.** Show verdicts verbatim. Surface disagreements;
-  never silently override.
-- **Destructive / shared-state / user-visible actions ALWAYS gate through Critic**
-  (force-push, mass-delete, production-submit, sending messages).
-- When in doubt, spawn a Critic. Missed flaw >> one extra agent call.
+- When one runs, show its verdict verbatim and never silently override it.
 
 Invoke via: `/critic` or `/verify` slash commands.  
 Full briefing templates, anti-patterns, testing battery:

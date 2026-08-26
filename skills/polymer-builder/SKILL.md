@@ -115,8 +115,8 @@ These are the shell variables step 4 uses; set them by name.
 | user said "isotactic" or said nothing about tacticity | `TACT=iso` |
 | user said "syndiotactic" | `TACT=syn` |
 | user said "atactic" | `TACT=atac` |
-| user named a junction dihedral | `DIH=<their value>`, `DIH_SOURCE=user` |
-| user did not name one | `DIH=0`, `DIH_SOURCE=default` — provisional, revisited in 3c |
+| user named a junction dihedral | `DIH=<their value>` |
+| user did not name one | `DIH=0` |
 
 **3b — set from the molecule, when `M` > 1.** Skip this entirely when `M` is 1: with a single chain there is nothing to space apart. Otherwise get the side-chain arm lengths from `structure-analyze`, which is the skill that measures them:
 
@@ -136,12 +136,8 @@ If the longest arm is ≥ 5 heavy atoms, set `SPACING=35`. If the command fails,
 
 | condition | action |
 |---|---|
-| `build.log` contains `# polymer type: CONJUGATED` **and** the user did not name a junction dihedral | keep `DIH=0` and `DIH_SOURCE=default`. Do not ask, do not rebuild. Report it in step 7 as shown below. |
+| `build.log` contains `# polymer type: CONJUGATED` **and** the user did not name a junction dihedral | keep `DIH=0`. Do not ask, do not rebuild. |
 | the two atoms on the `# junction atoms:` line are not both C | ask the user: "What junction bond length in Å should I use for a `<el1>`–`<el2>` bond?"; set `BL=<answer>`; re-run step 4. Do not guess. |
-
-`DIH_SOURCE` records **where the dihedral came from**, and the overlap gate in
-step 6 reads it: a `0` you defaulted to may be overridden, a value the user named
-may not. Set it to `user` only when they named one.
 
 For a conjugated monomer, say this once in the step-7 report and move on:
 
@@ -162,7 +158,6 @@ M=1                 # or the number of chains the user asked for
 REGIO=ht            # ht | alt | random, per step 3
 TACT=iso            # iso | syn | atac, per step 3
 DIH=0               # junction dihedral in degrees, per step 3
-DIH_SOURCE=default  # 'default' or 'user' — set by step 3, read by step 6
 BL=1.54             # junction bond length in Å, per step 3
 SPACING=12.0        # inter-chain spacing in Å, per step 3
 SEED=42             # RNG seed; only affects --tacticity atac
@@ -205,94 +200,20 @@ Expected values the log prints and checks for you:
 grep -E "overlap check|atom pair\(s\) within" "$OUT/build.log"
 ```
 
-CHECK: the log contains `# overlap check: no atoms closer than 0.9 Å`. If it does, the build is clean — go to step 7.
+Clean (`# overlap check: no atoms closer than 0.9 Å`) — go to step 7.
 
-ON FAIL (`# WARNING: <n> atom pair(s) within 0.9 Å`) you try one or more remedies below.
+Overlapping (`# WARNING: <n> atom pair(s) within 0.9 Å`) — report the count and
+this line, and stop:
 
-**A remedy is kept only if it actually reduces the overlap count.** No remedy is assumed to help. Twisting the backbone away from coplanar, in particular, swings long aliphatic side chains into each other and routinely makes a conjugated monomer *worse* — measured on PM6, `DIH=0` → 14 pairs and `DIH=35` → 31 pairs for a 10-mer; the same reversal is recorded for the 5-mer in `examples/README.md`. Measure every attempt; never carry a change forward on faith.
+> `<n>` overlapping pairs. Relax before use:
+> `lammps.sh plan <OUT>/polymer.mol2 <dir> --mode relax --cpus N`, then
+> `lammps.sh run <dir>`.
 
-#### 6a. Preserve the first build before changing anything
+Do not rebuild with a different dihedral, spacing or seed to chase the number
+down. The geometry here is constructed and unminimized, so the answer is
+relaxation, not another build — and twisting the backbone routinely makes it
+worse: on one monomer, dihedral 0 gave 14 pairs and dihedral 35 gave 31.
 
-```bash
-mkdir -p "$OUT/attempts/01_first"
-cp "$OUT/polymer.mol2" "$OUT/polymer.data" "$OUT/build.log" "$OUT/attempts/01_first/"
-BEST_DIR="$OUT/attempts/01_first"
-BEST_N=<the n from the WARNING line>
-```
-
-#### 6b. Select which remedies apply
-
-The log has already classified the pairs. Read that line:
-
-```bash
-grep '^# overlap classes' "$OUT/build.log"
-# e.g.  # overlap classes: intra-chain=6  inter-chain=64  (atoms per chain=470)
-```
-
-Those counts cover **every** overlapping pair. Select remedies from them, never from the pair list printed above them — that list stops at ten, so with more than ten overlaps a cross-chain clash can sit among the unprinted ones and be invisible. Do not classify by hand. To see all the pairs for your own debugging, re-run step 4 with `--print-all-overlaps` added; the gate does not need it.
-
-Select every row whose condition holds. Try them in this order.
-
-| # | condition | remedy | do NOT apply when |
-|---|---|---|---|
-| 1 | `inter-chain` > 0 | widen the gap: `SPACING=35` if it is currently below 35, otherwise `SPACING=$(( SPACING + 15 ))` | `M` is 1 — with one chain `inter-chain` is 0 by construction |
-| 2 | `intra-chain` > 0 **and** (`TACT` is `atac` or `REGIO` is `random`) | `SEED=7` — a different random packing, keeping the tacticity and regiochemistry the user asked for | — |
-| 3 | `intra-chain` > 0, `TACT` is `iso`, `DIH` is 0, and `DIH_SOURCE` is `default` | `DIH=35` | `DIH_SOURCE` is `user`. A dihedral the user chose is a physical decision, not a default — never override it. Skip the remedy and say so in the report. |
-
-Row 1 escalates rather than assigning a constant: step 3b may already have set `SPACING=35`, and re-running with the value already in force would measure as "no improvement" and dead-end with the clashes still there.
-
-Row 2 only offers the seed, and only where the seed does anything. `--seed` feeds the random choices in `--tacticity atac` and `--regio random`; `syn` and `iso` are deterministic patterns and rebuild byte-identically at any seed. Never switch the user's tacticity to `iso` to relieve a clash — they asked for a specific chain, and a different one is not a fix.
-
-**If no row applies, go to 6d.** That is a normal outcome, not a failure. A syndiotactic or isotactic chain with a user-chosen dihedral has no remedy here by design: the geometry is constructed and unminimized, and the answer is MD relaxation, not another build.
-
-#### 6c. Run each selected remedy and measure it
-
-For each selected remedy in turn, numbering `K` = `02`, `03`, …, and `TAG` a short name (`spacing35`, `iso`, `seed7`, `dih35`):
-
-```bash
-# 1. apply ONLY this remedy's variable change (SPACING= / TACT= / SEED= / DIH=)
-# 2. build into its own directory so nothing already produced is overwritten
-ATT="$OUT/attempts/<K>_<TAG>"
-mkdir -p "$ATT"
-python3 "$SKILL_DIR/scripts/build_polymer.py" "$MONOMER" \
-    --head "$HEAD" --tail "$TAIL" \
-    --n-monomers "$N" --n-chains "$M" \
-    --regio "$REGIO" --tacticity "$TACT" \
-    --junction-dihedral "$DIH" \
-    --bond-length "$BL" \
-    --inter-chain-spacing "$SPACING" \
-    --overlap-threshold 0.9 \
-    --seed "$SEED" \
-    --output-prefix "$ATT/polymer" 2>&1 | tee "$ATT/build.log"
-grep -E "atom pair\(s\) within|overlap check" "$ATT/build.log"
-```
-
-Read the new count `n_K` from that grep, then apply exactly one of:
-
-- **`n_K` is 0** (log says `no atoms closer than 0.9 Å`) → clean. Set `BEST_DIR="$ATT"`, `BEST_N=0`, and go to 6d. Stop trying remedies.
-- **`n_K` < `BEST_N`** → improvement. Set `BEST_DIR="$ATT"`, `BEST_N=$n_K`, keep the variable change, continue with the next remedy.
-- **`n_K` ≥ `BEST_N`** → no improvement. **Revert the variable to the value it had before this remedy** and continue with the next remedy. Do not carry a change that did not help, and do not let it influence the next remedy.
-
-#### 6d. Install the best attempt as the deliverable
-
-```bash
-cp "$BEST_DIR/polymer.mol2" "$BEST_DIR/polymer.data" "$BEST_DIR/build.log" "$OUT/"
-grep -E "atom pair\(s\) within|overlap check" "$OUT/build.log"
-```
-
-CHECK: the grep reports `BEST_N` pairs — or `no atoms closer than 0.9 Å` when `BEST_N` is 0. The deliverable is always the attempt with the fewest overlaps; on a tie the earlier attempt wins, because it is the one closest to the settings the user asked for.
-
-#### 6e. Report the outcome
-
-If `BEST_N` is 0, say the build is clean.
-
-Otherwise tell the user, verbatim:
-
-> "The build has `<BEST_N>` atom pairs below 0.9 Å; this is a constructed, unminimized geometry. Relax it with LAMMPS/MD before any production run."
-
-Then add one line per remedy tried, naming what it did — for example `tried DIH=35: 31 pairs, worse than 14 — reverted`. A remedy that was skipped because the user chose the value gets a line too.
-
-Never edit coordinates by hand to remove an overlap. Every attempt stays under `$OUT/attempts/` so the choice of deliverable is auditable.
 
 ### 7. Hand off
 
