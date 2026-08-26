@@ -101,6 +101,15 @@ check_outdir_shared() {
     local outdir=$1
     [ "$MODE" = "slurm" ] || return 0
     case "$outdir" in
+      *\ *)
+        DIE_CODE=2 die \
+          "ERROR: the output directory has a space in its path:" \
+          "         $outdir" \
+          "       SLURM cannot carry it. sbatch splits the path on the space, an" \
+          "       absolute #SBATCH --output= is rejected as an invalid directive, and a" \
+          "       relative one leaves the job running with its log written nowhere -- so" \
+          "       a failure arrives as silence." \
+          "       Rename the folder without spaces and run this again." ;;
       /tmp/*|/tmp|/var/tmp/*|/var/tmp|/dev/shm/*|/run/*|/scratch/local/*)
         DIE_CODE=2 die \
           "ERROR: the output directory is on node-local storage:" \

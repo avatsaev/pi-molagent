@@ -792,6 +792,18 @@ def submit_via_slurm(args):
                                 sbatch_submit, DEFAULT_ACCOUNT)
 
     workdir = details_dir(args.input, args.output)
+    # SLURM cannot carry a space. sbatch splits the script path on it, an
+    # absolute `#SBATCH --output=` is rejected as an invalid directive, and a
+    # relative one leaves the job running with its log written nowhere -- so a
+    # failure arrives as silence. Say so here instead.
+    if " " in workdir:
+        sys.exit(
+            f"  [STOP] the output directory has a space in its path:\n"
+            f"         {workdir}\n"
+            f"         SLURM cannot carry it: the job would fail, or run and\n"
+            f"         discard its own log. Rename the folder without spaces,\n"
+            f"         or pass --no-submit to pack here instead.\n"
+            f"         Nothing was written.")
     os.makedirs(workdir, exist_ok=True)
 
     # Always materialise a SANITIZED child YAML for the compute node.
