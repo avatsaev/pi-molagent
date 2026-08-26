@@ -70,6 +70,10 @@ const SKILL_REQUIREMENTS: Record<string, string[]> = {
   "dihedral-fit-pipeline":     ["gaussian", "lammps"],
   "plot-standards":            [],
   "find-skills":               [],
+  // Copies the newest result over one file so a molviewer left open on it keeps
+  // up. It converts a .mol2 with lammps-run's generic field, which is pure
+  // stdlib python, so it depends on no binary.
+  "demo-mode":                 [],
   // ── Gaussian / quantum workflow (independent from above) ─────────────────
   // All gaussian-* skills are pure input-builders / output-parsers; they do
   // not execute Gaussian themselves, so no binary deps. The user is expected
