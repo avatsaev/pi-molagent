@@ -11,7 +11,7 @@ PLAN   pm6.mol2  ->  <OUTDIR>
   improper style harmonic  [you asked]  (OPLS override: K=86.6, or 136.4 if any of the 4 atoms is O, chi0=0)
   opt level      0  (single point at the input geometry, no BOSS optimization)
   net charge     checked inside the job (needs RDKit, not available on the login node)
-  slurm          1 job  high_priority / jlbredas / user_qos_jlbredas  8gb  00:40:00
+  slurm          1 job  high_priority / example_account / example_qos  8gb  00:40:00
 
   NEED: nothing. Every value above is either given or defaulted.
 

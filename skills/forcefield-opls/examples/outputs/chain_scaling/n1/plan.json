@@ -80,8 +80,8 @@
   "slurm": {
     "mode": "slurm",
     "partition": "high_priority",
-    "account": "jlbredas",
-    "qos": "user_qos_jlbredas",
+    "account": "example_account",
+    "qos": "example_qos",
     "submitter": "sbatch",
     "time": "00:40:00",
     "mem": "8gb"
