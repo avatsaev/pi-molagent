@@ -2,6 +2,7 @@
 # opls.sh — the only entry point of the forcefield-opls skill.
 #
 #   opls.sh prep   <input> <outdir>                any format -> mol2, identify it
+#   opls.sh water  <outdir> [--model tip4p|tip4p-2005]   ready water, no input needed
 #   opls.sh plan   <input> <outdir> [flags]        decide everything, submit nothing
 #   opls.sh run    <outdir>                        execute the plan
 #   opls.sh status <outdir>                        one screen: state and next action
@@ -263,6 +264,33 @@ cmd_prep() {
     fi
 }
 
+# ── water ───────────────────────────────────────────────────────────────────
+# Water is not parameterized. LigParGen types it as an alcohol-like oxygen, and
+# those numbers were never fitted for bulk water. TIP4P is what OPLS-AA was
+# parameterized alongside and it ships here, checked against its published dipole
+# and run in LAMMPS. No input file: there is nothing to read, only to copy.
+cmd_water() {
+    local outdir="" model=tip4p
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --model) model=$2; shift 2;;
+            *) outdir=$1; shift;;
+        esac
+    done
+    [ -n "$outdir" ] || { echo "usage: opls.sh water <outdir> [--model tip4p|tip4p-2005]" >&2; return 2; }
+    case "$model" in
+        tip4p|tip4p-2005) ;;
+        *) echo "ERROR: unknown model '$model'. Use tip4p or tip4p-2005." >&2; return 2;;
+    esac
+    mkdir -p "$outdir" || return 2
+    outdir=$(cd "$outdir" && pwd)
+    cp "$SCRIPTS/../water/$model.data" "$SCRIPTS/../water/settings.lammps" "$outdir/" || return 2
+    echo "STATE=DONE"
+    echo "DATA=$outdir/$model.data"
+    echo "SETTINGS=$outdir/settings.lammps"
+    echo "NEXT=run it with lammps-run; it reads settings.lammps from beside the data file."
+}
+
 # ── plan ─────────────────────────────────────────────────────────────────────
 cmd_plan() {
     need_env; check_config
@@ -430,6 +458,7 @@ cmd_status() {
 
 case "${1:-}" in
     prep)   shift; cmd_prep   "$@";;
+    water)  shift; cmd_water  "$@";;
     plan)   shift; cmd_plan   "$@";;
     run)    shift; cmd_run    "$@";;
     status) shift; cmd_status "$@";;
