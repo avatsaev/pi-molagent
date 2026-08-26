@@ -12,7 +12,7 @@ scheduler job and verify the result. **You choose nothing and compute nothing.**
 S="$MOLAGENT_PKG_ROOT/skills/forcefield-opls/scripts/opls.sh"
 
 bash "$S" prep   <input> <outdir>            # only if the input is not a .mol2
-bash "$S" plan   <input> [outdir] [flags]   # outdir defaults to <stem>_opls
+bash "$S" plan   <input> <outdir> [flags]
 bash "$S" run    <outdir>
 bash "$S" status <outdir>
 ```
@@ -38,11 +38,9 @@ that builds the geometry twice and stops twice.
 
 ## Where the output goes
 
-Leave `<outdir>` off. It is derived as `<input stem>_opls` inside the folder the
-input came from: `pentamer/pentamer.mol2` gives `pentamer/pentamer_opls/`.
-
-Name one only when the user names a place — an input can sit in a folder you
-cannot write to, so an explicit path is used exactly as given.
+`<outdir>` goes **inside** the folder the input came from:
+`pentamer/pentamer.mol2` gives `pentamer/pentamer_opls/`, never a sibling of
+`pentamer/`.
 
 ## Scope
 
