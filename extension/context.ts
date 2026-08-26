@@ -164,9 +164,9 @@ function skillBlock(probe: EnvironmentProbe | null): string[] {
     out.push("    never as prose in the reply. Its options are the ones the NEED lists.");
     out.push("  report what a script printed — its paths and verdict — and stop.");
     out.push("    Do not open the files it wrote to explain them.");
-    out.push("  every output directory goes INSIDE the folder its input came from:");
-    out.push("    pentamer/pentamer.mol2 -> pentamer/pentamer_opls/, water/tip4p.data");
-    out.push("    -> water/npt/. Never a sibling of that folder.");
+    out.push("  omit the output directory. Derived, it lands inside the folder the");
+    out.push("    input came from: pentamer.mol2 -> pentamer_opls/, tip4p.data --mode");
+    out.push("    npt -> tip4p_npt/. Name one only when the user names a place.");
     out.push("  a polymer ready to simulate -> forcefield-opls with --head/--tail/");
     out.push("    --n-monomers: it builds the chain AND parameterizes it. Not polymer-builder,");
     out.push("    which is geometry only and would build it a second time.");
