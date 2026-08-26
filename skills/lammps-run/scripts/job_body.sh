@@ -91,6 +91,13 @@ case "$SRC" in
     ;;
 esac
 
+# The structure the run started from, beside what it produced, so results/ shows
+# both ends without going back to the run directory.
+DATA=$(python3 -c "import json;print(json.load(open('$PLAN'))['data'])" 2>/dev/null)
+if [ -n "$DATA" ] && [ -f "$DATA" ]; then
+    cp -n "$DATA" "$RESULT/initial_$(basename "$DATA")" 2>/dev/null || true
+fi
+
 echo ""
 echo "[2/2] verification"
 python3 "$SCRIPTS/verify_run.py" "$OUTDIR" | tee "$LOGS/verify.log"

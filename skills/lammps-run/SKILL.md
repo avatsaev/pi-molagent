@@ -125,8 +125,8 @@ Any failure renames the result to `*.QUARANTINE` and sets `STATE=FAILED`.
   in.lammps       the deck
   <name>.data     the structure it reads
   job.sh          the job script
-  results/        everything the run produced — the output .data, log.lammps,
-                  the trajectory, REPORT.md
+  results/        initial_<name>.data — the structure it started from
+                  the output .data, log.lammps, the trajectory, REPORT.md
   .job/           bookkeeping; nothing you need to open
 ```
 
