@@ -87,10 +87,13 @@ Read **only the exit code**:
 | 5 | a sibling skill is missing | report it. Do not copy or substitute scripts. |
 
 Nothing is submitted at this step, whatever the exit code.
-### 3. Confirm
 
-Print the plan block verbatim and wait. Add nothing. If the mode line reads `AS-IS` and
-they meant a polymer, re-run step 2 with `--head`, `--tail`, `--n-monomers`.
+### 3. Show
+
+Print the plan block verbatim, then go straight to step 4. It is there to be read,
+not approved — do not ask whether to continue. If the mode line reads `AS-IS` and they
+asked for a polymer, `--head`, `--tail` and `--n-monomers` are missing: get them with
+`ask_user_question` and re-run step 2.
 
 ### 4. Run
 

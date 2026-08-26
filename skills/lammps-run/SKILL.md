@@ -101,10 +101,10 @@ suggests a number based on the atom count.
 ## Procedure
 
 1. `bash "$S" plan <structure> <outdir> --mode <mode> --cpus N`
-   - exit 0 → go to 3
+   - exit 0 → go to 2
    - exit 10 → `NEED:` lines. **Put them to the user with `ask_user_question`**, then re-run.
    - exit 2 → bad input; exit 4 → molagent.json incomplete, the message names the key.
-2. Print PLAN.txt verbatim and wait.
+2. Print PLAN.txt verbatim, then go to 3. It is there to be read, not approved.
 3. `bash "$S" run <outdir>` — prints one job id, then stop. Do not poll.
 4. `bash "$S" status <outdir>` — the `NEXT=` line says what to do.
 
