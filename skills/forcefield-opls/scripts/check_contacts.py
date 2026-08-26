@@ -34,6 +34,7 @@ Exit 0 if clean, 1 if anything is FUSED, 2 on usage error.
 import argparse
 import json
 import math
+import re
 import sys
 from collections import defaultdict, deque
 from pathlib import Path
@@ -135,6 +136,38 @@ def check_atoms(atoms, bonds):
     fused.sort(key=lambda r: r["d"])
     clashes.sort(key=lambda r: r["d"])
     return {"atoms": len(atoms), "fused": fused, "clashes": clashes}
+
+
+def from_data(data_path, mol2_path):
+    """Same check, with coordinates from a LAMMPS data file.
+
+    A .data carries positions but not elements, so the elements and the bond list
+    come from the mol2 the run started from and only the coordinates come from
+    the result. LAMMPS preserves atom order, so the two line up by id; that is
+    checked, not assumed.
+    """
+    atoms, bonds = parse(mol2_path)
+    txt = Path(data_path).read_text(errors="replace")
+    m = re.search(r"^\s*Atoms.*$", txt, re.M)
+    if not m:
+        raise ValueError(f"no Atoms section in {data_path}")
+    coords, stop = {}, re.compile(r"^\s*[A-Z][A-Za-z ]*\s*$")
+    for line in txt[m.end():].splitlines():
+        s = line.split("#")[0].strip()
+        if not s:
+            continue
+        if stop.match(line):
+            break
+        f = s.split()
+        if len(f) >= 7 and f[0].isdigit():
+            coords[int(f[0])] = (float(f[4]), float(f[5]), float(f[6]))
+    moved = []
+    for a in atoms:
+        if a["id"] not in coords:
+            raise ValueError(f"atom {a['id']} is missing from {data_path}")
+        x, y, z = coords[a["id"]]
+        moved.append({**a, "x": x, "y": y, "z": z})
+    return check_atoms(moved, bonds)
 
 
 def main():

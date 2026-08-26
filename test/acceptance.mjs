@@ -1255,6 +1255,9 @@ check("A40", "a chain the skill built is relaxed; one the user supplied is not",
   const bun = readFileSync(join(FFS, "bundle.py"), "utf8");
   assert(/q_interior/.test(bun), "the bundle stores no charges");
   assert(/def charges_for/.test(bun), "no way to expand charges to a chain length");
+  // one module owns the bundle format: writing it, reading it, applying it
+  assert(/def cmd_write/.test(bun) && /def cmd_use/.test(bun),
+         "writing and using a bundle live outside the module that defines it");
   assert(/bundle\.py/.test(bun.slice(bun.indexOf("PIPELINE_FILES"))),
          "bundle.py is not in its own pipeline signature, so old bundles survive it");
   return "built chains relaxed, supplied ones untouched, design deferred, charges carried";

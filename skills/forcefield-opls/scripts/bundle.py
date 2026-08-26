@@ -20,7 +20,13 @@ produce a force field that is wrong but runs, so every uncertainty resolves to
 import hashlib
 import json
 import re
+import shutil
+import subprocess
+import sys
+from datetime import datetime, timezone
 from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
 
 SCHEMA = 2
 
@@ -255,3 +261,180 @@ def apply_names(src_mol2, names, out_mol2, charges=None):
     if i != len(names):
         raise ValueError(f"assigned {i} names to a structure of {len(names)} atoms")
     Path(out_mol2).write_text("".join(out))
+
+
+def cmd_write(argv):
+    if len(argv) != 1:
+        print("usage: bundle.py write <outdir>", file=sys.stderr)
+        return 2
+    out = Path(argv[0]).resolve()
+    plan = json.loads((out / "plan.json").read_text())
+    info = plan.get("bundle") or {}
+    if info.get("route") != "build":
+        print("nothing to store: this run did not build a basis")
+        return 0
+
+    work = Path(plan["workdir"])
+    named, ff = work / "final.mol2", work / "final.FF.txt"
+    for f in (named, ff):
+        if not f.is_file():
+            print(f"refusing to store a bundle: {f} is missing", file=sys.stderr)
+            return 3
+
+    monomer_atoms = plan["input"]["atoms"]
+    nb = info["basis_n"]
+    try:
+        roles = roles_from_basis(named, monomer_atoms, nb)
+    except ValueError as e:
+        print(f"refusing to store a bundle: {e}", file=sys.stderr)
+        return 3
+
+    bdir = Path(info["store"]) / info["id"]
+    bdir.mkdir(parents=True, exist_ok=True)
+    shutil.copy(ff, bdir / "FF.txt")
+    shutil.copy(named, bdir / "basis.mol2")
+    # VMD writes isotope-rounded masses, so rebuilding from FF.txt alone leaves
+    # carbon at 12.000. The basis .lmp carries LigParGen's atomic weights and is
+    # the reference that corrects them.
+    basis_lmp = work / "final.lmp"
+    if basis_lmp.is_file():
+        shutil.copy(basis_lmp, bdir / "basis.lmp")
+    (bdir / "roles.json").write_text(json.dumps(roles, indent=2) + "\n")
+
+    poly = plan["polymer"]
+    manifest = {
+        "schema": SCHEMA,
+        "key": info["key"],
+        "built": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
+        "monomer": plan["input"]["path"],
+        "monomer_atoms": monomer_atoms,
+        "basis_n": nb,
+        "basis_atoms": plan["structure"]["atoms"],
+        "head": poly["head"], "tail": poly["tail"], "regio": poly["regio"],
+        "improper_style": plan["improper_style"],
+        "charge_model": plan["charge_model"],
+        # Geometry is recorded but is NOT part of the key: bonded parameters do
+        # not depend on the conformer. CM1A charges do, slightly, so the values
+        # the basis was built at are kept visible.
+        "geometry": {"tacticity": poly["tacticity"],
+                     "junction_dihedral": poly["junction_dihedral"],
+                     "seed": poly["seed"]},
+    }
+    (bdir / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
+
+    (bdir / "README.md").write_text(f"""# Stored OPLS force field
+
+For **{Path(manifest['monomer']).name}**, HEAD={manifest['head']},
+TAIL={manifest['tail']}, regio={manifest['regio']}.
+
+Built {manifest['built']} from a {nb}-mer basis of {manifest['basis_atoms']} atoms,
+with `improper_style {manifest['improper_style']}` and {manifest['charge_model']}
+charges.
+
+## What this is for
+
+A homopolymer has three atom environments: the first unit, an interior unit and
+the last unit. Everything beyond that repeats, so these coefficients describe any
+chain length of this monomer. `forcefield-opls` finds this directory
+automatically and uses it instead of running LigParGen again.
+
+## When it is used
+
+Only on an exact match of monomer topology, HEAD, TAIL, regio, improper style,
+charge model, and the pipeline that produced it. Anything else and a new bundle
+is built beside this one; nothing here is overwritten.
+
+## Geometry
+
+The basis was built at tacticity {manifest['geometry']['tacticity']}, junction
+dihedral {manifest['geometry']['junction_dihedral']}, seed {manifest['geometry']['seed']}.
+Bonded terms do not depend on that. CM1A charges are computed on the geometry, so
+they come from this conformer; pass `--fresh-bundle` to reparameterize if that
+matters for your work.
+
+## Files
+
+- `FF.txt` — the coefficients, keyed by chemical-environment name
+- `basis.mol2` — the basis oligomer, named
+- `roles.json` — atom names for the first, interior and last unit
+- `manifest.json` — the identity this bundle is valid for
+""")
+    print(f"BUNDLE={bdir}")
+    print(f"  {nb}-mer basis, {manifest['basis_atoms']} atoms, "
+          f"unit={roles['unit_atoms']} atoms")
+    return 0
+
+
+def cmd_use(argv):
+    if len(argv) != 2:
+        print("usage: bundle.py use <outdir> <bundle>", file=sys.stderr)
+        return 2
+    out, bdir = Path(argv[0]).resolve(), Path(argv[1]).resolve()
+    plan = json.loads((out / "plan.json").read_text())
+    work = Path(plan["workdir"])
+    work.mkdir(parents=True, exist_ok=True)
+
+    roles = json.loads((bdir / "roles.json").read_text())
+    target = Path(plan["target"]["path"])
+    n = plan["target"]["n_monomers"]
+
+    names = names_for(roles, n)
+    charges = charges_for(roles, n)
+    named = work / "final.mol2"
+    apply_names(target, names, named, charges)
+    print(f"  named {len(names)} atoms of the {n}-mer from a "
+          f"{roles['n_basis']}-mer basis, total charge "
+          f"{sum(charges):+.4f}")
+
+    shutil.copy(bdir / "FF.txt", work / "final.FF.txt")
+
+    # 19_round_trip.sh is the existing named-mol2 + FF.txt -> lmp path.
+    rt = HERE.parent.parent / "opls-pipeline" / "scripts" / "19_round_trip.sh"
+    ref = bdir / "basis.lmp"
+    cmd = ["bash", str(rt), str(named), str(work / "final.FF.txt"),
+           str(work / "final.lmp"),
+           "cvff" if plan["improper_style"] == "none" else plan["improper_style"]]
+    if ref.is_file():
+        cmd.append(str(ref))
+    r = subprocess.run(cmd, capture_output=True, text=True)
+    (out / "logs" / "round_trip.log").write_text((r.stdout or "") + (r.stderr or ""))
+    if r.returncode != 0 or not (work / "final.lmp").is_file():
+        print("applying the stored coefficients failed — see logs/round_trip.log",
+              file=sys.stderr)
+        return 3
+
+    # The deliverable is now the target chain, not the basis that was
+    # parameterized. The verification gate compares final.lmp's atom count
+    # against plan["structure"], so that has to describe the target.
+    atoms = parse_mol2(named)[0]
+    # LigParGen never saw this chain -- it produced the basis. The whole-route
+    # cross-check would otherwise compare the chain against the basis's file and
+    # report every extra unit as a difference.
+    plan["from_bundle"] = True
+    plan["structure"] = {
+        "path": str(named),
+        "atoms": len(atoms),
+        "heavy": sum(1 for _, s in atoms if s.split(".")[0].upper() != "H"),
+        "formula": plan.get("structure", {}).get("formula", ""),
+        "is_input": False,
+    }
+    (out / "plan.json").write_text(json.dumps(plan, indent=2) + "\n")
+    print(f"  wrote {work / 'final.lmp'}  ({len(atoms)} atoms)")
+    return 0
+
+
+def main(argv):
+    if not argv:
+        print("usage: bundle.py write <outdir> | use <outdir> <bundle>", file=sys.stderr)
+        return 2
+    verb, rest = argv[0], argv[1:]
+    if verb == "write":
+        return cmd_write(rest)
+    if verb == "use":
+        return cmd_use(rest)
+    print(f"bundle.py: unknown verb {verb!r}", file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -93,12 +93,12 @@ relax_here() {   # <in.mol2> <tag>; echoes the relaxed mol2 on success
         echo "the relaxation itself failed; see logs/relax_$tag.log" >&2
         return 1
     fi
-    if [ ! -s "$rd/result/relaxed.mol2" ]; then
+    if [ ! -s "$rd/results/relaxed.mol2" ]; then
         echo "the relaxation reported success but wrote no mol2 at" >&2
-        echo "$rd/result/relaxed.mol2" >&2
+        echo "$rd/results/relaxed.mol2" >&2
         return 1
     fi
-    printf '%s\n' "$rd/result/relaxed.mol2"
+    printf '%s\n' "$rd/results/relaxed.mol2"
 }
 
 # The chain the user asked for is delivered, so its geometry has to be usable
@@ -161,7 +161,7 @@ if [ "$ROUTE" = "reuse" ]; then
     relax_target_if_needed || fail "could not relax the requested chain before
    applying the stored coefficients. logs/relax_target.log has the detail."
     echo "[1/2] applying the stored force field from $BDIR"
-    python3 "$SCRIPTS/use_bundle.py" "$OUTDIR" "$BDIR" 2>&1 | sed 's/^/      /'
+    python3 "$SCRIPTS/bundle.py" use "$OUTDIR" "$BDIR" 2>&1 | sed 's/^/      /'
     [ "${PIPESTATUS[0]}" -eq 0 ] || fail "could not apply the stored force field.
    See logs/round_trip.log. Re-run plan with --fresh-bundle to parameterize this
    monomer again instead of reusing what is stored."
@@ -321,7 +321,7 @@ print((p.get('bundle') or {}).get('route',''))" 2>/dev/null)
 if [ "$VERIFY_RC" -eq 0 ] && [ "$BUNDLE_ROUTE" = "build" ]; then
     echo ""
     echo "[5/6] storing the force field for reuse"
-    python3 "$SCRIPTS/write_bundle.py" "$OUTDIR" 2>&1 | sed 's/^/      /'
+    python3 "$SCRIPTS/bundle.py" write "$OUTDIR" 2>&1 | sed 's/^/      /'
     BDIR=$(python3 -c "
 import json
 p=json.load(open('$PLAN'))['bundle']
@@ -331,7 +331,7 @@ print(p['store'] + '/' + p['id'])")
         relax_target_if_needed || fail "the basis was parameterized and stored, but
    the requested chain could not be relaxed. logs/relax_target.log has the detail."
         echo "[6/6] building the requested chain from it"
-        python3 "$SCRIPTS/use_bundle.py" "$OUTDIR" "$BDIR" 2>&1 | sed 's/^/      /'
+        python3 "$SCRIPTS/bundle.py" use "$OUTDIR" "$BDIR" 2>&1 | sed 's/^/      /'
         [ "${PIPESTATUS[0]}" -eq 0 ] || fail "the basis was parameterized and stored, but
    building the requested chain from it failed. See logs/round_trip.log."
         python3 "$SCRIPTS/verify_final.py" "$OUTDIR" | tee "$LOGS/verify.log"

@@ -99,8 +99,9 @@ def main():
     if plan["mode"] == "relax":
         mol2 = plan["input"]["path"]
         if Path(mol2).suffix.lower() == ".mol2":
-            import check_contacts_data as cc
-            before = cc.from_mol2(mol2)
+            sys.path.insert(0, str(HERE.parent.parent / "forcefield-opls" / "scripts"))
+            import check_contacts as cc
+            before = cc.check(mol2)
             after = cc.from_data(str(res), mol2)
             add("overlaps cleared", not after["fused"],
                 f"{len(before['fused'])} fused before, {len(after['fused'])} after"
