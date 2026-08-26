@@ -146,6 +146,24 @@ function skillBlock(probe: EnvironmentProbe | null): string[] {
   const blocked = probe.skills.filter(s => s.status !== "ready");
 
   const out = [`SKILLS ready (${ready.length}): ${ready.join(", ") || "none"}`];
+
+  // A bare name list is all the model has when a request arrives -- a skill's
+  // own description is not read until it opens the file, which is after it has
+  // already decided what to do. For requests where it reliably decides wrong,
+  // the routing has to be here, before the prompt.
+  //
+  // Water is the measured case: asked for water for LAMMPS, the model reasoned
+  // that force-field numbers may not come from memory (true), concluded it had
+  // to be told which model to use (false -- verified TIP4P ships here), and
+  // asked. It found the right command only after opening the skill, and said so.
+  if (ready.includes("forcefield-opls")) {
+    out.push("  water -> forcefield-opls: `opls.sh water <outdir>` writes tip4p.data +");
+    out.push("    settings.lammps and exits. Never ask which water model, never ask");
+    out.push("    single-molecule-or-box, never write water charges or LJ terms yourself.");
+    out.push("  a polymer ready to simulate -> forcefield-opls with --head/--tail/");
+    out.push("    --n-monomers: it builds the chain AND parameterizes it. Not polymer-builder,");
+    out.push("    which is geometry only and would build it a second time.");
+  }
   if (blocked.length) {
     out.push("  NOT ready — do not invoke these; report the missing key and ask the user:");
     for (const s of blocked.slice(0, 6)) {

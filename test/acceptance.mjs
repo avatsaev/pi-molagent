@@ -1392,6 +1392,32 @@ check("A43", "a system's own settings are used without being asked for", () => {
   return "settings beside the data file are picked up; shake, tip4p styles present, nothing asked";
 });
 
+check("A44", "routing that the model gets wrong is in the injected block", () => {
+  // A skill's own description is not read until the model opens the file, which
+  // is after it has decided what to do. Measured: asked for water for LAMMPS, it
+  // reasoned that force-field numbers may not come from memory (true), concluded
+  // it must be told which model (false — verified TIP4P ships here), and asked.
+  // The routing has to sit in the block that arrives before the prompt.
+  const probe = { skills: [{ skill: "forcefield-opls", status: "ready" },
+                           { skill: "lammps-run", status: "ready" }] };
+  const block = String(buildContextBlock({}, probe, "/tmp/molagent.json", "", {}));
+  const i = block.indexOf("SKILLS ready");
+  assert(i !== -1, "no skill list in the injected block");
+  const after = block.slice(i);
+  assert(/water -> forcefield-opls/.test(after), "water is not routed in the block");
+  assert(/opls\.sh water/.test(after), "the command is not named");
+  assert(/[Nn]ever ask which water model/.test(after), "the block does not forbid the question");
+  assert(/polymer ready to simulate -> forcefield-opls/.test(after),
+         "the polymer double-build is not headed off");
+
+  // It must not appear when the skill cannot run — routing to a blocked skill is
+  // worse than none.
+  const none = String(buildContextBlock({}, { skills: [] }, "/tmp/molagent.json", "", {}));
+  assert(!/water -> forcefield-opls/.test(none),
+         "water routing is offered when the skill is not ready");
+  return "water and polymer routing reach the model before the prompt, and only when ready";
+});
+
 // ─── report ──────────────────────────────────────────────────────────────────
 console.log("\nmolagent acceptance suite (§6)\n" + "─".repeat(72));
 for (const r of results) {
