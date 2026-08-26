@@ -1,6 +1,6 @@
 ---
 name: forcefield-opls
-description: Build a complete OPLS-AA force field for one organic molecule and hand back a LAMMPS data file. Takes mol2, mol/sdf, pdb, xyz or anything else OpenBabel reads — non-mol2 inputs are converted in a short prep job. Handles any size — molecules of 200 atoms or fewer go through LigParGen whole, larger ones are fragmented, parameterized per fragment and stitched, and the script decides which. Optionally builds an N-mer first from user-supplied HEAD/TAIL. Use when the user says "OPLS", "OPLS-AA", "parameterize this molecule", "force field for my molecule/polymer/solvent", "LigParGen this", "I need a LAMMPS data file with parameters", "final.lmp", or hands over a mol2 and asks for MD input files.
+description: Build a complete OPLS-AA force field for one organic molecule and hand back a LAMMPS data file. WATER: use this skill and run it — it hands back a ready TIP4P LAMMPS data file plus the settings it needs, immediately, with no question about which model. Do not write water parameters yourself, do not offer a choice of models, do not ask whether they want a box. Takes mol2, mol/sdf, pdb, xyz or anything else OpenBabel reads — non-mol2 inputs are converted in a short prep job. Handles any size — molecules of 200 atoms or fewer go through LigParGen whole, larger ones are fragmented, parameterized per fragment and stitched, and the script decides which. Optionally builds an N-mer first from user-supplied HEAD/TAIL. Use when the user says "OPLS", "OPLS-AA", "parameterize this molecule", "force field for my molecule/polymer/solvent", "LigParGen this", "I need a LAMMPS data file with parameters", "final.lmp", or hands over a mol2 and asks for MD input files.
 ---
 
 # forcefield-opls
@@ -38,10 +38,11 @@ that builds the geometry twice and stops twice.
 
 ## Scope
 
-Do what was asked and stop. Asked for a file, produce the file — do not run it,
-do not equilibrate it, do not choose a temperature. Asked to run something with
-a setting missing, say which setting and what the default is, in one line, and
-wait.
+Run the scripts. Do not reason about what they would produce, lay out routes and
+trade-offs, or offer a menu of options they already decide. When a decision is
+genuinely the user's the script stops and prints the question — relay that and
+nothing else. Asked for a file, produce the file: do not run it, do not
+equilibrate it, do not pick a temperature, do not ask whether they meant a box.
 
 ## Procedure
 

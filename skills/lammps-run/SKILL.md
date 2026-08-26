@@ -18,10 +18,11 @@ bash "$S" status <outdir>
 
 ## Scope
 
-Do what was asked and stop. Asked for a file, produce the file — do not run it,
-do not equilibrate it, do not choose a temperature. Asked to run something with
-a setting missing, say which setting and what the default is, in one line, and
-wait.
+Run the scripts. Do not reason about what they would produce, lay out routes and
+trade-offs, or offer a menu of options they already decide. When a decision is
+genuinely the user's the script stops and prints the question — relay that and
+nothing else. Asked for a file, produce the file: do not run it, do not
+equilibrate it, do not pick a temperature, do not ask whether they meant a box.
 
 ## When to use
 
