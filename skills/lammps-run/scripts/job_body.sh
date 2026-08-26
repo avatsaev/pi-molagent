@@ -9,10 +9,10 @@ OUTDIR=$(cd -- "$OUTDIR" 2>/dev/null && pwd) || {
     echo "       If this ran as a scheduler job, it is not shared with the" >&2
     echo "       compute nodes. Choose a directory that is." >&2
     exit 2; }
-WORK="$OUTDIR/work"; LOGS="$OUTDIR/logs"; RESULT="$OUTDIR/result"
+WORK="$OUTDIR"; LOGS="$OUTDIR/logs"; RESULT="$OUTDIR"
 PLAN="$OUTDIR/plan.json"
 SCRIPTS="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)" || exit 5
-mkdir -p "$LOGS" "$RESULT" || { echo "ERROR: cannot write into $OUTDIR" >&2; exit 2; }
+mkdir -p "$LOGS" || { echo "ERROR: cannot write into $OUTDIR" >&2; exit 2; }
 exec > >(tee -a "$LOGS/job.log") 2>&1
 echo "=== lammps-run start: $(date -u +%FT%TZ) on $(hostname) ==="
 
@@ -70,9 +70,9 @@ echo ""
 echo "[1/2] running $MODE"
 cd "$WORK" || fail "cannot enter $WORK"
 if command -v mpirun >/dev/null 2>&1 && [ "${NT:-1}" -gt 1 ]; then
-    mpirun -np "$NT" "$LMP" -in "$DECK" > "$LOGS/lammps.log" 2>&1
+    mpirun -np "$NT" "$LMP" -in "$DECK" -log "$LOGS/log.lammps" > "$LOGS/lammps.log" 2>&1
 else
-    "$LMP" -in "$DECK" > "$LOGS/lammps.log" 2>&1
+    "$LMP" -in "$DECK" -log "$LOGS/log.lammps" > "$LOGS/lammps.log" 2>&1
 fi
 RC=$?
 tail -20 "$LOGS/lammps.log" | sed 's/^/      /'

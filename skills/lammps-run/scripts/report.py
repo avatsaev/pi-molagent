@@ -45,7 +45,7 @@ def main():
     if ver.is_file():
         L += ["## Verification", "", "```", ver.read_text().rstrip(), "```", ""]
     L += ["## Files", "", "| path | size |", "|---|---:|"]
-    for p in sorted((out / "result").iterdir()) if (out / "result").is_dir() else []:
+    for p in sorted(out.iterdir()) if out.is_dir() else []:
         if p.is_file():
             L.append(f"| `{p}` | {human(p.stat().st_size)} |")
     L += ["", "## Logs", ""]

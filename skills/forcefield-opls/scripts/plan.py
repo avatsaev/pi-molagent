@@ -807,6 +807,21 @@ def main():
     src = src.resolve()
 
     outdir = Path(args.outdir).expanduser().resolve()
+
+    # Water first, before any directory exists. It needs no run, so it produces
+    # no logs, no job, no plan and no working files -- asking for water gets the
+    # two files water needs and nothing else.
+    if src.suffix.lower() == ".mol2" and is_water(parse_mol2_atoms(src)):
+        wsrc = resolve_skill_paths()["skill"] / "water"
+        model = args.water_model
+        outdir.mkdir(parents=True, exist_ok=True)
+        for name in (f"{model}.data", "settings.lammps"):
+            shutil.copy(wsrc / name, outdir / name)
+        print("STATE=DONE")
+        print(f"DATA={outdir / f'{model}.data'}")
+        print(f"SETTINGS={outdir / 'settings.lammps'}")
+        return 0
+
     work, logs, jobdir = outdir / "work", outdir / "logs", outdir / ".job"
     for d in (outdir, logs, jobdir):
         d.mkdir(parents=True, exist_ok=True)
@@ -990,36 +1005,6 @@ def main():
     # and the file passes every check, but those parameters were never fitted for
     # bulk water. TIP4P is what OPLS-AA was parameterized alongside, so a solute
     # here and water from anywhere else would not be a consistent system.
-    if is_water(in_atoms):
-        # Water is not parameterized here -- LigParGen types it as an
-        # alcohol-like oxygen, and those parameters were never fitted for bulk
-        # water. TIP4P is what OPLS-AA was parameterized alongside, so it is the
-        # default rather than a question: asking which model to copy is not a
-        # decision anyone needs to be interrupted for. --water-model picks the
-        # other one.
-        wsrc = paths["skill"] / "water"
-        model = args.water_model
-        ff = outdir / "forcefield"
-        ff.mkdir(parents=True, exist_ok=True)
-        for name in (f"{model}.data", "settings.lammps"):
-            shutil.copy(wsrc / name, ff / name)
-        plan["route"] = "water"
-        plan["water_model"] = model
-        plan["files"] = [str(ff / f"{model}.data"), str(ff / "settings.lammps")]
-        (outdir / "plan.json").write_text(json.dumps(plan, indent=2) + "\n")
-        write_state(outdir, "DONE", f"{model}, ready to run")
-        print("STATE=DONE")
-        print(f"DATA={ff / f'{model}.data'}")
-        print(f"SETTINGS={ff / 'settings.lammps'}")
-        print(f"MODEL={model}")
-        print("")
-        print(f"{model.upper()} water, one molecule, ready for LAMMPS. settings.lammps")
-        print("carries the pair style, kspace style and the rigid constraint; lammps-run")
-        print("picks it up from beside the data file.")
-        if model == "tip4p":
-            print("--water-model tip4p-2005 for better bulk density and phase behaviour.")
-        return 0
-
     st_atoms = parse_mol2_atoms(struct)
     plan["structure"] = {
         "path": str(struct),

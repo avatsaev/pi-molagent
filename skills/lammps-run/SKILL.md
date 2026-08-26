@@ -21,8 +21,9 @@ bash "$S" status <outdir>
 Run the scripts. Do not reason about what they would produce, lay out routes and
 trade-offs, or offer a menu of options they already decide. When a decision is
 genuinely the user's the script stops and prints the question — relay that and
-nothing else. Asked for a file, produce the file: do not run it, do not
-equilibrate it, do not pick a temperature, do not ask whether they meant a box.
+nothing else. Run only the mode the user named, and stop. Do not chain a second mode
+afterwards, do not equilibrate on your own initiative, do not suggest what to run
+next.
 
 ## When to use
 
@@ -99,7 +100,7 @@ suggests a number based on the atom count.
    - exit 0 → go to 3
    - exit 10 → `NEED:` lines. **Ask the user those questions verbatim**, then re-run.
    - exit 2 → bad input; exit 4 → molagent.json incomplete, the message names the key.
-2. Show the plan block to the user. Wait for their go-ahead.
+2. Print PLAN.txt verbatim and wait.
 3. `bash "$S" run <outdir>` — prints one job id, then stop. Do not poll.
 4. `bash "$S" status <outdir>` — the `NEXT=` line says what to do.
 
@@ -117,15 +118,12 @@ Any failure renames the result to `*.QUARANTINE` and sets `STATE=FAILED`.
 
 ```
 <outdir>/
-  REPORT.md     what was run, what was checked
-  PLAN.txt      what you confirmed
-  STATE         one word
-  result/       relaxed.data | nvt.data | npt.data  (+ traj.lammpstrj with --dump)
-                relaxed.mol2 — same topology as the input, relaxed coordinates.
-                This is what forcefield-opls takes; a .data has no bond orders.
-  work/         the generated deck and the input data
-  logs/         job.log lammps.log verify.log
-  .job/         scheduler script and ids
+  in.lammps       the deck that was run
+  <name>.data     the structure it read
+  job.sh          the job script
+  relaxed.data | nvt.data | npt.data     the result
+  relaxed.mol2    same topology, relaxed coordinates (relax from a mol2)
+  REPORT.md  logs/  .job/
 ```
 
 ## Limits

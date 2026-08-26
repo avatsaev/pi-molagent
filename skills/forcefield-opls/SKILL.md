@@ -1,6 +1,6 @@
 ---
 name: forcefield-opls
-description: Build a complete OPLS-AA force field for one organic molecule and hand back a LAMMPS data file. WATER: use this skill and run it — it hands back a ready TIP4P LAMMPS data file plus the settings it needs, immediately, with no question about which model. Do not write water parameters yourself, do not offer a choice of models, do not ask whether they want a box. Takes mol2, mol/sdf, pdb, xyz or anything else OpenBabel reads — non-mol2 inputs are converted in a short prep job. Handles any size — molecules of 200 atoms or fewer go through LigParGen whole, larger ones are fragmented, parameterized per fragment and stitched, and the script decides which. Optionally builds an N-mer first from user-supplied HEAD/TAIL. Use when the user says "OPLS", "OPLS-AA", "parameterize this molecule", "force field for my molecule/polymer/solvent", "LigParGen this", "I need a LAMMPS data file with parameters", "final.lmp", or hands over a mol2 and asks for MD input files.
+description: Build a complete OPLS-AA force field for one organic molecule and hand back a LAMMPS data file. WATER: run `plan` only. It writes tip4p.data and settings.lammps into the output directory and exits DONE — there is no job, no plan file and no report, so do not run, status or look for one. Do not write water parameters yourself, do not offer a choice of models, do not ask whether they want a box. Takes mol2, mol/sdf, pdb, xyz or anything else OpenBabel reads — non-mol2 inputs are converted in a short prep job. Handles any size — molecules of 200 atoms or fewer go through LigParGen whole, larger ones are fragmented, parameterized per fragment and stitched, and the script decides which. Optionally builds an N-mer first from user-supplied HEAD/TAIL. Use when the user says "OPLS", "OPLS-AA", "parameterize this molecule", "force field for my molecule/polymer/solvent", "LigParGen this", "I need a LAMMPS data file with parameters", "final.lmp", or hands over a mol2 and asks for MD input files.
 ---
 
 # forcefield-opls
@@ -70,7 +70,7 @@ Read **only the exit code**:
 | exit | meaning | what you do |
 |---|---|---|
 | 0 | planned | go to step 3 |
-| 10 | a fact is missing | the output has `NEED:` lines. **Ask the user those questions verbatim.** Do not answer them yourself, do not guess, do not derive. Re-run step 1 with their answer as flags. |
+| 10 | a fact is missing | the output has `NEED:` lines. **Ask the user those questions verbatim.** Do not answer them yourself, do not guess, do not derive. Re-run step 2 with their answer as flags. |
 | 2 | bad usage / bad input path | fix the path, or ask the user for a valid Tripos mol2 |
 | 3 | the input could not be processed | the message names the log. Report it. Do not hand-edit the input. |
 | 4 | molagent.json is incomplete | the message names the exact key. Ask the user to set it, then `/molagent:doctor`. Never invent a partition, account or path. |
@@ -79,8 +79,7 @@ Read **only the exit code**:
 Nothing is submitted at this step, whatever the exit code.
 ### 3. Confirm
 
-Print the plan block **as it is** — it states the route, the fragments, every
-default and where each came from — and wait. If the mode line reads `AS-IS` and
+Print the plan block verbatim and wait. Add nothing. If the mode line reads `AS-IS` and
 they meant a polymer, re-run step 2 with `--head`, `--tail`, `--n-monomers`.
 
 ### 4. Run
@@ -127,7 +126,7 @@ from the structure alone and nothing downstream questions it.
 | `--resname` | first 3 letters of the name, X-padded | exactly 3 characters |
 | `--charge-model` | `ligpargen.charge_model`, else `CM1A-LBCC` | `CM1A` or `CM1A-LBCC` |
 | `--opt` | `0` | BOSS optimization level; `0` = single point at the input geometry |
-| `--improper-style` | **none — you must ask** | `cvff` or `harmonic`. See below. |
+| `--improper-style` | asked by `plan` when it matters | pass the user's answer through |
 | `--confirm-perceived` | off | required when the input carried no bond orders. See below. |
 | `--head` `--tail` `--n-monomers` | none | **all three together** switch on polymer mode |
 | `--regio` `--tacticity` `--junction-dihedral` `--seed` | `ht` `iso` `0` `42` | polymer geometry only |
@@ -184,19 +183,12 @@ all of them. That pass keeps what fits and covers the rest with several smaller
 fragments — an angle needs two of the hub's neighbours, never four. The plan says
 `multi-bridge cover` when used; if that fails too it refuses, listing every radius.
 
-## Improper style — always ask, never assume
+## Improper style
 
-`plan` refuses to run without `--improper-style`, unless the molecule cannot have
-impropers — one needs a central atom with exactly three neighbours, so a structure
-with none has nothing to choose between. Then it does not ask, and says so.
-
-| | what it is | coefficients |
-|---|---|---|
-| `cvff` | what LigParGen itself produces | K (about 2.2), d, n |
-| `harmonic` | the OPLS override in `18_apply_harmonic_impropers.py` | K = **86.6**, or **136.4** when any of the four atoms is oxygen; chi0 = 0 |
-
-Different functional forms with different constants, so the answer changes the
-physics of every out-of-plane term. Ask which their simulations use, and wait.
+`plan` asks for it when the molecule has impropers, and does not when it has
+none. Pass the user's answer back as `--improper-style`; never choose it
+yourself. `cvff` is what LigParGen produces; `harmonic` is the OPLS override,
+K = 86.6, or 136.4 when any of the four atoms is oxygen, chi0 = 0.
 
 ## HEAD and TAIL
 

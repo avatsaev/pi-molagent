@@ -270,7 +270,10 @@ cmd_plan() {
     python3 "$SCRIPTS/plan.py" "$@"
     local rc=$? outdir
     outdir=$(cd "$2" 2>/dev/null && pwd) || return $rc
-    if [ "$rc" -eq 0 ]; then
+    # No plan means there was nothing to plan -- water is copied and finished on
+    # the spot. Rendering a plan that does not exist would print a traceback over
+    # a successful result and leave an empty PLAN.txt behind.
+    if [ "$rc" -eq 0 ] && [ -f "$outdir/plan.json" ]; then
         echo ""
         python3 "$SCRIPTS/render_plan.py" "$outdir/plan.json" | tee "$outdir/PLAN.txt"
     fi
@@ -354,6 +357,21 @@ cmd_status() {
         echo "STATE=NO_SUCH_DIR"; echo "NEXT=check the path"; exit 0; }
     local STATE JOBID DETAIL LOGNAME
     STATE=$(cat "$OUTDIR/STATE" 2>/dev/null || echo NO_PLAN)
+    # Water is copied in and finished on the spot: no plan, no job, no STATE.
+    # Without this, status reports NO_PLAN and sends the caller back to plan,
+    # which copies the same two files again and still writes no STATE.
+    if [ "$STATE" = "NO_PLAN" ] && [ -f "$OUTDIR/settings.lammps" ]; then
+        for f in "$OUTDIR"/*.data; do
+            [ -f "$f" ] || continue
+            echo "STATE=DONE"
+            echo "DETAIL=water, copied ready to use"
+            echo "FINAL=$f"
+            echo "SETTINGS=$OUTDIR/settings.lammps"
+            echo "NEXT=nothing. Run it with lammps-run, which reads settings.lammps"
+            echo "     from beside the data file."
+            return 0
+        done
+    fi
     DETAIL=$(cat "$OUTDIR/STATE.detail" 2>/dev/null || echo "")
     JOBID=$(cat "$OUTDIR/.job/jobid" 2>/dev/null || echo "")
     LOGNAME=job
@@ -391,7 +409,15 @@ cmd_status() {
       PLANNED)     echo "NEXT=show $OUTDIR/PLAN.txt to the user; on their go-ahead run 'opls.sh run $OUTDIR'";;
       SUBMITTED|RUNNING)
                    echo "NEXT=nothing. The job is doing the work. Check again later.";;
-      DONE)        echo "FINAL=$OUTDIR/work/final.lmp"
+      DONE)        if [ -f "$OUTDIR/forcefield/final.lmp" ]; then
+                     echo "FINAL=$OUTDIR/forcefield/final.lmp"
+                   else
+                     # tidy has not run, or this was water, which is copied
+                     # straight in and has no final.lmp at all.
+                     for f in "$OUTDIR"/work/final.lmp "$OUTDIR"/*.data; do
+                       [ -f "$f" ] && echo "FINAL=$f" && break
+                     done
+                   fi
                    echo "NEXT=report $OUTDIR/REPORT.md to the user";;
       FAILED)      if [ -f "$OUTDIR/REPORT.md" ]; then
                        echo "NEXT=read $OUTDIR/REPORT.md — it names the failed check and the log"

@@ -310,8 +310,8 @@ PY
     JOBNAME="lmp_$(planval "$PLAN" mode)_$(planval "$PLAN" name | tr -d '\n' | tr -c 'A-Za-z0-9_-' '_')"
     LOGPREFIX=job
     BODY="bash '${SCRIPTS}/job_body.sh' '${OUTDIR}'"
-    write_job_script "$JOBD/job.sh"
-    dispatch "$JOBD/job.sh" "$OUTDIR" "$JOBD/jobid" SUBMITTED
+    write_job_script "$OUTDIR/job.sh"
+    dispatch "$OUTDIR/job.sh" "$OUTDIR" "$JOBD/jobid" SUBMITTED
     if [ "$MODE" = "slurm" ]; then
         echo ""
         echo "Do not poll it. Check back later with:"
@@ -357,7 +357,9 @@ cmd_status() {
       PLANNED)     echo "NEXT=show $OUTDIR/PLAN.txt to the user; on their go-ahead run 'lammps.sh run $OUTDIR'";;
       SUBMITTED|RUNNING)
                    echo "NEXT=nothing. The job is doing the work. Check again later.";;
-      DONE)        echo "FINAL=$OUTDIR/result/relaxed.data"
+      DONE)        for f in "$OUTDIR"/relaxed.data "$OUTDIR"/nvt.data "$OUTDIR"/npt.data; do
+                     [ -f "$f" ] && echo "FINAL=$f" && break
+                   done
                    echo "NEXT=report $OUTDIR/REPORT.md to the user";;
       FAILED)      if [ -f "$OUTDIR/REPORT.md" ]; then
                        echo "NEXT=read $OUTDIR/REPORT.md — it names the failed check and the log"

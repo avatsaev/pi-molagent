@@ -1345,10 +1345,13 @@ check("A42", "water is handed a model, not parameterized", () => {
     "@<TRIPOS>BOND", "     1    1    2 1", "     2    1    3 1", ""].join("\n"));
   const rr = runPlanRaw(env2, [join(wout, "w.mol2"), join(wout, "out")]);
   assert(rr.rc === 0, `water should finish, not ask; got ${rr.rc}:\n${rr.out}`);
-  assert(existsSync(join(wout, "out", "forcefield", "tip4p.data")),
-         "the data file was not delivered");
-  assert(existsSync(join(wout, "out", "forcefield", "settings.lammps")),
+  assert(existsSync(join(wout, "out", "tip4p.data")), "the data file was not delivered");
+  assert(existsSync(join(wout, "out", "settings.lammps")),
          "settings.lammps was not delivered beside it");
+  // Asked for water, get water. No plan, no logs, no working files.
+  const left = readdirSync(join(wout, "out")).sort();
+  assert(left.length === 2,
+         `water produced ${left.length} entries, expected 2: ${left.join(", ")}`);
   rmSync(cd2, { recursive: true, force: true });
   rmSync(wout, { recursive: true, force: true });
   return "files delivered without a question; both models present, charges on O, qdist and shake required";
@@ -1368,13 +1371,13 @@ check("A43", "a system's own settings are used without being asked for", () => {
     try {
       return { rc: 0, out: execFileSync("python3",
         [join(PKG, "skills/lammps-run/scripts/plan.py"), join(out, "tip4p.data"),
-         join(out, "run"), "--mode", "npt", "--cpus", "1"],
+         join(out, "run"), "--mode", "nvt", "--cpus", "1"],
         { env, encoding: "utf8" }) };
     } catch (e) { return { rc: e.status, out: (e.stdout || "") + (e.stderr || "") }; }
   })();
   assert(r.rc === 0, `no flags should be needed, got ${r.rc}:\n${r.out}`);
 
-  const deck = readFileSync(join(out, "run", "work", "in.lammps"), "utf8");
+  const deck = readFileSync(join(out, "run", "in.lammps"), "utf8");
   assert(/^fix\s+\S+\s+all shake/m.test(deck),
          "fix shake is missing — the water would be flexible, and not TIP4P");
   assert(/lj\/cut\/tip4p\/long/.test(deck), "the tip4p pair style is missing");

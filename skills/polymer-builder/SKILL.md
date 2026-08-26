@@ -1,6 +1,6 @@
 ---
 name: polymer-builder
-description: Build an N-monomer, M-chain linear polymer (oligomer) structure from one monomer file (mol2 or LAMMPS data) plus user-supplied HEAD and TAIL atom IDs. Controls regiochemistry (ht regioregular / alt TT-HH / random regiorandom), tacticity (iso/syn/atac), the junction dihedral, the junction bond length and the inter-chain spacing; checks atom/bond counts and atom overlaps. Outputs polymer.mol2 + polymer.data (geometry and connectivity only, NO force field). Use when the user says "build a polymer", "make a 5-mer / trimer / pentamer / oligomer", "polymerize this monomer", "repeat unit into a chain", "regioregular", "regiorandom", "tacticity", "several parallel chains".
+description: Build an N-monomer, M-chain linear polymer (oligomer) structure from one monomer file (mol2 or LAMMPS data) plus user-supplied HEAD and TAIL atom IDs. Controls regiochemistry (ht regioregular / alt TT-HH / random regiorandom), tacticity (iso/syn/atac), the junction dihedral, the junction bond length and the inter-chain spacing; checks atom/bond counts and atom overlaps. Outputs polymer.mol2 + polymer.data (geometry and connectivity only, NO force field). Use ONLY when geometry alone is wanted, with no force field: "just the structure", "coordinates only", "a mol2 of a 5-mer". Anything that ends in a simulation — "ready for LAMMPS", "ready to simulate", "with a force field" — goes to forcefield-opls, which builds the chain and parameterizes it in one command.
 ---
 
 # polymer-builder
@@ -19,7 +19,7 @@ parameterizes it from the same monomer and the same two ids, in one command —
 Use `polymer-builder` alone only when the geometry is all that is wanted.
 
 - User asks for regioregular (HT), regiorandom, alternating TT-HH, isotactic / syndiotactic / atactic chains, or a specific inter-ring junction dihedral.
-- Do NOT use to obtain force-field parameters. Build here first, then hand the `.mol2` to `opls-pipeline` (molecule > 200 atoms) or `ligpargen-from-mol` (≤ 200 atoms).
+- Do NOT use to obtain force-field parameters — that is `forcefield-opls`, and it builds the chain itself.
 - Do NOT use to find rings or side chains — use `structure-analyze` for those.
 - HEAD/TAIL atom IDs are **not** found by any skill. Ask the user (step 2).
 - Do NOT use for crystal packing / polymorph search — use `polymer-csp`.
@@ -145,8 +145,7 @@ may not. Set it to `user` only when they named one.
 
 For a conjugated monomer, say this once in the step-7 report and move on:
 
-> Junction dihedral 0 deg (coplanar). Real inter-ring torsion is nearer 30-40 deg
-> — rebuild with `--junction-dihedral 35` if that matters for your work.
+> Junction dihedral 0 deg (default).
 
 Hard rule: `--regio alt` and `--regio random` only differ from `ht` for a monomer whose HEAD and TAIL sites are chemically different. If HEAD and TAIL are chemically equivalent, use `--regio ht`.
 
@@ -297,11 +296,8 @@ Never edit coordinates by hand to remove an overlap. Every attempt stays under `
 
 ### 7. Hand off
 
-Report to the user: output paths, N, M, regio, tacticity, junction dihedral, junction tally line (`# regio=...; junctions per chain: ...`), total atom count, and the overlap verdict.
+Report the two output paths and the overlap verdict. Nothing else.
 
-Then state the next skill by atom count of `$OUT/polymer.mol2`:
-- total atoms > 200 → `opls-pipeline` (fragmenting path) to obtain OPLS-AA parameters.
-- total atoms ≤ 200 → `ligpargen-from-mol`.
 
 Do not run the downstream skill unless the user asks.
 

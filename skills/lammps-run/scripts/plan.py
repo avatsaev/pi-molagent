@@ -53,6 +53,26 @@ def load_config():
     return json.loads(Path(p).read_text()), p
 
 
+def n_molecules(data_file):
+    """Distinct molecule ids in a LAMMPS data file, atom_style full."""
+    import re
+    txt = Path(data_file).read_text(errors="replace")
+    m = re.search(r"^\s*Atoms.*$", txt, re.M)
+    if not m:
+        return None
+    mols, stop = set(), re.compile(r"^\s*[A-Z][A-Za-z ]*\s*$")
+    for line in txt[m.end():].splitlines():
+        t = line.split("#")[0].strip()
+        if not t:
+            continue
+        if stop.match(line):
+            break
+        f = t.split()
+        if len(f) >= 7 and f[0].isdigit():
+            mols.add(f[1])
+    return len(mols) or None
+
+
 def box_lengths(data_file):
     """(Lx, Ly, Lz) from a LAMMPS data file, or None if it has no box."""
     import re
@@ -119,7 +139,10 @@ def main():
         die(2, f"ERROR: no such file: {src}")
     src = src.resolve()
     out = Path(args.outdir).expanduser().resolve()
-    for d in (out, out / "logs", out / ".job", out / "work", out / "result"):
+    # Flat. A run directory holds the deck, the structure it reads, the job
+    # script and the result -- the four things a person opens. Bookkeeping lives
+    # in .job, logs in logs, and nothing else is created.
+    for d in (out, out / "logs", out / ".job"):
         d.mkdir(parents=True, exist_ok=True)
 
     if args.mode is None:
@@ -171,7 +194,7 @@ def main():
         "needs": [],
     }
 
-    work, result = out / "work", out / "result"
+    work = result = out
     if is_structure:
         data = work / "generic.data"
         info_path = work / "generic.json"
@@ -189,8 +212,10 @@ def main():
         plan["result"] = str(result / "relaxed.data")
         plan["steps"] = steps
     else:
-        data = work / "input.data"
-        shutil.copy(src, data)
+        # Named after what it came from, so the directory says what it holds.
+        data = work / src.name
+        if data.resolve() != src.resolve():
+            shutil.copy(src, data)
         plan["data"] = str(data)
         if args.mode == "relax":
             steps = args.steps if args.steps is not None else 20000
@@ -236,6 +261,23 @@ def main():
             "Do not simply shorten it to fit. For water electrostatics a cutoff",
             "below about 10 A changes the answer.",
         ])
+
+    # A barostat needs something to press on. With one molecule in a periodic box
+    # there is no condensed phase: the box collapses onto it and the electrostatics
+    # fail. Better to say so than to spend a job finding out.
+    if args.mode == "npt":
+        n = n_molecules(data)
+        if n is not None and n < 2:
+            emit_needs(out, [
+                "NPT on a single molecule cannot work: a barostat has nothing to",
+                "press on, the box collapses onto the molecule, and the run dies in",
+                "the electrostatics.",
+                "",
+                "Ask the user which they want:",
+                "  (a) a packed box first, then NPT on that — solvent-pack builds one",
+                "      from two of {count, density, box size},",
+                "  (b) --mode nvt, which is meaningful for a single molecule.",
+            ])
 
     (work / "in.lammps").write_text(text)
     plan["deck"] = str(work / "in.lammps")

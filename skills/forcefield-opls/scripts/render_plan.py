@@ -72,8 +72,9 @@ def render(plan):
         L.append("                 (no N-mer is built. To build one, re-run with")
         L.append("                  --head <id> --tail <id> --n-monomers <N>)")
 
-    route = plan["route"]
-    L.append(f"  route          {route.upper()}  ({plan['route_reason']})")
+    route = plan.get("route", "")
+    reason = plan.get("route_reason")
+    L.append(f"  route          {route.upper()}" + (f"  ({reason})" if reason else ""))
     if route == "fragmented":
         frags = plan["fragments"]
         L.append(f"                 {len(frags)} fragments, parameterized separately then stitched:")
