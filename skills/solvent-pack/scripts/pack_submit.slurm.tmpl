@@ -26,4 +26,7 @@ export NTASKS="${SLURM_NTASKS:-@@NTASKS@@}"
 # Run the packer with the YAML config.  pack.py handles conformer gen
 # (LAMMPS), packing, overlap scan, bond-length check, and writes the
 # packed data file(s) into this directory.
-python3 "@@PACK_PY@@" --config "@@INPUT_YAML@@" --yes
+# --no-submit is not optional: without it the compute node reads the same
+# runner.mode as the login node, submits its own job, and that job submits
+# another. An explicit flag cannot be overridden by a config default.
+python3 "@@PACK_PY@@" --config "@@INPUT_YAML@@" --yes --no-submit

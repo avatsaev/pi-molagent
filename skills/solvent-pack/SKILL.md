@@ -56,8 +56,13 @@ can never be written as a `.data`; asking for that is a hard error naming `force
 parse time. LAMMPS input must be `atom_style full` with Atoms lines `id mol type q x y z`,
 plus `Masses` and the Coeffs sections it needs (`Velocities` is parsed and dropped).
 
-**Output** — `<input stem>_packed<same extension>`, beside the input, unless `--output` says
-otherwise. `num_structures > 1` writes `<stem>_packed_1.<ext>` … `_N.<ext>`.
+**Output** — one folder, `<input stem>_packed/`, created INSIDE the folder the input came
+from. `pentamer/final.lmp` gives `pentamer/final_packed/`. It holds the packed structure
+`<stem>_packed<same extension>` and one subfolder `details/` with the batch script, the
+compute-node YAML, the job log and any conformer harvest. Nothing is written beside the
+input and nothing is written to the working directory. `num_structures > 1` writes
+`<stem>_packed_1.<ext>` … `_N.<ext>` in the same folder. `--output` names the file
+directly and its own folder becomes the run folder.
 
 The box always starts at the origin. No `Velocities` and no image flags are written; the
 packed file is a starting configuration, not an equilibrated one.
@@ -248,7 +253,7 @@ Stated in the report, never asked.
 
 | setting | default | override |
 |---|---|---|
-| output path | `<input stem>_packed<input ext>`, beside the input | `--output` |
+| output path | `<input stem>_packed/<stem>_packed<input ext>`, inside the input's folder | `--output` |
 | output format | the input's format | not overridable |
 | `mode` | inferred from which two of count/density/box are given | `--mode` |
 | `min_dist` (Å) | 2.0 | `--min-dist` |

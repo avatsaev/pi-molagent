@@ -436,12 +436,35 @@ def infer_mode(args):
              "--count, --density, --box-cubic.")
 
 
+def run_dir(input_path, explicit_output):
+    """Where this pack's files go.
+
+    A run gets one folder, and that folder sits inside the folder the input came
+    from: `pentamer/final.lmp` -> `pentamer/final_packed/`. Never a sibling of
+    that folder, and never the working directory, which is wherever the caller
+    happened to be standing.
+
+    An explicit --output names the file, so its own folder is the run folder.
+    """
+    if explicit_output:
+        return os.path.dirname(os.path.abspath(explicit_output)) or os.getcwd()
+    stem, _ = os.path.splitext(os.path.abspath(input_path))
+    return f"{stem}_packed"
+
+
+def details_dir(input_path, explicit_output):
+    """Everything that is not the packed structure: YAML, batch script, logs,
+    conformers. One subfolder, so the run folder holds the structure and a
+    single directory -- the shape forcefield-opls already writes."""
+    return os.path.join(run_dir(input_path, explicit_output), "details")
+
+
 def derive_output(input_path, fmt, explicit):
-    """Output path.  Given explicitly, or <stem>_packed<ext> beside the input."""
+    """Output path.  Given explicitly, or <stem>_packed<ext> in the run folder."""
     if explicit:
         return explicit
     stem, ext = os.path.splitext(os.path.abspath(input_path))
-    return f"{stem}_packed{ext}"
+    return os.path.join(f"{stem}_packed", f"{os.path.basename(stem)}_packed{ext}")
 
 
 def guard_output_format(input_fmt, out_path):
@@ -699,7 +722,8 @@ def run_locally(args):
                      "Load the LAMMPS module for this cluster (see "
                      "binaries.lammps_module in molagent.json) or pass --lammps-cmd.")
 
-        workdir = os.path.join(os.getcwd(), f'conformer_{label}')
+        workdir = os.path.join(details_dir(args.input, args.output),
+                               f'conformer_{label}')
         conformers = harvest_conformers(
             data               = parsed,
             label              = label,
@@ -739,6 +763,7 @@ def run_locally(args):
         else:
             base, ext_ = os.path.splitext(args.output)
             out_name = f"{base}_{s_idx+1}{ext_}"
+        os.makedirs(os.path.dirname(os.path.abspath(out_name)), exist_ok=True)
         if meta is None:
             write_lammps_data(combined, out_name,
                               title=f"LAMMPS data -- solvent-pack {label} "
@@ -766,13 +791,17 @@ def submit_via_slurm(args):
     from slurm_dispatch import (render_slurm, preflight_va_joblimits,
                                 sbatch_submit, DEFAULT_ACCOUNT)
 
-    workdir = os.path.abspath(os.getcwd())
+    workdir = details_dir(args.input, args.output)
+    os.makedirs(workdir, exist_ok=True)
 
     # Always materialise a SANITIZED child YAML for the compute node.
     # The user-facing YAML may carry `submit: true`; on the compute node
     # that would trigger another sbatch submission (infinite chain).
     # We force `submit=false` in the child by dumping from the resolved
-    # args after locally setting args.submit=False.
+    # args after locally setting args.submit=False. The batch script also passes
+    # --no-submit, because a value the dump forgets to write is a value the
+    # child fills in from runner.mode -- and runner.mode says slurm on the
+    # compute node too.
     if args.config:
         print(f"  User YAML: {os.path.abspath(args.config)}")
     label_for_yaml = os.path.splitext(os.path.basename(args.input or 'pack'))[0]
@@ -843,6 +872,7 @@ def _dump_args_to_yaml(args, path):
         ('mem',                   args.mem),
         ('walltime',              args.walltime),
         ('lammps_cmd',            args.lammps_cmd),
+        ('submit',                args.submit),
     ]
     with open(path, 'w') as fh:
         fh.write(f"# solvent-pack YAML auto-emitted at {time.ctime()}\n")
