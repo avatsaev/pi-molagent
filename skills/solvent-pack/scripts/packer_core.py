@@ -24,8 +24,10 @@ import numpy as np
 
 
 # Physical constants
-AVOGADRO = 6.02214076e23
-A3_TO_CM3 = 1.0e-24
+# Canonical home is molio, which is stdlib-only; re-exported here so every
+# existing `from packer_core import ...` keeps working unchanged.
+from molio import (AVOGADRO, A3_TO_CM3,
+                   compute_box_from_density, compute_count_from_density)
 
 
 # ----------------------------------------------------------------------
@@ -351,21 +353,6 @@ def compute_molecule_mass(data):
     for a in data['atoms']:
         total += mass_map.get(a['type'], 0.0)
     return total
-
-
-def compute_box_from_density(mol_masses, counts, density):
-    total_mass_g = sum(c * M for c, M in zip(counts, mol_masses)) / AVOGADRO
-    vol_cm3 = total_mass_g / density
-    vol_A3 = vol_cm3 / A3_TO_CM3
-    side = vol_A3 ** (1.0 / 3.0)
-    return side
-
-
-def compute_count_from_density(mol_mass, density, Lx, Ly, Lz):
-    vol_cm3 = Lx * Ly * Lz * A3_TO_CM3
-    total_mass_g = density * vol_cm3
-    n = total_mass_g * AVOGADRO / mol_mass
-    return max(1, int(round(n)))
 
 
 # ----------------------------------------------------------------------

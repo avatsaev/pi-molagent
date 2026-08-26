@@ -3,7 +3,7 @@ name: solvent-pack
 description: >
   Pack copies of ONE molecule into an orthorhombic box at a target count, density or box
   size. The output format follows the input format. A `.mol2`, `.pdb` or `.xyz` in gives the
-  same format out and is pure geometry — no force field, no LAMMPS, no scheduler. A LAMMPS
+  same format out and is pure geometry — no force field, no LAMMPS. A LAMMPS
   `atom_style full` `.data`/`.lmp` in gives a `.data` out with its force field carried
   through, and can optionally harvest thermally sampled conformers first with a vacuum NVT
   run. Use for "build a solvent box", "pack 500 DME at 0.87 g/cm3", "make a bulk box of this
@@ -39,9 +39,10 @@ The input format decides everything. Establish it before anything else.
 | `.mol2` `.pdb` `.xyz` | same format | none | not used | not used | **unavailable** |
 | `.data` `.lmp` | `.data` | carried through | harvest only | harvest only | available |
 
-**Geometry route** — placement, PBC contact check and writing. Runs here, in seconds.
-Sections marked *LAMMPS route only* do not apply; do not read them, do not resolve
-`binaries.lammps`, do not touch `runner.*`.
+**Geometry route** — placement, PBC contact check and writing. Placement is numpy and
+runs for as long as the molecules are awkward: ten polymer chains take about a minute.
+It goes wherever `runner.mode` says, which is the scheduler on a cluster. Sections marked
+*LAMMPS route only* do not apply; do not read them, do not resolve `binaries.lammps`.
 
 **LAMMPS route** — same packing, plus the force field is merged and carried into the output,
 and a vacuum NVT conformer harvest is available.
@@ -219,8 +220,8 @@ python3 -c "import json,os;c=json.load(open(os.environ['MOLAGENT_EFFECTIVE_CONFI
 python3 "$S/pack.py" --input mol.data --count 500 --density 0.87 --conformers --yes
 ```
 
-Add `--submit` to send it to the scheduler. `--submit` is rejected on the geometry route —
-there is nothing to submit.
+`runner.mode` decides where this runs: `slurm` submits, `local` runs here. `--submit` and
+`--no-submit` override it for one call. Both routes submit — placement is numpy either way.
 
 - Never harvest locally on a login node; the harvest launches LAMMPS.
 - CHECK: the run printed `extracted <n> frames` with `n >= 1`, then `using <m> conformers`.
@@ -260,7 +261,7 @@ Stated in the report, never asked.
 | `conformers` | **false** | `--conformers` (LAMMPS route only) |
 | close-contact scan | 1.5 Å | none |
 | bond-length warning | 2.5 Å | none |
-| `submit` | false | `--submit` (LAMMPS route only) |
+| `submit` | `runner.mode == 'slurm'` | `--submit` / `--no-submit` |
 
 LAMMPS route, harvest only: `conformer_temp` = `min(500, 200 + 50*sqrt(n_heavy))` K ·
 `conformer_count` = `min(count * num_structures, 100)`, hard-capped at 100 ·
@@ -282,9 +283,9 @@ any stage is ≥ 600 K · thermostat damping `100 × dt` · `ntasks` `$SLURM_NTA
   whole by construction.
 - **pdb residue numbers wrap at 9999 and atom serials at 99999** — the format's limit, not
   the packer's. Above that, use mol2.
-- **Geometry packing uses numpy** and is covered by the narrow RULE #0 exception:
-  single-threaded, ≤ 50k atoms, sub-minute on a login node. Larger systems go to the
-  scheduler.
+- **Geometry packing uses numpy**, so it is compute and belongs on a compute node. The
+  narrow RULE #0 exception covers plotting, not this. `runner.mode` sends it to the
+  scheduler; `--no-submit` is for a machine that has none.
 - **Never edit the scripts to hardcode a run.** Every knob is a flag or a YAML key.
 - LAMMPS route, harvest only: conformer T ≥ 1000 K is a hard error (`--allow-extreme-temp`
   bypasses it, and molecules fragment there) · T ≥ 800 K warns · T ≥ 600 K forces dt = 1 fs,
@@ -302,7 +303,6 @@ any stage is ≥ 600 K · thermostat damping `100 × dt` · `ntasks` `$SLURM_NTA
 | `you gave a count but no box and no density` | only one of the three given | ask for one more (step 1) |
 | `input is mol2 ... a LAMMPS data file cannot be written from it` | `.data` output from a geometry input | `forcefield-opls` first |
 | `the conformer harvest ... needs a force field` | `--conformers` on a geometry input | drop it, or parameterize first |
-| `--submit exists for the LAMMPS conformer harvest` | `--submit` on a geometry input | drop it; it runs here in seconds |
 | `[STOP] not attempting this pack` | `phi > 0.30` | put the two options to the user (step 2) |
 | `Triclinic input box detected` | non-zero tilt | input must be rebuilt orthorhombic |
 | `non-orthorhombic Lattice` / `cell angles are ...` | triclinic cell in an xyz/mol2/pdb | same |

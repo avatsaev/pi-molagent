@@ -33,21 +33,27 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
-from packer_core import (
-    AVOGADRO, A3_TO_CM3,
-    parse_lammps_data, center_molecule,
-    molecule_extent, molecule_dimensions, compute_molecule_mass,
-    compute_box_from_density, compute_count_from_density,
-    precheck, pack_molecules, scan_close_contacts, check_bond_lengths,
-    write_lammps_data,
-)
-from conformer_gen import (
-    harvest_conformers, autodetect_lammps_cmd,
-    heavy_atom_temp_cap,
-    DEFAULT_EQUIL_STAGES, DEFAULT_PROD_TEMP, DEFAULT_DUMP_EVERY_PS,
-)
+# Sizing a box and dispatching a job needs only the density arithmetic, which
+# is stdlib. packer_core and conformer_gen both import numpy, and importing
+# numpy is the login-node compute rule, so they are imported inside
+# run_locally() -- the one path that actually runs on a compute node.
+from molio import (AVOGADRO, A3_TO_CM3,
+                   compute_box_from_density, compute_count_from_density)
 import molio
 import feasibility
+
+
+def _runner_mode():
+    """runner.mode from the effective config; 'local' when it is unavailable."""
+    import json
+    path = os.environ.get('MOLAGENT_EFFECTIVE_CONFIG')
+    if not path or not os.path.isfile(path):
+        return 'local'
+    try:
+        with open(path) as fh:
+            return (json.load(fh).get('runner') or {}).get('mode') or 'local'
+    except (OSError, ValueError):
+        return 'local' 
 
 # Fixed so the same input and flags reproduce the same box.  Override with
 # --seed to get a different packing.
@@ -208,12 +214,16 @@ Examples:
                    help='If LAMMPS produces zero frames, silently fall '
                         'back to single geometry (default: hard error).')
 
-    # SLURM / dispatch
+    # SLURM / dispatch. The default follows runner.mode in the config, so a
+    # cluster that says "slurm" gets the scheduler without anyone passing a
+    # flag -- packing a polymer is numpy work on a login node otherwise.
     p.add_argument('--submit', action='store_true',
-                   help='Render slurm.tmpl and sbatch-submit instead of '
-                        'running locally.')
+                   help='Render slurm.tmpl and sbatch-submit. Default when '
+                        'runner.mode is slurm.')
     p.add_argument('--no-submit', action='store_false', dest='submit',
-                   help='Run locally (default).')
+                   help='Run here instead of submitting. Default when '
+                        'runner.mode is local.')
+    p.set_defaults(submit=(_runner_mode() == 'slurm'))
     p.add_argument('--lammps-cmd', default=None,
                    help='LAMMPS command (overrides auto-detect). '
                         'Example: "mpirun -np 8 lmp_mpi".')
@@ -460,6 +470,17 @@ def guard_output_format(input_fmt, out_path):
 
 
 def run_locally(args):
+    from packer_core import (
+        parse_lammps_data, center_molecule,
+        molecule_extent, molecule_dimensions, compute_molecule_mass,
+        precheck, pack_molecules, scan_close_contacts, check_bond_lengths,
+        write_lammps_data,
+    )
+    from conformer_gen import (
+        harvest_conformers, autodetect_lammps_cmd,
+        heavy_atom_temp_cap,
+        DEFAULT_EQUIL_STAGES, DEFAULT_PROD_TEMP, DEFAULT_DUMP_EVERY_PS,
+    )
     # -- Validate basic args --
     if not args.input or not os.path.isfile(args.input):
         sys.exit(f"  [ERR] --input not found: {args.input!r}")
@@ -479,12 +500,6 @@ def run_locally(args):
             f"needs a force field.  The input is {fmt}, which has none.\n"
             f"        Pack the rigid input geometry instead (drop "
             f"--conformers), or parameterize with forcefield-opls first.")
-    if args.submit and fmt != 'lammps':
-        sys.exit(
-            f"  [ERR] --submit exists for the LAMMPS conformer harvest.  "
-            f"Packing a {fmt} is pure geometry and runs here in seconds; "
-            f"there is nothing to submit.")
-
     label = os.path.splitext(os.path.basename(args.input))[0]
 
     # -- Parse input --
@@ -600,6 +615,7 @@ def run_locally(args):
 
     # -- Pre-check: can `count` of them be placed at this min_dist --
     coords = [(a['x'], a['y'], a['z']) for a in parsed['atoms']]
+
     fz = feasibility.assess(coords, counts[0], Lx, Ly, Lz, args.min_dist)
     print()
     print(feasibility.report(fz, counts[0]))
@@ -848,20 +864,6 @@ def _dump_args_to_yaml(args, path):
 def main(argv=None):
     args = resolve_args(argv)
     if args.submit:
-        # The scheduler path exists for the LAMMPS conformer harvest. Packing a
-        # geometry file is pure stdlib+numpy and finishes here in seconds, so
-        # there is nothing to submit. Checked before dispatch, because
-        # submit_via_slurm() never reaches run_locally()'s guards.
-        if args.input and os.path.isfile(args.input):
-            try:
-                fmt = molio.detect_format(args.input)
-            except molio.FormatError as e:
-                sys.exit(f"  [ERR] {e}")
-            if fmt != 'lammps':
-                sys.exit(
-                    f"  [ERR] --submit exists for the LAMMPS conformer "
-                    f"harvest.  Packing a {fmt} is pure geometry and runs here "
-                    f"in seconds; there is nothing to submit.")
         submit_via_slurm(args)
     else:
         run_locally(args)
