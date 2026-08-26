@@ -36,6 +36,12 @@ bash "$S" status <outdir>
 It builds the chain and parameterizes it. Do not run `polymer-builder` first —
 that builds the geometry twice and stops twice.
 
+## Where the output goes
+
+`<outdir>` goes **inside** the folder the input came from:
+`pentamer/pentamer.mol2` gives `pentamer/pentamer_opls/`, never a sibling of
+`pentamer/`.
+
 ## Scope
 
 Run the scripts. Do not reason about what they would produce, lay out routes and

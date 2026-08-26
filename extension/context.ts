@@ -162,8 +162,9 @@ function skillBlock(probe: EnvironmentProbe | null): string[] {
     out.push("    single-molecule-or-box, never write water charges or LJ terms yourself.");
     out.push("  report what a script printed — its paths and verdict — and stop.");
     out.push("    Do not open the files it wrote to explain them.");
-    out.push("  a run goes INSIDE the folder its structure came from: water/npt/,");
-    out.push("    never a sibling of water/.");
+    out.push("  every output directory goes INSIDE the folder its input came from:");
+    out.push("    pentamer/pentamer.mol2 -> pentamer/pentamer_opls/, water/tip4p.data");
+    out.push("    -> water/npt/. Never a sibling of that folder.");
     out.push("  a polymer ready to simulate -> forcefield-opls with --head/--tail/");
     out.push("    --n-monomers: it builds the chain AND parameterizes it. Not polymer-builder,");
     out.push("    which is geometry only and would build it a second time.");
