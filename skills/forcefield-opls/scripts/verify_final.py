@@ -109,7 +109,7 @@ def crosscheck_ligpargen(work, final_lmp, improper_style):
 def verify(outdir):
     outdir = Path(outdir)
     work = outdir / "work"
-    plan = json.loads((outdir / "plan.json").read_text())
+    plan = json.loads((outdir / ".job" / "plan.json").read_text())
     expect = plan["structure"]["atoms"]
     final = work / "final.lmp"
 

@@ -555,7 +555,22 @@ def run_locally(args):
     }]
 
     # -- Pre-check: does one molecule fit the box --
-    precheck(templates, Lx, Ly, Lz)
+    # precheck returns False when a molecule is longer than the shortest box side.
+    # Its verdict used to be discarded, so a 103 A chain asked into an 83 A box
+    # printed a warning and then placed at random forever: no rotation makes it
+    # fit, so every attempt fails and the run never ends.
+    if not precheck(templates, Lx, Ly, Lz) and not args.allow_dense:
+        longest = max(max(t['dimensions']) for t in templates)
+        sys.exit(
+            f"\n  [STOP] the molecule is {longest:.1f} Ang across and the box is "
+            f"{min(Lx, Ly, Lz):.1f} Ang.\n"
+            f"         It does not fit at any rotation, so placement cannot "
+            f"succeed.\n"
+            f"         Ask the user for a lower density or a larger box: at this "
+            f"count the\n"
+            f"         box must be at least {longest:.0f} Ang on its shortest "
+            f"side.\n"
+            f"         --allow-dense forces the attempt anyway.")
 
     # -- Pre-check: can `count` of them be placed at this min_dist --
     coords = [(a['x'], a['y'], a['z']) for a in parsed['atoms']]

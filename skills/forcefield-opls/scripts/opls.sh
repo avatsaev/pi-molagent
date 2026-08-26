@@ -179,8 +179,8 @@ dispatch() {   # $1 = job script, $2 = outdir, $3 = jobid file, $4 = running-sta
     local js=$1 outdir=$2 idfile=$3 state=$4
     case "$MODE" in
       dry-run)
-        printf 'DRY_RUN\n' > "$outdir/STATE"
-        printf 'nothing was submitted; runner.mode=dry-run\n' > "$outdir/STATE.detail"
+        printf 'DRY_RUN\n' > "$outdir/.job/STATE"
+        printf 'nothing was submitted; runner.mode=dry-run\n' > "$outdir/.job/STATE.detail"
         echo "STATE=DRY_RUN  (runner.mode=dry-run — nothing submitted)"
         echo "SUBMIT_CMD would be: ${SUB:-bash} $js"
         echo "----- generated job script -----"
@@ -206,8 +206,8 @@ dispatch() {   # $1 = job script, $2 = outdir, $3 = jobid file, $4 = running-sta
             exit 6
         fi
         printf '%s\n' "$jobid" > "$idfile"
-        printf '%s\n' "$state" > "$outdir/STATE"
-        printf 'job %s queued\n' "$jobid" > "$outdir/STATE.detail"
+        printf '%s\n' "$state" > "$outdir/.job/STATE"
+        printf 'job %s queued\n' "$jobid" > "$outdir/.job/STATE.detail"
         echo "STATE=$state"
         echo "JOB=$jobid"
         ;;
@@ -301,9 +301,9 @@ cmd_plan() {
     # No plan means there was nothing to plan -- water is copied and finished on
     # the spot. Rendering a plan that does not exist would print a traceback over
     # a successful result and leave an empty PLAN.txt behind.
-    if [ "$rc" -eq 0 ] && [ -f "$outdir/plan.json" ]; then
+    if [ "$rc" -eq 0 ] && [ -f "$outdir/.job/plan.json" ]; then
         echo ""
-        python3 "$SCRIPTS/render_plan.py" "$outdir/plan.json" | tee "$outdir/PLAN.txt"
+        python3 "$SCRIPTS/render_plan.py" "$outdir/.job/plan.json" | tee "$outdir/.job/PLAN.txt"
     fi
     return $rc
 }
@@ -314,16 +314,16 @@ cmd_run() {
     [ $# -eq 1 ] || usage
     local OUTDIR PLAN
     OUTDIR=$(cd "$1" 2>/dev/null && pwd) || DIE_CODE=12 die "ERROR: no such directory: $1"
-    PLAN="$OUTDIR/plan.json"
+    PLAN="$OUTDIR/.job/plan.json"
     [ -f "$PLAN" ] || DIE_CODE=12 die "ERROR: no plan.json in $OUTDIR — run 'opls.sh plan' first."
     python3 -c "import json,sys; json.load(open(sys.argv[1]))" "$PLAN" 2>/dev/null || \
         DIE_CODE=12 die "ERROR: $PLAN is not valid JSON. Re-run 'opls.sh plan'."
 
-    local STATE; STATE=$(cat "$OUTDIR/STATE" 2>/dev/null || echo UNKNOWN)
+    local STATE; STATE=$(cat "$OUTDIR/.job/STATE" 2>/dev/null || echo UNKNOWN)
     if [ "$STATE" = "NEEDS_INPUT" ]; then
         DIE_CODE=13 die \
           "ERROR: this plan is incomplete — it is waiting on an answer from the user." \
-          "       Read $OUTDIR/STATE.detail, ask that question, then re-run plan."
+          "       Read $OUTDIR/.job/STATE.detail, ask that question, then re-run plan."
     fi
 
     # A plan describes one exact input. If the file changed since, every atom id
@@ -384,7 +384,7 @@ cmd_status() {
     local OUTDIR; OUTDIR=$(cd "$1" 2>/dev/null && pwd) || {
         echo "STATE=NO_SUCH_DIR"; echo "NEXT=check the path"; exit 0; }
     local STATE JOBID DETAIL LOGNAME
-    STATE=$(cat "$OUTDIR/STATE" 2>/dev/null || echo NO_PLAN)
+    STATE=$(cat "$OUTDIR/.job/STATE" 2>/dev/null || echo NO_PLAN)
     # Water is copied in and finished on the spot: no plan, no job, no STATE.
     # Without this, status reports NO_PLAN and sends the caller back to plan,
     # which copies the same two files again and still writes no STATE.
@@ -400,7 +400,7 @@ cmd_status() {
             return 0
         done
     fi
-    DETAIL=$(cat "$OUTDIR/STATE.detail" 2>/dev/null || echo "")
+    DETAIL=$(cat "$OUTDIR/.job/STATE.detail" 2>/dev/null || echo "")
     JOBID=$(cat "$OUTDIR/.job/jobid" 2>/dev/null || echo "")
     LOGNAME=job
     if [ -z "$JOBID" ]; then
@@ -426,19 +426,19 @@ cmd_status() {
     echo "STATE=$STATE"
     [ -n "$JOBID"  ] && echo "JOB=$JOBID"
     [ -n "$DETAIL" ] && echo "DETAIL=$DETAIL"
-    [ -f "$OUTDIR/plan.json" ] && echo "ROUTE=$(planval "$OUTDIR/plan.json" route)"
+    [ -f "$OUTDIR/.job/plan.json" ] && echo "ROUTE=$(planval "$OUTDIR/.job/plan.json" route)"
 
     case "$STATE" in
       NO_PLAN)     echo "NEXT=run 'opls.sh plan <input> $OUTDIR'  (non-mol2 input: 'opls.sh prep <input> $OUTDIR' first)";;
-      NEEDS_INPUT) echo "NEXT=ask the user the NEED question in $OUTDIR/STATE.detail, then re-run plan";;
+      NEEDS_INPUT) echo "NEXT=ask the user the NEED question in $OUTDIR/.job/STATE.detail, then re-run plan";;
       DRY_RUN)     echo "NEXT=nothing was submitted. Set runner.mode to slurm or local in molagent.json to execute.";;
       PREPARING)   echo "NEXT=nothing. The prep job is converting and identifying the molecule.";;
       PREPARED)    echo "NEXT=run 'opls.sh plan <input> $OUTDIR'";;
-      PLANNED)     echo "NEXT=show $OUTDIR/PLAN.txt to the user; on their go-ahead run 'opls.sh run $OUTDIR'";;
+      PLANNED)     echo "NEXT=show $OUTDIR/.job/PLAN.txt to the user; on their go-ahead run 'opls.sh run $OUTDIR'";;
       SUBMITTED|RUNNING)
                    echo "NEXT=nothing. The job is doing the work. Check again later.";;
-      DONE)        if [ -f "$OUTDIR/forcefield/final.lmp" ]; then
-                     echo "FINAL=$OUTDIR/forcefield/final.lmp"
+      DONE)        if [ -f "$OUTDIR/final.lmp" ]; then
+                     echo "FINAL=$OUTDIR/final.lmp"
                    else
                      # tidy has not run, or this was water, which is copied
                      # straight in and has no final.lmp at all.
@@ -446,9 +446,9 @@ cmd_status() {
                        [ -f "$f" ] && echo "FINAL=$f" && break
                      done
                    fi
-                   echo "NEXT=report $OUTDIR/REPORT.md to the user";;
-      FAILED)      if [ -f "$OUTDIR/REPORT.md" ]; then
-                       echo "NEXT=read $OUTDIR/REPORT.md — it names the failed check and the log"
+                   echo "NEXT=report $OUTDIR/details/REPORT.md to the user";;
+      FAILED)      if [ -f "$OUTDIR/details/REPORT.md" ]; then
+                       echo "NEXT=read $OUTDIR/details/REPORT.md — it names the failed check and the log"
                    else
                        echo "NEXT=read $OUTDIR/logs/prep.log — DETAIL above is the failure"
                    fi;;

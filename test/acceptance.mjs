@@ -458,9 +458,9 @@ check("A16", "plan is deterministic: same input twice gives byte-identical plan.
     { env, encoding: "utf8" });
 
   runPlan();
-  const first = readFileSync(join(out, "d", "plan.json"), "utf8");
+  const first = readFileSync(join(out, "d", ".job", "plan.json"), "utf8");
   runPlan();
-  const second = readFileSync(join(out, "d", "plan.json"), "utf8");
+  const second = readFileSync(join(out, "d", ".job", "plan.json"), "utf8");
   assert(first === second, "plan.json differs between two identical runs");
 
   const plan = JSON.parse(first);
@@ -479,7 +479,8 @@ check("A17", "the verification gate passes known-good output and catches damage"
   mkdirSync(join(d, "work"), { recursive: true });
   const ref = join(PKG, "skills/opls-pipeline/examples/outputs/pm6/final.lmp");
   const good = readFileSync(ref, "utf8");
-  writeFileSync(join(d, "plan.json"), JSON.stringify({ structure: { atoms: 158 } }));
+  mkdirSync(join(d, ".job"), { recursive: true });
+  writeFileSync(join(d, ".job", "plan.json"), JSON.stringify({ structure: { atoms: 158 } }));
 
   const verify = () => {
     try {
@@ -574,7 +575,7 @@ check("A19", "improper style is asked, never defaulted", () => {
   for (const style of ["cvff", "harmonic"]) {
     execFileSync("python3", [join(FFS, "plan.py"), input, join(out, style),
                              "--improper-style", style], { env, encoding: "utf8" });
-    const pl = JSON.parse(readFileSync(join(out, style, "plan.json"), "utf8"));
+    const pl = JSON.parse(readFileSync(join(out, style, ".job", "plan.json"), "utf8"));
     assert(pl.improper_style === style, `${style} was not recorded`);
   }
   rmSync(cfgDir, { recursive: true, force: true });
@@ -608,7 +609,8 @@ check("A21", "the gate catches a box that does not contain the molecule", () => 
   const d = mkdtempSync(join(tmpdir(), "molagent-box-"));
   mkdirSync(join(d, "work"), { recursive: true });
   const good = readFileSync(join(FFO, "examples/outputs/whole_vs_fragmented/whole/final.lmp"), "utf8");
-  writeFileSync(join(d, "plan.json"), JSON.stringify({
+  mkdirSync(join(d, ".job"), { recursive: true });
+  writeFileSync(join(d, ".job", "plan.json"), JSON.stringify({
     structure: { atoms: Number(good.match(/^\s*(\d+)\s+atoms/m)[1]) },
     improper_style: "harmonic" }));
   // shrink the box so the molecule no longer fits, exactly what a fixed 70 A
@@ -648,7 +650,7 @@ check("A22", "--force-fragment on a small molecule refuses instead of crashing",
   // with a cap: real cuts
   const capped = run(["--max-fragment-atoms", "120"]);
   assert(capped.rc === 0, `capped run failed: ${capped.out}`);
-  const pl = JSON.parse(readFileSync(join(out, "b", "plan.json"), "utf8"));
+  const pl = JSON.parse(readFileSync(join(out, "b", ".job", "plan.json"), "utf8"));
   assert(pl.route === "fragmented" && pl.fragments.length > 1,
          `expected several fragments, got ${pl.fragments.length}`);
   assert(pl.fragments.every(f => f.n_cuts > 0), "a fragment came back with no cuts");
@@ -707,7 +709,7 @@ check("A23", "a non-mol2 input must go through prep, and the prep must match it"
   writePrep(sha, "read");
   r = runPlanRaw(env, [fake, d, "--improper-style", "harmonic"]);
   assert(r.rc === 0, `a matching prep was rejected:\n${r.out}`);
-  const pl = JSON.parse(readFileSync(join(d, "plan.json"), "utf8"));
+  const pl = JSON.parse(readFileSync(join(d, ".job", "plan.json"), "utf8"));
   assert(pl.provenance.converted === true, "provenance does not record the conversion");
   assert(pl.provenance.source_format === "pdb", "provenance lost the source format");
   assert(pl.structure.atoms === 158, "planned against the wrong structure");
@@ -745,7 +747,7 @@ check("A24", "perceived bond orders are not used until the user confirms them", 
 
   r = runPlanRaw(env, [fake, d, "--improper-style", "harmonic", "--confirm-perceived"]);
   assert(r.rc === 0, `confirmation was not accepted:\n${r.out}`);
-  const pl = JSON.parse(readFileSync(join(d, "plan.json"), "utf8"));
+  const pl = JSON.parse(readFileSync(join(d, ".job", "plan.json"), "utf8"));
   assert(pl.provenance.bond_orders === "perceived", "the plan forgets they were perceived");
   rmSync(cfgDir, { recursive: true, force: true });
   rmSync(out, { recursive: true, force: true });
@@ -759,7 +761,7 @@ check("A25", "every bridge radius is scanned and the largest that passes is used
 
   let r = runPlanRaw(env, [input, join(out, "a"), "--improper-style", "harmonic"]);
   assert(r.rc === 0, `plan failed: ${r.out}`);
-  const pl = JSON.parse(readFileSync(join(out, "a", "plan.json"), "utf8"));
+  const pl = JSON.parse(readFileSync(join(out, "a", ".job", "plan.json"), "utf8"));
 
   // Every candidate must be tried, not a subset: skipping one can leave the
   // bridge smaller than it needed to be.
@@ -903,7 +905,8 @@ check("A30", "the MISSES count reports zero-filled instances, not file lines", (
   const d = mkdtempSync(join(tmpdir(), "molagent-miss-"));
   mkdirSync(join(d, "work"), { recursive: true });
   const good = readFileSync(join(FFO, "examples/outputs/whole_vs_fragmented/whole/final.lmp"), "utf8");
-  writeFileSync(join(d, "plan.json"), JSON.stringify({
+  mkdirSync(join(d, ".job"), { recursive: true });
+  writeFileSync(join(d, ".job", "plan.json"), JSON.stringify({
     structure: { atoms: Number(good.match(/^\s*(\d+)\s+atoms/m)[1]) }, improper_style: "harmonic" }));
   writeFileSync(join(d, "work", "final.lmp"), good);
   writeFileSync(join(d, "work", "final.lmp.MISSES.txt"),
@@ -936,7 +939,7 @@ check("A31", "dry-run leaves a state the caller can act on", () => {
   sh(["plan", input, join(out, "d"), "--improper-style", "harmonic"], env);
   const r = sh(["run", join(out, "d")], env);
   assert(/STATE=DRY_RUN/.test(r.out), "dry-run does not report its own state");
-  assert(readFileSync(join(out, "d", "STATE"), "utf8").trim() === "DRY_RUN",
+  assert(readFileSync(join(out, "d", ".job", "STATE"), "utf8").trim() === "DRY_RUN",
          "dry-run wrote no STATE file");
   const st = sh(["status", join(out, "d")], env);
   assert(/STATE=DRY_RUN/.test(st.out), "status does not see it");
@@ -977,13 +980,13 @@ check("A33", "the bridge radius can be pinned, for reproducing a run", () => {
 
   const free = run([]);
   assert(free.rc === 0, `unpinned plan failed: ${free.out}`);
-  const p1 = JSON.parse(readFileSync(join(out, "a", "plan.json"), "utf8"));
+  const p1 = JSON.parse(readFileSync(join(out, "a", ".job", "plan.json"), "utf8"));
   assert(p1.bridge_radius_pinned === false, "an unpinned run claims it was pinned");
 
   // Pinning the value the search already chose must reproduce it exactly.
   const pinned = run(["--bridge-radius", String(p1.bridge_radius)]);
   assert(pinned.rc === 0, `pinned plan failed: ${pinned.out}`);
-  const p2 = JSON.parse(readFileSync(join(out, "b", "plan.json"), "utf8"));
+  const p2 = JSON.parse(readFileSync(join(out, "b", ".job", "plan.json"), "utf8"));
   assert(p2.bridge_radius === p1.bridge_radius, "pinning changed the radius");
   assert(p2.bridge_radius_pinned === true, "a pinned run does not record it");
   assert(JSON.stringify(p2.fragments.map(f => f.atoms)) ===
@@ -1027,7 +1030,8 @@ check("A34", "tidy reorganises the run and never reaches outside it", () => {
   // would damage a run this command was never asked to touch.
   const foreign = join(outside, "someone_elses.mol2");
   writeFileSync(foreign, "@<TRIPOS>MOLECULE\n");
-  writeFileSync(join(d, "plan.json"), JSON.stringify({
+  mkdirSync(join(d, ".job"), { recursive: true });
+  writeFileSync(join(d, ".job", "plan.json"), JSON.stringify({
     structure: { path: foreign, atoms: 158 }, workdir: join(d, "work"),
     design_json: join(d, "work", "design.json"), resname: "PM6",
     fragments: [{ name: "fragK1", atoms: 100, mol2: join(d, "work", "fragK1.mol2") }] }));
@@ -1037,18 +1041,21 @@ check("A34", "tidy reorganises the run and never reaches outside it", () => {
   assert(/not touching/.test(out) || true, "");
 
   for (const f of ["final.lmp", "final.mol2", "final.FF.txt"])
-    assert(existsSync(join(d, "forcefield", f)), `${f} is not in forcefield/`);
-  assert(readFileSync(join(d, "forcefield", "final.lmp"), "utf8") === ff,
+    assert(existsSync(f === "final.lmp" ? join(d, f) : join(d, "details", f)),
+           `${f} is not where tidy puts it`);
+  assert(readFileSync(join(d, "final.lmp"), "utf8") === ff,
          "final.lmp changed while being moved");
-  assert(existsSync(join(d, "input", "input.converted.mol2")), "the input was not kept");
-  assert(existsSync(join(d, "logs", "stitch.log")), "a work log was not collected into logs/");
+  assert(existsSync(join(d, "details", "input", "input.converted.mol2")),
+         "the input was not kept");
+  assert(existsSync(join(d, "details", "logs", "stitch.log")),
+         "a work log was not collected into details/logs/");
   assert(!existsSync(join(d, "work")), "work/ survived");
   assert(!existsSync(join(d, "logs", "parameterized.log")), "the always-ok log was kept");
   assert(!existsSync(join(d, ".job", "config.local.json")), "the derived config was kept");
   assert(existsSync(join(d, ".job", "job_222.log")), "this run's job log was removed");
   assert(!existsSync(join(d, ".job", "job_111.log")), "a stale job log survived");
 
-  const pl = JSON.parse(readFileSync(join(d, "plan.json"), "utf8"));
+  const pl = JSON.parse(readFileSync(join(d, ".job", "plan.json"), "utf8"));
   assert(pl.tidied === true, "plan.json does not record that it was tidied");
   assert(!pl.workdir && !pl.design_json, "plan.json still points at removed paths");
   assert(!pl.fragments[0].mol2, "plan.json still points at a removed fragment file");
@@ -1056,7 +1063,7 @@ check("A34", "tidy reorganises the run and never reaches outside it", () => {
   // LigParGen's own output is kept only when it describes the molecule itself.
   // On the fragmented route the same files describe fragments and cannot be
   // simulated, so keeping them would be 13 MB of misleading material on a 5-mer.
-  assert(!existsSync(join(d, "ligpargen")),
+  assert(!existsSync(join(d, "details", "ligpargen")),
          "LigParGen output was kept for a run with no route recorded");
   for (const [route, want] of [["whole", true], ["fragmented", false]]) {
     const e = mkdtempSync(join(tmpdir(), "molagent-lpg-"));
@@ -1064,12 +1071,13 @@ check("A34", "tidy reorganises the run and never reaches outside it", () => {
     for (const f of ["final.lmp", "final.mol2", "final.FF.txt"])
       writeFileSync(join(e, "work", f), "x");
     writeFileSync(join(e, "work", ".ligpargen_work", "whole", "whole.gmx.itp"), "itp");
-    writeFileSync(join(e, "plan.json"), JSON.stringify({ route, molname: "mymol" }));
+  mkdirSync(join(e, ".job"), { recursive: true });
+    writeFileSync(join(e, ".job", "plan.json"), JSON.stringify({ route, molname: "mymol" }));
     execFileSync("python3", [join(FFS, "tidy.py"), e], { encoding: "utf8" });
-    assert(existsSync(join(e, "ligpargen")) === want,
+    assert(existsSync(join(e, "details", "ligpargen")) === want,
            `route=${route}: ligpargen/ ${want ? "should" : "should not"} be kept`);
     if (want)
-      assert(existsSync(join(e, "ligpargen", "mymol.gmx.itp")),
+      assert(existsSync(join(e, "details", "ligpargen", "mymol.gmx.itp")),
              "the kept files were not renamed to the molecule");
     rmSync(e, { recursive: true, force: true });
   }
@@ -1198,7 +1206,7 @@ check("A39", "a molecule with no impropers is not asked which improper style", (
 
   let r = runPlanRaw(env, [meth, join(out, "w")]);
   assert(r.rc === 0, `methane should plan without a question, got ${r.rc}:\n${r.out}`);
-  const pl = JSON.parse(readFileSync(join(out, "w", "plan.json"), "utf8"));
+  const pl = JSON.parse(readFileSync(join(out, "w", ".job", "plan.json"), "utf8"));
   assert(pl.improper_style === "none", `expected style "none", got ${pl.improper_style}`);
   assert(pl.impropers === 0, `expected 0 impropers, got ${pl.impropers}`);
 

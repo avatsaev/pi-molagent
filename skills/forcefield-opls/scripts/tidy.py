@@ -10,14 +10,13 @@ because every intermediate is evidence at that point.
 
 Kept
     REPORT.md PLAN.txt STATE STATE.detail plan.json prep.json
-    forcefield/   final.lmp final.mol2 final.FF.txt
+    final.lmp     the force field, on its own
     ligpargen/    whole route only: LigParGen's own output for the molecule, in
                   all ten formats it writes (GROMACS, CHARMM, OpenMM, Tinker, Q,
                   Desmond, XPLOR, PQR, LAMMPS, BOSS). Not kept on the fragmented
                   route, where those files describe fragments rather than the
                   molecule and cannot be simulated.
-    input/        the mol2 that was actually parameterized
-    logs/         every log, in one place
+    details/      final.mol2, final.FF.txt, the input, every log
     .job/         the scheduler script, ids and job output
 
 Dropped
@@ -49,9 +48,12 @@ def main():
         print(__doc__.strip(), file=sys.stderr)
         return 2
     out = Path(sys.argv[1]).resolve()
-    work, logs, jobd = out / "work", out / "logs", out / ".job"
-    ff, inp = out / "forcefield", out / "input"
-    plan_path = out / "plan.json"
+    # The force field sits at the top. Everything else -- the mol2 and FF.txt it
+    # came with, the input it was made from, every log -- goes into one folder
+    # beside it, so the directory is the answer plus one place to look.
+    work, logs, jobd = out / "work", out / "details" / "logs", out / ".job"
+    ff, inp = out, out / "details" / "input"
+    plan_path = out / ".job" / "plan.json"
 
     if not work.is_dir():
         print("nothing to tidy: no work/ directory")
@@ -63,11 +65,15 @@ def main():
 
     plan = json.loads(plan_path.read_text()) if plan_path.is_file() else {}
     ff.mkdir(exist_ok=True)
-    inp.mkdir(exist_ok=True)
-    logs.mkdir(exist_ok=True)
+    inp.mkdir(parents=True, exist_ok=True)
+    logs.mkdir(parents=True, exist_ok=True)
 
+    # final.lmp is what was asked for; it sits at the top on its own. final.mol2
+    # and final.FF.txt are how it was made, and go with the rest.
+    shutil.move(str(work / "final.lmp"), str(ff / "final.lmp"))
     for d in DELIVERABLES:
-        shutil.move(str(work / d), str(ff / d))
+        if d != "final.lmp" and (work / d).is_file():
+            shutil.move(str(work / d), str(inp.parent / d))
 
     # On the whole route LigParGen ran on the molecule itself, so its output is a
     # ready-made export of it in nine other formats. On the fragmented route the
@@ -76,7 +82,7 @@ def main():
     if plan.get("route") == "whole":
         src = work / ".ligpargen_work" / "whole"
         if src.is_dir():
-            lpg = out / "ligpargen"
+            lpg = inp.parent / "ligpargen"
             lpg.mkdir(exist_ok=True)
             stem = plan.get("molname") or "molecule"
             for f in sorted(src.iterdir()):
@@ -115,7 +121,18 @@ def main():
                 kept_inputs.append(inp / f.name)
         shutil.rmtree(prepared, ignore_errors=True)
 
-    # every log in one place
+    # every log in one place. The run writes into <outdir>/logs while it is going;
+    # those move here too, or the directory it wrote into stays behind holding
+    # them.
+    run_logs = out / "logs"
+    if run_logs.is_dir() and run_logs.resolve() != logs.resolve():
+        for src in sorted(run_logs.iterdir()):
+            if src.is_file():
+                dest = logs / src.name
+                if dest.exists():
+                    dest = logs / f"run_{src.name}"
+                shutil.move(str(src), str(dest))
+
     # "*.log" already matches "*.vmd.log"; globbing both listed those twice and
     # the second move failed on a file that had already been moved.
     for src in sorted(set(work.glob("*.log"))):
@@ -154,7 +171,13 @@ def main():
 
     n = sum(1 for _ in out.rglob("*") if _.is_file())
     print(f"tidied: {n} files remain")
-    print(f"  forcefield/  {'  '.join(DELIVERABLES)}")
+    for leftover in (out / "logs", out / "work", out / "forcefield", out / "input"):
+        try:
+            leftover.rmdir()
+        except OSError:
+            pass
+    print("  final.lmp")
+    print(f"  details/     {'  '.join(d for d in DELIVERABLES if d != 'final.lmp')}  input  logs")
     print(f"  input/       {'  '.join(p.name for p in kept_inputs) or '(none)'}")
     if kept_lpg:
         print(f"  ligpargen/   {kept_lpg} files — the molecule in every format LigParGen writes")

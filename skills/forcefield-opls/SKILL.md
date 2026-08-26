@@ -109,7 +109,7 @@ bash "$S" status <outdir>
 | `PLANNED` | planned, not submitted |
 | `NEEDS_INPUT` | waiting on a user answer; `STATE.detail` has the question |
 | `SUBMITTED` / `RUNNING` | the job is working. Nothing for you to do. |
-| `DONE` | `forcefield/final.lmp` passed every check |
+| `DONE` | `final.lmp` passed every check |
 | `FAILED` | outputs quarantined; `REPORT.md` names the failed check |
 | `VANISHED` | the job left the queue without writing a final state |
 
@@ -246,18 +246,10 @@ A run that passes is filed like this:
 
 ```
 <outdir>/
-  REPORT.md     read this first
-  PLAN.txt      what was decided
-  STATE         DONE
-  plan.json     the frozen contract
-  prep.json     what the input was, and what it was converted from
-  forcefield/   final.lmp  final.mol2  final.FF.txt   <- the answer
-  ligpargen/    whole route only: the molecule as LigParGen wrote it, in all
-                ten formats (GROMACS, CHARMM, OpenMM, Tinker, Q, Desmond,
-                XPLOR, PQR, LAMMPS, BOSS)
-  input/        the mol2 that was actually parameterized
-  logs/         every log, one place
-  .job/         scheduler script, ids and job output
+  final.lmp     the force field — this is the answer
+  details/      final.mol2, final.FF.txt, the input it was made from,
+                every log, and ligpargen/ on the whole route
+  REPORT.md  PLAN.txt  STATE  .job/
 ```
 
 On the fragmented route LigParGen runs once per fragment, so those files describe

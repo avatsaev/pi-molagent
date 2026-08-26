@@ -48,6 +48,7 @@ Outputs:
 import argparse
 import math
 import os
+import tempfile
 import random
 import sys
 from collections import defaultdict
@@ -660,7 +661,9 @@ def main():
                     'for conjugated polymers to avoid steric clash. Ignored '
                     'for syn (alternate 0/180) and atac (random).')
     ap.add_argument('--output-prefix', default=None,
-                    help='output path stem; writes <stem>.mol2 and <stem>.data')
+                    help='output path stem; writes <stem>.mol2')
+    ap.add_argument('--write-data', action='store_true',
+                   help='also write <stem>.data — geometry only, no coefficients')
     args = ap.parse_args()
 
     # Banner — show the defaults the user could override.
@@ -821,16 +824,26 @@ def main():
     os.makedirs(os.path.dirname(os.path.abspath(args.output_prefix)) or '.', exist_ok=True)
     write_mol2(args.output_prefix + '.mol2', all_atoms, all_bonds,
                name=f'{Path(args.monomer).stem}_{args.n_monomers}mer_{args.n_chains}ch_{args.tacticity}')
-    write_data(args.output_prefix + '.data', all_atoms, all_bonds,
-               title=f'{Path(args.monomer).stem}_{args.n_monomers}mer_{args.n_chains}ch_{args.tacticity}')
-    print(f'# wrote {args.output_prefix}.mol2 + {args.output_prefix}.data')
+    # The .data carries no coefficients, so nothing can simulate it and nothing in
+    # this package reads it. It is still written, because the sanity check below
+    # re-reads both files independently and compares them -- that is what catches
+    # a writer bug. Without --write-data it goes to a temporary path and is
+    # removed once the check has used it.
+    _title = f'{Path(args.monomer).stem}_{args.n_monomers}mer_{args.n_chains}ch_{args.tacticity}'
+    if args.write_data:
+        data_path = args.output_prefix + '.data'
+    else:
+        data_path = tempfile.mkstemp(suffix='.data', prefix='polymer_')[1]
+    write_data(data_path, all_atoms, all_bonds, title=_title)
+    print(f'# wrote {args.output_prefix}.mol2'
+          + (f' + {data_path}' if args.write_data else ''))
 
     # Dual-method sanity check: re-read each output file independently and
     # count connected components + atoms. Both should agree with each other
     # and with the requested n_chains × atoms_per_chain.
     print('\n# post-write sanity check (independent re-parse of each file):')
     mol2_atoms_re, mol2_bonds_re = parse_mol2(args.output_prefix + '.mol2')
-    data_atoms_re, data_bonds_re = parse_data(args.output_prefix + '.data')
+    data_atoms_re, data_bonds_re = parse_data(data_path)
 
     def count_components(atoms, bonds):
         adj = defaultdict(set)
@@ -873,6 +886,8 @@ def main():
     else:
         print('#   WARNING: inconsistency — inspect the output files.')
 
+    if not args.write_data:
+        os.unlink(data_path)
 
 if __name__ == '__main__':
     main()

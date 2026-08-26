@@ -45,8 +45,8 @@ exec > >(tee -a "$LOGS/prep.log") 2>&1
 echo "=== prep start: $(date -u +%FT%TZ) on $(hostname) ==="
 echo "input: $IN"
 
-set_state() { printf '%s\n' "$1" > "$OUTDIR/STATE"
-              printf '%s\n' "${2:-}" > "$OUTDIR/STATE.detail"; }
+set_state() { printf '%s\n' "$1" > "$OUTDIR/.job/STATE"
+              printf '%s\n' "${2:-}" > "$OUTDIR/.job/STATE.detail"; }
 fail() { echo ""; echo "FAILED: $1"; set_state FAILED "$1"; exit 1; }
 
 [ -f "$LIGPAR/mol_to_smiles.sh" ] || fail "the ligpargen-from-mol skill is missing from this package:

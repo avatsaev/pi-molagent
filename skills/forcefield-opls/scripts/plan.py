@@ -490,8 +490,10 @@ def resolve_improper_style(args, n_impropers=None):
 # ── state on disk (never in the agent's shell) ───────────────────────────────
 
 def write_state(outdir, state, detail=""):
-    (Path(outdir) / "STATE").write_text(state + "\n")
-    (Path(outdir) / "STATE.detail").write_text(detail.strip() + "\n")
+    d = Path(outdir) / ".job"
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "STATE").write_text(state + "\n")
+    (d / "STATE.detail").write_text(detail.strip() + "\n")
 
 
 def emit_needs(outdir, plan, need_lines):
@@ -948,7 +950,7 @@ def main():
             plan["fragments"] = []
             plan["slurm"] = resolve_slurm(cfg, 1)
             plan["workdir"] = str(work)
-            (outdir / "plan.json").write_text(json.dumps(plan, indent=2) + "\n")
+            (outdir / ".job" / "plan.json").write_text(json.dumps(plan, indent=2) + "\n")
             write_state(outdir, "PLANNED", "route=reuse, stored force field")
             print("STATE=PLANNED")
             print(f"PLAN_JSON={outdir / 'plan.json'}")
@@ -1013,7 +1015,7 @@ def main():
         # a mid-sized fragmented run would take rather than a single fragment's.
         plan["slurm"] = resolve_slurm(cfg, 6)
         plan["workdir"] = str(work)
-        (outdir / "plan.json").write_text(json.dumps(plan, indent=2) + "\n")
+        (outdir / ".job" / "plan.json").write_text(json.dumps(plan, indent=2) + "\n")
         write_state(outdir, "PLANNED",
                     f"relax then parameterize "
                     f"({plan['relax']['target']} overlapping pair(s))")
@@ -1052,7 +1054,7 @@ def main():
     plan["design_json"] = str(design_json)
     plan["workdir"] = str(work)
 
-    (outdir / "plan.json").write_text(json.dumps(plan, indent=2) + "\n")
+    (outdir / ".job" / "plan.json").write_text(json.dumps(plan, indent=2) + "\n")
     write_state(outdir, "PLANNED", f"route={route}, {len(carved)} fragment(s)")
     print("STATE=PLANNED")
     print(f"PLAN_JSON={outdir / 'plan.json'}")

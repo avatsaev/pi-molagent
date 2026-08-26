@@ -17,7 +17,7 @@ OUTDIR=$(cd -- "$OUTDIR" 2>/dev/null && pwd) || {
     echo "       with the compute nodes. Choose one that is." >&2
     exit 2; }
 WORK="$OUTDIR/work"; LOGS="$OUTDIR/logs"; JOBD="$OUTDIR/.job"
-PLAN="$OUTDIR/plan.json"
+PLAN="$OUTDIR/.job/plan.json"
 SCRIPTS="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)" || {
     echo "ERROR: cannot resolve the skill's script directory." >&2; exit 5; }
 SKILLS_ROOT="$(cd -- "$SCRIPTS/../.." && pwd)" || {
@@ -32,8 +32,8 @@ echo "=== forcefield-opls job start: $(date -u +%FT%TZ) ==="
 jq_get() { python3 -c "import json,sys;d=json.load(open('$PLAN'));print(eval(sys.argv[1],{'d':d}))" "$1"; }
 
 set_state() {
-    printf '%s\n' "$1" > "$OUTDIR/STATE"
-    printf '%s\n' "${2:-}"  > "$OUTDIR/STATE.detail"
+    printf '%s\n' "$1" > "$OUTDIR/.job/STATE"
+    printf '%s\n' "${2:-}"  > "$OUTDIR/.job/STATE.detail"
 }
 
 fail() {
@@ -177,7 +177,7 @@ if [ "$ROUTE" = "reuse" ]; then
     fi
     python3 "$SCRIPTS/report.py" "$OUTDIR"
     echo ""
-    echo "=== forcefield-opls job end: $(date -u +%FT%TZ)  STATE=$(cat "$OUTDIR/STATE") ==="
+    echo "=== forcefield-opls job end: $(date -u +%FT%TZ)  STATE=$(cat "$OUTDIR/.job/STATE") ==="
     exit "$VERIFY_RC"
 fi
 STRUCT=$(jq_get "d['structure']['path']")
@@ -352,5 +352,5 @@ else
 fi
 python3 "$SCRIPTS/report.py" "$OUTDIR"
 echo ""
-echo "=== forcefield-opls job end: $(date -u +%FT%TZ)  STATE=$(cat "$OUTDIR/STATE") ==="
+echo "=== forcefield-opls job end: $(date -u +%FT%TZ)  STATE=$(cat "$OUTDIR/.job/STATE") ==="
 exit "$VERIFY_RC"

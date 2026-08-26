@@ -2,7 +2,7 @@
 """
 report.py <outdir>
 
-Write <outdir>/REPORT.md — what was asked for, what was produced, and what was
+Write <outdir>/details/REPORT.md — what was asked for, what was produced, and what was
 verified. Written on success AND on failure; a failed run is the case where a
 report matters most.
 
@@ -39,13 +39,13 @@ def main():
         return 2
     outdir = Path(sys.argv[1]).resolve()
     work, logs = outdir / "work", outdir / "logs"
-    # After a successful run the deliverables move to forcefield/ and work/ is
+    # After a successful run final.lmp sits at the top, the rest in details/, and work/ is
     # removed. A failed run keeps work/ intact. Look in both.
     ffdir = outdir / "forcefield"
     home = ffdir if (ffdir / "final.lmp").is_file() else work
-    plan = json.loads((outdir / "plan.json").read_text())
-    state = (outdir / "STATE").read_text().strip() if (outdir / "STATE").is_file() else "UNKNOWN"
-    detail = (outdir / "STATE.detail").read_text().strip() if (outdir / "STATE.detail").is_file() else ""
+    plan = json.loads((outdir / ".job" / "plan.json").read_text())
+    state = (outdir / ".job" / "STATE").read_text().strip() if (outdir / ".job" / "STATE").is_file() else "UNKNOWN"
+    detail = (outdir / ".job" / "STATE.detail").read_text().strip() if (outdir / ".job" / "STATE.detail").is_file() else ""
 
     L = []
     A = L.append
@@ -183,8 +183,9 @@ def main():
                 A(f"- `{f}` ({human(f.stat().st_size)})")
     A("")
 
-    (outdir / "REPORT.md").write_text("\n".join(L) + "\n")
-    print(f"REPORT={outdir / 'REPORT.md'}")
+    (outdir / "details").mkdir(exist_ok=True)
+    (outdir / "details" / "REPORT.md").write_text("\n".join(L) + "\n")
+    print(f"REPORT={outdir / 'details' / 'REPORT.md'}")
     return 0
 
 
