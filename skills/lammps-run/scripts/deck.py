@@ -58,6 +58,9 @@ pair_modify     mix geometric
 min_style       cg
 minimize        1.0e-6 1.0e-8 {min_steps} {min_steps * 10}
 
+# nocoeff, and deliberately: the numbers above are crude and this file goes to
+# forcefield-opls to be parameterized properly. Writing them out would hand
+# someone a file that looks ready to simulate and is not.
 write_data      {out_data} nocoeff
 print           "RELAX_DONE"
 """
@@ -162,7 +165,11 @@ thermo          {thermo}
 min_style       cg
 minimize        1.0e-6 1.0e-8 {min_steps} {min_steps * 10}
 
-write_data      {out_data} nocoeff
+# A run's output is the next run's input, so it has to carry everything the
+# input carried. `nocoeff` here is what made relax -> npt fail: the coefficients
+# came from the input file, the relaxed file was written without them, and
+# LAMMPS refused the next run with "All pair coeffs are not set".
+write_data      {out_data}
 print           "RELAX_DONE"
 """
 
@@ -201,6 +208,6 @@ thermo_style    custom step temp press pe ke etotal density
 
 run             {steps}
 
-write_data      {out_data} nocoeff
+write_data      {out_data}
 print           "RUN_DONE"
 """
