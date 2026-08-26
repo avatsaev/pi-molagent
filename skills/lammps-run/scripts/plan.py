@@ -36,20 +36,6 @@ def die(code, *msg):
     sys.exit(code)
 
 
-def resolve_outdir(src, outdir_arg, default_name):
-    """Where this run writes.
-
-    Omitted, which is the normal case, it is derived inside the folder the input
-    came from, so a run lands beside its input instead of in whatever directory
-    the caller happened to be standing in. Named explicitly it is used as given:
-    an input can sit in a read-only folder, and choosing the destination is the
-    caller's to make -- same as the packer's --output.
-    """
-    if outdir_arg is None:
-        return src.parent / default_name
-    return Path(outdir_arg).expanduser().resolve()
-
-
 def sha256_of(path):
     h = hashlib.sha256()
     with open(path, "rb") as fh:
@@ -133,10 +119,7 @@ def emit_needs(outdir, lines):
 def main():
     ap = argparse.ArgumentParser(prog="lammps.sh plan")
     ap.add_argument("structure", help=".mol2 (generic cleanup) or .data/.lmp (own force field)")
-    ap.add_argument("outdir", nargs="?", default=None,
-                    help="run directory, created if absent. Default: "
-                         "<structure stem>_<mode> beside the structure. Must be "
-                         "inside the structure's own folder.")
+    ap.add_argument("outdir")
     ap.add_argument("--mode", choices=MODES, default=None)
     ap.add_argument("--temperature", type=float, default=300.0)
     ap.add_argument("--pressure", type=float, default=1.0)
@@ -176,11 +159,7 @@ def main():
     if not src.is_file():
         die(2, f"ERROR: no such file: {src}")
     src = src.resolve()
-    if args.outdir is None and args.mode is None:
-        die(2, "ERROR: give --mode, or name the run directory.",
-               "       Without a mode there is no name to derive: a run folder is",
-               f"       {src.stem}_relax, {src.stem}_nvt or {src.stem}_npt.")
-    out = resolve_outdir(src, args.outdir, f"{src.stem}_{args.mode}")
+    out = Path(args.outdir).expanduser().resolve()
     # Flat. A run directory holds the deck, the structure it reads, the job
     # script and the result -- the four things a person opens. Bookkeeping lives
     # in .job, logs in logs, and nothing else is created.
