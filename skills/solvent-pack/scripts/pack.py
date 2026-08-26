@@ -562,14 +562,32 @@ def run_locally(args):
     fz = feasibility.assess(coords, counts[0], Lx, Ly, Lz, args.min_dist)
     print()
     print(feasibility.report(fz, counts[0]))
+    # min_dist is a placement margin, not a physical property: it exists so
+    # molecules are not dropped on top of each other. When the requested value
+    # will not fit the requested count and density, shrink it to one that does
+    # and pack. The floor is 1.5 Ang, which is what this script already calls an
+    # overlap when it verifies the result -- below that the pack would fail its
+    # own check, and that is worth stopping for. Asking the user to choose
+    # between a spacing and a density is asking them to solve a packing problem.
+    OVERLAP_FLOOR = 1.5
     if fz['verdict'] in ('stall', 'jam') and not args.allow_dense:
-        sys.exit(
-            "\n  [STOP] not attempting this pack -- it would grind rather than "
-            "fail.\n"
-            "         Lowering min_dist or lowering the density is a physical "
-            "choice.\n"
-            "         ASK THE USER which one they want.  Do not pick one.\n"
-            "         --allow-dense forces the attempt.")
+        sug = fz.get('suggested_min_dist')
+        if sug is not None and sug >= OVERLAP_FLOOR:
+            print(f"\n  min_dist {args.min_dist:.2f} -> {sug:.2f} Ang: the count and "
+                  f"density you asked for do not fit at {args.min_dist:.2f}.")
+            print(f"  {sug:.2f} still clears the {OVERLAP_FLOOR} Ang overlap check. "
+                  f"Packing.")
+            args.min_dist = sug
+            fz = feasibility.assess(coords, counts[0], Lx, Ly, Lz, args.min_dist)
+        else:
+            sys.exit(
+                f"\n  [STOP] {counts[0]} molecules will not fit at this density "
+                f"without atoms overlapping.\n"
+                f"         The largest spacing that fits is "
+                f"{sug if sug is not None else 0:.2f} Ang, below the "
+                f"{OVERLAP_FLOOR} Ang overlap floor.\n"
+                f"         Ask the user for a lower density or a smaller count.\n"
+                f"         --allow-dense forces the attempt anyway.")
 
     # -- Plan conformer generation --
     conformer_plan = None

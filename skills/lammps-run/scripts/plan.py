@@ -73,6 +73,23 @@ def n_molecules(data_file):
     return len(mols) or None
 
 
+def interval_steps(text, timestep_fs):
+    """'5ps' / '500fs' / '2000' -> steps. None if it cannot be read.
+
+    The user thinks in time; LAMMPS counts steps. Converting here means the
+    interval they asked for is the interval they get.
+    """
+    t = str(text).strip().lower().replace(" ", "")
+    try:
+        if t.endswith("ps"):
+            return max(1, round(float(t[:-2]) * 1000.0 / timestep_fs))
+        if t.endswith("fs"):
+            return max(1, round(float(t[:-2]) / timestep_fs))
+        return max(1, int(float(t)))
+    except ValueError:
+        return None
+
+
 def box_lengths(data_file):
     """(Lx, Ly, Lz) from a LAMMPS data file, or None if it has no box."""
     import re
@@ -115,6 +132,9 @@ def main():
                     help="MPI ranks to run on. Asked for if not given.")
     ap.add_argument("--dump", action="store_true",
                     help="write a trajectory (dynamics modes only)")
+    ap.add_argument("--dump-every", default=None,
+                    help="trajectory interval: '5ps', '500fs' or a step count. "
+                         "Implies --dump. Default is 100 frames over the run.")
     args = ap.parse_args()
 
     cfg, cfg_path = load_config()
@@ -224,12 +244,18 @@ def main():
             plan["result"] = str(result / "relaxed.data")
         else:
             steps = args.steps if args.steps is not None else 100000
-            dump = str(result / "traj.lammpstrj") if args.dump else None
+            dump = str(result / "traj.lammpstrj") if (args.dump or args.dump_every) else None
+            every = None
+            if args.dump_every:
+                every = interval_steps(args.dump_every, args.timestep)
+                if every is None:
+                    die(2, f"ERROR: cannot read --dump-every {args.dump_every!r}.",
+                           "       Use '5ps', '500fs', or a plain step count.")
             text = deckmod.dynamics(str(data), str(result / f"{args.mode}.data"),
                                     cfg, args.mode, temp=args.temperature,
                                     press=args.pressure, steps=steps,
                                     timestep=args.timestep, seed=args.seed,
-                                    dump=dump, override=override)
+                                    dump=dump, override=override, dump_every=every)
             plan["result"] = str(result / f"{args.mode}.data")
             plan["dump"] = dump
         plan["steps"] = steps

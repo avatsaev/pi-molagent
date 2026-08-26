@@ -168,13 +168,18 @@ print           "RELAX_DONE"
 
 
 def dynamics(data, out_data, cfg, mode, temp=300.0, press=1.0, steps=100000,
-             timestep=1.0, seed=48291, thermo=1000, dump=None, override=None):
+             timestep=1.0, seed=48291, thermo=1000, dump=None, override=None,
+             dump_every=None):
     if mode == "npt":
         ens = (f"fix             run all npt temp {temp} {temp} 100.0 "
                f"iso {press} {press} 1000.0")
     else:
         ens = (f"fix             run all nvt temp {temp} {temp} 100.0")
-    dumpline = (f"dump            tr all custom {max(1, steps // 100)} {dump} "
+    # The interval is the caller's. It used to be steps // 100 -- always a
+    # hundred frames, so "every 5 ps" was not expressible and the request had to
+    # be turned down.
+    every = dump_every if dump_every else max(1, steps // 100)
+    dumpline = (f"dump            tr all custom {every} {dump} "
                 f"id type x y z ix iy iz\ndump_modify     tr sort id"
                 if dump else "")
     return f"""# {mode.upper()} equilibration with the molecule's own force field.
