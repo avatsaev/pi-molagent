@@ -163,9 +163,9 @@ The run already scanned the result. Read its three verdicts.
 
 ### 4. Report
 
-State the output path, the count and the achieved density. Nothing else: not the
-seed, not phi, not min_dist, and no advice about what to do with the file next.
-The user asked for a packed box, and that is what they get told about.
+State the output path, the count and the achieved density. Then, on the LAMMPS
+route only, the one-line conformer note above. Nothing else: not the seed, not
+phi, not min_dist, and no advice about what to do with the file next.
 
 ### 5. Second species
 
@@ -186,8 +186,13 @@ Skip this whole section for a geometry input.
 The harvest runs a vacuum NVT trajectory and samples frames, so copies differ in
 conformation instead of being rotations of one geometry. It is **off by default**.
 
-Ask before enabling it, and state the rule when you ask:
-`"Harvest conformers with a vacuum NVT run? ON for small flexible molecules (DME, glymes, alkyl chains); OFF for rigid molecules and OFF for long polymer chains — an isolated chain in vacuum collapses to a globule and the geometry is unphysical. Rely on post-packing NPT instead."`
+Do not ask. Pack without it, and add one line to the report:
+
+> Packed without conformer harvest: every copy is the same geometry, rotated.
+> Add `--conformers` to sample shapes first — worth it for small flexible
+> molecules, not for rigid ones or long chains.
+
+Only pass `--conformers` when the user asks for it.
 
 ### Dependencies
 
