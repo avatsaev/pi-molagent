@@ -179,7 +179,10 @@ def build_argparser():
         prog="opls.sh plan",
         description="Plan an OPLS-AA force-field build. Submits nothing.")
     ap.add_argument("input", help="structure file (.mol2)")
-    ap.add_argument("outdir", help="output directory (created if absent)")
+    ap.add_argument("outdir", nargs="?", default=None,
+                    help="output directory, created if absent. Default: "
+                         "<input stem>_opls beside the input. Must be inside "
+                         "the input's own folder.")
 
     ap.add_argument("--name", default=None,
                     help="molecule name (default: input basename)")
@@ -415,6 +418,20 @@ def resolve_structure_source(src, outdir, args):
             "",
             "Only once the user has confirmed it, re-run plan with --confirm-perceived")
     return mol2, prov
+
+
+def resolve_outdir(src, outdir_arg, default_name):
+    """Where this run writes.
+
+    Omitted, which is the normal case, it is derived inside the folder the input
+    came from, so a run lands beside its input instead of in whatever directory
+    the caller happened to be standing in. Named explicitly it is used as given:
+    an input can sit in a read-only folder, and choosing the destination is the
+    caller's to make -- same as the packer's --output.
+    """
+    if outdir_arg is None:
+        return src.parent / default_name
+    return Path(outdir_arg).expanduser().resolve()
 
 
 def is_water(atoms):
@@ -809,7 +826,7 @@ def main():
         die(2, f"ERROR: input file not found: {src}")
     src = src.resolve()
 
-    outdir = Path(args.outdir).expanduser().resolve()
+    outdir = resolve_outdir(src, args.outdir, f"{src.stem}_opls")
 
     # Water first, before any directory exists. It needs no run, so it produces
     # no logs, no job, no plan and no working files -- asking for water gets the

@@ -11,7 +11,7 @@ Three commands. The scripts write the deck, submit the job and check the result.
 ```
 S="$MOLAGENT_PKG_ROOT/skills/lammps-run/scripts/lammps.sh"
 
-bash "$S" plan   <structure> <outdir> --mode relax|nvt|npt --cpus N
+bash "$S" plan   <structure> [outdir] --mode relax|nvt|npt --cpus N
 bash "$S" run    <outdir>
 bash "$S" status <outdir>
 ```
@@ -100,7 +100,7 @@ suggests a number based on the atom count.
 
 ## Procedure
 
-1. `bash "$S" plan <structure> <outdir> --mode <mode> --cpus N`
+1. `bash "$S" plan <structure> --mode <mode> --cpus N`
    - exit 0 → go to 2
    - exit 10 → `NEED:` lines. **Put them to the user with `ask_user_question`**, then re-run.
    - exit 2 → bad input; exit 4 → molagent.json incomplete, the message names the key.
@@ -119,6 +119,11 @@ anything is not reported as a success.
 Any failure renames the result to `*.QUARANTINE` and sets `STATE=FAILED`.
 
 ## Outputs
+
+Leave `<outdir>` off. It is derived as `<structure stem>_<mode>` inside the folder
+the structure came from: `water/tip4p.data --mode npt` gives `water/tip4p_npt/`.
+Name one only when the user names a place — a structure can sit in a folder you
+cannot write to, so an explicit path is used exactly as given.
 
 ```
 <outdir>/
