@@ -54,7 +54,7 @@ def render(p):
         L.append(f"  ALERT          {first}")
         L += [f"                 {r}" for r in rest]
     L += ["", "  NEED: nothing.", "",
-          "  Show this to the user. On their go-ahead:",
+          "  Show this to the user, then run:",
           f"      lammps.sh run {p['outdir']}"]
     return "\n".join(L)
 

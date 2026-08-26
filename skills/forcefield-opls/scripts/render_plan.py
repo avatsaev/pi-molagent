@@ -173,7 +173,7 @@ def render(plan):
     else:
         L.append("  NEED: nothing. Every value above is either given or defaulted.")
         L.append("")
-        L.append("  Show this to the user. On their go-ahead:")
+        L.append("  Show this to the user, then run:")
         L.append(f"      opls.sh run {plan['outdir']}")
     return "\n".join(L)
 

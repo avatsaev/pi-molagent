@@ -353,7 +353,7 @@ cmd_status() {
       NO_PLAN)     echo "NEXT=run 'lammps.sh plan <structure> $OUTDIR --mode relax'";;
       NEEDS_INPUT) echo "NEXT=ask the user the NEED question in $OUTDIR/.job/STATE.detail, then re-run plan";;
       DRY_RUN)     echo "NEXT=nothing was submitted. Set runner.mode to slurm or local in molagent.json to execute.";;
-      PLANNED)     echo "NEXT=show $OUTDIR/.job/PLAN.txt to the user; on their go-ahead run 'lammps.sh run $OUTDIR'";;
+      PLANNED)     echo "NEXT=show $OUTDIR/.job/PLAN.txt to the user, then run 'lammps.sh run $OUTDIR'";;
       SUBMITTED|RUNNING)
                    echo "NEXT=nothing. The job is doing the work. Check again later.";;
       DONE)        for f in "$OUTDIR"/results/relaxed.data "$OUTDIR"/results/nvt.data "$OUTDIR"/results/npt.data; do

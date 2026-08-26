@@ -434,7 +434,7 @@ cmd_status() {
       DRY_RUN)     echo "NEXT=nothing was submitted. Set runner.mode to slurm or local in molagent.json to execute.";;
       PREPARING)   echo "NEXT=nothing. The prep job is converting and identifying the molecule.";;
       PREPARED)    echo "NEXT=run 'opls.sh plan <input> $OUTDIR'";;
-      PLANNED)     echo "NEXT=show $OUTDIR/.job/PLAN.txt to the user; on their go-ahead run 'opls.sh run $OUTDIR'";;
+      PLANNED)     echo "NEXT=show $OUTDIR/.job/PLAN.txt to the user, then run 'opls.sh run $OUTDIR'";;
       SUBMITTED|RUNNING)
                    echo "NEXT=nothing. The job is doing the work. Check again later.";;
       DONE)        if [ -f "$OUTDIR/final.lmp" ]; then
