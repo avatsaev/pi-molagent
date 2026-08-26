@@ -25,6 +25,13 @@ with demo mode off, it writes there with demo mode on too.
 
 ## Turning it on
 
+The user normally does this themselves with **`/molagent:demo`**, which turns it
+on in the directory they are working in and tells you so. When that happens you
+have nothing to set up — go straight to *Keeping it on*. `/molagent:demo off`
+and `/molagent:demo status` are theirs too.
+
+Run `on` yourself only when they ask in words rather than by command.
+
 `<workspace>` is the directory the user is working in — the one holding their
 input, not the run directory a skill creates inside it. Seed it with whatever
 they are looking at now, so the viewer has something before the first step:
@@ -67,6 +74,8 @@ The mirror is written under a temporary name and renamed, so a viewer polling
 the file never catches it half-written.
 
 ## Turning it off
+
+The user's `/molagent:demo off` does this. In words:
 
 ```bash
 bash "$S" off
