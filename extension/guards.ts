@@ -220,9 +220,19 @@ const HEADTAIL_ASK =
   `are removed and never on WHICH, and the overlap check passes. Nothing ` +
   `downstream catches it.`;
 
+// A flag carries a value when something follows it that is not another flag.
+// The value may be bare (--head 182), quoted (--head "182"), joined
+// (--head=182) or a shell variable (--head "$HEAD"), which is how a caller that
+// set HEAD=182 earlier in the same script writes it. Matching digits alone
+// rejected that last spelling and blocked a command whose ids were already the
+// user's, which is the one thing this guard exists to protect.
+function carriesValue(cmd: string, flag: string): boolean {
+  return new RegExp(`${flag}[=\\s]+(?!-)\\S`).test(cmd);
+}
+
 function checkPolymerHeadTail(cmd: string): GuardVerdict | null {
-  const head = /--head[=\s]+"?\d+"?/.test(cmd);
-  const tail = /--tail[=\s]+"?\d+"?/.test(cmd);
+  const head = carriesValue(cmd, "--head");
+  const tail = carriesValue(cmd, "--tail");
 
   // Only when the script is being RUN. Naming it — ls, cat, grep — is not a
   // polymer request, and blocking that costs a round trip and explains nothing.
@@ -241,7 +251,7 @@ function checkPolymerHeadTail(cmd: string): GuardVerdict | null {
   // means the remaining ids are about to be supplied from somewhere, and the
   // only permitted somewhere is the user.
   if (/forcefield-opls\/scripts\//.test(cmd)) {
-    const nmon = /--n-monomers[=\s]+"?\d+"?/.test(cmd);
+    const nmon = carriesValue(cmd, "--n-monomers");
     const given = [head, tail, nmon].filter(Boolean).length;
     if (given === 0 || given === 3) return null;
     const missing = [!head && "--head", !tail && "--tail", !nmon && "--n-monomers"]
