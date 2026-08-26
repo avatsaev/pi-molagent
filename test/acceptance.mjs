@@ -1420,6 +1420,11 @@ check("A44", "routing that the model gets wrong is in the injected block", () =>
   const i = block.indexOf("SKILLS ready");
   assert(i !== -1, "no skill list in the injected block");
   const after = block.slice(i);
+  // A name with no address is a filesystem scan waiting to happen: measured,
+  // the model picked a skill from the list above and ran `find / -iname
+  // SKILL.md` to locate it.
+  assert(/SKILL\.md — read it there, never search for it/.test(after),
+         "the block does not say where a skill lives");
   assert(/water -> forcefield-opls/.test(after), "water is not routed in the block");
   assert(/opls\.sh water/.test(after), "the command is not named");
   assert(/[Nn]ever ask which water model/.test(after), "the block does not forbid the question");

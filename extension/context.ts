@@ -140,12 +140,18 @@ function siteBlock(cfg: MolagentConfig, userCfg: Record<string, any>): string[] 
 }
 
 /** Part C — readiness, naming the exact key that blocks each skill. */
-function skillBlock(probe: EnvironmentProbe | null): string[] {
+function skillBlock(probe: EnvironmentProbe | null, skillsRoot: string): string[] {
   if (!probe) return ["SKILLS  environment not probed — run /molagent:doctor"];
   const ready   = probe.skills.filter(s => s.status === "ready").map(s => s.skill);
   const blocked = probe.skills.filter(s => s.status !== "ready");
 
   const out = [`SKILLS ready (${ready.length}): ${ready.join(", ") || "none"}`];
+
+  // A name with no address is what a filesystem scan looks like. The list above
+  // is names only, so a model that has decided on one and wants to read it has
+  // nowhere to go and falls back to `find /`, which walks the whole disk before
+  // reaching an answer that was known all along.
+  out.push(`  each is ${skillsRoot}/<name-above>/SKILL.md — read it there, never search for it.`);
 
   // A bare name list is all the model has when a request arrives -- a skill's
   // own description is not read until it opens the file, which is after it has
@@ -243,7 +249,7 @@ export function buildContextBlock(
   lines.push("  * = built-in default, NOT from this user's config. Verify before relying on it.");
 
   lines.push("");
-  lines.push(...skillBlock(probe));
+  lines.push(...skillBlock(probe, join(pkgRoot, "skills")));
 
   lines.push("");
   lines.push(...ASK_DIRECTIVE);
