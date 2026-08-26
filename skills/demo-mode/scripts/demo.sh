@@ -77,7 +77,23 @@ case "$cmd" in
         [ -f "$2" ] || { echo "ERROR: no such file: $2" >&2; exit 2; }
         mirror "$(cd "$(dirname "$2")" && pwd)/$(basename "$2")" "$ws"
     else
-        echo "DEMO=empty  (nothing seeded yet; the next finished step fills it)"
+        # A viewer needs a file to open. Turning demo mode on and leaving nothing
+        # there means opening the viewer is the next thing that fails, so when
+        # the workspace holds exactly one structure that is plainly the one being
+        # looked at, show it. More than one is a choice, and it is not ours.
+        seeds=()
+        while IFS= read -r c; do seeds+=("$c"); done < <(
+            find "$ws" -maxdepth 1 -type f \
+                 \( -iname '*.mol2' -o -iname '*.data' -o -iname '*.lmp' \) \
+                 ! -name "$DEMO" 2>/dev/null | sort)
+        if [ "${#seeds[@]}" -eq 1 ]; then
+            mirror "${seeds[0]}" "$ws"
+        elif [ "${#seeds[@]}" -eq 0 ]; then
+            echo "DEMO=empty  (no structure here yet; the next finished step fills it)"
+        else
+            echo "DEMO=empty  (${#seeds[@]} structures here — name one:"
+            echo "             /molagent:demo <file>)"
+        fi
     fi
     ;;
 

@@ -22,7 +22,7 @@
  */
 
 import { readFileSync, existsSync } from "node:fs";
-import { join } from "node:path";
+import { join, dirname } from "node:path";
 import type { MolagentConfig } from "./config.js";
 import type { EnvironmentProbe } from "./env-check.js";
 
@@ -222,12 +222,26 @@ const ASK_DIRECTIVE = [
  * Assemble the full block. `probe` may be null when the environment has not
  * been probed yet; the block still renders, saying so.
  */
+/** Nearest ancestor of `dir` holding the demo-mode marker, or null. */
+function demoWorkspace(dir: string | undefined): string | null {
+  if (!dir) return null;
+  let d = dir;
+  for (let i = 0; i < 40; i++) {
+    if (existsSync(join(d, ".demo_mode"))) return d;
+    const up = dirname(d);
+    if (up === d) return null;
+    d = up;
+  }
+  return null;
+}
+
 export function buildContextBlock(
   cfg: MolagentConfig,
   probe: EnvironmentProbe | null,
   pkgRoot: string,
   configSource: string | null,
   userConfig: Record<string, unknown> = {},
+  cwd?: string,
 ): string {
   const lines: string[] = [];
 
@@ -261,6 +275,16 @@ export function buildContextBlock(
     "  the allocation check returned FULL or UNPARSEABLE.",
     "MORE ON DEMAND — /molagent:doctor · /hpc · /lammps · /gaussian",
   ]);
+
+  // Demo mode is a standing instruction, and a message sent once when it was
+  // switched on is not where a model looks ten turns later. Measured: the
+  // command's message arrived intact and the mirror was still never refreshed.
+  // The block is rebuilt every turn, so the reminder belongs here -- and only
+  // when the marker is actually present, which costs nothing the rest of the time.
+  const demoWs = demoWorkspace(cwd);
+  if (demoWs) {
+    lines.push(`DEMO MODE ON — after every step that writes a structure, run \`bash "${join(pkgRoot, "skills", "demo-mode", "scripts", "demo.sh")}" update <that file>\`, then report only its DEMO= line.`);
+  }
 
   return lines.join("\n");
 }

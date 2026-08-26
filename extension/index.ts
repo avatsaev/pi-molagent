@@ -221,7 +221,7 @@ export default function molagentExtension(pi: ExtensionAPI) {
     // reach the model automatically. Everything a weak model needs in order to
     // act correctly must be in context BEFORE it acts; advertising a slash
     // command it will never invoke is not delivery.
-    const content = buildContextBlock(cfg, probe, pkgRoot, sourceFile, userConfig);
+    const content = buildContextBlock(cfg, probe, pkgRoot, sourceFile, userConfig, _ctx?.cwd);
 
     // If MOLAGENT_PROFILE loaded a profile, append it to the system prompt
     // (parallel to AGENTS.md context — pi will not auto-discover .pi/about.md).
