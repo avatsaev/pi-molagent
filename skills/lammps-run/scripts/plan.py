@@ -269,41 +269,29 @@ def main():
     # A cutoff longer than half the shortest box side is not a setting LAMMPS
     # will accept: every pair would be counted more than once. Catching it here
     # means a clear sentence instead of a failed job.
+    # Alerts, not gates. Something being off is worth saying; it is not a reason
+    # to refuse a run the user asked for. Only a run that cannot exist at all --
+    # no mode, no force field -- stops before this point.
+    alerts = []
+
     cut = deckmod.longest_cutoff(text)
     box = box_lengths(data)
     if cut and box and cut > min(box) / 2:
-        emit_needs(out, [
-            f"The cutoff is {cut} A but the shortest box side is {min(box):.2f} A,",
-            f"so the largest cutoff this box can take is {min(box) / 2:.2f} A.",
-            "",
-            "LAMMPS will refuse this: a cutoff beyond half the box counts the same",
-            "pair more than once.",
-            "",
-            "Ask the user which they want:",
-            "  (a) a bigger box — for water, 10-12 A of cutoff needs at least a",
-            f"      {2 * 12.0:.0f} A box, so pack more molecules at the density they want,",
-            "  (b) a shorter cutoff, if the physics of their system allows it.",
-            "",
-            "Do not simply shorten it to fit. For water electrostatics a cutoff",
-            "below about 10 A changes the answer.",
-        ])
+        alerts.append(
+            f"cutoff {cut} A exceeds half the shortest box side "
+            f"({min(box) / 2:.2f} A): an atom can see the same neighbour through "
+            f"two periodic images. LAMMPS usually still runs it. A shorter cutoff "
+            f"via --settings, or more molecules, removes it.")
 
-    # A barostat needs something to press on. With one molecule in a periodic box
-    # there is no condensed phase: the box collapses onto it and the electrostatics
-    # fail. Better to say so than to spend a job finding out.
     if args.mode == "npt":
-        n = n_molecules(data)
-        if n is not None and n < 2:
-            emit_needs(out, [
-                "NPT on a single molecule cannot work: a barostat has nothing to",
-                "press on, the box collapses onto the molecule, and the run dies in",
-                "the electrostatics.",
-                "",
-                "Ask the user which they want:",
-                "  (a) a packed box first, then NPT on that — solvent-pack builds one",
-                "      from two of {count, density, box size},",
-                "  (b) --mode nvt, which is meaningful for a single molecule.",
-            ])
+        nmol = n_molecules(data)
+        if nmol is not None and nmol < 2:
+            alerts.append(
+                "NPT on a single molecule: a barostat has nothing to press on, so "
+                "the box collapses and the run usually dies in the electrostatics. "
+                "--mode nvt is the meaningful one for one molecule.")
+
+    plan["alerts"] = alerts
 
     (work / "in.lammps").write_text(text)
     plan["deck"] = str(work / "in.lammps")
@@ -312,24 +300,11 @@ def main():
     # a statement about this molecule, and the right number depends on system
     # size and on what the queue will give -- too many ranks on a small system is
     # slower than fewer, and asking for more than the allocation is a hard fail.
+    # A number, not a question. Roughly one rank per 200 atoms: below that the
+    # communication costs more than the work. --cpus overrides it.
     if args.cpus is None:
-        atoms = plan["atoms"]
-        suggest = max(1, min(16, atoms // 200 or 1))
-        cfg_n = ((cfg.get("runner") or {}).get("local") or {}).get("ntasks")
-        emit_needs(out, [
-            "How many CPUs should this run use?",
-            "",
-            f"  this system is {atoms} atoms, mode {args.mode}",
-            f"  a reasonable starting point is {suggest} "
-            f"(roughly one rank per 200 atoms)"
-            + (f"; molagent.json suggests {cfg_n}" if cfg_n else ""),
-            "",
-            "More ranks is not automatically faster: below a few hundred atoms per",
-            "rank the communication costs more than the work. The job requests exactly",
-            "this many, so asking for more than the queue will give fails outright.",
-            "",
-            "Re-run with --cpus N.",
-        ])
+        args.cpus = max(1, min(16, plan["atoms"] // 200 or 1))
+        plan["cpus_auto"] = True
 
     runner = (cfg.get("runner") or {})
     s = (runner.get("slurm") or {})

@@ -126,6 +126,17 @@ def render(plan):
                     if prov["bond_orders"] == "perceived" else "  (read from the file)"))
         if prov.get("net_charge") is not None:
             L.append(f"  net charge     {prov['net_charge']}  (from prep)")
+    for a in (plan.get("alerts") or []):
+        words, line, wrapped = a.split(), "", []
+        for w in words:
+            if len(line) + len(w) + 1 > 60:
+                wrapped.append(line); line = w
+            else:
+                line = f"{line} {w}".strip()
+        if line:
+            wrapped.append(line)
+        L.append(f"  ALERT          {wrapped[0]}")
+        L += [f"                 {r}" for r in wrapped[1:]]
     L.append(f"  molname        {plan['molname']}")
     L.append(f"  resname        {plan['resname']}")
     L.append(f"  charge model   {plan['charge_model']}  {tag(plan.get('charge_model_source'))}")

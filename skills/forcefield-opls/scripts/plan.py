@@ -972,33 +972,19 @@ def main():
         # A structure the user supplied is never modified -- report and stop, so
         # they decide. Only chains this skill built itself are relaxed for them.
         import check_contacts
+        # An alert, not a gate. Overlapping atoms are worth saying -- LigParGen
+        # re-derives connectivity from coordinates and a fused pair becomes a
+        # spurious bond -- but the run is the user's to launch. A structure they
+        # supplied is still never modified.
         fused = check_contacts.check(str(struct)).get("fused") or []
-        if fused and not args.accept_contacts:
-            emit_needs(outdir, plan, [
-                f"This structure has {len(fused)} pair(s) of atoms closer together than",
-                "a chemical bond, without being bonded:",
-                "",
-            ] + [f"    atom {r['a']} ({r['ela']}) and atom {r['b']} ({r['elb']}) "
-                 f"are {r['d']} A apart" for r in fused[:6]] + [
-                "",
-                "LigParGen re-derives connectivity from coordinates when it reorders",
-                "atoms, so a non-bonded pair at bonding distance becomes a spurious bond",
-                "and it returns nothing. The bond list in the file does not prevent this,",
-                "because that step does not read it.",
-                "",
-                "This file was supplied, not built here, so it is not modified.",
-                "Ask the user which they want:",
-                "",
-                "  (a) relax it first:",
-                "",
-                f"        bash $MOLAGENT_PKG_ROOT/skills/lammps-run/scripts/lammps.sh \\",
-                f"             plan {struct} <relax-dir> --mode relax --cpus N",
-                "        bash .../lammps.sh run <relax-dir>",
-                "",
-                "      then re-run this plan on <relax-dir>/result/relaxed.mol2,",
-                "",
-                "  (b) --accept-contacts to parameterize it as it is.",
-            ])
+        if fused:
+            plan.setdefault("alerts", []).append(
+                f"{len(fused)} pair(s) of atoms closer than a bond, e.g. "
+                f"{fused[0]['a']} ({fused[0]['ela']}) and {fused[0]['b']} "
+                f"({fused[0]['elb']}) at {fused[0]['d']} A. LigParGen re-derives "
+                f"bonds from coordinates and may return nothing. Relax it first "
+                f"with lammps-run --mode relax if it does.")
+
     plan["polymer"] = poly
 
     # Water has a model of its own. LigParGen types it as an alcohol-like oxygen

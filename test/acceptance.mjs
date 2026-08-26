@@ -1151,12 +1151,14 @@ check("A38", "lammps-run asks for CPUs and refuses invented dynamics", () => {
   let r = run(mol2, join(out, "a"));
   assert(r.rc === 10 && /Which run is this/.test(r.out), "no mode did not ask");
 
-  // CPU count is never assumed: too many ranks on a small system is slower, and
-  // more than the allocation is a hard failure. molagent.json's ntasks is a site
-  // convenience, not a statement about this molecule.
+  // CPUs are a number the script works out — roughly one rank per 200 atoms —
+  // not a question. Being asked to retype a figure the script just computed is
+  // standing in the way.
   r = run(mol2, join(out, "b"), "--mode", "relax");
-  assert(r.rc === 10 && /How many CPUs/.test(r.out), "CPUs were defaulted");
-  assert(!/^\s*"ntasks": 4/m.test(r.out), "silently took the config value");
+  assert(r.rc === 0, `relax should not stop to ask about CPUs:\n${r.out}`);
+  const auto = JSON.parse(readFileSync(join(out, "b", "plan.json"), "utf8"));
+  assert(auto.cpus_auto === true, "the plan does not record that CPUs were chosen for the user");
+  assert(auto.slurm.ntasks >= 1, "no CPU count was set");
 
   // Dynamics on a .mol2 would be a trajectory computed from invented numbers.
   r = run(mol2, join(out, "c"), "--mode", "nvt", "--cpus", "2");
@@ -1229,9 +1231,12 @@ check("A40", "a chain the skill built is relaxed; one the user supplied is not",
   const defer = src.indexOf('plan["route"] = "deferred"');
   assert(gate !== -1 && defer > gate, "the deferral does not follow the check");
 
-  // Supplied by the user -> never modified. That path still stops and explains.
-  assert(/This file was supplied, not built here, so it is not modified\./.test(src),
-         "a user-supplied structure is not protected");
+  // Supplied by the user -> never modified, but not blocked either. Overlaps are
+  // reported as an alert and the run is still the user's to launch.
+  assert(/plan\.setdefault\("alerts", \[\]\)/.test(src),
+         "a supplied structure with overlaps does not raise an alert");
+  assert(!/emit_needs\(outdir, plan, \[\s*\n?\s*f?"This structure has/.test(src),
+         "a supplied structure still blocks instead of alerting");
 
   // The job relaxes, then runs the ordinary design -- not the whole->fragment
   // fallback, which would force a small basis to fragment when it should not.

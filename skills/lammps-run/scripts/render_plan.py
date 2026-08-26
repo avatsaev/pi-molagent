@@ -10,6 +10,18 @@ WHAT = {"relax": "minimise the geometry",
         "npt":   "equilibrate at fixed pressure"}
 
 
+def _wrap(text, width=60):
+    out, line = [], ""
+    for w in text.split():
+        if len(line) + len(w) + 1 > width:
+            out.append(line); line = w
+        else:
+            line = f"{line} {w}".strip()
+    if line:
+        out.append(line)
+    return out
+
+
 def render(p):
     L = [f"PLAN   {Path(p['input']['path']).name}  ->  {p['outdir']}", ""]
     L.append(f"  mode           {p['mode'].upper()} — {WHAT.get(p['mode'], '')}")
@@ -28,6 +40,8 @@ def render(p):
     L.append(f"  steps          {p['steps']}")
     if p["mode"] != "relax":
         L.append(f"  temperature    {p['temperature']} K")
+    if p.get("cpus_auto"):
+        L.append(f"  cpus           {p['slurm']['ntasks']}  (auto, ~1 per 200 atoms; --cpus to set)")
     L.append(f"  result         {p['result']}")
     s = p["slurm"]
     if s["mode"] == "slurm":
@@ -35,6 +49,10 @@ def render(p):
         L.append(f"  slurm          1 job  {who}  {s['mem']}  {s['time']}  {s['ntasks']} task(s)")
     else:
         L.append(f"  runner         {s['mode']} (no scheduler)")
+    for a in (p.get("alerts") or []):
+        first, *rest = _wrap(a)
+        L.append(f"  ALERT          {first}")
+        L += [f"                 {r}" for r in rest]
     L += ["", "  NEED: nothing.", "",
           "  Show this to the user. On their go-ahead:",
           f"      lammps.sh run {p['outdir']}"]
