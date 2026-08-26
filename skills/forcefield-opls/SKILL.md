@@ -44,6 +44,10 @@ genuinely the user's the script stops and prints the question — relay that and
 nothing else. Asked for a file, produce the file: do not run it, do not
 equilibrate it, do not pick a temperature, do not ask whether they meant a box.
 
+Report what the script printed — its paths and its verdict — and stop. Do not
+open the files it wrote to explain what is in them, and do not carry a fact from
+one skill's output into a comment about another.
+
 ## Procedure
 
 ### 1. Prep — only when the input is not a `.mol2`

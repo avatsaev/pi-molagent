@@ -25,6 +25,10 @@ nothing else. Run only the mode the user named, and stop. Do not chain a second 
 afterwards, do not equilibrate on your own initiative, do not suggest what to run
 next.
 
+Report what the script printed — its paths and its verdict — and stop. Do not
+open the files it wrote to explain what is in them, and do not carry a fact from
+one skill's output into a comment about another.
+
 ## When to use
 
 - A built polymer has atoms on top of each other and cannot be parameterized → `--mode relax`.
