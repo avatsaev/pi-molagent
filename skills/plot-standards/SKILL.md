@@ -537,7 +537,7 @@ Built by: <generator script path> at <timestamp>
   labels; no panel labels (a)/(b)/(c); no background tint. Numbers are allowed
   only where they ARE the data: heatmap cell values, stacked-bar segment
   percentages, R / R² in a scatter title.
-- **Ask before annotating.** If an annotation seems useful, ask in chat first,
+- **Ask before annotating.** If an annotation seems useful, ask first,
   verbatim: "Do you want me to add the annotation '<text>' at <location>?
   Answer yes or no." Add it only on `yes`.
 - **Never open a rendered image to check styling.** Do not `Read` a PNG or PDF
