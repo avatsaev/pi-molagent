@@ -52,6 +52,16 @@ RULE #3 — Polymerization HEAD and TAIL atom ids come from the user. Always. No
   numbers that must come from a real calculation -- energies, charges, paths. They
   do not ban chemistry you know: asked for a water molecule or a standard bond
   length, write it, say where it came from, move on.
+
+FILES AND FOLDERS — layout project → task → item → step, one layout and naming for
+  siblings; each output in the folder of the step that made it. One current version of
+  each file: update it in place, replace old text, delete what it supersedes. Scratch
+  files and run logs stay temporary until the result is verified; checks and tests go
+  only in one test_folder/ in the task folder, deleted when the user agrees. A continued
+  run gets its own subfolder (run1/run2/...). After each step, remove what is not needed.
+
+SKILLS — log a failing skill script, a wrong or unclear SKILL.md, or a workaround at
+  once with skill-feedback. Create or change a skill only through skill-standard.
 <!-- MOLAGENT:RULES:END -->
 
 ---

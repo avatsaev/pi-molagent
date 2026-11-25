@@ -43,6 +43,27 @@ const FORBIDDEN_IMPORTS =
 
 const PYTHON_INVOCATION = /\bpython3?\b/;
 
+// ─── failed skill scripts ─────────────────────────────────────────────────────
+// A failing skill script is a problem worth keeping, so the result the model reads
+// says to log it while the details are at hand. Exit 10 is a NEED question, part of
+// normal work; skill-feedback and skill-standard fail as part of their own output.
+const SKILL_SCRIPT = /skills\/([a-z0-9-]+)\/scripts\//;
+
+function skillFailureNote(event: any, cmd: string, output: string) {
+  const m = SKILL_SCRIPT.exec(cmd);
+  if (!m || m[1] === "skill-feedback" || m[1] === "skill-standard") return undefined;
+  const code = /exited with code (\d+)/.exec(output)?.[1];
+  if (code === "10" || !(event.isError || (code && code !== "0"))) return undefined;
+  return {
+    content: [...(event.content ?? []), {
+      type: "text" as const,
+      text: `[molagent] a script of ${m[1]} failed. If the skill is at fault (not a NEED, ` +
+        `not a wrong input), log it now: python3 $MOLAGENT_PKG_ROOT/skills/skill-feedback/` +
+        `scripts/skill_feedback.py summary ${m[1]}, then seen or add (skill-feedback).`,
+    }],
+  };
+}
+
 // ─── Extension factory ────────────────────────────────────────────────────────
 
 export default function molagentExtension(pi: ExtensionAPI) {
@@ -143,6 +164,7 @@ export default function molagentExtension(pi: ExtensionAPI) {
         jobWatch = createJobWatch(pi, m => { if (ctx.hasUI) ctx.ui.notify(m, "info"); });
       }
       jobWatch.noteResult(cmd, output);
+      return skillFailureNote(event, cmd, output);
     } catch (e: any) {
       if (ctx.hasUI) ctx.ui.notify(`job watch hook failed: ${e?.message ?? e}`, "error");
     }

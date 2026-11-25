@@ -86,7 +86,12 @@ const SKILL_REQUIREMENTS: Record<string, string[]> = {
   // jobs run fine. lammps stays, since the replay stages need it resolved.
   "dihedral-fit-pipeline":     ["lammps"],
   "plot-standards":            [],
-  "find-skills":               [],
+  // Crystal structure prediction: an OPLS dimer field (LigParGen in apptainer,
+  // VMD) and LAMMPS relaxations; VASP is loaded inside its own job scripts.
+  "polymer-csp":               ["apptainer", "vmd", "lammps"],
+  // Writing skills and logging their problems: stdlib python and git only.
+  "skill-standard":            [],
+  "skill-feedback":            [],
   // ── Gaussian / quantum workflow (independent from above) ─────────────────
   // All gaussian-* skills are pure input-builders / output-parsers; they do
   // not execute Gaussian themselves, so no binary deps. The user is expected
@@ -105,11 +110,12 @@ const SKILL_REQUIREMENTS: Record<string, string[]> = {
   "gaussian-tddft-analysis":   [],
   "gaussian-deltae-analysis":  [],
   "gaussian-scan-analysis":    [],
+  "gaussian-adiabatic-ip-ea":  [],
 };
 
 // Skills whose scripts go through lib/resolve_ligpargen.sh, which hard-aborts
 // unless all four ligpargen.* config keys are set.
-const SKILLS_NEEDING_LIGPARGEN = new Set(["ligpargen-from-mol", "opls-pipeline", "forcefield-opls"]);
+const SKILLS_NEEDING_LIGPARGEN = new Set(["ligpargen-from-mol", "opls-pipeline", "forcefield-opls", "polymer-csp"]);
 const LIGPARGEN_REQUIRED_KEYS = 4;
 
 // Common install locations to fall back to if PATH lookup fails

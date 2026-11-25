@@ -34,7 +34,8 @@ const ALL_SKILL_NAMES = [
   "dft-charges-v2",
   "dihedral-fit-pipeline",
   "plot-standards",
-  "find-skills",
+  "skill-standard",
+  "skill-feedback",
 ];
 
 // ─── doctor ──────────────────────────────────────────────────────────────────
@@ -311,7 +312,7 @@ export async function runSmokeTest(
   const scriptsDir = join(pkgRoot, "skills", skill, "scripts");
   const hasScripts = existsSync(scriptsDir);
 
-  const noScriptSkills = ["find-skills", "plot-standards"];
+  const noScriptSkills = ["plot-standards"];
   if (!noScriptSkills.includes(skill) && !hasScripts) {
     return { passed: false, message: `❌ scripts/ directory not found at ${scriptsDir}` };
   }
