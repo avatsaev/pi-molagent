@@ -50,6 +50,9 @@ DEFAULT_STYLES = [
     'special_bonds    lj/coul 0.0 0.0 0.5',
 ]
 
+# LJ and Coulomb cutoff (A) of the vacuum conformer harvest (lj/cut/coul/cut, no kspace)
+VACUUM_CUTOFF = 12.5
+
 DEFAULT_MINIMIZE = [
     'min_style cg',
     'minimize 1.0e-6 1.0e-6 10000 100000',
@@ -169,14 +172,38 @@ def harvest_conformers(data,
 
     os.makedirs(workdir, exist_ok=True)
 
-    data_copy = os.path.join(workdir, 'molecule.data')
-    write_single_molecule_data(data, data_copy)
-
     # -- Isolation box: enough so PBC doesn't matter for vacuum sim --
     atoms  = data['atoms']
     coords = np.array([[a['x'], a['y'], a['z']] for a in atoms])
     spans = coords.max(axis=0) - coords.min(axis=0)
     max_span = float(spans.max())
+
+    # The caller may have re-centred the coordinates (pack.py does) without
+    # touching data['box'], so the box read from the input file need not
+    # contain the atoms any more. Atoms outside it are wrapped by read_data
+    # and the molecule is split. Write the single molecule in a box that is
+    # its own bounding box plus padding, so it is whole and inside.
+    lo = coords.min(axis=0) - 10.0
+    hi = coords.max(axis=0) + 10.0
+    data_one = dict(data)
+    data_one['box'] = {'xlo': float(lo[0]), 'xhi': float(hi[0]),
+                       'ylo': float(lo[1]), 'yhi': float(hi[1]),
+                       'zlo': float(lo[2]), 'zhi': float(hi[2])}
+    data_copy = os.path.join(workdir, 'molecule.data')
+    write_single_molecule_data(data_one, data_copy)
+
+    # Vacuum harvest: plain cutoff for LJ and Coulomb, no Ewald/PPPM. PPPM re-initialisation at
+    # each new 'run' segfaults at random with the cluster's LAMMPS 7Feb2024 + system FFTW
+    # (fftw_destroy_plan), and a single molecule in vacuum needs no long-range sum.
+    new_styles = []
+    for st in style_cmds:
+        tok = st.split()
+        if tok and tok[0] == 'kspace_style':
+            continue
+        if tok and tok[0] == 'pair_style' and len(tok) >= 2 and tok[1] == 'lj/cut/coul/long':
+            st = f'pair_style       lj/cut/coul/cut {VACUUM_CUTOFF} {VACUUM_CUTOFF}'
+        new_styles.append(st)
+    style_cmds = new_styles
 
     # Parse cutoff from pair_style line
     cutoff = None
@@ -230,7 +257,9 @@ def harvest_conformers(data,
     lines.append(f"")
     lines.append(f"change_box all x final {-half_box:.2f} {half_box:.2f} &")
     lines.append(f"               y final {-half_box:.2f} {half_box:.2f} &")
-    lines.append(f"               z final {-half_box:.2f} {half_box:.2f} remap")
+    # no 'remap': remap scales the atom coordinates with the box (an affine
+    # stretch of the molecule by box_new/box_old), it does not just enlarge it
+    lines.append(f"               z final {-half_box:.2f} {half_box:.2f}")
     lines.append(f"")
     lines.append(f"variable cx equal xcm(all,x)")
     lines.append(f"variable cy equal xcm(all,y)")

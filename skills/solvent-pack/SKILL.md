@@ -115,7 +115,16 @@ Give `--box-cubic <L>` or `--box "X,Y,Z"` instead of `--density` when the user f
 
 The run prints the feasibility verdict, then the audit, then packs.
 
-- CHECK: `FEASIBLE` and, at the end, `Done.  Outputs:` with the path.
+- CHECK: `FEASIBLE` and, at the end, `Done.  Outputs:` with the path. On the LAMMPS route the
+  input molecule is charge-checked first and every packed box after it is written
+  (`lib/check_charges.py`: whole-number totals, net charge 0, H positive, O and F negative): each
+  `CHARGE CHECK` block ends `VERDICT=PASS`.
+- ON `[STOP] the input molecule stopped at the charge check`: nothing was packed or submitted.
+  `VERDICT=NEED` → the molecule is an ion: ask the NEED question verbatim, on yes re-run with
+  `--molecule-charge <its charge>`. `VERDICT=FAIL` → report the failed lines verbatim; the input's
+  charges are wrong. Never edit charges.
+- ON `[STOP] ... packed file(s) failed the charge check`: those files were renamed
+  `<file>.QUARANTINE`; report the failed lines.
 - ON FAIL `[STOP] not attempting this pack`: the request is too dense for `min_dist` — see
   the gate below. Do not re-run with `--allow-dense` unless the user says so.
 - ON FAIL `[ERR] you gave a count but no box and no density`: return to step 1 and ask.

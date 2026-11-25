@@ -89,16 +89,135 @@ def bfs_side(adj, start, removed_bonds):
     return visited
 
 
-def place_cap_h(atoms_by_id, heavy_id, removed_neighbor_id):
-    """Place H at 1.09 Å along (heavy → removed_neighbor) direction."""
+def caps_for_order(order):
+    """How many cap H a severed bond of this order needs.
+
+    LEGAL_ORDERS in 08_auto_design.py is {'1', '2'}, so cutting a DOUBLE bond is
+    legal by design. Severing it strips two valences from the kept atom, so it
+    needs two cap hydrogens. Capping it with one leaves a trivalent carbon;
+    RDKit reads that as a carbocation, LigParGen parameterizes the whole
+    fragment as +1, and the stitched force field then fails its charge-sum
+    check. Seen on a PTB7-Th 10-mer: bridge fragJ1 came out SUM_Q=+1.0000 from a
+    single three-coordinate C, and the run was quarantined at SUM_Q=+0.7522.
+
+    'ar' and 'am' never reach here -- bridge_to_cuts rejects them outright.
+    """
+    if order == '2':
+        return 2
+    if order == '3':
+        return 3
+    return 1
+
+
+def _unit(v):
+    n = math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2])
+    if n < 1e-9:
+        return None
+    return (v[0] / n, v[1] / n, v[2] / n)
+
+
+def _perp(v):
+    """Some unit vector perpendicular to v, chosen deterministically."""
+    ax = min(range(3), key=lambda i: abs(v[i]))
+    e = [0.0, 0.0, 0.0]
+    e[ax] = 1.0
+    c = (v[1] * e[2] - v[2] * e[1],
+         v[2] * e[0] - v[0] * e[2],
+         v[0] * e[1] - v[1] * e[0])
+    return _unit(c) or (1.0, 0.0, 0.0)
+
+
+def _spread_dirs(seed, fixed, n, iters=400, step=0.05):
+    """n unit directions, seeded from `seed`, pushed apart from each other and
+    from the `fixed` directions (the atom's remaining bonds) by simple mutual
+    repulsion. Deterministic: fixed seeding, fixed iteration count, no random.
+
+    n == 2 with exactly two remaining bonds is the case that actually occurs --
+    a carbon that loses a double bond keeps two other bonds and needs two H --
+    and there the answer is exact tetrahedral geometry, so it is constructed
+    directly rather than relaxed. Pure repulsion converges to an H-C-H angle
+    near 87 degrees here, which is poor geometry to hand to BOSS.
+    """
+    if n == 2 and len(fixed) == 2:
+        b = _unit((-(fixed[0][0] + fixed[1][0]),
+                   -(fixed[0][1] + fixed[1][1]),
+                   -(fixed[0][2] + fixed[1][2])))
+        p = _unit((fixed[0][1] * fixed[1][2] - fixed[0][2] * fixed[1][1],
+                   fixed[0][2] * fixed[1][0] - fixed[0][0] * fixed[1][2],
+                   fixed[0][0] * fixed[1][1] - fixed[0][1] * fixed[1][0]))
+        if b is not None and p is not None:
+            half = math.radians(109.47 / 2.0)
+            c, s = math.cos(half), math.sin(half)
+            out = []
+            for sign in (1.0, -1.0):
+                d = _unit((b[0] * c + sign * p[0] * s,
+                           b[1] * c + sign * p[1] * s,
+                           b[2] * c + sign * p[2] * s))
+                out.append(d or b)
+            # Keep the slot order tied to the removed-neighbour direction so the
+            # result does not depend on the sign convention of the cross product.
+            if (out[1][0] * seed[0] + out[1][1] * seed[1]
+                    + out[1][2] * seed[2]) > (out[0][0] * seed[0]
+                                              + out[0][1] * seed[1]
+                                              + out[0][2] * seed[2]):
+                out.reverse()
+            return out
+    p = _perp(seed)
+    dirs = []
+    for k in range(n):
+        ang = (k - (n - 1) / 2.0) * 0.6
+        c, s = math.cos(ang), math.sin(ang)
+        d = _unit((seed[0] * c + p[0] * s,
+                   seed[1] * c + p[1] * s,
+                   seed[2] * c + p[2] * s))
+        dirs.append(d or seed)
+    for _ in range(iters):
+        nxt = []
+        for i in range(n):
+            fx = fy = fz = 0.0
+            others = [dirs[j] for j in range(n) if j != i] + list(fixed)
+            for o in others:
+                dx = dirs[i][0] - o[0]
+                dy = dirs[i][1] - o[1]
+                dz = dirs[i][2] - o[2]
+                d2 = dx * dx + dy * dy + dz * dz
+                if d2 < 1e-6:
+                    dx, dy, dz = p
+                    d2 = 1.0
+                w = 1.0 / max(d2, 1e-6)
+                fx += dx * w
+                fy += dy * w
+                fz += dz * w
+            nxt.append(_unit((dirs[i][0] + step * fx,
+                              dirs[i][1] + step * fy,
+                              dirs[i][2] + step * fz)) or dirs[i])
+        dirs = nxt
+    return dirs
+
+
+def place_cap_h(atoms_by_id, heavy_id, removed_neighbor_id,
+                existing_dirs=(), slot=0, ncap=1):
+    """Place a cap H at 1.09 Å from the heavy atom.
+
+    ncap == 1 is the original behaviour, unchanged and byte-for-byte: straight
+    along (heavy → removed_neighbor). Single-bond cuts are unaffected.
+
+    ncap > 1 means a severed double/triple bond needs that many hydrogens on the
+    same heavy atom. Placing them all along the same vector would stack them at
+    identical coordinates, which is a fused pair and fails LigParGen for a
+    different reason, so the directions are spread instead.
+    """
     h = atoms_by_id[heavy_id]
     r = atoms_by_id[removed_neighbor_id]
-    dx, dy, dz = r['x'] - h['x'], r['y'] - h['y'], r['z'] - h['z']
-    n = math.sqrt(dx * dx + dy * dy + dz * dz)
-    if n < 1e-9:
+    d = _unit((r['x'] - h['x'], r['y'] - h['y'], r['z'] - h['z']))
+    if d is None:
         return (h['x'] + 1.09, h['y'], h['z'])
-    return (h['x'] + 1.09 * dx / n, h['y'] + 1.09 * dy / n,
-            h['z'] + 1.09 * dz / n)
+    if ncap <= 1:
+        return (h['x'] + 1.09 * d[0], h['y'] + 1.09 * d[1],
+                h['z'] + 1.09 * d[2])
+    u = _spread_dirs(d, list(existing_dirs), ncap)[slot]
+    return (h['x'] + 1.09 * u[0], h['y'] + 1.09 * u[1],
+            h['z'] + 1.09 * u[2])
 
 
 def infer_sybyl(element, adj_bonds):
@@ -186,13 +305,21 @@ def main():
     # Identify boundary atoms (kept-atom, removed-neighbor-id).
     # For linear cuts: one boundary per cut (the kept side atom).
     # For ring cuts: TWO boundaries (both endpoints need cap H).
+    # One entry per cap H, so everything downstream that pairs boundary_atoms
+    # with cap_ids one-to-one keeps working. A double-bond cut contributes two
+    # entries for the same (kept, removed) pair, distinguished by slot.
+    order_by_key = {frozenset({bd['a'], bd['b']}): bd['order'] for bd in bonds}
     boundary_atoms = []
     for is_ring, (ca, cb, kept, removed) in zip(ring_cut_flags, cut_pairs):
+        ncap = caps_for_order(order_by_key[frozenset({ca, cb})])
         if is_ring:
-            boundary_atoms.append((ca, cb))
-            boundary_atoms.append((cb, ca))
+            for slot in range(ncap):
+                boundary_atoms.append((ca, cb, slot, ncap))
+            for slot in range(ncap):
+                boundary_atoms.append((cb, ca, slot, ncap))
         else:
-            boundary_atoms.append((kept, removed))
+            for slot in range(ncap):
+                boundary_atoms.append((kept, removed, slot, ncap))
 
     # Distance from any cap: BFS in the fragment's atom graph only
     def bfs_distances_from(seeds, graph_nodes):
@@ -223,6 +350,24 @@ def main():
     # then cap H's at the end.
     kept_sorted = sorted(kept_atoms)
     old2new = {oid: i + 1 for i, oid in enumerate(kept_sorted)}
+
+    # SYBYL must describe the atom as it ends up in the FRAGMENT, not as it was
+    # in the parent. The severed bond is gone and cap H's replace it, so type
+    # from the surviving bonds plus one order-'1' bond per cap. For a
+    # single-bond cut this is the same multiset of orders as before and the type
+    # is unchanged; for a double-bond cut the atom correctly stops being sp2.
+    n_caps_on = defaultdict(int)
+    for b in boundary_atoms:
+        n_caps_on[b[0]] += 1
+    frag_bonds_of = defaultdict(list)
+    for bd in bonds:
+        if bd['a'] not in kept_atoms or bd['b'] not in kept_atoms:
+            continue
+        if frozenset({bd['a'], bd['b']}) in removed_bonds:
+            continue
+        frag_bonds_of[bd['a']].append(bd)
+        frag_bonds_of[bd['b']].append(bd)
+
     new_atoms = []
     for oid in kept_sorted:
         a = atoms_by_id[oid]
@@ -231,7 +376,8 @@ def main():
             el = el[0].upper() + el[1].lower()
         else:
             el = el[0].upper() if el else 'X'
-        sybyl = infer_sybyl(el, adj_bonds[oid])
+        sybyl = infer_sybyl(el, frag_bonds_of[oid]
+                            + [{'order': '1'}] * n_caps_on[oid])
         new_atoms.append({
             'new_id': old2new[oid], 'orig_id': oid, 'element': el,
             'sybyl': sybyl, 'x': a['x'], 'y': a['y'], 'z': a['z'],
@@ -240,8 +386,21 @@ def main():
         })
     cap_ids = []
     next_id = len(kept_sorted) + 1
-    for (kept, removed) in boundary_atoms:
-        cx, cy, cz = place_cap_h(atoms_by_id, kept, removed)
+    for (kept, removed, slot, ncap) in boundary_atoms:
+        existing = []
+        if ncap > 1:
+            for v in sorted(adj[kept]):
+                if v not in kept_atoms:
+                    continue
+                if frozenset({kept, v}) in removed_bonds:
+                    continue
+                uv = _unit((atoms_by_id[v]['x'] - atoms_by_id[kept]['x'],
+                            atoms_by_id[v]['y'] - atoms_by_id[kept]['y'],
+                            atoms_by_id[v]['z'] - atoms_by_id[kept]['z']))
+                if uv is not None:
+                    existing.append(uv)
+        cx, cy, cz = place_cap_h(atoms_by_id, kept, removed,
+                                 existing_dirs=existing, slot=slot, ncap=ncap)
         new_atoms.append({
             'new_id': next_id, 'orig_id': None, 'element': 'H',
             'sybyl': 'H', 'x': cx, 'y': cy, 'z': cz, 'charge': 0.0,
@@ -264,8 +423,8 @@ def main():
         new_bonds.append({'id': bid, 'a': old2new[bd['a']],
                           'b': old2new[bd['b']], 'order': bd['order']})
         bid += 1
-    for i, (kept, _) in enumerate(boundary_atoms):
-        new_bonds.append({'id': bid, 'a': old2new[kept],
+    for i, bnd in enumerate(boundary_atoms):
+        new_bonds.append({'id': bid, 'a': old2new[bnd[0]],
                           'b': cap_ids[i], 'order': '1'})
         bid += 1
 
@@ -345,7 +504,7 @@ def main():
         'cuts': [{'a': ca, 'b': cb, 'kept': kept, 'removed': removed}
                  for (ca, cb, kept, removed) in cut_pairs],
         'kept_orig_atoms': sorted(kept_atoms),
-        'cap_parent_orig_atoms': [k for (k, _) in boundary_atoms],
+        'cap_parent_orig_atoms': [b[0] for b in boundary_atoms],
         'atom_map': {int(na['new_id']): (na['orig_id'], na['is_cap'],
                                          na['dist_from_cap'])
                      for na in new_atoms},

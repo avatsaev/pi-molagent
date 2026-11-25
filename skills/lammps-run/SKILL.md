@@ -50,6 +50,14 @@ one skill's output into a comment about another.
 A `.data`/`.lmp` carries its own force field and is used as given. Styles come
 from `lammps_defaults` in molagent.json.
 
+Before anything is written, `plan` runs the charge check on it
+(`lib/check_charges.py`): every molecule and the whole system add up to a whole
+number, the system to 0, H is positive, O and F are negative. Wrong signs or a
+molecule that does not add up stop the plan (exit 3); nothing is simulated on such
+a file. A whole-number net charge, or a file with no charges at all, is a NEED
+question: re-run with `--net-charge Q` or `--uncharged` only after the user said
+yes. The generic `.mol2` cleanup below carries no charges and is not checked.
+
 A `.mol2` carries no force field. For `relax` that is fine: a generic one is
 built from the topology — harmonic bonds at the summed covalent radii, harmonic
 angles from hybridisation, element-based Lennard-Jones, no charges, no dihedrals.
@@ -103,6 +111,8 @@ suggests a number based on the atom count.
 1. `bash "$S" plan <structure> <outdir> --mode <mode> --cpus N`
    - exit 0 → go to 2
    - exit 10 → `NEED:` lines. **Put them to the user with `ask_user_question`**, then re-run.
+   - exit 3 → the input's charges failed the charge check. Report the `FAIL` lines verbatim
+     and stop; never edit charges.
    - exit 2 → bad input; exit 4 → molagent.json incomplete, the message names the key.
 2. Print PLAN.txt verbatim, then go to 3. It is there to be read, not approved.
 3. `bash "$S" run <outdir>` — prints one job id, then stop. Do not poll.

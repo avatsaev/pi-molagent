@@ -199,11 +199,43 @@ def rank_backbone_cuts(result, bonds_by_key):
 # Bridge growth
 # ============================================================
 
-def grow_bridge(u, v, adj, bonds_by_key, ring_systems, radius=8):
+def ring_bond_keys(all_rings, adj):
+    """Every bond that lies inside some ring, as frozenset keys.
+
+    Needed because the aromatic guards below used to key on the 'ar'/'am' bond
+    LABEL. That was sound only as long as aromatic rings arrived labelled 'ar'.
+    A mol2 carrying an explicit Kekule structure writes the very same thiophene
+    ring bonds as '1' and '2', the label test sees nothing unusual, and the
+    designer happily cuts a ring in half -- observed on a PTB7-Th 10-mer, where
+    four 5-membered thiophenes were sliced and the capped fragment came back from
+    LigParGen as a +1 cation. Ring membership is a property of the topology and
+    does not depend on how the file chose to write bond orders, so test that.
+    """
+    keys = set()
+    for ring in all_rings:
+        rset = set(ring)
+        for a in rset:
+            for b in adj.get(a, ()):
+                if b in rset:
+                    keys.add(frozenset({a, b}))
+    return keys
+
+
+def uncappable(key, order, ring_bonds):
+    """True when a bond must not become a cut: an H cap cannot stand in for it.
+
+    Aromatic, amide and triple bonds by label, plus any bond inside a ring
+    whatever its label.
+    """
+    return order in ('ar', 'am', '3') or key in ring_bonds
+
+
+def grow_bridge(u, v, adj, bonds_by_key, ring_systems, radius=8,
+                ring_bonds=frozenset()):
     """
     BFS outward from {u, v} up to `radius` bonds. If the bridge boundary
-    would terminate at an aromatic/amide/triple bond, pull the whole
-    ring-system into the bridge instead.
+    would terminate at a bond that cannot be capped -- aromatic, amide, triple,
+    or any ring bond -- pull the whole ring-system into the bridge instead.
     """
     # Map atom → index of its ring system (or None)
     atom_to_sys = {}
@@ -221,8 +253,8 @@ def grow_bridge(u, v, adj, bonds_by_key, ring_systems, radius=8):
                     continue
                 key = frozenset({a, b})
                 order = bonds_by_key[key]['order']
-                if order in ('ar', 'am', '3'):
-                    # Can't terminate bridge on aromatic/amide/triple.
+                if uncappable(key, order, ring_bonds):
+                    # Can't terminate bridge here.
                     # Swallow the whole ring-system of b (or amide neighborhood).
                     if b in atom_to_sys:
                         sys_idx = atom_to_sys[b]
@@ -252,8 +284,9 @@ def grow_bridge(u, v, adj, bonds_by_key, ring_systems, radius=8):
             for b in adj[a]:
                 if b in bridge:
                     continue
-                order = bonds_by_key[frozenset({a, b})]['order']
-                if order in ('ar', 'am', '3'):
+                key = frozenset({a, b})
+                order = bonds_by_key[key]['order']
+                if uncappable(key, order, ring_bonds):
                     if b in atom_to_sys:
                         add = ring_systems[atom_to_sys[b]] - bridge
                     else:
@@ -264,7 +297,7 @@ def grow_bridge(u, v, adj, bonds_by_key, ring_systems, radius=8):
     return bridge
 
 
-def bridge_to_cuts(bridge_atoms, adj, bonds_by_key):
+def bridge_to_cuts(bridge_atoms, adj, bonds_by_key, ring_bonds=frozenset()):
     """Given a bridge atom-set, return the cut list that carves it out of the
     parent molecule. Every bond with one endpoint inside bridge and one outside
     becomes a cut with keep='A' on the inside atom.
@@ -285,6 +318,13 @@ def bridge_to_cuts(bridge_atoms, adj, bonds_by_key):
                     f'Bridge boundary hit illegal bond {a}-{b} (order={order}). '
                     f'grow_bridge could not close cleanly within BRIDGE_HARDCAP. '
                     f'Either enlarge the hardcap or pick a different cut.'
+                )
+            if frozenset({a, b}) in ring_bonds:
+                raise RuntimeError(
+                    f'Bridge boundary hit ring bond {a}-{b} (order={order}). '
+                    f'A ring cannot be capped with H -- grow_bridge should have '
+                    f'swallowed the whole ring system. Enlarge the hardcap or '
+                    f'pick a different cut.'
                 )
             if order not in LEGAL_ORDERS:
                 raise RuntimeError(
@@ -363,9 +403,18 @@ def design_whole(input_mol2, atoms):
 
 def design_fragmented(input_mol2, atoms, adj, bonds_by_key, result,
                       R=2, R_ring_adj=3, bridge_radius=8):
+    # Bonds no H cap can stand in for. Computed from topology, not bond labels,
+    # so a Kekule-written aromatic ring is protected exactly like an 'ar' one.
+    ring_bonds = ring_bond_keys(result.get('all_rings') or [], adj)
+
     # 1. Collect candidates
     alkyl = rank_alkyl_cuts(result, adj, bonds_by_key, R, R_ring_adj)
     backbone = rank_backbone_cuts(result, bonds_by_key)
+    # Never offer a ring bond as a cut, whatever its label says.
+    alkyl = [c for c in alkyl
+             if frozenset({c['u'], c['v']}) not in ring_bonds]
+    backbone = [c for c in backbone
+                if frozenset({c['u'], c['v']}) not in ring_bonds]
 
     # 2. Greedy selection: keep adding cuts (alkyl preferred, then backbone)
     # while max-fragment-size > SIZE_TARGET_HI. This drives toward symmetric,
@@ -522,7 +571,8 @@ def design_fragmented(input_mol2, atoms, adj, bonds_by_key, result,
     raw_bridges = []
     for c in chosen_cuts:
         batoms = grow_bridge(c['u'], c['v'], adj, bonds_by_key,
-                             result['ring_systems'], radius=bridge_radius)
+                             result['ring_systems'], radius=bridge_radius,
+                             ring_bonds=ring_bonds)
         raw_bridges.append({'atoms': set(batoms), 'centers': [[c['u'], c['v']]]})
 
     # Merge overlapping bridges, BUT only if the merged set stays ≤ BRIDGE_MERGE_LIMIT.
@@ -578,7 +628,7 @@ def design_fragmented(input_mol2, atoms, adj, bonds_by_key, result,
 
     # 4b. Bridge fragments (one per merged bridge group).
     for bi, b in enumerate(raw_bridges, start=1):
-        bcuts = bridge_to_cuts(b['atoms'], adj, bonds_by_key)
+        bcuts = bridge_to_cuts(b['atoms'], adj, bonds_by_key, ring_bonds)
         frag_list.append({
             'name': f'fragJ{bi}',
             'cuts': bcuts,

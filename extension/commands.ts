@@ -31,6 +31,7 @@ const ALL_SKILL_NAMES = [
   "wrap-unwrap",
   "extract-molecules",
   "dft-charges",
+  "dft-charges-v2",
   "dihedral-fit-pipeline",
   "plot-standards",
   "find-skills",
@@ -453,77 +454,6 @@ export function registerCommands(
         ? "applies from every directory"
         : `applies under ${ctx.cwd} only — use --global to cover every directory`;
       ctx.ui.notify(`✅ Written to ${dest} (${scope}). Edit to fill in paths, then /reload.`, "info");
-    },
-  });
-
-  // ── /molagent:demo ────────────────────────────────────────────────────────
-  // Demo mode is something you switch on, not something you explain, so it gets
-  // a command rather than a sentence the model has to interpret. The message it
-  // sends afterwards is the part that matters: the mirror only stays current if
-  // `update` is called after each step, and that instruction has to be in the
-  // conversation, not only in a SKILL.md that may never be read again.
-  pi.registerCommand("molagent:demo", {
-    description: "Mirror each finished result into demo.data for a live molviewer — 'off' to stop, 'status' to check",
-    getArgumentCompletions: (prefix: string) => {
-      const opts = ["on", "off", "status"];
-      const hit = opts.filter(o => o.startsWith(prefix));
-      return hit.length ? hit.map(v => ({ value: v, label: v })) : null;
-    },
-    handler: async (args, ctx) => {
-      const parts = args.trim().split(/\s+/).filter(Boolean);
-      const verb  = (parts[0] === "off" || parts[0] === "status") ? parts[0] : "on";
-      const seed  = verb === "on" ? parts.find(a => a !== "on") : undefined;
-      const sh    = join(pkgRoot, "skills", "demo-mode", "scripts", "demo.sh");
-
-      const argv = verb === "on"
-        ? ["on", ctx.cwd, ...(seed ? [seed] : [])]
-        : [verb, ctx.cwd];
-
-      let out: string;
-      try {
-        out = execFileSync("bash", [sh, ...argv], {
-          encoding: "utf-8", timeout: 30_000,
-          env: { ...process.env, MOLAGENT_PKG_ROOT: pkgRoot },
-        }).trim();
-      } catch (e: any) {
-        const msg = (e?.stderr || e?.stdout || e?.message || String(e)).toString().trim();
-        ctx.ui.notify(`demo mode failed: ${msg.split("\n")[0]}`, "error");
-        return;
-      }
-
-      if (verb === "status") {
-        // `nextTurn` means the message lands when the next turn begins, so on
-        // its own this command looked dead: asking a question and being shown
-        // the answer only after saying something else is not an answer. The
-        // notify is what the person actually sees, so status says it there.
-        ctx.ui.notify(out.split("\n").join("  ·  "), "info");
-        pi.sendMessage(
-          { customType: "molagent-demo", content: out, display: true },
-          { deliverAs: "nextTurn" },
-        );
-        return;
-      }
-
-      const note = verb === "on"
-        ? `${out}\n\n` +
-          `Demo mode is ON. From now until it is turned off, after every step ` +
-          `that produces a structure run:\n\n` +
-          `    bash "$MOLAGENT_PKG_ROOT/skills/demo-mode/scripts/demo.sh" update <the file that step wrote>\n\n` +
-          `polymer-builder's .mol2, forcefield-opls' final.lmp, the packer's ` +
-          `packed file, a finished lammps-run result. It exits 0 and does ` +
-          `nothing when demo mode is off, so it never needs a guard. Report only ` +
-          `the DEMO= line it prints — the user is watching the viewer, not the ` +
-          `transcript. Nothing else about any skill changes.`
-        : `${out}\n\nDemo mode is OFF. Stop calling demo.sh update.`;
-
-      pi.sendMessage(
-        { customType: "molagent-demo", content: note, display: true },
-        { deliverAs: "nextTurn" },
-      );
-      ctx.ui.notify(
-        verb === "on" ? "Demo mode ON — open demo.data in your viewer" : "Demo mode OFF",
-        "info",
-      );
     },
   });
 

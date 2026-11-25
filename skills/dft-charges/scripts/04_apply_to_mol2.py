@@ -12,9 +12,16 @@ charges_file rows:  <cached_atom_id> <element> <charge>
 map_file rows:      <cached_atom_id> <our_atom_id>
 
 Final neutralization residual is distributed evenly across all atoms (preserves symmetry).
+
+The output then goes through the charge gate (lib/check_charges.py: whole-number totals, H/O/F signs).
+Exit 0 = PASS, 3 = FAIL (output renamed <output.mol2>.QUARANTINE), 10 = NEED (net charge not 0: ask the user).
 """
 
+import os
 import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "lib"))
+from check_charges import gate  # noqa: E402
 
 
 def read_charges(path):
@@ -112,6 +119,7 @@ def main():
         f"# 04_apply_to_mol2: {n_patched} atoms patched, total q = {total:.3e}, "
         f"-> {out_mol2}\n"
     )
+    sys.exit(gate(out_mol2, 0))
 
 
 if __name__ == "__main__":

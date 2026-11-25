@@ -67,13 +67,26 @@ const SKILL_REQUIREMENTS: Record<string, string[]> = {
   "wrap-unwrap":               [],
   "extract-molecules":         [],
   "dft-charges":               ["gaussian"],
-  "dihedral-fit-pipeline":     ["gaussian", "lammps"],
+  // Superseded by dft-charges-v2; kept because v2 calls its extractor, mapper
+  // and mol2 writer unchanged.
+  //
+  // dft-charges-v2 DOES submit Gaussian, unlike the gaussian-* builders below.
+  // It is still declared with no binary dependency on purpose: Gaussian is
+  // reached inside the batch job via `module load <binaries.gaussian_module>`,
+  // so on a login/shell node (or any bastion that carries no module system)
+  // resolveBinary("g16") always fails and the skill would read NOT READY even
+  // though every job it submits runs fine. The real requirement is the config
+  // key binaries.gaussian_module, which the doctor checklist reports, not a
+  // binary this process can see on PATH.
+  "dft-charges-v2":            [],
+  // Gaussian is not listed for the same reason as dft-charges-v2 above: every
+  // scan stage reaches it inside the batch job via
+  // `module load <binaries.gaussian_module>`, so resolveBinary("g16") always
+  // fails on a login node and the skill read NOT READY on a cluster where the
+  // jobs run fine. lammps stays, since the replay stages need it resolved.
+  "dihedral-fit-pipeline":     ["lammps"],
   "plot-standards":            [],
   "find-skills":               [],
-  // Copies the newest result over one file so a molviewer left open on it keeps
-  // up. It converts a .mol2 with lammps-run's generic field, which is pure
-  // stdlib python, so it depends on no binary.
-  "demo-mode":                 [],
   // ── Gaussian / quantum workflow (independent from above) ─────────────────
   // All gaussian-* skills are pure input-builders / output-parsers; they do
   // not execute Gaussian themselves, so no binary deps. The user is expected

@@ -6,6 +6,8 @@
 #   opls.sh plan   <input> <outdir> [flags]        decide everything, submit nothing
 #   opls.sh run    <outdir>                        execute the plan
 #   opls.sh status <outdir>                        one screen: state and next action
+#   opls.sh neutralize <outdir>                    ONLY after the user said yes: spread a charge
+#                                                  leftover evenly, re-verify, finish the run
 #
 # If a fact is missing, `plan` stops with NEED: lines and exit 10.
 
@@ -14,7 +16,7 @@ SCRIPTS="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" || {
     echo "ERROR: cannot resolve this script's own directory." >&2; exit 5; }
 
 usage() {
-    sed -n '2,10p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+    sed -n '2,12p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
     exit "${1:-2}"
 }
 
@@ -462,7 +464,47 @@ cmd_status() {
                        echo "NEXT=read $OUTDIR/logs/prep.log — DETAIL above is the failure"
                    fi;;
       VANISHED)    echo "NEXT=read $OUTDIR/.job/${LOGNAME}_${JOBID}.log and tell the user; do not resubmit blindly";;
+      NEEDS_DECISION)
+                   grep -a '^NEED:' "$OUTDIR/logs/verify.log" 2>/dev/null
+                   echo "NEXT=ask the user the NEED question above, verbatim. yes = 'opls.sh neutralize $OUTDIR';"
+                   echo "     no = stop; final.lmp is not usable as it is. Never spread without that yes.";;
     esac
+}
+
+# Only after the user said yes to the NEED question of a NEEDS_DECISION run: spread the charge leftover
+# evenly over the atoms (lib/spread_charge.py, the same shift in final.lmp, final.mol2 and final.data),
+# verify again and finish the run as job_body.sh would have.
+cmd_neutralize() {
+    [ $# -eq 1 ] || usage
+    local OUTDIR; OUTDIR=$(cd "$1" 2>/dev/null && pwd) || DIE_CODE=12 die "ERROR: no such directory: $1"
+    local STATE; STATE=$(cat "$OUTDIR/.job/STATE" 2>/dev/null || echo UNKNOWN)
+    { [ "$STATE" = "NEEDS_DECISION" ] && [ -f "$OUTDIR/.job/charge_leftover" ]; } || DIE_CODE=13 die \
+        "ERROR: $OUTDIR is not waiting on a charge decision (STATE=$STATE)." \
+        "       neutralize runs only after verification stopped on a charge leftover and the user said yes."
+    local LIB="${MOLAGENT_PKG_ROOT:-$SCRIPTS/../../..}/lib" W="$OUTDIR/work" LOGS="$OUTDIR/logs" f
+    local files=()
+    # final.lmp and final.mol2 carry the force-field charges; final.data is the topology
+    # skeleton (input charges) and is not delivered.
+    for f in final.lmp final.mol2; do [ -f "$W/$f" ] && files+=("$W/$f"); done
+    python3 "$LIB/spread_charge.py" "${files[@]}" | tee "$LOGS/neutralize.log"
+    [ "${PIPESTATUS[0]}" -eq 0 ] || DIE_CODE=3 die \
+        "ERROR: spread_charge.py refused; nothing was changed. See $LOGS/neutralize.log."
+    rm -f "$OUTDIR/.job/charge_leftover"
+    python3 "$SCRIPTS/verify_final.py" "$OUTDIR" | tee "$LOGS/verify.log"
+    local RC=${PIPESTATUS[0]}
+    if [ "$RC" -eq 0 ]; then
+        python3 "$SCRIPTS/tidy.py" "$OUTDIR" | sed 's/^/      /'
+        printf '%s\n' DONE > "$OUTDIR/.job/STATE"
+        printf '%s\n' "final.lmp passed every check (charge leftover spread on the user's request)" \
+            > "$OUTDIR/.job/STATE.detail"
+    else
+        printf '%s\n' FAILED > "$OUTDIR/.job/STATE"
+        printf '%s\n' "verification failed after spreading the charge leftover, see REPORT.md" \
+            > "$OUTDIR/.job/STATE.detail"
+    fi
+    python3 "$SCRIPTS/report.py" "$OUTDIR" > /dev/null
+    echo "STATE=$(cat "$OUTDIR/.job/STATE")"
+    return "$RC"
 }
 
 case "${1:-}" in
@@ -471,6 +513,7 @@ case "${1:-}" in
     plan)   shift; cmd_plan   "$@";;
     run)    shift; cmd_run    "$@";;
     status) shift; cmd_status "$@";;
+    neutralize) shift; cmd_neutralize "$@";;
     -h|--help|help|"") usage 0;;
     *) echo "Unknown command: $1" >&2; usage;;
 esac

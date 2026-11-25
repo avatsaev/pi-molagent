@@ -21,12 +21,14 @@ def vnorm(a):
 
 
 def compute_dihedral(p1, p2, p3, p4):
-    """Signed dihedral in degrees, atan2 convention."""
+    """Signed dihedral in degrees, IUPAC sign convention (same as LAMMPS and
+    Gaussian): looking down p2->p3, positive = clockwise rotation of p4 relative
+    to p1. Test: (1,0,0),(0,0,0),(0,0,1),(0,1,1) -> +90."""
     b1 = vsub(p2, p1); b2 = vsub(p3, p2); b3 = vsub(p4, p3)
     n1 = vcross(b1, b2); n2 = vcross(b2, b3)
     b2_hat = vnorm(b2)
     m1 = vcross(n1, b2_hat)
-    return math.degrees(math.atan2(vdot(m1, n2), vdot(n1, n2)))
+    return -math.degrees(math.atan2(vdot(m1, n2), vdot(n1, n2)))
 
 
 def rotate_around_axis(p, axis_p1, axis_p2, theta_deg):

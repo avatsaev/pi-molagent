@@ -19,8 +19,16 @@ By default:
       valid image flags; use wrap-unwrap skill first if not sure).
 
 --keep-original-ids: atoms/mols keep their input IDs (only filtering happens).
+--net-charge Q: whole-number charge the selection is meant to carry (default 0; only after the user confirmed it).
+
+The output goes through the charge gate (lib/check_charges.py): every molecule and the whole selection must add up
+to a whole number, the selection to --net-charge, and H/O/F charges must have their physical sign.
+Exit 0 = PASS, 3 = FAIL (output renamed <output>.QUARANTINE), 10 = NEED (the selection carries a whole-number
+charge other than --net-charge: ask the user).
 """
 import argparse, sys, os
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "lib"))
+from check_charges import gate
 
 
 def parse(path):
@@ -269,6 +277,9 @@ def main():
     ap.add_argument("-o", "--output", required=True, help="output LAMMPS data file")
     ap.add_argument("--keep-original-ids", action="store_true",
                     help="preserve original atom/mol IDs (default: renumber chain-grouped 1..N)")
+    ap.add_argument("--net-charge", type=int, default=0,
+                    help="whole-number charge the selection is meant to carry (default 0; only after the user "
+                         "confirmed it)")
     args = ap.parse_args()
 
     select_mols = [int(x.strip()) for x in args.mols.split(",")]
@@ -287,7 +298,8 @@ def main():
         print(f"  atom id range: [{min(ids)}, {max(ids)}]  mol ids: {mols}")
     else:
         print(f"  renumbered: atoms 1..{out['n_atoms']}, mols 1..{len(select_mols)}")
+    return gate(args.output, args.net_charge)
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

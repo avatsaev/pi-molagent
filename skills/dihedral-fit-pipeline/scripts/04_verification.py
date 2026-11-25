@@ -39,15 +39,12 @@ sys.path.insert(0, str(Path(__file__).parent / "lib"))
 from data_file import (parse_dihedral_coeffs, write_with_replacements,
                        find_dihedral_type_for_atoms, parse_atoms,
                        zero_dihedral_types_through_bonds)  # noqa
-from lammps_runner import write_scan_inputs, parse_new_txt  # noqa
+from lammps_runner import (write_scan_inputs, parse_new_txt, scan_angles, angle_key,
+                           restrained_dihedrals)  # noqa
 from dihedral_geom import compute_dihedral  # noqa
 from drift import parse_xyz_multi  # noqa
 from gates import pause_gate  # noqa
-from reporting import write_report, mirror_plot  # noqa
-import matplotlib
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt
-import numpy as np
+from reporting import write_report, mirror_plot, pyplot  # noqa
 
 
 CONFIG = {
@@ -182,19 +179,14 @@ def compute_other_restraints(data_path, scanned_quad, all_key_quads):
 
 # ── Phase prep / submit / wait / collect ─────────────────────────────────────
 def prepare_phase(run_root, phase, candidates, family, all_key_quads,
-                   other_family_coefs, manifest, T_init=20.0, K_max=500.0, box_size=50.0):
+                   other_family_coefs, manifest, T_init=20.0, K_max=500.0):
     stage = Path(run_root) / "04_verification" / f"phase{phase}"
     stage.mkdir(parents=True, exist_ok=True)
     src_data = Path(run_root) / "00_inputs" / "molecule.data"
 
-    # Restrain ALL heavy-atom backbone dihedrals (same as stage 02 LAMMPS_zero),
-    # not just the user-declared key dihedrals. Otherwise the non-key backbone
-    # dihedral drifts during the verification scan and the PE differs from the
-    # LAMMPS_zero that the fit was calibrated against.
-    topology = json.loads((Path(run_root) / "00_inputs" / "topology.json").read_text())
-    all_backbone_quads = [tuple(q) for q in
-                          topology["structure"].get("heavy_atom_backbone_dihedrals",
-                                                     list(all_key_quads))]
+    # Hold the same non-scanned dihedrals as stage 02, so the verification
+    # replays the same conformer path the fit was calibrated against.
+    all_backbone_quads = restrained_dihedrals(run_root, list(all_key_quads))
 
     paths = family_paths(family, manifest)
     specs = []
@@ -216,7 +208,8 @@ def prepare_phase(run_root, phase, candidates, family, all_key_quads,
             other_targets = compute_other_restraints(data_file, focal_q, all_backbone_quads)
             write_scan_inputs(
                 sub, "molecule.data", scan_atoms=focal_q,
-                T_init=T_init, K_max=K_max, box_size=box_size,
+                angles=scan_angles(run_root, scan_name),
+                T_init=T_init, K_max=K_max,
                 name=f"verify_p{phase}_c{c_idx:02d}_{scan_name}",
                 other_restraints=other_targets,
                 keep_other_restraints_at_T0=True,
@@ -264,6 +257,8 @@ def wait_phase(run_root, phase):
 
 
 def collect_phase(run_root, phase, dft_repaired_dir):
+    import numpy as np
+    plt = pyplot()
     stage = Path(run_root) / "04_verification" / f"phase{phase}"
     plots_dir = stage / "plots"; plots_dir.mkdir(exist_ok=True)
     specs = json.loads((stage / "submit_specs.json").read_text())["specs"]
@@ -298,22 +293,12 @@ def collect_phase(run_root, phase, dft_repaired_dir):
                     continue
         dft_rows.sort()
         e0d = min(e for _, e in dft_rows)
-        # Bin both to the 10° grid (Gaussian's actual_phi is ~10e-5 off from integers;
-        # LAMMPS is exact integers). Without binning, set intersection misses every point.
-        def bin10(a):
-            r = round(a / 10.0) * 10.0
-            return 0.0 if r >= 360 else r
         dft_dict = {}
         for a, e in dft_rows:
-            k = bin10(a)
-            # If duplicate key (e.g. ~0 and ~360 both bin to 0), keep lower-E
-            if k not in dft_dict or (e - e0d) < dft_dict[k]:
-                dft_dict[k] = e - e0d
+            dft_dict.setdefault(angle_key(a), e - e0d)
         lmp_dict = {}
         for a, e in lmp_pts:
-            k = bin10(a)
-            if k not in lmp_dict:
-                lmp_dict[k] = e
+            lmp_dict.setdefault(angle_key(a), e)
         common = sorted(set(dft_dict) & set(lmp_dict))
         if not common:
             per_cand[cidx]["per_path"][s["scan_name"]] = None; continue
@@ -435,7 +420,7 @@ def collect_phase(run_root, phase, dft_repaired_dir):
 
 def prepare_phase3(run_root, phase2_winners, terminal_winner_coefs, terminal_q,
                     terminal_family, key_quads, manifest, candidates,
-                    T_init=20.0, K_max=500.0, box_size=50.0):
+                    T_init=20.0, K_max=500.0):
     """Phase 3 (crosscheck): plug terminal-winner coefs into the focal type AND
     each phase-2-winner's internal coefs into the other-key type; rescan terminal
     paths. Verify that the chosen internal candidates don't shift the terminal PES.
@@ -463,11 +448,11 @@ def prepare_phase3(run_root, phase2_winners, terminal_winner_coefs, terminal_q,
                 all_key_quads=key_quads,
                 xyz_path=meta.get("xyz_path"), frame_index=0,
             )
-            topo = json.loads((Path(run_root)/"00_inputs"/"topology.json").read_text())
-            all_bb = [tuple(q) for q in topo["structure"].get("heavy_atom_backbone_dihedrals", key_quads)]
+            all_bb = restrained_dihedrals(run_root, key_quads)
             other_targets = compute_other_restraints(data_file, terminal_q, all_bb)
             write_scan_inputs(sub, "molecule.data", scan_atoms=terminal_q,
-                              T_init=T_init, K_max=K_max, box_size=box_size,
+                              angles=scan_angles(run_root, scan_name),
+                              T_init=T_init, K_max=K_max,
                               name=f"xcheck_occo_c{cidx:02d}_{scan_name}",
                               other_restraints=other_targets,
                               keep_other_restraints_at_T0=True)
@@ -485,19 +470,19 @@ def collect_phase3(run_root, dft_repaired_dir, phase1_top_pes_per_path):
     """Phase 3 collect: per (OCCO winner, terminal path), compute RMSE vs DFT and
     max|diff| vs phase1-top-1 PES on the same path. Plot overlays.
     """
+    import numpy as np
+    plt = pyplot()
     stage = Path(run_root) / "04_verification" / "phase3"
     plots_dir = stage / "plots"; plots_dir.mkdir(exist_ok=True)
     specs = json.loads((stage / "submit_specs.json").read_text())["specs"]
 
-    def bin10(a): r = round(a / 10) * 10; return 0.0 if r >= 360 else r
     def load_lmp(p):
         raw = parse_new_txt(p)
         pts = sorted((a % 360.0, e) for a, e in raw)
         e0 = min(e for _, e in pts); pts = [(a, e - e0) for a, e in pts]
         d = {}
         for a, e in pts:
-            k = bin10(a)
-            if k not in d: d[k] = e
+            d.setdefault(angle_key(a), e)
         return d
     def load_dft(scan):
         rows = []
@@ -513,8 +498,7 @@ def collect_phase3(run_root, dft_repaired_dir, phase1_top_pes_per_path):
         rows.sort(); e0 = min(e for _, e in rows)
         d = {}
         for a, e in rows:
-            k = bin10(a)
-            if k not in d: d[k] = e - e0
+            d.setdefault(angle_key(a), e - e0)
         return d
 
     by_path = {}
@@ -661,15 +645,13 @@ def main():
             # Build phase1 top-1 PES per terminal path from existing phase1 scans
             phase1_specs = json.loads((run_root / "04_verification" / "phase1" / "submit_specs.json").read_text())["specs"]
             top_idx = winner_term["candidate_idx"]
-            def _bin10(a): r=round(a/10)*10; return 0.0 if r>=360 else r
             def _load_top(p):
                 raw = parse_new_txt(p)
                 pts = sorted((a%360.0, e) for a,e in raw)
                 e0 = min(e for _,e in pts); pts = [(a, e-e0) for a,e in pts]
                 d = {}
                 for a,e in pts:
-                    k = _bin10(a)
-                    if k not in d: d[k]=e
+                    d.setdefault(angle_key(a), e)
                 return d
             phase1_top_pes = {s["scan_name"]: _load_top(Path(s["dir"]) / "new.txt")
                               for s in phase1_specs if s["candidate_idx"] == top_idx}

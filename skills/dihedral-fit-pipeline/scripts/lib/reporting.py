@@ -9,6 +9,15 @@ from pathlib import Path
 from datetime import datetime
 
 
+def pyplot():
+    """matplotlib.pyplot on the Agg backend, imported on demand so that the
+    prepare and submit modes stay stdlib-only and run on a login node."""
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    return plt
+
+
 def mirror_plot(plot_path, run_root):
     """Copy plot_path to <run_root>/all_plots/<basename>."""
     plot_path = Path(plot_path)

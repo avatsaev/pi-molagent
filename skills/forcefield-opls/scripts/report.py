@@ -98,6 +98,19 @@ def main():
             A(f"| {f['name']} | {f.get('atoms','?')} | {f.get('n_cuts', f.get('cuts_n','?'))} "
               f"| {f['resname']} | {got} |")
         A("")
+    if plan["route"] == "standin":
+        A("### Stand-ins")
+        A("")
+        A("| stand-in | units | atoms | real side chains | LigParGen output |")
+        A("|---|---|---:|---|---|")
+        for f in plan["fragments"]:
+            lmp = work / f["name"] / "whole.lammps.lmp"
+            got = (human(lmp.stat().st_size) if lmp.is_file()
+                   else "assembled in, intermediate removed" if plan.get("tidied")
+                   else "**missing**")
+            A(f"| {f['name']} | {'-'.join(str(u) for u in f['units'])} | {f['atoms']} "
+              f"| {', '.join(f['real_chains']) or 'none'} | {got} |")
+        A("")
 
     # ── net charge ───────────────────────────────────────────────────────
     nq = outdir / ".job" / "net_charge"
@@ -121,6 +134,14 @@ def main():
         A(ver.read_text().rstrip())
         A("```")
         A("")
+    spread = logs / "neutralize.log"
+    if spread.is_file():
+        A("## Charge leftover spread on the user's request")
+        A("")
+        A("```")
+        A(spread.read_text().rstrip())
+        A("```")
+        A("")
 
     # ── deliverables ─────────────────────────────────────────────────────
     A("## Files")
@@ -129,7 +150,9 @@ def main():
     rows = []
     for name in wanted:
         p, q = home / name, work / (name + ".QUARANTINE")
-        if p.is_file():
+        if p.is_file() and state == "NEEDS_DECISION":
+            rows.append(f"| `{p}` | {human(p.stat().st_size)} | **waiting for the charge decision** |")
+        elif p.is_file():
             rows.append(f"| `{p}` | {human(p.stat().st_size)} | ok |")
         elif q.is_file():
             rows.append(f"| `{q}` | {human(q.stat().st_size)} | **QUARANTINED** |")
@@ -150,7 +173,9 @@ def main():
         A("Pair/bond/angle/dihedral/improper styles come from `lammps_defaults` "
           "in molagent.json. The charges are CM1A-LBCC"
           + (" computed per fragment, so the total need not be an exact integer"
-             if plan["route"] == "fragmented" else "")
+             if plan["route"] == "fragmented" else
+             " from the stand-ins, so the total need not be an exact integer"
+             if plan["route"] == "standin" else "")
           + ". For production-accuracy charges run the `dft-charges` skill on this "
             "`final.mol2` + `final.lmp` pair.")
         A("")

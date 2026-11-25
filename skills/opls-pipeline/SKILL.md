@@ -237,9 +237,7 @@ ls -1 final.lmp.MISSES.txt 2>/dev/null || echo "NO_MISSES_FILE"
 VMD/TopoTools writes six of the eleven section headers with a **leading space**
 (` Masses`, ` Atoms # full`, ` Bonds`, ` Angles`, ` Dihedrals`, ` Impropers`), so
 every command above tolerates leading whitespace. Anchoring them at `^` reports 0
-for all six on a perfectly good file, and makes the charge sum print
-`SUM_Q=0.0000` because it matches nothing — a false pass that reads as a neutral
-molecule. Do not "simplify" the `[[:space:]]*` back out.
+for all six on a perfectly good file. Do not "simplify" the `[[:space:]]*` back out.
 
 CHECK, all of them:
 - `FINAL_ATOMS=` equals `N_STRUCT` from step 4.
@@ -264,18 +262,30 @@ ON FAIL:
 
 ```bash
 cd "$WORKDIR"
-awk '/^[[:space:]]*Atoms/{s=1;next} /^[[:space:]]*(Velocities|Bonds)/{s=0} s&&NF>=7{q+=$4} END{printf "SUM_Q=%.4f\n", q}' final.lmp
+python3 "$MOLAGENT_PKG_ROOT/lib/check_charges.py" final.lmp
 ```
 
-CHECK: `|SUM_Q|` is at most 0.5.
-ON FAIL: `|SUM_Q|` above 0.5 → read `fix_charges.log` (whole path) or
-`stitch.log` (fragmented path); if either reports unmatched atoms, report the
-count to the user and do not present the charges as usable.
+The charge check: the molecule adds up to a whole number within 0.001 e and to 0
+(`--net-charge Q` only for an ion the user confirmed), H is positive, O and F are
+negative. It prints one line per check and `VERDICT=`.
 
-Report `SUM_Q` to the user verbatim together with this sentence: the charges are
-per-fragment CM1A-LBCC, so the total need not be an exact integer; for
-production accuracy run the `dft-charges` skill on this `final.mol2` +
-`final.lmp` pair.
+CHECK: `VERDICT=PASS`.
+ON FAIL:
+- `signs` or `charges present` failed → the charges were never applied or landed
+  on the wrong atoms. Read `fix_charges.log` (whole path) or `stitch.log`
+  (fragmented path), report the failed lines verbatim, and do not present the
+  charges as usable.
+- only `molecule totals` / `system total` failed by at most 0.5 e → the
+  per-fragment CM1A-LBCC leftover. Ask the user, verbatim: "final.lmp adds up to
+  <total> e instead of 0. Spread the leftover evenly over all atoms so it is
+  exactly neutral? (yes / no)". Only on yes:
+  `python3 "$MOLAGENT_PKG_ROOT/lib/spread_charge.py" final.lmp final.mol2`, then
+  run the check again. On no, the charges are not usable as they are.
+- a larger miss → atoms went unmatched in the stitch; report it, do not spread.
+- `VERDICT=NEED` → ask the printed NEED question verbatim.
+
+Then tell the user the charges are CM1A-LBCC; for production accuracy run the
+`dft-charges-v2` skill on this `final.mol2`.
 
 ### 10. Round-trip check (only when the user edited `final.mol2` geometry, or asks for verification)
 
@@ -295,6 +305,14 @@ report the printed mismatch list and keep `final.lmp` as the deliverable.
 
 ### 11. Transfer DFT charges from an N-mer Gaussian log (only on request)
 
+> **SUPERSEDED by `dft-charges-v2`. Do not use this step for new work.**
+> `dft-charges-v2` covers the same N-mer → repeat-unit transfer and does it
+> better: it picks the oligomer length itself, produces three charge sets
+> (interior, head-terminal, tail-terminal) instead of one, normalizes them so a
+> chain of **any** length is exactly neutral, and records provenance in a JSON
+> sidecar. This step writes only a single `.lmp` at one fixed chain length.
+> `07_charges_from_log.py` stays on disk for reproducing older runs.
+
 Use this step ONLY when the user has a Gaussian log whose atom count does NOT
 equal `final.lmp`'s — specifically a trimer/N-mer log whose charges must land on
 a single repeat unit. For an equal-atom-count log, use the `dft-charges` skill
@@ -305,7 +323,7 @@ cd "$WORKDIR"
 python3 "$SKILL_DIR/scripts/07_charges_from_log.py" \
     final.lmp <absolute path to the Gaussian .log> final.cm5.lmp \
     --middle-unit <N_UNITS> <UNIT>
-awk '/^[[:space:]]*Atoms/{s=1;next} /^[[:space:]]*(Velocities|Bonds)/{s=0} s&&NF>=7{q+=$4} END{printf "SUM_Q_CM5=%.4f\n", q}' final.cm5.lmp
+python3 "$MOLAGENT_PKG_ROOT/lib/check_charges.py" final.cm5.lmp
 ```
 
 `--middle-unit N_UNITS UNIT` matches only one unit of the log's graph onto the
@@ -314,7 +332,7 @@ data file: for a 3-mer log donating charges to the middle repeat unit, use
 the same molecule.
 
 CHECK: `final.cm5.lmp` exists AND the script printed no unmatched-atom count AND
-`|SUM_Q_CM5|` is at most 0.5.
+the charge check printed `VERDICT=PASS`.
 ON FAIL: unmatched atoms, or a graph-isomorphism failure → STOP, keep `final.lmp`
 (CM1A-LBCC) as the deliverable, and report that the log's connectivity does not
 match the data file. Never hand-edit charges.
@@ -329,6 +347,7 @@ match the data file. Never hand-edit charges.
 | trusted-zone radius passed to stitch | `--R 2` (alkyl) | `09b_finalize.sh --R N`; `08_auto_design.py --R-ring-adj 3` sets the wider ring-adjacent radius at design time |
 | bridge growth radius | 8 bonds by BFS, extended through a full ring system when the boundary hits an aromatic/amide/triple bond | `08_auto_design.py --radius N` (not exposed by the drivers) |
 | missing-instance policy in stitch | abort with `ABORT: <N> unresolved misses` | `09b_finalize.sh --best-available` (pick the deepest-trusted fragment per instance) or `--zero-fill-missing` (see Limits) |
+| assembled input | `09b_finalize.sh <workdir> --assembled` skips fragment compression and stitching and only re-compresses `<workdir>/final.lmp` written by `forcefield-opls/scripts/standin.py` (needs `skeleton.data` and `design.json` in `<workdir>`) | none |
 | charge model | CM1A-LBCC | none through this skill; `parameterize.sh --charge-model CM1A` only if called directly |
 | BOSS geometry optimization | `-o 0` (no optimization; the input geometry is kept) | none through this skill |
 | LigParGen output formats requested | `lammps,boss` | none |

@@ -895,7 +895,25 @@ def parse_coord_spec(item: str) -> str:
         raise ValueError("Scan steps must be positive.")
     if abs(step_size) <= 1.0e-14:
         raise ValueError("Scan step_size must be nonzero.")
-    return f"{ctype} {' '.join(atoms)} S {steps} {step_size:g}"
+    return f"{ctype} {' '.join(atoms)} S {steps} {_gaussian_real(step_size)}"
+
+
+def _gaussian_real(x: float) -> str:
+    """Format a ModRedundant step size so Gaussian reads it as a real number.
+
+    `:g` drops a trailing `.0`, so 20.0 was written as `20`. Gaussian's
+    ModRedundant parser rejects an integer token where it expects a real and
+    the job dies in link 101 before any SCF:
+        Wanted a floating point number as input.
+        Found an integer as input.
+        D 21 22 23 24 S 18 20
+    Seen on a PM6 relaxed torsion scan. The documented output has always been
+    `D 1 2 3 4 S 36 10.0`; this restores it. Non-integral values are unchanged.
+    """
+    s = f"{x:g}"
+    if any(c in s for c in ".eEn"):
+        return s
+    return s + ".0"
 
 
 def job_keyword_for_external(job: str, has_constraints: bool = False) -> str:
@@ -1115,6 +1133,16 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     base_post = template.post_text if template and template.post_text else ""
     solvent_override = bool(args.solvent or args.eps is not None)
 
+    if args.output_prefix and ("/" in args.output_prefix or os.sep in args.output_prefix):
+        # sanitize_name() below turns every "/" into "_", so a path such as
+        # /a/b/scans/PM6 became one long file name dropped into the current
+        # directory instead of files inside /a/b/scans. Refuse it rather than
+        # write the outputs somewhere the user did not ask for.
+        raise SystemExit(
+            f"ERROR: --output-prefix must be a file name, not a path. Got: {args.output_prefix}\n"
+            f"Outputs are written to the current directory: cd into the target "
+            f"directory first and pass only the name, e.g. --output-prefix "
+            f"{Path(args.output_prefix).name}")
     base = sanitize_name(args.output_prefix or f"{mol.name}_{args.scan_mode}")
     summary_path = Path(args.summary or f"{base}_scan_workflow_summary.txt")
     manifest_path = Path(args.manifest_json or f"{base}_scan_manifest.json")

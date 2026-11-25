@@ -5,6 +5,16 @@ description: Replace the CM1A-LBCC charges in an existing OPLS-AA `final.mol2` +
 
 # dft-charges
 
+> **SUPERSEDED by `dft-charges-v2`. Do not invoke this skill for charges.**
+> `dft-charges-v2` is the single entry point for DFT charges: it handles the
+> charges-before-force-field order, polymers via an oligomer plus a three-set
+> JSON sidecar, and `Opt` as well as `SP`. This skill remains on disk only
+> because v2 calls `02_extract_cm5.py`, `00_make_gaussian_com.py`,
+> `03_map_atoms.py` and `04_apply_to_mol2.py` from here, unchanged.
+> Known limits that motivated the replacement: SP only (never optimizes), and it
+> refuses to start unless a `final.mol2` + `final.lmp` pair already exists, so it
+> can only ever run *after* the force field.
+
 Patches only the charge columns of `final.mol2` (USER_CHARGES, column 9) and
 `final.lmp` (Atoms section, column 4) with Hirshfeld-CM5 charges taken from a
 Gaussian single-point log. No other coefficient, type, mass, or coordinate is

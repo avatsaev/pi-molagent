@@ -81,6 +81,14 @@ def render(plan):
         for f in frags:
             L.append(f"                   {f['name']:<16} {f['atoms']:>4} atoms  "
                      f"{f['n_cuts']} cut(s)  resname {f['resname']}")
+    if route == "standin":
+        L.append("                 each stand-in goes through LigParGen whole; every term of the")
+        L.append("                 structure is copied from the stand-in where its atoms match deepest:")
+        for f in plan["fragments"]:
+            units = "-".join(str(u) for u in f["units"])
+            real = ", ".join(f["real_chains"]) or "none (all cut to CH3)"
+            L.append(f"                   {f['name']:<4} unit {units:<6} {f['atoms']:>4} atoms  "
+                     f"real side chains on {real}")
 
     rx = plan.get("relax")
     if rx:
@@ -88,7 +96,8 @@ def render(plan):
                  f"closest {rx['worst']} A")
         L.append("                 the run relaxes it before parameterizing — atoms that")
         L.append("                 close are read as bonded and LigParGen returns nothing")
-        L.append("                 fragmentation is decided after that, on the relaxed chain")
+        if route != "standin":
+            L.append("                 fragmentation is decided after that, on the relaxed chain")
 
     win = plan.get("bridge_window") or []
     if plan.get("bridge_radius") == "multi":

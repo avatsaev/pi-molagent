@@ -3,7 +3,12 @@
 
 Usage:
     python3 merge.py <A.data> <B.data> -o merged.data \
-        [--overlap-cutoff 3.0] [--box Lx,Ly,Lz] [--no-wrap] [--no-autoswap]
+        [--overlap-cutoff 3.0] [--box Lx,Ly,Lz] [--no-wrap] [--no-autoswap] [--net-charge Q]
+
+The merged file goes through the charge gate (lib/check_charges.py): every molecule and the whole system must add
+up to a whole number, the system to --net-charge (default 0; set it only after the user confirmed), and H/O/F
+charges must have their physical sign. Exit 0 = PASS, 3 = FAIL (output renamed <output>.QUARANTINE),
+10 = NEED (the system carries a whole-number charge other than --net-charge: ask the user).
 
 A is "polymer-like" (preserved, low IDs); B is "solvent-like" (overlapping mols deleted).
 Auto-detect: input with more atoms-per-molecule becomes A unless --no-autoswap.
@@ -12,6 +17,8 @@ import argparse, sys, os
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from io_lammps_ext import read, write
 from merge_core import merge
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "lib"))
+from check_charges import gate
 
 def atoms_per_mol(d):
     mols = set(a["mol"] for a in d["atoms"])
@@ -26,6 +33,9 @@ def main():
     ap.add_argument("--no-wrap", action="store_true")
     ap.add_argument("--no-autoswap", action="store_true",
                     help="keep positional A,B order (default: swap if B has bigger molecules)")
+    ap.add_argument("--net-charge", type=int, default=0,
+                    help="whole-number charge the merged system is meant to carry (default 0; only after the user "
+                         "confirmed it)")
     # Velocities are always dropped: atom IDs are renumbered during canonicalize,
     # but velocities_raw is keyed by original IDs. Re-equilibrate post-merge.
     args = ap.parse_args()
@@ -81,6 +91,7 @@ def main():
 
     write(merged, args.output)
     print(f"  wrote {args.output}")
+    return gate(args.output, args.net_charge)
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

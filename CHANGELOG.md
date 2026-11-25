@@ -4,6 +4,20 @@
 
 ### Added
 
+- **Charge gate** `lib/check_charges.py` (stdlib), run by every skill that writes or runs a
+  charged LAMMPS/mol2 file: forcefield-opls (verify_final), opls-pipeline (step 9), merge-data,
+  extract-molecules, solvent-pack (input and every packed box), lammps-run (plan, before any MD),
+  dft-charges-v2 (04_apply_to_mol2, 30_apply_sidecar). Every molecule must add up to a whole
+  number within 0.001 e, the whole system within 0.01 e of a whole number and to the expected net
+  charge (0 unless the user confirmed an ion: `--net-charge` / `--molecule-charge`), and H must be
+  positive, O and F negative (exceptions: H on B/Si/metals, O on F). A failure quarantines the
+  output; an unexpected net charge is a NEED question. Replaces the old `|SUM_Q| <= 0.5` checks.
+- `lib/spread_charge.py`: spreads a molecule's charge leftover evenly over its atoms, only after
+  the user said yes. forcefield-opls: a fragmented-route leftover (the only failed check, at most
+  0.5 e) ends the run `STATE=NEEDS_DECISION` with the question; `opls.sh neutralize <outdir>`
+  applies it, verifies again and finishes the run. lammps-run: `--uncharged` for models without
+  charges, after the user confirmed.
+
 - **Quantum (Gaussian) skillset — 14 new skills** under `skills/gaussian-*/`,
   fully independent from the existing OPLS-AA / LAMMPS workflow. Skills cover
   the complete DFT / TDDFT lifecycle as file builders and parsers; they do

@@ -2,7 +2,7 @@
 """02_lammps_initial_scan.py — LAMMPS torsion scan with key dihedrals zeroed.
 
 For each rotational path, sweep over T_init × K_max grid (default 4×5 = 20 scans/path).
-Each scan = one SLURM job running 37 sequential LAMMPS calls. Per path, the smoothest
+Each scan = one SLURM job with one LAMMPS run per DFT scan point, at the DFT angles. Per path, the smoothest
 scan (lowest RMS d²E across the PES) is auto-picked and fed to 03_fit.
 
 Smoothness metric per scan:
@@ -20,7 +20,7 @@ Pause-gate after collect — user reviews REPORT.md + plots, accepts auto-pick o
 
 Usage:
   02_lammps_initial_scan.py --run-root <path> --mode prepare \\
-       [--t-init "20,50,100,200"] [--k-max "500,1000,2000,3000,4000"] [--box 50.0]
+       [--t-init "20,50,100,200"] [--k-max "500,1000,2000,3000,4000"]
   02_lammps_initial_scan.py --run-root <path> --mode submit
   02_lammps_initial_scan.py --run-root <path> --mode collect
 """
@@ -38,15 +38,12 @@ sys.path.insert(0, str(Path(__file__).parent / "lib"))
 from data_file import (parse_dihedral_coeffs, write_with_replacements,
                        find_dihedral_type_for_atoms, parse_atoms,
                        zero_dihedral_types_through_bonds)  # noqa
-from lammps_runner import write_scan_inputs, parse_new_txt  # noqa
+from lammps_runner import (write_scan_inputs, parse_new_txt, scan_angles,
+                           restrained_dihedrals)  # noqa
 from gates import pause_gate  # noqa
-from reporting import write_report, mirror_plot, kv_table_md  # noqa
+from reporting import write_report, mirror_plot, kv_table_md, pyplot  # noqa
 from drift import parse_xyz_multi  # noqa
 from dihedral_geom import compute_dihedral  # noqa
-import matplotlib
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt
-import numpy as np
 
 
 def load_manifest(run_root):
@@ -109,7 +106,7 @@ def compute_path_other_restraints(data_path, scanned_quad, all_key_dihedrals):
     return out
 
 
-def prepare(run_root, t_inits, k_maxs, box_size, restrain_others=True,
+def prepare(run_root, t_inits, k_maxs, restrain_others=True,
             keep_other_restraints_at_T0=False, stage_suffix=""):
     manifest = load_manifest(run_root)
     paths_meta = manifest.get("paths_meta", {})
@@ -118,12 +115,9 @@ def prepare(run_root, t_inits, k_maxs, box_size, restrain_others=True,
     submit_specs = []
     src_data = Path(run_root) / "00_inputs" / "molecule.data"
 
-    # ALL backbone dihedrals (from structure-analyze topology) for the fit
-    # restraint set. Even if user is fitting only OCCO this run, COCC dihedrals
-    # must be restrained during heating to keep the conformer state stable.
-    topology = json.loads((Path(run_root) / "00_inputs" / "topology.json").read_text())
-    all_backbone = topology["structure"].get("heavy_atom_backbone_dihedrals",
-                                              manifest["key_dihedrals"])
+    # Every non-scanned dihedral to hold during heating, so the conformer state
+    # matches the DFT path.
+    all_backbone = restrained_dihedrals(run_root, manifest["key_dihedrals"])
 
     # Pre-build a "zeroed key dihedrals" version of the production data file —
     # this template will be used as the starting point; per-path xyz replacement
@@ -165,8 +159,8 @@ def prepare(run_root, t_inits, k_maxs, box_size, restrain_others=True,
                     sub.mkdir(parents=True, exist_ok=True)
                     shutil.copy(path_data, sub / "molecule.data")
                     write_scan_inputs(sub, "molecule.data", scan_atoms=tuple(q),
+                                      angles=scan_angles(run_root, name),
                                       T_init=float(t), K_max=float(k),
-                                      box_size=box_size,
                                       name=f"sweep_{name}_T{int(t)}_K{int(k)}",
                                       other_restraints=other_targets,
                                       keep_other_restraints_at_T0=keep_other_restraints_at_T0)
@@ -176,7 +170,7 @@ def prepare(run_root, t_inits, k_maxs, box_size, restrain_others=True,
                                          "other_restraints": [(list(q2), a) for q2, a in other_targets]})
 
     with open(stage / "submit_specs.json", "w") as f:
-        json.dump({"box_size": box_size, "t_inits": t_inits, "k_maxs": k_maxs,
+        json.dump({"t_inits": t_inits, "k_maxs": k_maxs,
                    "specs": submit_specs}, f, indent=2)
     print(f"[prepare] {len(submit_specs)} scan dirs written under {stage}")
 
@@ -210,6 +204,8 @@ def wait_for_jobs(run_root, poll=30, stage_suffix=""):
 
 
 def collect(run_root, interactive=True, stage_suffix=""):
+    import numpy as np
+    plt = pyplot()
     stage = Path(run_root) / f"02_lammps_initial_scan{stage_suffix}"
     plots_dir = stage / "plots"
     plots_dir.mkdir(parents=True, exist_ok=True)
@@ -296,39 +292,18 @@ def collect(run_root, interactive=True, stage_suffix=""):
         plt.close(fig)
         mirror_plot(out_path, run_root)
 
-        # Best-scan PES plot vs DFT. Use the SAME DFT data as Stage 01 plots:
-        # repaired csv (angle_deg = Gaussian constraint convention). To put LAMMPS
-        # on the same axis, detect Gaussian's sign relationship between constraint
-        # and actual_phi from the raw csv: if constraint = -actual (typical for
-        # most atom orderings), negate LAMMPS angle1 (which equals actual_phi
-        # after the +180 fix) before plotting. Otherwise plot as-is.
+        # Best-scan PES plot vs DFT (repaired csv, same source as stage 01 plots).
         repaired_csv = (Path(run_root) / "00_inputs"
                         / "dft_scans_repaired" / f"{scan}.csv")
-        # LAMMPS angle1 and DFT actual_phi_deg use the SAME convention; plot directly.
-        lmp_pts = [((a % 360.0), e) for a, e in zip(best["angles"], best["energies"])]
-        e0_l = min(p[1] for p in lmp_pts); lmp_pts = [(a, e - e0_l) for a, e in lmp_pts]
-        lmp_dict = {round(a): e for a, e in lmp_pts}
-        # DFT from repaired csv (Stage 01 output) — same source as 01_dft_outlier_audit/plots
-        dft_dict = {}
-        dft_src = repaired_csv if repaired_csv.exists() else raw_csv
-        for r in csv.DictReader(open(dft_src)):
-            col = "angle_deg" if "angle_deg" in r else "constraint_angle_deg"
-            a = float(r[col]) % 360.0
-            a_round = round(a / 10.0) * 10.0
-            if a_round >= 360: a_round -= 360
-            e = float(r["E_kcal_per_mol_rel_global"])
-            if a_round in dft_dict:
-                if e < dft_dict[a_round]: dft_dict[a_round] = e
-            else:
-                dft_dict[a_round] = e
-        e0_d = min(dft_dict.values())
-        dft_dict = {a: e - e0_d for a, e in dft_dict.items()}
-        # Close loop ONLY if exactly one endpoint missing
-        for d in (lmp_dict, dft_dict):
-            if 0 in d and 360 not in d: d[360] = d[0]
-            elif 360 in d and 0 not in d: d[0] = d[360]
-        lmp_pts = sorted(lmp_dict.items())
-        dft_pts = sorted(dft_dict.items())
+        lmp_pts = sorted(zip(best["angles"], best["energies"]))
+        e0_l = min(e for _, e in lmp_pts)
+        lmp_pts = [(a, e - e0_l) for a, e in lmp_pts]
+        with open(repaired_csv) as f:
+            dft_pts = sorted((float(r["angle_deg"]) % 360.0,
+                              float(r["E_kcal_per_mol_rel_global"]))
+                             for r in csv.DictReader(f))
+        e0_d = min(e for _, e in dft_pts)
+        dft_pts = [(a, e - e0_d) for a, e in dft_pts]
         fig, ax = plt.subplots(figsize=(11, 5))
         if dft_pts:
             ax.plot([a for a,_ in dft_pts], [e for _,e in dft_pts],
@@ -412,8 +387,6 @@ def main():
                     help="comma-separated T_init list (300K dropped — caused 'bond atoms missing' crashes)")
     ap.add_argument("--k-max", default="500,1000,2000,3000,4000",
                     help="comma-separated K_max list")
-    ap.add_argument("--box", type=float, default=50.0,
-                    help="cubic box size in Angstrom (default 50.0)")
     ap.add_argument("--no-interactive", action="store_true")
     ap.add_argument("--no-other-restraints", action="store_true",
                     help="Disable fit restraints on non-scanned backbone dihedrals.")
@@ -434,7 +407,7 @@ def main():
     keep_T0 = (args.restraint_mode == "always-on")
 
     if args.mode in ("prepare", "auto"):
-        prepare(args.run_root, t_inits, k_maxs, args.box,
+        prepare(args.run_root, t_inits, k_maxs,
                 restrain_others=not args.no_other_restraints,
                 keep_other_restraints_at_T0=keep_T0,
                 stage_suffix=args.stage_suffix)

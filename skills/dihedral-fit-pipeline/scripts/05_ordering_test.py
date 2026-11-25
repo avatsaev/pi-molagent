@@ -32,15 +32,12 @@ sys.path.insert(0, str(Path(__file__).parent / "lib"))
 from data_file import (parse_dihedral_coeffs, write_with_replacements,
                        find_dihedral_type_for_atoms, parse_atoms,
                        zero_dihedral_types_through_bonds)  # noqa
-from lammps_runner import write_scan_inputs, parse_new_txt  # noqa
+from lammps_runner import (write_scan_inputs, parse_new_txt, scan_angles, angle_key,
+                           restrained_dihedrals)  # noqa
 from dihedral_geom import compute_dihedral  # noqa
 from drift import parse_xyz_multi  # noqa
 from gates import pause_gate  # noqa
-from reporting import write_report, mirror_plot  # noqa
-import matplotlib
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt
-import numpy as np
+from reporting import write_report, mirror_plot, pyplot  # noqa
 
 
 CONFIG = {"POLL_INTERVAL_S": 30}
@@ -178,13 +175,12 @@ def existing_lmp_dir(run_root, cocc_widx, occo_widx, path_name, family, top_cocc
 
 def prepare(run_root, cocc_winners, occo_winners, candidates, terminal_q, internal_q,
             terminal_family, internal_family, all_key_quads, manifest,
-            top_cocc_idx, T_init=20.0, K_max=500.0, box_size=50.0):
+            top_cocc_idx, T_init=20.0, K_max=500.0):
     stage = Path(run_root) / "05_Ordering_test"
     scans_dir = stage / "scans"
     scans_dir.mkdir(parents=True, exist_ok=True)
     src_data = Path(run_root) / "00_inputs" / "molecule.data"
-    topology = json.loads((Path(run_root) / "00_inputs" / "topology.json").read_text())
-    all_bb = [tuple(q) for q in topology["structure"].get("heavy_atom_backbone_dihedrals", all_key_quads)]
+    all_bb = restrained_dihedrals(run_root, all_key_quads)
 
     cocc_paths = family_paths(terminal_family, manifest)
     occo_paths = family_paths(internal_family, manifest)
@@ -217,7 +213,8 @@ def prepare(run_root, cocc_winners, occo_winners, candidates, terminal_q, intern
                                       xyz_path=meta.get("xyz_path"), frame_index=0)
                 other_targets = compute_other_restraints(data_file, focal_q, all_bb)
                 write_scan_inputs(sub, "molecule.data", scan_atoms=focal_q,
-                                  T_init=T_init, K_max=K_max, box_size=box_size,
+                                  angles=scan_angles(run_root, scan_name),
+                                  T_init=T_init, K_max=K_max,
                                   name=f"ord_{combo_label}_{scan_name}",
                                   other_restraints=other_targets,
                                   keep_other_restraints_at_T0=True)
@@ -262,19 +259,13 @@ def wait(run_root):
             time.sleep(CONFIG["POLL_INTERVAL_S"])
 
 
-def bin10(a):
-    r = round(a / 10) * 10
-    return 0.0 if r >= 360 else r
-
-
 def load_lmp_raw(p):
     """LAMMPS PE per angle, RAW (no normalization — for cross-path ranking)."""
     raw = parse_new_txt(p)
     pts = sorted((a % 360.0, e) for a, e in raw)
     d = {}
     for a, e in pts:
-        k = bin10(a)
-        if k not in d: d[k] = e
+        d.setdefault(angle_key(a), e)
     return d
 
 
@@ -294,12 +285,12 @@ def load_dft_global(scan, dft_repaired_dir):
     rows.sort()
     d = {}
     for a, e in rows:
-        k = bin10(a)
-        if k not in d: d[k] = e
+        d.setdefault(angle_key(a), e)
     return d
 
 
 def plot_family_overlay(family, paths_data, colors, out_path, title):
+    plt = pyplot()
     fig, ax = plt.subplots(figsize=(12, 6))
     for i, (name, pes) in enumerate(paths_data.items()):
         if not pes: continue

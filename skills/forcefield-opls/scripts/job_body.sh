@@ -172,8 +172,108 @@ if [ "$ROUTE" = "reuse" ]; then
     if [ "$VERIFY_RC" -eq 0 ]; then
         python3 "$SCRIPTS/tidy.py" "$OUTDIR" | sed 's/^/      /'
         set_state DONE "final.lmp passed every check (stored force field)"
+    elif [ "$VERIFY_RC" -eq 10 ]; then
+        set_state NEEDS_DECISION "charge leftover: the user decides whether to spread it (opls.sh status)"
     else
         set_state FAILED "verification failed — outputs quarantined, see REPORT.md"
+    fi
+    python3 "$SCRIPTS/report.py" "$OUTDIR"
+    echo ""
+    echo "=== forcefield-opls job end: $(date -u +%FT%TZ)  STATE=$(cat "$OUTDIR/.job/STATE") ==="
+    exit "$VERIFY_RC"
+fi
+# parameterize.sh submits via sbatch. Rather than modify a validated script
+# (RULE #2), point it at a copy of the config whose runner.mode is "local";
+# it then runs the container in the foreground. Nothing else in the config
+# is altered, so partition/account/qos stay exactly as the user set them.
+use_local_config() {
+    rm -f "$JOBD/config.local.json"
+    python3 - "$CFG" "$JOBD/config.local.json" <<'PY'
+import json, sys
+cfg = json.load(open(sys.argv[1]))
+cfg.setdefault("runner", {})["mode"] = "local"
+json.dump(cfg, open(sys.argv[2], "w"), indent=2)
+PY
+    [ -s "$JOBD/config.local.json" ] || fail "could not derive the local-mode config from $CFG"
+    export MOLAGENT_EFFECTIVE_CONFIG="$JOBD/config.local.json"
+}
+
+# Stand-ins: pieces of the structure, each through LigParGen whole; standin.py
+# copies every term from the piece in which its atoms match deepest.
+if [ "$ROUTE" = "standin" ]; then
+    CHARGE_MODEL=$(jq_get "d['charge_model']")
+    OPT=$(jq_get "d['opt']")
+    IMPROPER=$(jq_get "d['improper_style']")
+    [ "$IMPROPER" = "none" ] && IMPROPER=cvff
+    echo ""
+    relax_target_if_needed || fail "could not relax the requested chain before carving
+   the stand-ins. logs/relax_target.log has the detail."
+    python3 - "$PLAN" "$WORK/design.json" <<'PYUP'
+import json, sys
+p, d = json.load(open(sys.argv[1])), json.load(open(sys.argv[2]))
+src = (p.get("target") or {}).get("path") or p["structure"]["path"]
+p["structure"]["path"] = d["input_mol2"] = src
+json.dump(p, open(sys.argv[1], "w"), indent=2)
+json.dump(d, open(sys.argv[2], "w"), indent=2)
+PYUP
+    STRUCT=$(jq_get "d['structure']['path']")
+    echo "[1/5] carving the stand-ins from $STRUCT"
+    python3 "$SCRIPTS/carve.py" "$WORK/design.json" "$WORK" > "$LOGS/carve.log" 2>&1 \
+        || fail "carving the stand-ins failed - see logs/carve.log"
+    sed 's/^/      /' "$LOGS/carve.log"
+
+    echo "[2/5] identity check, LigParGen and finalize, per stand-in"
+    IDENT=$(jq_get "d['standin']['identity_source']")
+    bash "$LIGPAR/mol_to_smiles.sh" "$IDENT" > "$LOGS/identity.txt" 2>&1 \
+        || fail "RDKit and OpenBabel disagree on $IDENT, or are unavailable - see logs/identity.txt"
+    NETQ=$(awk '/^USE_CHARGE: /{sub(/^USE_CHARGE: /,"");print;exit}' "$LOGS/identity.txt")
+    [ -n "$NETQ" ] && NETQ=$(( NETQ * $(jq_get "d['standin']['charge_multiplier']") ))
+    printf '%s\n' "${NETQ:-unknown}" > "$JOBD/net_charge"
+    echo "      net formal charge: ${NETQ:-unknown}"
+    use_local_config
+    for S in $(jq_get "' '.join(f['name'] for f in d['fragments'])"); do
+        RN=$(jq_get "next(f['resname'] for f in d['fragments'] if f['name']=='$S')")
+        D="$WORK/$S"
+        mkdir -p "$D" && cp "$WORK/$S.mol2" "$D/whole.mol2"
+        printf '{"input_mol2": "%s", "fragments": [{"name": "whole", "cuts": []}]}\n' \
+            "$D/whole.mol2" > "$D/design.json"
+        echo "      $S (resname $RN)"
+        bash "$LIGPAR/mol_to_smiles.sh" "$D/whole.mol2" > "$LOGS/identity_$S.txt" 2>&1 \
+            || fail "RDKit and OpenBabel disagree on stand-in $S - see logs/identity_$S.txt"
+        bash "$LIGPAR/parameterize.sh" --input "$D/whole.mol2" --molname whole \
+            --resname "$RN" --formats "lammps,boss" --outdir "$D" \
+            --charge-model "$CHARGE_MODEL" --opt "$OPT" > "$LOGS/ligpargen_$S.log" 2>&1
+        [ -s "$D/whole.lammps.lmp" ] \
+            || fail "LigParGen produced nothing for stand-in $S - see logs/ligpargen_$S.log"
+        # LigParGen's own (cvff) impropers: the assembled file is re-compressed in that
+        # form, and the requested style is applied once, to the whole structure.
+        bash "$OPLS/09b_finalize.sh" "$D" --R 2 --best-available --improper-style cvff \
+            > "$LOGS/finalize_$S.log" 2>&1 && [ -s "$D/final.lmp" ] \
+            || fail "finalizing stand-in $S failed - see logs/finalize_$S.log"
+    done
+
+    echo "[3/5] assembling the structure from the stand-ins"
+    bash "$OPLS/10_vmd_convert.sh" "$STRUCT" "$WORK/skeleton.data" > "$LOGS/vmd.log" 2>&1 \
+        || fail "VMD could not build the topology of $STRUCT - see logs/vmd.log"
+    python3 "$SCRIPTS/standin.py" assemble "$WORK/design.json" "$WORK/skeleton.data" \
+        "$WORK" "$WORK/final.lmp" > "$LOGS/assemble.log" 2>&1
+    AS_RC=$?
+    sed 's/^/      /' "$LOGS/assemble.log"
+    [ "$AS_RC" -eq 0 ] || fail "some terms have no matching stand-in - see work/final.lmp.MISSES.txt"
+    bash "$OPLS/09b_finalize.sh" "$WORK" --assembled --improper-style "$IMPROPER" \
+        > "$LOGS/finalize.log" 2>&1 || fail "finalize exited non-zero - see logs/finalize.log"
+
+    echo "[4/5] verification"
+    python3 "$SCRIPTS/verify_final.py" "$OUTDIR" | tee "$LOGS/verify.log"
+    VERIFY_RC=${PIPESTATUS[0]}
+    echo "[5/5] report"
+    if [ "$VERIFY_RC" -eq 0 ]; then
+        python3 "$SCRIPTS/tidy.py" "$OUTDIR" | sed 's/^/      /'
+        set_state DONE "final.lmp passed every check"
+    elif [ "$VERIFY_RC" -eq 10 ]; then
+        set_state NEEDS_DECISION "charge leftover: the user decides whether to spread it (opls.sh status)"
+    else
+        set_state FAILED "verification failed - outputs quarantined, see REPORT.md"
     fi
     python3 "$SCRIPTS/report.py" "$OUTDIR"
     echo ""
@@ -217,19 +317,7 @@ echo "      net formal charge: ${NETQ:-unknown}"
 printf '%s\n' "${NETQ:-unknown}" > "$JOBD/net_charge"
 
 # ── 2. Local-mode config so LigParGen runs here, not as a nested job ─────────
-# parameterize.sh submits via sbatch. Rather than modify a validated script
-# (RULE #2), point it at a copy of the config whose runner.mode is "local";
-# it then runs the container in the foreground. Nothing else in the config
-# is altered, so partition/account/qos stay exactly as the user set them.
-rm -f "$JOBD/config.local.json"
-python3 - "$CFG" "$JOBD/config.local.json" <<'PY'
-import json, sys
-cfg = json.load(open(sys.argv[1]))
-cfg.setdefault("runner", {})["mode"] = "local"
-json.dump(cfg, open(sys.argv[2], "w"), indent=2)
-PY
-[ -s "$JOBD/config.local.json" ] || fail "could not derive the local-mode config from $CFG"
-export MOLAGENT_EFFECTIVE_CONFIG="$JOBD/config.local.json"
+use_local_config
 
 # ── 3. LigParGen / BOSS, one fragment at a time ─────────────────────────────
 run_ligpargen() {   # $1 = fragment name, $2 = resname
@@ -318,7 +406,8 @@ BUNDLE_ROUTE=$(python3 -c "
 import json,sys
 p=json.load(open('$PLAN'))
 print((p.get('bundle') or {}).get('route',''))" 2>/dev/null)
-if [ "$VERIFY_RC" -eq 0 ] && [ "$BUNDLE_ROUTE" = "build" ]; then
+# A charge leftover on the basis (10) does not stop the chain: the chain is checked again and asks the user.
+if { [ "$VERIFY_RC" -eq 0 ] || [ "$VERIFY_RC" -eq 10 ]; } && [ "$BUNDLE_ROUTE" = "build" ]; then
     echo ""
     echo "[5/6] storing the force field for reuse"
     python3 "$SCRIPTS/bundle.py" write "$OUTDIR" 2>&1 | sed 's/^/      /'
@@ -347,6 +436,8 @@ if [ "$VERIFY_RC" -eq 0 ]; then
     # that point they are the evidence.
     python3 "$SCRIPTS/tidy.py" "$OUTDIR" | sed 's/^/      /'
     set_state DONE "final.lmp passed every check"
+elif [ "$VERIFY_RC" -eq 10 ]; then
+    set_state NEEDS_DECISION "charge leftover: the user decides whether to spread it (opls.sh status)"
 else
     set_state FAILED "verification failed — outputs quarantined, see REPORT.md"
 fi

@@ -1,6 +1,6 @@
 ---
 name: dihedral-fit-pipeline
-description: Fit OPLS-style LAMMPS `nharmonic` dihedral coefficients to DFT torsion scans, stage by stage, with a mandatory user review gate after every stage. Use when the user says "fit the dihedral", "fit torsion parameters", "dihedral fit pipeline", "refit the backbone dihedral", "my LAMMPS torsion profile does not match DFT", "get nharmonic coefficients from a Gaussian scan", or names a run-root produced by this pipeline. Optionally also generates and submits the Gaussian relaxed scans first. LAMMPS scans go through SLURM; all analysis is stdlib + numpy + matplotlib and runs locally.
+description: Fit OPLS-style LAMMPS `nharmonic` dihedral coefficients to DFT torsion scans, stage by stage, with a mandatory user review gate after every stage. Use when the user says "fit the dihedral", "fit torsion parameters", "dihedral fit pipeline", "refit the backbone dihedral", "my LAMMPS torsion profile does not match DFT", "get nharmonic coefficients from a Gaussian scan", or names a run-root produced by this pipeline. Optionally also generates and submits the Gaussian relaxed scans first. LAMMPS scans go through SLURM; prepare/submit modes are stdlib-only and run on the login node, and every analysis step (numpy + matplotlib) runs as a short SLURM job through `scripts/on_node.sh`.
 ---
 
 # dihedral-fit-pipeline
@@ -30,7 +30,8 @@ Do NOT use when:
 | Gaussian module + scratch dir written into the generated `submit.slurm` | `binaries.gaussian`, `cluster.module_load_cmd`, `cluster.scratch_dir` | `"$MOLAGENT_PKG_ROOT/lib/resolve_binary.sh" gaussian`; template writes FIXED values — patch them (Step 2) |
 | submission mode | `runner.mode` | read first; if it is not `slurm`, stop — every scan stage submits with `sbatch` |
 | account / partition / qos / submitter / walltime in every generated `submit.slurm` | `runner.slurm.account`, `.default_partition`, `.qos`, `.submitter`, `.request_walltime_h` | read, then patch the generated `submit.slurm` before every `sbatch` (Steps 2 and 6) |
-| stage-02/04/05 partition selector | `skills.dihedral_fit_pipeline.default_partition` | `export LAMMPS_PIPELINE_PARTITION=<value>` before Step 6 |
+| partition override for the LAMMPS jobs and `scripts/on_node.sh` | — | `export LAMMPS_PIPELINE_PARTITION=<name>` only to leave `runner.slurm.default_partition`; it drops the qos |
+| Python with numpy + matplotlib for the analysis steps run by `scripts/on_node.sh` | `binaries.python` | `"$MOLAGENT_PKG_ROOT/lib/resolve_binary.sh" python` |
 | sibling skill `structure-analyze` (Steps 1 and 4) | — | `$MOLAGENT_PKG_ROOT/skills/structure-analyze/scripts/describe_molecule.py`; auto-resolved relative to `scripts/`, not overridable |
 
 `lammps_defaults.*` and `skills.dihedral_fit_pipeline.outlier_mad_factor` / `.outlier_min_kcal`
@@ -79,13 +80,16 @@ paths_meta.json               # required (schema below)
 
 Each `*_pes.csv` needs this header (exactly what stage 00c writes):
 `step,constraint_angle_deg,actual_phi_deg,E_Hartree,E_kcal_per_mol_rel_global`
-- `constraint_angle_deg` — read by the stage-00 grid check.
+- `constraint_angle_deg` — fallback angle when `actual_phi_deg` is absent.
 - `actual_phi_deg` — the angle stage 01 actually uses; preferred over `constraint_angle_deg`
   because the Gaussian constraint and the conventional dihedral can differ in SIGN, which
   silently mis-aligns DFT against LAMMPS for asymmetric paths. `angle_deg` is the last fallback.
 - `E_kcal_per_mol_rel_global` — all paths on ONE common energy reference; required by the
   stage-05 ordering test. `E_kcal_per_mol` is a fallback.
-- `step` — original scan-step index; used to map drift zones onto the angle-sorted array.
+- `step` — original scan-step index; used to map drift zones onto the angle-sorted array,
+  and the order in which the LAMMPS scans replay the DFT angles.
+Any start angle and step size work: every LAMMPS scan replays exactly the `actual_phi_deg`
+angles of the DFT scan it is compared with, in DFT step order.
 A CSV with any other column names parses to ZERO rows and that scan is skipped silently.
 
 `paths_meta.json` maps each scan CSV stem (with or without the `_pes` suffix) to metadata.
@@ -131,6 +135,10 @@ Hard rules that apply to every step below:
 2. Every stage script writes all of its artifacts, then calls an interactive gate that reads stdin. In a non-interactive shell that gate raises `EOFError` AFTER printing a `GATE:` banner. A traceback that appears AFTER the `GATE:` banner means the stage SUCCEEDED. A traceback with no `GATE:` banner means the stage FAILED.
 3. After each stage: print the stage's `REPORT.md` path and `plots/` path to chat, then STOP. Do not start the next stage until the user replies `next` / `ok` / `go`.
 4. Do not run `scripts/run_all.py` (see Failure modes).
+5. `--mode prepare` and `--mode submit` are stdlib-only: run them directly on the login node.
+   Stage 01, stage 03 and every `--mode collect` import numpy + matplotlib: run them through
+   `"$SKILL/scripts/on_node.sh" <script> --run-root "$RUN_ROOT" [args]`, which submits a
+   short SLURM job, waits for it, prints its output and deletes its log.
 
 Set these once per session:
 
@@ -138,7 +146,6 @@ Set these once per session:
 MOL_DIR=<absolute path to the molecule directory>
 RUN_ROOT=$MOL_DIR/run
 SKILL="$MOLAGENT_PKG_ROOT/skills/dihedral-fit-pipeline"
-export LAMMPS_PIPELINE_PARTITION=<skills.dihedral_fit_pipeline.default_partition>
 ```
 
 ### Step 0 — Decide the entry point
@@ -226,27 +233,30 @@ python3 "$SKILL/scripts/00_topology.py" \
     --data "$MOL_DIR/molecule.data" \
     --dft-scans "$MOL_DIR/dft_scans_raw" \
     --key-dihedrals "1-2-5-6,2-5-6-9" \
-    --paths-meta "$MOL_DIR/paths_meta.json"
+    --paths-meta "$MOL_DIR/paths_meta.json" \
+    --hold-dihedrals "<a-b-c-d,...>"
 ```
+
+`--hold-dihedrals` lists non-scanned dihedrals that every LAMMPS scan holds at their DFT
+starting angle, so the LAMMPS path keeps the DFT conformer. For a ring-free molecule the
+backbone dihedrals are already held and the flag can be left out. For a ring-bearing molecule
+nothing else is held without it: ask the user which inter-ring dihedrals to hold; do not
+choose them. Each quartet must be a dihedral of `molecule.data`.
 
 `--key-dihedrals AUTO` is allowed ONLY when the molecule has no rings. If
 `MANIFEST.json.n_rings > 0`, explicit `a1-a2-a3-a4` quartets are mandatory (the script
 exits with `Auto-detect of inter-ring dihedral quadruplets not yet implemented`).
 
 CHECK: `$RUN_ROOT/MANIFEST.json` exists; `key_dihedrals` is non-empty; `dft_scans` lists
-every input CSV; `grid_policy_violations` is `[]`.
+every input CSV.
 ON FAIL (`run_root ... is not empty`): ask the user "Overwrite the existing run at $RUN_ROOT?"
 Allowed answers: `overwrite` (re-run with `--force`) / `new path` / `stop`.
 ON FAIL (`no *_pes.csv files`): the DFT directory has the wrong file suffix; report and stop.
-ON FAIL (`grid_policy_violations` non-empty): print the offending scan names and the first
-constraint angle, then ask: "Scan <name> starts at <x> deg, not on the 0,10,20,... grid.
-Re-run the DFT scan with the dihedral pre-set to 0 deg, or continue and accept interpolation
-error?" Allowed answers: `rerun dft` / `continue`.
 
 ### Step 5 — Stage 01: DFT outlier audit and repair
 
 ```bash
-python3 "$SKILL/scripts/01_dft_outlier_audit.py" --run-root "$RUN_ROOT"
+"$SKILL/scripts/on_node.sh" 01_dft_outlier_audit.py --run-root "$RUN_ROOT"
 ```
 
 Each anomaly's candidates are the point and its two neighbours (`i-1, i, i+1`). Repair uses
@@ -278,20 +288,20 @@ python3 "$SKILL/scripts/02_lammps_initial_scan.py" --run-root "$RUN_ROOT" --mode
 
 This zeros every dihedral type passing through each key central bond (the `LAMMPS_zero`
 baseline), replaces the coordinates with DFT frame 0 of each path, restrains every
-non-scanned dihedral listed in `topology.json` `heavy_atom_backbone_dihedrals` at its
-frame-0 value (that list is empty for ring-bearing molecules — see Limits), and writes one
+non-scanned dihedral listed in `topology.json` `heavy_atom_backbone_dihedrals` or in
+`--hold-dihedrals` at its frame-0 value, and writes one
 directory per `(path, T_init, K_max)` combination: 4 temperatures x 5 restraint constants =
-20 jobs per path.
+20 jobs per path. Each job runs one LAMMPS minimisation per DFT scan point, at the DFT angle.
 
 CHECK: `02_lammps_initial_scan/submit_specs.json` `specs` length == n_paths * 20.
 ON FAIL (`[WARN] no xyz for <name>`): that path was skipped; fix `paths_meta.xyz_path` and re-run.
 ON FAIL (`opls.in render failed validation`): stop and report the listed issues; do not edit the template.
 CHECK (stdout): for every path the `[prepare] <scan>: ... other-key-dihedral targets: [...]`
 list is non-empty.
-ON FAIL (the list is `[]`): `topology.json` `heavy_atom_backbone_dihedrals` is empty, so NO
-restraint will hold the non-scanned dihedrals during the scan. Tell the user the drift
-protection is inactive for this molecule and ask: "Continue with only the scanned dihedral
-restrained?" Allowed answers: `continue` / `stop`.
+ON FAIL (the list is `[]`): no non-scanned dihedral is held during the scan, so neighbouring
+torsions can flip away from the DFT conformer. Ask the user: "Which non-scanned dihedrals
+should every LAMMPS scan hold? (re-run Step 4 with --hold-dihedrals), or continue with only
+the scanned dihedral restrained?" Allowed answers: the quartets / `continue` / `stop`.
 
 Then patch the generated job scripts — every `(path, T, K)` directory got the same fixed
 template:
@@ -321,7 +331,7 @@ Dependencies rule and stop.
 JIDS=$(python3 -c "import json,sys; print(','.join(j['job_id'] for j in json.load(open(sys.argv[1]))))" \
     "$RUN_ROOT/02_lammps_initial_scan/job_ids.json")
 squeue -h -j "$JIDS" | wc -l          # repeat until it prints 0
-python3 "$SKILL/scripts/02_lammps_initial_scan.py" --run-root "$RUN_ROOT" --mode collect
+"$SKILL/scripts/on_node.sh" 02_lammps_initial_scan.py --run-root "$RUN_ROOT" --mode collect
 ```
 
 CHECK: `best_choices.json` has one entry per path; `sweep_results.csv` has no row whose
@@ -335,7 +345,7 @@ whether to re-run prepare with a lower `--t-init` list.
 ### Step 7 — Stage 03: fit nharmonic candidates
 
 ```bash
-python3 "$SKILL/scripts/03_fit.py" --run-root "$RUN_ROOT"
+"$SKILL/scripts/on_node.sh" 03_fit.py --run-root "$RUN_ROOT"
 ```
 
 Per scan: residual = DFT(repaired) - LAMMPS_zero(best T,K from stage 02). The `nharmonic`
@@ -365,7 +375,7 @@ python3 "$SKILL/scripts/04_verification.py" --run-root "$RUN_ROOT" --phase 1 --m
 JIDS=$(python3 -c "import json,sys; print(','.join(j['job_id'] for j in json.load(open(sys.argv[1]))))" \
     "$RUN_ROOT/04_verification/phase1/job_ids.json")
 squeue -h -j "$JIDS" | wc -l          # repeat until it prints 0
-python3 "$SKILL/scripts/04_verification.py" --run-root "$RUN_ROOT" --phase 1 --mode collect
+"$SKILL/scripts/on_node.sh" 04_verification.py --run-root "$RUN_ROOT" --phase 1 --mode collect
 ```
 
 Each terminal candidate is plugged into the same zeroed baseline as stage 02 (internal family
@@ -389,7 +399,7 @@ python3 "$SKILL/scripts/04_verification.py" --run-root "$RUN_ROOT" --phase 2 --m
 JIDS=$(python3 -c "import json,sys; print(','.join(j['job_id'] for j in json.load(open(sys.argv[1]))))" \
     "$RUN_ROOT/04_verification/phase2/job_ids.json")
 squeue -h -j "$JIDS" | wc -l          # repeat until it prints 0
-python3 "$SKILL/scripts/04_verification.py" --run-root "$RUN_ROOT" --phase 2 --mode collect
+"$SKILL/scripts/on_node.sh" 04_verification.py --run-root "$RUN_ROOT" --phase 2 --mode collect
 ```
 
 The rank-1 terminal candidate is held fixed; each internal candidate is replayed over every
@@ -406,7 +416,7 @@ python3 "$SKILL/scripts/04_verification.py" --run-root "$RUN_ROOT" --phase 3 --m
 JIDS=$(python3 -c "import json,sys; print(','.join(j['job_id'] for j in json.load(open(sys.argv[1]))))" \
     "$RUN_ROOT/04_verification/phase3/job_ids.json")
 squeue -h -j "$JIDS" | wc -l          # repeat until it prints 0
-python3 "$SKILL/scripts/04_verification.py" --run-root "$RUN_ROOT" --phase 3 --mode collect
+"$SKILL/scripts/on_node.sh" 04_verification.py --run-root "$RUN_ROOT" --phase 3 --mode collect
 ```
 
 Rank-1 terminal coefficients plus each phase-2 winner are plugged in together, and the
@@ -431,7 +441,7 @@ python3 "$SKILL/scripts/05_ordering_test.py" --run-root "$RUN_ROOT" --mode submi
 JIDS=$(python3 -c "import json,sys; print(','.join(j['job_id'] for j in json.load(open(sys.argv[1]))))" \
     "$RUN_ROOT/05_Ordering_test/job_ids.json")
 squeue -h -j "$JIDS" | wc -l          # repeat until it prints 0
-python3 "$SKILL/scripts/05_ordering_test.py" --run-root "$RUN_ROOT" --mode collect
+"$SKILL/scripts/on_node.sh" 05_ordering_test.py --run-root "$RUN_ROOT" --mode collect
 ```
 
 Every (terminal winner x internal winner) combination is run over ALL paths of BOTH families.
@@ -460,7 +470,7 @@ Do not write these into the user's production data file unless asked.
 |---|---|---|
 | key-dihedral detection | `AUTO` (ring-free molecules only) | `00_topology.py --key-dihedrals "a-b-c-d,..."` |
 | run-root must be empty | enforced | `00_topology.py --force` |
-| DFT grid step assumed by the grid check | 10.0 deg starting at 0 | none |
+| LAMMPS scan angles | the DFT scan's `actual_phi_deg` values, in step order | none |
 | Gaussian scan footer | `S 36 10.000000` (37 points) | edit `gaussian_template.gjf` / the approved list |
 | outlier curvature threshold | `max(5.0 * MAD, 1.0)` kcal/mol | none — hardcoded in the stage script |
 | extrapolation-residual flag | > 3.0 kcal/mol | none |
@@ -469,14 +479,14 @@ Do not write these into the user's production data file unless asked.
 | closure auto-fix window | symmetric AND gap < 0.3 kcal/mol; never above 1.0 | none |
 | `T_init` sweep | `20,50,100,200` K | `02_lammps_initial_scan.py --t-init "..."` |
 | `K_max` sweep | `500,1000,2000,3000,4000` | `02_lammps_initial_scan.py --k-max "..."` |
-| cubic box | 50.0 Angstrom | `02_lammps_initial_scan.py --box <A>` |
-| restraints on non-scanned backbone dihedrals | on, held through the T=0 hold and the minimize; inactive when `topology.json` `heavy_atom_backbone_dihedrals` is empty | `--restraint-mode fit-only` (removes them at T=0) or `--no-other-restraints` |
+| LAMMPS electrostatics | single molecule, non-periodic shrink-wrapped box (`boundary s s s`), `lj/cut/coul/cut 12.5 30.0`: LJ cutoff 12.5 Å, Coulomb over every atom pair up to 30 Å | `LJ_CUTOFF_A`, `COUL_CUTOFF_A` in `scripts/lib/lammps_runner.py` |
+| restraints on non-scanned backbone dihedrals | on, held through the T=0 hold and the minimize; applies to `heavy_atom_backbone_dihedrals` plus `--hold-dihedrals`; inactive when both are empty | `--restraint-mode fit-only` (removes them at T=0) or `--no-other-restraints` |
 | restraint target convention | `fix restrain dihedral` uses `E = K[1+cos(n*phi - d)]`, whose minimum is at `phi = d + 180`, so the template writes `d = ((target_deg + 180 + 180) mod 360) - 180` | none |
 | parallel stage-02 variant directory | none | `02_lammps_initial_scan.py --stage-suffix _tag` |
 | best-scan selection | lowest cyclic RMS `d2E`, tie-break lowest `max|d2E|` | edit `best_choices.json` before Step 7 |
 | N sweep | 4..10, extend to 15 while RMSE gain >= 0.02 kcal/mol | none |
 | half-range candidates | both A `[0,180]` and B `[180,360]` kept | none |
-| verification `T_init` / `K_max` / box | 20 K / 500 / 50.0 Angstrom | none (not exposed on the CLI) |
+| verification `T_init` / `K_max` | 20 K / 500 | none (not exposed on the CLI) |
 | co-winner tolerance | 0.10 kcal/mol of the best `max_rmse` | none |
 | SLURM poll interval | 30 s (stages 02/04/05), 60 s (stage 00c) | none |
 | LAMMPS job resources | 1 node, 1 task, 4 GB, 02:00:00 | none |
@@ -490,16 +500,19 @@ Do not write these into the user's production data file unless asked.
 - Stage 00b reads coordinates from `molecule.mol2` only. It assigns element symbol `C` to every atom of a `.data`/`.lmp` file, which silently produces an all-carbon Gaussian input. If only a `.data` file exists, refuse stage 00b and ask the user for a mol2.
 - Stage 00c maps atomic numbers to symbols for H, C, N, O, F, S only; any other element becomes `X` in `scan_optimized.xyz`. Refuse the 00b/00c path for molecules containing other elements.
 - Outlier detection is a local-smoothness test. A scan with genuine multi-basin DFT jumps must be cleaned manually before Step 5; do not raise the thresholds to hide them.
-- The generated LAMMPS input uses `boundary p p p` with a cubic box. Do not point this skill at a triclinic or non-periodic system.
+- Every LAMMPS scan treats one molecule in vacuum, matching the gas-phase DFT scan: a
+  non-periodic shrink-wrapped box and plain Coulomb with a 30 Å cutoff. Prepare measures the
+  molecule's largest atom-atom distance and requires it to be below 30 Å.
 - Never run LAMMPS, Gaussian, or the SLURM job scripts directly on the login node; every scan goes through `sbatch`.
 - `topology.json` `heavy_atom_backbone_dihedrals` is populated only for ring-free molecules.
-  For a ring-bearing molecule, stages 02/04/05 restrain ONLY the scanned dihedral, and
-  stage 01's drift cross-link falls back to the `--key-dihedrals` quartets.
-- The generated `opls.in` writes its own style lines (`lj/cut/coul/long 12.5`, `pppm 1.0e-4`,
-  `special_bonds lj/coul 0.0 0.0 0.5`, `dihedral_style nharmonic`) and the stage-01 thresholds
-  are compiled in; `lammps_defaults.*` and `skills.dihedral_fit_pipeline.outlier_*` are NOT
-  read. If the user's production model uses different pair/kspace settings, say so before
-  Step 6 — the replay PE uses the template's settings, not theirs.
+  For a ring-bearing molecule, stages 02/04/05 hold only the scanned dihedral plus
+  `--hold-dihedrals`, and stage 01's drift cross-link falls back to the `--key-dihedrals` quartets.
+- The generated `opls.in` writes its own style lines (`boundary s s s`,
+  `lj/cut/coul/cut 12.5 30.0`, `pair_modify mix geometric`, `special_bonds lj/coul 0.0 0.0 0.5`,
+  `dihedral_style nharmonic`, `improper_style harmonic`) and the stage-01 thresholds are
+  compiled in; `lammps_defaults.*` and `skills.dihedral_fit_pipeline.outlier_*` are NOT read.
+  The fitted coefficients go into production runs that use PPPM: the charges, LJ parameters,
+  mixing rule and `special_bonds` must match production; the Coulomb method may differ.
 
 ## Failure modes
 
@@ -507,20 +520,19 @@ Do not write these into the user's production data file unless asked.
 |---|---|---|
 | `structure-analyze failed: ...` / `ERROR: structure-analyze produced no JSON` | sibling `structure-analyze` skill missing from the package tree, or the molecule file is unparseable | report the stderr and stop; never hand-write `topology.json` |
 | `approved_dihedrals_for_scan` is `[]` after Step 1 | ring-bearing molecule; 00a proposes quartets only for ring-free molecules | get explicit quartets from the user before Step 2 |
-| `[prepare] <scan>: ... other-key-dihedral targets: []` | `topology.json` `heavy_atom_backbone_dihedrals` is empty (ring-bearing molecule) | tell the user the non-scanned-dihedral restraints are inactive; ask continue/stop |
+| `[prepare] <scan>: ... other-key-dihedral targets: []` | ring-bearing molecule run without `--hold-dihedrals` | ask the user which dihedrals to hold; re-run Step 4 with `--hold-dihedrals` |
 | a scan is missing from `dft_scans_repaired/` with no traceback | raw CSV header does not match the required column names | fix the header, re-run Step 4 then Step 5 |
 | `EOFError` / `input(): lost sys.stdin` printed after a `GATE:` banner | the stage completed and hit its interactive review gate in a non-interactive shell | expected; verify the stage's CHECK, report `REPORT.md` + `plots/` to the user, wait for `next` |
 | `HARD STOP: --no-interactive was passed but DIHFIT_ALLOW_AUTOPILOT ...`, exit code 2 | a stage was launched with `--no-interactive` | remove the flag and re-run; never set the env var |
 | `run_all.py` aborts at `03_fit.py` with `unrecognized arguments: --mode auto` | the dispatcher passes a flag `03_fit.py` does not accept | run each stage individually as in this procedure |
 | `ERROR: run_root '<p>' is not empty` | previous run present | ask the user, then `--force` or a fresh `--run-root` |
 | `Auto-detect of inter-ring dihedral quadruplets not yet implemented` | `--key-dihedrals AUTO` on a ring-bearing molecule | re-run Step 4 with explicit `a-b-c-d` quartets |
-| `GRID-POLICY VIOLATION` block printed at Step 4 | DFT scan did not start at 0 deg | ask the user; re-running the DFT scan is the correct fix |
 | `[WARN] no xyz for <name>; skipping path-specific structure` | `paths_meta.xyz_path` missing or wrong | fix `paths_meta.json`, re-run Step 4 and Step 6 prepare |
 | `opls.in render failed validation` | an unsubstituted token or malformed `fix`/`unfix` line in the rendered input | stop and report the listed issues verbatim |
 | stage-02 row status `MISSING new.txt` for a whole path | the SLURM job died | read `<dir>/slurm-*.out` and `<dir>/1.out`; report the LAMMPS error |
 | LAMMPS log says `bond atoms missing` | `T_init` too high for that molecule | re-run Step 6 prepare with a lower `--t-init` list |
 | `[submit ERROR] ... Invalid account or partition` | job script values do not match `runner.slurm.*` | stop, report stderr, ask for the correct values |
-| `NameError: name 'raw_csv' is not defined` in stage 02 collect | the repaired DFT CSV for that scan is missing | re-run Step 5, then Step 6 collect |
+| `ERROR: largest atom-atom distance ... is not below the 30.0 A Coulomb cutoff` at Step 6 prepare | the molecule is larger than the Coulomb cutoff | ask the user which cutoff to use, set `COUL_CUTOFF_A` in `scripts/lib/lammps_runner.py` to it, re-run Step 6 prepare |
 | stage-03 `[skip] ... no new.txt` | the `(T,K)` winner directory has no result | re-run Step 6 submit/collect |
 | `ERROR: no candidates for terminal/internal family <F>` | `paths_meta.family` does not match a key in `Fitting/candidates.json` | print the candidate keys, fix `paths_meta.json`, re-run from Step 4 |
 | a candidate's `max_rmse` is `Infinity` | none of its replay scans produced `new.txt` | read that candidate's `slurm-*.out`, report, stop |

@@ -3,11 +3,24 @@
 Generates the verif1/mixed-style clean protocol (T=20 K Langevin, K=500 restraint,
 30 000 + 20 000 steps + minimisation, no fluctuations).
 """
+import csv
+import json
+import math
 import os
 import re
 import shutil
 from pathlib import Path
 from string import Template
+
+from data_file import parse_atoms
+
+
+# Single molecule in vacuum, like the gas-phase DFT scan: non-periodic
+# shrink-wrapped box and plain Coulomb over every atom pair. The LJ cutoff is
+# the production value. The molecule's largest atom-atom distance must be
+# below COUL_CUTOFF_A; write_scan_inputs() checks it.
+LJ_CUTOFF_A = 12.5
+COUL_CUTOFF_A = 30.0
 
 
 # LAMMPS-side variables that legitimately appear as ${name} in the rendered
@@ -56,10 +69,9 @@ units            real
 atom_style       full
 dimension        3
 newton           on
-boundary         p p p
-pair_style       lj/cut/coul/long 12.5
-pair_modify      mix geometric tail yes
-kspace_style     pppm 1.0e-4
+boundary         s s s
+pair_style       lj/cut/coul/cut ${lj_cutoff} ${coul_cutoff}
+pair_modify      mix geometric
 bond_style       harmonic
 angle_style      harmonic
 improper_style   harmonic
@@ -144,42 +156,89 @@ else
 fi
 
 cd $$SLURM_SUBMIT_DIR
+# One LAMMPS run per DFT scan point, in DFT scan order: $$i.out is DFT step i-1.
 i=1
-for a1 in $$(seq -180 10 180); do
+for a1 in ${angle_list}; do
     mpirun -np 1 $$LMP -in opls.in -log $$i.out -var angle1 $$a1
     ((i=i+1))
 done
 
 # Extract per-step (angle, PE) into new.txt
-echo "" > new.txt
-for i in {1..37}; do
+: > new.txt
+for i in $$(seq 1 ${n_angles}); do
     awk '/final_result/ {getline; print $$2, $$3}' $$i.out >> new.txt
 done
-# Close the [0,360] loop in new.txt: ensure both endpoints exist so downstream
-# code never needs wrap logic. The scan uses seq -180 10 180 → -180 and +180
-# are both present (identical physically). The "360" alias of "0" can be added
-# explicitly as a sentinel row at the end.
-awk 'NF==2 && ($$1+0)==0 {print "360", $$2; exit}' new.txt >> new.txt
 echo "DONE"
 """
 
 
-def write_scan_inputs(out_dir, data_filename, scan_atoms,
-                       T_init=20.0, K_max=500.0,
-                       box_size=None, name="scan",
+def scan_angles(run_root, scan_name):
+    """Angles of one DFT scan in scan-step order, folded to [0, 360).
+
+    LAMMPS replays exactly these angles. Read from the stage-00 copy of the
+    scan CSV (actual_phi_deg, same convention as LAMMPS).
+    """
+    scans_dir = Path(run_root) / "00_inputs" / "dft_scans"
+    path = scans_dir / f"{scan_name}_pes.csv"
+    if not path.exists():
+        path = scans_dir / f"{scan_name}.csv"
+    rows = []
+    with open(path) as f:
+        for i, r in enumerate(csv.DictReader(f)):
+            step = int(r["step"]) if r.get("step") else i
+            a = float(r.get("actual_phi_deg") or r.get("constraint_angle_deg")
+                      or r.get("angle_deg"))
+            rows.append((step, a % 360.0))
+    return [a for _, a in sorted(rows)]
+
+
+def angle_key(angle_deg):
+    """Key shared by a LAMMPS point and the DFT point it replays."""
+    return round(angle_deg % 360.0, 3)
+
+
+def restrained_dihedrals(run_root, key_quads):
+    """Non-scanned dihedrals held at their DFT starting angle in every LAMMPS
+    scan: the ring-free backbone dihedrals found by structure-analyze plus the
+    MANIFEST.json `hold_dihedrals` given to stage 00."""
+    run_root = Path(run_root)
+    topology = json.loads((run_root / "00_inputs" / "topology.json").read_text())
+    manifest = json.loads((run_root / "MANIFEST.json").read_text())
+    quads = [tuple(q) for q in topology["structure"].get(
+        "heavy_atom_backbone_dihedrals", key_quads)]
+    for q in manifest.get("hold_dihedrals", []):
+        if tuple(q) not in quads and tuple(q)[::-1] not in quads:
+            quads.append(tuple(q))
+    return quads
+
+
+def check_coulomb_cutoff(data_path):
+    """Stop unless every atom pair of the molecule is within COUL_CUTOFF_A."""
+    xyz = [a[2:] for a in parse_atoms(data_path).values()]
+    span = max(math.dist(p, q) for i, p in enumerate(xyz) for q in xyz[i + 1:])
+    if span >= COUL_CUTOFF_A:
+        raise SystemExit(
+            f"ERROR: largest atom-atom distance {span:.1f} A in {data_path} is not "
+            f"below the {COUL_CUTOFF_A:.1f} A Coulomb cutoff; ask the user which "
+            f"cutoff to use.")
+    return span
+
+
+def write_scan_inputs(out_dir, data_filename, scan_atoms, angles,
+                       T_init=20.0, K_max=500.0, name="scan",
                        other_restraints=None,
                        keep_other_restraints_at_T0=True):
-    """Write opls.in + submit.slurm for a 37-step torsion scan in out_dir.
+    """Write opls.in + submit.slurm for a torsion scan over `angles` in out_dir.
 
     Parameters
     ----------
     out_dir : path; will be created if missing.
     data_filename : str; basename of the .data file (must be present in out_dir).
     scan_atoms : 4-tuple of atom IDs to restrain.
+    angles : target angles (deg) of the scanned dihedral, one LAMMPS run each;
+        normally scan_angles() of the DFT scan being replayed.
     T_init : initial velocity / Langevin start temperature (K). verification holds at 0 K.
     K_max  : maximum restraint K (fit ramps 0→K_max, verification holds at K_max).
-    box_size : optional float (Å). If given, the data file in out_dir is rewritten
-        with its box section set to a cubic [-box/2, box/2] in x, y, z.
     name : SLURM job name suffix.
     keep_other_restraints_at_T0 : if True, the OTHER-key-dihedral restraints
         applied during fit (Langevin heat) are kept live through verification
@@ -189,8 +248,7 @@ def write_scan_inputs(out_dir, data_filename, scan_atoms,
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     a1, a2, a3, a4 = scan_atoms
-    if box_size is not None:
-        _rewrite_box_size(out_dir / data_filename, box_size)
+    check_coulomb_cutoff(out_dir / data_filename)
 
     # Build OTHER restraints. NOTE: LAMMPS `fix restrain dihedral` uses
     # E = K*[1 + cos(n*phi - d)], minimum at phi = d + 180. So to restrain
@@ -220,6 +278,7 @@ def write_scan_inputs(out_dir, data_filename, scan_atoms,
 
     opls_in = Template(OPLS_IN_TEMPLATE).safe_substitute(
         data_filename=data_filename,
+        lj_cutoff=LJ_CUTOFF_A, coul_cutoff=COUL_CUTOFF_A,
         a1=a1, a2=a2, a3=a3, a4=a4,
         T_init=T_init, K_max=K_max,
         OTHER_RESTRAINTS_PHASE1=other_block,
@@ -230,6 +289,8 @@ def write_scan_inputs(out_dir, data_filename, scan_atoms,
 
     slurm = Template(SLURM_TEMPLATE).substitute(
         name=name,
+        angle_list=" ".join(repr(float(a)) for a in angles),
+        n_angles=len(angles),
         slurm_partition_block=_slurm_partition_block(),
         module_block=_module_block(),
         lammps_fallback=_lammps_fallback(),
@@ -314,28 +375,6 @@ def _module_block():
 def _lammps_fallback():
     """Absolute fallback binary from binaries.lammps_fallback, else empty."""
     return ((_molagent_config().get("binaries") or {}).get("lammps_fallback") or "")
-
-
-def _rewrite_box_size(data_path, box_size):
-    """In-place rewrite of the box-dimension lines in a LAMMPS data file:
-        '<lo> <hi> xlo xhi'  '<lo> <hi> ylo yhi'  '<lo> <hi> zlo zhi'
-    All three faces become [-box/2, +box/2].
-    """
-    box_path = Path(data_path)
-    text = box_path.read_text().splitlines(keepends=True)
-    half = box_size / 2.0
-    out = []
-    for line in text:
-        s = line.strip()
-        if "xlo xhi" in s:
-            out.append(f"{-half:.6f} {half:.6f} xlo xhi\n")
-        elif "ylo yhi" in s:
-            out.append(f"{-half:.6f} {half:.6f} ylo yhi\n")
-        elif "zlo zhi" in s:
-            out.append(f"{-half:.6f} {half:.6f} zlo zhi\n")
-        else:
-            out.append(line)
-    box_path.write_text("".join(out))
 
 
 def parse_new_txt(path):

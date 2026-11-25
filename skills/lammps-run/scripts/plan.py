@@ -6,9 +6,14 @@ Pure stdlib, so it is safe to run anywhere. Every setting is either taken from
 molagent.json, given on the command line, or defaulted here, and the plan says
 which for each one.
 
+A .data/.lmp input goes through the charge gate (lib/check_charges.py) before anything is written: every
+molecule and the whole system add up to a whole number, the system to --net-charge (default 0), H/O/F charges
+have their physical sign. A file without charges asks whether the model is uncharged (--uncharged).
+
 Exit codes
   0   PLANNED
   2   usage / bad input
+  3   the input's charges failed the charge check
   4   config incomplete
   10  NEEDS_INPUT — a question for the user
 """
@@ -25,6 +30,8 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import deck as deckmod          # noqa: E402
 import generic_ff               # noqa: E402
+sys.path.insert(0, str(HERE.parents[2] / "lib"))
+import check_charges            # noqa: E402
 
 SCHEMA = 1
 MODES = ("relax", "nvt", "npt")
@@ -116,6 +123,29 @@ def emit_needs(outdir, lines):
     sys.exit(10)
 
 
+def charge_gate(src, net_charge, out):
+    """A data file with its own force field: its charges must be usable before a deck is written."""
+    uncharged = ("Is that intended, a model without charges? (yes = re-run plan with --uncharged / "
+                 "no = the charges were never assigned: fix the file first)")
+    try:
+        res = check_charges.check(str(src), net_charge)
+    except check_charges.Unreadable as e:
+        emit_needs(out, [f"The charges cannot be read: {e}.", uncharged])
+    print("\n".join(check_charges.report(res, src)))
+    print("")
+    failed = [label for label, status, _ in res["items"] if status == "FAIL"]
+    if failed == ["charges present"]:
+        emit_needs(out, ["Every charge in this file is 0.", uncharged])
+    if res["verdict"] == "FAIL":
+        die(3, "STOP: the input's charges failed the check above. Nothing was planned or submitted.",
+               "      Tell the user which check failed; do not hand-edit the charges.")
+    if res["verdict"] == "NEED":
+        n = round(res["total"])
+        emit_needs(out, [res["needs"][0],
+                         f"Is that intended? (yes = re-run plan with --net-charge {n} / no = the charges must "
+                         f"be fixed first)"])
+
+
 def main():
     ap = argparse.ArgumentParser(prog="lammps.sh plan")
     ap.add_argument("structure", help=".mol2 (generic cleanup) or .data/.lmp (own force field)")
@@ -131,6 +161,11 @@ def main():
                          "fix lines replace the ones in molagent.json")
     ap.add_argument("--cpus", type=int, default=None,
                     help="MPI ranks to run on. Asked for if not given.")
+    ap.add_argument("--net-charge", type=int, default=0,
+                    help="whole-number charge the system is meant to carry (default 0); only after the user "
+                         "confirmed it")
+    ap.add_argument("--uncharged", action="store_true",
+                    help="the model has no charges; skips the charge check. Only after the user confirmed it")
     ap.add_argument("--dump", action="store_true",
                     help="write a trajectory (dynamics modes only)")
     ap.add_argument("--dump-every", default=None,
@@ -205,6 +240,9 @@ def main():
             "      it with forcefield-opls and run dynamics on the .lmp that produces,",
             "  (b) give a .data or .lmp that already carries its force field.",
         ])
+
+    if not is_structure and not args.uncharged:
+        charge_gate(src, args.net_charge, out)
 
     plan = {
         "schema": SCHEMA, "skill": "lammps-run", "config_path": cfg_path,

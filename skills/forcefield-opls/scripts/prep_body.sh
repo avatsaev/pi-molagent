@@ -129,6 +129,14 @@ else
     fi
     [ -s "$MOL2" ] || fail "OpenBabel reported success but produced an empty mol2 from '$EXT'.
    Usually means it parsed no molecule. See logs/obabel.log."
+    # OpenBabel runs aromaticity perception and writes 'ar' even when the source
+    # carried an explicit Kekule structure. LigParGen's RDKit step then dies with
+    # "Can't kekulize mol" on thiophene-like rings and returns no parameters at
+    # all. Put the source's own orders back when the mapping is provably 1:1; the
+    # helper leaves the file untouched otherwise, so this never invents chemistry
+    # and never blocks the conversion.
+    python3 "$SCRIPTS/restore_bond_orders.py" "$IN" "$MOL2" 2>&1 \
+        | tee -a "$LOGS/obabel.log" | sed 's/^/      /'
     CONVERTED=yes
 fi
 

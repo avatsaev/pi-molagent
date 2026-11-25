@@ -14,6 +14,7 @@ set -e
 WORKDIR=""
 R=2
 EXTRA=""
+ASSEMBLED=no                # --assembled: final.lmp is standin.py output
 IMPROPER_STYLE="harmonic"   # default: harmonic K=86.6/136.4 per project convention
                             # alt: cvff (LigParGen-native K=2.5/10.5 d=-1 n=2)
 while [ $# -gt 0 ]; do
@@ -22,6 +23,7 @@ while [ $# -gt 0 ]; do
         --best-available) EXTRA="$EXTRA --best-available"; shift;;
         --zero-fill-missing) EXTRA="$EXTRA --zero-fill-missing"; shift;;
         --improper-style) IMPROPER_STYLE=$2; shift 2;;
+        --assembled) ASSEMBLED=yes; shift;;
         *) [ -z "$WORKDIR" ] && WORKDIR=$1; shift;;
     esac
 done
@@ -45,8 +47,9 @@ echo "=== finalize: $NAME ==="
 echo "  input_mol2: $INPUT_MOL2"
 echo "  fragments:  $FRAGS"
 
-# 1. Validate + compress each fragment
-for F in $FRAGS; do
+# 1. Validate + compress each fragment (stand-ins were finalized one by one)
+[ "$ASSEMBLED" = yes ] && FRAGS_TO_COMPRESS="" || FRAGS_TO_COMPRESS=$FRAGS
+for F in $FRAGS_TO_COMPRESS; do
     LMP=$WORKDIR/$F.lammps.lmp
     if [ ! -f "$LMP" ]; then
         echo "  $F: MISSING .lammps.lmp (LigParGen failed)"
@@ -64,12 +67,74 @@ for F in $FRAGS; do
         > "$COMPDIR/compress.log" 2>&1
 done
 
+# Stitched or assembled final.lmp -> whole-path shape: per-atom types, chem-env
+# compression, improper centres and style, named mol2, final.data.
+recompress_tail() {
+    # ---- re-compress into whole-path shape ----
+    # Expand stitched types to per-atom unique, then run 22_compress_nharmonic
+    # (variant of 06_index_merge that preserves already-nharmonic dihedrals
+    # verbatim — no Fourier re-conversion, no double-transform bug). Output
+    # is structurally identical to the whole path's final.lmp for the same
+    # molecule: ~30 atom types for Y6, ~24 for PM6.
+    mkdir -p "$WORKDIR/recompressed"
+    python3 "$SCRIPTS/21_expand_types.py" "$WORKDIR/final.lmp" \
+        "$WORKDIR/recompressed/whole.lmp" > "$WORKDIR/expand.log" 2>&1
+    (cd "$WORKDIR/recompressed" && OPLS_OUTDIR=$(pwd) \
+        python3 "$SCRIPTS/22_compress_nharmonic.py" whole.lmp) \
+        > "$WORKDIR/recompressed/compress.log" 2>&1
+    cp "$WORKDIR/recompressed/lammps/whole_reduced.lmp" "$WORKDIR/final.lmp"
+    cp "$WORKDIR/recompressed/FF.txt" "$WORKDIR/final.FF.txt"
+    # cvff improper requires integer d, n — coerce.
+    python3 - "$WORKDIR/final.lmp" <<'PYEOF'
+import sys, re
+p = sys.argv[1]; ls=open(p).readlines(); out=[]; f=0
+for l in ls:
+    s=l.strip()
+    if s=='Improper Coeffs': f=1
+    elif s and s[0].isalpha() and 'Coeffs' not in s: f=0
+    if f and s and s[0].isdigit():
+        pp=l.split('#',1); toks=pp[0].split()
+        if len(toks)>=4:
+            try: toks[2]=str(int(float(toks[2]))); toks[3]=str(int(float(toks[3])))
+            except: pass
+            l=' '.join(['']+toks) + (' #'+pp[1] if len(pp)>1 else '\n')
+            if not l.endswith('\n'): l+='\n'
+    out.append(l)
+open(p,'w').writelines(out)
+PYEOF
+    # Enforce central atom at position 1 for every improper.
+    python3 "$SCRIPTS/17_fix_improper_centers.py" "$INPUT_MOL2" \
+        "$WORKDIR/final.lmp" "$WORKDIR/final.lmp.tmp" \
+        > "$WORKDIR/fix_imp.log" 2>&1 \
+        && mv "$WORKDIR/final.lmp.tmp" "$WORKDIR/final.lmp"
+    if [ "$IMPROPER_STYLE" = "harmonic" ]; then
+        python3 "$SCRIPTS/18_apply_harmonic_impropers.py" "$WORKDIR/final.lmp" \
+            > "$WORKDIR/imp_harmonic.log" 2>&1
+    fi
+    # Deduplicate improper types (lossless): merge types sharing coefficient +
+    # atom-type signature so the whole and fragmented paths emit the same
+    # minimal improper set. After 17 (center at pos 1) + improper-style step.
+    python3 "$SCRIPTS/23_dedupe_impropers.py" "$WORKDIR/final.lmp" \
+        "$WORKDIR/final.lmp.tmp" > "$WORKDIR/dedupe_imp.log" 2>&1 \
+        && mv "$WORKDIR/final.lmp.tmp" "$WORKDIR/final.lmp"
+    python3 "$SCRIPTS/13_write_named_mol2.py" "$WORKDIR/final.lmp" \
+        "$INPUT_MOL2" "$WORKDIR/final.mol2" > "$WORKDIR/named_mol2.log" 2>&1
+    # Produce final.data analogous to the whole branch. skeleton.data
+    # is the VMD/TopoTools structural conversion of the input mol2 (SYBYL
+    # types preserved) — same role as the whole branch's typed VMD output
+    # that lands at $WORKDIR/final.data.
+    cp "$WORKDIR/skeleton.data" "$WORKDIR/final.data"
+}
+
 # 2. Whole vs fragmented path
 N_FRAGS=$(echo $FRAGS | wc -w)
 IS_WHOLE=no
 if [ "$FRAGS" = "whole" ]; then IS_WHOLE=yes; fi
 
-if [ "$IS_WHOLE" = "yes" ]; then
+if [ "$ASSEMBLED" = "yes" ]; then
+    echo "  assembled path (standin.py)"
+    recompress_tail
+elif [ "$IS_WHOLE" = "yes" ]; then
     echo "  whole-molecule path"
     COMPDIR=$WORKDIR/whole_comp
     # Run VMD on the ORIGINAL mol2 (SYBYL types, so guessimpropers picks
@@ -134,60 +199,7 @@ else
     done
     python3 "$SCRIPTS/12_stitch_v2.py" $STITCH_ARGS $EXTRA \
         > "$WORKDIR/stitch.log" 2>&1 || { echo "  STITCH FAIL — see $WORKDIR/stitch.log"; exit 1; }
-    # ---- re-compress into whole-path shape ----
-    # Expand stitched types to per-atom unique, then run 22_compress_nharmonic
-    # (variant of 06_index_merge that preserves already-nharmonic dihedrals
-    # verbatim — no Fourier re-conversion, no double-transform bug). Output
-    # is structurally identical to the whole path's final.lmp for the same
-    # molecule: ~30 atom types for Y6, ~24 for PM6.
-    mkdir -p "$WORKDIR/recompressed"
-    python3 "$SCRIPTS/21_expand_types.py" "$WORKDIR/final.lmp" \
-        "$WORKDIR/recompressed/whole.lmp" > "$WORKDIR/expand.log" 2>&1
-    (cd "$WORKDIR/recompressed" && OPLS_OUTDIR=$(pwd) \
-        python3 "$SCRIPTS/22_compress_nharmonic.py" whole.lmp) \
-        > "$WORKDIR/recompressed/compress.log" 2>&1
-    cp "$WORKDIR/recompressed/lammps/whole_reduced.lmp" "$WORKDIR/final.lmp"
-    cp "$WORKDIR/recompressed/FF.txt" "$WORKDIR/final.FF.txt"
-    # cvff improper requires integer d, n — coerce.
-    python3 - "$WORKDIR/final.lmp" <<'PYEOF'
-import sys, re
-p = sys.argv[1]; ls=open(p).readlines(); out=[]; f=0
-for l in ls:
-    s=l.strip()
-    if s=='Improper Coeffs': f=1
-    elif s and s[0].isalpha() and 'Coeffs' not in s: f=0
-    if f and s and s[0].isdigit():
-        pp=l.split('#',1); toks=pp[0].split()
-        if len(toks)>=4:
-            try: toks[2]=str(int(float(toks[2]))); toks[3]=str(int(float(toks[3])))
-            except: pass
-            l=' '.join(['']+toks) + (' #'+pp[1] if len(pp)>1 else '\n')
-            if not l.endswith('\n'): l+='\n'
-    out.append(l)
-open(p,'w').writelines(out)
-PYEOF
-    # Enforce central atom at position 1 for every improper.
-    python3 "$SCRIPTS/17_fix_improper_centers.py" "$INPUT_MOL2" \
-        "$WORKDIR/final.lmp" "$WORKDIR/final.lmp.tmp" \
-        > "$WORKDIR/fix_imp.log" 2>&1 \
-        && mv "$WORKDIR/final.lmp.tmp" "$WORKDIR/final.lmp"
-    if [ "$IMPROPER_STYLE" = "harmonic" ]; then
-        python3 "$SCRIPTS/18_apply_harmonic_impropers.py" "$WORKDIR/final.lmp" \
-            > "$WORKDIR/imp_harmonic.log" 2>&1
-    fi
-    # Deduplicate improper types (lossless): merge types sharing coefficient +
-    # atom-type signature so the whole and fragmented paths emit the same
-    # minimal improper set. After 17 (center at pos 1) + improper-style step.
-    python3 "$SCRIPTS/23_dedupe_impropers.py" "$WORKDIR/final.lmp" \
-        "$WORKDIR/final.lmp.tmp" > "$WORKDIR/dedupe_imp.log" 2>&1 \
-        && mv "$WORKDIR/final.lmp.tmp" "$WORKDIR/final.lmp"
-    python3 "$SCRIPTS/13_write_named_mol2.py" "$WORKDIR/final.lmp" \
-        "$INPUT_MOL2" "$WORKDIR/final.mol2" > "$WORKDIR/named_mol2.log" 2>&1
-    # Produce final.data analogous to the whole branch. skeleton.data
-    # is the VMD/TopoTools structural conversion of the input mol2 (SYBYL
-    # types preserved) — same role as the whole branch's typed VMD output
-    # that lands at $WORKDIR/final.data.
-    cp "$WORKDIR/skeleton.data" "$WORKDIR/final.data"
+    recompress_tail
 fi
 
 echo "  → final.lmp + final.mol2 + final.data ready"

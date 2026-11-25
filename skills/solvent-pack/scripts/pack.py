@@ -41,6 +41,19 @@ from molio import (AVOGADRO, A3_TO_CM3,
                    compute_box_from_density, compute_count_from_density)
 import molio
 import feasibility
+sys.path.insert(0, os.path.join(HERE, '..', '..', '..', 'lib'))
+from check_charges import gate  # noqa: E402
+
+
+def charge_gate_input(args):
+    """LAMMPS route: the input molecule's charges must be usable before anything is packed or submitted
+    (lib/check_charges.py: whole-number total = --molecule-charge, H/O/F signs). The input is never renamed."""
+    print('')
+    rc = gate(args.input, args.molecule_charge, quarantine=False)
+    if rc:
+        sys.exit(f'  [STOP] the input molecule stopped at the charge check above (exit {rc}). Nothing was packed '
+                 f'or submitted.' + ('  Ask the user the NEED question; on yes re-run with '
+                                     '--molecule-charge <that charge>.' if rc == 10 else ''))
 
 
 def _runner_mode():
@@ -196,6 +209,9 @@ Examples:
                         f'reproducible).  Change it for a different packing.')
 
     # Conformer generation
+    p.add_argument('--molecule-charge', type=int, default=0,
+                   help='Whole-number charge of the input molecule (LAMMPS route; default 0).  Set it only '
+                        'after the user confirmed the molecule is an ion.')
     p.add_argument('--conformers', action='store_true', default=False,
                    help='Run LAMMPS NVT to harvest conformers (default OFF).  '
                         'LAMMPS-input route only -- it needs a force field.')
@@ -266,6 +282,7 @@ _YAML_KEY_MAP = {
     'allow_conformer_fallback': 'allow_conformer_fallback',
     'submit': 'submit',
     'lammps-cmd': 'lammps_cmd', 'lammps_cmd': 'lammps_cmd',
+    'molecule-charge': 'molecule_charge', 'molecule_charge': 'molecule_charge',
     'ntasks': 'ntasks', 'mem': 'mem', 'walltime': 'walltime',
 }
 
@@ -526,6 +543,8 @@ def run_locally(args):
     args.mode = infer_mode(args)
     args.output = derive_output(args.input, fmt, args.output)
     guard_output_format(fmt, args.output)
+    if fmt == 'lammps':
+        charge_gate_input(args)
 
     if args.conformers and fmt != 'lammps':
         sys.exit(
@@ -751,7 +770,7 @@ def run_locally(args):
         templates[0]['conformers'] = conformers
 
     # -- Pack and write num_structures copies --
-    outputs = []
+    outputs, failed = [], []
     for s_idx in range(args.num_structures):
         seed = (args.seed + s_idx) if args.seed is not None else None
         combined = pack_molecules(
@@ -778,6 +797,10 @@ def run_locally(args):
             write_lammps_data(combined, out_name,
                               title=f"LAMMPS data -- solvent-pack {label} "
                                     f"(structure {s_idx+1}/{args.num_structures})")
+            print('')
+            if gate(out_name, args.molecule_charge * counts[0]):
+                failed.append(out_name)
+                continue
         else:
             molio.write_packed(combined, meta, out_name, counts[0])
         outputs.append(out_name)
@@ -785,6 +808,9 @@ def run_locally(args):
     print("\n  Done.  Outputs:")
     for o in outputs:
         print(f"    {os.path.abspath(o)}")
+    if failed:
+        sys.exit(f"  [STOP] {len(failed)} packed file(s) failed the charge check and were renamed "
+                 f"<file>.QUARANTINE: {', '.join(failed)}")
 
 
 # ----------------------------------------------------------------------
@@ -801,6 +827,11 @@ def submit_via_slurm(args):
     from slurm_dispatch import (render_slurm, preflight_va_joblimits,
                                 sbatch_submit, DEFAULT_ACCOUNT)
 
+    try:
+        if molio.detect_format(args.input) == 'lammps':
+            charge_gate_input(args)
+    except molio.FormatError as e:
+        sys.exit(f"  [ERR] {e}")
     workdir = details_dir(args.input, args.output)
     # SLURM cannot carry a space. sbatch splits the script path on it, an
     # absolute `#SBATCH --output=` is rejected as an invalid directive, and a
@@ -884,6 +915,7 @@ def _dump_args_to_yaml(args, path):
         ('max_attempts',          args.max_attempts),
         ('randomize',             args.randomize),
         ('seed',                  args.seed),
+        ('molecule_charge',       args.molecule_charge),
         ('conformers',            args.conformers),
         ('conformer_temp',        args.conformer_temp),
         ('conformer_count',       args.conformer_count),

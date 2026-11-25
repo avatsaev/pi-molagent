@@ -1,0 +1,29 @@
+#!/bin/bash
+# run_g16.slurm.in — template for dft-charges-v2 step 5.
+#
+# The skill fills the double-underscore tokens below with values from
+# molagent.json and the resources confirmed in step 4, then asserts the result
+# against the .com with 15_assert_resources.py. After substitution the generated
+# file must contain no double-underscore token at all.
+#SBATCH --job-name=__JOBNAME__
+#SBATCH --account=__ACCOUNT__
+#SBATCH --partition=__PARTITION__
+#SBATCH --qos=__QOS__
+#SBATCH --nodes=1
+#SBATCH --ntasks=__NTASKS__
+#SBATCH --mem=__MEMGB__gb
+#SBATCH --time=__WALLTIME__
+#SBATCH --output=__JOBNAME__.slurm.out
+
+# Must match __COM__ : %nprocshared=__NTASKS__  %mem=__MEMGB__GB
+module load __GAUSS_MODULE__
+
+export GAUSS_SCRDIR=__SCRATCH__
+mkdir -p "$GAUSS_SCRDIR"
+
+cd "$SLURM_SUBMIT_DIR"
+g16 < __COM__ > __LOG__
+rc=$?
+
+rm -rf "$GAUSS_SCRDIR"
+exit $rc

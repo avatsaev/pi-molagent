@@ -104,10 +104,11 @@ python3 "$SKILL_DIR/scripts/merge.py" "$A" "$B" -o merged.data
 ```
 
 Optional flags (see Defaults): `--overlap-cutoff 3.0`, `--box Lx,Ly,Lz`, `--no-wrap`,
-`--no-autoswap`.
+`--no-autoswap`, `--net-charge Q`.
 
 - CHECK 1: exit status 0, and stdout contains the lines `overlap check: <n> B mol(s) to delete`,
-  `merged: N=<n> (<n_A> A + <n_B> B kept)`, `CHARGE SUMMARY:` and `wrote merged.data`.
+  `merged: N=<n> (<n_A> A + <n_B> B kept)`, `CHARGE SUMMARY:`, `wrote merged.data` and
+  `VERDICT=PASS`. Exit 3 or 10 is the charge check — step 5.
 - ON FAIL 1: read the traceback and match its message against the Failure modes table. Do not
   retry with different flags until the message has been matched.
 - CHECK 2: stdout does **not** contain a line starting with `WARN: atoms/mol ratio`.
@@ -131,15 +132,21 @@ From the `merged:` line, compute `deleted_atoms = N_B_input - N_B_kept`
 - ON FAIL, `deleted_atoms / N_B_input >= 0.50`: more than half the solvent was removed. Report the
   number and ask whether to lower `--overlap-cutoff` (allowed answers: a number in Å, or `keep`).
 
-### 5. Check the charge summary
+### 5. Check the charges
 
-Read the `B deleted:` and `Merged total:` lines printed in step 3.
+merge.py ends with the charge check (`lib/check_charges.py`, block `CHARGE CHECK` …
+`VERDICT=`): every molecule and the whole system add up to a whole number, the system to 0
+(`--net-charge Q` only after the user confirmed an ion system), H is positive, O and F negative.
 
-- CHECK: no line starting with `!! WARNING: deleted B carries net charge` appears, and
-  `|Merged total| < 1e-3` e.
-- ON FAIL: report the exact net charge to the user and state that the merged system is not neutral
-  because charged solvent molecules were deleted. Ask: `"Merged system carries <q> e. Neutralize before MD? (yes = I will report which molecules to add/remove / no = proceed as is)"`. Do not
-  silently edit charges.
+- CHECK: `VERDICT=PASS` (exit 0), and no line starting with
+  `!! WARNING: deleted B carries net charge`.
+- ON FAIL, exit 10 (`VERDICT=NEED`): the system carries a whole-number charge — usually charged
+  solvent molecules were deleted. Ask the printed NEED question verbatim; on yes re-run step 3 with
+  `--net-charge <that charge>`.
+- ON FAIL, exit 3 (`VERDICT=FAIL`): the output was renamed `merged.data.QUARANTINE`. Report the
+  failed check lines verbatim; it is an input's charges that are wrong (wrong signs, missing, or a
+  molecule not adding up), so run `python3 "$MOLAGENT_PKG_ROOT/lib/check_charges.py"` on each input
+  to say which. Never edit charges.
 
 ### 6. Verify the written file
 
@@ -183,8 +190,8 @@ dimensions. Wrapping into each input's own box instead makes LAMMPS fail with
 
 - **atom_style**: only `full` (7 or 10 Atoms columns). `atomic` (5 cols) and `molecular` (6/9 cols)
   are hard-rejected — convert the file first.
-- **Charge**: deleting overlapping B molecules can leave a net charge. This skill reports it and
-  stops for a decision; it never re-neutralizes.
+- **Charge**: deleting overlapping B molecules can leave a net charge. The charge check reports it
+  and stops for a decision; this skill never re-neutralizes.
 - **Two files per invocation.** For three or more species, chain as in step 7.
 - **Overlap deletion is one-directional**: A never loses atoms. If the user wants the *other* file
   preserved, swap the positional arguments and pass `--no-autoswap`.
@@ -204,6 +211,8 @@ dimensions. Wrapping into each input's own box instead makes LAMMPS fail with
 | `WARN: atoms/mol ratio is <x> (close) — auto-swap may be non-deterministic` | the two systems have similar molecule sizes | step 3 CHECK 2 — re-run with `--no-autoswap`, polymer file first |
 | `WARN: small box vs cutoff (L=..., cutoff=...) — using single-cell scan` | a box dimension < 3 × cutoff | result is still correct, only slower; proceed |
 | `!! WARNING: deleted B carries net charge <q> e` | charged solvent molecules removed | step 5 — ask the user before proceeding |
+| `VERDICT=NEED` / exit 10 | the merged system carries a whole-number charge | step 5 — ask the NEED question |
+| `VERDICT=FAIL` / exit 3, `merged.data.QUARANTINE` | an input's charges are wrong | step 5 — check each input, report |
 | `B mols deleted: 0` | boxes have different origins, systems do not overlap | step 4 — re-run with `--box` |
 | LAMMPS reports `bond atom missing in image check` on the merged file | merge was run with `--no-wrap` | re-run the merge without `--no-wrap` |
 | LAMMPS reports huge/NaN initial energy | inputs' `Pair Coeffs` use different mixing or the solvent was tiled | check `Pair Coeffs` block ordering in the merged file; never tile |

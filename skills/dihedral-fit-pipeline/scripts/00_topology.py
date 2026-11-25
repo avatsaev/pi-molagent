@@ -14,6 +14,7 @@ Usage:
     00_topology.py --data molecule.data --dft-scans dft_scan_dir --run-root OUT_DIR
                  [--key-dihedrals AUTO|"a1-a2-a3-a4,..."]
                  [--paths-meta meta.json]
+                 [--hold-dihedrals "a1-a2-a3-a4,..."]
                  [--force]
 """
 import argparse
@@ -23,6 +24,9 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parent / "lib"))
+from data_file import find_dihedral_type_for_atoms  # noqa
 
 
 STAGE_FOLDERS = [
@@ -101,45 +105,21 @@ def parse_key_dihedrals(arg, topology):
         return out
 
 
-def grid_policy_check(csv_path, expected_step=10.0):
-    """Verify DFT scan constraint angles start at 0° and step uniformly.
-
-    User policy "when we do dihedral scans before starting scan,
-    the dihedral of interest is put to 0. So when we scan we have exactly 0 10 20 30 40 etc"
-
-    Returns dict with: 'on_grid' (bool), 'first_constraint', 'step_size_inferred',
-    'recommendation' (str if violation).
-    """
-    import csv as _csv
-    rows = []
-    with open(csv_path) as f:
-        for r in _csv.DictReader(f):
-            try:
-                rows.append(float(r.get("constraint_angle_deg") or r.get("angle_deg")))
-            except (KeyError, ValueError, TypeError):
-                continue
-    rows = sorted(rows)
-    if not rows:
-        return {"on_grid": False, "first_constraint": None,
-                "step_size_inferred": None, "recommendation": "no rows in csv"}
-    first = rows[0]
-    # If first constraint isn't on the step-grid (allowing tiny float fuzz),
-    # recommend re-running.
-    on_grid = abs(first % expected_step) < 0.05 or abs((first % expected_step) - expected_step) < 0.05
-    rec = None
-    if not on_grid:
-        rec = (f"first constraint = {first:.4f}° → not on a 0,10,20,... grid. "
-               f"Re-run the DFT scan with the scanned dihedral pre-set to 0° before "
-               f"launching modredundant. This avoids downstream interpolation error.")
-    return {"on_grid": on_grid, "first_constraint": first,
-            "step_size_inferred": expected_step, "recommendation": rec}
+def parse_hold_dihedrals(arg, data_path):
+    """Return the --hold-dihedrals quadruplets; each must be a dihedral of data_path."""
+    out = []
+    for spec in filter(None, (s.strip() for s in arg.split(","))):
+        quad = tuple(int(x) for x in spec.split("-"))
+        if len(quad) != 4:
+            sys.exit(f"ERROR: --hold-dihedrals expects atom-ID quadruplets like '1-2-5-6', got '{spec}'")
+        if find_dihedral_type_for_atoms(data_path, quad) is None:
+            sys.exit(f"ERROR: --hold-dihedrals {spec} is not a dihedral in {data_path}")
+        out.append(quad)
+    return out
 
 
 def ingest_dft_scans(dft_scans_dir, dst_dir):
-    """Copy *_pes.csv files into <run_root>/00_inputs/dft_scans/.
-
-    Also runs a grid-policy check on each scan and reports any violations.
-    """
+    """Copy *_pes.csv files into <run_root>/00_inputs/dft_scans/."""
     src = Path(dft_scans_dir)
     if not src.is_dir():
         sys.exit(f"ERROR: --dft-scans path '{src}' is not a directory")
@@ -148,24 +128,9 @@ def ingest_dft_scans(dft_scans_dir, dst_dir):
         sys.exit(f"ERROR: no *_pes.csv files in {src}")
     dst = Path(dst_dir) / "dft_scans"
     dst.mkdir(parents=True, exist_ok=True)
-    grid_violations = []
     for c in csvs:
         shutil.copy(c, dst / c.name)
-        check = grid_policy_check(c)
-        if not check["on_grid"]:
-            grid_violations.append((c.name, check))
-    if grid_violations:
-        print("\n" + "="*70)
-        print("  GRID-POLICY VIOLATION (Stage 00 check)")
-        print("="*70)
-        print("  USER POLICY: DFT dihedral scans should pre-set the scanned dihedral to 0°")
-        print("  before launching modredundant, so constraint angles are 0, 10, 20, ...")
-        print("  These scans violate that policy:\n")
-        for name, ch in grid_violations:
-            print(f"  ⚠ {name}: first constraint = {ch['first_constraint']:.4f}° (not 0)")
-            print(f"     {ch['recommendation']}")
-        print("="*70 + "\n")
-    return [c.name for c in csvs], [v[0] for v in grid_violations]
+    return [c.name for c in csvs]
 
 
 def main():
@@ -177,10 +142,14 @@ def main():
                     help='AUTO (call structure-analyze) or "a1-a2-a3-a4,..."')
     ap.add_argument("--paths-meta", default=None,
                     help="JSON file mapping scan name → conformer state metadata")
+    ap.add_argument("--hold-dihedrals", default="",
+                    help='"a1-a2-a3-a4,..." non-scanned dihedrals held at their DFT '
+                         'starting angle in every LAMMPS scan')
     ap.add_argument("--force", action="store_true",
                     help="Overwrite non-empty run_root")
     args = ap.parse_args()
 
+    hold_dihs = parse_hold_dihedrals(args.hold_dihedrals, args.data)
     ensure_empty_or_force(args.run_root, args.force)
     make_stage_folders(args.run_root)
 
@@ -200,8 +169,8 @@ def main():
     if key_dihs is None:
         sys.exit(1)
 
-    # DFT scans (with grid-policy check)
-    csvs, grid_violations = ingest_dft_scans(args.dft_scans, inputs_dir)
+    # DFT scans
+    csvs = ingest_dft_scans(args.dft_scans, inputs_dir)
 
     # Paths meta
     paths_meta = {}
@@ -215,8 +184,8 @@ def main():
         "data_file": "00_inputs/molecule.data",
         "topology_file": "00_inputs/topology.json",
         "key_dihedrals": [list(q) for q in key_dihs],
+        "hold_dihedrals": [list(q) for q in hold_dihs],
         "dft_scans": csvs,
-        "grid_policy_violations": grid_violations,
         "paths_meta": paths_meta,
         "n_atoms": topo["structure"]["n_atoms"],
         "n_rings": topo["structure"]["rings_total"],
@@ -231,6 +200,9 @@ def main():
     print(f"  n_rings      : {manifest['n_rings']}")
     print(f"  key_dihedrals: {len(key_dihs)}")
     for q in key_dihs:
+        print(f"     {q}")
+    print(f"  hold_dihedrals: {len(hold_dihs)}")
+    for q in hold_dihs:
         print(f"     {q}")
     print(f"  DFT scans    : {len(csvs)}")
     for c in csvs:

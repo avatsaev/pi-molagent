@@ -24,7 +24,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent / "lib"))
 import nharmonic_fit as nh  # noqa
-from lammps_runner import parse_new_txt  # noqa
+from lammps_runner import parse_new_txt, angle_key  # noqa
 from gates import pause_gate  # noqa
 from reporting import write_report, mirror_plot, kv_table_md  # noqa
 import matplotlib
@@ -67,34 +67,15 @@ def read_dft_repaired(csv_path):
 
 
 def residual_grid(dft_pts, lmp_pts):
-    """Align DFT and LAMMPS PES on a common 0..360 grid via interpolation.
+    """Pair each LAMMPS point with the DFT point it replays (same scan angle).
 
     Returns (angles, residual, dft_aligned).
     """
-    dft_dict = dict(dft_pts)
-    lmp_dict = dict(lmp_pts)
-    common = sorted(set(dft_dict) & set(lmp_dict))
-    if len(common) >= len(lmp_dict) - 2:
-        residual = [dft_dict[a] - lmp_dict[a] for a in common]
-        dft_aligned = [dft_dict[a] for a in common]
-        return common, residual, dft_aligned
-    dft_sorted = sorted(dft_pts)
-    grid = sorted(lmp_dict)
-    pts = [(dft_sorted[-1][0] - 360.0, dft_sorted[-1][1])] + dft_sorted + \
-          [(dft_sorted[0][0] + 360.0, dft_sorted[0][1])]
-    dft_interp = []
-    for t in grid:
-        for i in range(len(pts) - 1):
-            x1, y1 = pts[i]; x2, y2 = pts[i+1]
-            if x1 <= t <= x2:
-                dft_interp.append(y1 + (y2-y1)*(t-x1)/(x2-x1) if x2 != x1 else y1)
-                break
-        else:
-            dft_interp.append(None)
-    keep = [i for i, v in enumerate(dft_interp) if v is not None]
-    angles = [grid[i] for i in keep]
-    residual = [dft_interp[i] - lmp_dict[grid[i]] for i in keep]
-    dft_aligned = [dft_interp[i] for i in keep]
+    dft = {angle_key(a): (a, e) for a, e in dft_pts}
+    pairs = sorted(dft[angle_key(a)] + (e,) for a, e in lmp_pts if angle_key(a) in dft)
+    angles = [a for a, _, _ in pairs]
+    residual = [d - l for _, d, l in pairs]
+    dft_aligned = [d for _, d, _ in pairs]
     return angles, residual, dft_aligned
 
 

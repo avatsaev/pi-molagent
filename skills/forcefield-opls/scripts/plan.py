@@ -316,6 +316,73 @@ def basis_units(monomer_atoms):
     return n
 
 
+# A polymer whose basis is larger than the whole-molecule limit is built from
+# stand-ins (standin.py): whole-molecule LigParGen runs of pieces of the chain,
+# every term copied from a piece in which its atoms have the same surroundings.
+STANDIN_ABOVE = 200
+
+
+def step_standin(paths, src, work, logs, units, ends=()):
+    """Choose stand-ins for src. Returns (design, []) or (None, reason lines)."""
+    design_json = work / "design.json"
+    cmd = ["python3", paths["skill"] / "scripts" / "standin.py", "design", src, design_json]
+    if units:
+        cmd.append("--units")
+    if ends:
+        cmd += ["--ends", ",".join(str(e) for e in ends)]
+    rc, txt = run(cmd, logs / "standin_design.log")
+    lines = [ln for ln in txt.strip().splitlines() if ln.strip()]
+    if rc != 0 or not design_json.exists():
+        return None, lines
+    design = json.loads(design_json.read_text())
+    return (design, []) if design.get("standins") else (None, lines)
+
+
+def chain_ends(built_mol2):
+    """Heavy atoms carrying the two terminal H of a chain built by
+    build_polymer.py, which writes those two atoms last."""
+    last = {a[0] for a in parse_mol2_atoms(built_mol2)[-2:]}
+    ends, sec = set(), None
+    for line in Path(built_mol2).read_text(errors="replace").splitlines():
+        s = line.strip()
+        if s.startswith("@<TRIPOS>"):
+            sec = s[9:]
+            continue
+        f = s.split()
+        if sec == "BOND" and len(f) >= 4 and f[0].isdigit():
+            a, b = int(f[1]), int(f[2])
+            ends |= {b} if a in last else set()
+            ends |= {a} if b in last else set()
+    return sorted(ends - last)
+
+
+def plan_standin(outdir, plan, design, struct, cfg, resname, work, ident_src, n_units):
+    """Write the plan of a stand-in run. Carving waits for the job, which may
+    relax the structure first; the design is topology only."""
+    atoms = parse_mol2_atoms(struct)
+    plan["route"] = "standin"
+    plan["route_reason"] = (f"{len(atoms)} atoms; {len(design['standins'])} whole-molecule "
+                            f"stand-ins match every term to {design['K']} bonds")
+    plan["structure"] = {"path": str(struct), "atoms": len(atoms),
+                         "heavy": sum(1 for _, _, e in atoms if e.upper() != "H"),
+                         "formula": formula_of(atoms), "is_input": False}
+    plan["standin"] = {"K": design["K"], "cap": design["cap"],
+                       "classes": design["classes"], "identity_source": str(ident_src),
+                       "charge_multiplier": n_units}
+    plan["fragments"] = [dict(name=s["name"], atoms=s["atoms"], n_cuts=s["cuts"],
+                              resname=f"{resname[0]}{i:02d}", units=s["units"],
+                              real_chains=s["real_chains"])
+                         for i, s in enumerate(design["standins"])]
+    plan["design_json"] = str(work / "design.json")
+    plan["slurm"] = resolve_slurm(cfg, len(plan["fragments"]))
+    plan["workdir"] = str(work)
+    (outdir / ".job" / "plan.json").write_text(json.dumps(plan, indent=2) + "\n")
+    write_state(outdir, "PLANNED", f"route=standin, {len(plan['fragments'])} stand-in(s)")
+    print("STATE=PLANNED")
+    print(f"PLAN_JSON={outdir / '.job' / 'plan.json'}")
+    return 0
+
+
 def route_reason(design_txt, route, args, n_atoms):
     """Quote the designer's own DECISION line. It owns the threshold; repeating
     the number here would create a second copy to keep in step with it."""
@@ -961,6 +1028,15 @@ def main():
         # oligomer -- short enough to be cheap, long enough that an interior
         # unit's typing is not contaminated by the chain ends.
         nb = basis_units(len(in_atoms))
+        if (len(in_atoms) - 2) * nb + 2 > STANDIN_ABOVE:
+            design, why = step_standin(paths, target, work, logs, units=True,
+                                       ends=chain_ends(target))
+            if design is not None:
+                plan["polymer"] = poly
+                return plan_standin(outdir, plan, design, target, cfg, resname, work,
+                                    sanitized, poly["n_monomers"])
+            plan.setdefault("alerts", []).append(
+                "stand-in design failed, using the fragmented basis: " + (why[0] if why else ""))
         basis = step_polymer(paths, sanitized, dict(poly), work, logs, nb,
                              suffix="basis")
         plan["bundle"] = {
@@ -1024,12 +1100,26 @@ def main():
         print(f"PLAN_JSON={outdir / '.job' / 'plan.json'}")
         return 0
 
+    # OPLS_FORCE_STANDIN=1 sends a single molecule through stand-ins (validation
+    # against its whole-molecule run).
+    if mode != "polymer" and os.environ.get("OPLS_FORCE_STANDIN") == "1":
+        design, why = step_standin(paths, struct, work, logs, units=False)
+        if design is None:
+            die(3, "ERROR: no stand-in design:", *why)
+        return plan_standin(outdir, plan, design, struct, cfg, resname, work, struct, 1)
+
     try:
         (design, design_json, route, design_txt,
          bridge_radius, attempts, coverage) = step_design(
             paths, struct, work, logs, args.force_fragment, args.max_fragment_atoms,
             args.bridge_radius)
     except Need as n:
+        if mode != "polymer":
+            design, why = step_standin(paths, struct, work, logs, units=False)
+            if design is not None:
+                return plan_standin(outdir, plan, design, struct, cfg, resname, work,
+                                    struct, 1)
+            n.lines += ["", "Stand-in design failed too:", *why]
         emit_needs(outdir, plan, n.lines)
     plan["max_fragment_atoms"] = args.max_fragment_atoms
     plan["bridge_radius"] = bridge_radius

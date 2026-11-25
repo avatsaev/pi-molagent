@@ -11,7 +11,10 @@ VMD/TopoTools writes six of the eleven section headers with a LEADING SPACE, and
 the same anchoring bug makes the charge sum print 0.0000, which reads as a
 neutral molecule. Every pattern here tolerates leading whitespace.
 
-Exit 0 = PASS, 1 = FAIL (outputs renamed *.QUARANTINE), 2 = usage.
+Exit 0 = PASS, 1 = FAIL (outputs renamed *.QUARANTINE), 2 = usage,
+10 = NEEDS_DECISION: the only failure is a charge leftover (the molecule's total is off its formal charge by at
+most 0.5 e, as the fragmented route leaves it). Outputs stay in work/, .job/charge_leftover holds the numbers, and
+the user decides: spread it evenly (`opls.sh neutralize`) or not.
 """
 
 import json
@@ -28,7 +31,19 @@ SECTIONS = ["Masses", "Pair Coeffs", "Bond Coeffs", "Angle Coeffs",
 
 DELIVERABLES = ["final.lmp", "final.mol2", "final.data", "final.FF.txt"]
 
-MAX_ABS_CHARGE = 0.5
+MAX_LEFTOVER = 0.5      # e; a larger miss is an error in the charges, not a leftover
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "lib"))
+import check_charges  # noqa: E402
+
+
+def net_formal_charge(outdir):
+    """the identity check's net formal charge (.job/net_charge), or None"""
+    p = Path(outdir) / ".job" / "net_charge"
+    try:
+        return int(p.read_text().strip())
+    except (OSError, ValueError):
+        return None
 
 
 def section_present(text, name):
@@ -114,6 +129,7 @@ def verify(outdir):
     final = work / "final.lmp"
 
     checks = []      # (label, ok, detail)
+    checks_charge = CHARGE
 
     def add(label, ok, detail):
         checks.append((label, bool(ok), detail))
@@ -188,19 +204,15 @@ def verify(outdir):
         "no isotope-rounded values" if not bad_mass
         else f"type(s) {', '.join(bad_mass)} have mass exactly 12.000 (carbon must be 12.011)")
 
-    # 4. charge sum. Per-fragment CM1A-LBCC need not total an exact integer,
-    #    but a large residual means atoms went unmatched during the stitch.
-    q = 0.0
-    n_at = 0
-    for f in iter_section(text, "Atoms"):
-        if len(f) >= 7:
-            try:
-                q += float(f[3])
-                n_at += 1
-            except ValueError:
-                pass
-    add("charge sum", abs(q) <= MAX_ABS_CHARGE,
-        f"SUM_Q={q:+.4f} over {n_at} atoms (tolerance +/-{MAX_ABS_CHARGE})")
+    # 4. charges (lib/check_charges.py): the molecule adds up to its net formal charge within 0.001 e, H positive,
+    #    O negative, F negative. Per-fragment CM1A-LBCC leaves a leftover; that is the user's call (exit 10).
+    netq = net_formal_charge(outdir)
+    res = check_charges.check(str(final), netq if netq is not None else 0)
+    for label, status, detail in res["items"]:
+        add(f"charges: {label}", status in ("ok", "warn"),
+            ("warning: " if status == "warn" else "") + detail
+            + (" (net formal charge not known; 0 assumed)" if label == "system total" and netq is None else ""))
+    checks_charge["total"], checks_charge["expected"] = res["total"], netq if netq is not None else 0
 
     # 5. misses
     # 12_stitch_v2.py writes "R=<n>", then one "<kind> misses (N):" header per
@@ -301,6 +313,17 @@ def verify(outdir):
     return checks, all(c[1] for c in checks)
 
 
+CHARGE = {}
+
+
+def leftover_only(checks):
+    """True when every failed check is a charge total and the miss is a leftover (at most MAX_LEFTOVER)"""
+    failed = [c[0] for c in checks if not c[1]]
+    if not failed or any(f not in ("charges: molecule totals", "charges: system total") for f in failed):
+        return False
+    return "total" in CHARGE and abs(CHARGE["total"] - CHARGE["expected"]) <= MAX_LEFTOVER
+
+
 def quarantine(outdir):
     work = Path(outdir) / "work"
     moved = []
@@ -321,9 +344,25 @@ def main():
     checks, ok = verify(outdir)
 
     width = max(len(c[0]) for c in checks)
-    print(f"VERDICT: {'PASS' if ok else 'FAIL'}")
+    left = not ok and leftover_only(checks)
+    print(f"VERDICT: {'PASS' if ok else ('NEEDS_DECISION' if left else 'FAIL')}")
     for label, good, detail in checks:
         print(f"  {label:<{width}}  {'ok  ' if good else 'FAIL'}  {detail}")
+
+    if left:
+        q, n = CHARGE["total"], CHARGE["expected"]
+        n_atoms = sum(1 for f in iter_section(Path(outdir, "work", "final.lmp").read_text(), "Atoms") if len(f) >= 7)
+        (Path(outdir) / ".job" / "charge_leftover").write_text(f"{q:+.4f} {n} {n_atoms}\n")
+        print("")
+        route = json.loads((Path(outdir) / ".job" / "plan.json").read_text()).get("route")
+        print(f"NEED: final.lmp adds up to {q:+.4f} e, but the molecule's net formal charge is {n} e: a leftover of "
+              f"{q - n:+.4f} e from the {'stand-ins' if route == 'standin' else 'fragmented route'}.")
+        print(f"NEED: Spread it evenly over all {n_atoms} atoms ({(n - q) / n_atoms:+.6f} e each) so the molecule "
+              f"adds up to exactly {n} e? (yes = spread it / no = keep it; the outputs are then not usable as "
+              f"they are)")
+        print(f"On yes: opls.sh neutralize {Path(outdir).resolve()}")
+        print("Outputs kept in work/ (not quarantined) until the user decides.")
+        return 10
 
     if not ok:
         moved = quarantine(outdir)
