@@ -89,6 +89,9 @@ const SKILL_REQUIREMENTS: Record<string, string[]> = {
   // Crystal structure prediction: an OPLS dimer field (LigParGen in apptainer,
   // VMD) and LAMMPS relaxations; VASP is loaded inside its own job scripts.
   "polymer-csp":               ["apptainer", "vmd", "lammps"],
+  // Format conversion: the built-in pairs are stdlib; OpenBabel runs inside a
+  // batch job from ligpargen.conda_env, which the script checks itself.
+  "structure-convert":         [],
   // Writing skills and logging their problems: stdlib python and git only.
   "skill-standard":            [],
   "skill-feedback":            [],

@@ -24,6 +24,7 @@ import type { PreflightResult } from "./preflight.js";
 const ALL_SKILL_NAMES = [
   "structure-analyze",
   "polymer-builder",
+  "structure-convert",
   "ligpargen-from-mol",
   "opls-pipeline",
   "solvent-pack",
