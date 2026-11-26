@@ -86,4 +86,4 @@ python3 $MOLAGENT_PKG_ROOT/skills/skill-standard/scripts/skill_check.py <skill_d
 python3 $MOLAGENT_PKG_ROOT/skills/skill-standard/scripts/skill_check.py <skill_dir> --against <old_skill_md>
 ```
 
-The first command checks the form and that every script and option it names exists. The second lists every option, file name, status word, exit code, number and default of the old file that the new one lacks; `--accept <token>,<token>` marks one as dropped on purpose, and the user approves that list. A skill is finished when both print `VERDICT=PASS`.
+The first command checks the form and that every script and option it names exists. The second lists every option, file name, status word, exit code, number and default of the old file that the new one lacks; `--accept=<token>,<token>` marks one as dropped on purpose, and the user approves that list. A skill is finished when both print `VERDICT=PASS`.

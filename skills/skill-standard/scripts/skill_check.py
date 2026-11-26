@@ -4,7 +4,7 @@
 Usage:
   skill_check.py SKILL_DIR [SKILL_DIR ...]
       the form, and that every script and option the skill names exists
-  skill_check.py SKILL_DIR --against OLD_SKILL_MD [--accept TOKEN[,TOKEN...]]
+  skill_check.py SKILL_DIR --against OLD_SKILL_MD [--accept=TOKEN[,TOKEN...]]
       also: every option, file name, status word, exit code, number and default
       of the old file is still in the new SKILL.md or its references/
 
@@ -62,6 +62,7 @@ STATE_PRINTED = re.compile(r"\b(?:STATE|VERDICT)[=:]\s*([A-Z][A-Z_]{2,})\b")
 FILE = re.compile(r"(?<![\w-])[\w-][\w.-]*\.(?:py|sh|slurm|in|json|jsonl|mol2|mol|sdf|lmp|data|com|gjf"
                   r"|log|out|txt|csv|md|png|xyz|pdb|chk|fchk|lammps|dat|mjs|ts|yaml|yml)\b")
 STATUS = re.compile(r"\b(STATE|VERDICT|DETAIL|FINAL|NEXT|JOB|ROUTE|NEED)\s*[=:]\s*([A-Za-z_]+)")
+COMMENT = re.compile(r"(?:^|\s)#")
 CAPS = re.compile(r"\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*\b")
 EXIT = re.compile(r"\bexit(?:s|\s+code)?\s+(?:with\s+)?(\d+)\b", re.I)
 INLINE = re.compile(r"`([^`\n]+)`")
@@ -341,6 +342,13 @@ def norm(cell):
     return " ".join(re.sub(r"[`*]", "", cell).split()).lower()
 
 
+def clean(s):
+    """Text without file names, options, <placeholders> and $variables."""
+    s = OPTION.sub(" ", FILE.sub(" ", s))
+    s = re.sub(r"<[^<>\n]*>", " ", s)
+    return re.sub(r"\$\{?[A-Za-z_][A-Za-z0-9_]*\}?", " ", s)
+
+
 def facts(text):
     lines = text.split("\n")
     marks, _, _ = scan(lines)
@@ -355,11 +363,16 @@ def facts(text):
             for row in tab[1:]:
                 f["exit"].update("exit %s" % n for n in re.findall(r"\d+", row[0]))
     f["key"] = {s.strip() for s in INLINE.findall(text) if KEY.match(s.strip()) and not FILE.fullmatch(s.strip())}
-    rest = FILE.sub(" ", text)
-    rest = OPTION.sub(" ", rest)
-    rest = re.sub(r"<[^<>\n]*>", " ", rest)
-    rest = re.sub(r"\$\{?[A-Za-z_][A-Za-z0-9_]*\}?", " ", rest)
-    f["word"] = {w for w in CAPS.findall(rest) if len(w) >= 3}
+    rest = clean(text)
+    # Words: every capitalized word of code (blocks and `spans`); in prose only
+    # names with an underscore and NEED/STOP, since prose capitals are emphasis.
+    # Names a code block assigns (MONOMER=...) are the old procedure's variables.
+    # A comment inside a code block (# ...) counts as prose.
+    split = [COMMENT.split(ln, 1) + [""] for ln, c in zip(lines, marks) if c]
+    code = "\n".join([s[0] for s in split] + INLINE.findall(text))
+    prose = INLINE.sub(" ", "\n".join([ln for ln, c in zip(lines, marks) if not c] + [s[1] for s in split]))
+    f["word"] = ({w for w in CAPS.findall(clean(code)) if len(w) >= 3}
+                 | {w for w in CAPS.findall(clean(prose)) if "_" in w or w in ALWAYS_KEEP}) - set(ASSIGN.findall(code))
     f["number"] = set(NUMBER.findall(LISTMARK.sub(r"\1", rest)))
     defaults = {}
     for tab in tabs:
@@ -427,7 +440,8 @@ def main():
     ap.add_argument("skills", nargs="+", metavar="SKILL_DIR")
     ap.add_argument("--against", metavar="OLD_SKILL_MD", help="old SKILL.md: report what the new one lacks")
     ap.add_argument("--accept", action="append", default=[], metavar="TOKEN[,TOKEN...]",
-                    help="tokens of the old file that are dropped on purpose")
+                    help="tokens of the old file that are dropped on purpose; "
+                         "write --accept=TOKEN,... when the first token starts with --")
     a = ap.parse_args()
     if a.against and len(a.skills) != 1:
         ap.error("--against takes exactly one SKILL_DIR")

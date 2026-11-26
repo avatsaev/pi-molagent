@@ -25,10 +25,10 @@ Writes or changes one skill in a separate git working copy, checked against the 
    python3 $MOLAGENT_PKG_ROOT/skills/skill-feedback/scripts/skill_feedback.py summary <name>
    ```
 
-3. Make the working copy on its own branch. `pi update` resets the installed package, so all work happens in the copy.
+3. Make the working copy on its own branch, with the installed `node_modules` linked in for the tests. `pi update` resets the installed package, so all work happens in the copy.
 
    ```bash
-   git -C $MOLAGENT_PKG_ROOT worktree add <work_dir> -b skill/<name>
+   git -C $MOLAGENT_PKG_ROOT worktree add <work_dir> -b skill/<name> && ln -s $MOLAGENT_PKG_ROOT/node_modules <work_dir>/node_modules
    ```
 
 4. Run the package tests once before any change and keep the list of failing tests. They take about two minutes: on a cluster, run them as a batch job.
@@ -50,7 +50,7 @@ Writes or changes one skill in a separate git working copy, checked against the 
    python3 $MOLAGENT_PKG_ROOT/skills/skill-standard/scripts/skill_check.py <work_dir>/skills/<name>
    ```
 
-8. For a change, check that nothing is lost. Pass a token to `--accept` only after the user agreed to drop it.
+8. For a change, check that nothing is lost. Pass a token to `--accept=` only after the user agreed to drop it.
 
    ```bash
    python3 $MOLAGENT_PKG_ROOT/skills/skill-standard/scripts/skill_check.py <work_dir>/skills/<name> --against /tmp/<name>.old_SKILL.md
@@ -97,7 +97,7 @@ Writes or changes one skill in a separate git working copy, checked against the 
 |---|---|
 | `VERDICT=PASS` | go to the next step |
 | `VERDICT=FAIL` and `FAIL` lines | fix each line, then run the check again |
-| `lost` lines | put each item back, or ask the user whether to drop it and add the dropped ones to `--accept` |
+| `lost` lines | put each item back, or ask the user whether to drop it and add the dropped ones to `--accept=` |
 | `stale` lines | nothing: the item is in no script, so dropping it is right |
 | `changed default` lines | ask the user; keep the old default unless the scripts changed it |
 | `accepted` lines | show the list to the user with the change in step 10 |
@@ -109,7 +109,7 @@ Writes or changes one skill in a separate git working copy, checked against the 
 | option | default | meaning |
 |---|---|---|
 | `--against <old_skill_md>` | — | also list what the new SKILL.md lacks compared with the old one |
-| `--accept <token>,<token>` | — | items the user agreed to drop; may be given more than once |
+| `--accept=<token>,<token>` | — | items the user agreed to drop; may be given more than once |
 
 ## Outputs
 

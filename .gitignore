@@ -1,5 +1,5 @@
-# Node / TypeScript
-node_modules/
+# Node / TypeScript (no slash: also the node_modules link of a skill-standard worktree)
+node_modules
 lib/**/*.js
 lib/**/*.js.map
 lib/**/*.d.ts
