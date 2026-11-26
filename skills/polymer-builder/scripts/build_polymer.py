@@ -656,10 +656,11 @@ def main():
     ap.add_argument('--seed', type=int, default=42,
                     help='RNG seed for atactic tacticity')
     ap.add_argument('--junction-dihedral', type=float, default=0.0,
-                    help='target dihedral (degrees) at each junction for ISO '
-                    'tacticity. 0 = coplanar aromatic rings; 30-40 typical '
-                    'for conjugated polymers to avoid steric clash. Ignored '
-                    'for syn (alternate 0/180) and atac (random).')
+                    help='target dihedral (degrees) at each junction. 0 = coplanar '
+                    'aromatic rings; 30-40 typical for conjugated polymers to '
+                    'avoid steric clash. iso: every junction at this value; '
+                    'syn: alternately this value and this value + 180; '
+                    'atac: ignored (random).')
     ap.add_argument('--output-prefix', default=None,
                     help='output path stem; writes <stem>.mol2')
     ap.add_argument('--write-data', action='store_true',

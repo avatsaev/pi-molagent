@@ -1,284 +1,149 @@
 ---
 name: polymer-builder
-description: >-
-  Build an N-monomer, M-chain linear polymer (oligomer) structure from one monomer file (mol2 or LAMMPS data) plus user-supplied HEAD and TAIL atom IDs. Controls regiochemistry (ht regioregular / alt TT-HH / random regiorandom), tacticity (iso/syn/atac), the junction dihedral, the junction bond length and the inter-chain spacing; checks atom/bond counts and atom overlaps. Outputs polymer.mol2 + polymer.data (geometry and connectivity only, NO force field). This is the default for building a chain: "create a tetramer", "build a 5-mer", "make a polymer from this monomer", "just the structure", "coordinates only". Only when the SAME request also asks for a force field or a LAMMPS data file — "ready to simulate", "ready for LAMMPS", "with a force field", "parameterize it" — use forcefield-opls instead, which builds the chain and parameterizes it in one command so neither runs twice.
+description: Build the structure of a linear polymer (N repeat units, M parallel chains) from one monomer .mol2, .data or .lmp and the user's HEAD and TAIL atom ids, with regiochemistry, tacticity, junction dihedral, junction bond length and chain spacing; writes polymer.mol2 with coordinates and bonds, no force field. Use when the user says create a tetramer, build a 5-mer, make a polymer from this monomer, just the structure, or coordinates only. Not for a chain ready to simulate, ready for LAMMPS, with a force field or parameterized (use forcefield-opls, which builds the chain itself).
 ---
 
 # polymer-builder
 
-Takes one monomer (`.mol2`, `.data` or `.lmp`) and two atom IDs (HEAD, TAIL) and writes `<prefix>.mol2` + `<prefix>.data`: an N-repeat-unit linear chain, replicated into M parallel chains. Geometry is constructed, not minimized, and carries no force-field coefficients.
+Builds `<outdir>/polymer.mol2`: N repeat units joined at HEAD and TAIL, copied into M parallel chains, with constructed (not minimized) coordinates and no force field.
 
-## When to use
+## Inputs
 
-- User asks to build/polymerize/extend a monomer into an N-mer, oligomer, or multi-chain bundle.
-**Wanted it ready to simulate?** Then this is the wrong skill on its own: geometry
-without a force field cannot be run. `forcefield-opls` builds the chain *and*
-parameterizes it from the same monomer and the same two ids, in one command —
-
-    opls.sh plan <monomer> <outdir> --head H --tail T --n-monomers N
-
-Use `polymer-builder` alone only when the geometry is all that is wanted.
-
-- User asks for regioregular (HT), regiorandom, alternating TT-HH, isotactic / syndiotactic / atactic chains, or a specific inter-ring junction dihedral.
-- Do NOT use to obtain force-field parameters — that is `forcefield-opls`, and it builds the chain itself.
-- Do NOT use to find rings or side chains — use `structure-analyze` for those.
-- HEAD/TAIL atom IDs are **not** found by any skill. Ask the user (step 2).
-- Do NOT use for crystal packing / polymorph search — use `polymer-csp`.
-- Do NOT use to fill a simulation box with many chains or add solvent — use `solvent-pack` and `merge-data` after parameterization.
-
-## Dependencies
-
-Reads no config, submits no jobs, needs no network. `build_polymer.py` is pure Python stdlib and runs anywhere, including a login node.
-
-One optional sibling: step 3b calls `structure-analyze` for side-chain arm lengths, and only when `M` > 1. If it is unavailable, skip 3b — step 6 reaches the same spacing by measurement instead.
-
-`scripts/build_polymer.py` is Python 3 standard library only (no numpy, no RDKit, no VMD, no scheduler). Single-threaded and safe to run directly (see Limits for the atom-count ceiling).
-
-## Inputs / outputs
-
-| direction | item | detail |
+| input | from | default |
 |---|---|---|
-| in | monomer geometry | `.mol2` (SYBYL types, `@<TRIPOS>ATOM` + `@<TRIPOS>BOND`) **or** `.data` / `.lmp` (LAMMPS `atom_style full`; element read from the `Masses` comment, else inferred from mass within 0.1 amu) |
-| in | `--head <id>` | 1-based atom ID: either the dangling terminal H at one polymerization site, or its heavy parent |
-| in | `--tail <id>` | 1-based atom ID at the other polymerization site, same rule |
-| out | `<prefix>.mol2` | atoms renumbered 1..N; `resid` = monomer index, `resname` = `M001`, `M002`, …; SYBYL types and charges copied verbatim from the monomer |
-| out | `<prefix>.data` | LAMMPS `atom_style full`, atoms + bonds only, one atom type per element, one bond type per element pair, box = bounding box + 20 Å padding, **no Pair/Bond/Angle/Dihedral Coeffs** |
-| out | `<prefix>`'s log | whatever you `tee` the stdout into (step 4 writes `build.log`) |
+| `<monomer>`: the monomer, `.mol2` (`@<TRIPOS>ATOM` and `@<TRIPOS>BOND`) or LAMMPS `atom_style full` `.data`/`.lmp` | file | — |
+| `<head>`, `<tail>`: 1-based atom ids of the two polymerization sites, each the terminal H at the site or the heavy atom bonded to it | user | — |
+| `<n>`: repeat units per chain | user | — |
+| `<m>`: number of chains | user | 1 |
+| `<regio>`, `<tacticity>`, `<dihedral>`: step 3 | user | ht, iso, 0 |
+| `<bond_length>`: junction bond length in Å | default | 1.54; asked in step 5 when the junction is not C–C |
+| `<spacing>`: distance between chains in Å | default | 12.0; 35 from step 4 |
+| `<outdir>`: a new folder inside the monomer's folder, e.g. `pm6/pm6.mol2` → `pm6/pm6_5mer/` | default | — |
 
-## Procedure
+## Steps
 
-Set these once. All commands use absolute paths and may be run from any cwd; the
-script creates `OUT` itself.
+1. Check that `<monomer>` ends in `.mol2`, `.data` or `.lmp`; for any other file ask the user for one of these. List its elements, for a `.mol2`:
 
-```bash
-SKILL_DIR="$MOLAGENT_PKG_ROOT/skills/polymer-builder"
-OUT=<absolute output directory>
-```
+   ```bash
+   awk '/@<TRIPOS>ATOM/{f=1;next} /^@<TRIPOS>/{f=0} f && NF>=6 {split($6,s,"."); print s[1]}' <monomer> | sort -u
+   ```
 
-### 1. Validate the script and the input file
+   For a `.data` or `.lmp`, read the masses with `sed -n '/^Masses/,/^Atoms/p' <monomer>`. Every element must be H, C, N, O, F, P, S, Cl, Br, I, Si or B (a mass within 0.1 amu of one of them). Any other element: report it and stop; the script mis-types it without a warning (`references/details.md`).
+2. HEAD and TAIL: use the two ids the user gave in this conversation; otherwise ask, and wait for two integers:
 
-```bash
-MONOMER=<absolute path to monomer file>
-ls -l "$SKILL_DIR/scripts/build_polymer.py" "$MONOMER"
-```
+   > I need the two polymerization sites as 1-based atom ids from `<monomer>`. Give HEAD and TAIL as two integers. Each may be the dangling terminal H at the site, or the heavy atom it is bonded to.
 
-CHECK: both paths are listed, and the monomer's extension is exactly `.mol2`, `.data`, or `.lmp` (lowercase).
-ON FAIL: if `$SKILL_DIR` does not exist, `MOLAGENT_PKG_ROOT` is unset — STOP and tell the user to run `/molagent:init --global` then `/molagent:doctor`. If the monomer path is wrong, stop and ask the user for a `.mol2`/`.data`/`.lmp` monomer path. Do not convert the file format yourself.
+   Take them from the user only, not from charges, atom order, bond orders, symmetry, an analysis, the file name or a polymer you recognise: a wrong pair builds with the expected counts and no overlap, and nothing catches it. HEAD and TAIL must differ and lie between 1 and the monomer's atom count; otherwise ask again.
+3. Set the options from the user's words:
 
-Then screen for unsupported elements before building:
+   | the user said | option |
+   |---|---|
+   | a chain length | `--n-monomers <n>`; none given: ask "How many repeat units (integer N ≥ 1)?" |
+   | a number of chains | `--n-chains <m>`; none given: 1 |
+   | regioregular, head-to-tail, rr-, or nothing | `--regio ht` |
+   | alternating TT/HH | `--regio alt` |
+   | regiorandom, random regio, synthetic defects | `--regio random` |
+   | isotactic, or nothing | `--tacticity iso` |
+   | syndiotactic | `--tacticity syn` |
+   | atactic | `--tacticity atac` |
+   | a junction dihedral | `--junction-dihedral <dihedral>`; none given: 0 |
 
-```bash
-# mol2 input:
-awk '/@<TRIPOS>ATOM/{f=1;next} /^@<TRIPOS>/{f=0} f && NF>=6 {split($6,s,"."); print s[1]}' "$MONOMER" | sort -u
-# .data / .lmp input:
-sed -n '/^Masses/,/^Atoms/p' "$MONOMER"
-```
+   `alt` and `random` differ from `ht` only when the HEAD and TAIL sites are chemically different; for equivalent sites use `--regio ht`.
+4. Only when `<m>` > 1, measure the side-chain arms with structure-analyze:
 
-CHECK: every symbol printed is one of H, C, N, O, F, P, S, Cl, Br, I, Si, B (for `.data`, every mass is within 0.1 amu of one of those twelve elements).
-ON FAIL: stop and report the offending symbol/mass. Do not build: an unsupported bare symbol is silently truncated to its first letter (`Zn` → `Z` with mass 12.0; `Fe` → `F`, taking fluorine's 18.998) and only an unresolvable element becomes `X`.
+   ```bash
+   python3 $MOLAGENT_PKG_ROOT/skills/structure-analyze/scripts/describe_molecule.py <monomer> --json | python3 -c "import json, sys; a = json.load(sys.stdin)['structure']['sidechain_arm_sizes'] or [0]; print('arms =', a, ' longest =', max(a))"
+   ```
 
-### 2. Get HEAD and TAIL atom IDs FROM THE USER
+   Longest arm of 5 or more heavy atoms (PM6 prints `arms = [5, 3, 5, 3, 5, 3, 5, 3]  longest = 5`): `<spacing>` = 35. The command fails or finds no arms: keep 12.0.
+5. Build. The script is standard-library Python and runs on the login node.
 
-**HEAD and TAIL come from the user. Always. There is no other source.**
+   ```bash
+   mkdir -p <outdir> && python3 $MOLAGENT_PKG_ROOT/skills/polymer-builder/scripts/build_polymer.py <monomer> \
+       --head <head> --tail <tail> --n-monomers <n> --n-chains <m> \
+       --regio <regio> --tacticity <tacticity> --junction-dihedral <dihedral> \
+       --bond-length <bond_length> --inter-chain-spacing <spacing> \
+       --overlap-threshold 0.9 --seed 42 \
+       --output-prefix <outdir>/polymer 2>&1 | tee <outdir>/build.log
+   ```
 
-If the user has already stated both IDs in this conversation, use those. Otherwise ask, and wait:
+   Give all four of `--head`, `--tail`, `--n-monomers` and `--output-prefix`; a missing one makes the script wait for keyboard input. `--output-prefix` is a path without extension. Add `--write-data` only when the user asks for the `.data` file too. Then read the log:
+   - `# junction atoms:` names an atom other than C: ask "What junction bond length in Å should I use for a `<el1>`–`<el2>` bond?", set `--bond-length` to the answer and build again.
+   - `# polymer type: CONJUGATED` and the user named no dihedral: keep 0 and write "Junction dihedral 0 deg (default)." once in the report.
+6. Check the counts:
 
-> "I need the two polymerization sites as 1-based atom IDs from `<MONOMER>`. Give HEAD and TAIL as two integers. Each may be the dangling terminal H at the site, or the heavy atom it is bonded to."
+   ```bash
+   grep -E "^# (input|sanity|monomer|junction atoms|polymer type|tacticity requested):|^# regio=|ok=(True|False)|both files agree|inconsistency|component" <outdir>/build.log
+   ```
 
-Allowed answer: two integers.
+   The log must show `ok=True` and `#   OK: both files agree and match the expected topology.`; otherwise see Results. With A atoms and B bonds in the monomer, each chain has A × N − 2 × (N − 1) atoms and B × N − 2 × (N − 1) + (N − 1) bonds, and the files hold M disconnected components of that many atoms.
+7. Check the overlaps:
 
-Do NOT derive, suggest, guess or "detect" them. Not from charges, not from atom
-ordering, not from bond orders, not from symmetry, not from a structural
-analysis, not from a polymer you recognise, not from the file name. There is no
-tool in this package that determines them and none will be added. A wrong pair
-builds cleanly, reports the expected atom and bond counts, passes the overlap
-check, and is caught by nothing.
+   ```bash
+   grep -E "overlap check|atom pair\(s\) within|overlap classes" <outdir>/build.log
+   ```
 
-CHECK: HEAD ≠ TAIL, both are ≥ 1 and ≤ the atom count of the monomer, and they do not resolve to the same heavy atom (the script exits with `ERROR: head and tail resolve to the same heavy atom` if they do).
-ON FAIL: stop and ask the user again.
+   `# overlap check: no atoms closer than 0.9 Å`: go to step 8. `# WARNING: <n> atom pair(s) within 0.9 Å`: report the count, the `# overlap classes:` line and this text, then stop:
 
-### 3. Fix the build options
+   > `<n>` overlapping pairs. Relax before use: `lammps.sh plan <outdir>/polymer.mol2 <outdir>/relax --mode relax`, then `lammps.sh run <outdir>/relax`.
 
-Everything a rule does not set keeps its default from the Defaults table.
+   The geometry is constructed and unminimized, so relaxation removes the overlaps; keep the dihedral, spacing and seed of the build.
+8. Report the path of `polymer.mol2` (and of `polymer.data` with `--write-data`) and the overlap verdict. Run another skill only when the user asks.
 
-**3a — set from what the user said.** Decide all of these now; they need nothing from the molecule.
+## Results
 
-These are the shell variables step 4 uses; set them by name.
-
-| condition | set |
+| printed | next action |
 |---|---|
-| user named a chain length | `N=<their number>` (required, no default) |
-| user did not name one | ask: "How many repeat units (integer N ≥ 1)?" |
-| user named a number of chains | `M=<their number>`, else `M=1` |
-| user said "regioregular", "head-to-tail", "rr-", or said nothing about regio | `REGIO=ht` |
-| user said "alternating TT/HH" | `REGIO=alt` |
-| user said "regiorandom" / "random regio" / "synthetic defects" | `REGIO=random` |
-| user said "isotactic" or said nothing about tacticity | `TACT=iso` |
-| user said "syndiotactic" | `TACT=syn` |
-| user said "atactic" | `TACT=atac` |
-| user named a junction dihedral | `DIH=<their value>` |
-| user did not name one | `DIH=0` |
+| `ok=True` and `#   OK: both files agree and match the expected topology.` | step 7 |
+| `ok=False`, `# WARNING: atom or bond count mismatch — check logic` or `#   WARNING: inconsistency — inspect the output files.` | stop and keep the files from further use; report the actual and expected atom and bond counts and the component count. A component count other than `<m>` means a junction bond is missing |
+| `# overlap check: no atoms closer than 0.9 Å` | step 8 |
+| `# WARNING: <n> atom pair(s) within 0.9 Å` and `# overlap classes:` | step 7 |
+| the run waits at `HEAD atom id (1-based) ?`, `TAIL atom id (1-based) ?`, `number of monomers ?` or `output path without extension` | stop it; build again with all four required options |
+| `Unknown extension: <ext>. Use .mol2 or .data/.lmp` | ask the user for a `.mol2`, `.data` or `.lmp` monomer |
+| `ERROR: head and tail resolve to the same heavy atom`, `RuntimeError: HEAD and TAIL parents coincide — cannot build` or `KeyError: <id>` | step 2: ask for two different sites whose ids exist in the monomer |
+| `RuntimeError: atom <id> has no bonded H` | the monomer has no terminal H at that site, or the id is wrong: step 2, ask for the capped monomer or the right site |
+| `RuntimeError: atom <id> is H but has no heavy neighbor` or `RuntimeError: no reference neighbor found` | stop and report the message: the bond section does not connect that H (report the bond record; the file stays as it is), or a junction atom has no neighbor besides its H (the monomer is not supported) |
+| `No such file or directory` for a path under `$MOLAGENT_PKG_ROOT` | `MOLAGENT_PKG_ROOT` is unset: stop; the user runs `/molagent:init --global`, then `/molagent:doctor` |
+| `invalid int value: ''` | an option was left empty: fill it and build again |
+| a `# X` comment in `Masses`, or an element outside step 1's list | report the atom type and stop |
+| output named `<name>.mol2.mol2` | `--output-prefix` had an extension: build again with a path without extension |
 
-**3b — set from the molecule, when `M` > 1.** Skip this entirely when `M` is 1: with a single chain there is nothing to space apart. Otherwise get the side-chain arm lengths from `structure-analyze`, which is the skill that measures them:
+## Options
 
-```bash
-python3 "$MOLAGENT_PKG_ROOT/skills/structure-analyze/scripts/describe_molecule.py" \
-    "$MONOMER" --json > "$OUT/monomer_structure.json"
-python3 -c "
-import json; a = json.load(open('$OUT/monomer_structure.json'))['structure']['sidechain_arm_sizes'] or [0]
-print('arms =', a, ' longest =', max(a))"
-```
-
-On PM6 that prints `arms = [5, 3, 5, 3, 5, 3, 5, 3]  longest = 5`.
-
-If the longest arm is ≥ 5 heavy atoms, set `SPACING=35`. If the command fails, or reports no arms, leave `SPACING` at its default and move on — the overlap gate in step 6 detects inter-chain clashes directly and raises the spacing itself. This step saves one build; it is never required for correctness.
-
-**3c — set from the first build.** These two conditions read `$OUT/build.log`, which does not exist until step 4 has run. **Run step 4 first with the values from 3a/3b, then come back here.** If either row fires, change the variable and run step 4 again.
-
-| condition | action |
-|---|---|
-| `build.log` contains `# polymer type: CONJUGATED` **and** the user did not name a junction dihedral | keep `DIH=0`. Do not ask, do not rebuild. |
-| the two atoms on the `# junction atoms:` line are not both C | ask the user: "What junction bond length in Å should I use for a `<el1>`–`<el2>` bond?"; set `BL=<answer>`; re-run step 4. Do not guess. |
-
-For a conjugated monomer, say this once in the step-7 report and move on:
-
-> Junction dihedral 0 deg (default).
-
-Hard rule: `--regio alt` and `--regio random` only differ from `ht` for a monomer whose HEAD and TAIL sites are chemically different. If HEAD and TAIL are chemically equivalent, use `--regio ht`.
-
-### 4. Build
-
-Set every variable before running. `--head`, `--tail`, `--n-monomers` and `--output-prefix` have no defaults — if any of the four is missing the script blocks on an interactive stdin prompt. If a variable is left unset the shell passes an empty string and the script aborts with `invalid int value: ''`.
-
-```bash
-OUT=<absolute output directory>
-HEAD=<HEAD atom id from step 2>
-TAIL=<TAIL atom id from step 2>
-N=<number of repeat units>
-M=1                 # or the number of chains the user asked for
-REGIO=ht            # ht | alt | random, per step 3
-TACT=iso            # iso | syn | atac, per step 3
-DIH=0               # junction dihedral in degrees, per step 3
-BL=1.54             # junction bond length in Å, per step 3
-SPACING=12.0        # inter-chain spacing in Å, per step 3
-SEED=42             # RNG seed; only affects --tacticity atac
-mkdir -p "$OUT"
-python3 "$SKILL_DIR/scripts/build_polymer.py" "$MONOMER" \
-    --head "$HEAD" --tail "$TAIL" \
-    --n-monomers "$N" --n-chains "$M" \
-    --regio "$REGIO" --tacticity "$TACT" \
-    --junction-dihedral "$DIH" \
-    --bond-length "$BL" \
-    --inter-chain-spacing "$SPACING" \
-    --overlap-threshold 0.9 \
-    --seed "$SEED" \
-    --output-prefix "$OUT/polymer" 2>&1 | tee "$OUT/build.log"
-```
-
-`--output-prefix` is a stem WITHOUT extension: `$OUT/polymer` writes `$OUT/polymer.mol2` and `$OUT/polymer.data`.
-
-CHECK: the command exits without a traceback and `$OUT/polymer.mol2` and `$OUT/polymer.data` both exist.
-ON FAIL: read `$OUT/build.log`, match the message against the Failure modes table, and take the listed action.
-
-### 5. Gate on the count sanity report
-
-```bash
-grep -E "^# (input|sanity|monomer|junction atoms|polymer type|tacticity requested):|^# regio=" "$OUT/build.log"
-grep -E "ok=(True|False)|both files agree|inconsistency" "$OUT/build.log"
-```
-
-CHECK: `build.log` contains `ok=True` **and** `#   OK: both files agree and match the expected topology.`
-ON FAIL (`ok=False`, or `WARNING: atom or bond count mismatch`, or `WARNING: inconsistency — inspect the output files`): stop. Do not pass the files downstream. Report the actual vs expected atom/bond counts and the disconnected-component count from the log to the user. A component count different from `--n-chains` means a junction bond is missing.
-
-Expected values the log prints and checks for you:
-- atoms per chain = `A_monomer × N − 2 × (N − 1)`, total = that × M
-- bonds per chain = `B_monomer × N − 2 × (N − 1) + (N − 1)`, total = that × M
-- disconnected components = M, each of size `A_monomer × N − 2 × (N − 1)`
-
-### 6. Gate on the overlap report
-
-```bash
-grep -E "overlap check|atom pair\(s\) within" "$OUT/build.log"
-```
-
-Clean (`# overlap check: no atoms closer than 0.9 Å`) — go to step 7.
-
-Overlapping (`# WARNING: <n> atom pair(s) within 0.9 Å`) — report the count and
-this line, and stop:
-
-> `<n>` overlapping pairs. Relax before use:
-> `lammps.sh plan <OUT>/polymer.mol2 <dir> --mode relax --cpus N`, then
-> `lammps.sh run <dir>`.
-
-Do not rebuild with a different dihedral, spacing or seed to chase the number
-down. The geometry here is constructed and unminimized, so the answer is
-relaxation, not another build — and twisting the backbone routinely makes it
-worse: on one monomer, dihedral 0 gave 14 pairs and dihedral 35 gave 31.
-
-
-### 7. Hand off
-
-Report the two output paths and the overlap verdict. Nothing else.
-
-
-Do not run the downstream skill unless the user asks.
-
-## Defaults
-
-| option | default | override flag |
+| option | default | meaning |
 |---|---|---|
-| regiochemistry | `ht` (all head-to-tail, regioregular) | `--regio {ht,alt,random}` |
-| tacticity | `iso` | `--tacticity {iso,syn,atac}` |
-| junction dihedral | `0.0` ° (coplanar) | `--junction-dihedral <deg>` |
-| junction bond length | `1.54` Å (C–C single) | `--bond-length <Å>` |
-| inter-chain spacing | `12.0` Å along +x | `--inter-chain-spacing <Å>` |
-| overlap threshold | `0.9` Å | `--overlap-threshold <Å>` |
-| RNG seed (drives `atac` rotations and `regio random` flips) | `42` | `--seed <int>` |
-| number of chains | `1` | `--n-chains <M>` |
-| number of monomers | none — required | `--n-monomers <N>` |
-| output stem | none — required (prompts if absent) | `--output-prefix <path/stem>` |
-| box padding in `.data` | 20 Å each side | no flag |
-| chain axis | monomer centered, head→tail rotated onto +z | no flag |
-| chain replication axis | +x, offset `c × spacing` for chain `c` | no flag |
+| `--head`, `--tail`, `--n-monomers` | — | HEAD and TAIL atom ids (step 2); repeat units per chain |
+| `--n-chains` | 1 | chains, side by side along +x |
+| `--regio ht\|alt\|random` | ht | `ht`: all head-to-tail · `alt`: every other unit flipped, so TT and HH junctions alternate · `random`: each unit flipped with 50 % probability |
+| `--tacticity iso\|syn\|atac` | iso | rotation of each unit about the junction bond. `iso`: every junction at `--junction-dihedral` · `syn`: alternately `--junction-dihedral` and `--junction-dihedral` + 180° · `atac`: random in [0, 360°) |
+| `--junction-dihedral` | 0.0 | junction dihedral in degrees; 0 = coplanar |
+| `--bond-length` | 1.54 | junction bond length in Å (C–C single bond) |
+| `--inter-chain-spacing` | 12.0 | distance between chains in Å |
+| `--overlap-threshold` | 0.9 | atom pairs closer than this many Å are reported |
+| `--print-all-overlaps` | off | list every overlapping pair instead of the first 10 |
+| `--seed` | 42 | random seed for `--tacticity atac` and `--regio random` |
+| `--output-prefix` | — | output path without extension; writes `<prefix>.mol2` |
+| `--write-data` | off | also write `<prefix>.data` |
 
-Behaviour of the three regio modes (the script prints the junction tally per chain):
-- `ht` — `→ → → → →`, every junction HT; N−1 HT junctions.
-- `alt` — every other monomer flipped, `→ ← → ← →`, junctions alternate TT and HH. Pure HH or pure TT is impossible: the free ends left after one junction fix what the next junction can be.
-- `random` — each monomer independently flipped with 50 % probability; mix of HT/TT/HH.
+## Outputs
 
-Behaviour of the three tacticity modes (rigid-body rotation of monomer k about the junction bond axis):
-- `iso` — every junction dihedral set to `--junction-dihedral`.
-- `syn` — alternates `--junction-dihedral` and `--junction-dihedral + 180°`.
-- `atac` — uniform random on [0, 360°); `--junction-dihedral` has no effect.
-
-With `--n-chains > 1` and `atac` or `regio random`, the chains are NOT identical — the RNG continues across chains. With `iso` + `ht` all M chains are identical copies offset along +x.
+| file | content |
+|---|---|
+| `<outdir>/polymer.mol2` | the chains; format in `references/details.md` |
+| `<outdir>/polymer.data` | only with `--write-data`: LAMMPS `atom_style full`, atoms and bonds, no coefficients |
+| `<outdir>/build.log` | the script's report: options, junction atoms, polymer type, junction tally, counts, overlaps |
 
 ## Limits
 
-- **No force field, ever.** `<prefix>.data` has masses and bond topology but zero coefficients. Do not submit it to LAMMPS as-is; hand off per step 7.
-- **No minimization.** Output is purely constructive geometry. Always relax with MD before production.
-- **Charges are copied verbatim** from the monomer to every repeat unit, and the junction hydrogens removed at each of the N−1 junctions take their charge with them, so the total charge of the chain is not an integer. Do not use these charges for production — regenerate them downstream.
-- **Single monomer species only.** Block copolymers, alternating A/B copolymers, branched or cross-linked networks, end-capping with a different group: refuse and tell the user this skill builds a homopolymer from one repeat unit.
-- **Overlap scan is O(total_atoms²).** Above 10000 total atoms (= `(A_monomer × N − 2(N−1)) × M`) the run becomes slow; reduce N or M, or run it as a batch job. Compute the number before launching.
-- **Supported elements**: H, C, N, O, F, P, S, Cl, Br, I, Si, B. Anything else is mis-typed with no warning: a `.data` mass matching none of them within 0.1 amu becomes type `X` (mass 12.0), while a mol2 SYBYL symbol outside the list is truncated to its first letter (`Zn` → `Z`, mass 12.0; `Fe` → `F`, mass 18.998). Screen the input per step 1 and never hand such a file downstream.
-- **Chain replication is 1-D along +x only.** For 2-D/3-D packing, build with `--n-chains 1`, parameterize, then use `solvent-pack` / `merge-data`.
-- **Not periodic.** The chain has real terminal hydrogens at both ends; the skill cannot build an infinite chain bonded through the box boundary.
-- **Rigid-body tacticity.** For bulky side chains (e.g. C10 alkyls on conjugated backbones) `syn` and `atac` can swing arms into the previous monomer. The script warns and writes the file; it never repairs the conformation. Rigid-body rotation reproduces classical tacticity only at sp3–sp3 (vinyl) junctions; at sp2–sp2 junctions there is no stereocenter, so `iso`/`syn`/`atac` are conformers, not stereoisomers.
-
-## Failure modes
-
-| symptom | cause | action |
-|---|---|---|
-| command hangs printing `HEAD atom id (1-based) ?` (or `TAIL`, `number of monomers`, `output path`) | one of `--head/--tail/--n-monomers/--output-prefix` was omitted; the script prompts on stdin | kill it, re-run step 4 with all four flags set |
-| `Unknown extension: <ext>. Use .mol2 or .data/.lmp` | input is not mol2/data/lmp | stop, ask the user for a supported file |
-| `ERROR: head and tail resolve to the same heavy atom` | both IDs are hydrogens on the same heavy atom | return to step 2, ask for the two distinct polymerization sites |
-| `RuntimeError: atom <id> has no bonded H` | the heavy atom given has no dangling hydrogen to remove — the monomer is not capped at that site, or the ID is wrong | return to step 2; ask the user to supply the capped monomer or the correct site |
-| `RuntimeError: atom <id> is H but has no heavy neighbor` | the bond section does not connect that H | stop, report the broken bond record; do not patch the file |
-| `RuntimeError: HEAD and TAIL parents coincide — cannot build` | zero-length head→tail vector | return to step 2 |
-| `RuntimeError: no reference neighbor found` | a junction heavy atom has no neighbor besides its dangling H | unsupported monomer, stop and report |
-| `KeyError: <id>` from `resolve_junction` | HEAD or TAIL ID is not present in the file | re-check the atom count of the monomer, return to step 2 |
-| `# WARNING: atom or bond count mismatch — check logic` | duplicate bonds or extra hydrogens in the monomer | stop at step 5, report counts, do not use the output |
-| `#   WARNING: inconsistency — inspect the output files` | component count ≠ M or the two files disagree | stop at step 5, report; a junction bond is missing |
-| `# WARNING: <n> atom pair(s) within <t> Å` | constructed geometry clash | apply the step 6 classification, in order |
-| `.data` `Masses` comment is `# X`, or any symbol outside H C N O F P S Cl Br I Si B | unresolvable element (a `.data` mass matching nothing within 0.1 amu), or an unsupported symbol truncated to its first letter | stop, report the atom type; do not send downstream |
-| output written as `<name>.mol2.mol2` | `--output-prefix` was given with an extension | re-run with a bare stem |
+| cannot do | use instead |
+|---|---|
+| a force field or a LAMMPS data file to simulate | forcefield-opls: `opls.sh plan <monomer> <outdir> --head <head> --tail <tail> --n-monomers <n>` |
+| relax the geometry | lammps-run `--mode relax` |
+| charges for production: each unit keeps the monomer's charges and the removed junction H take theirs, so the chain total is not an integer | dft-charges-v2 or forcefield-opls |
+| copolymers, branched or cross-linked chains, other end groups | none: tell the user the skill builds a homopolymer from one repeat unit |
+| find HEAD and TAIL | the user |
+| find rings or side chains | structure-analyze |
+| crystal packing or a polymorph search | polymer-csp |
+| fill a box with chains or solvent; 2-D or 3-D packing | one chain here, forcefield-opls, then solvent-pack and merge-data |
+| a periodic chain bonded through the box; elements other than those of step 1 | none |
+| more than 10000 atoms in total, A × N − 2 × (N − 1) per chain times M, at speed | a smaller N or M, or a batch job |
