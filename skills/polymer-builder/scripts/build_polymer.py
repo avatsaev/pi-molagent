@@ -10,22 +10,22 @@ dangling terminal H or its heavy parent — the script resolves.
 Operation
 ---------
 1. Parse monomer; resolve head/tail (heavy-parent + dangling-H on each side).
-2. Compute end-to-end vector v = tail_parent - head_parent.
-   Per-copy translation = v + (bond_length / |v|) * v
-   → next monomer's head_parent lands bond_length away from previous
-     monomer's tail_parent, collinear with the monomer axis.
-3. For each of N copies, translate, remove junction Hs at internal joints,
-   add a single C-C (or whatever element) bond across each junction.
-4. Apply tacticity rotation around each junction-bond axis:
-     iso    → θ_k = 0           (all same orientation)
-     syn    → θ_k = π each step (alternate orientation)
-     atac   → θ_k = uniform[0,2π)
-5. Overlap check across the chain (pairwise min distance).
+2. Place each next copy so that its entry junction atom sits bond_length along
+   the previous copy's exit C-H bond, with its own entry C-H bond pointing back
+   along that line: the new bond replaces both hydrogens and keeps the
+   monomer's angles at both junction atoms.
+3. Turn the copy about the junction bond to the junction dihedral A-B-C-D.
+   Tacticity, conjugated or mixed monomers: iso keeps the dihedral, syn adds
+   180 degrees at alternate junctions, atac draws it at random. Vinyl
+   monomers (both junction atoms sp3): syn mirrors alternate copies, atac
+   random copies, which inverts their stereocentres.
+4. Remove the junction hydrogens and add one single bond per junction.
+5. Check the atom and bond counts, the junction bonds and angles, and the
+   atom pairs closer than the overlap threshold.
 6. Write <prefix>.mol2.
 
-Geometry is purely translational — no minimization. The user is responsible
-for downstream relaxation. The script does warn about any atom-atom distance
-below a threshold.
+Copies are rigid: no minimization. The script reports every atom pair closer
+than the threshold.
 
 Usage
 -----
@@ -58,10 +58,20 @@ ELEMENT_MASS = {
 }
 
 
+ELEMENTS = set("""H He Li Be B C N O F Ne Na Mg Al Si P S Cl Ar K Ca Sc Ti V Cr Mn Fe Co Ni Cu
+Zn Ga Ge As Se Br Kr Rb Sr Y Zr Nb Mo Tc Ru Rh Pd Ag Cd In Sn Sb Te I Xe Cs Ba La Ce Pr Nd Pm
+Sm Eu Gd Tb Dy Ho Er Tm Yb Lu Hf Ta W Re Os Ir Pt Au Hg Tl Pb Bi Po At Rn Fr Ra Ac Th Pa U Np
+Pu Am Cm Bk Cf Es Fm Md No Lr""".split())
+
+
 def element_of(sybyl_or_name):
-    """Extract element from a SYBYL type string or atom name."""
+    """Extract element from a SYBYL type string or atom name: an element symbol in
+    exact case ('Hg', 'Fe', 'C.ar'), else the first letter unless the first two
+    letters are a common two-letter element ('cl', 'Br'), as in GAFF types."""
     if not sybyl_or_name:
         return 'X'
+    if sybyl_or_name.split('.')[0] in ELEMENTS:
+        return sybyl_or_name.split('.')[0]
     # SYBYL types: C.2, N.ar, Cl etc.
     if '.' in sybyl_or_name:
         return sybyl_or_name.split('.')[0]
@@ -235,8 +245,8 @@ def audit_monomer(atoms, bonds, hp, hH, tp, tH, tacticity):
         print("#   alternating side-chain orientation; 'atac' for random.")
     elif head_hyb == 'sp3' and tail_hyb == 'sp3':
         print("# polymer type: VINYL-like (both junction atoms sp3).")
-        print("#   Classical tacticity applies: iso = all same side,")
-        print("#   syn = alternating up/down, atac = random.")
+        print("#   Classical tacticity applies: iso = every unit as the monomer,")
+        print("#   syn = every other unit mirrored, atac = random units mirrored.")
     else:
         print(f"# polymer type: MIXED (HEAD {head_hyb}, TAIL {tail_hyb}).")
         print("#   Tacticity partially defined — iso gives the straightest")
@@ -246,65 +256,130 @@ def audit_monomer(atoms, bonds, hp, hH, tp, tH, tacticity):
 
 # ---------------- polymer build ----------------
 
+def rotation_onto(e, f):
+    """The rotation (a function of a vector) that takes unit vector e onto unit vector f."""
+    c = max(-1.0, min(1.0, dot(e, f)))
+    axis = cross(e, f)
+    s = norm(axis)
+    if s < 1e-9:
+        if c > 0:
+            return lambda v: v
+        ref = (1.0, 0.0, 0.0) if abs(e[0]) < 0.9 else (0.0, 1.0, 0.0)
+        perp = unit(cross(e, ref))
+        return lambda v: rodrigues(v, perp, math.pi)
+    axis = scale(axis, 1.0 / s)
+    ang = math.atan2(s, c)
+    return lambda v: rodrigues(v, axis, ang)
+
+
+def backbone_neighbor(adj, start, skip, goal):
+    """The neighbour of `start` (not `skip`) on the shortest bond path to `goal`."""
+    prev = {start: None}
+    queue = [start]
+    while queue:
+        x = queue.pop(0)
+        if x == goal:
+            break
+        for y in sorted(adj[x]):
+            if y not in prev and y != skip:
+                prev[y] = x
+                queue.append(y)
+    if goal not in prev:
+        return None
+    x = goal
+    while prev[x] != start:
+        x = prev[x]
+    return x
+
+
 def build_polymer(monomer_atoms, monomer_bonds, head_parent, head_H,
                   tail_parent, tail_H, n_monomers, tacticity, bond_length,
-                  rng, junction_dihedral_deg=0.0, regio='ht'):
-    """Build one chain. Returns (atoms, bonds) with atom ids globally unique
-    and resid=monomer_index (1..n). Translation-only; tacticity via rotation
-    around each junction bond."""
-    id_to_orig = {a['id']: a for a in monomer_atoms}
-    # Pre-compute end-to-end vector and per-copy translation
-    hp = (id_to_orig[head_parent]['x'], id_to_orig[head_parent]['y'], id_to_orig[head_parent]['z'])
-    tp = (id_to_orig[tail_parent]['x'], id_to_orig[tail_parent]['y'], id_to_orig[tail_parent]['z'])
-    v = subv(tp, hp)
-    v_len = norm(v)
-    if v_len < 1e-6:
-        raise RuntimeError('HEAD and TAIL parents coincide — cannot build')
-    unit_v = unit(v)
-    trans_per_copy = addv(v, scale(unit_v, bond_length))  # = (v_len + bond_length) * unit_v
+                  rng, junction_dihedral_deg=0.0, regio='ht', vinyl=False):
+    """Build one chain. Returns (atoms, bonds, junction kinds, mirrored units);
+    atom ids are unique and resid = unit index (1..n).
 
-    # Regio: decide which monomers to flip (180° about x). A flipped monomer
-    # has its HEAD and TAIL swapped in space — it points opposite to unflipped
-    # monomers. Junction identity (HT/TT/HH) is determined by the flip state
-    # of adjacent monomers.
+    Unit 1 keeps the monomer's coordinates. Each next unit is a rigid copy placed
+    so that its entry junction atom sits bond_length along the previous unit's
+    exit C-H bond and its own entry C-H bond points back along that line: the new
+    bond replaces both hydrogens and keeps the monomer's angles at both junction
+    atoms. The unit is then turned about the junction bond to the target dihedral
+    A-B-C-D. Tacticity, conjugated or mixed monomers: iso keeps the dihedral, syn
+    adds 180 degrees at alternate junctions, atac draws it at random. Vinyl
+    monomers (both junction atoms sp3): syn mirrors alternate units and atac
+    random units, which inverts their stereocentres; the dihedral stays."""
     flips = [False] * n_monomers
     for k in range(1, n_monomers):
-        if regio == 'ht':
-            flips[k] = False
-        elif regio == 'alt':
+        if regio == 'alt':
             flips[k] = (k % 2 == 1)
         elif regio == 'random':
             flips[k] = rng.random() < 0.5
-    # Per-monomer effective endpoints (parent + dangling H) for "entry" (where
-    # this monomer connects to the previous) and "exit" (where next monomer
-    # connects to this one).
+    mirrors = [False] * n_monomers
+    if vinyl:
+        for k in range(1, n_monomers):
+            if tacticity == 'syn':
+                mirrors[k] = (k % 2 == 1)
+            elif tacticity == 'atac':
+                mirrors[k] = rng.random() < 0.5
+
     def entry_parent(k): return tail_parent if flips[k] else head_parent
     def entry_H(k):      return tail_H      if flips[k] else head_H
     def exit_parent(k):  return head_parent if flips[k] else tail_parent
     def exit_H(k):       return head_H      if flips[k] else tail_H
 
-    all_atoms = []         # new id → atom dict
-    all_bonds = []
-    global_id = 0
-    copy_maps = []         # per-copy: orig_id → new_id
+    adj_mono = build_adj(monomer_atoms, monomer_bonds)
+    orig_by_id = {a['id']: a for a in monomer_atoms}
 
+    def pick_ref_in_monomer(parent_orig_id, skip_orig_id):
+        if vinyl:
+            other = tail_parent if parent_orig_id == head_parent else head_parent
+            n = backbone_neighbor(adj_mono, parent_orig_id, skip_orig_id, other)
+            if n is not None:
+                return n
+        for n in sorted(adj_mono[parent_orig_id]):
+            if n == skip_orig_id:
+                continue
+            if element_of(orig_by_id[n].get('sybyl', '') or orig_by_id[n].get('name', '')) == 'H':
+                continue
+            return n
+        for n in sorted(adj_mono[parent_orig_id]):
+            if n != skip_orig_id:
+                return n
+        raise RuntimeError('no reference neighbor found')
+
+    base = {a['id']: (a['x'], a['y'], a['z']) for a in monomer_atoms}
+    placed = []
     for k in range(n_monomers):
-        offset = scale(trans_per_copy, float(k))
+        coords = {i: (p[0], p[1], -p[2]) for i, p in base.items()} if mirrors[k] else dict(base)
+        if k == 0:
+            placed.append(coords)
+            continue
+        prev = placed[k - 1]
+        B = prev[exit_parent(k - 1)]
+        xdir = unit(subv(prev[exit_H(k - 1)], B))
+        C = addv(B, scale(xdir, bond_length))
+        ep, eh = entry_parent(k), entry_H(k)
+        turn = rotation_onto(unit(subv(coords[eh], coords[ep])), scale(xdir, -1.0))
+        new = {i: addv(turn(subv(p, coords[ep])), C) for i, p in coords.items()}
+        A = prev[pick_ref_in_monomer(exit_parent(k - 1), exit_H(k - 1))]
+        D = new[pick_ref_in_monomer(ep, eh)]
+        target = math.radians(junction_dihedral_deg)
+        if not vinyl and tacticity == 'syn' and k % 2 == 1:
+            target += math.pi
+        elif not vinyl and tacticity == 'atac':
+            target = rng.uniform(0.0, 2 * math.pi)
+        delta = target - dihedral_angle(A, B, C, D)
+        placed.append({i: addv(rodrigues(subv(p, B), xdir, delta), B) for i, p in new.items()})
+
+    all_atoms, all_bonds, copy_maps = [], [], []
+    global_id = 0
+    for k in range(n_monomers):
         m = {}
         for a in monomer_atoms:
             global_id += 1
             new = dict(a)
             new['id'] = global_id
-            # Apply flip (180° around x axis) if this monomer is flipped.
-            if flips[k]:
-                new['x'] = a['x']
-                new['y'] = -a['y']
-                new['z'] = -a['z']
-            else:
-                new['x'] = a['x']
-                new['y'] = a['y']
-                new['z'] = a['z']
-            new['x'] += offset[0]; new['y'] += offset[1]; new['z'] += offset[2]
+            new['orig'] = a['id']
+            new['x'], new['y'], new['z'] = placed[k][a['id']]
             new['resid'] = k + 1
             new['resname'] = f'M{k+1:03d}'
             all_atoms.append(new)
@@ -313,82 +388,12 @@ def build_polymer(monomer_atoms, monomer_bonds, head_parent, head_H,
         for b in monomer_bonds:
             all_bonds.append({'a': m[b['a']], 'b': m[b['b']], 'order': b['order']})
 
-    # Pick reference atoms A (in monomer k-1, bonded to tail_parent, not tail_H)
-    # and D (in monomer k, bonded to head_parent, not head_H) — used to align
-    # the junction dihedral.
-    adj_mono = build_adj(monomer_atoms, monomer_bonds)
-    orig_by_id = {a['id']: a for a in monomer_atoms}
-    def pick_ref_in_monomer(parent_orig_id, skip_orig_id):
-        for n in sorted(adj_mono[parent_orig_id]):
-            if n == skip_orig_id:
-                continue
-            if element_of(orig_by_id[n].get('sybyl', '') or orig_by_id[n].get('name', '')) == 'H':
-                continue
-            return n
-        # Fallback: any neighbor
-        for n in sorted(adj_mono[parent_orig_id]):
-            if n != skip_orig_id:
-                return n
-        raise RuntimeError('no reference neighbor found')
-
-    ref_tail_orig = pick_ref_in_monomer(tail_parent, tail_H)
-    ref_head_orig = pick_ref_in_monomer(head_parent, head_H)
-
-    # Junction alignment + tacticity (per junction, k >= 1).
-    # Step 1: rotate monomer k to set dihedral (A-B-C-D) = 0 (coplanar).
-    # Step 2: apply tacticity offset (iso=0, syn=π alternating, atac=random).
-    if n_monomers > 1:
-        for k in range(1, n_monomers):
-            # Junction at k connects exit of (k-1) to entry of (k).
-            prev_exit = exit_parent(k - 1)
-            this_entry = entry_parent(k)
-            prev_tp_id = copy_maps[k - 1][prev_exit]
-            this_hp_id = copy_maps[k][this_entry]
-            # Reference atoms for dihedral alignment: heavy neighbor of the
-            # junction atom on each side (away from the junction).
-            A_orig = pick_ref_in_monomer(prev_exit, exit_H(k - 1))
-            D_orig = pick_ref_in_monomer(this_entry, entry_H(k))
-            A_id = copy_maps[k - 1][A_orig]
-            D_id = copy_maps[k][D_orig]
-            id_to_obj = {a['id']: a for a in all_atoms}
-            A = id_to_obj[A_id]; B = id_to_obj[prev_tp_id]
-            C = id_to_obj[this_hp_id]; D = id_to_obj[D_id]
-            axis_point = (B['x'], B['y'], B['z'])
-            try:
-                axis_dir = unit(subv((C['x'], C['y'], C['z']), axis_point))
-            except ValueError:
-                continue
-            # Current dihedral A-B-C-D
-            curr = dihedral_angle((A['x'], A['y'], A['z']),
-                                  (B['x'], B['y'], B['z']),
-                                  (C['x'], C['y'], C['z']),
-                                  (D['x'], D['y'], D['z']))
-            # Desired dihedral based on tacticity
-            iso_target = math.radians(junction_dihedral_deg)
-            if tacticity == 'iso':
-                target = iso_target
-            elif tacticity == 'syn':
-                target = (iso_target + math.pi) if (k % 2 == 1) else iso_target
-            elif tacticity == 'atac':
-                target = rng.uniform(0.0, 2 * math.pi)
-            else:
-                target = iso_target
-            delta = target - curr
-            if abs(delta) < 1e-6:
-                continue
-            # Rotate all atoms of monomer k around the junction bond axis
-            mon_k_ids = set(copy_maps[k].values())
-            rotate_atoms_around_axis(
-                [i for i, a in enumerate(all_atoms) if a['id'] in mon_k_ids],
-                all_atoms, axis_point, axis_dir, delta)
-
     # Remove internal junction Hs (exit-H of copies 0..N-2 + entry-H of 1..N-1)
     to_remove = set()
     for k in range(n_monomers - 1):
         to_remove.add(copy_maps[k][exit_H(k)])
     for k in range(1, n_monomers):
         to_remove.add(copy_maps[k][entry_H(k)])
-
     all_atoms = [a for a in all_atoms if a['id'] not in to_remove]
     all_bonds = [b for b in all_bonds
                  if b['a'] not in to_remove and b['b'] not in to_remove]
@@ -401,11 +406,40 @@ def build_polymer(monomer_atoms, monomer_bonds, head_parent, head_H,
             'b': copy_maps[k + 1][entry_parent(k + 1)],
             'order': '1',
         })
-        # Label the junction kind based on the flips
         left_kind = 'T' if not flips[k] else 'H'
         right_kind = 'H' if not flips[k + 1] else 'T'
         junction_kinds.append(left_kind + right_kind)
-    return all_atoms, all_bonds, junction_kinds
+    return all_atoms, all_bonds, junction_kinds, [k + 1 for k in range(n_monomers) if mirrors[k]]
+
+
+def junction_check(atoms, bonds, monomer_atoms, hp, hH, tp, tH):
+    """Junction bond lengths, and the largest difference between an angle at a
+    junction atom and the same angle with the removed hydrogen in the monomer."""
+    pos = {a['id']: (a['x'], a['y'], a['z']) for a in atoms}
+    res = {a['id']: a['resid'] for a in atoms}
+    mpos = {a['id']: (a['x'], a['y'], a['z']) for a in monomer_atoms}
+    orig = {a['id']: a['orig'] for a in atoms}
+    adj = build_adj(atoms, bonds)
+
+    def ang(p, q, r):
+        u, v = subv(p, q), subv(r, q)
+        return math.degrees(math.acos(max(-1.0, min(1.0, dot(u, v) / (norm(u) * norm(v))))))
+    lengths, worst = [], 0.0
+    for b in bonds:
+        i, j = b['a'], b['b']
+        if res[i] == res[j]:
+            continue
+        lengths.append(norm(subv(pos[i], pos[j])))
+        for x, y in ((i, j), (j, i)):
+            mx = orig.get(x)
+            removed = hH if mx == hp else (tH if mx == tp else None)
+            if removed is None:
+                continue
+            for z in adj[x]:
+                if z == y or res[z] != res[x] or z not in orig:
+                    continue
+                worst = max(worst, abs(ang(pos[z], pos[x], pos[y]) - ang(mpos[orig[z]], mpos[mx], mpos[removed])))
+    return lengths, worst
 
 
 def renumber(atoms, bonds):
@@ -423,18 +457,26 @@ def renumber(atoms, bonds):
 # ---------------- overlap / sanity ----------------
 
 def find_overlaps(atoms, threshold=0.9):
-    """O(N^2) but fine for polymers < 10k atoms. Returns list of close pairs."""
-    close = []
-    n = len(atoms)
+    """Atom pairs closer than threshold, found with a grid of threshold-sized cells."""
+    cell = max(threshold, 0.5)
+    grid = defaultdict(list)
+    for k, a in enumerate(atoms):
+        grid[(int(math.floor(a['x'] / cell)), int(math.floor(a['y'] / cell)), int(math.floor(a['z'] / cell)))].append(k)
     th2 = threshold * threshold
-    for i in range(n):
-        ai = atoms[i]
-        for j in range(i + 1, n):
-            aj = atoms[j]
-            dx = ai['x'] - aj['x']; dy = ai['y'] - aj['y']; dz = ai['z'] - aj['z']
-            d2 = dx * dx + dy * dy + dz * dz
-            if d2 < th2:
-                close.append((ai['id'], aj['id'], math.sqrt(d2)))
+    close = []
+    for (gx, gy, gz), here in grid.items():
+        near = [j for dx in (-1, 0, 1) for dy in (-1, 0, 1) for dz in (-1, 0, 1)
+                for j in grid.get((gx + dx, gy + dy, gz + dz), ())]
+        for i in here:
+            ai = atoms[i]
+            for j in near:
+                if j <= i:
+                    continue
+                aj = atoms[j]
+                d2 = (ai['x'] - aj['x']) ** 2 + (ai['y'] - aj['y']) ** 2 + (ai['z'] - aj['z']) ** 2
+                if d2 < th2:
+                    close.append((ai['id'], aj['id'], math.sqrt(d2)))
+    close.sort()
     return close
 
 
@@ -483,20 +525,22 @@ def main():
                     'alt = flip every other monomer → alternating TT-HH-TT-HH junctions; '
                     'random = each monomer flipped with 50%% probability → regiorandom '
                     '(mix of HT, TT, HH).')
-    ap.add_argument('--bond-length', type=float, default=1.54,
-                    help='Å; inter-monomer C-C single bond (default 1.54)')
+    ap.add_argument('--bond-length', type=float, default=None,
+                    help='Å; junction bond length; default by the junction atoms: '
+                    '1.54 (sp3-sp3), 1.51 (sp3-sp2), 1.48 (sp2-sp2)')
     ap.add_argument('--overlap-threshold', type=float, default=0.9,
                     help='Å; atoms closer than this trigger a warning')
     ap.add_argument('--print-all-overlaps', action='store_true',
                     help='list every overlapping pair instead of the first 10')
     ap.add_argument('--seed', type=int, default=42,
                     help='RNG seed for atactic tacticity')
-    ap.add_argument('--junction-dihedral', type=float, default=0.0,
-                    help='target dihedral (degrees) at each junction. 0 = coplanar '
-                    'aromatic rings; 30-40 typical for conjugated polymers to '
-                    'avoid steric clash. iso: every junction at this value; '
-                    'syn: alternately this value and this value + 180; '
-                    'atac: ignored (random).')
+    ap.add_argument('--junction-dihedral', type=float, default=None,
+                    help='target dihedral (degrees) at each junction; default 0 '
+                    '(coplanar) for conjugated monomers and 180 (trans backbone) '
+                    'when both junction atoms are sp3. Conjugated: iso puts every '
+                    'junction at this value, syn alternately this value and this '
+                    'value + 180, atac ignores it (random). sp3 junctions: every '
+                    'junction at this value.')
     ap.add_argument('--output-prefix', default=None,
                     help='output path stem; writes <stem>.mol2')
     args = ap.parse_args()
@@ -506,8 +550,8 @@ def main():
     shown = {
         '--regio': args.regio,
         '--tacticity': args.tacticity,
-        '--junction-dihedral': f'{args.junction_dihedral}°',
-        '--bond-length': f'{args.bond_length} Å',
+        '--junction-dihedral': 'by junction type' if args.junction_dihedral is None else f'{args.junction_dihedral}°',
+        '--bond-length': 'by junction type' if args.bond_length is None else f'{args.bond_length} Å',
         '--overlap-threshold': f'{args.overlap_threshold} Å',
         '--seed': args.seed,
     }
@@ -542,10 +586,17 @@ def main():
     if hp == tp:
         sys.exit('ERROR: head and tail resolve to the same heavy atom')
     audit_monomer(atoms, bonds, hp, hH, tp, tH, args.tacticity)
-    # Print the dihedral actually used, not a literal 0.
-    _coplanar = ' (coplanar)' if args.junction_dihedral == 0 else ''
+    id_atom = {a['id']: a for a in atoms}
+    vinyl = hybridization_of(id_atom[hp]) == 'sp3' and hybridization_of(id_atom[tp]) == 'sp3'
+    if args.junction_dihedral is None:
+        args.junction_dihedral = 180.0 if vinyl else 0.0
+    if args.bond_length is None:
+        hyb = sorted(hybridization_of(id_atom[x]) for x in (hp, tp))
+        args.bond_length = {('sp2', 'sp2'): 1.48, ('sp2', 'sp3'): 1.51}.get(tuple(hyb), 1.54)
+        print(f'# junction bond: {args.bond_length:g} Å, the default for a {hyb[0]}-{hyb[1]} junction')
+    _kind = ' (coplanar)' if args.junction_dihedral == 0 else (' (trans)' if args.junction_dihedral == 180 else '')
     print(f'# building: {args.n_monomers}-mer; '
-          f'junctions aligned to dihedral={args.junction_dihedral:g}°{_coplanar} '
+          f'junctions aligned to dihedral={args.junction_dihedral:g}°{_kind} '
           f'then tacticity applied')
 
     # Center monomer, then rotate so that head→tail is along +z.
@@ -574,10 +625,12 @@ def main():
                 a['x'], a['y'], a['z'] = new
 
     rng = random.Random(args.seed)
-    chain_atoms, chain_bonds, jk = build_polymer(
+    chain_atoms, chain_bonds, jk, mirrored = build_polymer(
         atoms, bonds, hp, hH, tp, tH,
         args.n_monomers, args.tacticity, args.bond_length, rng,
-        junction_dihedral_deg=args.junction_dihedral, regio=args.regio)
+        junction_dihedral_deg=args.junction_dihedral, regio=args.regio, vinyl=vinyl)
+    if vinyl and args.tacticity != 'iso':
+        print('# tacticity: mirrored units ' + (', '.join(str(k) for k in mirrored) or 'none'))
     if jk:
         # TH is the same junction as HT, labelled from the other side.
         tally = {'HT': 0, 'TT': 0, 'HH': 0}
@@ -596,6 +649,11 @@ def main():
           f'ok={sanity["ok"]}')
     if not sanity['ok']:
         print('# WARNING: atom or bond count mismatch — check logic')
+    lengths, worst = junction_check(all_atoms, all_bonds, atoms, hp, hH, tp, tH)
+    if lengths:
+        print(f'# junction check: {len(lengths)} bonds of {min(lengths):.3f}-{max(lengths):.3f} Å; '
+              f'angles at the junction atoms within {worst:.2f}° of the monomer\'s angles '
+              f'{"(OK)" if worst < 0.5 and max(lengths) - min(lengths) < 1e-3 else "(WARNING)"}')
 
     # Overlap
     close = find_overlaps(all_atoms, args.overlap_threshold)

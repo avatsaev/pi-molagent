@@ -1,8 +1,8 @@
 # polymer-builder — current options:
 #   --regio                = ht
 #   --tacticity            = syn
-#   --junction-dihedral    = 0.0°
-#   --bond-length          = 1.54 Å
+#   --junction-dihedral    = by junction type
+#   --bond-length          = by junction type
 #   --overlap-threshold    = 0.9 Å
 #   --seed                 = 42
 # (override any of these on the command line; missing required values will be prompted below)
@@ -16,12 +16,20 @@
 #   regioregular head-to-tail coplanar chain; 'syn' for
 #   alternating side-chain orientation; 'atac' for random.
 # tacticity requested: syn
+# junction bond: 1.48 Å, the default for a sp2-sp2 junction
 # building: 5-mer; junctions aligned to dihedral=0° (coplanar) then tacticity applied
 # regio=ht; junctions: HT=4
 # sanity: atoms=782/782  bonds=831/831  ok=True
-# WARNING: 2 atom pair(s) within 0.9 Å:
-    187-451: 0.859 Å
-    499-764: 0.859 Å
+# junction check: 4 bonds of 1.480-1.480 Å; angles at the junction atoms within 0.00° of the monomer's angles (OK)
+# WARNING: 8 atom pair(s) within 0.9 Å:
+    208-451: 0.680 Å
+    221-437: 0.863 Å
+    223-451: 0.638 Å
+    519-762: 0.698 Å
+    520-764: 0.404 Å
+    531-749: 0.734 Å
+    531-760: 0.631 Å
+    555-747: 0.782 Å
 # wrote outputs/pm6_5mer_syn_ht/polymer.mol2
 
 # post-write sanity check (independent re-parse of the file):
