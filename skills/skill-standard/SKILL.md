@@ -31,6 +31,8 @@ Writes or changes one skill in a separate git working copy, checked against the 
    git -C $MOLAGENT_PKG_ROOT worktree add <work_dir> -b skill/<name> && ln -s $MOLAGENT_PKG_ROOT/node_modules <work_dir>/node_modules
    ```
 
+   A change that needs another skill's change that is not merged yet starts from that skill's branch: add `skill/<other_name>` at the end of the `worktree add` command, and deliver the two in that order in step 13.
+
 4. Run the package tests once before any change and keep the list of failing tests. They take about two minutes: on a cluster, run them as a batch job.
 
    ```bash
@@ -44,26 +46,27 @@ Writes or changes one skill in a separate git working copy, checked against the 
    ```
 
 6. Write `<work_dir>/skills/<name>/SKILL.md` in the form of the standard; details needed only in some runs go to `references/`. Change a script only to fix a logged problem, and only after the user agrees. A new skill also gets its line in `<work_dir>/extension/env-check.ts` → `SKILL_REQUIREMENTS`.
-7. Check the form:
+7. Test the scripts until a full test run finds no new problem, as `references/sharpen.md` describes: varied inputs, an independent program to compare with, one test script run as a batch job, each skill problem logged with skill-feedback and fixed.
+8. Check the form:
 
    ```bash
    python3 $MOLAGENT_PKG_ROOT/skills/skill-standard/scripts/skill_check.py <work_dir>/skills/<name>
    ```
 
-8. For a change, check that nothing is lost. Pass a token to `--accept=` only after the user agreed to drop it.
+9. For a change, check that nothing is lost. Pass a token to `--accept=` only after the user agreed to drop it.
 
    ```bash
    python3 $MOLAGENT_PKG_ROOT/skills/skill-standard/scripts/skill_check.py <work_dir>/skills/<name> --against /tmp/<name>.old_SKILL.md
    ```
 
-9. Run the package tests again as in step 4. The failing tests must be the same as before, or fewer.
-10. Show the user the change and wait for the answer:
+10. Run the package tests again as in step 4. The failing tests must be the same as before, or fewer.
+11. Show the user the change and wait for the answer:
 
     ```bash
     git -C <work_dir> diff
     ```
 
-11. Record the logged problems the change fixes (skip when it fixes none), then commit:
+12. Record the logged problems the change fixes (skip when it fixes none), then commit:
 
     ```bash
     python3 $MOLAGENT_PKG_ROOT/skills/skill-feedback/scripts/skill_feedback.py fixed <name> --package <work_dir> --ids <id>,<id> --error "<error_text>" --change "<change_text>"
@@ -73,7 +76,7 @@ Writes or changes one skill in a separate git working copy, checked against the 
     git -C <work_dir> add -A && git -C <work_dir> commit -m "<name>: <change_text>"
     ```
 
-12. Deliver the change. Maintainers merge it into the installed package and push:
+13. Deliver the change. Maintainers merge it into the installed package and push:
 
     ```bash
     git -C $MOLAGENT_PKG_ROOT merge --ff-only skill/<name> && git -C $MOLAGENT_PKG_ROOT push
@@ -85,7 +88,7 @@ Writes or changes one skill in a separate git working copy, checked against the 
     git -C <work_dir> format-patch -1 -o <work_dir>/..
     ```
 
-13. Remove the working copy, the branch and the old file:
+14. Remove the working copy, the branch and the old file:
 
     ```bash
     git -C $MOLAGENT_PKG_ROOT worktree remove <work_dir> && git -C $MOLAGENT_PKG_ROOT branch -D skill/<name> && rm -f /tmp/<name>.old_SKILL.md
@@ -100,8 +103,8 @@ Writes or changes one skill in a separate git working copy, checked against the 
 | `lost` lines | put each item back, or ask the user whether to drop it and add the dropped ones to `--accept=` |
 | `stale` lines | nothing: the item is in no script, so dropping it is right |
 | `changed default` lines | ask the user; keep the old default unless the scripts changed it |
-| `accepted` lines | show the list to the user with the change in step 10 |
-| a package test fails that passed in step 4 | find the cause in the change and fix it before step 10 |
+| `accepted` lines | show the list to the user with the change in step 11 |
+| a package test fails that passed in step 4 | find the cause in the change and fix it before step 11 |
 | exit 2 | a path in the command is wrong: fix it |
 
 ## Options
@@ -118,6 +121,7 @@ Writes or changes one skill in a separate git working copy, checked against the 
 | `<work_dir>/skills/<name>/SKILL.md` | the instructions |
 | `<work_dir>/skills/<name>/references/<topic>.md` | details needed only in some runs |
 | `<work_dir>/skills/<name>/fixes.md` | the logged problems this and earlier changes fixed |
+| `<task_dir>/test_folder/<name>/` | the test inputs, the test script and its last report (step 7); deleted when the user agrees |
 | the commit on branch `skill/<name>` | the change, ready to merge or to send |
 
 ## Limits
