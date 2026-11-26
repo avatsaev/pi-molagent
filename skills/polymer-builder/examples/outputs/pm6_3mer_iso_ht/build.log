@@ -1,12 +1,10 @@
 # polymer-builder — current options:
-#   --regio                = alt
+#   --regio                = ht
 #   --tacticity            = iso
 #   --junction-dihedral    = 0.0°
 #   --bond-length          = 1.54 Å
-#   --inter-chain-spacing  = 12.0 Å
 #   --overlap-threshold    = 0.9 Å
 #   --seed                 = 42
-#   --n-chains             = 1
 # (override any of these on the command line; missing required values will be prompted below)
 
 # input: inputs/pm6.mol2  atoms=158  bonds=167
@@ -18,14 +16,16 @@
 #   regioregular head-to-tail coplanar chain; 'syn' for
 #   alternating side-chain orientation; 'atac' for random.
 # tacticity requested: iso
-# building: 5-mer × 1 chain(s); junctions aligned to dihedral=0° (coplanar) then tacticity applied
-# regio=alt; junctions per chain: TT=2, HH=2
-# sanity: atoms=782/782  bonds=831/831  ok=True
-# overlap check: no atoms closer than 0.9 Å
-# wrote outputs/pm6_5mer_1ch_iso_alt/polymer.mol2 + outputs/pm6_5mer_1ch_iso_alt/polymer.data
+# building: 3-mer; junctions aligned to dihedral=0° (coplanar) then tacticity applied
+# regio=ht; junctions: HT=2
+# sanity: atoms=470/470  bonds=499/499  ok=True
+# WARNING: 3 atom pair(s) within 0.9 Å:
+    86-280: 0.740 Å
+    86-290: 0.837 Å
+    187-452: 0.859 Å
+# wrote outputs/pm6_3mer_iso_ht/polymer.mol2
 
-# post-write sanity check (independent re-parse of each file):
-#   mol2 : 782 atoms, 831 bonds, 1 disconnected component(s), sizes=[782]
-#   data : 782 atoms, 831 bonds, 1 disconnected component(s), sizes=[782]
-#   expected: 1 component(s) × 782 atoms each
-#   OK: both files agree and match the expected topology.
+# post-write sanity check (independent re-parse of the file):
+#   mol2 : 470 atoms, 499 bonds, 1 disconnected component(s), sizes=[470]
+#   expected: 1 component, 470 atoms, 499 bonds
+#   OK: the .mol2 file matches the expected topology.

@@ -3,10 +3,8 @@
 #   --tacticity            = atac
 #   --junction-dihedral    = 0.0°
 #   --bond-length          = 1.54 Å
-#   --inter-chain-spacing  = 35.0 Å
 #   --overlap-threshold    = 0.9 Å
 #   --seed                 = 42
-#   --n-chains             = 2
 # (override any of these on the command line; missing required values will be prompted below)
 
 # input: inputs/pm6.mol2  atoms=158  bonds=167
@@ -18,14 +16,13 @@
 #   regioregular head-to-tail coplanar chain; 'syn' for
 #   alternating side-chain orientation; 'atac' for random.
 # tacticity requested: atac
-# building: 4-mer × 2 chain(s); junctions aligned to dihedral=0° (coplanar) then tacticity applied
-# regio=ht; junctions per chain: HT=3 (× 2 chains)
-# sanity: atoms=1252/1252  bonds=1330/1330  ok=True
+# building: 4-mer; junctions aligned to dihedral=0° (coplanar) then tacticity applied
+# regio=ht; junctions: HT=3
+# sanity: atoms=626/626  bonds=665/665  ok=True
 # overlap check: no atoms closer than 0.9 Å
-# wrote outputs/pm6_4mer_2ch_atac_ht/polymer.mol2 + outputs/pm6_4mer_2ch_atac_ht/polymer.data
+# wrote outputs/pm6_4mer_atac_ht/polymer.mol2
 
-# post-write sanity check (independent re-parse of each file):
-#   mol2 : 1252 atoms, 1330 bonds, 2 disconnected component(s), sizes=[626, 626]
-#   data : 1252 atoms, 1330 bonds, 2 disconnected component(s), sizes=[626, 626]
-#   expected: 2 component(s) × 626 atoms each
-#   OK: both files agree and match the expected topology.
+# post-write sanity check (independent re-parse of the file):
+#   mol2 : 626 atoms, 665 bonds, 1 disconnected component(s), sizes=[626]
+#   expected: 1 component, 626 atoms, 665 bonds
+#   OK: the .mol2 file matches the expected topology.

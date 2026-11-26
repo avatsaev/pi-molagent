@@ -4,7 +4,7 @@
 # Usage: bash 02_build_dimer.sh <workdir>
 # Reads:  <workdir>/input/{polymer.mol2, config.json}
 #         requires config.json{head_atom_id, tail_atom_id}
-# Writes: <workdir>/01_ff_generation/dimer/{dimer.mol2, dimer.data, log.txt}
+# Writes: <workdir>/01_ff_generation/dimer/{dimer.mol2, log.txt}
 #
 # Mechanical: passes through polymer-builder with hardcoded N=2, regio=ht.
 # No retry, no AI judgment. If polymer-builder fails → exit 1.
@@ -34,13 +34,12 @@ python3 "$SKILL" "$INPUT" \
     --head "$HEAD" \
     --tail "$TAIL" \
     --n-monomers 2 \
-    --n-chains 1 \
     --regio ht \
     --tacticity iso \
     --output-prefix dimer \
     2>&1 | tee log.txt
 
-# polymer-builder writes dimer.mol2 + dimer.data per --output-prefix
+# polymer-builder writes dimer.mol2 per --output-prefix
 if [ ! -s dimer.mol2 ]; then
     echo "ERROR: polymer-builder did not produce dimer.mol2" >&2
     exit 1

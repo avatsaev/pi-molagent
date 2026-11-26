@@ -62,11 +62,10 @@ def render(plan):
         ov = p.get("overlaps")
         if ov is None:
             L.append("  close contacts not reported by the builder")
-        elif ov["intra"] + ov["inter"] == 0:
+        elif ov == 0:
             L.append("  close contacts none below 0.9 A")
         else:
-            L.append(f"  close contacts {ov['intra'] + ov['inter']} atom pair(s) below 0.9 A "
-                     f"({ov['intra']} within a chain, {ov['inter']} between chains)")
+            L.append(f"  close contacts {ov} atom pair(s) below 0.9 A")
     else:
         L.append("  mode           AS-IS — parameterizing this file exactly as given")
         L.append("                 (no N-mer is built. To build one, re-run with")

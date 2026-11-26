@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""build_polymer.py — construct an N-monomer, M-chain polymer from a monomer.
+"""build_polymer.py — build an N-monomer linear chain from one .mol2 monomer.
 
 Inputs
 ------
-Monomer geometry: mol2 OR LAMMPS data file.
+Monomer geometry: a Tripos .mol2 file.
 User-supplied HEAD and TAIL atom IDs (1-based). Each can be either the
 dangling terminal H or its heavy parent — the script resolves.
 
@@ -20,10 +20,8 @@ Operation
      iso    → θ_k = 0           (all same orientation)
      syn    → θ_k = π each step (alternate orientation)
      atac   → θ_k = uniform[0,2π)
-5. For M chains, offset chain c by (c * inter_chain_spacing) along a
-   lateral axis that is perpendicular to the chain axis.
-6. Overlap check across the entire structure (pairwise min distance).
-7. Write polymer.mol2 + polymer.data.
+5. Overlap check across the chain (pairwise min distance).
+6. Write <prefix>.mol2.
 
 Geometry is purely translational — no minimization. The user is responsible
 for downstream relaxation. The script does warn about any atom-atom distance
@@ -31,24 +29,20 @@ below a threshold.
 
 Usage
 -----
-    build_polymer.py <monomer.mol2|monomer.data> \\
+    build_polymer.py <monomer.mol2> \\
         --head <id> --tail <id> \\
         --n-monomers N \\
-        --n-chains M \\
         --tacticity {iso,syn,atac} \\
         --bond-length 1.54 \\
-        --inter-chain-spacing 10.0 \\
         --output-prefix <path/stem>
 
 Outputs:
     <output-prefix>.mol2
-    <output-prefix>.data
     (printed to stdout: sanity report + overlap warnings)
 """
 import argparse
 import math
 import os
-import tempfile
 import random
 import sys
 from collections import defaultdict
@@ -121,145 +115,6 @@ def write_mol2(path, atoms, bonds, name='polymer'):
         f.write('@<TRIPOS>BOND\n')
         for i, b in enumerate(bonds, 1):
             f.write(f" {i:6d} {b['a']:6d} {b['b']:6d} {b['order']}\n")
-
-
-# ---------------- LAMMPS data I/O ----------------
-
-def parse_data(path):
-    """Parse a LAMMPS data file (atom_style full) into the same atom/bond
-    schema we use for mol2. Works for files written with or without comments."""
-    with open(path) as f:
-        lines = f.readlines()
-    # Find Masses to map type_id → element
-    type_to_elem = {}
-    i = 0
-    while i < len(lines):
-        if lines[i].strip() == 'Masses':
-            j = i + 1
-            while j < len(lines) and not lines[j].strip():
-                j += 1
-            while j < len(lines):
-                s = lines[j].strip()
-                if not s:
-                    j += 1; continue
-                if s[0].isalpha():
-                    break
-                # e.g. "1 12.011 # C.2"
-                m = s.split('#', 1)
-                parts = m[0].split()
-                if len(parts) >= 2 and parts[0].isdigit():
-                    tid = int(parts[0])
-                    elem = None
-                    if len(m) == 2:
-                        elem = element_of(m[1].strip().split()[0])
-                    else:
-                        # Infer element from mass
-                        mass = float(parts[1])
-                        for el, em in ELEMENT_MASS.items():
-                            if abs(mass - em) < 0.1:
-                                elem = el; break
-                        elem = elem or 'X'
-                    type_to_elem[tid] = elem
-                j += 1
-            break
-        i += 1
-    # Atoms
-    atoms = []
-    i = 0
-    while i < len(lines):
-        s = lines[i].strip()
-        if s == 'Atoms' or s.startswith('Atoms '):
-            j = i + 1
-            while j < len(lines) and not lines[j].strip():
-                j += 1
-            while j < len(lines):
-                s = lines[j].strip()
-                if not s:
-                    j += 1; continue
-                if s[0].isalpha():
-                    break
-                p = s.split('#')[0].split()
-                if len(p) >= 7 and p[0].isdigit():
-                    aid, _mol, tid = int(p[0]), int(p[1]), int(p[2])
-                    q, x, y, z = float(p[3]), float(p[4]), float(p[5]), float(p[6])
-                    elem = type_to_elem.get(tid, 'X')
-                    atoms.append({'id': aid, 'name': elem, 'x': x, 'y': y, 'z': z,
-                                  'sybyl': elem, 'q': q})
-                j += 1
-            break
-        i += 1
-    # Bonds
-    bonds = []
-    i = 0
-    while i < len(lines):
-        if lines[i].strip() == 'Bonds':
-            j = i + 1
-            while j < len(lines) and not lines[j].strip():
-                j += 1
-            while j < len(lines):
-                s = lines[j].strip()
-                if not s:
-                    j += 1; continue
-                if s[0].isalpha():
-                    break
-                p = s.split()
-                if len(p) >= 4 and p[0].isdigit():
-                    bonds.append({'a': int(p[2]), 'b': int(p[3]), 'order': '1'})
-                j += 1
-            break
-        i += 1
-    return atoms, bonds
-
-
-def write_data(path, atoms, bonds, box_padding=20.0, title='polymer'):
-    """Minimal LAMMPS data file (atom_style full). Types assigned by element.
-    No force field — to be applied downstream (e.g. opls-pipeline)."""
-    # Assign atom types by element
-    elements = []
-    for a in atoms:
-        el = element_of(a['sybyl']) if a['sybyl'] else element_of(a['name'])
-        if el not in elements:
-            elements.append(el)
-    elem_to_tid = {el: i + 1 for i, el in enumerate(elements)}
-    # Bond types by (type_a, type_b) sorted pair
-    bond_types = []
-    bond_type_id = {}
-    for b in bonds:
-        ta = elem_to_tid[element_of(atoms[b['a'] - 1]['sybyl']) or atoms[b['a'] - 1]['name']]
-        tb = elem_to_tid[element_of(atoms[b['b'] - 1]['sybyl']) or atoms[b['b'] - 1]['name']]
-        key = tuple(sorted([ta, tb]))
-        if key not in bond_type_id:
-            bond_type_id[key] = len(bond_types) + 1
-            bond_types.append(key)
-    # Box
-    xs = [a['x'] for a in atoms]; ys = [a['y'] for a in atoms]; zs = [a['z'] for a in atoms]
-    xlo, xhi = min(xs) - box_padding, max(xs) + box_padding
-    ylo, yhi = min(ys) - box_padding, max(ys) + box_padding
-    zlo, zhi = min(zs) - box_padding, max(zs) + box_padding
-    with open(path, 'w') as f:
-        f.write(f'LAMMPS data file  ({title})\n\n')
-        f.write(f' {len(atoms)} atoms\n')
-        f.write(f' {len(bonds)} bonds\n\n')
-        f.write(f' {len(elements)} atom types\n')
-        f.write(f' {len(bond_types)} bond types\n\n')
-        f.write(f' {xlo:.6f} {xhi:.6f} xlo xhi\n')
-        f.write(f' {ylo:.6f} {yhi:.6f} ylo yhi\n')
-        f.write(f' {zlo:.6f} {zhi:.6f} zlo zhi\n\n')
-        f.write('Masses\n\n')
-        for el, tid in elem_to_tid.items():
-            f.write(f' {tid} {ELEMENT_MASS.get(el, 12.0):.4f} # {el}\n')
-        f.write('\nAtoms # full\n\n')
-        for i, a in enumerate(atoms, 1):
-            el = element_of(a['sybyl']) if a['sybyl'] else element_of(a['name'])
-            tid = elem_to_tid[el]
-            f.write(f" {i} {a.get('chain', 1)} {tid} {a.get('q', 0.0):.4f} "
-                    f"{a['x']:.4f} {a['y']:.4f} {a['z']:.4f}\n")
-        f.write('\nBonds\n\n')
-        for i, b in enumerate(bonds, 1):
-            ta = elem_to_tid[element_of(atoms[b['a'] - 1]['sybyl']) or atoms[b['a'] - 1]['name']]
-            tb = elem_to_tid[element_of(atoms[b['b'] - 1]['sybyl']) or atoms[b['b'] - 1]['name']]
-            btid = bond_type_id[tuple(sorted([ta, tb]))]
-            f.write(f' {i} {btid} {b["a"]} {b["b"]}\n')
 
 
 # ---------------- geometry ----------------
@@ -553,28 +408,15 @@ def build_polymer(monomer_atoms, monomer_bonds, head_parent, head_H,
     return all_atoms, all_bonds, junction_kinds
 
 
-def combine_chains(chains, inter_chain_spacing, lateral_axis='x'):
-    """Offset each chain along the chosen lateral axis. Chain 0 stays.
-    The lateral axis is chosen to be perpendicular to the chain direction;
-    default 'x' assumes monomer was placed with chain axis not along x."""
-    out_atoms, out_bonds = [], []
-    global_id = 0
-    for c, (atoms, bonds) in enumerate(chains):
-        offset = (c * inter_chain_spacing if lateral_axis == 'x' else 0.0,
-                  c * inter_chain_spacing if lateral_axis == 'y' else 0.0,
-                  c * inter_chain_spacing if lateral_axis == 'z' else 0.0)
-        remap = {}
-        for a in atoms:
-            global_id += 1
-            new = dict(a); new['id'] = global_id
-            new['x'] = a['x'] + offset[0]
-            new['y'] = a['y'] + offset[1]
-            new['z'] = a['z'] + offset[2]
-            new['chain'] = c + 1
-            out_atoms.append(new)
-            remap[a['id']] = global_id
-        for b in bonds:
-            out_bonds.append({'a': remap[b['a']], 'b': remap[b['b']], 'order': b['order']})
+def renumber(atoms, bonds):
+    """Atom ids 1..N in chain order, after the junction hydrogens are removed."""
+    remap = {a['id']: k for k, a in enumerate(atoms, 1)}
+    out_atoms = []
+    for a in atoms:
+        new = dict(a); new['id'] = remap[a['id']]
+        out_atoms.append(new)
+    out_bonds = [{'a': remap[b['a']], 'b': remap[b['b']], 'order': b['order']}
+                 for b in bonds]
     return out_atoms, out_bonds
 
 
@@ -596,12 +438,9 @@ def find_overlaps(atoms, threshold=0.9):
     return close
 
 
-def sanity_check(atoms, bonds, n_monomer_atoms, n_monomer_bonds,
-                 n_monomers, n_chains):
-    exp_atoms_per_chain = n_monomer_atoms * n_monomers - 2 * (n_monomers - 1)
-    exp_bonds_per_chain = n_monomer_bonds * n_monomers - 2 * (n_monomers - 1) + (n_monomers - 1)
-    exp_atoms = exp_atoms_per_chain * n_chains
-    exp_bonds = exp_bonds_per_chain * n_chains
+def sanity_check(atoms, bonds, n_monomer_atoms, n_monomer_bonds, n_monomers):
+    exp_atoms = n_monomer_atoms * n_monomers - 2 * (n_monomers - 1)
+    exp_bonds = n_monomer_bonds * n_monomers - 2 * (n_monomers - 1) + (n_monomers - 1)
     ok = len(atoms) == exp_atoms and len(bonds) == exp_bonds
     return {
         'expected_atoms': exp_atoms,
@@ -638,7 +477,6 @@ def main():
     ap.add_argument('--tail', type=int, default=None,
                     help='TAIL atom id (1-based; dangling H or heavy parent)')
     ap.add_argument('--n-monomers', type=int, default=None)
-    ap.add_argument('--n-chains', type=int, default=1)
     ap.add_argument('--tacticity', choices=['iso', 'syn', 'atac'], default='iso')
     ap.add_argument('--regio', choices=['ht', 'alt', 'random'], default='ht',
                     help='regioregularity: ht = all head-to-tail (default, "regioregular"); '
@@ -647,8 +485,6 @@ def main():
                     '(mix of HT, TT, HH).')
     ap.add_argument('--bond-length', type=float, default=1.54,
                     help='Å; inter-monomer C-C single bond (default 1.54)')
-    ap.add_argument('--inter-chain-spacing', type=float, default=12.0,
-                    help='Å; lateral offset between chains (default 12)')
     ap.add_argument('--overlap-threshold', type=float, default=0.9,
                     help='Å; atoms closer than this trigger a warning')
     ap.add_argument('--print-all-overlaps', action='store_true',
@@ -663,8 +499,6 @@ def main():
                     'atac: ignored (random).')
     ap.add_argument('--output-prefix', default=None,
                     help='output path stem; writes <stem>.mol2')
-    ap.add_argument('--write-data', action='store_true',
-                   help='also write <stem>.data — geometry only, no coefficients')
     args = ap.parse_args()
 
     # Banner — show the defaults the user could override.
@@ -674,10 +508,8 @@ def main():
         '--tacticity': args.tacticity,
         '--junction-dihedral': f'{args.junction_dihedral}°',
         '--bond-length': f'{args.bond_length} Å',
-        '--inter-chain-spacing': f'{args.inter_chain_spacing} Å',
         '--overlap-threshold': f'{args.overlap_threshold} Å',
         '--seed': args.seed,
-        '--n-chains': args.n_chains,
     }
     for k, v in shown.items():
         print(f'#   {k:<22s} = {v}')
@@ -694,16 +526,14 @@ def main():
     if args.output_prefix is None:
         args.output_prefix = prompt_str(
             '  output path without extension (e.g. out/pm6_5mer; '
-            'writes <prefix>.mol2 and <prefix>.data) ? ')
+            'writes <prefix>.mol2) ? ')
 
     # Parse
     ext = Path(args.monomer).suffix.lower()
-    if ext == '.mol2':
-        atoms, bonds = parse_mol2(args.monomer)
-    elif ext in ('.data', '.lmp'):
-        atoms, bonds = parse_data(args.monomer)
-    else:
-        sys.exit(f'Unknown extension: {ext}. Use .mol2 or .data/.lmp')
+    if ext != '.mol2':
+        sys.exit(f'Unknown extension: {ext}. Use a .mol2 monomer; '
+                 'structure-convert converts other formats.')
+    atoms, bonds = parse_mol2(args.monomer)
     print(f'# input: {args.monomer}  atoms={len(atoms)}  bonds={len(bonds)}')
 
     adj = build_adj(atoms, bonds)
@@ -712,18 +542,13 @@ def main():
     if hp == tp:
         sys.exit('ERROR: head and tail resolve to the same heavy atom')
     audit_monomer(atoms, bonds, hp, hH, tp, tH, args.tacticity)
-    # Print the dihedral actually used, not a literal 0. The overlap gate
-    # (SKILL.md step 6) keeps one build per attempt and picks the best by
-    # overlap count; a log that always claims 0° makes that record unreadable.
+    # Print the dihedral actually used, not a literal 0.
     _coplanar = ' (coplanar)' if args.junction_dihedral == 0 else ''
-    print(f'# building: {args.n_monomers}-mer × {args.n_chains} chain(s); '
+    print(f'# building: {args.n_monomers}-mer; '
           f'junctions aligned to dihedral={args.junction_dihedral:g}°{_coplanar} '
           f'then tacticity applied')
 
-    # Center monomer, then rotate so that head→tail is along +z. This puts
-    # the chain axis along z and lets us offset chains cleanly along x
-    # (perpendicular). Without this, chains can overlap because their own
-    # axis has an x-component.
+    # Center monomer, then rotate so that head→tail is along +z.
     id_to_atom = {a['id']: a for a in atoms}
     cx = sum(a['x'] for a in atoms) / len(atoms)
     cy = sum(a['y'] for a in atoms) / len(atoms)
@@ -749,48 +574,23 @@ def main():
                 a['x'], a['y'], a['z'] = new
 
     rng = random.Random(args.seed)
-    chains = []
-    junctions_seen = []
-    for c in range(args.n_chains):
-        chain_atoms, chain_bonds, jk = build_polymer(
-            atoms, bonds, hp, hH, tp, tH,
-            args.n_monomers, args.tacticity, args.bond_length, rng,
-            junction_dihedral_deg=args.junction_dihedral, regio=args.regio)
-        chains.append((chain_atoms, chain_bonds))
-        junctions_seen.append(jk)
-    if junctions_seen and junctions_seen[0]:
-        # "per chain" has to mean per chain. This summed every chain into one
-        # tally and still called it per-chain, overstating it by a factor of
-        # n_chains: a 4-mer has 3 junctions per chain whether you build 1 chain
-        # or 3, but the old line read HT=3 / HT=6 / HT=9. Chains can genuinely
-        # differ under --regio random, so report the shared tally when they
-        # agree and each chain's own when they do not.
-        def _tally(jk):
-            c = {'HT': 0, 'TT': 0, 'HH': 0, 'TH': 0}
-            for j in jk:
-                c[j] = c.get(j, 0) + 1
-            # Normalize TH → HT (same junction, different labeling direction)
-            c['HT'] = c.get('HT', 0) + c.pop('TH', 0)
-            return c
+    chain_atoms, chain_bonds, jk = build_polymer(
+        atoms, bonds, hp, hH, tp, tH,
+        args.n_monomers, args.tacticity, args.bond_length, rng,
+        junction_dihedral_deg=args.junction_dihedral, regio=args.regio)
+    if jk:
+        # TH is the same junction as HT, labelled from the other side.
+        tally = {'HT': 0, 'TT': 0, 'HH': 0}
+        for j in jk:
+            tally['HT' if j == 'TH' else j] += 1
+        print(f'# regio={args.regio}; junctions: '
+              + ', '.join(f'{k}={v}' for k, v in tally.items() if v))
 
-        def _fmt(c):
-            return ', '.join(f'{k}={v}' for k, v in c.items() if v)
-
-        per = [_tally(jk) for jk in junctions_seen]
-        if all(p == per[0] for p in per):
-            suffix = f' (× {len(per)} chains)' if len(per) > 1 else ''
-            print(f'# regio={args.regio}; junctions per chain: '
-                  f'{_fmt(per[0])}{suffix}')
-        else:
-            each = '; '.join(f'chain {i + 1}: {_fmt(p)}'
-                             for i, p in enumerate(per))
-            print(f'# regio={args.regio}; junctions per chain differ — {each}')
-
-    all_atoms, all_bonds = combine_chains(chains, args.inter_chain_spacing)
+    all_atoms, all_bonds = renumber(chain_atoms, chain_bonds)
 
     # Sanity
     sanity = sanity_check(all_atoms, all_bonds, len(atoms), len(bonds),
-                          args.n_monomers, args.n_chains)
+                          args.n_monomers)
     print(f'# sanity: atoms={sanity["actual_atoms"]}/{sanity["expected_atoms"]}  '
           f'bonds={sanity["actual_bonds"]}/{sanity["expected_bonds"]}  '
           f'ok={sanity["ok"]}')
@@ -807,44 +607,19 @@ def main():
         if len(close) > len(shown):
             print(f'    ... ({len(close) - len(shown)} more — '
                   f'rerun with --print-all-overlaps to list every pair)')
-        # Classify EVERY pair here, not just the ones printed above. The overlap
-        # gate (SKILL.md step 6) picks its remedy on one question — does any pair
-        # span two chains — and the list above is truncated by default, so a
-        # cross-chain pair in the hidden tail would silently never select the
-        # spacing remedy. Counting all of them removes that blind spot and takes
-        # the index arithmetic off the reader.
-        apc = len(atoms) * args.n_monomers - 2 * (args.n_monomers - 1)
-        n_inter = sum(1 for ida, idb, _ in close
-                      if (ida - 1) // apc != (idb - 1) // apc)
-        print(f'# overlap classes: intra-chain={len(close) - n_inter}  '
-              f'inter-chain={n_inter}  (atoms per chain={apc})')
     else:
         print(f'# overlap check: no atoms closer than {args.overlap_threshold} Å')
 
     # Write outputs
     os.makedirs(os.path.dirname(os.path.abspath(args.output_prefix)) or '.', exist_ok=True)
     write_mol2(args.output_prefix + '.mol2', all_atoms, all_bonds,
-               name=f'{Path(args.monomer).stem}_{args.n_monomers}mer_{args.n_chains}ch_{args.tacticity}')
-    # The .data carries no coefficients, so nothing can simulate it and nothing in
-    # this package reads it. It is still written, because the sanity check below
-    # re-reads both files independently and compares them -- that is what catches
-    # a writer bug. Without --write-data it goes to a temporary path and is
-    # removed once the check has used it.
-    _title = f'{Path(args.monomer).stem}_{args.n_monomers}mer_{args.n_chains}ch_{args.tacticity}'
-    if args.write_data:
-        data_path = args.output_prefix + '.data'
-    else:
-        data_path = tempfile.mkstemp(suffix='.data', prefix='polymer_')[1]
-    write_data(data_path, all_atoms, all_bonds, title=_title)
-    print(f'# wrote {args.output_prefix}.mol2'
-          + (f' + {data_path}' if args.write_data else ''))
+               name=f'{Path(args.monomer).stem}_{args.n_monomers}mer_{args.tacticity}')
+    print(f'# wrote {args.output_prefix}.mol2')
 
-    # Dual-method sanity check: re-read each output file independently and
-    # count connected components + atoms. Both should agree with each other
-    # and with the requested n_chains × atoms_per_chain.
-    print('\n# post-write sanity check (independent re-parse of each file):')
+    # Re-read the written file and count its connected components: one chain
+    # of the expected size, with the expected bond count.
+    print('\n# post-write sanity check (independent re-parse of the file):')
     mol2_atoms_re, mol2_bonds_re = parse_mol2(args.output_prefix + '.mol2')
-    data_atoms_re, data_bonds_re = parse_data(data_path)
 
     def count_components(atoms, bonds):
         adj = defaultdict(set)
@@ -870,25 +645,18 @@ def main():
         return comps, sizes
 
     m_comp, m_sizes = count_components(mol2_atoms_re, mol2_bonds_re)
-    d_comp, d_sizes = count_components(data_atoms_re, data_bonds_re)
-
-    expected_atoms_per_chain = len(atoms) * args.n_monomers - 2 * (args.n_monomers - 1)
     print(f'#   mol2 : {len(mol2_atoms_re)} atoms, {len(mol2_bonds_re)} bonds, '
           f'{m_comp} disconnected component(s), sizes={sorted(m_sizes, reverse=True)}')
-    print(f'#   data : {len(data_atoms_re)} atoms, {len(data_bonds_re)} bonds, '
-          f'{d_comp} disconnected component(s), sizes={sorted(d_sizes, reverse=True)}')
-    print(f'#   expected: {args.n_chains} component(s) × {expected_atoms_per_chain} atoms each')
-    all_ok = (len(mol2_atoms_re) == len(data_atoms_re) == sanity['expected_atoms']
-              and len(mol2_bonds_re) == len(data_bonds_re) == sanity['expected_bonds']
-              and m_comp == d_comp == args.n_chains
-              and sorted(m_sizes) == sorted(d_sizes) == [expected_atoms_per_chain] * args.n_chains)
+    print(f'#   expected: 1 component, {sanity["expected_atoms"]} atoms, '
+          f'{sanity["expected_bonds"]} bonds')
+    all_ok = (len(mol2_atoms_re) == sanity['expected_atoms']
+              and len(mol2_bonds_re) == sanity['expected_bonds']
+              and m_comp == 1)
     if all_ok:
-        print('#   OK: both files agree and match the expected topology.')
+        print('#   OK: the .mol2 file matches the expected topology.')
     else:
-        print('#   WARNING: inconsistency — inspect the output files.')
+        print('#   WARNING: inconsistency — inspect the output file.')
 
-    if not args.write_data:
-        os.unlink(data_path)
 
 if __name__ == '__main__':
     main()

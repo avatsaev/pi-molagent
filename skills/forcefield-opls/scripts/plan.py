@@ -297,7 +297,6 @@ def decide_mode(args):
         "head": args.head, "tail": args.tail, "n_monomers": args.n_monomers,
         "regio": args.regio, "tacticity": args.tacticity,
         "junction_dihedral": args.junction_dihedral, "seed": args.seed,
-        "n_chains": 1,
     }
 
 
@@ -609,7 +608,7 @@ def step_polymer(paths, monomer, poly, work, logs, n_units, suffix=None):
     prefix = work / f"{Path(monomer).stem}_{tag}"
     cmd = ["python3", paths["poly"], monomer,
            "--head", poly["head"], "--tail", poly["tail"],
-           "--n-monomers", n_units, "--n-chains", poly["n_chains"],
+           "--n-monomers", n_units,
            "--regio", poly["regio"], "--tacticity", poly["tacticity"],
            "--junction-dihedral", poly["junction_dihedral"],
            "--bond-length", 1.54, "--seed", poly["seed"],
@@ -631,11 +630,11 @@ def step_polymer(paths, monomer, poly, work, logs, n_units, suffix=None):
     import check_contacts
     poly["contacts"] = check_contacts.check(built)
 
-    m = re.search(r"intra-chain=(\d+)\s+inter-chain=(\d+)", txt)
+    m = re.search(r"^# WARNING: (\d+) atom pair\(s\) within", txt, re.M)
     if m:
-        poly["overlaps"] = {"intra": int(m.group(1)), "inter": int(m.group(2))}
+        poly["overlaps"] = int(m.group(1))
     elif re.search(r"^# overlap check: no atoms closer", txt, re.M):
-        poly["overlaps"] = {"intra": 0, "inter": 0}
+        poly["overlaps"] = 0
     else:
         poly["overlaps"] = None
     poly["built_mol2"] = str(built)
