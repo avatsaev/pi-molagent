@@ -55,11 +55,13 @@ Writes and reads the user's problem log: one file per problem in `~/.pi/agent/sk
    python3 $MOLAGENT_PKG_ROOT/skills/skill-feedback/scripts/skill_feedback.py close <id> --reason <reason> --proof "<proof>"
    ```
 
-9. Keep the log clean: list stale or broken entries, and repair the mechanical ones. After a skill change (skill-standard), the check prints `STATE=CLEAN`.
+9. Keep the log clean: list stale or broken entries, of one skill or of all, and repair the mechanical ones. After a skill change (skill-standard), `check <skill>` prints `STATE=CLEAN`.
 
    ```bash
-   python3 $MOLAGENT_PKG_ROOT/skills/skill-feedback/scripts/skill_feedback.py check --repair
+   python3 $MOLAGENT_PKG_ROOT/skills/skill-feedback/scripts/skill_feedback.py check <skill> --repair
    ```
+
+   Leave out `<skill>` to check the whole log.
 
 ## Results
 

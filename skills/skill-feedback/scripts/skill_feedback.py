@@ -9,7 +9,8 @@ script rewrites <log>/<skill>/INDEX.md and <log>/INDEX.md from the records.
   seen <id> [--error E]
   summary [<skill>] [--package DIR]   problems not closed; marks those the package has fixed
   close <id> --reason R [--proof P]   verified (needs --proof; fixed problems only), not-a-problem, duplicate
-  check [--repair] [--package DIR]    stale or broken entries; --repair adds missing fields and rewrites INDEX.md
+  check [<skill>] [--repair] [--package DIR]   stale or broken entries, of one skill or all; --repair adds
+                                      missing fields and rewrites INDEX.md
   export --out FILE [<skill>] [--all]
   import FILE
   fixed <skill> --change C --ids ID,ID [--error E] [--package DIR]   (developers)
@@ -342,13 +343,15 @@ def cmd_close(a):
     return 0
 
 
-def check_findings(pkg):
-    """(stale, fixable): lists of one-line findings about the log."""
+def check_findings(pkg, skill=None):
+    """(stale, fixable): lists of one-line findings about the log, or about one skill's folder."""
     base = log_dir()
     stale, fixable = [], []
     if not os.path.isdir(base):
         return stale, fixable
     for name in sorted(os.listdir(base)):
+        if skill and name != skill:
+            continue
         path = os.path.join(base, name)
         if os.path.isdir(path):
             if not skill_exists(pkg, name):
@@ -362,6 +365,8 @@ def check_findings(pkg):
             stale.append("STALE %s: not a skill folder" % name)
     recs = records()
     apply_fixes(pkg, recs)
+    if skill:
+        recs = [r for r in recs if r.get("skill") == skill or os.path.basename(os.path.dirname(r["_path"])) == skill]
     today_d = datetime.date.today()
     open_text = {}
     for r in recs:
@@ -396,6 +401,8 @@ def check_findings(pkg):
                 elif key:
                     open_text[(r.get("skill"), key)] = rid
     for path, text in wanted_indexes().items():
+        if skill and path != os.path.join(base, skill, INDEX):
+            continue
         old = open(path, encoding="utf-8").read() if os.path.isfile(path) else None
         if old != text:
             fixable.append("INDEX %s: %s" % (os.path.relpath(path, base), "missing" if old is None else "out of date"))
@@ -403,15 +410,20 @@ def check_findings(pkg):
 
 
 def cmd_check(a):
-    stale, fixable = check_findings(a.package)
+    if a.skill and not os.path.isdir(os.path.join(log_dir(), a.skill)):
+        if not skill_exists(a.package, a.skill):
+            raise Usage("no skill named %r in %s, and no folder of that name in the log" % (a.skill, a.package))
+        print("STATE=CLEAN")
+        return 0
+    stale, fixable = check_findings(a.package, a.skill)
     if a.repair and fixable:
-        for r in records():
+        for r in records(a.skill):
             if r["_missing"]:
                 write_record(r)
         write_indexes()
         for f in fixable:
             print("REPAIRED %s" % f)
-        stale, fixable = check_findings(a.package)
+        stale, fixable = check_findings(a.package, a.skill)
     for f in stale + fixable:
         print(f)
     if stale or fixable:
@@ -508,6 +520,7 @@ def main():
     p.add_argument("--reason", required=True, choices=REASONS)
     p.add_argument("--proof", default="", help="one sentence: how the fix was checked, or why it is no problem")
     p = sub.add_parser("check", help="list stale or broken entries of the log")
+    p.add_argument("skill", nargs="?", help="only this skill's folder")
     p.add_argument("--repair", action="store_true", help="add missing fields and rewrite INDEX.md")
     p.add_argument("--package", default=PKG, help="package whose skills and fixes.md files are read")
     p = sub.add_parser("export", help="write problems to one file for the developers")

@@ -54,6 +54,17 @@ try {
     assert(r.code === 0 && rec(a1).proof === "Check 6 passes." && rec(a1).closed.startsWith("verified "),
       `exit ${r.code}, record ${JSON.stringify(rec(a1))}`);
   });
+  check("skill-feedback-8", "62ae: check <skill> reports only that skill", () => {
+    mkdirSync(join(log, "other"), { recursive: true });
+    writeFileSync(join(log, "other", "stray.txt"), "x");
+    const one = fb("check", SK, "--package", pkg);
+    const all = fb("check", "--package", pkg);
+    rmSync(join(log, "other"), { recursive: true, force: true });
+    assert(!one.out.includes("other"), `check ${SK} reports another folder: ${one.out}`);
+    assert(all.code === 6 && all.out.includes("other"), `check of all misses the stray folder: ${all.out}`);
+    const typo = fb("check", "no-such-skill", "--package", pkg);
+    assert(typo.code === 2, `check of an unknown skill: exit ${typo.code}`);
+  });
   check("skill-feedback-7", "06eb: check lists stale entries (exit 6), --repair repairs old records losslessly", () => {
     const old = "id: 20261101-old-0001\nskill: " + SK + "\ntype: bug\nstatus: open\nseen: 1\nfirst: 2026-11-01\n" +
       "last: 2026-11-01\nuser: u\nmodel: m\nversion: v\nproject: /p\ncommand:\nerror:\nproblem: Old record.\nfix: f\n" +
