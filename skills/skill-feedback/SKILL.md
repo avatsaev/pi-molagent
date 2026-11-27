@@ -1,11 +1,11 @@
 ---
 name: skill-feedback
-description: Keep the user's own log of problems with skills, one file per problem in a fixed format, and show which problems later versions fixed. Use when a skill's script fails, its SKILL.md is wrong or unclear, a step needs a workaround, or the user says log this problem, what problems does this skill have, review the skill logs, or send the problems to the developers. Not for changing a skill (use skill-standard).
+description: Keep the user's own log of problems with skills, one file per problem in a fixed format, follow each problem from open to fixed to closed with a proof, and list stale entries. Use when a skill's script fails, its SKILL.md is wrong or unclear, a step needs a workaround, a test of a change finds a problem, or the user says log this problem, what problems does this skill have, review the skill logs, or send the problems to the developers. Not for changing a skill (use skill-standard).
 ---
 
 # skill-feedback
 
-Writes and reads the user's problem log, one file per problem in `~/.pi/agent/skill-feedback/<skill>/`.
+Writes and reads the user's problem log: one file per problem in `~/.pi/agent/skill-feedback/<skill>/`, and an `INDEX.md` of each folder and of the log, rewritten after every change.
 
 ## Inputs
 
@@ -18,7 +18,7 @@ Writes and reads the user's problem log, one file per problem in `~/.pi/agent/sk
 
 ## Steps
 
-1. Log a problem the moment it happens, before the work goes on: a skill's script fails or gives a wrong result, its SKILL.md is wrong, unclear or incomplete, a step has to be done by hand, or the user corrects what a skill did. A `NEED:` question or a wrong input from the user is part of normal work, not a problem of the skill.
+1. Log a problem the moment it happens, before the work goes on: a skill's script fails or gives a wrong result, its SKILL.md is wrong, unclear or incomplete, a step has to be done by hand, the user corrects what a skill did, or a test of a change finds a problem (add `--found test`). A `NEED:` question or a wrong input from the user is part of normal work, not a problem of the skill.
 2. Look for the same problem in the log:
 
    ```bash
@@ -49,10 +49,16 @@ Writes and reads the user's problem log, one file per problem in `~/.pi/agent/sk
    python3 $MOLAGENT_PKG_ROOT/skills/skill-feedback/scripts/skill_feedback.py import <export_file>
    ```
 
-8. The user confirms a fix works, or a problem is not one of the skill: close it.
+8. Close a problem: `verified` when a fixed problem's fix has been checked (a test passes, or the user saw it work), with one sentence of proof; `not-a-problem` or `duplicate`, with one sentence why.
 
    ```bash
-   python3 $MOLAGENT_PKG_ROOT/skills/skill-feedback/scripts/skill_feedback.py close <id> --reason <reason>
+   python3 $MOLAGENT_PKG_ROOT/skills/skill-feedback/scripts/skill_feedback.py close <id> --reason <reason> --proof "<proof>"
+   ```
+
+9. Keep the log clean: list stale or broken entries, and repair the mechanical ones. After a skill change (skill-standard), the check prints `STATE=CLEAN`.
+
+   ```bash
+   python3 $MOLAGENT_PKG_ROOT/skills/skill-feedback/scripts/skill_feedback.py check --repair
    ```
 
 ## Results
@@ -69,31 +75,39 @@ Writes and reads the user's problem log, one file per problem in `~/.pi/agent/sk
 | `STATE=EXPORTED COUNT=… FILE=…` | give the user the file path |
 | `STATE=IMPORTED NEW=… UPDATED=…` | report the counts |
 | `STATE=CLOSED ID=…` | done |
+| `STATE=CLEAN` | the log has no stale entry |
+| `REPAIRED …` lines | report them: fields added to old records, INDEX.md rewritten; no value changed |
+| `STALE …` lines and `STATE=STALE COUNT=… FIXABLE=…` (exit 6) | act on each line: `fixed …, not verified`: step 8 once the fix is checked · `open for … days`: fix it or close it · `same problem as …`: close one as duplicate · a folder, file or field named wrong: report it to the user |
 | `STATE=FIX_ADDED FIX=… FILE=…` | commit `fixes.md` with the change (skill-standard) |
-| exit 2 and `ERROR:` | a value is missing or wrong: fix the command as the message says |
+| exit 2 and `ERROR:` | a value is missing, wrong or too long: fix the command as the message says |
 
 ## Options
 
 | option | default | meaning |
 |---|---|---|
 | `--type` | — | `bug`: a script fails or gives a wrong result · `wrong`: SKILL.md says something false · `unclear`: SKILL.md is unclear or incomplete · `missing`: a needed feature does not exist · `workaround`: a step had to be done by hand · `idea`: an improvement |
-| `--problem` | — | one sentence: what went wrong, as observed |
-| `--fix` | — | one sentence: what to change in the skill |
-| `--command` | empty | the exact command that failed |
-| `--error` | empty | the last error line, word for word |
+| `--found` | `use` | `use`: found in real work · `test`: found while testing a change before its release |
+| `--problem` | — | one sentence, at most 400 characters: what went wrong, as observed |
+| `--fix` | — | one sentence, at most 300 characters: what to change in the skill |
+| `--command` | empty | the exact command that failed, at most 500 characters |
+| `--error` | empty | the last error line, word for word, at most 300 characters |
 | `--project` | current folder | the project folder |
 | `--model` | `$PI_MODEL` | the AI model that ran the skill |
-| `--reason` | — | `confirmed`: the fix works · `not-a-problem` · `duplicate` |
+| `--reason` | — | `verified`: the fix of a fixed problem was checked (`confirmed` is the same) · `not-a-problem` · `duplicate` |
+| `--proof` | empty | one sentence, at most 300 characters: how the fix was checked, or why the problem is closed; required with `verified` |
+| `--repair` | off | `check`: add missing fields to old records and rewrite INDEX.md; no value changes |
 | `--out` | — | file that `export` writes |
 | `--all` | off | `export` also writes fixed and closed problems |
-| `--package` | the installed package | `summary`: package whose `fixes.md` files are read · `fixed`: package copy that holds the change |
-| `--ids`, `--error`, `--change` | — | `fixed` (developers): ids of the logged problems the change fixes, the error text it removes, one sentence on what changed |
+| `--package` | the installed package | `summary`, `check`: package whose skills and `fixes.md` files are read · `fixed`: package copy that holds the change |
+| `--ids`, `--error`, `--change` | — | `fixed` (developers): ids of the logged problems the change fixes (required, each a logged problem of that skill), the error text it removes, one sentence of at most 400 characters on what changed |
 
 ## Outputs
 
 | file | content |
 |---|---|
-| `~/.pi/agent/skill-feedback/<skill>/<id>.md` | one problem: id, skill, type, status, seen, first, last, user, model, version, project, command, error, problem, fix, fixed_by, closed |
+| `~/.pi/agent/skill-feedback/<skill>/<id>.md` | one problem: id, skill, type, found, status, seen, first, last, user, model, version, project, command, error, problem, fix, fixed_by, closed, proof; times as `2026-11-27T10:15-0700` |
+| `~/.pi/agent/skill-feedback/<skill>/INDEX.md` | one line per problem of the skill, open ones first; written by the script |
+| `~/.pi/agent/skill-feedback/INDEX.md` | the counts per skill; written by the script |
 | `<export_file>` | the open problems, for the developers |
 | `$MOLAGENT_PKG_ROOT/skills/<skill>/fixes.md` | the fixes shipped with the skill; `summary` marks a problem fixed when a fix names its id or its error, and the problem was last seen on a version without that fix |
 
