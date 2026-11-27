@@ -1,0 +1,103 @@
+# OPLS-AA force field — pm6
+
+**STATE: DONE** — final.lmp passed every check (charge leftover spread on the user's request)
+
+Generated 2026-11-27 14:57 UTC by the `forcefield-opls` skill.
+
+## What was asked for
+
+| | |
+|---|---|
+| input | `$MOLAGENT_PKG_ROOT/skills/opls-pipeline/examples/inputs/pm6.mol2` |
+| input size | 158 atoms (80 heavy), C68H78F2O2S8 |
+| input sha256 | `7c5ba6e16323648e…` |
+| mode | POLYMER — 3-mer built from HEAD=106 TAIL=1 (both supplied by the user) |
+| geometry | regio=ht, tacticity=iso, junction dihedral=0°, seed=42 |
+| parameterized | 470 atoms, C204H230F6O6S24 |
+| route | STANDIN — 470 atoms; 2 whole-molecule stand-ins match every term to 3 bonds |
+| charge model | CM1A-LBCC (molagent.json) |
+| improper style | harmonic — OPLS override, K=86.6 or 136.4 when any of the four atoms is O, chi0=0 |
+| BOSS opt level | 0 |
+
+### Stand-ins
+
+| stand-in | units | atoms | real side chains | LigParGen output |
+|---|---|---:|---|---|
+| S1 | 1 | 158 | C20, C23, C101, C104 | assembled in, intermediate removed |
+| S2 | 1-2 | 146 | none | assembled in, intermediate removed |
+
+## Net formal charge
+
+The identity check read a net formal charge of **0** from the structure.
+
+Confirm this matches the protonation state you intended before trusting the parameters — the charge comes from the structure alone and nothing downstream questions it.
+
+## Verification
+
+```
+VERDICT: PASS
+  atom count                ok    470 in final.lmp, 470 in the structure
+  sections                  ok    all 11 present
+  improper count            ok    108 present, 108 implied by the topology
+  masses                    ok    no isotope-rounded values
+  charges: charges present  ok    470 of 470 atoms carry a charge
+  charges: molecule totals  ok    all 1 molecule(s) add up to a whole number within 0.001 e
+  charges: system total     ok    the whole system carries +0.0000 e (expected 0 e)
+  charges: signs            ok    230 H positive, 6 O negative, 6 F negative
+  no missed instances       ok    no MISSES file
+  box contains atoms        ok    all atoms inside the declared box
+  improper centres          ok    all 108 have the central atom at position 1
+  no duplicate impropers    ok    none
+```
+
+## Charge leftover spread on the user's request
+
+```
+SPREAD  atoms 1-470 (470 atoms): total -0.1841 e -> 0 e, +0.000392 e added to every atom
+SPREAD  written: <OUTDIR>/work/final.lmp, <OUTDIR>/work/final.mol2
+```
+
+## Files
+
+| path | size | status |
+|---|---:|---|
+| `<OUTDIR>/final.lmp` | 99.7 KB | ok |
+| `<OUTDIR>/details/final.mol2` | 48.8 KB | ok |
+| `<OUTDIR>/details/final.FF.txt` | 19.3 KB | ok |
+
+### Using it
+
+```
+read_data <OUTDIR>/final.lmp
+```
+
+Pair/bond/angle/dihedral/improper styles come from `lammps_defaults` in molagent.json. The charges are CM1A-LBCC from the stand-ins, with the leftover spread evenly on the user's request. DFT (CM5) charges come from the `dft-charges-v2` skill.
+
+## Logs
+
+- `<OUTDIR>/details/logs/assemble.log` (513 B)
+- `<OUTDIR>/details/logs/carve.log` (68 B)
+- `<OUTDIR>/details/logs/dedupe_imp.log` (60 B)
+- `<OUTDIR>/details/logs/expand.log` (117 B)
+- `<OUTDIR>/details/logs/finalize.log` (1.1 KB)
+- `<OUTDIR>/details/logs/finalize_S1.log` (1.1 KB)
+- `<OUTDIR>/details/logs/finalize_S2.log` (1.1 KB)
+- `<OUTDIR>/details/logs/fix_imp.log` (81 B)
+- `<OUTDIR>/details/logs/identity.txt` (2.2 KB)
+- `<OUTDIR>/details/logs/identity_S1.txt` (2.2 KB)
+- `<OUTDIR>/details/logs/identity_S2.txt` (2.4 KB)
+- `<OUTDIR>/details/logs/imp_harmonic.log` (219 B)
+- `<OUTDIR>/details/logs/job.log` (2.7 KB)
+- `<OUTDIR>/details/logs/ligpargen_S1.log` (119 B)
+- `<OUTDIR>/details/logs/ligpargen_S2.log` (119 B)
+- `<OUTDIR>/details/logs/named_mol2.log` (145 B)
+- `<OUTDIR>/details/logs/neutralize.log` (330 B)
+- `<OUTDIR>/details/logs/polymer_build.log` (1.9 KB)
+- `<OUTDIR>/details/logs/relax_target.log` (1.8 KB)
+- `<OUTDIR>/details/logs/relax_target.plan.log` (153 B)
+- `<OUTDIR>/details/logs/sanitize.log` (51 B)
+- `<OUTDIR>/details/logs/skeleton.data.vmd.log` (8.8 KB)
+- `<OUTDIR>/details/logs/standin_design.log` (194 B)
+- `<OUTDIR>/details/logs/verify.log` (824 B)
+- `<OUTDIR>/details/logs/vmd.log` (170 B)
+

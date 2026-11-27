@@ -337,6 +337,12 @@ def step_standin(paths, src, work, logs, units, ends=()):
     return (design, []) if design.get("standins") else (None, lines)
 
 
+def fragment_options(args):
+    """True when the user set the fragmented route; stand-ins are then not used."""
+    return (args.force_fragment or args.max_fragment_atoms is not None
+            or args.bridge_radius is not None)
+
+
 def chain_ends(built_mol2):
     """Heavy atoms carrying the two terminal H of a chain built by
     build_polymer.py, which writes those two atoms last."""
@@ -1027,7 +1033,10 @@ def main():
         # oligomer -- short enough to be cheap, long enough that an interior
         # unit's typing is not contaminated by the chain ends.
         nb = basis_units(len(in_atoms))
-        if (len(in_atoms) - 2) * nb + 2 > STANDIN_ABOVE:
+        if fragment_options(args):
+            plan.setdefault("alerts", []).append(
+                "fragment options given: the basis is fragmented, stand-ins are not used")
+        elif (len(in_atoms) - 2) * nb + 2 > STANDIN_ABOVE:
             design, why = step_standin(paths, target, work, logs, units=True,
                                        ends=chain_ends(target))
             if design is not None:
@@ -1091,6 +1100,12 @@ def main():
         # a mid-sized fragmented run would take rather than a single fragment's.
         plan["slurm"] = resolve_slurm(cfg, 6)
         plan["workdir"] = str(work)
+        # the job's redesign applies the same fragment options
+        plan["max_fragment_atoms"] = args.max_fragment_atoms
+        plan["force_fragment"] = args.force_fragment
+        plan["bridge_radius_pinned"] = args.bridge_radius is not None
+        if args.bridge_radius is not None:
+            plan["bridge_radius"] = args.bridge_radius
         (outdir / ".job" / "plan.json").write_text(json.dumps(plan, indent=2) + "\n")
         write_state(outdir, "PLANNED",
                     f"relax then parameterize "
@@ -1113,7 +1128,7 @@ def main():
             paths, struct, work, logs, args.force_fragment, args.max_fragment_atoms,
             args.bridge_radius)
     except Need as n:
-        if mode != "polymer":
+        if mode != "polymer" and not fragment_options(args):
             design, why = step_standin(paths, struct, work, logs, units=False)
             if design is not None:
                 return plan_standin(outdir, plan, design, struct, cfg, resname, work,

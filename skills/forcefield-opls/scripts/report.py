@@ -38,11 +38,16 @@ def main():
         print(__doc__.strip(), file=sys.stderr)
         return 2
     outdir = Path(sys.argv[1]).resolve()
-    work, logs = outdir / "work", outdir / "logs"
-    # After a successful run final.lmp sits at the top, the rest in details/, and work/ is
-    # removed. A failed run keeps work/ intact. Look in both.
-    ffdir = outdir / "forcefield"
-    home = ffdir if (ffdir / "final.lmp").is_file() else work
+    work, details = outdir / "work", outdir / "details"
+    # A finished run is tidied: final.lmp at the top, the rest in details/, work/ removed.
+    # A failed run keeps work/ and logs/ intact.
+    tidied = (outdir / "final.lmp").is_file()
+    logs = details / "logs" if (details / "logs").is_dir() else outdir / "logs"
+
+    def where(name):
+        if not tidied:
+            return work / name
+        return outdir / name if name == "final.lmp" else details / name
     plan = json.loads((outdir / ".job" / "plan.json").read_text())
     state = (outdir / ".job" / "STATE").read_text().strip() if (outdir / ".job" / "STATE").is_file() else "UNKNOWN"
     detail = (outdir / ".job" / "STATE.detail").read_text().strip() if (outdir / ".job" / "STATE.detail").is_file() else ""
@@ -149,7 +154,7 @@ def main():
     wanted = ["final.lmp", "final.mol2", "final.FF.txt"]
     rows = []
     for name in wanted:
-        p, q = home / name, work / (name + ".QUARANTINE")
+        p, q = where(name), work / (name + ".QUARANTINE")
         if p.is_file() and state == "NEEDS_DECISION":
             rows.append(f"| `{p}` | {human(p.stat().st_size)} | **waiting for the charge decision** |")
         elif p.is_file():
@@ -157,7 +162,7 @@ def main():
         elif q.is_file():
             rows.append(f"| `{q}` | {human(q.stat().st_size)} | **QUARANTINED** |")
         else:
-            rows.append(f"| `{home / name}` | — | **missing** |")
+            rows.append(f"| `{p}` | — | **missing** |")
     A("| path | size | status |")
     A("|---|---:|---|")
     L.extend(rows)
@@ -167,17 +172,16 @@ def main():
         A("### Using it")
         A("")
         A("```")
-        A(f"read_data {home / 'final.lmp'}")
+        A(f"read_data {where('final.lmp')}")
         A("```")
         A("")
         A("Pair/bond/angle/dihedral/improper styles come from `lammps_defaults` "
           "in molagent.json. The charges are CM1A-LBCC"
-          + (" computed per fragment, so the total need not be an exact integer"
-             if plan["route"] == "fragmented" else
-             " from the stand-ins, so the total need not be an exact integer"
-             if plan["route"] == "standin" else "")
-          + ". For production-accuracy charges run the `dft-charges` skill on this "
-            "`final.mol2` + `final.lmp` pair.")
+          + (" computed per fragment" if plan["route"] == "fragmented" else
+             " from the stand-ins" if plan["route"] == "standin" else "")
+          + (", with the leftover spread evenly on the user's request"
+             if spread.is_file() else "")
+          + ". DFT (CM5) charges come from the `dft-charges-v2` skill.")
         A("")
     else:
         A("## What went wrong")

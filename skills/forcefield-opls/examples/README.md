@@ -1,171 +1,47 @@
 # forcefield-opls examples
 
-Twelve worked examples. Every one was produced by these commands and nothing else:
+Every output was made by forcefield-opls with these commands:
 
 ```bash
 S="$MOLAGENT_PKG_ROOT/skills/forcefield-opls/scripts/opls.sh"
-bash "$S" prep <input> <outdir>                                  # non-mol2 only
-bash "$S" plan <input> <outdir> --improper-style harmonic
-bash "$S" run  <outdir>
+bash "$S" prep <input> <outdir>                                      # pdb input only
+bash "$S" plan <input> <outdir> --improper-style harmonic <options>
+bash "$S" run <outdir>
+bash "$S" neutralize <outdir>                                        # runs that ended NEEDS_DECISION
 ```
 
-No hand steps and no intervention between the plan and the finished file. A step
-you have to remember is a step the skill failed to own.
+Each folder keeps `final.lmp`, `details/final.mol2` and `details/REPORT.md` of its run, and `prep.json` for the pdb input; paths are written as `<OUTDIR>`, `$MOLAGENT_PKG_ROOT` and `$HOME`. The mol2 inputs are in `opls-pipeline/examples/inputs/`, the pdb in `inputs/`.
 
-Every one was run with the config in a per-session temp directory, the way pi
-supplies it, so these outputs exercise the same path a real session takes.
+| folder | input | options | route | leftover spread |
+|---|---|---|---|---|
+| `whole_vs_fragmented/whole` | `pm6.mol2`, 158 atoms | — | WHOLE | — |
+| `whole_vs_fragmented/fragmented` | `pm6.mol2` | `--force-fragment --max-fragment-atoms 120` | FRAGMENTED, bridge radius 7: 80, 80, 134 atoms | −0.0214 e |
+| `improper_styles/harmonic` | `pm6.mol2` | — | WHOLE | — |
+| `improper_styles/cvff` | `pm6.mol2` | `--improper-style cvff` | WHOLE | — |
+| `input_formats/from_mol2` | `pm6.mol2` | — | WHOLE | — |
+| `input_formats/from_pdb` | `inputs/pm6_derived.pdb` | `prep`, then `--confirm-perceived` | WHOLE | — |
+| `chain_scaling/n1` | `pm6.mol2` | `--head 106 --tail 1 --n-monomers 1` | STANDIN: 158 atoms | — |
+| `chain_scaling/n2` | `pm6.mol2` | `--n-monomers 2`, 314 atoms | STANDIN: 158, 73 atoms | −0.1528 e |
+| `chain_scaling/n3` | `pm6.mol2` | `--n-monomers 3`, 470 atoms | STANDIN: 158, 146 atoms | −0.1841 e |
+| `chain_scaling/n5` | `pm6.mol2` | `--n-monomers 5`, 782 atoms | STANDIN: 158, 146 atoms | −0.1618 e |
+| `above_the_limit/208_atoms` | `bo.mol2`, 208 atoms | — | FRAGMENTED, bridge radius 8: 142, 35, 35, 172, 172 atoms | −0.0301 e |
+| `above_the_limit/244_atoms` | `IEICO-4F.mol2`, 244 atoms | — | FRAGMENTED, several bridges: 140, 54, 54, 173, 170 atoms | −0.1378 e |
 
-Absolute paths in the shipped copies are rewritten to `<OUTDIR>`,
-`$MOLAGENT_PKG_ROOT` and `$HOME`. Everything else is verbatim.
+Every `final.lmp` passes the verification shown in its `REPORT.md`.
 
----
+## What the examples show
 
-## `whole_vs_fragmented/` — the same molecule down both routes
-
-The strongest test of the fragmented path: take one molecule small enough for
-the whole route, then force it through fragmentation and compare.
-
-```bash
-bash "$S" plan mol.mol2 whole/      --improper-style harmonic
-bash "$S" plan mol.mol2 fragmented/ --improper-style harmonic \
-     --force-fragment --max-fragment-atoms 120
-```
-
-| | atom | bond | angle | dihedral | improper | fragments |
-|---|---:|---:|---:|---:|---:|---:|
-| `whole/` | 24 | 41 | 82 | 141 | 22 | 1 |
-| `fragmented/` | 24 | 41 | 82 | 141 | 22 | 4 (9 / 66 / 87 / 110 atoms) |
-
-Every type count identical. Every distinct parameter value identical. And at the
-instance level, using `opls-pipeline/scripts/bench_whole_vs_fragmented.py`:
-
-```
-ATOM_MISMATCH:      0/158
-BOND_MISMATCH:      0/167   only_whole=0  only_frag=0
-ANGLE_MISMATCH:     0/308   only_whole=0  only_frag=0
-DIHEDRAL_MISMATCH:  0/456   only_whole=0  only_frag=0
-IMPROPER_MISMATCH:  0/36    only_whole=0  only_frag=0
-TOTAL_INSTANCE_MISMATCHES = 0
-```
-
-**The two routes are interchangeable.** Impropers included — see "Improper types"
-below for why that is not automatic.
-
-## `chain_scaling/` — the same chemistry at four chain lengths
-
-A monomer grown to 1, 2, 3 and 5 repeat units. The first stays under the size
-limit and goes whole; the rest cross it and fragment. If the pipeline is sound,
-growing the chain must not change the force field.
-
-| | atoms | route | fragments | atom | bond | angle | dihedral | improper |
-|---|---:|---|---:|---:|---:|---:|---:|---:|
-| `n1` | 158 | whole | 1 | 24 | 41 | 82 | 141 | 22 |
-| `n2` | 314 | fragmented | 3 | 24 | 41 | 82 | 141 | 22 |
-| `n3` | 470 | fragmented | 5 | 24 | 41 | 82 | 141 | 22 |
-| `n5` | 782 | fragmented | 9 | 24 | 41 | 82 | 141 | 22 |
-
-Identical throughout, and every adjacent pair compares as `ALL PARAMETER SETS
-IDENTICAL`. A five-fold change in size and a change of route move nothing.
-
-## `improper_styles/` — the choice the skill refuses to make for you
-
-Same molecule, same route, both answers to `--improper-style`:
-
-```
-cvff/      1  10.5 -1 2  # ..._O1        harmonic/  1  136.4 0  # ..._O1
-           2   2.5 -1 2  # ..._S1                   2   86.6 0  # ..._S1
-```
-
-`cvff` is what LigParGen produces (K, d, n). `harmonic` is the OPLS production
-override applied by `18_apply_harmonic_impropers.py`: K = 86.6, or 136.4 when any
-of the four atoms is oxygen, chi0 = 0. Both give 22 improper types here, and in
-both the oxygen-bearing type is the stiffer one.
-
-`plan` will not run without the flag. These are different functional forms with
-different constants, so the answer changes the physics of every out-of-plane
-term.
-
-## `input_formats/` — the same molecule read two different ways
-
-`from_mol2/` reads a Tripos mol2, whose bond orders come out of the file.
-`from_pdb/` starts from `inputs/pm6_derived.pdb`, a PDB written from that same
-mol2. PDB carries **no bond orders at all**, so OpenBabel had to infer them from
-the geometry — and `plan` refused to continue until that was confirmed.
-
-| | bond orders | atom | bond | angle | dihedral | improper |
-|---|---|---:|---:|---:|---:|---:|
-| `from_mol2/` | read | 24 | 41 | 82 | 141 | 22 |
-| `from_pdb/` | **perceived** | 24 | 41 | 82 | 141 | 22 |
-
-`TOTAL_INSTANCE_MISMATCHES = 0`. The perceived orders were right here, and the
-force field is bit-identical.
-
-**That is not a licence to skip the confirmation.** It shows perception worked on
-*this* molecule. The gate exists because RDKit and OpenBabel can infer the same
-wrong orders from the same coordinates, and nothing downstream would catch it —
-the run would succeed and the numbers would be wrong. `from_pdb/prep.json`
-records `"bond_orders": "perceived"` so the provenance survives into `REPORT.md`.
-
-## `above_the_limit/` — molecules that fragment on their own
-
-Two molecules past the designer's size limit, taking the fragmented route with no
-flags: 208 atoms into 6 fragments, 244 atoms into 5.
-
----
-
-## Improper types
-
-Improper *types* are only coefficient containers — the atoms and their order live
-per instance. `23_dedupe_impropers.py` merges types that share both a coefficient
-and an atom-type signature, and it runs on both routes deliberately so the two
-converge on the same minimal set. The tables above show that working: 22 types on
-both routes, at every chain length.
+| comparison | result |
+|---|---|
+| whole vs fragmented route | every atom, bond, angle, dihedral and improper instance has the same parameters (`TOTAL_INSTANCE_MISMATCHES=0` from `opls-pipeline/scripts/bench_whole_vs_fragmented.py`); charges differ by up to 0.05 e, as they are computed per fragment |
+| chain length 1, 2, 3, 5 | the same coefficient sets as the whole run of the monomer: 24 atom, 41 bond, 82 angle, 141 dihedral, 22 improper types |
+| mol2 vs pdb input | identical files; OpenBabel perceived the pdb's bond orders, the user confirmed them with `--confirm-perceived`, and `prep.json` records `"bond_orders": "perceived"` |
+| `cvff` vs `harmonic` impropers | `cvff` keeps LigParGen's K, d, n; `harmonic` sets K = 86.6, or 136.4 when one of the four atoms is O, and χ0 = 0; 22 improper types each |
 
 ## Bridge radius
 
-`chain_scaling/` and the rest all used the default bridge radius. Some
-topologies cannot: where two ring systems are joined by a single bond, the
-bridge around that cut grows to span both of them and overshoots the size cap.
+On the fragmented route, bridge radii 8 down to 3 are tried and the largest that passes preflight is used: every atom, bond and angle covered, every fragment within the size limit. When none passes, several smaller bridges cover the molecule (IEICO-4F). `--bridge-radius` pins one radius. A fragment option that cannot be met stops the plan with `NEEDS_INPUT` and the reason for every radius.
 
-`plan` then tries every radius from 8 down to 3 and takes the largest that passes preflight. That is safe because preflight checks **coverage**
-independently of size — on one real molecule radius 3 covered only 418 of 420
-angles and was rejected, while radius 4 covered 420/420 and passed. A radius
-that passes is a complete design, not a cheaper one.
+## Charges
 
-Verified on a molecule outside this tree: reading it as a native mol2 (radius 8)
-and as a converted V2000 `.mol` with a different atom ordering (radius 4)
-produced the same 21/32/62/102/20 type counts and identical pair, bond, angle
-and dihedral parameter sets.
-
-When no radius works the plan refuses and lists all six with their reasons.
-One 505-atom molecule needed 211-atom bridges at every radius; BOSS fails above
-roughly 200, so that molecule is simply out of reach of the fragmenter, and
-saying so is the correct outcome.
-
-## Reading `verify.log`
-
-```
-VERDICT: PASS
-  atom count              ok    158 in final.lmp, 158 in the structure
-  sections                ok    all 11 present
-  masses                  ok    no isotope-rounded values
-  charge sum              ok    SUM_Q=+0.0000 over 158 atoms (tolerance +/-0.5)
-  no missed instances     ok    no MISSES file
-  box contains atoms      ok    all atoms inside the declared box
-  improper centres        ok    all 36 have the central atom at position 1
-  no duplicate impropers  ok    none
-```
-
-Any `FAIL` renames the deliverables to `*.QUARANTINE` and sets `STATE=FAILED`.
-
-Both improper checks read `final.lmp` itself — every quadruplet's first atom must
-be bonded to the other three.
-
-## Charge sums
-
-`SUM_Q` is `+0.0000` on the whole route and small but non-zero on the fragmented
-one. That is expected: there CM1A-LBCC charges are computed per fragment, so the
-total need not land on an exact integer. It is also the one term that differs
-between the two routes — the bonded and van der Waals terms are bit-identical.
-For production accuracy run the `dft-charges` skill on the `final.mol2` +
-`final.lmp` pair.
+CM1A-LBCC. On the fragmented and stand-in routes the total can miss the net formal charge: up to 0.5 e the run ends `NEEDS_DECISION`, and `neutralize` spreads the leftover evenly over all atoms after the user agrees; more than 0.5 e fails. DFT (CM5) charges come from dft-charges-v2.

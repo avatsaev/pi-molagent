@@ -1,0 +1,102 @@
+// forcefield-opls: one check per fixed problem of its scripts (the problem id is in each description).
+import { writeFileSync, readFileSync, existsSync, mkdirSync, rmSync, copyFileSync } from "node:fs";
+import { join } from "node:path";
+import { PKG, check, assert, run, tempDir, report } from "../lib.mjs";
+
+const SCRIPTS = join(PKG, "skills", "forcefield-opls", "scripts");
+const IN = join(PKG, "skills", "opls-pipeline", "examples", "inputs");
+const tmp = tempDir("forcefield-opls");
+const cfg = join(tmp, "config.json");
+writeFileSync(cfg, JSON.stringify({
+  runner: { mode: "slurm", slurm: { default_partition: "standard", submitter: "sbatch" } },
+  ligpargen: { conda_profile: "/nonexistent/conda.sh", conda_env: "x" } }));
+const env = { MOLAGENT_PKG_ROOT: PKG, MOLAGENT_EFFECTIVE_CONFIG: cfg };
+let n = 0;
+const readPlan = (dir) => {
+  const pj = join(dir, ".job", "plan.json");
+  return existsSync(pj) ? JSON.parse(readFileSync(pj, "utf8")) : null;
+};
+const plan = (input, ...extra) => {
+  const dir = join(tmp, `p${n++}`);
+  const src = input.startsWith("/") ? input : join(IN, input);
+  const r = run("python3", [join(SCRIPTS, "plan.py"), src, dir, "--improper-style", "harmonic", ...extra], env);
+  return { code: r.code, text: r.out + r.err, dir, plan: readPlan(dir) };
+};
+const redesign = (pj, ...extra) => {
+  const r = run("python3", [join(SCRIPTS, "redesign.py"), pj, ...extra], env);
+  return { code: r.code, text: r.out + r.err, plan: JSON.parse(readFileSync(pj, "utf8")) };
+};
+const deferredPlan = (extra) => {   // the plan.json a chain that must be relaxed first leaves for the job
+  const dir = join(tmp, `d${n++}`);
+  for (const d of [".job", "work", "logs"]) mkdirSync(join(dir, d), { recursive: true });
+  const pj = join(dir, ".job", "plan.json");
+  writeFileSync(pj, JSON.stringify({ route: "deferred", outdir: dir, workdir: join(dir, "work"), resname: "PM6",
+    structure: { path: join(IN, "pm6.mol2") }, max_fragment_atoms: 120, force_fragment: true, ...extra }));
+  return pj;
+};
+const tail = (r) => `exit ${r.code}, route ${r.plan && r.plan.route}\n${r.text.slice(-300)}`;
+
+try {
+  check("forcefield-opls-1", "62c6: a fragment option that cannot be met stops with NEEDS_INPUT, not a stand-in plan", () => {
+    for (const [input, extra, want] of [
+      ["pm6.mol2", ["--force-fragment"], /nothing to cut/],
+      ["bo.mol2", ["--bridge-radius", "6"], /--bridge-radius 6 does not produce a usable design/],
+      ["pm6.mol2", ["--force-fragment", "--max-fragment-atoms", "40"], /cannot be fragmented within the size limits/],
+    ]) {
+      const r = plan(input, ...extra);
+      assert(r.code === 10 && want.test(r.text), `${input} ${extra.join(" ")}: ${tail(r)}`);
+    }
+  });
+  check("forcefield-opls-2", "b085, ccc5: fragment options on a chain select the fragmented basis and stay in the plan for the job", () => {
+    const mono = join(tmp, "chain", "pm6.mol2");   // a fresh folder: no force field stored beside the monomer
+    mkdirSync(join(tmp, "chain"));
+    copyFileSync(join(IN, "pm6.mol2"), mono);
+    const r = plan(mono, "--head", "106", "--tail", "1", "--n-monomers", "2",
+                   "--force-fragment", "--max-fragment-atoms", "120", "--bridge-radius", "3");
+    if (r.code === 10) {
+      assert(/--bridge-radius 3 does not produce a usable design/.test(r.text), tail(r));
+      return;
+    }
+    const p = r.plan || {};
+    assert(r.code === 0 && p.route === "deferred", tail(r));
+    assert(p.force_fragment === true && p.max_fragment_atoms === 120 && p.bridge_radius === 3 && p.bridge_radius_pinned === true,
+           `the deferred plan does not keep the options: ${JSON.stringify([p.force_fragment, p.max_fragment_atoms, p.bridge_radius, p.bridge_radius_pinned])}`);
+  });
+  check("forcefield-opls-3", "ccc5: redesign.py applies the plan's fragment options and reports a deferred design as one", () => {
+    let r = redesign(deferredPlan({ bridge_radius_pinned: false }));
+    assert(r.code === 0 && r.plan.route === "fragmented" && r.plan.fragments.length > 1, tail(r));
+    assert(/relaxed chain/.test(r.plan.route_reason), `route reason: ${r.plan.route_reason}`);
+    r = redesign(deferredPlan({ bridge_radius_pinned: true, bridge_radius: 3 }));
+    assert(r.code === 3 && /--bridge-radius 3 does not produce a usable design/.test(r.text), tail(r));
+  });
+  check("forcefield-opls-4", "c069: redesign.py accepts --force-fragment, as the job's whole -> fragment fallback calls it", () => {
+    const w = plan("pm6.mol2");
+    assert(w.code === 0 && w.plan.route === "whole", tail(w));
+    const r = redesign(join(w.dir, ".job", "plan.json"), "--force-fragment");
+    assert(r.code === 3 && /nothing to cut/.test(r.text), tail(r));
+  });
+  check("forcefield-opls-5", "d649, 4162: REPORT.md of a finished run finds its files, verification and logs, and states the charges right", () => {
+    const dir = join(tmp, "tidied");
+    for (const d of [".job", "details/logs"]) mkdirSync(join(dir, d), { recursive: true });
+    for (const f of ["final.lmp", "details/final.mol2", "details/final.FF.txt"]) writeFileSync(join(dir, f), "x\n");
+    writeFileSync(join(dir, "details/logs/verify.log"), "VERDICT: PASS\n");
+    writeFileSync(join(dir, "details/logs/neutralize.log"), "SPREAD total -0.02 e -> 0 e\n");
+    writeFileSync(join(dir, ".job/STATE"), "DONE\n");
+    writeFileSync(join(dir, ".job/plan.json"), JSON.stringify({ molname: "m", mode: "molecule", route: "fragmented",
+      route_reason: "r", charge_model: "CM1A-LBCC", improper_style: "harmonic", opt: 0, tidied: true,
+      input: { path: "m.mol2", atoms: 3, heavy: 1, formula: "H2O", sha256: "0".repeat(64) },
+      fragments: [{ name: "fragK1", atoms: 3, n_cuts: 1, resname: "M00" }] }));
+    const r = run("python3", [join(SCRIPTS, "report.py"), dir], env);
+    const md = existsSync(join(dir, "details/REPORT.md")) ? readFileSync(join(dir, "details/REPORT.md"), "utf8") : "";
+    for (const f of ["final.lmp", "details/final.mol2", "details/final.FF.txt"])
+      assert(md.includes(`| \`${join(dir, f)}\` | 2 B | ok |`), `${f} is not listed as ok:\n${md.slice(md.indexOf("## Files"), md.indexOf("## Files") + 500)}${r.err}`);
+    assert(md.includes(`read_data ${join(dir, "final.lmp")}`), "read_data does not point at final.lmp");
+    assert(/## Verification\n\n```\nVERDICT: PASS/.test(md), "no verification table");
+    assert(md.includes(join(dir, "details/logs/verify.log")), "the logs are not listed");
+    assert(/leftover spread evenly/.test(md) && /dft-charges-v2/.test(md) && !/need not be an exact integer/.test(md),
+           "the charge sentence is wrong");
+  });
+} finally {
+  rmSync(tmp, { recursive: true, force: true });
+}
+report();
