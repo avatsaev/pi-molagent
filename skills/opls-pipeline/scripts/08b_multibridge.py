@@ -41,15 +41,13 @@ def _load(name, filename):
 ad = _load('ad', '08_auto_design.py')
 pf = _load('pf', '04_preflight_cuts.py')
 
-ILLEGAL = {'ar', 'am', '3'}
-
-
-def close_set(seed, adj, bonds_by_key, ring_systems, atoms):
+def close_set(seed, adj, bonds_by_key, ring_systems, atoms, ring_bonds=frozenset()):
     """Expand until the boundary can legally be cut, then take the hydrogens.
 
-    An aromatic, amide or triple bond cannot be capped, so a fragment must not
-    end on one; the whole ring system comes in instead. Hydrogens on kept atoms
-    belong to the fragment -- cutting a C-H would only cap it with another H.
+    A bond an H cap cannot stand in for -- aromatic, amide, triple, or any bond
+    inside a ring (08_auto_design.uncappable) -- must not end a fragment; the
+    whole ring system comes in instead. Hydrogens on kept atoms belong to the
+    fragment -- cutting a C-H would only cap it with another H.
     """
     S = set(seed)
     changed = True
@@ -59,7 +57,8 @@ def close_set(seed, adj, bonds_by_key, ring_systems, atoms):
             for b in adj[a]:
                 if b in S:
                     continue
-                if bonds_by_key[frozenset({a, b})]['order'] in ILLEGAL:
+                key = frozenset({a, b})
+                if ad.uncappable(key, bonds_by_key[key]['order'], ring_bonds):
                     sysx = next((r for r in ring_systems if b in r), None)
                     add = (sysx - S) if sysx else {b}
                     if add:
@@ -82,14 +81,15 @@ def grow(seed, adj, hops):
     return S
 
 
-def to_cuts(S, adj, bonds_by_key):
+def to_cuts(S, adj, bonds_by_key, ring_bonds=frozenset()):
     cuts = []
     for a in sorted(S):
         for b in sorted(adj[a]):
             if b in S:
                 continue
-            order = bonds_by_key[frozenset({a, b})]['order']
-            if order in ILLEGAL:
+            key = frozenset({a, b})
+            order = bonds_by_key[key]['order']
+            if ad.uncappable(key, order, ring_bonds):
                 raise RuntimeError(f'boundary {a}-{b} is {order}; set was not closed')
             cuts.append({'a': a, 'b': b, 'keep': 'A'})
     return cuts
@@ -133,6 +133,7 @@ def main():
     bbk = {frozenset({b['a'], b['b']}): b for b in bonds}
     _, res = ad.run_structure(args.input_mol2)
     rings = res['ring_systems']
+    ring_bonds = ad.ring_bond_keys(res.get('all_rings') or [], adj)
 
     design = json.load(open(args.design_in))
     cap = args.hardcap or design.get('size_hardcap') or ad.PREFLIGHT_HARDCAP
@@ -161,9 +162,9 @@ def main():
         # the expensive choice.
         best = None
         for hops in range(args.R + 1, args.R + 12):
-            S = close_set(grow(set(tup), adj, hops), adj, bbk, rings, atoms)
+            S = close_set(grow(set(tup), adj, hops), adj, bbk, rings, atoms, ring_bonds)
             try:
-                cuts = to_cuts(S, adj, bbk)
+                cuts = to_cuts(S, adj, bbk, ring_bonds)
             except RuntimeError:
                 break
             k, c = pf.process_fragment(atoms, adj, cuts)
@@ -174,8 +175,8 @@ def main():
             if size == len(atoms):
                 break
         if best is None:
-            S = close_set(grow(set(tup), adj, args.R + 1), adj, bbk, rings, atoms)
-            k, c = pf.process_fragment(atoms, adj, to_cuts(S, adj, bbk))
+            S = close_set(grow(set(tup), adj, args.R + 1), adj, bbk, rings, atoms, ring_bonds)
+            k, c = pf.process_fragment(atoms, adj, to_cuts(S, adj, bbk, ring_bonds))
             print(f"# STUCK: the smallest fragment covering {kind} {tup} is "
                   f"{len(k) + len(c)} atoms, over the {cap} cap", file=sys.stderr)
             return 3

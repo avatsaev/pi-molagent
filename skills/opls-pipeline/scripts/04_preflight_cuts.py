@@ -90,6 +90,22 @@ def bfs_reachable(adj, source, exclude_bonds):
     return set(bfs_distances(adj, source, exclude_bonds).keys())
 
 
+def inside_ring(adj, a, b):
+    """True when a and b stay connected without the bond a-b: the bond closes a ring."""
+    seen, queue = {a}, deque([a])
+    while queue:
+        x = queue.popleft()
+        for y in adj[x]:
+            if {x, y} == {a, b}:
+                continue
+            if y == b:
+                return True
+            if y not in seen:
+                seen.add(y)
+                queue.append(y)
+    return False
+
+
 def process_fragment(atoms_by_id, adj, frag_cuts):
     """
     For one fragment:
@@ -192,6 +208,10 @@ def main():
             key = frozenset({c['a'], c['b']})
             if key not in bond_lookup:
                 errors.append(f"[{fd['name']}] cut {c['a']}-{c['b']} is NOT a bond")
+                continue
+            if inside_ring(adj, c['a'], c['b']):
+                errors.append(f"[{fd['name']}] cut {c['a']}-{c['b']} lies inside a ring "
+                              f"(an H cap would open it)")
                 continue
             order = bond_lookup[key]['order']
             if order in forbidden_orders:
