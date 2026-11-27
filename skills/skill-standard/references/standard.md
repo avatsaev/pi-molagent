@@ -11,6 +11,7 @@ Every skill in `skills/` follows this file. `skills/skill-standard/scripts/skill
 | `skills/<name>/references/<topic>.md` | details needed only in some runs |
 | `skills/<name>/fixes.md` | the logged problems the skill's changes fixed; written by `skill_feedback.py fixed` |
 | `skills/<name>/examples/`, `skills/<name>/data/` | example inputs and outputs; reference data |
+| `test/skills/<name>/check.mjs` | the permanent checks of the skill, one per fixed problem (`references/sharpen.md` of skill-standard) |
 
 Register every skill in `extension/env-check.ts` → `SKILL_REQUIREMENTS`, with the programs it needs.
 

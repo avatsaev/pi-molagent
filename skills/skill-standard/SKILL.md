@@ -1,11 +1,11 @@
 ---
 name: skill-standard
-description: Create a new skill or change an existing one so that it follows the package's skill standard, passes the checker and loses nothing of the old version. Use when the user says make a new skill, change a skill, fix a skill, rewrite a SKILL.md, improve a skill from its problem log, or check a skill. Not for logging a problem with a skill (use skill-feedback).
+description: Create a new skill or change an existing one so that it follows the package's skill standard, gives the old version's results unless a logged fix changes them, passes the checker and loses nothing of the old version. Use when the user says make a new skill, change a skill, fix a skill, standardize or rewrite a SKILL.md, improve a skill from its problem log, or check a skill. Not for logging a problem with a skill (use skill-feedback).
 ---
 
 # skill-standard
 
-Writes or changes one skill in a separate git working copy, checked against the standard and the old version, ready to merge or to send for review.
+Writes or changes one skill in a separate git working copy, tested against the old version and checked against the standard, ready to merge or to send for review.
 
 ## Inputs
 
@@ -13,7 +13,9 @@ Writes or changes one skill in a separate git working copy, checked against the 
 |---|---|---|
 | `<name>`: the skill to create or change | user | — |
 | the change wanted | user | — |
-| `<work_dir>`: a new folder for the working copy, outside the installed package | user | — |
+| `<task_dir>`: the folder of this work, outside the installed package | user | — |
+| `<work_dir>`: the working copy | default | `<task_dir>/work/<name>` |
+| `<test_dir>`: the tests of this skill | default | `<task_dir>/test_folder/<name>` |
 | delivery: merge and push (package maintainers) or pull request (everyone else) | user | — |
 
 ## Steps
@@ -32,21 +34,20 @@ Writes or changes one skill in a separate git working copy, checked against the 
    ```
 
    A change that needs another skill's change that is not merged yet starts from that skill's branch: add `skill/<other_name>` at the end of the `worktree add` command, and deliver the two in that order in step 13.
-
 4. Run the package tests once before any change and keep the list of failing tests. They take about two minutes: on a cluster, run them as a batch job.
 
    ```bash
-   cd <work_dir> && node --experimental-strip-types test/acceptance.mjs
+   cd <work_dir> && node --experimental-strip-types test/acceptance.mjs; node test/skills/run.mjs
    ```
 
-5. For a change to an existing skill, keep the old SKILL.md for the comparison:
+5. Keep the old version for the comparisons, in `<test_dir>/runs/`: the old SKILL.md, and the old skill's outputs on the test set in `runs/reference/` (`references/sharpen.md`).
 
    ```bash
-   git -C <work_dir> show HEAD:skills/<name>/SKILL.md > /tmp/<name>.old_SKILL.md
+   mkdir -p <test_dir>/runs && git -C <work_dir> show HEAD:skills/<name>/SKILL.md > <test_dir>/runs/old_SKILL.md
    ```
 
-6. Write `<work_dir>/skills/<name>/SKILL.md` in the form of the standard; details needed only in some runs go to `references/`. Change a script only to fix a logged problem, and only after the user agrees. A new skill also gets its line in `<work_dir>/extension/env-check.ts` → `SKILL_REQUIREMENTS`.
-7. Test the scripts until a full test run finds no new problem, as `references/sharpen.md` describes: varied inputs, an independent program to compare with, one test script run as a batch job, each skill problem logged with skill-feedback and fixed.
+6. Write `<work_dir>/skills/<name>/SKILL.md` in the form of the standard; details needed only in some runs go to `references/`. Change a script only for a logged problem, after the user agrees, and keep the old behaviour unless the new one is shown to be better (`references/sharpen.md`). A new skill also gets its line in `<work_dir>/extension/env-check.ts` → `SKILL_REQUIREMENTS`.
+7. Test until a full run finds no new problem, as `references/sharpen.md` describes: the new skill's outputs equal the reference except where a logged fix changes them; log each problem found at once, with `--found test`; give each fixed problem of a script a permanent check in `<work_dir>/test/skills/<name>/check.mjs`.
 8. Check the form:
 
    ```bash
@@ -56,11 +57,11 @@ Writes or changes one skill in a separate git working copy, checked against the 
 9. For a change, check that nothing is lost. Pass a token to `--accept=` only after the user agreed to drop it.
 
    ```bash
-   python3 $MOLAGENT_PKG_ROOT/skills/skill-standard/scripts/skill_check.py <work_dir>/skills/<name> --against /tmp/<name>.old_SKILL.md
+   python3 $MOLAGENT_PKG_ROOT/skills/skill-standard/scripts/skill_check.py <work_dir>/skills/<name> --against <test_dir>/runs/old_SKILL.md
    ```
 
 10. Run the package tests again as in step 4. The failing tests must be the same as before, or fewer.
-11. Show the user the change and wait for the answer:
+11. Write `<test_dir>/report.md`, one page: what changes, the tests and their results, what testing found. Show it to the user with the change, and wait for the answer:
 
     ```bash
     git -C <work_dir> diff
@@ -88,10 +89,20 @@ Writes or changes one skill in a separate git working copy, checked against the 
     git -C <work_dir> format-patch -1 -o <work_dir>/..
     ```
 
-14. Remove the working copy, the branch and the old file:
+14. Maintainers, once the change is live: run `summary <name>`, which marks the problems fixed; close each with its proof: its permanent check, or for a SKILL.md problem the step that now says it right; then check the skill's log.
 
     ```bash
-    git -C $MOLAGENT_PKG_ROOT worktree remove <work_dir> && git -C $MOLAGENT_PKG_ROOT branch -D skill/<name> && rm -f /tmp/<name>.old_SKILL.md
+    python3 $MOLAGENT_PKG_ROOT/skills/skill-feedback/scripts/skill_feedback.py close <id> --reason verified --proof "<proof>"
+    ```
+
+    ```bash
+    python3 $MOLAGENT_PKG_ROOT/skills/skill-feedback/scripts/skill_feedback.py check <name>
+    ```
+
+15. Remove the working copy, the branch and the test runs; `<test_dir>/inputs/`, `harness/` and `report.md` stay:
+
+    ```bash
+    git -C $MOLAGENT_PKG_ROOT worktree remove <work_dir> && git -C $MOLAGENT_PKG_ROOT branch -D skill/<name> && rm -rf <test_dir>/runs
     ```
 
 ## Results
@@ -104,7 +115,10 @@ Writes or changes one skill in a separate git working copy, checked against the 
 | `stale` lines | nothing: the item is in no script, so dropping it is right |
 | `changed default` lines | ask the user; keep the old default unless the scripts changed it |
 | `accepted` lines | show the list to the user with the change in step 11 |
+| a new output differs from the reference (step 7) | find the cause: a difference no logged fix explains is a problem of the change; log it and fix it |
 | a package test fails that passed in step 4 | find the cause in the change and fix it before step 11 |
+| `STATE=CLEAN` (step 14) | step 15 |
+| `STALE …` lines (exit 6, step 14) | act on each as skill-feedback's Results say, then check again |
 | exit 2 | a path in the command is wrong: fix it |
 
 ## Options
@@ -121,7 +135,8 @@ Writes or changes one skill in a separate git working copy, checked against the 
 | `<work_dir>/skills/<name>/SKILL.md` | the instructions |
 | `<work_dir>/skills/<name>/references/<topic>.md` | details needed only in some runs |
 | `<work_dir>/skills/<name>/fixes.md` | the logged problems this and earlier changes fixed |
-| `<task_dir>/test_folder/<name>/` | the test inputs, the test script and its last report (step 7); deleted when the user agrees |
+| `<work_dir>/test/skills/<name>/check.mjs` | the permanent checks, one per fixed problem of a script |
+| `<test_dir>/inputs/`, `harness/`, `report.md` | the test files, the test scripts and the one-page report |
 | the commit on branch `skill/<name>` | the change, ready to merge or to send |
 
 ## Limits
