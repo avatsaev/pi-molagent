@@ -70,9 +70,13 @@ def write_mol2(data, path, coords_override=None):
         f.write("@<TRIPOS>ATOM\n")
         for i, a in enumerate(data["atoms"]):
             x, y, z = coords[i]
+            # 6 decimals when they give the charge exactly, else the shortest exact form
+            q = f"{a['q']:.6f}"
+            if float(q) != a["q"]:
+                q = repr(a["q"])
             f.write(f"{a['id']:7d} {a['name']:<8s} {x:10.4f} {y:10.4f} {z:10.4f} "
                     f"{a['type']:<8s} {a['subst_id']:5d} {a['subst_name']:<8s} "
-                    f"{a['q']:10.6f}\n")
+                    f"{q:>10s}\n")
         f.write("@<TRIPOS>BOND\n")
         # Reverse-map idx -> original atom_id for bond endpoint output
         idx_to_id = {v: k for k, v in data["id_to_idx"].items()}

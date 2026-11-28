@@ -88,8 +88,9 @@ def write_pdb(data, path, coords_override=None):
             chain = (a.get("chain") or "A")[:1]
             resseq = a["resseq"]
             element = a["element"][:2]
-            # Standard ATOM format
-            f.write(f"ATOM  {serial:5d}  {name:<4s}{resname:<3s} {chain}{resseq:4d}    "
+            # Standard ATOM format: a 4-character name starts in column 13, a shorter one in column 14
+            name_field = f"{name:<4s}" if len(name) == 4 else f" {name:<3s}"
+            f.write(f"ATOM  {serial:5d} {name_field} {resname:<3s} {chain}{resseq:4d}    "
                     f"{x:8.3f}{y:8.3f}{z:8.3f}  1.00  0.00          {element:>2s}\n")
         # CONECT: per atom, list its bonded atoms (split to 4-per-line if needed)
         adj = {}

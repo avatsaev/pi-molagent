@@ -2,10 +2,10 @@
 """Wrap atoms into PBC box. Format auto-detected from extension.
 
 Usage:
-    python3 wrap.py <input> [--box Lx,Ly,Lz | --box-lo a,b,c --box-hi a,b,c]
-                    [--bonds <file>] -o <output>
+    python3 wrap.py <input> [--box Lx,Ly,Lz | --box-lo a,b,c --box-hi a,b,c] -o <output>
 """
 import argparse, os, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from pbc_core import wrap_atoms
 
 def detect_format(path):

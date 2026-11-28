@@ -1,4 +1,4 @@
-"""Core wrap/unwrap algorithms. PBC = orthorhombic only (v1)."""
+"""Core wrap/unwrap algorithms. PBC = orthorhombic only."""
 from __future__ import annotations
 import math
 from collections import deque
@@ -119,7 +119,7 @@ def autodetect_bonds(coords, elements, box_lo, box_hi, slack=1.2, cutoff_max=Non
     N = len(coords)
     if N == 0: return []
     # Conservative max cutoff: 2*(max R)*slack
-    Rs = [_R_COV.get(e, 0.8) for e in elements]
+    Rs = [_R_COV.get(e.capitalize(), 0.8) for e in elements]  # BR, br and Br are bromine
     if cutoff_max is None:
         Rmax = max(Rs)
         cutoff_max = 2.0 * Rmax * slack  # ≈ 2.5 Å for C-C, up to ≈ 3.5 Å for I-I
@@ -131,9 +131,9 @@ def autodetect_bonds(coords, elements, box_lo, box_hi, slack=1.2, cutoff_max=Non
     cells = {}
     # Wrap coords into [lo, hi) for cell assignment
     def cell_of(p):
-        cx = int((p[0] - box_lo[0]) / L[0] * nx) % nx
-        cy = int((p[1] - box_lo[1]) / L[1] * ny) % ny
-        cz = int((p[2] - box_lo[2]) / L[2] * nz) % nz
+        cx = math.floor((p[0] - box_lo[0]) / L[0] * nx) % nx
+        cy = math.floor((p[1] - box_lo[1]) / L[1] * ny) % ny
+        cz = math.floor((p[2] - box_lo[2]) / L[2] * nz) % nz
         return (cx, cy, cz)
     for i in range(N):
         cells.setdefault(cell_of(coords[i]), []).append(i)

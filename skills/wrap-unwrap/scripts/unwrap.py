@@ -2,6 +2,7 @@
 """Unwrap molecules using bond connectivity (PBC unfold).
 Output: image flags zeroed; coords may lie outside the box."""
 import argparse, os, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from pbc_core import unwrap_atoms, autodetect_bonds, real_coords as _rc
 
 def detect_format(path):
@@ -25,8 +26,8 @@ def main():
     ap.add_argument("input")
     ap.add_argument("-o","--output", required=True)
     ap.add_argument("--box"); ap.add_argument("--box-lo"); ap.add_argument("--box-hi")
-    ap.add_argument("--bonds", help="text file with 0-based atom pairs i j per line (for xyz / pdb-no-CONECT override)")
-    ap.add_argument("--bond-cutoff", type=float, default=None, help="slack × R_cov default 1.2")
+    ap.add_argument("--bonds", help="text file with 0-based atom pairs i j per line; replaces the bonds of an xyz, a mol2 or a pdb without CONECT")
+    ap.add_argument("--bond-cutoff", type=float, default=None, help="accepted and ignored; the bond search uses 1.2 x the covalent radii")
     ap.add_argument("--no-strict", action="store_true",
                     help="disable I2 validation (use for crystalline / infinite polymers where bond > L/2 is intentional)")
     args = ap.parse_args()

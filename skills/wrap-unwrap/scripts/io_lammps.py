@@ -65,7 +65,7 @@ def read_lammps_data(path):
         if "xy xz yz" in ln:
             vals = ln.split()
             if any(abs(float(v)) > 1e-9 for v in vals[:3]):
-                raise NotImplementedError("triclinic box not supported (v1)")
+                raise NotImplementedError("triclinic box not supported")
         i += 1
 
     # ---- Sections ----
@@ -203,8 +203,10 @@ def write_lammps_data(data, path, image_flags_override=None, coords_override=Non
         f.write(f"{data['box_lo'][2]:.10f} {data['box_hi'][2]:.10f} zlo zhi\n")
         f.write("\n")
         # Preserved sections (Masses, Pair Coeffs, etc.) — write verbatim
-        for sec in ("Masses","Pair Coeffs","Bond Coeffs","Angle Coeffs",
-                    "Dihedral Coeffs","Improper Coeffs"):
+        for sec in ("Masses","Pair Coeffs","PairIJ Coeffs","Bond Coeffs","Angle Coeffs",
+                    "Dihedral Coeffs","Improper Coeffs","BondBond Coeffs","BondAngle Coeffs",
+                    "MiddleBondTorsion Coeffs","EndBondTorsion Coeffs","AngleTorsion Coeffs",
+                    "AngleAngleTorsion Coeffs","BondBond13 Coeffs","AngleAngle Coeffs"):
             if sec in data["sections_raw"]:
                 f.write(f"{sec}\n\n")
                 for ln in data["sections_raw"][sec]:
@@ -221,7 +223,11 @@ def write_lammps_data(data, path, image_flags_override=None, coords_override=Non
             if image_flags_override and aid in image_flags_override:
                 ix, iy, iz = image_flags_override[aid]
             cmt = a.get("comment", "")
-            line = (f"{aid} {a['mol']} {a['type']} {a['q']:.6f} "
+            # 6 decimals when they give the charge exactly, else the shortest exact form
+            q = f"{a['q']:.6f}"
+            if float(q) != a["q"]:
+                q = repr(a["q"])
+            line = (f"{aid} {a['mol']} {a['type']} {q} "
                     f"{x:.10f} {y:.10f} {z:.10f} {ix} {iy} {iz}")
             if cmt:
                 line += f"  {cmt}"
