@@ -32,3 +32,16 @@ VMD/TopoTools writes six of the eleven section headers with a leading space (` M
 ## Step 8: charges
 
 `lib/check_charges.py` checks that the molecule adds up to a whole number within 0.001 e and to 0 (`--net-charge <q>` only for an ion the user confirmed), that every H is positive and every O and F negative. It prints one line per check and `VERDICT=`.
+
+| printed | next action |
+|---|---|
+| `VERDICT=FAIL`, and the only failed lines are `molecule totals`, `system total` or both, by at most 0.5 e | the per-fragment CM1A-LBCC leftover. Ask: "final.lmp adds up to <total> e instead of 0. Spread the leftover evenly over all atoms so it is exactly neutral? (yes / no)". Yes: run the command below, then step 8 again. No: the charges are not usable as they are |
+| `VERDICT=FAIL`, and the only failed lines are `molecule totals`, `system total` or both, by more than 0.5 e | atoms went unmatched in the stitch: report it; no spreading |
+| `VERDICT=FAIL` with a failed `signs` or `charges present` line | the charges were not applied or landed on the wrong atoms: report the failed lines and `fix_charges.log` (whole route) or `stitch.log` (fragmented route); the charges are not usable |
+| `VERDICT=NEED` and `NEED:` lines | ask the NEED with its options |
+
+The leftover spread over all atoms, in both files:
+
+```bash
+python3 $MOLAGENT_PKG_ROOT/lib/spread_charge.py <workdir>/final.lmp <workdir>/final.mol2
+```

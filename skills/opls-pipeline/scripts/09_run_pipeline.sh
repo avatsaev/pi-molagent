@@ -314,11 +314,14 @@ fi
 
 # 1. Design + preflight
 echo "[1/4] auto-design + preflight"
-python3 "$SCRIPTS/08_auto_design.py" "$INPUT_ABS" "$WORKDIR/design.json" \
+if ! python3 "$SCRIPTS/08_auto_design.py" "$INPUT_ABS" "$WORKDIR/design.json" \
     $([ "$FORCE_FRAGMENT" -eq 1 ] && echo --force-fragment) \
-    > "$WORKDIR/design.log" 2>&1
+    > "$WORKDIR/design.log" 2>&1; then
+    echo "DESIGN FAILED — see $WORKDIR/design.log" >&2
+    exit 3
+fi
 python3 "$SCRIPTS/04_preflight_cuts.py" "$WORKDIR/design.json" \
-    > "$WORKDIR/preflight.log" 2>&1
+    > "$WORKDIR/preflight.log" 2>&1 || true
 if ! grep -q '^PREFLIGHT: PASS' "$WORKDIR/preflight.log"; then
     echo "PREFLIGHT FAILED — see $WORKDIR/preflight.log" >&2
     exit 3
@@ -363,7 +366,8 @@ for m in "$WORKDIR"/*.mol2; do
     rn="${RESPREFIX:0:1}$(printf '%02d' $RANDOM | head -c2)"
     out=$(bash "$LIGPAR_SKILL/parameterize.sh" \
             --input "$m" --molname "$name" --resname "$rn" \
-            --formats lammps,boss --outdir "$WORKDIR" 2>&1)
+            --formats lammps,boss --outdir "$WORKDIR" 2>&1) || {
+        rc=$?; echo "$out" >&2; echo "SUBMIT FAILED: $name (parameterize.sh exit $rc)" >&2; exit "$rc"; }
     jobid=$(echo "$out" | awk -F= '/^JOB_ID=/{print $2}')
     echo -e "${name}\t${jobid}\tSUBMITTED" >> "$WORKDIR/jobs.manifest"
     echo "    $name → job $jobid"
@@ -494,10 +498,12 @@ PYCHK
     else
         echo "    whole attempt FAILED: $WVALID — falling back to fragmentation"
         rm -f "$WORKDIR"/whole.mol2 "$WORKDIR"/whole.lammps.lmp "$WORKDIR"/whole.*.lmp
-        python3 "$SCRIPTS/08_auto_design.py" "$INPUT_ABS" "$WORKDIR/design.json" \
-            --force-fragment > "$WORKDIR/design.log" 2>&1
+        if ! python3 "$SCRIPTS/08_auto_design.py" "$INPUT_ABS" "$WORKDIR/design.json" \
+            --force-fragment > "$WORKDIR/design.log" 2>&1; then
+            echo "DESIGN FAILED (fallback) — see $WORKDIR/design.log" >&2; exit 3
+        fi
         python3 "$SCRIPTS/04_preflight_cuts.py" "$WORKDIR/design.json" \
-            > "$WORKDIR/preflight.log" 2>&1
+            > "$WORKDIR/preflight.log" 2>&1 || true
         if ! grep -q '^PREFLIGHT: PASS' "$WORKDIR/preflight.log"; then
             echo "PREFLIGHT FAILED (fallback) — see $WORKDIR/preflight.log" >&2; exit 3
         fi
@@ -526,7 +532,8 @@ PYCARVE
             rn="${RESPREFIX:0:1}$(printf '%02d' $RANDOM | head -c2)"
             out=$(bash "$LIGPAR_SKILL/parameterize.sh" \
                     --input "$m" --molname "$name" --resname "$rn" \
-                    --formats lammps,boss --outdir "$WORKDIR" 2>&1)
+                    --formats lammps,boss --outdir "$WORKDIR" 2>&1) || {
+                rc=$?; echo "$out" >&2; echo "SUBMIT FAILED: $name (parameterize.sh exit $rc)" >&2; exit "$rc"; }
             jobid=$(echo "$out" | awk -F= '/^JOB_ID=/{print $2}')
             echo -e "${name}\t${jobid}\tSUBMITTED" >> "$WORKDIR/jobs.manifest"
             echo "    (fallback) $name → job $jobid"

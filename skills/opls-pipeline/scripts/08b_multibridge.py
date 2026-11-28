@@ -133,7 +133,7 @@ def main():
     bbk = {frozenset({b['a'], b['b']}): b for b in bonds}
     _, res = ad.run_structure(args.input_mol2)
     rings = res['ring_systems']
-    ring_bonds = ad.ring_bond_keys(res.get('all_rings') or [], adj)
+    ring_bonds = ad.ring_bond_keys(adj)
 
     design = json.load(open(args.design_in))
     cap = args.hardcap or design.get('size_hardcap') or ad.PREFLIGHT_HARDCAP

@@ -6,6 +6,7 @@ import { PKG, check, assert, run, tempDir, report, fixture } from "../lib.mjs";
 const SCRIPTS = join(PKG, "skills", "opls-pipeline", "scripts");
 const EX = join(PKG, "skills", "opls-pipeline", "examples");
 const PS = fixture("ps.mol2");   // polystyrene unit; its phenyl ring is written in Kekule form (bonds 1 and 2)
+const CROWN = fixture("crown18c6_C16.mol2");   // 18-crown-6 with a C16 tail: one 18-atom ring
 const tmp = tempDir("opls-pipeline");
 
 function mol2(path) {
@@ -54,7 +55,7 @@ try {
       "adj = mb.ad.build_adj(atoms, bonds)",
       "bbk = {frozenset({b['a'], b['b']}): b for b in bonds}",
       `_, res = mb.ad.run_structure(${JSON.stringify(PS)})`,
-      "rb = mb.ad.ring_bond_keys(res.get('all_rings') or [], adj)",
+      "rb = mb.ad.ring_bond_keys(adj)",
       "S = mb.close_set({5}, adj, bbk, res['ring_systems'], atoms, rb)",
       "cuts = mb.to_cuts(S, adj, bbk, rb)",
       "print('RING', sorted(a for a in S if a in {5, 6, 7, 8, 9, 10}))",
@@ -93,6 +94,48 @@ try {
       const r = run("python3", [verify, d]);
       assert(r.code === 0 && /VERDICT: PASS/.test(r.out), `${lmp}: exit ${r.code}\n${r.out.slice(-300)}`);
     }
+  });
+  check("opls-pipeline-6", "89a0: Phase A says DESIGN FAILED or PREFLIGHT FAILED and exits 3 when the design or the preflight fails", () => {
+    const cfg = join(tmp, "dryrun.json");
+    writeFileSync(cfg, JSON.stringify({ runner: { mode: "dry-run" } }));
+    const env = { MOLAGENT_PKG_ROOT: PKG, MOLAGENT_EFFECTIVE_CONFIG: cfg };
+    const cases = [   // pm6 forced below the 120-atom cap has no design; IEICO-4F's radius-8 design fails the preflight
+      [join(EX, "inputs", "pm6.mol2"), ["--force-fragment"], { OPLS_FRAG_HARDCAP: "120" }, /DESIGN FAILED — see .*design\.log/],
+      [join(EX, "inputs", "IEICO-4F.mol2"), [], {}, /PREFLIGHT FAILED — see .*preflight\.log/],
+    ];
+    for (const [input, flags, extra, msg] of cases) {
+      const wd = join(tmp, `phaseA_${cases.findIndex(c => c[0] === input)}`);
+      const r = run("bash", [join(SCRIPTS, "09_run_pipeline.sh"), input, wd, ...flags], { ...env, ...extra });
+      assert(r.code === 3 && msg.test(r.err), `${input}: exit ${r.code}\n${(r.out + r.err).slice(-300)}`);
+    }
+  });
+  check("opls-pipeline-7", "9533: the designers cut no bond of an 18-membered ring, which structure-analyze does not find", () => {
+    const m = mol2(CROWN);
+    const ringCuts = (path) => JSON.parse(readFileSync(path, "utf8")).fragments.flatMap(f => f.cuts)
+      .filter(c => m.inRing(String(c.a), String(c.b))).map(c => `${c.a}-${c.b}`);
+    // 08_auto_design.py, forced below the cap: the bridge around the tail cut reaches the crown ring
+    const dj = join(tmp, "crown_design.json");
+    const r = run("python3", [join(SCRIPTS, "08_auto_design.py"), CROWN, dj, "--force-fragment", "--radius", "6"], { OPLS_FRAG_HARDCAP: "54" });
+    assert(r.code === 0, `08_auto_design.py exit ${r.code}\n${(r.out + r.err).slice(-300)}`);
+    const cutA = ringCuts(dj);
+    assert(cutA.length === 0, `08_auto_design.py cut ring bonds ${cutA.join(" ")}`);
+    // 08b_multibridge.py from one fragment of the whole molecule, above its cap
+    const din = join(tmp, "crown_one.json"), dout = join(tmp, "crown_mb.json");
+    writeFileSync(din, JSON.stringify({ input_mol2: CROWN, R: 2, size_target: [30, 60], size_hardcap: 60,
+      fragments: [{ name: "fragK1", cuts: [] }] }));
+    const q = run("python3", [join(SCRIPTS, "08b_multibridge.py"), CROWN, din, dout, "--hardcap", "60"]);
+    const stuck = q.code === 3 && /STUCK/.test(q.err);
+    assert(stuck || (q.code === 0 && ringCuts(dout).length === 0),
+      `08b_multibridge.py exit ${q.code}: ring cuts ${q.code === 0 ? ringCuts(dout).join(" ") : "-"}\n${q.err.slice(-300)}`);
+  });
+  check("opls-pipeline-8", "f680: Phase A shows parameterize.sh's refusal with SUBMIT FAILED and keeps its exit code", () => {
+    const cfg = join(tmp, "nopartition.json");   // runner.mode slurm without a partition: parameterize.sh exits 4 before submitting
+    writeFileSync(cfg, JSON.stringify({ runner: { mode: "slurm", slurm: {} },
+      ligpargen: { container: "/x.sif", boss_dir: "/x", src_dir: "/x", conda_python: "/x/python" } }));
+    const r = run("bash", [join(SCRIPTS, "09_run_pipeline.sh"), join(EX, "inputs", "pm6.mol2"), join(tmp, "phaseA_submit")],
+      { MOLAGENT_PKG_ROOT: PKG, MOLAGENT_EFFECTIVE_CONFIG: cfg });
+    assert(r.code === 4 && /SUBMIT FAILED: whole \(parameterize\.sh exit 4\)/.test(r.err) && /default_partition not set/.test(r.err),
+      `exit ${r.code}\n${(r.out + r.err).slice(-300)}`);
   });
 } finally {
   rmSync(tmp, { recursive: true, force: true });

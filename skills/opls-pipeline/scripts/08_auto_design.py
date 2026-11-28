@@ -199,26 +199,34 @@ def rank_backbone_cuts(result, bonds_by_key):
 # Bridge growth
 # ============================================================
 
-def ring_bond_keys(all_rings, adj):
-    """Every bond that lies inside some ring, as frozenset keys.
-
-    Needed because the aromatic guards below used to key on the 'ar'/'am' bond
-    LABEL. That was sound only as long as aromatic rings arrived labelled 'ar'.
-    A mol2 carrying an explicit Kekule structure writes the very same thiophene
-    ring bonds as '1' and '2', the label test sees nothing unusual, and the
-    designer happily cuts a ring in half -- observed on a PTB7-Th 10-mer, where
-    four 5-membered thiophenes were sliced and the capped fragment came back from
-    LigParGen as a +1 cation. Ring membership is a property of the topology and
-    does not depend on how the file chose to write bond orders, so test that.
+def ring_bond_keys(adj):
+    """Every bond that lies inside a ring of any size, as frozenset keys: a bond
+    whose two atoms stay connected when it is removed (the test of
+    04_preflight_cuts.py). Decided from the topology alone, so a ring written in
+    Kekule form, or larger than the rings structure-analyze finds, counts too.
     """
     keys = set()
-    for ring in all_rings:
-        rset = set(ring)
-        for a in rset:
-            for b in adj.get(a, ()):
-                if b in rset:
-                    keys.add(frozenset({a, b}))
+    for a in adj:
+        for b in adj[a]:
+            if a < b and len(adj[a]) > 1 and len(adj[b]) > 1 and connected_without(adj, a, b):
+                keys.add(frozenset({a, b}))
     return keys
+
+
+def connected_without(adj, a, b):
+    """True when a reaches b without using the bond a-b."""
+    seen, queue = {a}, deque([a])
+    while queue:
+        x = queue.popleft()
+        for y in adj[x]:
+            if {x, y} == {a, b}:
+                continue
+            if y == b:
+                return True
+            if y not in seen:
+                seen.add(y)
+                queue.append(y)
+    return False
 
 
 def uncappable(key, order, ring_bonds):
@@ -405,7 +413,7 @@ def design_fragmented(input_mol2, atoms, adj, bonds_by_key, result,
                       R=2, R_ring_adj=3, bridge_radius=8):
     # Bonds no H cap can stand in for. Computed from topology, not bond labels,
     # so a Kekule-written aromatic ring is protected exactly like an 'ar' one.
-    ring_bonds = ring_bond_keys(result.get('all_rings') or [], adj)
+    ring_bonds = ring_bond_keys(adj)
 
     # 1. Collect candidates
     alkyl = rank_alkyl_cuts(result, adj, bonds_by_key, R, R_ring_adj)
@@ -512,7 +520,8 @@ def design_fragmented(input_mol2, atoms, adj, bonds_by_key, result,
         chosen_cuts.append(best)
 
     if not chosen_cuts and len(pool) == 0:
-        raise RuntimeError('No legal cuts found and molecule > 200 atoms. Unfragmentable.')
+        raise RuntimeError('No legal cuts found: no candidate bond (side-chain or backbone, single or '
+                           'double, outside every ring). Unfragmentable.')
 
     # Fallback: greedy can get stuck in a local minimum (e.g. symmetric polymer
     # trimer where one central cut beats zero cuts but no further SINGLE cut
