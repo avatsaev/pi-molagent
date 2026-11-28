@@ -91,14 +91,11 @@ DIRECTIVES="#SBATCH --partition=$SLURM_PARTITION"
 if [ -n "$SLURM_ACCOUNT" ]; then DIRECTIVES+=$'\n'"#SBATCH --account=$SLURM_ACCOUNT"; fi
 if [ -n "$SLURM_QOS" ];     then DIRECTIVES+=$'\n'"#SBATCH --qos=$SLURM_QOS";         fi
 
-# ── Container binds: top-level dirs of the paths the job touches (generic form
-#    of the old hardcoded "/home,/xdisk") ──
+# ── Container binds: top-level dirs of the paths the job touches ──
 topdir() { printf '/%s' "$(realpath -m "$1" | cut -d/ -f2)"; }
 BIND_SRC=("$OUTDIR" "$BOSS_DIR" "$LIGPARGEN_SRC" "$CONDA_PY")
 # --input is handed to LigParGen INSIDE the container (see $MOL_ARG below), so
-# its filesystem has to be bound too. It was missing: an input on one top-level
-# filesystem with an outdir on another produced a bind list without the input's,
-# and the container cannot see a path it has not been given.
+# its filesystem has to be bound too.
 # Resolve it once here so the bind list and the path written into the job script
 # can never disagree — realpath follows symlinks and absolutises a relative path,
 # and both sides must agree on the result. Empty for the --smiles route.
@@ -121,15 +118,17 @@ declare -A FMT_GLOB=(
     [openmm]='*.openmm.xml *.openmm.pdb' [charmm]='*.charmm.prm *.charmm.rtf *.charmm.pdb'
     [tinker]='*.tinker.xyz *.tinker.key' [q]='*.q.prm *.q.lib *.q.pdb'
     [desmond]='*.desmond.cms' [xplor]='*.xplor.top *.xplor.param'
-    [pqr]='*.pqr' [boss]='*.z *.out'
+    [pqr]='*.pqr' [boss]='*.z'
 )
 COPY_BLOCK=""
+set -f   # the globs go into the job script as patterns, not expanded in the current folder
 for fmt in $(echo "$FORMATS" | tr ',' ' '); do
     [ -z "${FMT_GLOB[$fmt]:-}" ] && { echo "Unknown format: $fmt" >&2; exit 2; }
     for g in ${FMT_GLOB[$fmt]}; do
         COPY_BLOCK+="cp \$WD/${g} \"$OUTDIR/\" 2>/dev/null || echo \"WARN: no $g produced\""$'\n'
     done
 done
+set +f
 
 MOL_ARG=$([ -n "$SMI" ] && echo "-s '$SMI'" || echo "-i '$INPUT_FILE'")
 JOB_NAME="lpg_${SAFE}"; SCRIPT="$LOGDIR/${SAFE}.slurm"

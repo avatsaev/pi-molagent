@@ -9,12 +9,13 @@
 #      valence-forcing brackets, and no stereo annotations beyond what
 #      the InChI preserves. This is what we hand to LigParGen, because
 #      passing an explicit-H SMILES causes RDKit-inside-LigParGen to
-#      fail valence checks on conjugated atoms (observed repeatedly on
-#      NFA-class molecules).
+#      fail valence checks on conjugated atoms.
 #
 # Exit codes:
 #   0 — InChIs from Path A and Path B agree → USE_SMILES is trustworthy
-#   1 — InChIs disagree → STOP, do not parameterize
+#   1 — InChIs disagree, or the input could not be read → STOP, do not parameterize
+#   2 — usage error, or the input file is not found
+#   3 — obabel/RDKit not on PATH and ligpargen.conda_profile not set
 #
 # Usage:
 #   mol_to_smiles.sh <input.{xyz,pdb,mol,mol2,sdf}>
@@ -77,7 +78,7 @@ OB_INCHI=$(obabel -i"$EXT" "$SRC" -oinchi 2>/dev/null | awk 'NF{print; exit}')
 
 # --- Path B: OpenBabel -> SDF -> RDKit  +  InChI roundtrip for a CLEAN SMILES ---
 SDF="$WORKTMP/conv.sdf"
-obabel -i"$EXT" "$SRC" -osdf -O "$SDF" --addh > "$WORKTMP/ob.log" 2>&1 || true
+obabel -i"$EXT" "$SRC" -osdf -O "$SDF" > "$WORKTMP/ob.log" 2>&1 || true
 
 RD_OUT=$(python3 - "$SDF" "$EXT" "$SRC" <<'PY'
 import sys
