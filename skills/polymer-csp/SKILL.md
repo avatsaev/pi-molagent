@@ -133,7 +133,7 @@ ON FAIL: read `$WD/01_ff_generation/verification/REPORT.md` and the failing sub-
 ALSO REPORT: `python3 -c "import json;print(json.load(open('$WD/01_ff_generation/opls_dimer/STATUS.json'))['charge_warning'])"`.
 If the printed text starts with `fragmented path`, tell the user the dimer was
 parameterized in fragments, so the CM1A-LBCC charges are fragment-derived, and offer the
-`dft-charges` skill before a production VASP/GIWAXS run. If it starts with `whole path`,
+`dft-charges-v2` skill before a production VASP/GIWAXS run. If it starts with `whole path`,
 say nothing further.
 
 ### 4. Stage 02 — backbone packing cells

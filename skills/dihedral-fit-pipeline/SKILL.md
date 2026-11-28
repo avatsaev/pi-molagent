@@ -19,7 +19,7 @@ plus a per-stage `REPORT.md` + PNG plots the user must review before the next st
 Do NOT use when:
 - The user wants the base OPLS-AA force field (atom types, charges, all bonded terms) -> use `forcefield-opls`.
 - The user wants ring / backbone / sidechain topology only -> use `structure-analyze`.
-- The user wants DFT-derived charges -> use `dft-charges`.
+- The user wants DFT-derived charges -> use `dft-charges-v2`.
 - The molecule has more than 2 distinct key-dihedral families to fit -> stop and tell the user this pipeline handles at most 2 (terminal + internal).
 
 ## Dependencies

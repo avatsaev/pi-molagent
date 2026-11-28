@@ -32,7 +32,7 @@ Do NOT use when:
 - A finished frequency job has imaginary modes → `gaussian-fix-imag`.
 - The SP job already ran and the user wants the energy, the HOMO/LUMO gap or the
   parsed charge table → `gaussian-parse-output`.
-- The goal is to push DFT CM5 charges into an OPLS force field → `dft-charges`.
+- The goal is to push DFT CM5 charges into an OPLS force field → `dft-charges-v2`.
 - The user wants excited states → `gaussian-tddft`; a torsion scan →
   `gaussian-scan`; a reaction/binding energy workflow → `gaussian-deltae`.
 - The user wants the job submitted or monitored → this skill does not submit.
@@ -373,7 +373,7 @@ Tell the user: the output path, the final route line, the geometry source
 every warning printed. State explicitly that this skill did not run Gaussian and
 that no energy or charge value exists until the job runs. Then point to
 `gaussian-parse-output` to read the energy / HOMO-LUMO gap / charge table once
-the job finishes, and `dft-charges` to push CM5 charges into an OPLS force field.
+the job finishes, and `dft-charges-v2` to push CM5 charges into an OPLS force field.
 
 CHECK: `$OUT_COM` exists on disk and step 9's checks all passed.
 ON FAIL: do not report a path that was never written; go back to step 9 and

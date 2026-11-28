@@ -2,7 +2,7 @@
 """20_split_units.py — turn one oligomer Gaussian log into three monomer-indexed
 CM5 charge sets (interior, head-terminal, tail-terminal) plus a JSON sidecar.
 
-Reuses dft-charges/scripts/02_extract_cm5.py unchanged for the CM5 extraction;
+Reuses 02_extract_cm5.py unchanged for the CM5 extraction;
 this script only does the per-unit split, the monomer-index mapping and the
 normalization.
 
@@ -46,7 +46,7 @@ import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 EXTRACT = os.path.normpath(
-    os.path.join(HERE, "..", "..", "dft-charges", "scripts", "02_extract_cm5.py"))
+    os.path.join(HERE, "02_extract_cm5.py"))
 
 
 def die(msg):
@@ -75,7 +75,7 @@ def read_mol2(path, want_resid=False):
 
 
 def read_charges(path):
-    """dft-charges .charges format: '<aid> <elem> <q>' per line, aid 1-based."""
+    """.charges format of 02_extract_cm5.py: '<aid> <elem> <q>' per line, aid 1-based."""
     rows = []
     for ln in open(path, errors="replace"):
         w = ln.split()
@@ -122,7 +122,7 @@ def main():
         if v not in mono_el:
             die("--%s=%d is not an atom of %s" % (nm, v, o["monomer"]))
 
-    # ---- CM5 charges, via the dft-charges extractor, unchanged -------------
+    # ---- CM5 charges, via 02_extract_cm5.py, unchanged -------------
     if not os.path.exists(EXTRACT):
         die("cannot find the CM5 extractor at %s" % EXTRACT)
     tmp = tempfile.mkdtemp()

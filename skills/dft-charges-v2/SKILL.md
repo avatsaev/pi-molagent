@@ -1,6 +1,6 @@
 ---
 name: dft-charges-v2
-description: THE single entry point for DFT atomic charges. Computes Hirshfeld-CM5 charges with Gaussian (default M06-2X/6-31G(d), Opt, gas phase) and hands back a mol2 whose charge column is filled. Two modes. MOLECULE mode takes one finite molecule and returns `<name>.mol2` with CM5 charges. POLYMER mode takes ONE monomer mol2 plus user-supplied HEAD/TAIL, picks an odd oligomer length that fits a Gaussian budget, runs the oligomer, and returns the monomer mol2 plus a `<monomer>.charges.json` sidecar holding three charge sets — interior, head-terminal, tail-terminal — so a chain of ANY length can later be built with correct charges and exact neutrality. Use when the user says DFT charges, CM5 charges, Hirshfeld charges, M06-2X charges, partial charges, atomic charges, "charges for my monomer", "charges for a polymer", "charges before the force field", "replace the LigParGen charges", or "mol2 with charges". Supersedes `dft-charges` and `opls-pipeline` step 11.
+description: THE single entry point for DFT atomic charges. Computes Hirshfeld-CM5 charges with Gaussian (default M06-2X/6-31G(d), Opt, gas phase) and hands back a mol2 whose charge column is filled. Two modes. MOLECULE mode takes one finite molecule and returns `<name>.mol2` with CM5 charges. POLYMER mode takes ONE monomer mol2 plus user-supplied HEAD/TAIL, picks an odd oligomer length that fits a Gaussian budget, runs the oligomer, and returns the monomer mol2 plus a `<monomer>.charges.json` sidecar holding three charge sets — interior, head-terminal, tail-terminal — so a chain of ANY length can later be built with correct charges and exact neutrality. Use when the user says DFT charges, CM5 charges, Hirshfeld charges, M06-2X charges, partial charges, atomic charges, "charges for my monomer", "charges for a polymer", "charges before the force field", "replace the LigParGen charges", or "mol2 with charges".
 ---
 
 # dft-charges-v2
@@ -34,9 +34,6 @@ Do NOT use when:
   skill produces Hirshfeld-CM5 only (see Limits).
 - The molecule is an ion → see Limits, this skill is neutral-only.
 
-Superseded skills — do not invoke them for charges:
-- `dft-charges` (single molecule, SP only, required an existing `final.lmp`).
-
 ## Dependencies
 
 | need | molagent.json key | resolved via |
@@ -46,10 +43,10 @@ Superseded skills — do not invoke them for charges:
 | scheduler account / partition / qos / submitter | `runner.slurm.account`, `runner.slurm.default_partition`, `runner.slurm.qos`, `runner.slurm.submitter` | read in step 6 |
 | Gaussian scratch | `cluster.scratch_dir` | `GAUSS_SCRDIR` in the job script |
 | python | `binaries.python` | `"$MOLAGENT_PKG_ROOT/lib/resolve_binary.sh" python` |
-| CM5 extraction | — | `$MOLAGENT_PKG_ROOT/skills/dft-charges/scripts/02_extract_cm5.py` (reused unchanged) |
-| connectivity reference `.com` | — | `$MOLAGENT_PKG_ROOT/skills/dft-charges/scripts/00_make_gaussian_com.py` |
-| atom-graph mapping | — | `$MOLAGENT_PKG_ROOT/skills/dft-charges/scripts/03_map_atoms.py` |
-| mol2 charge writer | — | `$MOLAGENT_PKG_ROOT/skills/dft-charges/scripts/04_apply_to_mol2.py` |
+| CM5 extraction | — | `$MOLAGENT_PKG_ROOT/skills/dft-charges-v2/scripts/02_extract_cm5.py` |
+| connectivity reference `.com` | — | `$MOLAGENT_PKG_ROOT/skills/dft-charges-v2/scripts/00_make_gaussian_com.py` |
+| atom-graph mapping | — | `$MOLAGENT_PKG_ROOT/skills/dft-charges-v2/scripts/03_map_atoms.py` |
+| mol2 charge writer | — | `$MOLAGENT_PKG_ROOT/skills/dft-charges-v2/scripts/04_apply_to_mol2.py` |
 | oligomer construction | — | `$MOLAGENT_PKG_ROOT/skills/polymer-builder/scripts/build_polymer.py` |
 | MM relax of the built oligomer (mandatory, step 3b) | `binaries.lammps`, `binaries.lammps_module` | sibling skill `lammps-run` (`scripts/lammps.sh --mode relax`) |
 | Gaussian input writer | — | `$MOLAGENT_PKG_ROOT/skills/gaussian-input-builder/scripts/prepare_input.py` |
@@ -104,7 +101,7 @@ TAIL-H only. `tail_terminal` omits HEAD-H only.
 
 ```bash
 SKILL_DIR="$MOLAGENT_PKG_ROOT/skills/dft-charges-v2"
-DFTC="$MOLAGENT_PKG_ROOT/skills/dft-charges/scripts"
+DFTC="$MOLAGENT_PKG_ROOT/skills/dft-charges-v2/scripts"
 WORKDIR=<absolute output directory>
 mkdir -p "$WORKDIR/gaussian"
 cd "$WORKDIR"

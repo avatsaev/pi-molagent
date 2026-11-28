@@ -60,7 +60,6 @@ const SKILL_REQUIREMENTS: Record<string, string[]> = {
   "merge-data":                [],
   "wrap-unwrap":               [],
   "extract-molecules":         [],
-  "dft-charges":               ["gaussian"],
   // Superseded by dft-charges-v2; kept because v2 calls its extractor, mapper
   // and mol2 writer unchanged.
   //
