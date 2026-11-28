@@ -113,7 +113,7 @@ sdf_smi  = Chem.MolToSmiles(mol, canonical=True)
 inchi    = Chem.MolToInchi(mol)
 formula  = rdMolDescriptors.CalcMolFormula(mol)
 charge   = Chem.GetFormalCharge(mol)
-nat      = mol.GetNumAtoms()
+nat      = Chem.AddHs(mol).GetNumAtoms()   # with the H LigParGen adds to a SMILES or an H-less file
 
 # --- Roundtrip through InChI to produce a clean, LigParGen-safe SMILES ---
 clean_smi = ""
