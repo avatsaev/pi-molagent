@@ -12,26 +12,26 @@
 # junction atoms: HEAD parent = atom 98 (C, sp2); TAIL parent = atom 2 (C, sp2)
 # polymer type: CONJUGATED (both junction atoms are sp2).
 #   No stereocenter at the junction → iso/syn/atac produce
-#   conformers, not stereoisomers. Use 'iso' for the standard
-#   regioregular head-to-tail coplanar chain; 'syn' for
-#   alternating side-chain orientation; 'atac' for random.
+#   conformers, not stereoisomers: 'iso' gives every junction the
+#   same target dihedral, 'syn' alternates it by 180 degrees,
+#   'atac' draws it at random.
 # tacticity requested: iso
 # junction bond: 1.48 Å, the default for a sp2-sp2 junction
-# building: 5-mer; junctions aligned to dihedral=0° (coplanar) then tacticity applied
+# building: 5-mer; junction target dihedral=0°, then tacticity applied
 # regio=random; junctions: HT=3, TT=1
 # sanity: atoms=782/782  bonds=831/831  ok=True
 # junction check: 4 bonds of 1.480-1.480 Å; angles at the junction atoms within 0.00° of the monomer's angles (OK)
 # WARNING: 17 atom pair(s) within 0.9 Å:
-    46-274: 0.592 Å
-    46-282: 0.833 Å
-    47-291: 0.826 Å
-    48-279: 0.728 Å
-    61-279: 0.898 Å
-    63-273: 0.491 Å
-    63-278: 0.678 Å
-    64-294: 0.401 Å
-    204-374: 0.786 Å
-    205-361: 0.620 Å
+    64-294: 0.401 Å  monomer atom 65 (H) of unit 1, monomer atom 139 (H) of unit 2
+    63-273: 0.491 Å  monomer atom 64 (C.3) of unit 1, monomer atom 118 (C.3) of unit 2
+    46-274: 0.592 Å  monomer atom 47 (H) of unit 1, monomer atom 119 (C.3) of unit 2
+    205-361: 0.620 Å  monomer atom 49 (C.3) of unit 2, monomer atom 49 (C.3) of unit 3
+    63-278: 0.678 Å  monomer atom 64 (C.3) of unit 1, monomer atom 123 (H) of unit 2
+    449-508: 0.708 Å  monomer atom 138 (H) of unit 3, monomer atom 40 (C.3) of unit 4
+    220-375: 0.725 Å  monomer atom 64 (C.3) of unit 2, monomer atom 63 (H) of unit 3
+    219-376: 0.725 Å  monomer atom 63 (H) of unit 2, monomer atom 64 (C.3) of unit 3
+    48-279: 0.728 Å  monomer atom 49 (C.3) of unit 1, monomer atom 124 (H) of unit 2
+    218-360: 0.786 Å  monomer atom 62 (H) of unit 2, monomer atom 48 (H) of unit 3
     ... (7 more — rerun with --print-all-overlaps to list every pair)
 # wrote outputs/pm6_5mer_iso_random/polymer.mol2
 

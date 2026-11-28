@@ -15,7 +15,7 @@
 #   syn = every other unit mirrored, atac = random units mirrored.
 # tacticity requested: syn
 # junction bond: 1.54 Å, the default for a sp3-sp3 junction
-# building: 10-mer; junctions aligned to dihedral=180° (trans) then tacticity applied
+# building: 10-mer; junction target dihedral=180°, then tacticity applied
 # tacticity: mirrored units 2, 4, 6, 8, 10
 # regio=ht; junctions: HT=9
 # sanity: atoms=162/162  bonds=171/171  ok=True

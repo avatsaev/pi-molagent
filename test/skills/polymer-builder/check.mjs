@@ -1,5 +1,5 @@
 // polymer-builder: one check per fixed problem of its script (the problem id is in each description).
-import { writeFileSync, rmSync } from "node:fs";
+import { writeFileSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { PKG, check, assert, run, tempDir, report, fixture, readMol2, dist, angle, volume } from "../lib.mjs";
 
@@ -32,6 +32,27 @@ function units(chain, mono, head, tail, n) {
   return maps;
 }
 const neighbours = (mol, id) => mol.bonds.filter(b => b.a === id || b.b === id).map(b => (b.a === id ? b.b : b.a));
+/** A copy of a mol2 whose atom types are bare elements, as structure-convert writes them; without the bonds in drop. */
+function bareCopy(src, dst, drop = []) {
+  let sec = "";
+  const out = readFileSync(src, "utf8").split("\n").filter(line => {
+    const p = line.trim().split(/\s+/);
+    if (line.startsWith("@<TRIPOS>")) sec = line.trim();
+    return !(sec === "@<TRIPOS>BOND" && p.length >= 4 && drop.some(([a, b]) => +p[1] === a && +p[2] === b));
+  }).map(line => {
+    if (line.startsWith("@<TRIPOS>")) sec = line.trim();
+    const p = line.trim().split(/\s+/);
+    return sec === "@<TRIPOS>ATOM" && p.length >= 6 ? [...p.slice(0, 5), p[5].split(".")[0], ...p.slice(6)].join(" ") : line;
+  });
+  writeFileSync(dst, out.join("\n"));
+  return dst;
+}
+function buildLog(mono, head, tail, n, name, ...extra) {
+  const prefix = join(tmp, name);
+  const r = run("python3", [BUILD, mono, "--head", String(head), "--tail", String(tail), "--n-monomers", String(n),
+                            "--output-prefix", prefix, ...extra]);
+  return { code: r.code, out: r.out + r.err, prefix };
+}
 
 try {
   check("polymer-builder-1", "c5ad: every angle at a junction atom equals the monomer's angle with the removed H", () => {
@@ -103,6 +124,68 @@ try {
   check("polymer-builder-8", "5115: the --help describes the monomer as a .mol2 file only", () => {
     const help = run("python3", [BUILD, "--help"]).out.replace(/\s+/g, " ");
     assert(/monomer the repeat unit, a \.mol2 file/.test(help) && !help.includes("LAMMPS"), help.slice(0, 300));
+  });
+  check("polymer-builder-9", "22b1: a monomer with bare element types gets its junction type from its bonds; a bare N junction builds as before; a carbon that fits no rule stops", () => {
+    const pm6 = buildLog(bareCopy(PM6, join(tmp, "pm6_bare.mol2")), 106, 1, 2, "pm6_bare");
+    assert(pm6.code === 0 && /# polymer type: CONJUGATED/.test(pm6.out), pm6.out.slice(-300));
+    const chain = readMol2(pm6.prefix + ".mol2"), pos = byId(chain), [b] = junctions(chain);
+    const d = dist(pos.get(b.a), pos.get(b.b));
+    assert(Math.abs(d - 1.48) < 0.002, `bare PM6: junction ${d.toFixed(3)} A, 1.48 expected`);
+    const ps = readMol2(PS), n = 4, path = bareCopy(PS, join(tmp, "ps_bare.mol2"));
+    const syn = buildLog(path, 1, 4, n, "ps_bare_syn", "--tacticity", "syn");
+    assert(syn.code === 0 && /# polymer type: VINYL-like/.test(syn.out), syn.out.slice(-300));
+    const maps = units(readMol2(syn.prefix + ".mol2"), ps, 1, 4, n);
+    const signs = maps.map((mp, u) => volume(mp.get(3), mp.get(2), u < n - 1 ? maps[u + 1].get(2) : mp.get(4), mp.get(5)) > 0 ? "+" : "-").join("");
+    assert([...signs].every((s, k) => k === 0 || s !== signs[k - 1]), `bare PS syn gives ${signs}`);
+    // aniline as structure-convert writes it from a pdb: HEAD 13 (H on N7), TAIL 10 (H on C4)
+    const ani = join(tmp, "aniline_bare.mol2");
+    writeFileSync(ani, ["@<TRIPOS>MOLECULE", "aniline", " 14 14 0 0 0", "SMALL", "NO_CHARGES", "", "@<TRIPOS>ATOM",
+      "1 C1 1.3900 0.0000 0.0000 C 1 MOL", "2 C2 0.6950 1.2038 0.0000 C 1 MOL", "3 C3 -0.6950 1.2038 0.0000 C 1 MOL", "4 C4 -1.3900 0.0000 0.0000 C 1 MOL", "5 C5 -0.6950 -1.2038 0.0000 C 1 MOL", "6 C6 0.6950 -1.2038 0.0000 C 1 MOL", "7 N7 2.7900 0.0000 0.0000 N 1 MOL", "8 H2 1.2350 2.1391 0.0000 H 1 MOL", "9 H3 -1.2350 2.1391 0.0000 H 1 MOL", "10 H4 -2.4700 0.0000 0.0000 H 1 MOL", "11 H5 -1.2350 -2.1391 0.0000 H 1 MOL", "12 H6 1.2350 -2.1391 0.0000 H 1 MOL", "13 H7a 3.2950 0.8747 0.0000 H 1 MOL", "14 H7b 3.2950 -0.8747 0.0000 H 1 MOL", "@<TRIPOS>BOND", "1 1 2 un", "2 2 3 un", "3 3 4 un", "4 4 5 un", "5 5 6 un", "6 6 1 un", "7 1 7 un", "8 2 8 un", "9 3 9 un", "10 4 10 un", "11 5 11 un", "12 6 12 un", "13 7 13 un", "14 7 14 un", ""].join("\n"));
+    const n7 = buildLog(ani, 13, 10, 2, "aniline_bare");
+    assert(n7.code === 0 && /# polymer type: MIXED \(HEAD other, TAIL sp2\)/.test(n7.out), n7.out.slice(-300));
+    const stop = buildLog(bareCopy(PS, join(tmp, "ps_bare_pyramidal.mol2"), [[3, 13]]), 1, 4, 2, "ps_bare_pyramidal");
+    assert(stop.code === 1 && /ERROR: cannot tell the hybridization of junction atom 3/.test(stop.out), stop.out.slice(-300));
+  });
+  check("polymer-builder-10", "cfb5, 215f: the overlapping pairs are listed closest first, each with the monomer atom and the unit of both atoms", () => {
+    const pm6 = readMol2(PM6);
+    const r = buildLog(PM6, 106, 1, 2, "pm6_dimer_0", "--junction-dihedral", "0", "--bond-length", "1.54");
+    const lines = [...r.out.matchAll(/^ {4}(\d+)-(\d+): ([\d.]+) Å {2}monomer atom (\d+) \(\S+\) of unit (\d+), monomer atom (\d+) \(\S+\) of unit (\d+)$/gm)];
+    assert(r.code === 0 && /# WARNING: \d+ atom pair/.test(r.out) && lines.length > 1, r.out.slice(-400));
+    const chain = readMol2(r.prefix + ".mol2"), pos = byId(chain), maps = units(chain, pm6, 106, 1, 2);
+    for (const [k, [, ia, ib, d, ma, ua, mb, ub]] of lines.entries()) {
+      assert(maps[ua - 1].get(+ma).id === +ia && maps[ub - 1].get(+mb).id === +ib, `pair ${ia}-${ib} named wrong`);
+      assert(Math.abs(dist(pos.get(+ia), pos.get(+ib)) - d) < 0.002, `pair ${ia}-${ib}: ${d} A listed`);
+      assert(k === 0 || +d >= +lines[k - 1][3], `pair ${ia}-${ib} listed after a farther one`);
+    }
+  });
+  check("polymer-builder-11", "7198: the grid overlap count equals a count over all pairs, and sp3 junctions default to 180 degrees", () => {
+    const r = buildLog(PM6, 106, 1, 5, "pm6_5mer");
+    const got = +(r.out.match(/# WARNING: (\d+) atom pair/) || [0, 0])[1];
+    const at = readMol2(r.prefix + ".mol2").atoms;
+    let all = 0;
+    for (let i = 0; i < at.length; i++) for (let j = i + 1; j < at.length; j++) if (dist(at[i], at[j]) < 0.9) all++;
+    assert(got === all && all > 0, `log counts ${got} pairs, all pairs give ${all}`);
+    const ps = buildLog(PS, 1, 4, 3, "ps_default");
+    assert(/^# building: 3-mer; .*dihedral=180°/m.test(ps.out), ps.out.slice(0, 600));
+  });
+  check("polymer-builder-12", "7a7d: the --seed help names --tacticity atac and --regio random", () => {
+    const help = run("python3", [BUILD, "--help"]).out.replace(/\s+/g, " ");
+    assert(/--seed SEED random seed for --tacticity atac and --regio random/.test(help), help.slice(help.lastIndexOf("--seed"), help.lastIndexOf("--seed") + 120));
+  });
+  check("polymer-builder-13", "0b77: the --junction-dihedral help puts syn's + 180 on the first junction and says where a junction ends", () => {
+    const help = run("python3", [BUILD, "--help"]).out.replace(/\s+/g, " ");
+    const at = help.lastIndexOf("--junction-dihedral JUNCTION_DIHEDRAL");
+    const text = help.slice(at, at + 600);
+    assert(/syn alternately this value \+ 180 and this value from the first junction/.test(text) &&
+           /ends at twice its dihedral as placed plus the target/.test(text), text);
+  });
+  check("polymer-builder-14", "38e9: the log names the junction dihedral as a target and claims no aligned, coplanar or trans junction", () => {
+    for (const [mono, head, tail, name, want] of [[PM6, 106, 1, "pm6_log", "0"], [PS, 1, 4, "ps_log", "180"]]) {
+      const r = buildLog(mono, head, tail, 2, name);
+      assert(r.code === 0 && new RegExp(`^# building: 2-mer; junction target dihedral=${want}°, then tacticity applied$`, "m").test(r.out), r.out.slice(0, 900));
+      const claim = r.out.split("\n").find(line => /aligned|coplanar|trans\b/.test(line));
+      assert(!claim, `${name}: ${claim}`);
+    }
   });
 } finally {
   rmSync(tmp, { recursive: true, force: true });

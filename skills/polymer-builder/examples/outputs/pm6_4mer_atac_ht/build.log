@@ -12,12 +12,12 @@
 # junction atoms: HEAD parent = atom 98 (C, sp2); TAIL parent = atom 2 (C, sp2)
 # polymer type: CONJUGATED (both junction atoms are sp2).
 #   No stereocenter at the junction → iso/syn/atac produce
-#   conformers, not stereoisomers. Use 'iso' for the standard
-#   regioregular head-to-tail coplanar chain; 'syn' for
-#   alternating side-chain orientation; 'atac' for random.
+#   conformers, not stereoisomers: 'iso' gives every junction the
+#   same target dihedral, 'syn' alternates it by 180 degrees,
+#   'atac' draws it at random.
 # tacticity requested: atac
 # junction bond: 1.48 Å, the default for a sp2-sp2 junction
-# building: 4-mer; junctions aligned to dihedral=0° (coplanar) then tacticity applied
+# building: 4-mer; junction target dihedral=0°, then tacticity applied
 # regio=ht; junctions: HT=3
 # sanity: atoms=626/626  bonds=665/665  ok=True
 # junction check: 3 bonds of 1.480-1.480 Å; angles at the junction atoms within 0.00° of the monomer's angles (OK)

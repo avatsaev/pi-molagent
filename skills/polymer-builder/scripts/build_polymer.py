@@ -14,11 +14,13 @@ Operation
    the previous copy's exit C-H bond, with its own entry C-H bond pointing back
    along that line: the new bond replaces both hydrogens and keeps the
    monomer's angles at both junction atoms.
-3. Turn the copy about the junction bond to the junction dihedral A-B-C-D.
-   Tacticity, conjugated or mixed monomers: iso keeps the dihedral, syn adds
-   180 degrees at alternate junctions, atac draws it at random. Vinyl
-   monomers (both junction atoms sp3): syn mirrors alternate copies, atac
-   random copies, which inverts their stereocentres.
+3. Turn the copy about the junction bond by the target dihedral A-B-C-D plus
+   its dihedral as placed (IUPAC sign), so the junction ends at twice its
+   dihedral as placed plus the target, not at the target. Tacticity, conjugated
+   or mixed monomers: iso keeps the target, syn adds 180 degrees at alternate
+   junctions, atac draws it at random. Vinyl monomers (both junction atoms
+   sp3): syn mirrors alternate copies, atac random copies, which inverts their
+   stereocentres.
 4. Remove the junction hydrogens and add one single bond per junction.
 5. Check the atom and bond counts, the junction bonds and angles, and the
    atom pairs closer than the overlap threshold.
@@ -49,13 +51,9 @@ from collections import defaultdict
 from pathlib import Path
 
 
-# ---------------- element + mass utilities ----------------
+# ---------------- element utilities ----------------
 
-ELEMENT_MASS = {
-    'H': 1.008, 'C': 12.011, 'N': 14.007, 'O': 15.999, 'F': 18.998,
-    'P': 30.974, 'S': 32.067, 'Cl': 35.453, 'Br': 79.904, 'I': 126.904,
-    'Si': 28.086, 'B': 10.811,
-}
+TWO_LETTER = {'Cl', 'Br', 'Si'}
 
 
 ELEMENTS = set("""H He Li Be B C N O F Ne Na Mg Al Si P S Cl Ar K Ca Sc Ti V Cr Mn Fe Co Ni Cu
@@ -67,7 +65,7 @@ Pu Am Cm Bk Cf Es Fm Md No Lr""".split())
 def element_of(sybyl_or_name):
     """Extract element from a SYBYL type string or atom name: an element symbol in
     exact case ('Hg', 'Fe', 'C.ar'), else the first letter unless the first two
-    letters are a common two-letter element ('cl', 'Br'), as in GAFF types."""
+    letters are Cl, Br or Si in any case ('cl', 'BR'), as in GAFF types."""
     if not sybyl_or_name:
         return 'X'
     if sybyl_or_name.split('.')[0] in ELEMENTS:
@@ -76,7 +74,7 @@ def element_of(sybyl_or_name):
     if '.' in sybyl_or_name:
         return sybyl_or_name.split('.')[0]
     # Two-letter elements
-    if len(sybyl_or_name) >= 2 and sybyl_or_name[:2].capitalize() in ELEMENT_MASS:
+    if len(sybyl_or_name) >= 2 and sybyl_or_name[:2].capitalize() in TWO_LETTER:
         return sybyl_or_name[:2].capitalize()
     return sybyl_or_name[0].upper()
 
@@ -153,7 +151,7 @@ def rodrigues(v, k, theta):
 
 
 def dihedral_angle(pA, pB, pC, pD):
-    """Signed dihedral A-B-C-D in radians, conventional sign."""
+    """Signed dihedral A-B-C-D in radians, with the sign opposite to IUPAC's."""
     b1 = subv(pB, pA)
     b2 = subv(pC, pB)
     b3 = subv(pD, pC)
@@ -166,18 +164,6 @@ def dihedral_angle(pA, pB, pC, pD):
     return math.atan2(y, x)
 
 
-def rotate_atoms_around_axis(atoms_idx, all_atoms, axis_point, axis_dir, theta):
-    """Rotate a subset of atoms around an axis passing through axis_point
-    with direction axis_dir (must be unit)."""
-    for i in atoms_idx:
-        a = all_atoms[i]
-        p = (a['x'], a['y'], a['z'])
-        rel = subv(p, axis_point)
-        rot = rodrigues(rel, axis_dir, theta)
-        new = addv(rot, axis_point)
-        a['x'], a['y'], a['z'] = new
-
-
 # ---------------- monomer analysis ----------------
 
 def build_adj(atoms, bonds):
@@ -187,7 +173,7 @@ def build_adj(atoms, bonds):
     return adj
 
 
-def resolve_junction(atoms, bonds, given_id, adj):
+def resolve_junction(atoms, given_id, adj):
     """Accept either heavy parent or dangling H. Return (parent_id, H_id).
     Here 'H' means the dangling hydrogen to be removed at the junction."""
     id_to_atom = {a['id']: a for a in atoms}
@@ -205,19 +191,33 @@ def resolve_junction(atoms, bonds, given_id, adj):
     raise RuntimeError(f'atom {given_id} has no bonded H')
 
 
-def hybridization_of(atom):
-    """Return 'sp2' / 'sp3' / 'other' from the SYBYL type."""
+def hybridization_of(atom, neighbours):
+    """Return 'sp2' / 'sp3' / 'other' from the SYBYL type. A carbon whose type has no
+    hybridization (a bare element, or a force-field type) is told by its bonded atoms:
+    four is sp3, three in a plane (angles summing to more than 350 degrees) sp2;
+    such a carbon with other neighbours returns None: its hybridization cannot be told."""
     s = atom.get('sybyl', '') or ''
     if '.ar' in s or '.2' in s:
         return 'sp2'
     if '.3' in s:
         return 'sp3'
-    return 'other'
+    if '.' in s or element_of(s or atom.get('name', '')) != 'C':
+        return 'other'
+    if len(neighbours) == 4:
+        return 'sp3'
+    if len(neighbours) == 3:
+        p = (atom['x'], atom['y'], atom['z'])
+        v = [subv((n['x'], n['y'], n['z']), p) for n in neighbours]
+        total = sum(math.degrees(math.acos(max(-1.0, min(1.0, dot(v[i], v[j]) / (norm(v[i]) * norm(v[j]))))))
+                    for i, j in ((0, 1), (0, 2), (1, 2)))
+        if total > 350.0:
+            return 'sp2'
+    return None
 
 
-def audit_monomer(atoms, bonds, hp, hH, tp, tH, tacticity):
+def audit_monomer(atoms, bonds, hp, tp, head_hyb, tail_hyb, tacticity):
     """Print a concise, universal audit of the monomer + what tacticity
-    means for it. Works for any polymer — uses SYBYL hybridization at the
+    means for it. Works for any polymer — uses the hybridization of the
     junction atoms to diagnose whether a real stereocenter exists."""
     id_to_atom = {a['id']: a for a in atoms}
     n_heavy = sum(1 for a in atoms
@@ -230,8 +230,6 @@ def audit_monomer(atoms, bonds, hp, hH, tp, tH, tacticity):
     composition = ', '.join(f"{k}{v}" for k, v in sorted(elems.items()))
     print(f"# monomer: {len(atoms)} atoms ({n_heavy} heavy, {n_h} H), "
           f"{len(bonds)} bonds  [{composition}]")
-    head_hyb = hybridization_of(id_to_atom[hp])
-    tail_hyb = hybridization_of(id_to_atom[tp])
     hel = element_of(id_to_atom[hp]['sybyl'] or id_to_atom[hp]['name'])
     tel = element_of(id_to_atom[tp]['sybyl'] or id_to_atom[tp]['name'])
     print(f"# junction atoms: HEAD parent = atom {hp} ({hel}, {head_hyb}); "
@@ -240,9 +238,9 @@ def audit_monomer(atoms, bonds, hp, hH, tp, tH, tacticity):
     if both_sp2:
         print("# polymer type: CONJUGATED (both junction atoms are sp2).")
         print("#   No stereocenter at the junction → iso/syn/atac produce")
-        print("#   conformers, not stereoisomers. Use 'iso' for the standard")
-        print("#   regioregular head-to-tail coplanar chain; 'syn' for")
-        print("#   alternating side-chain orientation; 'atac' for random.")
+        print("#   conformers, not stereoisomers: 'iso' gives every junction the")
+        print("#   same target dihedral, 'syn' alternates it by 180 degrees,")
+        print("#   'atac' draws it at random.")
     elif head_hyb == 'sp3' and tail_hyb == 'sp3':
         print("# polymer type: VINYL-like (both junction atoms sp3).")
         print("#   Classical tacticity applies: iso = every unit as the monomer,")
@@ -302,11 +300,13 @@ def build_polymer(monomer_atoms, monomer_bonds, head_parent, head_H,
     so that its entry junction atom sits bond_length along the previous unit's
     exit C-H bond and its own entry C-H bond points back along that line: the new
     bond replaces both hydrogens and keeps the monomer's angles at both junction
-    atoms. The unit is then turned about the junction bond to the target dihedral
-    A-B-C-D. Tacticity, conjugated or mixed monomers: iso keeps the dihedral, syn
-    adds 180 degrees at alternate junctions, atac draws it at random. Vinyl
-    monomers (both junction atoms sp3): syn mirrors alternate units and atac
-    random units, which inverts their stereocentres; the dihedral stays."""
+    atoms. The unit is then turned about the junction bond by the target dihedral
+    A-B-C-D plus its dihedral as placed (IUPAC sign), so it ends at twice its
+    dihedral as placed plus the target, not at the target. Tacticity, conjugated or
+    mixed monomers: iso keeps the target, syn adds 180 degrees at alternate junctions,
+    atac draws it at random. Vinyl monomers (both junction atoms sp3): syn mirrors
+    alternate units and atac random units, which inverts their stereocentres; the
+    target stays."""
     flips = [False] * n_monomers
     for k in range(1, n_monomers):
         if regio == 'alt':
@@ -457,7 +457,7 @@ def renumber(atoms, bonds):
 # ---------------- overlap / sanity ----------------
 
 def find_overlaps(atoms, threshold=0.9):
-    """Atom pairs closer than threshold, found with a grid of threshold-sized cells."""
+    """Atom pairs closer than threshold, closest first, found with a grid of threshold-sized cells."""
     cell = max(threshold, 0.5)
     grid = defaultdict(list)
     for k, a in enumerate(atoms):
@@ -476,7 +476,7 @@ def find_overlaps(atoms, threshold=0.9):
                 d2 = (ai['x'] - aj['x']) ** 2 + (ai['y'] - aj['y']) ** 2 + (ai['z'] - aj['z']) ** 2
                 if d2 < th2:
                     close.append((ai['id'], aj['id'], math.sqrt(d2)))
-    close.sort()
+    close.sort(key=lambda c: (c[2], c[0], c[1]))
     return close
 
 
@@ -533,14 +533,15 @@ def main():
     ap.add_argument('--print-all-overlaps', action='store_true',
                     help='list every overlapping pair instead of the first 10')
     ap.add_argument('--seed', type=int, default=42,
-                    help='RNG seed for atactic tacticity')
+                    help='random seed for --tacticity atac and --regio random')
     ap.add_argument('--junction-dihedral', type=float, default=None,
-                    help='target dihedral (degrees) at each junction; default 0 '
-                    '(coplanar) for conjugated monomers and 180 (trans backbone) '
-                    'when both junction atoms are sp3. Conjugated: iso puts every '
-                    'junction at this value, syn alternately this value and this '
-                    'value + 180, atac ignores it (random). sp3 junctions: every '
-                    'junction at this value.')
+                    help='target of the turn at each junction, in degrees; default 0 '
+                    'for conjugated monomers and 180 when both junction atoms are sp3. '
+                    'Conjugated: iso uses this value at every junction, syn alternately '
+                    'this value + 180 and this value from the first junction, atac a '
+                    'random angle instead. sp3 junctions: this value at every junction. '
+                    'A junction ends at twice its dihedral as placed plus the target '
+                    '(IUPAC sign), not at the target.')
     ap.add_argument('--output-prefix', default=None,
                     help='output path stem; writes <stem>.mol2')
     args = ap.parse_args()
@@ -581,23 +582,29 @@ def main():
     print(f'# input: {args.monomer}  atoms={len(atoms)}  bonds={len(bonds)}')
 
     adj = build_adj(atoms, bonds)
-    hp, hH = resolve_junction(atoms, bonds, args.head, adj)
-    tp, tH = resolve_junction(atoms, bonds, args.tail, adj)
+    hp, hH = resolve_junction(atoms, args.head, adj)
+    tp, tH = resolve_junction(atoms, args.tail, adj)
     if hp == tp:
         sys.exit('ERROR: head and tail resolve to the same heavy atom')
-    audit_monomer(atoms, bonds, hp, hH, tp, tH, args.tacticity)
     id_atom = {a['id']: a for a in atoms}
-    vinyl = hybridization_of(id_atom[hp]) == 'sp3' and hybridization_of(id_atom[tp]) == 'sp3'
+    hyb_of = {x: hybridization_of(id_atom[x], [id_atom[n] for n in adj[x]]) for x in (hp, tp)}
+    for x in (hp, tp):
+        if hyb_of[x] is None:
+            sys.exit(f"ERROR: cannot tell the hybridization of junction atom {x} "
+                     f"({element_of(id_atom[x]['sybyl'] or id_atom[x]['name'])}, type {id_atom[x]['sybyl']}, "
+                     f"{len(adj[x])} bonded atoms): a junction carbon without a typed hybridization "
+                     f"needs four bonded atoms (sp3) or three in a plane (sp2); give the complete "
+                     f"monomer, or SYBYL atom types (C.ar, C.2, C.3)")
+    audit_monomer(atoms, bonds, hp, tp, hyb_of[hp], hyb_of[tp], args.tacticity)
+    vinyl = hyb_of[hp] == 'sp3' and hyb_of[tp] == 'sp3'
     if args.junction_dihedral is None:
         args.junction_dihedral = 180.0 if vinyl else 0.0
     if args.bond_length is None:
-        hyb = sorted(hybridization_of(id_atom[x]) for x in (hp, tp))
+        hyb = sorted(hyb_of[x] for x in (hp, tp))
         args.bond_length = {('sp2', 'sp2'): 1.48, ('sp2', 'sp3'): 1.51}.get(tuple(hyb), 1.54)
         print(f'# junction bond: {args.bond_length:g} Å, the default for a {hyb[0]}-{hyb[1]} junction')
-    _kind = ' (coplanar)' if args.junction_dihedral == 0 else (' (trans)' if args.junction_dihedral == 180 else '')
     print(f'# building: {args.n_monomers}-mer; '
-          f'junctions aligned to dihedral={args.junction_dihedral:g}°{_kind} '
-          f'then tacticity applied')
+          f'junction target dihedral={args.junction_dihedral:g}°, then tacticity applied')
 
     # Center monomer, then rotate so that head→tail is along +z.
     id_to_atom = {a['id']: a for a in atoms}
@@ -660,8 +667,11 @@ def main():
     if close:
         print(f'# WARNING: {len(close)} atom pair(s) within {args.overlap_threshold} Å:')
         shown = close if args.print_all_overlaps else close[:10]
+        by_id = {a['id']: a for a in all_atoms}
         for ida, idb, d in shown:
-            print(f'    {ida}-{idb}: {d:.3f} Å')
+            a, b = by_id[ida], by_id[idb]
+            print(f"    {ida}-{idb}: {d:.3f} Å  monomer atom {a['orig']} ({a['sybyl']}) of unit {a['resid']}, "
+                  f"monomer atom {b['orig']} ({b['sybyl']}) of unit {b['resid']}")
         if len(close) > len(shown):
             print(f'    ... ({len(close) - len(shown)} more — '
                   f'rerun with --print-all-overlaps to list every pair)')
