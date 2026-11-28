@@ -16,57 +16,54 @@ Writes or changes one skill in a separate git working copy, tested against the o
 | `<task_dir>`: the folder of this work, outside the installed package | user | — |
 | `<work_dir>`: the working copy | default | `<task_dir>/work/<name>` |
 | `<test_dir>`: the tests of this skill | default | `<task_dir>/test_folder/<name>` |
+| scheduler, and `<submitter>`, `<account>`, `<partition>`, `<qos>` of a batch job | config | `runner.mode`, `runner.slurm.submitter` (`sbatch` when empty), `runner.slurm.account`, `runner.slurm.default_partition`, `runner.slurm.qos` |
 | delivery: merge and push (package maintainers) or pull request (everyone else) | user | — |
 
 ## Steps
 
 1. Read `references/standard.md`. Every rule in it applies to the new SKILL.md.
-2. Read the problems logged for the skill; the change fixes the open ones the user wants fixed.
+2. Ask the user for `<name>`, the change wanted and `<task_dir>`, and wait for the answer. Read the problems logged for the skill; the change fixes the open ones the user wants fixed.
 
    ```bash
    python3 $MOLAGENT_PKG_ROOT/skills/skill-feedback/scripts/skill_feedback.py summary <name>
    ```
-
-3. Make the working copy on its own branch, with the installed `node_modules` linked in for the tests. `pi update` resets the installed package, so all work happens in the copy.
+3. Make the working copy on its own branch, with the installed `node_modules` linked in for the tests. All later work happens in the copy. A change that needs another skill's change that is not merged yet starts from that skill's branch (`references/variants.md`).
 
    ```bash
    git -C $MOLAGENT_PKG_ROOT worktree add <work_dir> -b skill/<name> && ln -s $MOLAGENT_PKG_ROOT/node_modules <work_dir>/node_modules
    ```
-
-   A change that needs another skill's change that is not merged yet starts from that skill's branch: add `skill/<other_name>` at the end of the `worktree add` command, and deliver the two in that order in step 13.
-4. Run the package tests once before any change and keep the list of failing tests. They take about two minutes: on a cluster, run them as a batch job, and wait for it to finish before step 5, since the tests read the working copy.
+4. Run the package tests once before any change, into `<test_dir>/runs/baseline.txt`, and wait for the run to end before step 5. With `runner.mode` `slurm`, as a batch job that reads a copy of the session's config; leave out `--qos` when `runner.slurm.qos` is empty. With `runner.mode` `local`: `references/variants.md`.
 
    ```bash
-   cd <work_dir> && node --experimental-strip-types test/acceptance.mjs; node test/skills/run.mjs
+   mkdir -p <test_dir>/runs && cp $MOLAGENT_EFFECTIVE_CONFIG <test_dir>/runs/config.json && MOLAGENT_EFFECTIVE_CONFIG=<test_dir>/runs/config.json <submitter> --wait --account=<account> --partition=<partition> --qos=<qos> --time=00:30:00 --output=<test_dir>/runs/baseline.job.out $MOLAGENT_PKG_ROOT/skills/skill-standard/scripts/pkgtests.sh <work_dir> <test_dir>/runs/baseline.txt; echo "EXIT=$?"; tail -1 <test_dir>/runs/baseline.txt
    ```
-
-5. Keep the old version for the comparisons, in `<test_dir>/runs/`: the old SKILL.md, and the old skill's outputs on the test set in `runs/reference/` (`references/sharpen.md`).
+5. For a change to an existing skill, keep the old version for the comparisons in `<test_dir>/runs/`: the old SKILL.md, and the old skill's outputs on the test set in `runs/reference/` (`references/sharpen.md`). A new skill skips this step and step 9.
 
    ```bash
-   mkdir -p <test_dir>/runs && git -C <work_dir> show HEAD:skills/<name>/SKILL.md > <test_dir>/runs/old_SKILL.md
+   git -C <work_dir> show HEAD:skills/<name>/SKILL.md > <test_dir>/runs/old_SKILL.md
    ```
-
-6. Write `<work_dir>/skills/<name>/SKILL.md` in the form of the standard; details needed only in some runs go to `references/`. Change a script only for a logged problem, after the user agrees, and keep the old behaviour unless the new one is shown to be better (`references/sharpen.md`). A new skill also gets its line in `<work_dir>/extension/env-check.ts` → `SKILL_REQUIREMENTS`.
-7. Test until a full run finds no new problem, as `references/sharpen.md` describes: the new skill's outputs equal the reference except where a logged fix changes them; log each problem found at once, with `--found test`; give each fixed problem of a script a permanent check in `<work_dir>/test/skills/<name>/check.mjs`.
+6. Write `<work_dir>/skills/<name>/SKILL.md` in the form of the standard; details needed only in some runs go to `references/`. Change a script only after the user agrees, as `references/sharpen.md` describes. A new skill also gets its line in `<work_dir>/extension/env-check.ts` → `SKILL_REQUIREMENTS`.
+7. Test until a full run finds no new problem, as `references/sharpen.md` describes. The old skill runs with the session's `MOLAGENT_PKG_ROOT`, the installed package; each command of the new skill starts with `export MOLAGENT_PKG_ROOT=<work_dir>;`.
 8. Check the form:
 
    ```bash
    python3 $MOLAGENT_PKG_ROOT/skills/skill-standard/scripts/skill_check.py <work_dir>/skills/<name>
    ```
-
-9. For a change, check that nothing is lost. Pass a token to `--accept=` only after the user agreed to drop it.
+9. For a change, check that nothing is lost, then read the old Steps, Results and Options rows next to the new ones: each instruction, row and default the new text lacks is a `lost` item too.
 
    ```bash
    python3 $MOLAGENT_PKG_ROOT/skills/skill-standard/scripts/skill_check.py <work_dir>/skills/<name> --against <test_dir>/runs/old_SKILL.md
    ```
-
-10. Run the package tests again as in step 4. The failing tests must be the same as before, or fewer.
-11. Write `<test_dir>/report.md`, one page: what changes, the tests and their results, what testing found. Show it to the user with the change, and wait for the answer:
+10. Run the package tests again as in step 4, with `after` in place of `baseline` in its file names, and compare the failing tests:
 
     ```bash
-    git -C <work_dir> diff
+    diff <(grep FAIL <test_dir>/runs/baseline.txt) <(grep FAIL <test_dir>/runs/after.txt)
     ```
+11. Write `<test_dir>/report.md` (`references/sharpen.md`). Show it to the user with the whole change, new files too; ask whether to deliver by merge and push or by pull request, and wait for the answer.
 
+    ```bash
+    git -C <work_dir> add -A && git -C <work_dir> diff --cached
+    ```
 12. Record the logged problems the change fixes (skip when it fixes none), then commit:
 
     ```bash
@@ -76,20 +73,12 @@ Writes or changes one skill in a separate git working copy, tested against the o
     ```bash
     git -C <work_dir> add -A && git -C <work_dir> commit -m "<name>: <change_text>"
     ```
-
-13. Deliver the change. Maintainers merge it into the installed package and push:
+13. Deliver the change the user chose. Merge and push (maintainers); a pull request or a patch: `references/variants.md`.
 
     ```bash
     git -C $MOLAGENT_PKG_ROOT merge --ff-only skill/<name> && git -C $MOLAGENT_PKG_ROOT push
     ```
-
-    Everyone else pushes the branch to their own fork and opens a pull request on GitHub, or writes a patch file and sends it to the maintainers:
-
-    ```bash
-    git -C <work_dir> format-patch -1 -o <work_dir>/..
-    ```
-
-14. Maintainers, once the change is live: run `summary <name>`, which marks the problems fixed; close each with its proof: its permanent check, or for a SKILL.md problem the step that now says it right; then check the skill's log.
+14. Maintainers, once the change is live: close each fixed problem with its proof (`references/sharpen.md`), then check the skill's log.
 
     ```bash
     python3 $MOLAGENT_PKG_ROOT/skills/skill-feedback/scripts/skill_feedback.py close <id> --reason verified --proof "<proof>"
@@ -98,8 +87,7 @@ Writes or changes one skill in a separate git working copy, tested against the o
     ```bash
     python3 $MOLAGENT_PKG_ROOT/skills/skill-feedback/scripts/skill_feedback.py check <name>
     ```
-
-15. Remove the working copy, the branch and the test runs; `<test_dir>/inputs/`, `harness/` and `report.md` stay:
+15. Remove the working copy, the branch and the test runs:
 
     ```bash
     git -C $MOLAGENT_PKG_ROOT worktree remove <work_dir> && git -C $MOLAGENT_PKG_ROOT branch -D skill/<name> && rm -rf <test_dir>/runs
@@ -109,23 +97,34 @@ Writes or changes one skill in a separate git working copy, tested against the o
 
 | printed | next action |
 |---|---|
-| `VERDICT=PASS` | go to the next step |
-| `VERDICT=FAIL` and `FAIL` lines | fix each line, then run the check again |
+| `STATE=SUMMARY …` (step 2) | the totals of the problem lines above it; step 3 |
+| `EXIT=0` and `STATE=DONE` (steps 4, 10) | the `FAIL` lines of the file are the failing tests; go on |
+| `EXIT=3` and `STATE=INCOMPLETE`, or a file whose last line is not `STATE=DONE` (steps 4, 10) | a test suite stopped before its totals, or the job ended early: read the file and the job's output, fix the cause, run the step again |
+| `EXIT=1`, the submitter's error and `tail: cannot open` (no file; steps 4, 10) | the job was refused: show the error to the user, who corrects `runner.slurm`; run the step again |
+| `EXIT=2` and `tail: cannot open` (no file; steps 4, 10) | `pkgtests.sh` found no folder or no `node`: fix what the `ERROR:` line of the job's output names, run the step again |
+| `VERDICT=PASS` (exit 0) | go to the next step |
+| `VERDICT=FAIL` and `FAIL` lines (exit 1) | fix each line, then run the check again |
 | `lost` lines | put each item back, or ask the user whether to drop it and add the dropped ones to `--accept=` |
-| `stale` lines | nothing: the item is in no script, so dropping it is right |
-| `changed default` lines | ask the user; keep the old default unless the scripts changed it |
+| `stale` lines | nothing: the item is in no script |
+| `changed default` lines | ask the user; keep the old default unless the scripts changed it; one the user lets change goes to `--accept=default:<option>` |
 | `accepted` lines | show the list to the user with the change in step 11 |
 | a new output differs from the reference (step 7) | find the cause: a difference no logged fix explains is a problem of the change; log it and fix it |
-| a package test fails that passed in step 4 | find the cause in the change and fix it before step 11 |
+| a `>` line from the diff of step 10: a test fails that passed in step 4 | find the cause in the change and fix it before step 11 |
+| the user asks for changes (step 11) | step 6 |
+| the user declines the change (step 11) | `references/variants.md` |
+| `STATE=FIX_ADDED FIX=… FILE=…` (step 12) | commit |
+| `fatal: Not possible to fast-forward` (exit 128, step 13) | the installed package moved since step 3: `references/variants.md` |
+| `STATE=CLOSED ID=…` (step 14) | close the next problem; after the last, check the log |
+| `STATE=NOT_FOUND` (exit 4, step 14) | the id is wrong: run `summary <name>` and use an id it lists |
 | `STATE=CLEAN` (step 14) | step 15 |
 | `STALE …` lines (exit 6, step 14) | act on each as skill-feedback's Results say, then check again |
-| exit 2 | a path in the command is wrong: fix it |
+| exit 2 and a usage line or `ERROR:` | fix the command, the path or the file as the line says |
 
 ## Options
 
 | option | default | meaning |
 |---|---|---|
-| `--against <old_skill_md>` | — | also list what the new SKILL.md lacks compared with the old one |
+| `--against <old_skill_md>` | — | also list what of the old SKILL.md the new one and its references lack: options, file names, status words, exit codes, numbers outside step numbers, `molagent.json` keys, capital words of code, capital phrases a script prints, the defaults of options both have, Results rows by their status words and exit codes, and conditions that open a step |
 | `--accept=<token>,<token>` | — | items the user agreed to drop; may be given more than once |
 
 ## Outputs

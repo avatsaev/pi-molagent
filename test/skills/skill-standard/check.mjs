@@ -1,10 +1,92 @@
 // skill-standard: one check per fixed problem of its script (the problem id is in each description).
-import { cpSync, readFileSync, writeFileSync, rmSync } from "node:fs";
-import { join } from "node:path";
+import { cpSync, mkdirSync, readFileSync, writeFileSync, rmSync, symlinkSync } from "node:fs";
+import { join, dirname } from "node:path";
 import { PKG, check, assert, run, tempDir, report } from "../lib.mjs";
 
 const CHECKER = join(PKG, "skills", "skill-standard", "scripts", "skill_check.py");
+const PKGTESTS = join(PKG, "skills", "skill-standard", "scripts", "pkgtests.sh");
 const tmp = tempDir("skill-standard");
+
+// A small skill that passes every check: one script that counts the lines of a file.
+const SKILL = (name, { step = "", result = "", nDefault = "3" } = {}) => `---
+name: ${name}
+description: Count the lines of a file. Use when the user says count the lines. Not for converting files (use structure-convert).
+---
+
+# ${name}
+
+Prints the line count of one file.
+
+## Inputs
+
+| input | from | default |
+|---|---|---|
+| \`<file>\`: the file | user | — |
+
+## Steps
+
+1. Ask the user for \`<file>\` and wait for the answer.
+2. Count the lines:
+
+   \`\`\`bash
+   python3 $MOLAGENT_PKG_ROOT/skills/${name}/scripts/count.py <file> --n 3
+   \`\`\`
+${step}
+## Results
+
+| printed | next action |
+|---|---|
+| \`STATE=DONE\` | report the count |
+| \`STATE=EMPTY\` (exit 3) | the file is empty: ask for another file |
+${result}
+## Options
+
+| option | default | meaning |
+|---|---|---|
+| \`--n\` | ${nDefault} | digits shown |
+
+## Outputs
+
+None.
+
+## Limits
+
+| cannot do | use instead |
+|---|---|
+| convert a file | structure-convert |
+`;
+
+const SCRIPT = (extra = "") => `#!/usr/bin/env python3
+import argparse
+import sys
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("file")
+    ap.add_argument("--n", type=int, default=3)
+    a = ap.parse_args()
+    if sum(1 for _ in open(a.file)) == 0:
+        print("STATE=EMPTY")
+        return 3
+    print("STATE=DONE")
+    return 0
+${extra}
+
+if __name__ == "__main__":
+    sys.exit(main())
+`;
+
+/** Write skills/<name>/ of a package of its own; returns the skill folder. */
+function makeSkill(pkg, name, md, script = SCRIPT()) {
+  const dir = join(tmp, pkg, "skills", name);
+  mkdirSync(join(dir, "scripts"), { recursive: true });
+  writeFileSync(join(dir, "SKILL.md"), md);
+  writeFileSync(join(dir, "scripts", "count.py"), script);
+  return dir;
+}
+
+const fails = (out) => out.split("\n").filter(l => l.startsWith("  FAIL  "));
 
 try {
   check("skill-standard-1", "5bb3: --against does not report shell variables or emphasis words of the old text", () => {
@@ -18,6 +100,242 @@ try {
     assert(compared.some(l => l.includes("--dih")), `the comparison did not run:\n${r.out}`);
     const noise = compared.filter(l => /\b(DIH|OUT|IMPORTANT)\b/.test(l));
     assert(noise.length === 0, noise.join("\n"));
+  });
+
+  check("skill-standard-2", "3dce, 34f9: a reason (because, a comma and since), a prohibition inside a line or a table cell, history wording (superseded, motivated the) and a sentence written twice are reported; a 'never' that describes is not", () => {
+    const quiet = makeSkill("p1", "quiet", SKILL("quiet", {
+      step: "3. Report the count; the script never writes a file.\n" }));
+    const r0 = run("python3", [CHECKER, quiet]);
+    assert(r0.code === 0, `a descriptive 'never' was reported:\n${r0.out}`);
+    const dir = makeSkill("p2", "loud", SKILL("loud", {
+      step: "3. Report the count in the chat, because the file may be large.\n" +
+            "4. Report the count; never edit the input file. This skill is superseded by structure-convert.\n" +
+            "5. Ask the user for `<file>` and wait for the answer.\n" +
+            "6. Wait for the job to end, since the tests read the file.\n" +
+            "7. The blank lines motivated the change.\n",
+      result: "| `STATE=BUSY` | do not run it again |\n" }),
+      SCRIPT('\n\ndef busy():\n    print("STATE=BUSY")\n'));
+    const f = fails(run("python3", [CHECKER, dir]).out);
+    for (const want of ["gives a reason ('because')", "says what not to do ('; never edit')",
+                        "says what not to do ('do not run')", "history or narrative ('superseded')",
+                        "gives a reason ('since')", "history or narrative ('motivated the')",
+                        "line 26: the same sentence as SKILL.md line 18"]) {
+      assert(f.some(l => l.includes(want)), `not reported: ${want}\n${f.join("\n")}`);
+    }
+  });
+
+  check("skill-standard-3", "8d1e: an exit code (also through a module constant), NEED lines and a formatted STATE (also set by a conditional expression) of the skill's script that Results lacks are reported; a Results value no script prints is not judged", () => {
+    const dir = makeSkill("p3", "res", SKILL("res", { result: "| `STATE=BOGUS` | step 1 |\n| exit 9 | ask the user |\n" }),
+      SCRIPT('\n\nEXIT_FULL = 6\n\n\ndef bad():\n    sys.exit(5)\n\n\ndef full():\n    sys.exit(EXIT_FULL)\n\n\n' +
+             'def need():\n    print("NEED: a template")\n\n\n' +
+             'def broken(n):\n    s = "BROKEN"\n    print(f"STATE={s}")\n    t = "PARTIAL" if n else "WHOLE"\n    print(f"STATE={t}")\n'));
+    const f = fails(run("python3", [CHECKER, dir]).out);
+    for (const want of ["Results: exit 5, returned by scripts/count.py", "Results: exit 6, returned by scripts/count.py",
+                        "Results: NEED lines, printed by scripts/count.py",
+                        "Results: BROKEN, printed by the scripts, is not covered",
+                        "Results: PARTIAL, printed by the scripts, is not covered"]) {
+      assert(f.some(l => l.includes(want)), `not reported: ${want}\n${f.join("\n")}`);
+    }
+    const reverse = f.filter(l => /BOGUS|exit 9\b|by no script/.test(l));
+    assert(reverse.length === 0, `a Results value no script gives was judged:\n${reverse.join("\n")}`);
+  });
+
+  check("skill-standard-4", "911e: a default other than the script's, an option of another skill's script and a lib path that does not exist are reported", () => {
+    const other = join(tmp, "p4", "skills", "other", "scripts");
+    mkdirSync(other, { recursive: true });
+    writeFileSync(join(other, "other.py"), "import argparse\nargparse.ArgumentParser().add_argument('--only-in-other')\n");
+    const dir = makeSkill("p4", "opts", SKILL("opts", { nDefault: "5", step:
+      "3. Check:\n\n   ```bash\n   python3 $MOLAGENT_PKG_ROOT/skills/opts/scripts/count.py <file> --only-in-other\n" +
+      "   python3 $MOLAGENT_PKG_ROOT/lib/no_such_script.py <file>\n   ```\n" }));
+    const f = fails(run("python3", [CHECKER, dir]).out);
+    for (const want of ["Options: the default of --n is 5; scripts/count.py has 3",
+                        "option --only-in-other is in no script of opts", "path not found: lib/no_such_script.py"]) {
+      assert(f.some(l => l.includes(want)), `not reported: ${want}\n${f.join("\n")}`);
+    }
+  });
+
+  check("skill-standard-5", "site values: an account, partition or qos given as -A, -p or -q, and one inside a script, are reported; a -p inside --wrap and an option of the program srun runs are not", () => {
+    const dir = makeSkill("p5", "site", SKILL("site", { step:
+      "3. Submit:\n\n   ```bash\n   sbatch -A someaccount -p somepartition $MOLAGENT_PKG_ROOT/skills/site/scripts/count.py\n   ```\n" +
+      "4. Pack the results:\n\n   ```bash\n   sbatch --wait --wrap=\"mkdir -p out && echo done\"\n   ```\n" +
+      "5. Run LAMMPS:\n\n   ```bash\n   srun lmp -sf omp -pk omp 4 -in in.lmp\n   ```\n" }),
+      SCRIPT('\n\nACCOUNT = "--account=someaccount"\n'));
+    const f = fails(run("python3", [CHECKER, dir]).out);
+    assert(f.filter(l => l.includes("site value written in the skill")).length === 1,
+           `not 1 site value in SKILL.md:\n${f.join("\n")}`);
+    assert(f.some(l => l.includes("scripts/count.py line") && l.includes("site value written in the script")),
+           `the site value in the script is not reported:\n${f.join("\n")}`);
+  });
+
+  check("skill-standard-6", "a783: --against reports a lost Results row and a lost condition of a step, and not a renumbered step number", () => {
+    const dir = makeSkill("p6", "rows", SKILL("rows", { step: "3. Report the count to the user.\n" }));
+    const old = join(tmp, "p6", "old_SKILL.md");
+    writeFileSync(old, SKILL("rows", {
+      step: "3. For a file with a header, report the count without it.\n",
+      result: "| `STATE=DONE` (exit 3) | report the partial count |\n" }));
+    const r = run("python3", [CHECKER, dir, "--against", old]);
+    const lost = r.out.split("\n").filter(l => /^\s+lost\s/.test(l));
+    assert(lost.some(l => /lost\s+row\s+STATE=DONE\+exit3/.test(l)), `the lost row is not reported:\n${r.out}`);
+    assert(lost.some(l => /lost\s+condition\s+for a file with a header/.test(l)), `the lost condition is not reported:\n${r.out}`);
+    const moved = makeSkill("p7", "steps", SKILL("steps", { step: "3. Report the count that step 2 prints.\n" }));
+    const before = join(tmp, "p7", "old_SKILL.md");
+    writeFileSync(before, SKILL("steps", { step: "3. Report the count that step 7 prints.\n" }));
+    const r2 = run("python3", [CHECKER, moved, "--against", before]);
+    assert(r2.code === 0 && r2.out.includes("nothing lost"), `a renumbered step is reported:\n${r2.out}`);
+  });
+
+  check("skill-standard-7", "8ab8, 13ca, 362c, 2a8e: correct text passes: before the fix in an instruction, an exit code echoed as EXIT=4, since as a time word, after the fix, supersedes, a passive used to, quoted messages, a printed line in a Results cell, never-ending, -pk of LAMMPS, exit 124 of timeout, an exit inside a here-document, a helper's own __main__ exit, an option of grep after a pipe, defaults written \"fast\" and 1,000", () => {
+    const name = "calm";
+    const md = `---
+name: ${name}
+description: Count the lines of a file. Use when the user says count the lines. Not for converting files (use structure-convert).
+---
+
+# ${name}
+
+Prints the line count of one file.
+
+## Inputs
+
+| input | from | default |
+|---|---|---|
+| \`<file>\`: the file | user | — |
+
+## Steps
+
+1. Ask the user for \`<file>\` and wait for the answer. Tell the user: "The job is queued; do not open the output until it ends."
+2. List the problems logged for the skill, since the last release of the package. The count is used to size the box.
+3. Count the lines, then run the count again after the fix; the value of \`--mode\` supersedes the one in the file:
+
+   \`\`\`bash
+   timeout 60 python3 $MOLAGENT_PKG_ROOT/skills/${name}/scripts/count.py <file> --mode fast --steps 1000
+   \`\`\`
+
+4. Write the job file:
+
+   \`\`\`bash
+   bash $MOLAGENT_PKG_ROOT/skills/${name}/scripts/mkjob.sh <file>
+   \`\`\`
+
+5. If it printed "skipped because the file is empty", ask for another file. Count the states with \`count.py <file> | grep --count STATE\`.
+6. Run LAMMPS with OpenMP:
+
+   \`\`\`bash
+   srun lmp -sf omp -pk omp 4 -in in.lmp
+   \`\`\`
+
+7. Run the new check before the fix to see it fail, then after it. Before the fix, run the check once. The check fails before the fix and passes after it. Before the fix, the check named in the proof fails; after it, it passes.
+
+## Results
+
+| printed | next action |
+|---|---|
+| \`STATE=DONE\` | report the count |
+| \`STATE=EMPTY\` (exit 3) | the file is empty: ask for another file |
+| exit 124 | the count took longer than a minute: ask for a smaller file |
+| \`EXIT=4\` | the file cannot be read: ask for another file |
+| WARNING: do not trust counts above 1000 | report the warning to the user |
+
+## Options
+
+| option | default | meaning |
+|---|---|---|
+| \`--mode\` | "fast" | how to count |
+| \`--steps\` | 1,000 | lines read per pass |
+
+## Outputs
+
+None.
+
+## Limits
+
+| cannot do | use instead |
+|---|---|
+| never-ending runs | lammps-run |
+`;
+    const script = `#!/usr/bin/env python3
+import argparse
+import os
+import sys
+
+import helper
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("file")
+    ap.add_argument("--mode", default="fast")
+    ap.add_argument("--steps", type=int, default=1000)
+    a = ap.parse_args()
+    if not os.access(a.file, os.R_OK):
+        return 4
+    if helper.lines(a.file) == 0:
+        print("STATE=EMPTY")
+        return 3
+    print("STATE=DONE")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
+`;
+    const dir = makeSkill("p8", name, md, script);
+    writeFileSync(join(dir, "scripts", "helper.py"),
+      "import sys\n\n\ndef lines(path):\n    return sum(1 for _ in open(path))\n\n\nif __name__ == \"__main__\":\n    sys.exit(5)\n");
+    writeFileSync(join(dir, "scripts", "mkjob.sh"),
+      "#!/bin/bash\ncat > \"$1.job\" <<EOF\n#!/bin/bash\necho running\nexit 7\nEOF\necho \"STATE=DONE\"\n");
+    const r = run("python3", [CHECKER, dir]);
+    assert(r.code === 0, `correct text was reported:\n${r.out}`);
+  });
+
+  check("skill-standard-8", "94b5: a file the check cannot read gives ERROR: and exit 2; an unreadable file outside the skill is left out", () => {
+    const dir = makeSkill("p9", "readme", SKILL("readme"));
+    const r1 = run("python3", [CHECKER, dir, "--against", join(tmp, "p9", "missing.md")]);
+    assert(r1.code === 2 && r1.err.includes("ERROR: cannot read"), `--against a missing file:\n${r1.code}\n${r1.out}${r1.err}`);
+    const r2 = run("python3", [CHECKER, dir, "--against", join(tmp, "p9")]);
+    assert(r2.code === 2 && r2.err.includes("ERROR: cannot read"), `--against a folder:\n${r2.code}\n${r2.out}${r2.err}`);
+    mkdirSync(join(tmp, "p9", "lib"), { recursive: true });
+    symlinkSync(join(tmp, "p9", "nowhere"), join(tmp, "p9", "lib", "dangling.py"));
+    const r3 = run("python3", [CHECKER, dir]);
+    assert(r3.code === 0 && r3.out.includes("VERDICT=PASS"), `a dangling link in lib/:\n${r3.code}\n${r3.out}${r3.err}`);
+    mkdirSync(join(dir, "references", "x.md"), { recursive: true });
+    const r4 = run("python3", [CHECKER, dir]);
+    assert(r4.code === 2 && r4.err.includes("ERROR: cannot read"), `a folder references/x.md:\n${r4.code}\n${r4.out}${r4.err}`);
+  });
+
+  check("skill-standard-9", "8d9f, d04b: pkgtests.sh takes one word per argument, writes the tests' output and ends with STATE=DONE, or STATE=INCOMPLETE and exit 3 when a suite stops before its totals", () => {
+    const env = { PATH: dirname(process.execPath) + ":" + process.env.PATH };
+    const fake = (dir, skills) => {
+      mkdirSync(join(dir, "test", "skills"), { recursive: true });
+      writeFileSync(join(dir, "test", "acceptance.mjs"), 'console.log("  FAIL  A1   a test");\nconsole.log("  1 passed, 1 failed");\n');
+      writeFileSync(join(dir, "test", "skills", "run.mjs"), skills);
+    };
+    const good = join(tmp, "p10", "good"), bad = join(tmp, "p10", "bad");
+    fake(good, 'console.log("skill-x " + (process.argv[2] || "all"));\nconsole.log("1 of 1 skills passed");\n');
+    fake(bad, 'throw new Error("stopped");\n');
+    const out = join(tmp, "p10", "runs", "baseline.txt");
+    const r1 = run("bash", [PKGTESTS, good, out], env);
+    const text = readFileSync(out, "utf8");
+    assert(r1.code === 0 && r1.out.trim().endsWith("STATE=DONE") && text.includes("FAIL  A1") && text.trim().endsWith("STATE=DONE"),
+           `a full run:\n${r1.code}\n${r1.out}${r1.err}\n${text}`);
+    const r2 = run("bash", [PKGTESTS, good, out, "skill-x"], env);
+    const one = readFileSync(out, "utf8");
+    assert(r2.code === 0 && !one.includes("== acceptance") && one.includes("skill-x skill-x"), `one skill:\n${r2.out}\n${one}`);
+    const r3 = run("bash", [PKGTESTS, bad, out], env);
+    assert(r3.code === 3 && r3.out.trim().endsWith("STATE=INCOMPLETE"), `a suite that stops:\n${r3.code}\n${r3.out}${r3.err}`);
+    const r4 = run("bash", [PKGTESTS, good], env);
+    assert(r4.code === 2 && r4.err.includes("ERROR: usage"), `no output file:\n${r4.code}\n${r4.err}`);
+  });
+
+  check("skill-standard-10", "9237: --against reads an exit code written as NAME_EXIT=<n>, in a Results row and in the text", () => {
+    const md = SKILL("echoed", { result: "| `RUN_EXIT=4` | the file cannot be read: ask for another file |\n" +
+                                         "| `RUN_EXIT=5` | the file is too large: ask for another file |\n" })
+      .replace("| `STATE=EMPTY` (exit 3) |", "| `STATE=EMPTY`, `RUN_EXIT=3` |");
+    const dir = makeSkill("p11", "echoed", md);
+    const old = join(tmp, "p11", "old_SKILL.md");
+    writeFileSync(old, SKILL("echoed", { result: "| exit 4 or exit 5 | ask for another file |\n" }));
+    const r = run("python3", [CHECKER, dir, "--against", old]);
+    assert(r.out.includes("nothing lost"), `an exit code written as RUN_EXIT=<n> was reported lost:\n${r.out}`);
   });
 } finally {
   rmSync(tmp, { recursive: true, force: true });

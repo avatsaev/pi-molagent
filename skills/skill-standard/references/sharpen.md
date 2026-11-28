@@ -8,12 +8,13 @@ Everything of one skill's tests lives in `<task_dir>/test_folder/<name>/`:
 
 | path | content |
 |---|---|
-| `inputs/` | the test files: copies, never the user's originals |
+| `inputs/` | the test files: copies of the users' files, and files made on purpose |
 | `harness/` | the test scripts |
 | `runs/reference/` | the old skill's outputs (step 5) |
 | `runs/run1/`, `runs/run2/`, … | the output of each full test run |
 | `runs/old_SKILL.md` | the old SKILL.md (step 5) |
 | `report.md` | one page: what changes, the tests and their results, what testing found |
+| `declined.diff` | a change the user declined (`references/variants.md`) |
 
 `<task_dir>/test_folder/common/` holds what all skills share, such as the batch-job scripts. After delivery, only `inputs/`, `harness/` and `report.md` stay.
 
@@ -27,7 +28,7 @@ Everything of one skill's tests lives in `<task_dir>/test_folder/<name>/`:
 
 ## Reference outputs
 
-Before any change, run the old skill on every input: its scripts at `HEAD`, called the way the old SKILL.md calls them. Keep the outputs in `runs/reference/`. After the change, run the new skill the way the new SKILL.md calls it, on the same inputs, and compare: files byte for byte, or field by field where a file holds a time or a path. Every difference is the effect of a logged fix, named in `report.md`, or a problem of the change.
+Before any change, run the old skill on every input: its scripts at `HEAD`, called the way the old SKILL.md calls them. Keep the outputs in `runs/reference/`. After the change, run the new skill the way the new SKILL.md calls it, with `MOLAGENT_PKG_ROOT` as step 7 says, on the same inputs, and compare: files byte for byte, or field by field where a file holds a time or a path. Every difference is the effect of a logged fix, named in `report.md`, or a problem of the change.
 
 ## Old and new behaviour
 
@@ -42,7 +43,17 @@ Every claim of the skill gets an independent check: a second program that reads 
 
 ## The test script
 
-One script runs every input through every case, compares, and writes one line per result: input, case, pass or fail, the difference. It runs as a batch job and is run again in full after each round of fixes.
+One script runs every input through every case, compares, and writes one line per result: input, case, pass or fail, the difference. Its first line is `#!` and the interpreter; it takes one word per argument and writes into the run folder it is given. It runs again in full after each round of fixes, into a new `runs/run<n>/`. With `runner.mode` `slurm` it runs as a batch job with the values of step 4:
+
+```bash
+mkdir -p <test_dir>/runs/run<n> && cp $MOLAGENT_EFFECTIVE_CONFIG <test_dir>/runs/run<n>/config.json && cd <test_dir>/harness && MOLAGENT_EFFECTIVE_CONFIG=<test_dir>/runs/run<n>/config.json <submitter> --wait --account=<account> --partition=<partition> --qos=<qos> --time=02:00:00 --output=<test_dir>/runs/run<n>/job.out <test_dir>/harness/<test_script> <test_dir>/runs/run<n>
+```
+
+With `runner.mode` `local`:
+
+```bash
+mkdir -p <test_dir>/runs/run<n> && chmod +x <test_dir>/harness/<test_script> && cd <test_dir>/harness && <test_dir>/harness/<test_script> <test_dir>/runs/run<n> > <test_dir>/runs/run<n>/job.out 2>&1
+```
 
 ## Each failure
 
@@ -53,8 +64,24 @@ One script runs every input through every case, compares, and writes one line pe
 | a mistake of the test script | fix the test script |
 | an input that is itself broken | keep it when the skill must refuse it clearly; else drop it |
 
-Stop when a full run finds no new problem of the skill.
-
 ## Permanent checks
 
 Each fixed problem of a script gets a check in `test/skills/<name>/check.mjs`: a short test that fails on the old behaviour and passes with the fix, with the problem's id in its description. It uses `test/skills/lib.mjs` (`check`, `assert`, `run`, `tempDir`, `report`), writes only into temporary folders and removes them. `node test/skills/run.mjs` runs the checks of every skill, `node test/skills/run.mjs <name>` those of one. The proof of a verified problem names its check; for a problem of the SKILL.md text, the step that now says it right.
+
+A new check fails on the old code: run it once in a copy of `HEAD`, before the change is committed, with the new `check.mjs` in it. Its lines in `old_copy.txt` read `FAIL`; in `<work_dir>` they read `PASS`. Make the copy:
+
+```bash
+git -C <work_dir> worktree add --detach <test_dir>/runs/old_copy HEAD && mkdir -p <test_dir>/runs/old_copy/test/skills/<name> && cp <work_dir>/test/skills/<name>/check.mjs <test_dir>/runs/old_copy/test/skills/<name>/
+```
+
+Run the skill's checks there as a batch job, as in step 4, then remove the copy:
+
+```bash
+cp $MOLAGENT_EFFECTIVE_CONFIG <test_dir>/runs/config.json && MOLAGENT_EFFECTIVE_CONFIG=<test_dir>/runs/config.json <submitter> --wait --account=<account> --partition=<partition> --qos=<qos> --time=00:30:00 --output=<test_dir>/runs/old_copy.job.out $MOLAGENT_PKG_ROOT/skills/skill-standard/scripts/pkgtests.sh <test_dir>/runs/old_copy <test_dir>/runs/old_copy.txt <name>; git -C <work_dir> worktree remove --force <test_dir>/runs/old_copy
+```
+
+With `runner.mode` `local`:
+
+```bash
+bash $MOLAGENT_PKG_ROOT/skills/skill-standard/scripts/pkgtests.sh <test_dir>/runs/old_copy <test_dir>/runs/old_copy.txt <name>; git -C <work_dir> worktree remove --force <test_dir>/runs/old_copy
+```
