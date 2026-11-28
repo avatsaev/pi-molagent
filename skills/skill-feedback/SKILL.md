@@ -100,7 +100,7 @@ Writes and reads the user's problem log: one file per problem in `~/.pi/agent/sk
 | `--repair` | off | `check`: add missing fields to old records and rewrite INDEX.md; no value changes |
 | `--out` | — | file that `export` writes |
 | `--all` | off | `export` also writes fixed and closed problems |
-| `--package` | the installed package | `summary`, `check`: package whose skills and `fixes.md` files are read · `fixed`: package copy that holds the change |
+| `--package` | the installed package | `summary`, `check`, `close`: package whose skills and `fixes.md` files are read · `fixed`: package copy that holds the change |
 | `--ids`, `--error`, `--change` | — | `fixed` (developers): ids of the logged problems the change fixes (required, each a logged problem of that skill), the error text it removes, one sentence of at most 400 characters on what changed |
 
 ## Outputs

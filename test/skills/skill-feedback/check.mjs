@@ -80,6 +80,14 @@ try {
       JSON.stringify(after));
     assert(!f.out.split("\n").some(l => l.startsWith("OLD ") || l.startsWith("INDEX ")), f.out);
   });
+  check("skill-feedback-9", "3d72: close --reason verified works right after fixed, with no summary between", () => {
+    const id = idOf(add("Ninth problem.").out);
+    assert(fb("fixed", SK, "--change", "ninth change", "--ids", id, "--package", pkg).code === 0, "fixed failed");
+    git("add", "-A"); git("commit", "-qm", "fix 9");
+    const r = fb("close", id, "--reason", "verified", "--proof", "Check 9 passes.", "--package", pkg);
+    assert(r.code === 0 && rec(id).status === "closed" && rec(id).fixed_by.startsWith("F-"),
+      `exit ${r.code}: ${r.err} ${JSON.stringify(rec(id))}`);
+  });
 } finally {
   rmSync(root, { recursive: true, force: true });
 }

@@ -8,7 +8,8 @@ script rewrites <log>/<skill>/INDEX.md and <log>/INDEX.md from the records.
   add <skill> --type T --problem P --fix F [--found use|test] [--command C] [--error E] [--project D] [--model M]
   seen <id> [--error E]
   summary [<skill>] [--package DIR]   problems not closed; marks those the package has fixed
-  close <id> --reason R [--proof P]   verified (needs --proof; fixed problems only), not-a-problem, duplicate
+  close <id> --reason R [--proof P] [--package DIR]   verified (needs --proof; fixed problems only),
+                                      not-a-problem, duplicate
   check [<skill>] [--repair] [--package DIR]   stale or broken entries, of one skill or all; --repair adds
                                       missing fields and rewrites INDEX.md
   export --out FILE [<skill>] [--all]
@@ -329,6 +330,7 @@ def cmd_summary(a):
 
 def cmd_close(a):
     rec = find(a.id)
+    apply_fixes(a.package, [rec])
     reason = "verified" if a.reason == "confirmed" else a.reason
     proof = checked("proof", a.proof)
     if reason == "verified":
@@ -519,6 +521,7 @@ def main():
     p.add_argument("id")
     p.add_argument("--reason", required=True, choices=REASONS)
     p.add_argument("--proof", default="", help="one sentence: how the fix was checked, or why it is no problem")
+    p.add_argument("--package", default=PKG, help="package whose fixes.md files are read")
     p = sub.add_parser("check", help="list stale or broken entries of the log")
     p.add_argument("skill", nargs="?", help="only this skill's folder")
     p.add_argument("--repair", action="store_true", help="add missing fields and rewrite INDEX.md")
