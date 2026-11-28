@@ -48,7 +48,7 @@ Date: 2026-05-11
 ### Gotcha: refactoring working internals instead of adding a driver
 Symptom: Asked to make opls-pipeline fully automatic; instead patched `03_fragment_v2.py` (BFS-reorder), `08b_build_trimer.py` (3 rewrites), `12_stitch_v2.py`. The BFS "fix" passed its own IEICO-4F test but silently broke PM6 trimer for 5 hours.
 Cause: Conflated "automate the pipeline" with "rewrite the pipeline internals"; touched validated code that wasn't part of the task.
-Rule: Separate "what must change" from "what already works". For automation requests, add a NEW orchestrator/driver on top; do NOT refactor downstream scripts whose contracts are validated. If a working script genuinely needs a change, add it as an opt-in flag (default OFF) and rerun the FULL previously-passing test set. Applies equally to opls-pipeline, ligpargen-from-mol, structure-analyze, image-to-smiles.
+Rule: Prove every change to a skill's scripts by identical output on the full previously-passing test set (old and new code, same inputs) before it is used. A change that alters an output is a bug of the change until a logged fix explains it.
 Date: 2026-04-21
 
 ### Gotcha: stale-snapshot LAMMPS/Colvars/PLUMED syntax from training data

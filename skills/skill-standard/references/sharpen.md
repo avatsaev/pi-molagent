@@ -32,10 +32,14 @@ Before any change, run the old skill on every input: its scripts at `HEAD`, call
 
 ## Old and new behaviour
 
-1. A script changes only for a logged problem that a real input shows and an independent check confirms.
-2. The old and the new script run on the same inputs; every difference in their results comes from the fix.
-3. A second independent check shows that the new result is right.
-4. When the new result is not clearly better, the old behaviour stays: close the problem as `not-a-problem`, with the reason as its proof.
+A script changes for one of two reasons:
+
+| reason | proof |
+|---|---|
+| a logged problem that a real input shows and an independent check confirms | the old and the new script run on the same inputs; every difference comes from the fix; a second independent check shows the new result is right |
+| Reuse (`references/standard.md`): a step moves to its owner skill, scripts that always run together become one, a copied reader becomes `molio` | the old and the new code give the same output files, or the same numbers where a file holds a time or a path, on every input of the test set |
+
+When the new result of a fix is not clearly better, the old behaviour stays: close the problem as `not-a-problem`, with the reason as its proof. A Reuse change that alters an output is a problem of the change: find the cause and fix it.
 
 ## What to compare with
 

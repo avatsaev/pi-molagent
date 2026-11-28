@@ -337,6 +337,23 @@ if __name__ == "__main__":
     const r = run("python3", [CHECKER, dir, "--against", old]);
     assert(r.out.includes("nothing lost"), `an exit code written as RUN_EXIT=<n> was reported lost:\n${r.out}`);
   });
+  check("skill-standard-11", "reuse: a structure-file reader, an obabel call and a script named like another skill's are reported; a message that names obabel is not", () => {
+    const dir = makeSkill("p12", "copies", SKILL("copies"), SCRIPT('\n\ndef read_mol2(path):\n    return open(path).read()\n'));
+    writeFileSync(join(dir, "scripts", "prep.sh"), '#!/bin/bash\necho "obabel is missing"\nobabel -ipdb in.pdb -omol2 -O out.mol2\n');
+    const other = makeSkill("p12", "other", SKILL("other"));
+    const f = fails(run("python3", [CHECKER, dir]).out);
+    for (const want of ["reuse: scripts/count.py defines read_mol2", "reuse: scripts/prep.sh runs OpenBabel",
+                        "reuse: scripts/count.py has the same name as other's"]) {
+      assert(f.some(l => l.includes(want)), `not reported: ${want}\n${f.join("\n")}`);
+    }
+    assert(f.filter(l => l.includes("runs OpenBabel")).length === 1, `obabel reported more than once:\n${f.join("\n")}`);
+    writeFileSync(join(other, "scripts", "count.py"), SCRIPT());
+    rmSync(join(tmp, "p12", "skills", "other"), { recursive: true, force: true });
+    writeFileSync(join(dir, "scripts", "count.py"), SCRIPT());
+    writeFileSync(join(dir, "scripts", "prep.sh"), '#!/bin/bash\necho "obabel is missing"\n');
+    const clean = run("python3", [CHECKER, dir]).out;
+    assert(!clean.includes("reuse:"), `clean scripts reported:\n${clean}`);
+  });
 } finally {
   rmSync(tmp, { recursive: true, force: true });
 }

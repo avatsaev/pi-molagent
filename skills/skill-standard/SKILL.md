@@ -42,7 +42,7 @@ Writes or changes one skill in a separate git working copy, tested against the o
    ```bash
    git -C <work_dir> show HEAD:skills/<name>/SKILL.md > <test_dir>/runs/old_SKILL.md
    ```
-6. Write `<work_dir>/skills/<name>/SKILL.md` in the form of the standard; details needed only in some runs go to `references/`. Change a script only after the user agrees, as `references/sharpen.md` describes. A new skill also gets its line in `<work_dir>/extension/env-check.ts` → `SKILL_REQUIREMENTS`.
+6. Write `<work_dir>/skills/<name>/SKILL.md` in the form of the standard; details needed only in some runs go to `references/`. Make the scripts follow Reuse in `references/standard.md`: each step another skill owns calls that skill's script, and the skill has one script per job. Show the user the planned script changes and wait for the answer; then change them as `references/sharpen.md` describes. A new skill also gets its line in `<work_dir>/extension/env-check.ts` → `SKILL_REQUIREMENTS`.
 7. Test until a full run finds no new problem, as `references/sharpen.md` describes. The old skill runs with the session's `MOLAGENT_PKG_ROOT`, the installed package; each command of the new skill starts with `export MOLAGENT_PKG_ROOT=<work_dir>;`.
 8. Check the form:
 
@@ -143,5 +143,4 @@ Writes or changes one skill in a separate git working copy, tested against the o
 | cannot do | use instead |
 |---|---|
 | log a problem with a skill | skill-feedback |
-| rewrite a working script beyond a logged problem | ask the user; add a driver script on top |
 | run the skill being changed | that skill itself |

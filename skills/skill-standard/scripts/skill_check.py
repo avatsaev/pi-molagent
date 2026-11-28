@@ -7,7 +7,9 @@ Usage:
       history, a sentence written twice, site values, also in the scripts); that every
       script, lib path and option the skill names exists in the scripts it runs, with the
       scripts' defaults; that Results holds every exit code, STATE, VERDICT and NEED of
-      the skill's scripts
+      the skill's scripts; the reuse rules of the standard: a structure-file reader or
+      writer, or an OpenBabel call, outside structure-convert, and a script that has the
+      same name as a script of another skill
   skill_check.py SKILL_DIR --against OLD_SKILL_MD [--accept=TOKEN[,TOKEN...]]
       also: every option, file name, status word, exit code, number (step numbers
       left out), default, Results row, printed phrase and condition that opens a step
@@ -708,6 +710,41 @@ def option_rules(name, skill_dir, root, blocks_all, spans, rows, pool, known, pr
                 opt, cell, defaults[opt][0][1], ", ".join(sorted({repr(v) for v in vals}))))
 
 
+# Reuse: steps owned by structure-convert (references/standard.md, Reuse).
+OWNER_IO = "structure-convert"
+IO_DEF = re.compile(r"^\s*def\s+((?:read|parse|load|write)_?(?:mol2|sdf|pdb|xyz|lammps|lmp|data|dump|poscar|cif|gro)\w*)\s*\(", re.M)
+# a call of the obabel program or an import of the OpenBabel module; a word in a message is no call
+OBABEL = re.compile(r"(?:^|[;&|(`]|\$\(|\bthen|\bdo)\s*obabel\s+-|\b(?:from|import)\s+(?:openbabel|pybel)\b")
+SHARED_NAMES = {"__init__.py"}
+QUOTES = ('"' * 3, "'" * 3)
+
+
+def code_lines(text):
+    """Lines of a script that are not blank, a comment or a docstring delimiter."""
+    return [ln for ln in text.split("\n")
+            if ln.strip() and not ln.strip().startswith("#") and not ln.strip().startswith(QUOTES)]
+
+
+def reuse_rules(name, skill_dir, root, probs):
+    """A step another skill owns, done here; a script name another skill also uses."""
+    if name != OWNER_IO:
+        for rel, text in sorted(skill_files(skill_dir).items()):
+            for f in IO_DEF.findall(text):
+                probs.append("reuse: %s defines %s; read and write structure files with %s's molio"
+                             % (rel, f, OWNER_IO))
+            if any(OBABEL.search(ln) for ln in code_lines(text)):
+                probs.append("reuse: %s runs OpenBabel; convert with %s's convert.py" % (rel, OWNER_IO))
+    mine = {os.path.basename(r) for r in skill_files(skill_dir)}
+    skills = os.path.join(root, "skills")
+    for other in sorted(os.listdir(skills)) if os.path.isdir(skills) else []:
+        od = os.path.join(skills, other)
+        if other == name or not os.path.isdir(os.path.join(od, "scripts")):
+            continue
+        for f in sorted((mine & {os.path.basename(r) for r in skill_files(od)}) - SHARED_NAMES):
+            probs.append("reuse: scripts/%s has the same name as %s's; call %s's script, "
+                         "or name this one for what it does" % (f, other, other))
+
+
 def check_skill(skill_dir, index):
     name = os.path.basename(os.path.normpath(skill_dir))
     path = os.path.join(skill_dir, "SKILL.md")
@@ -872,6 +909,7 @@ def check_skill(skill_dir, index):
         spans += [s for ln, c in zip(rl, scan(rl)[0]) if not c for s in INLINE.findall(ln)]
     option_rules(name, skill_dir, root, code_all, spans, rows, pool, index.options, probs)
     site_rules(skill_dir, probs)
+    reuse_rules(name, skill_dir, root, probs)
     return name, probs
 
 
