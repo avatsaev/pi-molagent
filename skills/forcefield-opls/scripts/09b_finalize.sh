@@ -1,5 +1,5 @@
 #!/bin/bash
-# 09b_finalize.sh — Phase B of opls-pipeline. Run AFTER all LigParGen SLURM
+# 09b_finalize.sh — Phase B of forcefield-opls. Run AFTER all LigParGen SLURM
 # jobs (submitted by 09_run_pipeline.sh) have completed.
 #
 # Per molecule:

@@ -36,7 +36,6 @@ Do NOT use when:
 
 Superseded skills — do not invoke them for charges:
 - `dft-charges` (single molecule, SP only, required an existing `final.lmp`).
-- `opls-pipeline` step 11 (`07_charges_from_log.py`, N-mer → one repeat unit).
 
 ## Dependencies
 

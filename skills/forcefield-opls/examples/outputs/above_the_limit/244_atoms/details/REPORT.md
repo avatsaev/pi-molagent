@@ -8,7 +8,7 @@ Generated 2026-11-27 14:57 UTC by the `forcefield-opls` skill.
 
 | | |
 |---|---|
-| input | `$MOLAGENT_PKG_ROOT/skills/opls-pipeline/examples/inputs/IEICO-4F.mol2` |
+| input | `$MOLAGENT_PKG_ROOT/skills/forcefield-opls/examples/inputs/IEICO-4F.mol2` |
 | input size | 244 atoms (130 heavy), C114H114F4N4O4S4 |
 | input sha256 | `c6c6c4edf5c07240…` |
 | mode | AS-IS — the input file was parameterized exactly as given |

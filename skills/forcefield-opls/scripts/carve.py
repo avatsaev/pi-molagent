@@ -23,7 +23,7 @@ from plan import parse_mol2_atoms  # noqa: E402
 
 
 def carve(design_path, workdir):
-    opls = Path(__file__).resolve().parent.parent.parent / "opls-pipeline" / "scripts"
+    opls = Path(__file__).resolve().parent
     design = json.loads(Path(design_path).read_text())
     work = Path(workdir)
     src = design["input_mol2"]

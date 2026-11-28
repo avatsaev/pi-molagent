@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { PKG, check, assert, run, tempDir, report, fixture } from "../lib.mjs";
 
 const DESCRIBE = join(PKG, "skills", "structure-analyze", "scripts", "describe_molecule.py");
-const Y6 = join(PKG, "skills", "opls-pipeline", "examples", "inputs", "y6.mol2");
+const Y6 = join(PKG, "skills", "forcefield-opls", "examples", "inputs", "y6.mol2");
 const tmp = tempDir("structure-analyze");
 
 /** A mol2 from element symbols and bonds; coordinates are not read by the analysis. */

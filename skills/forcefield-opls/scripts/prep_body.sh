@@ -39,7 +39,7 @@ SCRIPTS="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)" || {
 SKILLS_ROOT="$(cd -- "$SCRIPTS/../.." && pwd)" || {
     echo "ERROR: the skill package is not reachable from $(hostname): $SCRIPTS/../.." >&2
     exit 5; }
-LIGPAR="$SKILLS_ROOT/ligpargen-from-mol/scripts"
+LIGPAR="$SCRIPTS"
 mkdir -p "$PREPD" "$LOGS" || { echo "ERROR: cannot write into $OUTDIR" >&2; exit 2; }
 exec > >(tee -a "$LOGS/prep.log") 2>&1
 echo "=== prep start: $(date -u +%FT%TZ) on $(hostname) ==="
@@ -49,7 +49,7 @@ set_state() { printf '%s\n' "$1" > "$OUTDIR/.job/STATE"
               printf '%s\n' "${2:-}" > "$OUTDIR/.job/STATE.detail"; }
 fail() { echo ""; echo "FAILED: $1"; set_state FAILED "$1"; exit 1; }
 
-[ -f "$LIGPAR/mol_to_smiles.sh" ] || fail "the ligpargen-from-mol skill is missing from this package:
+[ -f "$LIGPAR/mol_to_smiles.sh" ] || fail "mol_to_smiles.sh is missing from this skill:
    expected $LIGPAR/mol_to_smiles.sh
    Do not substitute a script of your own. Report this."
 

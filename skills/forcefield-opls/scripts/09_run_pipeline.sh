@@ -91,12 +91,12 @@ if [ -z "$INPUT" ] || [ -z "$WORKDIR" ]; then
 fi
 
 # Resolve skill paths relative to this script's location inside the molagent
-# package: skills/opls-pipeline/scripts/09_run_pipeline.sh
+# package: skills/forcefield-opls/scripts/09_run_pipeline.sh
 #   SCRIPTS       -> .
 #   SKILLS_ROOT   -> ../..  (the skills/ directory)
 SCRIPTS="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SKILLS_ROOT="$(cd "$SCRIPTS/../.." && pwd)"
-LIGPAR_SKILL="$SKILLS_ROOT/ligpargen-from-mol/scripts"
+LIGPAR_SKILL="$SCRIPTS"
 POLY_BUILDER="$SKILLS_ROOT/polymer-builder/scripts/build_polymer.py"
 
 mkdir -p "$WORKDIR"

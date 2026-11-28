@@ -10,7 +10,7 @@ bash "$S" run <outdir>
 bash "$S" neutralize <outdir>                                        # runs that ended NEEDS_DECISION
 ```
 
-Each folder keeps `final.lmp`, `details/final.mol2` and `details/REPORT.md` of its run, and `prep.json` for the pdb input; paths are written as `<OUTDIR>`, `$MOLAGENT_PKG_ROOT` and `$HOME`. The mol2 inputs are in `opls-pipeline/examples/inputs/`, the pdb in `inputs/`.
+Each folder keeps `final.lmp`, `details/final.mol2` and `details/REPORT.md` of its run, and `prep.json` for the pdb input; paths are written as `<OUTDIR>`, `$MOLAGENT_PKG_ROOT` and `$HOME`. `above_the_limit/273_atoms` and `whole_vs_fragmented_y6` keep `final.lmp` and `details/final.mol2` only. The inputs are in `inputs/`.
 
 | folder | input | options | route | leftover spread |
 |---|---|---|---|---|
@@ -26,6 +26,9 @@ Each folder keeps `final.lmp`, `details/final.mol2` and `details/REPORT.md` of i
 | `chain_scaling/n5` | `pm6.mol2` | `--n-monomers 5`, 782 atoms | STANDIN: 158, 146 atoms | −0.1618 e |
 | `above_the_limit/208_atoms` | `bo.mol2`, 208 atoms | — | FRAGMENTED, bridge radius 8: 142, 35, 35, 172, 172 atoms | −0.0301 e |
 | `above_the_limit/244_atoms` | `IEICO-4F.mol2`, 244 atoms | — | FRAGMENTED, several bridges: 140, 54, 54, 173, 170 atoms | −0.1378 e |
+| `above_the_limit/273_atoms` | `SF-PDI2.mol2`, 273 atoms | — | FRAGMENTED, bridge radius 4: 118, 157, 153 atoms | −0.0770 e |
+| `whole_vs_fragmented_y6/whole` | `y6.mol2`, 187 atoms | — | WHOLE | — |
+| `whole_vs_fragmented_y6/fragmented` | `y6.mol2` | `--max-fragment-atoms 160` | FRAGMENTED, bridge radius 8: 157, 32, 169 atoms | — |
 
 Every `final.lmp` passes the verification shown in its `REPORT.md`.
 
@@ -33,7 +36,7 @@ Every `final.lmp` passes the verification shown in its `REPORT.md`.
 
 | comparison | result |
 |---|---|
-| whole vs fragmented route | every atom, bond, angle, dihedral and improper instance has the same parameters (`TOTAL_INSTANCE_MISMATCHES=0` from `opls-pipeline/scripts/bench_whole_vs_fragmented.py`); charges differ by up to 0.05 e, as they are computed per fragment |
+| whole vs fragmented route | every atom, bond, angle, dihedral and improper instance has the same parameters (`TOTAL_INSTANCE_MISMATCHES=0` from `scripts/bench_whole_vs_fragmented.py`, pm6 and y6); charges differ by up to 0.05 e, as they are computed per fragment; single points with `whole_vs_fragmented/sp.in` (`lmp -in sp.in -var datafile <final.lmp> -var logtag <tag>`) differ in E_coul only: pm6 9.78154653 vs 9.36447482, y6 10.70694323 vs 10.45488533 kcal/mol |
 | chain length 1, 2, 3, 5 | the same coefficient sets as the whole run of the monomer: 24 atom, 41 bond, 82 angle, 141 dihedral, 22 improper types |
 | mol2 vs pdb input | identical files; OpenBabel perceived the pdb's bond orders, the user confirmed them with `--confirm-perceived`, and `prep.json` records `"bond_orders": "perceived"` |
 | `cvff` vs `harmonic` impropers | `cvff` keeps LigParGen's K, d, n; `harmonic` sets K = 86.6, or 136.4 when one of the four atoms is O, and χ0 = 0; 22 improper types each |

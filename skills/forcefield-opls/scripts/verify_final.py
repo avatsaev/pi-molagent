@@ -4,7 +4,7 @@ verify_final.py <outdir>
 
 The gate that ends every run. Six checks. Any failure quarantines the outputs.
 
-This is the logic that opls-pipeline/SKILL.md steps 8-9 asked the model to run
+This is the logic that the model used to run
 by eye across a dozen shell commands. Doing it by eye is how a bad force field
 gets handed over: `grep -c "^Masses"` returns 0 on a perfectly good file because
 VMD/TopoTools writes six of the eleven section headers with a LEADING SPACE, and
@@ -78,7 +78,7 @@ def crosscheck_ligpargen(work, final_lmp, improper_style):
     raw = work / "whole.lammps.lmp"
     if not raw.is_file():
         return None
-    opls = Path(__file__).resolve().parent.parent.parent / "opls-pipeline" / "scripts"
+    opls = Path(__file__).resolve().parent
     merge, bench = opls / "06_index_merge.py", opls / "bench_whole_vs_fragmented.py"
     if not (merge.is_file() and bench.is_file()):
         return None

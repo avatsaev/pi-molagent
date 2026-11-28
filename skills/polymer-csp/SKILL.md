@@ -15,9 +15,9 @@ CONTCARs for the top candidates, a recall-gate verdict, and simulated GIWAXS pat
   conjugated polymer from a monomer.
 - User names the CSP pipeline, the recall gate, or asks "which packing is lowest
   energy" for a polymer.
-- Do NOT use to parameterize one small molecule → `ligpargen-from-mol`.
+- Do NOT use to parameterize one small molecule → `forcefield-opls`.
 - Do NOT use to build a finite polymer chain or a bulk amorphous cell →
-  `polymer-builder`, then `opls-pipeline`.
+  `forcefield-opls`.
 - Do NOT use for a non-conjugated polymer, a monomer with ring-containing
   sidechains, or a monomer with > 6 backbone ring systems → see **Limits**.
 
@@ -33,9 +33,9 @@ file. On a mismatch, act per **Failure modes**.
 | LAMMPS relax protocols | — | protocol templates in `scripts/step04_lammps/protocols/` |
 | VASP modules + `vasp_std` + HDF5 pin | no key — embedded | `module load` and `LD_LIBRARY_PATH` lines in `scripts/step07_vasp/run_template.sh` |
 | POTCAR library | no key — embedded | `PP_DIR` in `PIPELINE/stage07_vasp/run_vasp.py` |
-| BOSS + LigParGen | `ligpargen.*` | resolved by the sibling skill `ligpargen-from-mol`, called from `scripts/step01_ff/03_opls_on_dimer.sh` |
+| BOSS + LigParGen | `ligpargen.*` | resolved by `forcefield-opls/scripts/parameterize.sh`, called from `scripts/step01_ff/03_opls_on_dimer.sh` |
 | python env with numpy + pymatgen + pygidsim | no key — embedded | conda profile + env activated inside `run_dedupe.sh`, `run_recall.sh`, `run_giwaxs.sh`, `scripts/step04_lammps/00_run_step04.sh` |
-| sibling skills `structure-analyze`, `polymer-builder`, `opls-pipeline`, `ligpargen-from-mol` | — | `$MOLAGENT_PKG_ROOT/skills/<name>/scripts`, embedded in `scripts/step01_ff/{01_structure_analyze.sh,02_build_dimer.sh,03_opls_on_dimer.sh}`; they ship with this package |
+| sibling skills `structure-analyze`, `polymer-builder`, `forcefield-opls` | — | `$MOLAGENT_PKG_ROOT/skills/<name>/scripts`, embedded in `scripts/step01_ff/{01_structure_analyze.sh,02_build_dimer.sh,03_opls_on_dimer.sh}`; they ship with this package |
 
 ## Inputs / outputs
 

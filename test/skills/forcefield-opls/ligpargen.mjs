@@ -1,10 +1,10 @@
-// ligpargen-from-mol: one check per fixed problem of its scripts (the problem id is in each description).
+// forcefield-opls, LigParGen scripts: one check per fixed problem of the scripts (the problem id is in each description).
 import { join } from "node:path";
 import { writeFileSync, rmSync } from "node:fs";
-import { PKG, check, assert, run, report, fixture, tempDir } from "../lib.mjs";
+import { PKG, check, assert, run, fixture, tempDir } from "../lib.mjs";
 
-const SCRIPT = join(PKG, "skills", "ligpargen-from-mol", "scripts", "mol_to_smiles.sh");
-const PARAM = join(PKG, "skills", "ligpargen-from-mol", "scripts", "parameterize.sh");
+const SCRIPT = join(PKG, "skills", "forcefield-opls", "scripts", "mol_to_smiles.sh");
+const PARAM = join(PKG, "skills", "forcefield-opls", "scripts", "parameterize.sh");
 const atoms = (text) => +((text.match(/Atoms \(incl H\): *(\d+)/) || [])[1] || -1);
 const ident = (input) => {
   const r = run("bash", [SCRIPT, input]);
@@ -30,7 +30,7 @@ const copyLines = (formats, files) => {
 check("ligpargen-from-mol-1", "148e: the identity check counts the hydrogens of a SMILES input and of a file", () => {
   const smi = ident("smiles:c1ccccc1");
   assert(smi.code === 0 && atoms(smi.out) === 12 && /USE_FORMULA: C6H6/.test(smi.out), `benzene from SMILES: ${atoms(smi.out)} atoms\n${smi.out.slice(-300)}`);
-  const mol2 = ident(join(PKG, "skills", "opls-pipeline", "examples", "inputs", "pm6.mol2"));
+  const mol2 = ident(join(PKG, "skills", "forcefield-opls", "examples", "inputs", "pm6.mol2"));
   assert(mol2.code === 0 && atoms(mol2.out) === 158, `pm6.mol2: ${atoms(mol2.out)} atoms`);
 });
 check("ligpargen-from-mol-2", "148e: the identity check counts the hydrogens of a file without H", () => {
@@ -46,4 +46,3 @@ check("ligpargen-from-mol-4", "b812: the job script keeps the format patterns wh
   assert(r.code === 0 && copies.length === 2 && copies[0].startsWith("cp $WD/*.lammps.lmp ") && copies[1].startsWith("cp $WD/*.z "),
     `job script copies, run from a folder with x.lammps.lmp and x.z: ${JSON.stringify(copies)}\n${r.err.slice(-300)}`);
 });
-report();

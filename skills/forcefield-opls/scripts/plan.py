@@ -31,7 +31,7 @@ from pathlib import Path
 
 SCHEMA = 1
 
-# The route is decided by opls-pipeline/scripts/08_auto_design.py and by nothing
+# The route is decided by 08_auto_design.py and by nothing
 # here: this skill reports that decision rather than predicting it, so there is
 # one place to change if the limit ever moves. The limit is on TOTAL atoms,
 # hydrogens included, because that is what the designer counts and what BOSS
@@ -237,9 +237,9 @@ def resolve_skill_paths():
     skills_root = here.parent.parent
     p = {
         "skill": here.parent,
-        "opls": skills_root / "opls-pipeline" / "scripts",
+        "opls": here,
         "poly": skills_root / "polymer-builder" / "scripts" / "build_polymer.py",
-        "ligpargen": skills_root / "ligpargen-from-mol" / "scripts" / "parameterize.sh",
+        "ligpargen": here / "parameterize.sh",
     }
     required = [
         p["opls"] / "00_sanitize_sybyl.py",

@@ -1,6 +1,0 @@
-# Fixes: ligpargen-from-mol
-
-| fix | date | problem ids | error removed | change |
-|---|---|---|---|---|
-| F-20261127-348b | 2026-11-27 | 20261127-ssaiev-148e, 20261127-ssaiev-cdd0 | Atoms (incl H): 6 | mol_to_smiles.sh counts the atoms with the implicit H; the size step adds heavy atoms and valence orbitals with the measured limits; SKILL.md to the standard |
-| F-20261127-b7b3 | 2026-11-27 | 20261127-ssaiev-2581, 20261127-ssaiev-36b4, 20261127-ssaiev-02bc, 20261127-ssaiev-ac47, 20261127-ssaiev-0cea, 20261127-ssaiev-a17d, 20261127-ssaiev-afec, 20261127-ssaiev-b342, 20261127-ssaiev-92ae, 20261127-ssaiev-1f54, 20261127-ssaiev-54db, 20261127-ssaiev-6138, 20261127-ssaiev-fc5c, 20261127-ssaiev-cd7e, 20261127-ssaiev-16ff, 20261127-ssaiev-81e2, 20261127-ssaiev-b812, 20261127-ssaiev-6299, 20261127-ssaiev-ab2f, 20261127-ssaiev-d42d, 20261127-ssaiev-9196, 20261127-ssaiev-b0e8, 20261127-ssaiev-9a73, 20261127-ssaiev-2c15 | WARN: no *.out produced | Step 1 quotes the input, gets a compute-node command and shows USE_SMILES; step 4 shows its exit code; step 5 reads submit.txt in local mode; step 6 checks LigParGen's charge and geometry; Results rows are exclusive, with references/failures.md; Limits name the zwitterion; boss copies only .z; the format globs stay patterns; --addh removed |

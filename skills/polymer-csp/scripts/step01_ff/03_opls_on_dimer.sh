@@ -19,8 +19,8 @@ OUT_DIR=$WORKDIR/01_ff_generation/opls_dimer
 mkdir -p "$OUT_DIR"
 
 : "${MOLAGENT_PKG_ROOT:?MOLAGENT_PKG_ROOT not set — run inside pi with the molagent extension loaded}"
-OPLS_SCRIPTS=$MOLAGENT_PKG_ROOT/skills/opls-pipeline/scripts
-LIGPAR_SKILL=$MOLAGENT_PKG_ROOT/skills/ligpargen-from-mol/scripts
+OPLS_SCRIPTS=$MOLAGENT_PKG_ROOT/skills/forcefield-opls/scripts
+LIGPAR_SKILL=$MOLAGENT_PKG_ROOT/skills/forcefield-opls/scripts
 
 N=$(awk '/^@<TRIPOS>MOLECULE/{getline; getline; print $1; exit}' "$DIMER")
 echo "  dimer atoms: $N"

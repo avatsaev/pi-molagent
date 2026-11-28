@@ -1,4 +1,4 @@
-# Single-point energy for OPLS-AA final.lmp from the opls-pipeline
+# Single-point energy for OPLS-AA final.lmp from forcefield-opls
 # Usage: lmp -in sp.in -var datafile <path> -var logtag <whole|frag>
 units real
 atom_style full

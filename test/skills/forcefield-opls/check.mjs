@@ -2,9 +2,11 @@
 import { writeFileSync, readFileSync, existsSync, mkdirSync, rmSync, copyFileSync } from "node:fs";
 import { join } from "node:path";
 import { PKG, check, assert, run, tempDir, report } from "../lib.mjs";
+import "./engine.mjs";
+import "./ligpargen.mjs";
 
 const SCRIPTS = join(PKG, "skills", "forcefield-opls", "scripts");
-const IN = join(PKG, "skills", "opls-pipeline", "examples", "inputs");
+const IN = join(PKG, "skills", "forcefield-opls", "examples", "inputs");
 const tmp = tempDir("forcefield-opls");
 const cfg = join(tmp, "config.json");
 writeFileSync(cfg, JSON.stringify({

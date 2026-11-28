@@ -17,7 +17,7 @@ plus a per-stage `REPORT.md` + PNG plots the user must review before the next st
 - The user points at an existing `run/` directory from this pipeline and asks to continue, re-run, or inspect a stage.
 
 Do NOT use when:
-- The user wants the base OPLS-AA force field (atom types, charges, all bonded terms) -> use `opls-pipeline` (or `ligpargen-from-mol` for a single small molecule).
+- The user wants the base OPLS-AA force field (atom types, charges, all bonded terms) -> use `forcefield-opls`.
 - The user wants ring / backbone / sidechain topology only -> use `structure-analyze`.
 - The user wants DFT-derived charges -> use `dft-charges`.
 - The molecule has more than 2 distinct key-dihedral families to fit -> stop and tell the user this pipeline handles at most 2 (terminal + internal).

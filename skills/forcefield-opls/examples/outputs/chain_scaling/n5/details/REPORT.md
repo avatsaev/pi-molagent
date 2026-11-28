@@ -8,7 +8,7 @@ Generated 2026-11-27 14:57 UTC by the `forcefield-opls` skill.
 
 | | |
 |---|---|
-| input | `$MOLAGENT_PKG_ROOT/skills/opls-pipeline/examples/inputs/pm6.mol2` |
+| input | `$MOLAGENT_PKG_ROOT/skills/forcefield-opls/examples/inputs/pm6.mol2` |
 | input size | 158 atoms (80 heavy), C68H78F2O2S8 |
 | input sha256 | `7c5ba6e16323648e…` |
 | mode | POLYMER — 5-mer built from HEAD=106 TAIL=1 (both supplied by the user) |

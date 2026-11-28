@@ -5,7 +5,7 @@ data file (the whole-path's `final.lmp`), matched by xyz coordinates.
 
 Why this script exists
 ----------------------
-The whole-path of opls-pipeline runs VMD on the original input mol2 to
+The whole route of forcefield-opls runs VMD on the original input mol2 to
 build topology (so guessimpropers picks correct central atoms). VMD
 inherits per-atom charges from the input mol2's USER_CHARGES column. If
 the user supplied a raw mol2 with all charges = 0, the output `final.lmp`

@@ -3,7 +3,7 @@
 stitched LAMMPS data file (final.lmp).
 
 Input: `final.lmp` from either the whole or fragmented path of the
-opls-pipeline. The file has atom chem-env names in Pair Coeffs comments
+forcefield-opls. The file has atom chem-env names in Pair Coeffs comments
 (always) and optionally in bonded-section comments (whole path only).
 
 This script derives the chem-env name tuple for every bond / angle /

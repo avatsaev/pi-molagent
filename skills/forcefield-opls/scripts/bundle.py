@@ -34,13 +34,13 @@ SCHEMA = 2
 # stored numbers may no longer match freshly computed ones, so every bundle stops
 # matching and is rebuilt. One rebuild after a pipeline edit; never a silent mix.
 PIPELINE_FILES = [
-    "opls-pipeline/scripts/06_index_merge.py",
-    "opls-pipeline/scripts/11_apply_ff.py",
-    "opls-pipeline/scripts/12_stitch_v2.py",
-    "opls-pipeline/scripts/22_compress_nharmonic.py",
-    "opls-pipeline/scripts/18_apply_harmonic_impropers.py",
-    "opls-pipeline/scripts/23_dedupe_impropers.py",
-    "opls-pipeline/scripts/17_fix_improper_centers.py",
+    "forcefield-opls/scripts/06_index_merge.py",
+    "forcefield-opls/scripts/11_apply_ff.py",
+    "forcefield-opls/scripts/12_stitch_v2.py",
+    "forcefield-opls/scripts/22_compress_nharmonic.py",
+    "forcefield-opls/scripts/18_apply_harmonic_impropers.py",
+    "forcefield-opls/scripts/23_dedupe_impropers.py",
+    "forcefield-opls/scripts/17_fix_improper_centers.py",
     "polymer-builder/scripts/build_polymer.py",
     "forcefield-opls/scripts/bundle.py",
 ]
@@ -389,7 +389,7 @@ def cmd_use(argv):
     shutil.copy(bdir / "FF.txt", work / "final.FF.txt")
 
     # 19_round_trip.sh is the existing named-mol2 + FF.txt -> lmp path.
-    rt = HERE.parent.parent / "opls-pipeline" / "scripts" / "19_round_trip.sh"
+    rt = HERE / "19_round_trip.sh"
     ref = bdir / "basis.lmp"
     cmd = ["bash", str(rt), str(named), str(work / "final.FF.txt"),
            str(work / "final.lmp"),

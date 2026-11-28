@@ -22,8 +22,8 @@ SCRIPTS="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)" || {
     echo "ERROR: cannot resolve the skill's script directory." >&2; exit 5; }
 SKILLS_ROOT="$(cd -- "$SCRIPTS/../.." && pwd)" || {
     echo "ERROR: the skill package is not reachable from $(hostname)." >&2; exit 5; }
-OPLS="$SKILLS_ROOT/opls-pipeline/scripts"
-LIGPAR="$SKILLS_ROOT/ligpargen-from-mol/scripts"
+OPLS="$SCRIPTS"
+LIGPAR="$SCRIPTS"
 
 mkdir -p "$LOGS" "$JOBD" || { echo "ERROR: cannot write into $OUTDIR" >&2; exit 2; }
 exec > >(tee -a "$LOGS/job.log") 2>&1
@@ -383,7 +383,7 @@ fi
    leaves coefficient gaps, so the run stops here rather than stitching a force
    field with holes in it."
 
-# ── 5. finalize (unmodified opls-pipeline phase B) ──────────────────────────
+# ── 5. finalize (09b_finalize.sh, phase B) ──────────────────────────
 echo ""
 echo "[3/5] finalize: validate, compress, VMD, stitch/apply"
 bash "$OPLS/09b_finalize.sh" "$WORK" --R 2 --best-available \

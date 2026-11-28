@@ -54,7 +54,7 @@ WINDOW_BLOCKS = 5            # ring-system blocks in the largest window piece
 KINDS = ("atom", "bond", "angle", "dihedral", "improper")
 CUTTABLE = {"1"}             # stand-in cuts are single, non-ring bonds only
 HERE = Path(__file__).resolve().parent
-STITCH = HERE.parent.parent / "opls-pipeline" / "scripts" / "12_stitch_v2.py"
+STITCH = HERE / "12_stitch_v2.py"
 
 
 # ---------------------------------------------------------------- structure

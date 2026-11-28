@@ -45,19 +45,13 @@ export interface EnvironmentProbe {
 // Binaries each skill needs (at minimum).
 // Keep these honest: a phantom dependency blocks a skill that would have run,
 // and a missing one lets it report ready and then die at submission time.
-// Verified against the scripts — ligpargen-from-mol references no VMD at all,
-// and no opls-pipeline script invokes a LAMMPS binary.
 const SKILL_REQUIREMENTS: Record<string, string[]> = {
   // ── OPLS / LAMMPS workflow ────────────────────────────────────────────────
   "structure-analyze":         [],
   "polymer-builder":           [],
-  "ligpargen-from-mol":        ["apptainer"],
-  "opls-pipeline":             ["apptainer", "vmd"],
-  // The user-facing entry point for OPLS. It calls the two above, so it needs
-  // everything they need. Without an entry here G2 finds no readiness record
-  // and treats it as ready (guards.ts), so a missing dependency surfaces inside
-  // the scheduler job instead of before submission -- and the two skills that
-  // DO carry the requirements are the ones SKILL.md forbids invoking directly.
+  // OPLS: LigParGen/BOSS runs in apptainer, VMD perceives the topology.
+  // Without an entry here G2 finds no readiness record and treats it as ready
+  // (guards.ts), so a missing dependency would surface inside the scheduler job.
   "forcefield-opls":           ["apptainer", "vmd"],
   "solvent-pack":              ["lammps"],
   // Relax and equilibrate. It needs LAMMPS and nothing else: a .mol2 is cleaned
@@ -119,7 +113,7 @@ const SKILL_REQUIREMENTS: Record<string, string[]> = {
 
 // Skills whose scripts go through lib/resolve_ligpargen.sh, which hard-aborts
 // unless all four ligpargen.* config keys are set.
-const SKILLS_NEEDING_LIGPARGEN = new Set(["ligpargen-from-mol", "opls-pipeline", "forcefield-opls", "polymer-csp"]);
+const SKILLS_NEEDING_LIGPARGEN = new Set(["forcefield-opls", "polymer-csp"]);
 const LIGPARGEN_REQUIRED_KEYS = 4;
 
 // Common install locations to fall back to if PATH lookup fails

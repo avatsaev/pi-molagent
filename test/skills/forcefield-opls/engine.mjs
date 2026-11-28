@@ -1,10 +1,10 @@
-// opls-pipeline: one check per fixed problem of its scripts and examples (the problem id is in each description).
+// forcefield-opls, engine scripts: one check per fixed problem of the scripts and examples (the problem id is in each description).
 import { readdirSync, readFileSync, writeFileSync, mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { PKG, check, assert, run, tempDir, report, fixture } from "../lib.mjs";
+import { PKG, check, assert, run, tempDir, fixture } from "../lib.mjs";
 
-const SCRIPTS = join(PKG, "skills", "opls-pipeline", "scripts");
-const EX = join(PKG, "skills", "opls-pipeline", "examples");
+const SCRIPTS = join(PKG, "skills", "forcefield-opls", "scripts");
+const EX = join(PKG, "skills", "forcefield-opls", "examples");
 const PS = fixture("ps.mol2");   // polystyrene unit; its phenyl ring is written in Kekule form (bonds 1 and 2)
 const CROWN = fixture("crown18c6_C16.mol2");   // 18-crown-6 with a C16 tail: one 18-atom ring
 const tmp = tempDir("opls-pipeline");
@@ -81,8 +81,9 @@ try {
   check("opls-pipeline-5", "2acf: every example output passes forcefield-opls's verification", () => {
     const verify = join(PKG, "skills", "forcefield-opls", "scripts", "verify_final.py");
     const outs = [];
-    for (const d of readdirSync(join(EX, "outputs"))) outs.push(join(EX, "outputs", d, "final.lmp"));
-    for (const t of readdirSync(join(EX, "tests"))) for (const k of ["whole", "fragmented"]) outs.push(join(EX, "tests", t, k, "final.lmp"));
+    const walk = (d) => { for (const x of readdirSync(d, { withFileTypes: true })) {
+      if (x.isDirectory()) walk(join(d, x.name)); else if (x.name === "final.lmp") outs.push(join(d, x.name)); } };
+    walk(join(EX, "outputs"));
     for (const lmp of outs) {
       const text = readFileSync(lmp, "utf8");
       const atoms = +text.match(/^\s*(\d+)\s+atoms/m)[1];
@@ -140,4 +141,3 @@ try {
 } finally {
   rmSync(tmp, { recursive: true, force: true });
 }
-report();

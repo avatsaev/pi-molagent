@@ -22,8 +22,7 @@ Writes no Gaussian input and runs no quantum-chemistry program.
 - Do NOT use to read a Gaussian `.log` → `gaussian-parse-output`.
 - Do NOT use for rings / side chains / polymer head-tail topology →
   `structure-analyze`.
-- Do NOT use for force-field parameterization → `ligpargen-from-mol` or
-  `opls-pipeline`.
+- Do NOT use for force-field parameterization → `forcefield-opls`.
 
 ## Dependencies
 
