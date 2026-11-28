@@ -34,7 +34,7 @@ Writes or changes one skill in a separate git working copy, tested against the o
    ```
 
    A change that needs another skill's change that is not merged yet starts from that skill's branch: add `skill/<other_name>` at the end of the `worktree add` command, and deliver the two in that order in step 13.
-4. Run the package tests once before any change and keep the list of failing tests. They take about two minutes: on a cluster, run them as a batch job.
+4. Run the package tests once before any change and keep the list of failing tests. They take about two minutes: on a cluster, run them as a batch job, and wait for it to finish before step 5, since the tests read the working copy.
 
    ```bash
    cd <work_dir> && node --experimental-strip-types test/acceptance.mjs; node test/skills/run.mjs
