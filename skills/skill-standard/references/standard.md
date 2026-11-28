@@ -22,7 +22,7 @@ A skill is a building block. Each step that a skill of the package already does 
 
 | step | owner | call |
 |---|---|---|
-| read or write a structure file (mol2, sdf, pdb, xyz, LAMMPS data and dump, CIF, POSCAR, Gaussian, ORCA) | structure-convert | `molio` in Python (`sys.path.insert(0, "$MOLAGENT_PKG_ROOT/skills/structure-convert/scripts")`), `convert.py` from the shell |
+| read or write a structure file (mol2, sdf, pdb, xyz, LAMMPS data and dump, CIF, POSCAR, Gaussian, ORCA) | structure-convert | `molio` in Python (`sys.path.insert(0, "$MOLAGENT_PKG_ROOT/skills/structure-convert/scripts")`); a LAMMPS data file with its force field: `molio.lammps_full`; `convert.py` from the shell |
 | rings, fused systems, backbone, side chains of a molecule | structure-analyze | `auto_detect.py`, `describe_molecule.py` |
 | a polymer chain from a monomer and HEAD/TAIL | polymer-builder | `build_polymer.py` |
 | wrap or unwrap under periodic boundaries | wrap-unwrap | `wrap.py`, `unwrap.py` |

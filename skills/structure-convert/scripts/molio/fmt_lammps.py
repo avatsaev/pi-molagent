@@ -34,7 +34,7 @@ def parse(text):
     head, box, secs, cur = {}, {}, {}, None
     for ln in lines[1:]:
         data, _, comment = ln.partition("#")
-        s = data.strip()
+        s = " ".join(data.split())
         if not s:
             continue
         if s in SECTIONS:

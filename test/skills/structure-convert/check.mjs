@@ -206,6 +206,115 @@ try {
     const [, r2] = finished("ps_less.mol2", mono.bonds.filter(b => !["1-2", "3-4"].includes(`${b.a}-${b.b}`)));
     assert(r2.code === 10 && /2 of the input's 18 bonds are missing \(1-2 3-4\)/.test(r2.out), `fewer bonds: exit ${r2.code} ${r2.out.slice(-400)}`);
   });
+  check("structure-convert-12", "molio.lammps_full: a data file with type labels, a tilted box, class2 terms and velocities reads back equal; a broken file is refused", () => {
+    const data = `full file
+
+4 atoms
+3 bonds
+2 angles
+1 dihedrals
+1 impropers
+
+2 atom types
+1 bond types
+1 angle types
+1 dihedral types
+1 improper types
+
+0.0 20.0 xlo xhi
+0.0 20.0 ylo yhi
+0.0 20.0 zlo zhi
+2.5 -1.0 0.5 xy xz yz
+
+Atom Type Labels
+
+1 c3
+2 h1
+
+Masses
+
+1 12.011 # C
+2 1.008 # H
+
+Pair Coeffs # lj/cut/coul/long
+
+1 0.066 3.5
+2 0.03 2.5
+
+Bond Coeffs # harmonic
+
+1 340.0 1.09
+
+Angle Coeffs # harmonic
+
+1 33.0 107.8
+
+BondBond Coeffs
+
+1 0.0 1.5 1.5
+
+Dihedral Coeffs # opls
+
+1 0.0 0.0 0.3 0.0
+
+Improper Coeffs # harmonic
+
+1 1.1 180.0
+
+Atoms # full
+
+1 1 c3 -0.180001234567 1.0 2.0 3.0 0 0 1 # C1
+2 1 h1 0.06 1.5 2.9 3.1 0 0 1
+3 1 h1 0.06 0.1 2.2 2.4 -1 0 1
+4 1 h1 0.060001234567 1.1 1.0 3.4 0 0 1
+
+Velocities
+
+1 0.001 0.0 -0.002
+2 0.0 0.0 0.0
+3 0.0 0.0 0.0
+4 0.0 0.0 0.0
+
+Bonds
+
+1 1 1 2
+2 1 1 3
+3 1 1 4
+
+Angles
+
+1 1 2 1 3
+2 1 3 1 4
+
+Dihedrals
+
+1 1 2 1 3 4
+
+Impropers
+
+1 1 1 2 3 4
+`;
+    const f = put("full.data", data);
+    const py = `import sys; sys.path.insert(0, ${JSON.stringify(SCRIPTS)})
+from molio import lammps_full as L
+d = L.read(sys.argv[1]); L.write(d, sys.argv[2]); e = L.read(sys.argv[2])
+key = lambda d: ([(a.id, a.mol, a.type, a.q, a.x, a.y, a.z, a.img, a.comment) for a in d.atoms], d.box, d.header,
+                 {k: [ln.split() for ln in v[1]] for k, v in d.sections.items()})
+assert key(d) == key(e), "round trip differs"
+assert d.atoms[0].q == -0.180001234567 and d.atoms[0].comment == "C1" and d.atoms[2].img == (-1, 0, 1)
+assert d.rows("Impropers") == [(1, "1", [1, 2, 3, 4], "")] and d.is_triclinic()
+assert set(d.sections) >= {"Atom Type Labels", "BondBond Coeffs", "Velocities", "Dihedrals"}
+for bad in (sys.argv[1].replace("full", "bad_angle"), sys.argv[1].replace("full", "short_dih")):
+    try:
+        L.read(bad); raise SystemExit("not refused: " + bad)
+    except L.DataError:
+        pass
+print("OK")`;
+    put("bad_angle.data", data.replace("2 1 3 1 4", "2 1 3 1 99"));
+    put("short_dih.data", data.replace("1 1 2 1 3 4\n\nImpropers", "1 1 2 1 3\n\nImpropers"));
+    const r = run("python3", ["-B", "-c", py, f, join(tmp, "back.data")]);
+    assert(r.code === 0 && r.out.includes("OK"), `exit ${r.code}\n${r.out}${r.err}`);
+  });
 } finally {
   rmSync(tmp, { recursive: true, force: true });
 }

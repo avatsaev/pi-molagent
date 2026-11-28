@@ -64,6 +64,18 @@ Several MOLECULE records (mol2), SD records, MODELs (pdb, mmcif), xyz or gro blo
 
 `--template <file>` takes positions, and the cell and image flags when the input has them, from `<input>`, and everything else from `<file>`. Both must have the same atoms in the same order (and the same ids where both have ids). A `.mol2` template written as `.mol2`, or a `.data` template written as `.data`, keeps every other line of the template as it is: the force field of a data file survives.
 
+## LAMMPS data with its force field, for other skills
+
+`molio.lammps_full` reads and writes a whole atom_style full data file for a script of another skill: `read(path)` gives a `DataFile`, `write(d, path)` writes it.
+
+| part | held as |
+|---|---|
+| title, header counts, box (`xy xz yz` too) | `title`, `header`, `box` |
+| atoms | `atoms`: id, mol, type, charge, x, y, z, image flags, the line's comment |
+| every other section (Masses, all Coeffs, type labels, Velocities, Bonds, Angles, Dihedrals, Impropers) | its lines with their comments; `rows(name)` gives a topology section as id, type, atom ids; `coeffs(name)` a Masses or Coeffs section as type, rest of line |
+
+An unchanged `DataFile` is written back with the same numbers: on 183 data files of the users and of the package tests every atom field, bond and section line read back equal, and the LAMMPS single-point energy of 4 users' files (578 to 58,676 atoms) was unchanged to all printed digits. `read` stops with `DataError` on another atom style, an Atoms line of other than 7 or 10 values, an atom id given twice, and a Bonds, Angles, Dihedrals or Impropers line that names an atom not in Atoms or lacks a value.
+
 ## OpenBabel
 
 Formats that are not built in go through OpenBabel. Its result is converted back to xyz by OpenBabel and compared with the input (`VERDICT=PASS`); formats OpenBabel cannot read back give `VERDICT=UNCHECKED`. A run that does not finish within 30 s on the login node becomes a batch job (4 GB, 30 min) with the `runner.slurm` account, partition and qos.
