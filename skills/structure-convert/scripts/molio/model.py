@@ -195,15 +195,23 @@ def standard_cell(s, changes, padding, need, origin=True):
         changes.append("atoms rotated with the cell into the standard orientation (a along x, b in the xy plane)")
 
 
+def charge_text(q):
+    """A partial charge as text: 6 decimals when they give the charge exactly, else the shortest
+    exact form."""
+    t = "%.6f" % q
+    return t if float(t) == q else repr(q)
+
+
 # ---------------- check ----------------
 
 def bond_key(bonds):
     return {(min(i, j), max(i, j)): o for i, j, o in bonds}
 
 
-def compare(want, got, carries, tol, qtol=1e-4, limit=5):
+def compare(want, got, carries, tol, limit=5):
     """Differences between the structure meant to be written (want) and the one read back
-    (got), over elements, positions and every field in `carries`. Empty when they agree."""
+    (got), over elements, positions and every field in `carries`; charges must be equal.
+    Empty when they agree."""
     bad = []
     if len(want.atoms) != len(got.atoms):
         return ["atom count %d written, %d read back" % (len(want.atoms), len(got.atoms))]
@@ -222,7 +230,7 @@ def compare(want, got, carries, tol, qtol=1e-4, limit=5):
         d = max(abs(a.x - b.x), abs(a.y - b.y), abs(a.z - b.z))
         if d > tol:
             bad.append("atom %d: moved %.2g A" % (k + 1, d))
-        if "charges" in carries and abs((a.q or 0.0) - (b.q or 0.0)) > qtol:
+        if "charges" in carries and (a.q or 0.0) != (b.q or 0.0):
             bad.append("atom %d: charge %r written, %r read back" % (k + 1, a.q, b.q))
         for attr in ("occ", "bfac"):
             if (attr == "occ" and "occupancy" in carries) or (attr == "bfac" and "bfactor" in carries):

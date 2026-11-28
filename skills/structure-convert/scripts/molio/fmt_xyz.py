@@ -5,7 +5,7 @@ Several concatenated blocks are several frames."""
 import re
 
 from . import elements
-from .model import Atom, Structure, Cell
+from .model import Atom, Structure, Cell, charge_text
 
 _KV = re.compile(r'(\w+)=("([^"]*)"|\{([^}]*)\}|(\S+))')
 
@@ -151,7 +151,7 @@ def write_extended(s, padding=20.0):
     for a in w.atoms:
         line = "%-3s %16.8f %16.8f %16.8f" % (a.el, a.x, a.y, a.z)
         if "charges" in w.carries:
-            line += " %12.8f" % (a.q or 0.0)
+            line += " %12s" % charge_text(a.q or 0.0)
         out.append(line)
     return "\n".join(out) + "\n", w, changes
 

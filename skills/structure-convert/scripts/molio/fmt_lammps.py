@@ -3,7 +3,7 @@ Atoms are put in atom-id order. Elements come from the Masses section (data) or 
 mass column (dump). Data files are written as atom_style full."""
 
 from . import elements
-from .model import (Atom, Structure, Cell, standard_cell, renumber, residues_as_mols)
+from .model import (Atom, Structure, Cell, standard_cell, renumber, residues_as_mols, charge_text)
 
 SECTIONS = (
     "Atoms", "Velocities", "Masses", "Ellipsoids", "Lines", "Triangles", "Bodies", "Bonds", "Angles",
@@ -57,7 +57,7 @@ def parse(text):
     return lines[0] if lines else "", head, box, secs
 
 
-def _style(comment, ncols):
+def _style(comment):
     word = comment.split()[0].lower() if comment.split() else ""
     if word in STYLES:
         return word
@@ -86,8 +86,8 @@ def read_data(text, frame=-1, path=None):
         labels[p[1]] = p[0]
     tkey = lambda t: labels.get(t, t)
     comment, rows = secs["Atoms"]
-    style = _style(comment, None)
-    elem, how = {}, []
+    style = _style(comment)
+    elem, how, loose = {}, [], []
     for data, cmt in secs.get("Masses", ("", []))[1]:
         p = data.split()
         t, mass = tkey(p[0]), float(p[1])
@@ -98,6 +98,9 @@ def read_data(text, frame=-1, path=None):
             if named:
                 el = named
                 how.append("type %s (mass %g) is %s from its comment" % (t, mass, el))
+            elif el and elements.united_atom(mass):
+                loose.append("type %s (mass %g, that of CH%d) is written as %s (%g), the nearest standard mass"
+                             % (t, mass, elements.united_atom(mass), el, elements.MASS[el]))
             elif el:
                 how.append("type %s (mass %g) taken as %s, the nearest standard mass" % (t, mass, el))
         elem[t] = el or elements.DUMMY
@@ -138,6 +141,9 @@ def read_data(text, frame=-1, path=None):
         s.carries.add("names")
     if how:
         s.notes.append("elements from the Masses section: " + "; ".join(how[:6]))
+    if loose:
+        s.notes.append("NEED_MASSES: the Masses section gives united-atom masses, and no comment names the "
+                       "element: " + "; ".join(loose[:6]))
     if elements.DUMMY in elem.values() and not any(n.startswith("NEED_TEMPLATE") for n in s.notes):
         s.notes.append("NEED_TEMPLATE: atom types %s have masses of no element"
                        % ", ".join(t for t, e in elem.items() if e == elements.DUMMY))
@@ -199,7 +205,7 @@ def write_data(s, padding=20.0):
     out += ["", "Atoms # full", ""]
     img = "images" in w.carries
     for a in w.atoms:
-        line = " %d %d %d %.6f %.8f %.8f %.8f" % (a.id, a.mol, tid[a.el], a.q or 0.0, a.x, a.y, a.z)
+        line = " %d %d %d %s %.8f %.8f %.8f" % (a.id, a.mol, tid[a.el], charge_text(a.q or 0.0), a.x, a.y, a.z)
         if img:
             line += " %d %d %d" % a.img
         if names:
@@ -227,7 +233,7 @@ def replace_coords(text, atoms, cell=None):
     """The same data file with the positions (and image flags, and the box when `cell` is
     given) of `atoms`, matched by atom id; every other line stays as it is."""
     title, head, box, secs = parse(text)
-    style = _style(secs["Atoms"][0], None) if "Atoms" in secs else None
+    style = _style(secs["Atoms"][0]) if "Atoms" in secs else None
     new = {a.id: a for a in atoms}
     lines = [ln.rstrip("\r") for ln in text.split("\n")]
     out, inside, done = [], False, 0
@@ -321,7 +327,7 @@ def read_dump(text, frame=-1, path=None):
                 if all(q in c for q in t)), None)
     if pos is None:
         raise ValueError("the dump has no x y z, xu yu zu or xs ys zs columns")
-    parsed = []
+    parsed, loose = [], {}
     for row in rows:
         p = row.split()
         xyz = [float(p[c[q]]) for q in pos]
@@ -331,7 +337,10 @@ def read_dump(text, frame=-1, path=None):
         if "element" in c:
             el = elements.symbol(p[c["element"]])
         elif "mass" in c:
-            el = elements.from_mass(float(p[c["mass"]]))[0]
+            mass = float(p[c["mass"]])
+            el, exact = elements.from_mass(mass)
+            if el and not exact and elements.united_atom(mass):
+                loose[mass] = el
         a = Atom(el or elements.DUMMY, *xyz)
         a.id = int(p[c["id"]]) if "id" in c else len(parsed) + 1
         a.type = p[c["type"]] if "type" in c else None
@@ -342,6 +351,10 @@ def read_dump(text, frame=-1, path=None):
         parsed.append(a)
     if "element" not in c and "mass" not in c:
         s.notes.append("NEED_TEMPLATE: the dump has no element or mass column")
+    if loose:
+        s.notes.append("NEED_MASSES: the mass column gives united-atom masses: " + "; ".join(
+            "mass %g (that of CH%d) is written as %s (%g), the nearest standard mass"
+            % (m, elements.united_atom(m), e, elements.MASS[e]) for m, e in sorted(loose.items())[:6]))
     listed = [a.id for a in parsed]
     parsed.sort(key=lambda a: a.id)
     if listed != [a.id for a in parsed]:
@@ -385,8 +398,8 @@ def write_dump(s, padding=20.0):
                 "%.8f %.8f %.8f" % (ylo + min(0.0, yz), yhi + max(0.0, yz), xz), "%.8f %.8f %.8f" % (zlo, zhi, yz)]
     out.append("ITEM: ATOMS id mol type element q x y z" + (" ix iy iz" if img else ""))
     for a in w.atoms:
-        line = "%d %d %d %s %.6f %.8f %.8f %.8f" % (a.id, a.mol, tid[a.el], a.el if a.el != elements.DUMMY else "X",
-                                                   a.q or 0.0, a.x, a.y, a.z)
+        line = "%d %d %d %s %s %.8f %.8f %.8f" % (a.id, a.mol, tid[a.el], a.el if a.el != elements.DUMMY else "X",
+                                                charge_text(a.q or 0.0), a.x, a.y, a.z)
         if img:
             line += " %d %d %d" % a.img
         out.append(line)

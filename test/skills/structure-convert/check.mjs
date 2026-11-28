@@ -1,29 +1,33 @@
 // structure-convert: one check per fixed problem of its script (the problem id is in each description).
-import { writeFileSync, rmSync } from "node:fs";
+import { writeFileSync, readFileSync, mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { PKG, check, assert, run, tempDir, report, fixture, readMol2 } from "../lib.mjs";
 
-const CONVERT = join(PKG, "skills", "structure-convert", "scripts", "convert.py");
+const SCRIPTS = join(PKG, "skills", "structure-convert", "scripts");
+const CONVERT = join(SCRIPTS, "convert.py");
 const PS = fixture("ps.mol2");
 // No batch job may start from a check: without a config, any OpenBabel route stops with exit 4.
 const NO_JOBS = { MOLAGENT_EFFECTIVE_CONFIG: "/nonexistent/molagent-checks-start-no-jobs.json" };
+// -B: no __pycache__ is written into the package
+const convert = (args) => run("python3", ["-B", CONVERT, ...args], NO_JOBS);
 const tmp = tempDir("structure-convert");
+const put = (name, text) => { const p = join(tmp, name); writeFileSync(p, text); return p; };
+const lines = (path) => readFileSync(path, "utf8").split("\n");
 
 try {
   check("structure-convert-1", "1c35: the mainstream formats are written built in, without OpenBabel, and checked", () => {
     for (const ext of ["pdb", "xyz", "sdf", "mol", "mmcif", "cif", "extxyz", "gro", "data", "vasp"]) {
-      const r = run("python3", [CONVERT, PS, join(tmp, `ps.${ext}`)], NO_JOBS);
+      const r = convert([PS, join(tmp, `ps.${ext}`)]);
       assert(r.code === 0 && r.out.includes("ROUTE=builtin") && r.out.includes("VERDICT=PASS"),
         `${ext}: exit ${r.code} ${r.out.slice(-200)} ${r.err.slice(-200)}`);
     }
   });
   check("structure-convert-2", "8cf8: --template takes the positions from the input and everything else from the template", () => {
     const mono = readMol2(PS);
-    const xyz = join(tmp, "shifted.xyz");
-    writeFileSync(xyz, `${mono.atoms.length}\nshifted by 0.25 A in x\n` + mono.atoms.map(a =>
+    const xyz = put("shifted.xyz", `${mono.atoms.length}\nshifted by 0.25 A in x\n` + mono.atoms.map(a =>
       `${a.type.split(".")[0]} ${(a.x + 0.25).toFixed(6)} ${a.y.toFixed(6)} ${a.z.toFixed(6)}`).join("\n") + "\n");
     const out = join(tmp, "templated.mol2");
-    const r = run("python3", [CONVERT, xyz, out, "--template", PS], NO_JOBS);
+    const r = convert([xyz, out, "--template", PS]);
     assert(r.code === 0 && r.out.includes("VERDICT=PASS"), `exit ${r.code} ${r.out.slice(-200)} ${r.err.slice(-200)}`);
     const got = readMol2(out);
     mono.atoms.forEach((a, k) => {
@@ -34,6 +38,173 @@ try {
     });
     assert(got.bonds.length === mono.bonds.length && got.bonds.every((b, k) =>
       b.a === mono.bonds[k].a && b.b === mono.bonds[k].b && b.order === mono.bonds[k].order), "bonds differ");
+  });
+  check("structure-convert-3", "feaf: every partial charge reads back equal in mol2, data, dump and extxyz; a rounded charge fails the check", () => {
+    const qs = ["0.1166667", "-0.6123456789", "0.00000015", "0.0544444", "0.0412343789", "0.39999999"];
+    const els = ["C", "O", "H", "H", "H", "H"];
+    const inp = put("q.mol2", ["@<TRIPOS>MOLECULE", "charges", " 6 5 0 0 0", "SMALL", "USER_CHARGES", "", "@<TRIPOS>ATOM",
+      ...els.map((e, k) => `${k + 1} ${e}${k + 1} ${k}.0 0.5 0.0 ${e === "C" ? "C.3" : e === "O" ? "O.3" : "H"} 1 MOL ${qs[k]}`),
+      "@<TRIPOS>BOND", "1 1 2 1", "2 1 3 1", "3 1 4 1", "4 1 5 1", "5 2 6 1", ""].join("\n"));
+    const parsers = {
+      mol2: (p) => readMol2(p).atoms.map(a => a.q),
+      data: (p) => { const L = lines(p); const k = L.findIndex(l => l.startsWith("Atoms")); return L.slice(k + 2, k + 8).map(l => +l.trim().split(/\s+/)[3]); },
+      lammpstrj: (p) => { const L = lines(p); const k = L.findIndex(l => l.startsWith("ITEM: ATOMS")); return L.slice(k + 1, k + 7).map(l => +l.split(/\s+/)[4]); },
+      extxyz: (p) => lines(p).slice(2, 8).map(l => +l.trim().split(/\s+/)[4]),
+    };
+    for (const [ext, parse] of Object.entries(parsers)) {
+      const out = join(tmp, `q_out.${ext}`);
+      const r = convert([inp, out]);
+      assert(r.code === 0 && r.out.includes("VERDICT=PASS"), `${ext}: exit ${r.code} ${r.err.slice(-200)}`);
+      const got = parse(out);
+      qs.forEach((q, k) => assert(got[k] === Number(q), `${ext}: atom ${k + 1} charge ${got[k]}, input ${q}`));
+    }
+    const code = [
+      "import sys", `sys.path.insert(0, ${JSON.stringify(SCRIPTS)})`, "from molio.model import Atom, Structure, compare",
+      "w, g = Structure(), Structure()", "w.atoms, g.atoms = [Atom('C', 0, 0, 0)], [Atom('C', 0, 0, 0)]",
+      "w.atoms[0].q, g.atoms[0].q = 0.1166667, 0.1167", "print('BAD' if compare(w, g, {'charges'}, 1e-4) else 'PASSED')"].join("\n");
+    const c = run("python3", ["-B", "-c", code]);
+    assert(c.out.trim() === "BAD", `the read-back check passes a charge rounded to 4 decimals: ${c.out} ${c.err.slice(-200)}`);
+  });
+  const ETHANE = (masses, ids = [1, 2, 3, 4, 5, 6, 7, 8]) => [
+    "ethane", "", "8 atoms", "7 bonds", "2 atom types", "1 bond types", "",
+    "0 20 xlo xhi", "0 20 ylo yhi", "0 20 zlo zhi", "", "Masses", "", ...masses, "", "Atoms # full", "",
+    ...[[1, 10.0, 10.0, 10.0], [1, 11.54, 10.0, 10.0], [2, 9.64, 11.03, 10.0], [2, 9.64, 9.49, 10.89], [2, 9.64, 9.49, 9.11],
+        [2, 11.9, 10.51, 10.89], [2, 11.9, 10.51, 9.11], [2, 11.9, 8.97, 10.0]].map(([t, x, y, z], k) =>
+      `${ids[k]} 1 ${t} 0.0 ${x} ${y} ${z}`),
+    "", "Bonds", "", ...[[1, 2], [1, 3], [1, 4], [1, 5], [2, 6], [2, 7], [2, 8]].map(([i, j], k) =>
+      `${k + 1} 1 ${ids[i - 1]} ${ids[j - 1]}`), ""].join("\n");
+  check("structure-convert-4", "fc35: a LAMMPS data file written as .mol2 says that its bonds have no orders", () => {
+    const r = convert([put("ethane.data", ETHANE(["1 12.011", "2 1.008"])), join(tmp, "ethane.mol2")]);
+    const lost = (r.out.match(/^LOST=.*$/m) || [""])[0];
+    assert(r.code === 0 && lost.includes("bond orders (none in the input; written as un)"), `exit ${r.code} ${lost} ${r.err.slice(-200)}`);
+    assert(readMol2(join(tmp, "ethane.mol2")).atoms.map(a => a.type).join(" ") === "C C H H H H H H", "atom types are not the elements");
+  });
+  check("structure-convert-5", "91c3: a mol2 with an empty name line is read by line position", () => {
+    const L = lines(PS);
+    L[1] = "";
+    L[4] = "NO_CHARGES";
+    const r = convert([put("noname.mol2", L.join("\n")), join(tmp, "noname_out.mol2")]);
+    const out = lines(join(tmp, "noname_out.mol2"));
+    assert(r.code === 0 && !/^KEPT=.*partial charges/m.test(r.out), `exit ${r.code}: ${r.out.slice(0, 300)}`);
+    assert(out[1] === "molecule" && out[4] === "NO_CHARGES", `header written: ${out.slice(1, 5).join(" | ")}`);
+  });
+  check("structure-convert-6", "22de: a united-atom CH2 or CH4 mass asks the user, unless a comment names the element; other loose masses do not", () => {
+    const ua = (mass, cmt = "") => ["united atom", "", "2 atoms", "1 atom types", "", "0 20 xlo xhi", "0 20 ylo yhi", "0 20 zlo zhi", "",
+      "Masses", "", `1 ${mass}${cmt}`, "", "Atoms # full", "", "1 1 1 0.0 5.0 5.0 5.0", "2 1 1 0.0 6.53 5.0 5.0", ""].join("\n");
+    for (const m of ["14.027", "16.043"]) {
+      const r = convert([put(`ua${m}.data`, ua(m)), join(tmp, `ua${m}.xyz`)]);
+      assert(r.code === 10 && new RegExp(`^NEED: .*mass ${m.replace(".", "\\.")}, that of CH${m === "14.027" ? 2 : 4}\\)`, "m").test(r.out), `${m}: exit ${r.code} ${r.out.slice(-300)}`);
+    }
+    const n = convert([put("ua_c.data", ua("14.027", " # C")), join(tmp, "ua_c.xyz")]);
+    assert(n.code === 0 && lines(join(tmp, "ua_c.xyz"))[2].startsWith("C "), `with # C: exit ${n.code} ${n.out.slice(-300)}`);
+    for (const [m, el] of [["12.0", "C"], ["65.39", "Zn"]]) {
+      const r = convert([put(`aa${m}.data`, ua(m)), join(tmp, `aa${m}.xyz`)]);
+      assert(r.code === 0 && r.out.includes(`taken as ${el}, the nearest standard mass`) && lines(join(tmp, `aa${m}.xyz`))[2].startsWith(`${el} `),
+        `${m}: exit ${r.code} ${r.out.slice(-300)}`);
+    }
+  });
+  check("structure-convert-7", "5852: a united-atom CH2 mass in a dump asks the user; other dump masses do not", () => {
+    const dump = (m) => put(`m${m}.lammpstrj`, ["ITEM: TIMESTEP", "0", "ITEM: NUMBER OF ATOMS", "2", "ITEM: BOX BOUNDS pp pp pp", "0 20", "0 20", "0 20",
+      "ITEM: ATOMS id type mass x y z", `1 1 ${m} 5.0 5.0 5.0`, `2 1 ${m} 6.53 5.0 5.0`, ""].join("\n"));
+    const r = convert([dump("14.027"), join(tmp, "m1.xyz")]);
+    assert(r.code === 10 && /^NEED: .*mass 14\.027 \(that of CH2\) is written as N/m.test(r.out), `14.027: exit ${r.code} ${r.out.slice(-300)}`);
+    for (const [m, el] of [["12.011", "C"], ["12.0", "C"], ["65.39", "Zn"]]) {
+      const c = convert([dump(m), join(tmp, `m${m}.xyz`)]);
+      assert(c.code === 0 && lines(join(tmp, `m${m}.xyz`))[2].startsWith(`${el} `), `${m}: exit ${c.code} ${c.out.slice(-300)}`);
+    }
+  });
+  check("structure-convert-8", "b257: a mol2 that keeps atom ids other than 1..N says so", () => {
+    const r = convert([put("ids.data", ETHANE(["1 12.011", "2 1.008"], [101, 102, 103, 104, 105, 106, 107, 108])), join(tmp, "ids.mol2")]);
+    assert(r.code === 0 && /^NOTE=the mol2 keeps the input's atom ids \(101 to 108/m.test(r.out), `exit ${r.code} ${r.out.slice(-400)}`);
+    assert(readMol2(join(tmp, "ids.mol2")).atoms.map(a => a.id).join(" ") === "101 102 103 104 105 106 107 108", "ids not kept");
+  });
+  const WATER = [["O", 0.0, 0.0, 0.1173], ["H", 0.0, 0.7572, -0.4692], ["H", 0.0, -0.7572, -0.4692]];
+  const moved = (k) => WATER.map(([e, x, y, z], i) => [e, x, y + 0.01 * k * (i + 1), z]);
+  check("structure-convert-9", "1687 (1c35): a Gaussian log and an ORCA output are read built in, frame by frame", () => {
+    const block = (k) => ["                          Input orientation:", " " + "-".repeat(69),
+      " Center     Atomic      Atomic             Coordinates (Angstroms)", " Number     Number       Type             X           Y           Z",
+      " " + "-".repeat(69), ...moved(k).map(([e, x, y, z], i) =>
+        `      ${i + 1}          ${e === "O" ? 8 : 1}           0     ${x.toFixed(6).padStart(10)}  ${y.toFixed(6).padStart(10)}  ${z.toFixed(6).padStart(10)}`),
+      " " + "-".repeat(69)];
+    const log = put("w.log", [" Entering Gaussian System, Link 0=g16", " Charge =  0 Multiplicity = 1", ...block(1), " SCF Done", ...block(2),
+      " Normal termination of Gaussian 16", ""].join("\n"));
+    const orca = put("w.out", ["                                 * O   R   C   A *", "",
+      "---------------------------------", "CARTESIAN COORDINATES (ANGSTROEM)", "---------------------------------",
+      ...moved(1).map(([e, x, y, z]) => `  ${e}  ${x.toFixed(6)}  ${y.toFixed(6)}  ${z.toFixed(6)}`), "",
+      "---------------------------------", "CARTESIAN COORDINATES (ANGSTROEM)", "---------------------------------",
+      ...moved(2).map(([e, x, y, z]) => `  ${e}  ${x.toFixed(6)}  ${y.toFixed(6)}  ${z.toFixed(6)}`), "",
+      "                             ****ORCA TERMINATED NORMALLY****", ""].join("\n"));
+    for (const [src, name] of [[log, "gaussian-output"], [orca, "orca-output"]]) {
+      for (const k of [1, 2]) {
+        const out = join(tmp, `${name}_${k}.xyz`);
+        const r = convert([src, out, "--frame", String(k)]);
+        assert(r.code === 0 && r.out.includes("ROUTE=builtin") && r.out.includes(`FROM=${name}`) && r.out.includes(`FRAME=${k} of 2`),
+          `${name} frame ${k}: exit ${r.code} ${r.out.slice(0, 200)} ${r.err.slice(-200)}`);
+        lines(out).slice(2, 5).forEach((l, i) => {
+          const p = l.trim().split(/\s+/);
+          const [e, x, y, z] = moved(k)[i];
+          assert(p[0] === e && Math.abs(+p[1] - x) < 1e-6 && Math.abs(+p[2] - y) < 1e-6 && Math.abs(+p[3] - z) < 1e-6,
+            `${name} frame ${k} atom ${i + 1}: ${l}`);
+        });
+      }
+    }
+  });
+  check("structure-convert-10", "1687 (8cf8): positions from a dump into a .data template keep every other line of the template", () => {
+    const tpl = put("ff.data", ["water with a force field", "", "3 atoms", "2 bonds", "1 angles", "2 atom types", "1 bond types", "1 angle types", "",
+      "0 10 xlo xhi", "0 10 ylo yhi", "0 10 zlo zhi", "", "Masses", "", "1 15.999 # O", "2 1.008 # H", "", "Pair Coeffs # lj/cut/coul/long", "",
+      "1 0.1554 3.1655", "2 0.0 0.0", "", "Bond Coeffs # harmonic", "", "1 450.0 0.9572", "", "Angle Coeffs # harmonic", "", "1 55.0 104.52", "",
+      "Atoms # full", "", ...WATER.map(([e, x, y, z], i) => `${i + 1} 1 ${e === "O" ? 1 : 2} ${e === "O" ? -0.8476 : 0.4238} ${x + 5} ${y + 5} ${z + 5}`),
+      "", "Bonds", "", "1 1 1 2", "2 1 1 3", "", "Angles", "", "1 1 2 1 3", ""].join("\n"));
+    const dump = put("w.lammpstrj", ["ITEM: TIMESTEP", "100", "ITEM: NUMBER OF ATOMS", "3", "ITEM: BOX BOUNDS pp pp pp", "0 10", "0 10", "0 10",
+      "ITEM: ATOMS id type x y z", ...moved(3).map(([e, x, y, z], i) => `${i + 1} ${e === "O" ? 1 : 2} ${x + 5} ${y + 5} ${z + 5}`), ""].join("\n"));
+    const out = join(tmp, "ff_new.data");
+    const r = convert([dump, out, "--template", tpl]);
+    assert(r.code === 0 && r.out.includes("VERDICT=PASS"), `exit ${r.code} ${r.out.slice(-300)} ${r.err.slice(-200)}`);
+    const a = lines(tpl), b = lines(out);
+    assert(a.length === b.length, `${a.length} lines in the template, ${b.length} written`);
+    const at = a.findIndex(l => l.startsWith("Atoms"));
+    a.forEach((l, k) => {
+      if (k > at + 1 && k <= at + 4) {
+        const p = b[k].trim().split(/\s+/), q = l.trim().split(/\s+/);
+        const [, x, y, z] = moved(3)[k - at - 2];
+        assert(p.slice(0, 4).join(" ") === q.slice(0, 4).join(" ") && Math.abs(+p[4] - x - 5) < 1e-6 && Math.abs(+p[5] - y - 5) < 1e-6
+          && Math.abs(+p[6] - z - 5) < 1e-6, `atom line ${b[k]}`);
+      } else if (/(xlo xhi|ylo yhi|zlo zhi)$/.test(l)) {
+        // the box comes from the dump, which has the template's box
+        const p = b[k].trim().split(/\s+/), q = l.trim().split(/\s+/);
+        assert(+p[0] === +q[0] && +p[1] === +q[1] && p.slice(2).join(" ") === q.slice(2).join(" "), `box line ${l} -> ${b[k]}`);
+      } else {
+        assert(b[k] === l, `line ${k + 1} changed: ${l} -> ${b[k]}`);
+      }
+    });
+  });
+  check("structure-convert-11", "8878: --bonds guess keeps the input's bonds when OpenBabel finds the same, and names the ones it does not", () => {
+    const pdb = join(tmp, "ps_g.pdb");
+    assert(convert([PS, pdb]).code === 0, "ps.mol2 -> pdb failed");
+    const mono = readMol2(PS);
+    // the job folder of a finished OpenBabel bond guess, with the guessed bonds given
+    const finished = (name, bonds) => {
+      const out = join(tmp, name);
+      const jd = join(tmp, `.${name}.convert`);
+      mkdirSync(jd);
+      writeFileSync(join(jd, "job.json"), JSON.stringify({ mode: "guess", input: pdb, output: out, frame: -1, padding: 20,
+        fill: false, template: null, bonds: "guess", from: "pdb", to: "mol2", ext: "mol2" }));
+      writeFileSync(join(jd, "exit_code"), "0\n");
+      writeFileSync(join(jd, "job.log"), "1 molecule converted\n");
+      writeFileSync(join(jd, "guess.mol2"), ["@<TRIPOS>MOLECULE", "ps", ` ${mono.atoms.length} ${bonds.length} 0 0 0`, "SMALL", "NO_CHARGES", "",
+        "@<TRIPOS>ATOM", ...mono.atoms.map(a => `${a.id} ${a.name} ${a.x} ${a.y} ${a.z} ${a.type} 1 UNL1`),
+        "@<TRIPOS>BOND", ...bonds.map((b, k) => `${k + 1} ${b.a} ${b.b} ${b.order}`), ""].join("\n"));
+      return [out, run("python3", ["-B", CONVERT, "status", out], NO_JOBS)];
+    };
+    const [same, r1] = finished("ps_same.mol2", [...mono.bonds].reverse());
+    assert(r1.code === 10 && r1.out.includes("its bonds are the input's"), `same bonds: exit ${r1.code} ${r1.out.slice(-300)} ${r1.err.slice(-200)}`);
+    // the pdb's own bonds, in its order, as a conversion without a guess writes them
+    assert(convert([pdb, join(tmp, "ps_plain.mol2")]).code === 0, "pdb -> mol2 failed");
+    const want = readMol2(join(tmp, "ps_plain.mol2")).bonds.map(b => `${b.a}-${b.b}`).join(" ");
+    const got = readMol2(same).bonds.map(b => `${b.a}-${b.b}`).join(" ");
+    assert(got === want, `bonds not in the input's order: ${got}`);
+    const [, r2] = finished("ps_less.mol2", mono.bonds.filter(b => !["1-2", "3-4"].includes(`${b.a}-${b.b}`)));
+    assert(r2.code === 10 && /2 of the input's 18 bonds are missing \(1-2 3-4\)/.test(r2.out), `fewer bonds: exit ${r2.code} ${r2.out.slice(-400)}`);
   });
 } finally {
   rmSync(tmp, { recursive: true, force: true });

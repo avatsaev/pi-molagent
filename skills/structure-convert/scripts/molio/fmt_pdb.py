@@ -202,7 +202,7 @@ def read(text, frame=-1, path=None):
     return s
 
 
-def fit_name(a, k, counters):
+def fit_name(a, counters):
     """An atom name of at most 4 characters, aligned the PDB way."""
     name = a.name or ""
     if not name or len(name) > 4 or any(c.isspace() for c in name):
@@ -222,8 +222,8 @@ def write(s, padding=20.0):
     renumber(w, changes)
     mols_as_residues(w, changes)
     counters, renamed, cut = {}, 0, 0
-    for k, a in enumerate(w.atoms):
-        name = fit_name(a, k, counters)
+    for a in w.atoms:
+        name = fit_name(a, counters)
         renamed += name != (a.name or "")
         a.name = name
         rn = (a.resname or "MOL").replace(" ", "")

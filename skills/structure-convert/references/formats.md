@@ -20,11 +20,11 @@
 | mol2 | the SYBYL type (`C.ar` is C); a type that is no element in exact case (GAFF `ca`) gives way to the atom name |
 | pdb, mmcif | the element column; empty: the atom name, with the residue (`CA` in ALA is carbon, in residue CA calcium) |
 | gro | the atom name and residue, as for pdb; the writer renames an atom whose name does not read back as its element |
-| LAMMPS data | the mass in `Masses`; a mass of no element: the element in the line's comment (`# C`) |
-| LAMMPS dump | the `element` or `mass` column; without them, `--template` |
+| LAMMPS data | the mass in `Masses`: within 0.01 of a standard weight, that element; else the element in the line's comment (`# C`); else the nearest standard weight within 0.1 (`NOTE=`), with a NEED when the mass is that of a united-atom CH2 or CH4 group (14.027 or 16.043, within 0.01); any other mass, `--template` |
+| LAMMPS dump | the `element` column; else the `mass` column: the nearest standard weight within 0.1, with a NEED for a united-atom CH2 or CH4 mass (as for data), and `X` for any other mass; without both columns, `--template` |
 | xyz, POSCAR | the symbol, or an atomic number; POSCAR without an element line: the comment line |
 
-A name that reads both as one element plus a label and as a two-letter element (`FE`, `CA` in a ligand) gives a NEED. Deuterium and tritium stay D and T in pdb, sdf, mol and data; other formats write H (`CHANGED=`).
+A name that reads both as one element plus a label and as a two-letter element (`FE`, `CA` in a ligand) gives a NEED. Deuterium and tritium stay D and T in pdb, mmcif, cif, sdf, mol, gro and data; other formats write H (`CHANGED=`).
 
 ## Bonds
 
@@ -36,7 +36,14 @@ A name that reads both as one element plus a label and as a two-letter element (
 | data | bonds without orders; written with one bond type per element pair |
 | Gaussian input | the connectivity section of `geom=connectivity` |
 
-`--bonds auto` asks OpenBabel for bonds only when the output is mol2, sdf or mol and the input format holds none (xyz, gro, POSCAR, cif, quantum-chemistry files, a pdb without CONECT).
+`--bonds guess` on an input with bonds: the input's bonds stay, in their order, with OpenBabel's orders, when OpenBabel finds the same bonds; else OpenBabel's bonds are written and the NEED names the missing and the new ones.
+
+## Atom types and charges
+
+| field | rule |
+|---|---|
+| mol2 atom types | the input's SYBYL types; an input without them gets its elements as types |
+| partial charges (mol2, data, dump, extxyz) | 6 decimals when they give the charge exactly, else the shortest exact form; each charge reads back equal |
 
 ## Cells
 
@@ -59,4 +66,4 @@ Several MOLECULE records (mol2), SD records, MODELs (pdb, mmcif), xyz or gro blo
 
 ## OpenBabel
 
-Formats that are not built in go through OpenBabel. Its result is converted back to xyz by OpenBabel and compared with the input (`VERDICT=PASS`); formats OpenBabel cannot read back give `VERDICT=UNCHECKED`. A run that does not finish within 30 s on the login node becomes a batch job (2 GB, 30 min) with the `runner.slurm` account, partition and qos.
+Formats that are not built in go through OpenBabel. Its result is converted back to xyz by OpenBabel and compared with the input (`VERDICT=PASS`); formats OpenBabel cannot read back give `VERDICT=UNCHECKED`. A run that does not finish within 30 s on the login node becomes a batch job (4 GB, 30 min) with the `runner.slurm` account, partition and qos.

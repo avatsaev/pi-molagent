@@ -12,21 +12,22 @@ Writes `<output>` from `<input>` in the format its file name names, with the sam
 | input | from | default |
 |---|---|---|
 | `<input>`: the structure file | file | — |
-| `<output>`: the new file; its extension, or a name like `POSCAR` or `data.<name>`, names the format | user | `<input>` with the new extension, in the same folder |
-| the frame of a file with several (trajectory, optimization, models) | user | the last |
+| the format to write | user | — |
+| `<output>`: the new file; its extension, or a name like `POSCAR` or `data.<name>`, names the format | default | `<input>` with the extension of that format, in the same folder |
+| the frame of a file with several (trajectory, optimization, models) | default | the last |
 | `<template>`: the structure the positions belong to, for positions from a log, dump or xyz | user | — |
 | OpenBabel, for formats that are not built in | config | `ligpargen.conda_profile`, `ligpargen.conda_env` |
 | scheduler settings, for OpenBabel jobs | config | `runner.slurm` |
 
 ## Steps
 
-1. See which formats are built in, and what each holds:
+1. See which formats are built in, and what each holds. The format to write is the one the user or the calling skill named; none named: ask the user which, and wait.
 
    ```bash
    python3 $MOLAGENT_PKG_ROOT/skills/structure-convert/scripts/convert.py formats
    ```
 
-2. Positions from a Gaussian or ORCA output, a LAMMPS dump or an xyz file, when the user has the structure they belong to (the `.mol2` or `.data` the run started from): ask for that file and use it as `<template>`; the names, types, charges, bonds and force field come from it, the positions from `<input>`. Without a template, a `.mol2`, `.sdf` or `.mol` from an input without bonds gets bonds guessed by OpenBabel.
+2. Positions from a Gaussian or ORCA output, a LAMMPS dump or an xyz file, when the user has the structure they belong to (the `.mol2` or `.data` the run started from): ask for that file and use it as `<template>`; the names, types, charges, bonds and force field come from it, the positions from `<input>`.
 3. Convert:
 
    ```bash
@@ -34,7 +35,7 @@ Writes `<output>` from `<input>` in the format its file name names, with the sam
    ```
 
    With a template: add `--template <template>`. Another frame: add `--frame <n>`. Built-in pairs convert at once (`ROUTE=builtin`); other pairs run OpenBabel (`ROUTE=openbabel`) here when it finishes within 30 s, else as a batch job (`STATE=SUBMITTED`).
-4. After a batch job, read its result:
+4. After `STATE=SUBMITTED`: wait until the job `<job_id>` of the `JOB=` line has left the queue, which is when `squeue -h -j <job_id>` prints nothing; then read its result:
 
    ```bash
    python3 $MOLAGENT_PKG_ROOT/skills/structure-convert/scripts/convert.py status <output>
@@ -51,14 +52,17 @@ Writes `<output>` from `<input>` in the format its file name names, with the sam
 | `ORDER=…` | part of the report: atom order kept, or put in atom-id order for a LAMMPS file listed out of order |
 | `FRAME=<k> of <n>` | tell the user which frame was written; another one: step 3 with `--frame <n>` |
 | `BONDS=0` | tell the user the file has no bonds; for bonds: step 3 with `--template <template>`, or with `--bonds guess` |
+| `LOST=` names bond orders (a `.mol2` from a LAMMPS data file or a pdb) | tell the user; for a `.mol2` with bond orders: step 3 with `--bonds guess` |
 | `RELAX=UFF`, `CLOSE_PAIRS=…`, `CLOSEST=…`, `BONDS_CHANGED=…` | report them: overlapping pairs before and after, the closest non-bonded pair, each bond whose length changed more than 0.1 Å |
-| `STATE=SUBMITTED`, `JOB=…` | wait for the job, then step 4 |
-| `STATE=RUNNING` | wait, then step 4 |
+| `STATE=SUBMITTED`, `JOB=…` | step 4 |
+| `STATE=RUNNING`, `JOB=…` | the job is still queued or running: step 4 |
+| `STATE=DONE` alone (step 4) | the result was read before: report `<output>` |
 | `STATE=DRY_RUN`, `SCRIPT=…` | report the job script; `runner.mode` is `dry-run`, so nothing ran |
 | `STATE=NEEDS_DECISION` and `NEED:` (exit 10) | ask the NEED with its options; `discard it`: delete `<output>` |
-| `STATE=FAILED` and `ERROR:` (exit 3) | report the message and the log it names; no output is kept |
+| `STATE=FAILED` and `ERROR: … frame <n> asked, the file has <k>` (exit 3) | step 3 with `--frame` from 1 to `<k>` |
+| `STATE=FAILED` and another `ERROR:` (exit 3) | report the message and the log it names; no output is kept |
 | `STATE=FAILED` and `ERROR: … give --template …` (exit 2) | the input has no elements (a dump without an element column): ask for `<template>`, step 3 |
-| `STATE=FAILED` and another `ERROR:` (exit 2) | fix the path, the extension, the frame number or the option the message names |
+| `STATE=FAILED` and another `ERROR:`, or a usage message (exit 2) | fix the path, the extension or the option the message names; `--frame` counts from 1 |
 | `STATE=FAILED` and `ERROR: molagent.json key … is not set` (exit 4) | report the key; the user sets it and runs `/molagent:doctor`; without OpenBabel, `--bonds none` or `--template` |
 | `STATE=NO_SUCH_JOB` (exit 2) | no conversion to that file was started: step 3 |
 
@@ -89,6 +93,7 @@ Writes `<output>` from `<input>` in the format its file name names, with the sam
 | a LAMMPS data file with a force field | forcefield-opls |
 | rewrite a LAMMPS data file without a template | `--template <data file>`: new positions, the force field kept |
 | several frames into one file | one conversion per frame |
+| SYBYL atom types for an input without them: its `.mol2` has the elements as types | `--template <typed .mol2 of the same atoms>` |
 | a 3D structure from SMILES, missing hydrogens, a repaired structure | a complete 3D structure from the user |
 | wrap or unwrap a periodic structure | wrap-unwrap |
 | a relaxation with a real force field, or MD | lammps-run |

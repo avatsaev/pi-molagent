@@ -134,6 +134,15 @@ def from_atom_name(name, resname=None):
     return (one or two), False
 
 
+# the united-atom groups CH2 and CH4 (carbon plus n hydrogens), whose masses lie within 0.1 of N and O
+UNITED_ATOM = {n: MASS["C"] + n * MASS["H"] for n in (2, 4)}
+
+
+def united_atom(mass, tol=0.01):
+    """2 or 4 when mass is that of a united-atom CH2 or CH4 group within tol, else None."""
+    return next((n for n, m in UNITED_ATOM.items() if abs(m - mass) <= tol), None)
+
+
 def from_mass(mass, tight=0.01, loose=0.1):
     """Element whose standard atomic weight is nearest to mass. Returns (element, exact):
     exact is True within `tight`, False within `loose`; (None, False) beyond."""

@@ -44,7 +44,7 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(PKG, "lib"))
 import molio  # noqa: E402
 from molio import elements  # noqa: E402
-from molio.model import FIELD_NAMES, FIELD_ORDER, compare, standard_cell  # noqa: E402
+from molio.model import FIELD_NAMES, FIELD_ORDER, bond_key, compare, standard_cell  # noqa: E402
 
 CLOSE = 0.9          # overlapping: non-bonded atoms closer than this, in A
 BOND_CHANGE = 0.1    # a minimization that changes a bond length more than this, in A, is reported
@@ -73,7 +73,7 @@ def read_input(path, fmt, frame, fill):
         raise Fail(3, "cannot read %s as %s: %s" % (path, fmt.LABEL, e))
 
 
-def with_template(src, template, frame):
+def with_template(src, template):
     """Positions, cell and image flags of src on the atoms of the template."""
     ft = molio.for_read(template)
     if ft is None:
@@ -104,7 +104,7 @@ def with_template(src, template, frame):
 
 # ---------------- report ----------------
 
-def fields(src, written):
+def fields(src, written, fout):
     ids_pos = [a.id for a in src.atoms] == list(range(1, len(src.atoms) + 1))
     kept, lost = ["elements", "positions"], []
     for f in FIELD_ORDER:
@@ -123,6 +123,8 @@ def fields(src, written):
             lost.append("atom ids (the output numbers atoms by position; the input ids are not 1..N)")
         else:
             lost.append(FIELD_NAMES[f])
+    if "orders" in fout.CARRIES and "orders" not in src.carries | written.carries and written.bonds:
+        lost.append("bond orders (none in the input; written as un)")
     return kept, lost + list(src.extra)
 
 
@@ -134,7 +136,7 @@ def report(route, fin, fout_name, src, written, changes, verdict, out, needs):
     if src.frame[1] > 1:
         print("FRAME=%d of %d" % src.frame)
     print("ORDER=%s" % (src.order_note or "kept: atom k of the output is atom k of the input"))
-    kept, lost = fields(src, written)
+    kept, lost = fields(src, written, molio.BY_NAME[fout_name])
     print("KEPT=%s" % ", ".join(kept))
     if lost:
         print("LOST=%s" % ", ".join(lost))
@@ -143,6 +145,10 @@ def report(route, fin, fout_name, src, written, changes, verdict, out, needs):
     for n in src.notes:
         if not n.startswith("NEED_"):
             print("NOTE=%s" % n)
+    ids = [a.id for a in written.atoms]
+    if fout_name == "mol2" and ids != list(range(1, len(ids) + 1)):
+        print("NOTE=the mol2 keeps the input's atom ids (%d to %d, not 1 to %d): OpenBabel and RDKit read its bonds "
+              "only when the ids are 1 to N" % (min(ids), max(ids), len(ids)))
     if "bonds" in written.carries or written.bonds:
         print("BONDS=%d" % len(written.bonds))
     elif fout_name in BONDED:
@@ -378,7 +384,7 @@ def finish(jd):
     if fin is not None:
         src = read_input(spec["input"], fin, spec["frame"], spec["fill"])
         if spec["template"]:
-            src, _ = with_template(src, spec["template"], spec["frame"])
+            src, _ = with_template(src, spec["template"])
     if mode == "minimize":
         rc = finish_minimize(spec, src, jd)
     elif mode == "guess" and fout is not None:
@@ -387,8 +393,23 @@ def finish(jd):
                 a.el != b.el and {a.el, b.el} - {"H", "D", "T"} or max(abs(a.x - b.x), abs(a.y - b.y), abs(a.z - b.z)) > 1e-3
                 for a, b in zip(src.atoms, guess.atoms)):
             raise Fail(3, "OpenBabel changed the atoms while guessing bonds; log %s" % log)
-        src.bonds, src.carries = guess.bonds, src.carries | {"bonds", "orders"}
         need = ["OpenBabel guessed the bonds and bond orders from the coordinates."]
+        if "bonds" in src.carries:
+            mine, theirs = bond_key(src.bonds), bond_key(guess.bonds)
+            if set(mine) == set(theirs):
+                src.bonds = [(i, j, theirs[(min(i, j), max(i, j))]) for i, j, _ in src.bonds]
+                need = ["OpenBabel guessed the bond orders from the coordinates; its bonds are the input's."]
+            else:
+                pair = lambda k: "%s-%s" % tuple(src.atoms[m].id or m + 1 for m in k)
+                gone, new = sorted(set(mine) - set(theirs)), sorted(set(theirs) - set(mine))
+                need = ["OpenBabel guessed the bonds and bond orders from the coordinates, and its bonds replace the "
+                        "input's: %d of the input's %d bonds are missing (%s) and %d are new (%s)."
+                        % (len(gone), len(mine), " ".join(pair(k) for k in gone[:6]) or "none", len(new),
+                           " ".join(pair(k) for k in new[:6]) or "none")]
+                src.bonds = guess.bonds
+        else:
+            src.bonds = guess.bonds
+        src.carries |= {"bonds", "orders"}
         rc = write_checked(src, out, fout, spec["padding"], route="openbabel", fin=fin, needs=need)
     else:
         rc = finish_other(spec, src, fin, fout, jd, log)
@@ -544,7 +565,7 @@ def convert(args):
     src = read_input(inp, fin, args.frame, args.fill_cell)
     ft = None
     if args.template:
-        src, ft = with_template(src, args.template, args.frame)
+        src, ft = with_template(src, args.template)
     lacking = [n.split(": ", 1)[1] for n in src.notes if n.startswith("NEED_TEMPLATE")]
     if lacking:
         raise Fail(2, "%s; give --template <file with the same atoms in the same order>" % lacking[0])

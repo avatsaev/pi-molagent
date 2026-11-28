@@ -298,13 +298,10 @@ class Crystal(object):
                 a.name = "%s%d" % (a.el, counters[a.el])
             if "names" in w.carries:
                 changes.append("atom labels replaced by element + number: CIF labels must be unique")
-        iso = 0
         for a in w.atoms:
             a.occ = 1.0 if a.occ is None else a.occ
-            if a.el in ("D", "T"):
-                iso += 1
         par = w.cell.params()
-        out = ["data_%s" % re.sub(r"\s+", "_", (w.title or "structure").split("\n")[0]) or "structure",
+        out = ["data_%s" % re.sub(r"\s+", "_", (w.title or "structure").split("\n")[0]),
                "_symmetry_space_group_name_H-M 'P 1'", "_symmetry_Int_Tables_number 1",
                "loop_", "_symmetry_equiv_pos_as_xyz", "'x, y, z'"]
         out += ["_cell_length_%s %.8f" % (x, v) for x, v in zip("abc", par[:3])]

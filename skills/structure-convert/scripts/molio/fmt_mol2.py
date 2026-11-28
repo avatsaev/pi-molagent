@@ -2,7 +2,7 @@
 orders; an optional CRYSIN cell. Several MOLECULE records are several frames."""
 
 from . import elements
-from .model import Atom, Structure, Cell, standard_cell, zero_origin, renumber, mols_as_residues
+from .model import Atom, Structure, Cell, standard_cell, zero_origin, renumber, mols_as_residues, charge_text
 
 NAME, LABEL, EXTS = "mol2", "Tripos mol2", ("mol2", "ml2", "sy2")
 CARRIES = {"ids", "names", "types", "charges", "residues", "bonds", "orders", "cell"}
@@ -39,13 +39,15 @@ def _records(text):
 
 
 def _sections(lines):
+    """Lines of each section without comments; the MOLECULE record keeps its empty lines, as
+    its fields are read by line position."""
     sec, name = {}, None
     for line in lines:
         if line.startswith("@<TRIPOS>"):
             name = line[9:].strip().upper()
             sec.setdefault(name, [])
             continue
-        if name and line.strip() and not line.lstrip().startswith("#"):
+        if name and (line.strip() or name == "MOLECULE") and not line.lstrip().startswith("#"):
             sec[name].append(line)
     return sec
 
@@ -143,7 +145,7 @@ def write(s, padding=20.0):
         changes.append("%d deuterium/tritium atoms written as H: mol2 has no isotopes" % iso)
     if "orders" not in w.carries:
         w.bonds = [(i, j, "un") for i, j, _ in w.bonds]
-    w.carries |= {"ids", "names", "types", "residues", "orders"}
+    w.carries |= {"ids", "names", "types", "residues"}
     w.carries &= CARRIES
     lines = ["@<TRIPOS>MOLECULE", (w.title or "molecule").split("\n")[0] or "molecule",
              " %d %d 0 0 0" % (len(w.atoms), len(w.bonds)), "SMALL",
@@ -151,7 +153,7 @@ def write(s, padding=20.0):
     charges = "charges" in w.carries
     for a in w.atoms:
         line = "%7d %-8s %10.4f %10.4f %10.4f %-6s %5d %-8s" % (a.id, a.name, a.x, a.y, a.z, a.type, a.resid, a.resname)
-        lines.append(line + (" %10.4f" % a.q if charges else ""))
+        lines.append(line + (" %10s" % charge_text(a.q) if charges else ""))
     lines.append("@<TRIPOS>BOND")
     for k, (i, j, o) in enumerate(w.bonds, 1):
         lines.append("%6d %6d %6d %s" % (k, w.atoms[i].id, w.atoms[j].id, o))
