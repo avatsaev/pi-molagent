@@ -20,6 +20,7 @@ Usage:
 import sys
 import os
 import argparse
+import contextlib
 import subprocess
 import json
 from pathlib import Path
@@ -197,11 +198,10 @@ def main():
     ap.add_argument('--raw', action='store_true',
                     help='also print auto_detect full summary')
     ap.add_argument('--max-ring-size', type=int, default=7,
-                    help='largest ring size the cycle search will find (default 7, '
-                         'validated on the NFA examples; raising it detects true '
-                         'macrocycles like ethylenedioxy straps but ALSO surfaces '
-                         'spurious fused-perimeter rings on multi-ring cores — the '
-                         'ring filter is not a true SSSR)')
+                    help='largest ring size the cycle search will find (default 7; '
+                         'raising it detects true macrocycles like ethylenedioxy '
+                         'straps but ALSO surfaces spurious fused-perimeter rings '
+                         'on multi-ring cores — the ring filter is not a true SSSR)')
     args = ap.parse_args()
 
     ext = Path(args.input).suffix.lower()
@@ -212,7 +212,9 @@ def main():
     else:
         raise ValueError(f'Unsupported extension: {ext}')
 
-    result = auto_detect.detect_all(data, max_ring_size=args.max_ring_size)
+    # With --json, stdout holds only the JSON; the warning lines go to stderr.
+    with contextlib.redirect_stdout(sys.stderr if args.json else sys.stdout):
+        result = auto_detect.detect_all(data, max_ring_size=args.max_ring_size)
     s = summarize_result(data, result)
 
     report = {
@@ -233,7 +235,9 @@ def main():
         parts = [f"{c}×{k}-mem" for k, c in sorted(s['ring_sizes'].items())]
         print(f"Ring sizes: {', '.join(parts)}")
     print(f"Ring systems (fused clusters): {len(s['ring_systems'])} → sizes {s['ring_systems']}")
-    fused_count = sum(1 for sz in s['ring_systems'] if sz > 6)
+    rings_per_system = [sum(1 for r in result['all_rings'] if r <= system)
+                        for system in result['ring_systems']]
+    fused_count = sum(1 for n in rings_per_system if n > 1)
     if fused_count:
         print(f"  {fused_count} fused multi-ring system(s); "
               f"{len(s['ring_systems']) - fused_count} standalone ring(s)")
@@ -241,7 +245,7 @@ def main():
     print(f"Junction atoms (sp3 C: ring → sidechain): {s['n_junctions']}")
     print(f"Sidechain arms: {s['n_sidechain_arms']}  → heavy-atom lengths {s['sidechain_arm_sizes']}")
     print(f"# ---- polymer / backbone ----")
-    print(f"Backbone bonds (inter-ring-system): {s['n_backbone_bonds']}")
+    print(f"Backbone bonds ({auto_detect.backbone_label(result)}): {s['n_backbone_bonds']}")
     print(f"Backbone dihedrals: {s['backbone_dihedrals']}")
 
     if args.raw:

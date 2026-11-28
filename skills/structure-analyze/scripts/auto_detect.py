@@ -2,8 +2,8 @@
 """
 Auto-detect structural features of a conjugated polymer from a LAMMPS data file.
 
-Detects rings (aromatic and non-aromatic), backbone bonds between ring systems,
-junction atoms (sp3 carbons linking rings to sidechains), and sidechain arms.
+Detects rings (aromatic and non-aromatic), backbone bonds (between ring systems,
+else chain bonds), junction atoms (sp3 carbons linking rings to sidechains), and sidechain arms.
 
 USAGE:
     python auto_detect.py some_crystal.data [anchor_a anchor_b]
@@ -258,7 +258,7 @@ def build_bond_graph(data):
 
 
 # ============================================================
-# RING DETECTION (DFS cycle-finding, sizes 3-7)
+# RING DETECTION (DFS cycle-finding, sizes 3 to max_size)
 # ============================================================
 
 def find_rings(graph, max_size=7):
@@ -289,19 +289,22 @@ def find_rings(graph, max_size=7):
 
 def filter_independent_rings(rings, graph):
     """
-    Filter out composite/spurious rings that are envelopes of smaller rings.
+    Filter out composite/spurious rings that are envelopes of rings accepted before them.
+    Rings are taken smallest first, ties by lowest atom id.
 
     Two filters:
-    1. Edge-set symmetric difference: catches fused rings sharing an edge.
+    1. Edge-set symmetric difference: the bonds among the candidate's atoms
+       equal the symmetric difference of the bond sets of two or three rings
+       accepted before it (a perimeter with a fusion bond inside does not match).
     2. Atom-subset check: if ALL atoms of a candidate ring already appear in
-       the union of two smaller accepted rings, it's an envelope ring (e.g.,
-       the outer perimeter of two thiophenes connected by bridging bonds).
+       the union of two rings accepted before it, it's an envelope ring (e.g.,
+       the outer perimeter of two fused thiophenes).
     """
     if not rings:
         return []
 
     def get_ring_edge_set(ring):
-        """Get the set of edges (as frozensets) forming the ring cycle."""
+        """Get every bond (as frozensets) between two atoms of the ring, chords included."""
         edges = set()
         for a in ring:
             for b in graph[a]:
@@ -343,7 +346,7 @@ def filter_independent_rings(rings, graph):
                     break
 
         # Check 2: atom-subset envelope — if all atoms of this ring are
-        # contained in the union of any pair of smaller accepted rings,
+        # contained in the union of any pair of rings accepted before it,
         # this ring is just the outer perimeter of those two fused/bridged rings.
         if not is_composite:
             for i in range(len(independent)):
@@ -501,6 +504,7 @@ def find_backbone_bonds(data, graph, rings, ring_systems):
     """
     Find bonds connecting atoms in DIFFERENT ring systems where
     both atoms are in some ring and the bond is NOT inside any ring.
+    When there is none, return the chain bonds instead (see below).
     """
     ring_bonds = get_ring_bonds(rings, graph)
 
@@ -520,17 +524,12 @@ def find_backbone_bonds(data, graph, rings, ring_systems):
             if atom_to_system[a1] != atom_to_system[a2]:
                 backbone_bonds.append((a1, a2))
 
-    # A ring-to-ring bond is only one kind of backbone. In a vinyl polymer --
-    # polystyrene, polyacrylate -- the backbone is a chain of sp3 carbons and the
-    # rings hang off it as side groups, each attached at a single point, so no
-    # bond ever joins two ring systems and the rule above finds nothing at all.
-    # A 40-mer of polystyrene has 79 such bonds and this reported 0, leaving the
-    # fragmenter with no cut points on a 642-atom molecule.
-    #
-    # Fall back to the chain form: a bond between two non-ring heavy atoms where
-    # both ends carry another heavy neighbour, so the bond continues a chain
-    # rather than ending at a terminal group. Only when the ring-to-ring rule
-    # found nothing, so molecules that already worked are untouched.
+    # No bond joins two ring systems (a vinyl polymer such as polystyrene, whose
+    # rings hang off a chain of sp3 carbons; one ring system; ring systems linked
+    # through a non-ring atom): take the chain bonds instead, each a bond between
+    # two non-ring heavy atoms
+    # where both ends carry another heavy neighbour, so the bond continues a
+    # chain rather than ending at a terminal group.
     if not backbone_bonds:
         ring_atoms = set(atom_to_system)
         for entry in data["bonds"]:
@@ -582,9 +581,9 @@ def find_junction_atoms(data, graph, ring_atoms):
 
 def trace_sidechain_arms(data, graph, junction_atoms, ring_atoms):
     """
-    From each junction atom, trace outward along non-ring bonds.
+    From each junction atom, trace outward through heavy atoms.
     Each non-ring, non-hydrogen neighbor of the junction starts an arm.
-    Follow each arm to its terminus (chain of heavy atoms).
+    Follow each arm to its terminus; ring atoms on the way are followed too.
 
     Returns a list of lists, where each inner list is an ordered sequence
     of heavy-atom IDs from junction outward to terminus.
@@ -607,7 +606,7 @@ def trace_sidechain_arms(data, graph, junction_atoms, ring_atoms):
             visited = {junc, start}
             current = start
             while True:
-                # Find next heavy atom neighbor not yet visited and not in ring
+                # Find next heavy atom neighbor not yet visited; ring atoms are followed too
                 next_atoms = []
                 for n in sorted(graph[current]):
                     if n in visited:
@@ -687,7 +686,7 @@ def _trace_branches(data, graph, branch_point, visited, branch_starts):
 
 def find_heavy_atom_backbone_dihedrals(data, graph):
     """
-    Detect rotatable heavy-atom backbone dihedrals in molecules with NO rings
+    Detect rotatable heavy-atom backbone dihedrals in molecules with no ring found
     (e.g., DME, diglyme, n-alkanes, oligo-ethers).
 
     A 'key' dihedral is a 4-atom sequence (a1-a2-a3-a4) where:
@@ -699,9 +698,8 @@ def find_heavy_atom_backbone_dihedrals(data, graph):
 
     For DME this yields exactly 3 dihedrals: COCC1, OCCO, COCC2.
 
-    This routine is intentionally a SEPARATE subroutine, called only when
-    `len(rings) == 0`. Ring-bearing molecules continue to use
-    `find_backbone_bonds()` (inter-ring linkers).
+    This routine is a separate subroutine, called only when `len(rings) == 0`.
+    Ring-bearing molecules use `find_backbone_bonds()`.
 
     Parameters
     ----------
@@ -758,17 +756,20 @@ def detect_all(data, anchor_a=None, anchor_b=None, max_ring_size=7):
     anchor_a, anchor_b : int or None
         Endpoints of the PBC bond (known after H deletion).
         If None, detection proceeds without PBC-bond awareness.
+    max_ring_size : int
+        Largest ring the cycle search finds.
 
     Returns
     -------
     dict with keys:
-        all_rings            : list of sets (all independent rings, 3-7 membered)
+        all_rings            : list of sets (independent rings, 3 to max_ring_size atoms)
         aromatic_rings       : list of sets (only aromatic rings)
         non_aromatic_rings   : list of sets
         ring_atoms           : set of all atoms in any ring
         aromatic_ring_atoms  : set of atoms in aromatic rings only
         ring_systems         : list of sets (connected ring components)
-        backbone_bonds       : list of (a1, a2) connecting different ring systems
+        backbone_bonds       : list of (a1, a2) connecting different ring systems,
+                               else the chain bonds (find_backbone_bonds)
         junction_atoms       : list of atom IDs (sp3 C linking ring to sidechain)
         sidechain_arms       : list of lists (ordered heavy-atom IDs from junction outward)
         n_backbone_dihedrals : int
@@ -848,7 +849,7 @@ def detect_all(data, anchor_a=None, anchor_b=None, max_ring_size=7):
         print("  WARNING: No junction atoms (sp3 C linking ring to sidechain) found.")
     if not sidechain_arms:
         print("  WARNING: No sidechain arms found.")
-    if len(all_rings) == 1:
+    if len(all_rings) == 1 and not backbone_bonds:
         print("  WARNING: Only 1 ring found -- no backbone bonds possible.")
 
     return {
@@ -864,6 +865,14 @@ def detect_all(data, anchor_a=None, anchor_b=None, max_ring_size=7):
         "n_backbone_dihedrals": n_backbone_dihedrals,
         "heavy_atom_backbone_dihedrals": heavy_atom_backbone_dihedrals,
     }
+
+
+def backbone_label(result):
+    """Which rule found the backbone bonds: ring-to-ring, or the chain bonds."""
+    bb = result["backbone_bonds"]
+    if bb and bb[0][0] not in result["ring_atoms"]:
+        return "chain; no bond joins two ring systems"
+    return "inter-ring-system"
 
 
 # ============================================================
@@ -907,7 +916,7 @@ def print_summary(data, result):
         print(f"    System {i+1}: {len(system)} atoms  {sorted(system)}")
 
     # Backbone bonds
-    print(f"\n  Backbone bonds (inter-ring-system): {len(result['backbone_bonds'])}")
+    print(f"\n  Backbone bonds ({backbone_label(result)}): {len(result['backbone_bonds'])}")
     for a1, a2 in result['backbone_bonds']:
         print(f"    {_atom_label(data, a1)} -- {_atom_label(data, a2)}")
 
