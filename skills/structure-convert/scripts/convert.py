@@ -322,6 +322,8 @@ def start_openbabel(mode, args, fin, fout, src=None):
         return run_openbabel(spec, cmds, prefer_job=True, required=2, hours=4)
     staged = os.path.join(jd, "input.mol2" if mode == "convert" else "input.xyz")
     files = {}
+    own = mode == "guess" and src is not None and fin is molio.PDB and not args.template \
+        and src.frame[1] == 1 and not molio.ext_of(spec["input"])[1]
     if src is not None:
         files[staged] = (molio.MOL2 if mode == "convert" else molio.XYZ).write(src, args.padding)[0]
     source = staged if src is not None else spec["input"]
@@ -329,6 +331,8 @@ def start_openbabel(mode, args, fin, fout, src=None):
     if mode == "guess":
         target = os.path.join(jd, "guess.mol2") if fout else out
         cmds = [["obabel", source] + frames + ["-O", target] + fmt_out]
+        if own:
+            cmds.append(["obabel", spec["input"], "-O", os.path.join(jd, "guess_own.mol2")])
     else:
         cmds = [["obabel", source] + frames + ["-O", out] + fmt_out]
         if src is None:
@@ -367,6 +371,22 @@ def close_pairs(atoms, bonded):
     return n, closest
 
 
+def own_guess(path, src):
+    """OpenBabel's mol2 of the input file itself, when it holds the input's atoms; else None.
+    From a pdb's own CONECT records OpenBabel takes bond-order hints that a copy without them lacks."""
+    if not os.path.isfile(path) or os.path.getsize(path) == 0:
+        return None
+    try:
+        g = molio.read(path, molio.MOL2)
+    except (ValueError, IndexError, KeyError):
+        return None
+    if len(g.atoms) != len(src.atoms) or any(
+            a.el != b.el and {a.el, b.el} - {"H", "D", "T"} or max(abs(a.x - b.x), abs(a.y - b.y), abs(a.z - b.z)) > 1e-3
+            for a, b in zip(src.atoms, g.atoms)):
+        return None
+    return g
+
+
 def finish(jd):
     with open(os.path.join(jd, "job.json"), encoding="utf-8") as f:
         spec = json.load(f)
@@ -389,6 +409,9 @@ def finish(jd):
         rc = finish_minimize(spec, src, jd)
     elif mode == "guess" and fout is not None:
         guess = molio.read(os.path.join(jd, "guess.mol2"), molio.MOL2)
+        own = own_guess(os.path.join(jd, "guess_own.mol2"), src)
+        if own is not None and set(bond_key(own.bonds)) >= set(bond_key(src.bonds)):
+            guess = own
         if len(guess.atoms) != len(src.atoms) or any(
                 a.el != b.el and {a.el, b.el} - {"H", "D", "T"} or max(abs(a.x - b.x), abs(a.y - b.y), abs(a.z - b.z)) > 1e-3
                 for a, b in zip(src.atoms, guess.atoms)):

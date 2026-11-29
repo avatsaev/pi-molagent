@@ -206,6 +206,34 @@ try {
     const [, r2] = finished("ps_less.mol2", mono.bonds.filter(b => !["1-2", "3-4"].includes(`${b.a}-${b.b}`)));
     assert(r2.code === 10 && /2 of the input's 18 bonds are missing \(1-2 3-4\)/.test(r2.out), `fewer bonds: exit ${r2.code} ${r2.out.slice(-400)}`);
   });
+  check("structure-convert-13", "--bonds guess on a pdb takes OpenBabel's orders from the pdb itself when they keep the pdb's bonds, else from the copy", () => {
+    const pdb = join(tmp, "ps_own.pdb");
+    assert(convert([PS, pdb]).code === 0, "ps.mol2 -> pdb failed");
+    const mono = readMol2(PS);
+    const mol2 = (bonds) => ["@<TRIPOS>MOLECULE", "ps", ` ${mono.atoms.length} ${bonds.length} 0 0 0`, "SMALL", "NO_CHARGES", "",
+      "@<TRIPOS>ATOM", ...mono.atoms.map(a => `${a.id} ${a.name} ${a.x} ${a.y} ${a.z} ${a.type} 1 UNL1`),
+      "@<TRIPOS>BOND", ...bonds.map((b, k) => `${k + 1} ${b.a} ${b.b} ${b.order}`), ""].join("\n");
+    const finished = (name, copyBonds, ownBonds) => {
+      const out = join(tmp, name);
+      const jd = join(tmp, `.${name}.convert`);
+      mkdirSync(jd);
+      writeFileSync(join(jd, "job.json"), JSON.stringify({ mode: "guess", input: pdb, output: out, frame: -1, padding: 20,
+        fill: false, template: null, bonds: "guess", from: "pdb", to: "mol2", ext: "mol2" }));
+      writeFileSync(join(jd, "exit_code"), "0\n");
+      writeFileSync(join(jd, "job.log"), "1 molecule converted\n");
+      writeFileSync(join(jd, "guess.mol2"), mol2(copyBonds));
+      if (ownBonds) writeFileSync(join(jd, "guess_own.mol2"), mol2(ownBonds));
+      const r = run("python3", ["-B", CONVERT, "status", out], NO_JOBS);
+      return [r, Object.fromEntries(readMol2(out).bonds.map(b => [`${Math.min(b.a, b.b)}-${Math.max(b.a, b.b)}`, b.order]))];
+    };
+    const key = (b) => `${Math.min(b.a, b.b)}-${Math.max(b.a, b.b)}`;
+    const copy = mono.bonds.map(b => ({ ...b, order: "1" }));          // the copy without CONECT orders: all single
+    const [r1, o1] = finished("ps_own.mol2", copy, mono.bonds);          // the pdb's own guess keeps the Kekule orders
+    assert(r1.code === 10, `exit ${r1.code} ${r1.out.slice(-300)} ${r1.err.slice(-300)}`);
+    assert(mono.bonds.every(b => o1[key(b)] === b.order), "the orders of the pdb's own guess were not used");
+    const [r2, o2] = finished("ps_copy.mol2", copy, mono.bonds.slice(1)); // the own guess lacks a bond: the copy's orders stay
+    assert(r2.code === 10 && Object.values(o2).every(o => o === "1"), `own guess without all bonds was used: ${JSON.stringify(o2)}`);
+  });
   check("structure-convert-12", "molio.lammps_full: a data file with type labels, a tilted box, class2 terms and velocities reads back equal; a broken file is refused", () => {
     const data = `full file
 

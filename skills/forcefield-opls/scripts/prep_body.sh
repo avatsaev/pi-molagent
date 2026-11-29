@@ -49,9 +49,6 @@ set_state() { printf '%s\n' "$1" > "$OUTDIR/.job/STATE"
               printf '%s\n' "${2:-}" > "$OUTDIR/.job/STATE.detail"; }
 fail() { echo ""; echo "FAILED: $1"; set_state FAILED "$1"; exit 1; }
 
-[ -f "$LIGPAR/mol_to_smiles.sh" ] || fail "mol_to_smiles.sh is missing from this skill:
-   expected $LIGPAR/mol_to_smiles.sh
-   Do not substitute a script of your own. Report this."
 
 # ── the config must be readable HERE, not merely where this was submitted ────
 # The job inherits the environment of whatever submitted it -- for pi that is the
@@ -80,34 +77,10 @@ case "$EXT" in
 esac
 echo "format: $EXT   bond orders: $ORDERS"
 
-# ── toolkits ────────────────────────────────────────────────────────────────
-if ! command -v obabel >/dev/null 2>&1 || ! python3 -c "import rdkit" 2>/dev/null; then
-    eval "$(python3 - "$CFG" <<'PY'
-import json, sys
-lg = (json.load(open(sys.argv[1])).get("ligpargen") or {})
-def q(v): return "'" + str(v or "").replace("'", "'\\''") + "'"
-print("CONDA_PROFILE=" + q(lg.get("conda_profile")))
-print("CONDA_ENV="     + q(lg.get("conda_env", "ligpargen")))
-PY
-)"
-    [ -n "${CONDA_PROFILE:-}" ] || fail "obabel and RDKit are not on PATH on $(hostname), and
-   ligpargen.conda_profile is not set in the config that was read:
-     $CFG
+# ── RDKit, for the identity check ───────────────────────────────────────────
+. "$SCRIPTS/rdkit_env.sh"
+rdkit_env 2> "$LOGS/rdkit_env.log" || fail "$(cat "$LOGS/rdkit_env.log")
    Set ligpargen.conda_profile and ligpargen.conda_env, then run /molagent:doctor."
-    [ -f "$CONDA_PROFILE" ] || fail "ligpargen.conda_profile points at a file that does not exist
-   on $(hostname):
-     $CONDA_PROFILE"
-    # shellcheck disable=SC1090
-    source "$CONDA_PROFILE" || fail "could not source ligpargen.conda_profile: $CONDA_PROFILE"
-    conda activate "${CONDA_ENV:-ligpargen}" \
-        || fail "conda activate '${CONDA_ENV:-ligpargen}' failed on $(hostname).
-   The profile sourced correctly, so the environment name is wrong or the env is missing.
-   ligpargen.conda_env is currently '${CONDA_ENV:-ligpargen}'."
-fi
-command -v obabel >/dev/null 2>&1 \
-    || fail "obabel is not present in conda env '${CONDA_ENV:-ligpargen}' on $(hostname)."
-python3 -c "import rdkit" 2>/dev/null \
-    || fail "RDKit is not importable in conda env '${CONDA_ENV:-ligpargen}' on $(hostname)."
 
 # ── convert ─────────────────────────────────────────────────────────────────
 MOL2="$PREPD/input.converted.mol2"
@@ -116,27 +89,26 @@ if [ "$EXT" = "mol2" ]; then
     cp -- "$IN" "$MOL2" || fail "could not copy the input into $PREPD"
     CONVERTED=no
 else
-    echo "converting $EXT -> mol2 with OpenBabel"
-    # No -h / --addh: adding hydrogens would invent atoms the user did not
-    # supply. If they are missing that is reported, not silently fixed.
-    obabel -i"$EXT" "$IN" -omol2 -O "$MOL2" > "$LOGS/obabel.log" 2>&1
+    echo "converting $EXT -> mol2 with structure-convert"
+    case "$ORDERS" in perceived) BONDS=guess ;; *) BONDS=auto ;; esac
+    # this already runs as the prep job: structure-convert runs OpenBabel here, not as a job of its own
+    python3 - "$CFG" "$PREPD/config.local.json" <<'PY' || fail "could not write the local-mode config"
+import json, sys
+c = json.load(open(sys.argv[1])); c.setdefault("runner", {})["mode"] = "local"
+json.dump(c, open(sys.argv[2], "w"), indent=2)
+PY
+    MOLAGENT_EFFECTIVE_CONFIG="$PREPD/config.local.json" \
+        python3 "$SKILLS_ROOT/structure-convert/scripts/convert.py" "$IN" "$MOL2" --bonds "$BONDS" \
+        > "$LOGS/convert.log" 2>&1
     rc=$?
-    sed 's/^/      /' "$LOGS/obabel.log"
-    if [ $rc -ne 0 ]; then
-        fail "OpenBabel exited $rc converting this file as format '$EXT'.
-   The format was taken from the filename extension. If the file is not really
-   '$EXT', rename it or convert it yourself. See logs/obabel.log."
+    sed 's/^/      /' "$LOGS/convert.log"
+    # 10: the orders were guessed from the coordinates; the identity check below and the
+    # user's --confirm-perceived decide on them, as for every perceived input.
+    if [ $rc -ne 0 ] && [ $rc -ne 10 ]; then
+        fail "structure-convert exited $rc converting this file as format '$EXT'.
+   See logs/convert.log."
     fi
-    [ -s "$MOL2" ] || fail "OpenBabel reported success but produced an empty mol2 from '$EXT'.
-   Usually means it parsed no molecule. See logs/obabel.log."
-    # OpenBabel runs aromaticity perception and writes 'ar' even when the source
-    # carried an explicit Kekule structure. LigParGen's RDKit step then dies with
-    # "Can't kekulize mol" on thiophene-like rings and returns no parameters at
-    # all. Put the source's own orders back when the mapping is provably 1:1; the
-    # helper leaves the file untouched otherwise, so this never invents chemistry
-    # and never blocks the conversion.
-    python3 "$SCRIPTS/restore_bond_orders.py" "$IN" "$MOL2" 2>&1 \
-        | tee -a "$LOGS/obabel.log" | sed 's/^/      /'
+    [ -s "$MOL2" ] || fail "structure-convert produced no mol2 from '$EXT'. See logs/convert.log."
     CONVERTED=yes
 fi
 
@@ -170,34 +142,15 @@ if [ "${NATOMS:-0}" -eq 0 ]; then
     fi
 fi
 
-# ── identity: the two toolkits must agree on what this molecule is ──────────
+# ── identity: the mol2 as LigParGen reads it must be the input ──────────────
 echo ""
-echo "identity cross-check (RDKit + OpenBabel InChI)"
-bash "$LIGPAR/mol_to_smiles.sh" "$MOL2" > "$LOGS/identity.txt" 2>&1
+echo "identity check (the mol2 as LigParGen reads it, against the input)"
+python3 "$SCRIPTS/identity.py" "$MOL2" "$IN" > "$LOGS/identity.txt" 2>&1
 IDENT_RC=$?
 sed 's/^/      /' "$LOGS/identity.txt"
-if [ "$IDENT_RC" -ne 0 ]; then
-    OB=$(awk '/^  InChI:/{sub(/^  InChI:[[:space:]]*/,"");print;exit}' "$LOGS/identity.txt")
-    RD=$(awk '/^  RD:|^  InChI:/{n++} n==2{sub(/^[^:]*:[[:space:]]*/,"");print;exit}' "$LOGS/identity.txt")
-    if grep -q "RDKIT_ERR" "$LOGS/identity.txt"; then
-        fail "RDKit could not interpret this structure at all (see logs/identity.txt).
-   This is a parsing failure, not a disagreement about chemistry. Ask the user
-   for a different file, or for a SMILES string."
-    elif [ -z "$OB" ]; then
-        fail "OpenBabel produced no InChI for this structure (see logs/identity.txt).
-   That is a toolchain problem -- often a missing InChI plugin in conda env
-   '${CONDA_ENV:-ligpargen}' -- not a problem with the molecule."
-    elif [ "$IDENT_RC" -eq 1 ]; then
-        fail "RDKit and OpenBabel read this file as two different molecules.
-   Both InChI strings are in logs/identity.txt.
-   For a format that carries bond orders, that means the orders in the file
-   disagree with the geometry. For pdb/xyz it means the two toolkits inferred
-   different chemistry and neither answer can be trusted.
-   Show the user both strings and ask for a corrected file. Do not pick one."
-    else
-        fail "the identity check exited $IDENT_RC (see logs/identity.txt)."
-    fi
-fi
+[ "$IDENT_RC" -eq 0 ] || fail "the mol2 is not the input molecule as LigParGen reads it:
+   $(awk '/^REASON: /{sub(/^REASON: /,"");print;exit}' "$LOGS/identity.txt")
+   See logs/identity.txt. Show the user the reason and ask for a corrected file."
 g() { awk -v k="$1" '$0 ~ "^"k": " {sub("^"k": ",""); print; exit}' "$LOGS/identity.txt"; }
 SMILES=$(g USE_SMILES); FORMULA=$(g USE_FORMULA); CHARGE=$(g USE_CHARGE)
 [ -n "$FORMULA" ] || fail "the identity check reported success but printed no formula.

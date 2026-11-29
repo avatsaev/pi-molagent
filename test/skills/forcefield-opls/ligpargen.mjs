@@ -3,12 +3,13 @@ import { join } from "node:path";
 import { writeFileSync, rmSync } from "node:fs";
 import { PKG, check, assert, run, fixture, tempDir } from "../lib.mjs";
 
-const SCRIPT = join(PKG, "skills", "forcefield-opls", "scripts", "mol_to_smiles.sh");
+const IDENTITY = join(PKG, "skills", "forcefield-opls", "scripts", "identity.py");
+const RDKIT_ENV = join(PKG, "skills", "forcefield-opls", "scripts", "rdkit_env.sh");
 const PARAM = join(PKG, "skills", "forcefield-opls", "scripts", "parameterize.sh");
-const atoms = (text) => +((text.match(/Atoms \(incl H\): *(\d+)/) || [])[1] || -1);
-const ident = (input) => {
-  const r = run("bash", [SCRIPT, input]);
-  assert(r.code !== 3, "RDKit and OpenBabel are not reachable: run inside pi, or set MOLAGENT_EFFECTIVE_CONFIG");
+// identity.py run with RDKit from ligpargen.conda_profile / conda_env, as prep and the job run it
+const ident = (...args) => {
+  const r = run("bash", ["-c", '. "$1" && rdkit_env && shift && python3 "$@"', "_", RDKIT_ENV, IDENTITY, ...args]);
+  assert(r.code !== 3 && !/rdkit_env/.test(r.err), `RDKit is not reachable: run inside pi, or set MOLAGENT_EFFECTIVE_CONFIG\n${r.err.slice(-300)}`);
   return r;
 };
 // The copy lines of the job script that parameterize.sh prints in runner.mode dry-run, started in a
@@ -27,15 +28,23 @@ const copyLines = (formats, files) => {
   return { r, copies: r.out.split("\n").filter((l) => l.startsWith("cp $WD/")) };
 };
 
-check("ligpargen-from-mol-1", "148e: the identity check counts the hydrogens of a SMILES input and of a file", () => {
-  const smi = ident("smiles:c1ccccc1");
-  assert(smi.code === 0 && atoms(smi.out) === 12 && /USE_FORMULA: C6H6/.test(smi.out), `benzene from SMILES: ${atoms(smi.out)} atoms\n${smi.out.slice(-300)}`);
-  const mol2 = ident(join(PKG, "skills", "forcefield-opls", "examples", "inputs", "pm6.mol2"));
-  assert(mol2.code === 0 && atoms(mol2.out) === 158, `pm6.mol2: ${atoms(mol2.out)} atoms`);
+check("ligpargen-from-mol-1", "identity: a molecule LigParGen reads as given passes, with the formula and charge it gets", () => {
+  const pm6 = join(PKG, "skills", "forcefield-opls", "examples", "inputs", "pm6.mol2");
+  const r = ident(pm6);
+  assert(r.code === 0 && /VERDICT: PASS/.test(r.out) && /USE_FORMULA: C68H78F2O2S8/.test(r.out) && /USE_CHARGE: 0/.test(r.out) && /ATOMS: 158/.test(r.out),
+         `pm6.mol2: exit ${r.code}\n${r.out.slice(-300)}`);
 });
-check("ligpargen-from-mol-2", "148e: the identity check counts the hydrogens of a file without H", () => {
-  const pdb = ident(fixture("toluene_noH.pdb"));   // the 7 carbons of toluene, no H
-  assert(pdb.code === 0 && atoms(pdb.out) === 15 && /USE_FORMULA: C7H8/.test(pdb.out), `toluene without H (.pdb): ${atoms(pdb.out)} atoms\n${pdb.out.slice(-300)}`);
+check("ligpargen-from-mol-2", "identity: a mol2 that lacks the hydrogens, or names a charge the input does not have, fails", () => {
+  const noH = fixture("toluene_noH.pdb");
+  const dir = tempDir("ident");
+  const mol2 = join(dir, "toluene_noH.mol2");
+  writeFileSync(mol2, ["@<TRIPOS>MOLECULE", "t", " 7 7 0 0 0", "SMALL", "NO_CHARGES", "", "@<TRIPOS>ATOM",
+    "1 C1 2.490 -0.008 -0.012 C.3 1 T", ...[[0.990, 0.003], [0.280, 1.210], [-1.116, 1.207], [-1.813, 0.000], [-1.114, -1.206], [0.281, -1.205]]
+      .map(([x, y], k) => `${k + 2} C${k + 2} ${x} ${y} 0 C.ar 1 T`),
+    "@<TRIPOS>BOND", "1 1 2 1", "2 2 3 ar", "3 3 4 ar", "4 4 5 ar", "5 5 6 ar", "6 6 7 ar", "7 7 2 ar", ""].join("\n"));
+  const r = ident(mol2, noH);
+  rmSync(dir, { recursive: true, force: true });
+  assert(r.code === 1 && /VERDICT: FAIL/.test(r.out) && /unpaired electrons/.test(r.out), `toluene without H: exit ${r.code}\n${r.out.slice(-300)}`);
 });
 check("ligpargen-from-mol-3", "54db: the boss format copies the .z file and expects no .out file", () => {
   const { r, copies } = copyLines("boss", []);

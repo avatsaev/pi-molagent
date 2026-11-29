@@ -1,6 +1,6 @@
 ---
 name: forcefield-opls
-description: OPLS-AA force field for one organic molecule or one polymer chain, delivered as a LAMMPS data file (final.lmp) with CM1A-LBCC charges. Any size, any format OpenBabel reads; builds the N-mer itself from user-given HEAD/TAIL and chain length. Water is `opls.sh water <outdir>`. Use when the user says OPLS, OPLS-AA, LigParGen, parameterize this molecule or polymer, force field for my molecule, or asks for a LAMMPS data file of a molecule. Not for a polymer structure without a force field (use polymer-builder) or DFT charges (use dft-charges-v2).
+description: OPLS-AA force field for one organic molecule or one polymer chain, delivered as a LAMMPS data file (final.lmp) with CM1A-LBCC charges. Any size, any format structure-convert reads; builds the N-mer itself from user-given HEAD/TAIL and chain length. Water is `opls.sh water <outdir>`. Use when the user says OPLS, OPLS-AA, LigParGen, parameterize this molecule or polymer, force field for my molecule, or asks for a LAMMPS data file of a molecule. Not for a polymer structure without a force field (use polymer-builder) or DFT charges (use dft-charges-v2).
 ---
 
 # forcefield-opls
@@ -11,7 +11,7 @@ Turns one molecule, or one polymer chain it builds from a monomer, into an OPLS-
 
 | input | from | default |
 |---|---|---|
-| `<input>`: one molecule, or the monomer of a polymer, as `.mol2` or any format OpenBabel reads | file | — |
+| `<input>`: one molecule, or the monomer of a polymer, as `.mol2` or any format structure-convert reads | file | — |
 | `<outdir>`: a new folder inside the input's folder, on shared storage | default | `<input_folder>/<input_name>_opls/`: `pentamer/pentamer.mol2` → `pentamer/pentamer_opls/` |
 | HEAD and TAIL of a polymer: two 1-based atom ids of the monomer | user | — |
 | chain length of a polymer | user | — |
@@ -30,7 +30,7 @@ Turns one molecule, or one polymer chain it builds from a monomer, into an OPLS-
    S=$MOLAGENT_PKG_ROOT/skills/forcefield-opls/scripts/opls.sh; bash $S water <outdir>
    ```
 
-2. An input that is not `.mol2`: convert and identify it in a short job, wait for the job, and check that `status` prints `STATE=PREPARED`.
+2. An input that is not `.mol2`: convert it with structure-convert and check that LigParGen reads it as the input molecule, in a short job; wait for the job, and check that `status` prints `STATE=PREPARED`.
 
    ```bash
    S=$MOLAGENT_PKG_ROOT/skills/forcefield-opls/scripts/opls.sh; bash $S prep <input> <outdir>

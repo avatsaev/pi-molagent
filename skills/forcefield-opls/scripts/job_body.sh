@@ -223,9 +223,12 @@ PYUP
     sed 's/^/      /' "$LOGS/carve.log"
 
     echo "[2/5] identity check, LigParGen and finalize, per stand-in"
+    . "$SCRIPTS/rdkit_env.sh"
+    rdkit_env 2> "$LOGS/rdkit_env.log" || fail "$(cat "$LOGS/rdkit_env.log")
+   Set ligpargen.conda_profile and ligpargen.conda_env, then run /molagent:doctor."
     IDENT=$(jq_get "d['standin']['identity_source']")
-    bash "$LIGPAR/mol_to_smiles.sh" "$IDENT" > "$LOGS/identity.txt" 2>&1 \
-        || fail "RDKit and OpenBabel disagree on $IDENT, or are unavailable - see logs/identity.txt"
+    python3 "$SCRIPTS/identity.py" "$IDENT" > "$LOGS/identity.txt" 2>&1 \
+        || fail "LigParGen does not read $IDENT as the molecule it is - see logs/identity.txt"
     NETQ=$(awk '/^USE_CHARGE: /{sub(/^USE_CHARGE: /,"");print;exit}' "$LOGS/identity.txt")
     [ -n "$NETQ" ] && NETQ=$(( NETQ * $(jq_get "d['standin']['charge_multiplier']") ))
     printf '%s\n' "${NETQ:-unknown}" > "$JOBD/net_charge"
@@ -238,8 +241,8 @@ PYUP
         printf '{"input_mol2": "%s", "fragments": [{"name": "whole", "cuts": []}]}\n' \
             "$D/whole.mol2" > "$D/design.json"
         echo "      $S (resname $RN)"
-        bash "$LIGPAR/mol_to_smiles.sh" "$D/whole.mol2" > "$LOGS/identity_$S.txt" 2>&1 \
-            || fail "RDKit and OpenBabel disagree on stand-in $S - see logs/identity_$S.txt"
+        python3 "$SCRIPTS/identity.py" "$D/whole.mol2" > "$LOGS/identity_$S.txt" 2>&1 \
+            || fail "LigParGen does not read stand-in $S as the molecule it is - see logs/identity_$S.txt"
         bash "$LIGPAR/parameterize.sh" --input "$D/whole.mol2" --molname whole \
             --resname "$RN" --formats "lammps,boss" --outdir "$D" \
             --charge-model "$CHARGE_MODEL" --opt "$OPT" > "$LOGS/ligpargen_$S.log" 2>&1
@@ -290,28 +293,22 @@ IMPROPER=$(jq_get "d['improper_style']")
 [ "$IMPROPER" = "none" ] && IMPROPER=cvff
 echo "route=$ROUTE  structure=$STRUCT  atoms=$EXPECT_ATOMS  impropers=$IMPROPER"
 
-# ── 1. Identity cross-check ──────────────────────────────────────────────────
-# RDKit + OpenBabel must agree on the InChI before a single core-second goes
-# into BOSS. Wrong bond orders (O.co2 on esters, `am` on conjugated bonds,
-# Kekule orders on .ar atoms) produce a force field for a different molecule,
-# and nothing downstream catches it.
+# ── 1. Identity check ────────────────────────────────────────────────────────
 echo ""
-echo "[1/5] identity cross-check (RDKit + OpenBabel InChI)"
-bash "$LIGPAR/mol_to_smiles.sh" "$STRUCT" > "$LOGS/identity.txt" 2>&1
+echo "[1/5] identity check (the structure as LigParGen reads it)"
+. "$SCRIPTS/rdkit_env.sh"
+rdkit_env 2> "$LOGS/rdkit_env.log" || fail "$(cat "$LOGS/rdkit_env.log")
+   Set ligpargen.conda_profile and ligpargen.conda_env, then run /molagent:doctor."
+python3 "$SCRIPTS/identity.py" "$STRUCT" > "$LOGS/identity.txt" 2>&1
 IDENT_RC=$?
 sed 's/^/      /' "$LOGS/identity.txt"
-if [ "$IDENT_RC" -ne 0 ]; then
-    case $IDENT_RC in
-      1) fail "the two toolkits disagree on what this molecule is (InChI mismatch).
-   Both InChI strings are in logs/identity.txt. This is almost always wrong bond
-   orders in the input mol2. Show the user both strings and ask them to correct
-   the file or supply a SMILES. Do not auto-fix bond orders. Do not pick one." ;;
-      3) fail "obabel/RDKit are not available and ligpargen.conda_profile is unset.
-   Set ligpargen.conda_profile + ligpargen.conda_env in molagent.json, then run
-   /molagent:doctor." ;;
-      *) fail "identity check failed with exit $IDENT_RC — see logs/identity.txt" ;;
-    esac
-fi
+case $IDENT_RC in
+  0) ;;
+  1) fail "LigParGen does not read this structure as the molecule it is:
+   $(awk '/^REASON: /{sub(/^REASON: /,"");print;exit}' "$LOGS/identity.txt")
+   See logs/identity.txt. Show the user the reason and ask for a corrected file." ;;
+  *) fail "identity check failed with exit $IDENT_RC - see logs/identity.txt" ;;
+esac
 NETQ=$(awk '/^USE_CHARGE: /{sub(/^USE_CHARGE: /,"");print;exit}' "$LOGS/identity.txt")
 echo "      net formal charge: ${NETQ:-unknown}"
 printf '%s\n' "${NETQ:-unknown}" > "$JOBD/net_charge"
