@@ -3,6 +3,10 @@ import sys
 import os
 import re
 from collections import OrderedDict, defaultdict, Counter
+# OPLS_DIHEDRALS=nharmonic: the input's Dihedral Coeffs are already nharmonic ("4 C1 C2 C3 C4"),
+# as in a stitched or assembled file; they are kept as they are. Unset: LigParGen's OPLS form,
+# converted to nharmonic.
+NHARMONIC_IN = os.environ.get("OPLS_DIHEDRALS") == "nharmonic"
 # ============================================
 # SECTION HEADERS
 # ============================================
@@ -106,9 +110,19 @@ def parse_lammps(text):
     data.anglec = OrderedDict()
     for t in parse_table(sections.get("Angle Coeffs", []), 3):
         data.anglec[int(t[0])] = (float(t[1]), float(t[2]))
-    # --- Dihedral Coeffs (OPLS format) ---
+    # --- Dihedral Coeffs: OPLS (A1..A4), or nharmonic (C1..C4) kept as they are ---
     data.dihedc = OrderedDict()
     for t in parse_table(sections.get("Dihedral Coeffs", []), 2):
+        if NHARMONIC_IN:
+            toks = [float(x) for x in t[1:]]
+            if len(toks) >= 5:
+                amps = toks[1:5]   # drop the leading "4" (n-terms flag)
+            elif len(toks) == 4:
+                amps = toks
+            else:
+                amps = list(toks) + [0.0] * (4 - len(toks))
+            data.dihedc[int(t[0])] = tuple(amps)
+            continue
         raw = [float(x) for x in t[1:]]
         if len(raw) < 4:
             warnings.append(
@@ -178,6 +192,12 @@ def opls_to_nharm(A1, A2, A3, A4):
 # ============================================
 # INITIAL ATOM TYPE MERGE
 # ============================================
+
+def nharm_of(coeffs):
+    """nharmonic C1..C4 of a dihedral type: converted from OPLS A1..A4, or kept when the
+    input was nharmonic already."""
+    return tuple(coeffs) if NHARMONIC_IN else opls_to_nharm(*coeffs)
+
 def initial_atomtype_merge(data):
     key_to_group = OrderedDict()
     groups = OrderedDict()
@@ -556,10 +576,7 @@ def write_reduced_lammps(outfile, data,
         # ============================================
         f.write("Dihedral Coeffs\n\n")
         for t in sorted(new_dih_opls):
-            # new_dih_opls contains original OPLS (A1,A2,A3,A4)
-            A1, A2, A3, A4 = new_dih_opls[t]
-            # Convert OPLS -> nharmonic (C1..C4) using the original equations
-            C1, C2, C3, C4 = opls_to_nharm(A1, A2, A3, A4)
+            C1, C2, C3, C4 = nharm_of(new_dih_opls[t])
             # Format 6 decimals
             C1s = f"{C1:.6f}"
             C2s = f"{C2:.6f}"
@@ -647,8 +664,7 @@ def store_global_coeffs(filename, label_map,
     # ============================================
     global_diheds[filename] = OrderedDict()
     for t in sorted(new_dih_opls):
-        A1, A2, A3, A4 = new_dih_opls[t]
-        C1, C2, C3, C4 = opls_to_nharm(A1, A2, A3, A4)
+        C1, C2, C3, C4 = nharm_of(new_dih_opls[t])
         C1s = f"{C1:.6f}"
         C2s = f"{C2:.6f}"
         C3s = f"{C3:.6f}"
@@ -1176,9 +1192,12 @@ def main():
             print("File not found:", infile)
             return
         base = os.path.splitext(os.path.basename(infile))[0]
-        prefix_src = os.environ.get("OPLS_PREFIX_NAME") or base
-        clean = re.sub(r'^[^A-Za-z]+', '', prefix_src) or prefix_src
-        prefix = (clean[:2].upper() if len(clean) >= 2 else clean.upper()) + "_"
+        if NHARMONIC_IN:
+            prefix = (base[:3].upper() if len(base) >= 3 else base.upper()) + "_"
+        else:
+            prefix_src = os.environ.get("OPLS_PREFIX_NAME") or base
+            clean = re.sub(r'^[^A-Za-z]+', '', prefix_src) or prefix_src
+            prefix = (clean[:2].upper() if len(clean) >= 2 else clean.upper()) + "_"
         process_one_file(infile, prefix, script_dir)
         write_global_ff(script_dir)
         write_global_reduction_report(script_dir, global_reduction_log)

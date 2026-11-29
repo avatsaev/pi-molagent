@@ -274,7 +274,7 @@ def verify(outdir):
         n_imp += 1
         if not all(frozenset((a, x)) in bonded for x in (b, c, d)):
             bad_imp.append(f[0])
-    #    17_fix_improper_centers.py runs on both styles, so this must hold either
+    #    finalize.py moves the centre to position 1 on both styles, so this must hold either
     #    way; what differs is the consequence of it not holding.
     _style = plan.get("improper_style", "harmonic")
     _why = ("wrong physics under improper_style harmonic, which takes atom I as "

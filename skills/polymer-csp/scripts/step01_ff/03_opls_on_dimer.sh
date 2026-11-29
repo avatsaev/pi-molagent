@@ -110,7 +110,7 @@ EOF
 else
     PATH_TAKEN=whole
     echo "[03/whole] success"
-    # Synthesize design.json so 09b_finalize takes the whole-mol path.
+    # Synthesize design.json so finalize.py takes the whole-mol path.
     # opls-pipeline normally writes this via 08_auto_design.py; we bypass that.
     cat > "$OUT_DIR/design.json" <<EOF
 {
@@ -121,10 +121,10 @@ EOF
 fi
 
 # ------------------------------------------------------------
-# Phase B — finalize (same for both paths; 09b_finalize detects FRAGS=whole vs frag*)
+# Phase B — finalize (same for both paths; finalize.py detects FRAGS=whole vs frag*)
 # ------------------------------------------------------------
 echo "[03/finalize]"
-bash "$OPLS_SCRIPTS/09b_finalize.sh" "$OUT_DIR" --R 2 --best-available 2>&1 | tee -a "$OUT_DIR/log.txt"
+python3 "$OPLS_SCRIPTS/finalize.py" "$OUT_DIR" --R 2 --best-available 2>&1 | tee -a "$OUT_DIR/log.txt"
 
 if [ ! -s "$OUT_DIR/final.lmp" ]; then
     cat > "$OUT_DIR/STATUS.json" <<EOF
@@ -134,7 +134,7 @@ EOF
 fi
 
 # Export FF.txt
-python3 "$OPLS_SCRIPTS/18_export_FF_from_lmp.py" "$OUT_DIR/final.lmp" "$OUT_DIR/final.FF.txt" \
+python3 "$OPLS_SCRIPTS/finalize.py" export-ff "$OUT_DIR/final.lmp" "$OUT_DIR/final.FF.txt" \
     2>> "$OUT_DIR/log.txt"
 
 # ------------------------------------------------------------

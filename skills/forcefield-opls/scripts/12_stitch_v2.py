@@ -443,7 +443,7 @@ def compress_and_write(reference, assembled, output_path, fragments=None):
     # Scan all fragments; for each (mass, pair) key, record the name used
     # by the fragment that has that combo. Used later when writing Pair Coeffs
     # comments so the final .lmp is readable and downstream tools (e.g.
-    # 13_write_named_mol2.py) can produce a named mol2.
+    # finalize.py) can produce a named mol2.
     type_name_by_key = {}
     for frag in fragments:
         lmp = frag['lmp']
@@ -552,7 +552,7 @@ def compress_and_write(reference, assembled, output_path, fragments=None):
         f.write("\n")
 
         # Build atom_type_id → chem-env name lookup for all bonded coeff
-        # comments (symmetric with the whole-path 11_apply_ff output).
+        # comments (symmetric with the whole-route output of finalize.py).
         def _name_of(key):
             v = type_name_by_key.get(key)
             if isinstance(v, (list, tuple)):

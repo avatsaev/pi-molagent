@@ -250,20 +250,20 @@ PYUP
             || fail "LigParGen produced nothing for stand-in $S - see logs/ligpargen_$S.log"
         # LigParGen's own (cvff) impropers: the assembled file is re-compressed in that
         # form, and the requested style is applied once, to the whole structure.
-        bash "$OPLS/09b_finalize.sh" "$D" --R 2 --best-available --improper-style cvff \
+        python3 "$SCRIPTS/finalize.py" "$D" --R 2 --best-available --improper-style cvff \
             > "$LOGS/finalize_$S.log" 2>&1 && [ -s "$D/final.lmp" ] \
             || fail "finalizing stand-in $S failed - see logs/finalize_$S.log"
     done
 
     echo "[3/5] assembling the structure from the stand-ins"
-    bash "$OPLS/10_vmd_convert.sh" "$STRUCT" "$WORK/skeleton.data" > "$LOGS/vmd.log" 2>&1 \
+    bash "$SCRIPTS/vmd_topology.sh" "$STRUCT" "$WORK/skeleton.data" > "$LOGS/vmd.log" 2>&1 \
         || fail "VMD could not build the topology of $STRUCT - see logs/vmd.log"
     python3 "$SCRIPTS/standin.py" assemble "$WORK/design.json" "$WORK/skeleton.data" \
         "$WORK" "$WORK/final.lmp" > "$LOGS/assemble.log" 2>&1
     AS_RC=$?
     sed 's/^/      /' "$LOGS/assemble.log"
     [ "$AS_RC" -eq 0 ] || fail "some terms have no matching stand-in - see work/final.lmp.MISSES.txt"
-    bash "$OPLS/09b_finalize.sh" "$WORK" --assembled --improper-style "$IMPROPER" \
+    python3 "$SCRIPTS/finalize.py" "$WORK" --assembled --improper-style "$IMPROPER" \
         > "$LOGS/finalize.log" 2>&1 || fail "finalize exited non-zero - see logs/finalize.log"
 
     echo "[4/5] verification"
@@ -380,10 +380,10 @@ fi
    leaves coefficient gaps, so the run stops here rather than stitching a force
    field with holes in it."
 
-# ── 5. finalize (09b_finalize.sh, phase B) ──────────────────────────
+# ── 5. finalize ─────────────────────────────────────────────────────────────
 echo ""
 echo "[3/5] finalize: validate, compress, VMD, stitch/apply"
-bash "$OPLS/09b_finalize.sh" "$WORK" --R 2 --best-available \
+python3 "$SCRIPTS/finalize.py" "$WORK" --R 2 --best-available \
     --improper-style "$IMPROPER" \
     > "$LOGS/finalize.log" 2>&1
 FIN_RC=$?

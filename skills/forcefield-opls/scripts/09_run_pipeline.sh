@@ -13,7 +13,7 @@
 #   4.  emit submission manifest with job IDs for the post-processor
 #
 # Step 5+ (validate → compress → stitch) runs AFTER SLURM completes via
-# 09b_finalize.sh (separate script so user can inspect intermediate state).
+# finalize.py (separate script so user can inspect intermediate state).
 #
 # Usage:
 #   09_run_pipeline.sh <input.mol2> <workdir> \
@@ -105,7 +105,7 @@ INPUT_RAW=$(realpath "$INPUT")
 # 0a. Sanitize mol2 (CRLF→LF, fix O.co2 → O.2/O.3 ester oxygens)
 # Materials Studio writes O.co2 (deprotonated carboxylate) on ester oxygens,
 # which crashes RDKit's MolFromMol2File inside LigParGen.  Pre-process here
-# so the whole downstream pipeline (LigParGen + VMD + 17_fix_improper_centers)
+# so the whole downstream pipeline (LigParGen + VMD + the improper-centre step of finalize.py)
 # sees the same, RDKit-loadable mol2.  Stdlib-only; login-node safe.
 INPUT_SAN="$WORKDIR/$(basename "$INPUT_RAW" .mol2).sanitized.mol2"
 python3 "$SCRIPTS/00_sanitize_sybyl.py" "$INPUT_RAW" "$INPUT_SAN" \
@@ -466,7 +466,7 @@ if [ "$IS_WHOLE" = "yes" ] && [ "$FORCE_FRAGMENT" -ne 1 ]; then
             echo ""
             echo "  Then either:"
             echo "    * the job did finish and $WORKDIR/whole.lammps.lmp is good"
-            echo "        -> bash $SCRIPTS/09b_finalize.sh $WORKDIR"
+            echo "        -> python3 $SCRIPTS/finalize.py $WORKDIR"
             echo "    * you want the fragmented route"
             echo "        -> empty $WORKDIR and re-run with --force-fragment"
         } >&2
@@ -547,4 +547,4 @@ echo "[4/4] submissions complete"
 echo "    jobs.manifest:"
 cat "$WORKDIR/jobs.manifest" | sed 's/^/      /'
 echo
-echo "Next: wait for jobs to finish, then run 09b_finalize.sh $WORKDIR"
+echo "Next: wait for jobs to finish, then run: python3 $SCRIPTS/finalize.py $WORKDIR"

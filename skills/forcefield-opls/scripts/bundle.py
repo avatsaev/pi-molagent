@@ -35,12 +35,9 @@ SCHEMA = 2
 # matching and is rebuilt. One rebuild after a pipeline edit; never a silent mix.
 PIPELINE_FILES = [
     "forcefield-opls/scripts/06_index_merge.py",
-    "forcefield-opls/scripts/11_apply_ff.py",
     "forcefield-opls/scripts/12_stitch_v2.py",
-    "forcefield-opls/scripts/22_compress_nharmonic.py",
-    "forcefield-opls/scripts/18_apply_harmonic_impropers.py",
-    "forcefield-opls/scripts/23_dedupe_impropers.py",
-    "forcefield-opls/scripts/17_fix_improper_centers.py",
+    "forcefield-opls/scripts/ff_steps.py",
+    "forcefield-opls/scripts/finalize.py",
     "polymer-builder/scripts/build_polymer.py",
     "forcefield-opls/scripts/bundle.py",
 ]
@@ -388,14 +385,12 @@ def cmd_use(argv):
 
     shutil.copy(bdir / "FF.txt", work / "final.FF.txt")
 
-    # 19_round_trip.sh is the existing named-mol2 + FF.txt -> lmp path.
-    rt = HERE / "19_round_trip.sh"
     ref = bdir / "basis.lmp"
-    cmd = ["bash", str(rt), str(named), str(work / "final.FF.txt"),
-           str(work / "final.lmp"),
+    cmd = ["python3", str(HERE / "finalize.py"), "chain", str(named), str(work / "final.FF.txt"),
+           str(work / "final.lmp"), "--improper-style",
            "cvff" if plan["improper_style"] == "none" else plan["improper_style"]]
     if ref.is_file():
-        cmd.append(str(ref))
+        cmd += ["--masses", str(ref)]
     r = subprocess.run(cmd, capture_output=True, text=True)
     (out / "logs" / "round_trip.log").write_text((r.stdout or "") + (r.stderr or ""))
     if r.returncode != 0 or not (work / "final.lmp").is_file():

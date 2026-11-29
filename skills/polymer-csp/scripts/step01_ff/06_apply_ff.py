@@ -73,7 +73,7 @@ ff = parse_ff(FF_PATH)
 ff_full = parse_ff(FF_FALLBACK)
 for k, v in ff_full["mass"].items(): ff["mass"].setdefault(k, v)
 
-# Masses fix: opls-pipeline's 18_export_FF_from_lmp.py drops Masses when extracting
+# Masses fix: forcefield-opls's FF.txt export (finalize.py export-ff) drops Masses when extracting
 # FF text. Read real element masses directly from opls_dimer/final.lmp instead of
 # falling back to 1.0 placeholder. Without this, LAMMPS density is ~10× too low.
 DIMER_LMP = os.path.join(OD, "final.lmp")

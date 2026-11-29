@@ -246,7 +246,7 @@ def resolve_skill_paths():
         p["opls"] / "08_auto_design.py",
         p["opls"] / "04_preflight_cuts.py",
         p["opls"] / "03_fragment_v2.py",
-        p["opls"] / "09b_finalize.sh",
+        p["opls"] / "finalize.py",
         p["poly"],
         p["ligpargen"],
     ]
@@ -527,7 +527,7 @@ def improper_sites(mol2):
 def resolve_improper_style(args, n_impropers=None):
     """No default, by design.
 
-    LigParGen produces impropers in cvff form (K, d, n). 09b_finalize.sh's own
+    LigParGen produces impropers in cvff form (K, d, n). finalize.py's own
     default silently converts them to harmonic with K = 86.6, or 136.4 when any
     of the four atoms is oxygen, and chi0 = 0. Those are different functional
     forms with different constants, so the answer changes the physics of every
@@ -547,7 +547,7 @@ def resolve_improper_style(args, n_impropers=None):
         "             Three coefficients: K (about 2.2 kcal/mol), d, n.",
         "",
         "  harmonic   the OPLS production override applied by",
-        "             18_apply_harmonic_impropers.py.",
+        "             finalize.py.",
         "             Two coefficients: K = 86.6, or 136.4 when any of the four",
         "             atoms is oxygen, and chi0 = 0.",
         "",
