@@ -14,6 +14,8 @@
 
 A fragment option that cannot be met stops `plan` with `NEEDS_INPUT` and the reason for every radius tried.
 
+Fragments keep every ring whole. A molecule no ring-free design or stand-in covers stops `plan` with `NEEDS_INPUT`, naming each ring bond the covering design cuts; on the user's yes, `plan` with `--allow-ring-cuts` uses that design, each cut ring opened and capped with H in its fragment, the terms near each cut taken from a fragment in which the ring is whole (`test/skills/forcefield-opls/check.mjs`, forcefield-opls-ring-1 and -2, on `test/skills/fixtures/tri_cyclo_C40.mol2`).
+
 ## Checks of final.lmp
 
 Every run checks `final.lmp`: atom count, required sections, one improper per atom with three neighbours, no isotope-rounded masses, charges summing to the net formal charge within 0.001 e with H positive and O, F negative, no unmatched terms, atoms inside the box, improper centre first, no duplicate impropers. The WHOLE route also matches LigParGen's own LAMMPS file instance by instance.

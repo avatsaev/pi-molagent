@@ -105,6 +105,7 @@ The plan prints its route and the reason: WHOLE, STANDIN, FRAGMENTED, REUSE, or 
 | `--force-fragment` | off | skip the whole-molecule route; no stand-ins |
 | `--max-fragment-atoms <n>` | off | fragment size cap; no stand-ins |
 | `--bridge-radius <n>` | off | pin the bridge radius, to reproduce a run; otherwise the largest of 8 to 3 that passes; no stand-ins |
+| `--allow-ring-cuts` | off | use the design that cuts the ring bonds the plan's NEED named, after the user's yes |
 | `--model tip4p\|tip4p-2005` of `water`, `--water-model` of `plan` | `tip4p` | water model |
 
 ## Outputs
