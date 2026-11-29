@@ -1078,43 +1078,23 @@ def expand_expand(lmp):
 
 def expand_write_lmp(path, lmp):
     a = lmp
-    with open(path, 'w') as f:
-        f.write('LAMMPS data file (expanded by 21_expand_types.py)\n\n')
-        f.write(f' {len(a["atoms"])} atoms\n')
-        f.write(f' {len(a["bonds"])} bonds\n')
-        f.write(f' {len(a["angles"])} angles\n')
-        f.write(f' {len(a["dihs"])} dihedrals\n')
-        f.write(f' {len(a["imps"])} impropers\n\n')
-        f.write(f' {len(a["masses"])} atom types\n')
-        f.write(f' {len(a["bondc"])} bond types\n')
-        f.write(f' {len(a["anglec"])} angle types\n')
-        f.write(f' {len(a["dihc"])} dihedral types\n')
-        f.write(f' {len(a["impc"])} improper types\n\n')
-        b = a['box']
-        f.write(f' {b["xlo"]:.6f} {b["xhi"]:.6f} xlo xhi\n')
-        f.write(f' {b["ylo"]:.6f} {b["yhi"]:.6f} ylo yhi\n')
-        f.write(f' {b["zlo"]:.6f} {b["zhi"]:.6f} zlo zhi\n\n')
-        f.write('Masses\n\n')
-        for tid in sorted(a['masses']):
-            f.write(f' {tid} {a["masses"][tid]}\n')
-        for label, d in [('Pair', a['pair']),
-                          ('Bond', a['bondc']),
-                          ('Angle', a['anglec']),
-                          ('Dihedral', a['dihc']),
-                          ('Improper', a['impc'])]:
-            f.write(f'\n{label} Coeffs\n\n')
-            for tid in sorted(d):
-                f.write(f' {tid} {" ".join(d[tid])}\n')
-        f.write('\nAtoms\n\n')
-        for aid, mol, tid, q, x, y, z in a['atoms']:
-            f.write(f' {aid} {mol} {tid} {q:.6f} {x:.6f} {y:.6f} {z:.6f}\n')
-        for label, items, n in [('Bonds', a['bonds'], 2),
-                                 ('Angles', a['angles'], 3),
-                                 ('Dihedrals', a['dihs'], 4),
-                                 ('Impropers', a['imps'], 4)]:
-            f.write(f'\n{label}\n\n')
-            for idx, tid, ids in items:
-                f.write(f' {idx} {tid} {" ".join(str(x) for x in ids)}\n')
+    d = lammps_full.DataFile()
+    d.title = "LAMMPS data file (expanded by 21_expand_types.py)"
+    d.header = {"atom types": len(a["masses"]), "bond types": len(a["bondc"]), "angle types": len(a["anglec"]),
+                "dihedral types": len(a["dihc"]), "improper types": len(a["impc"]),
+                "atoms": len(a["atoms"]), "bonds": len(a["bonds"]), "angles": len(a["angles"]),
+                "dihedrals": len(a["dihs"]), "impropers": len(a["imps"])}
+    b = a["box"]
+    d.box = {"xlo xhi": [b["xlo"], b["xhi"]], "ylo yhi": [b["ylo"], b["yhi"]], "zlo zhi": [b["zlo"], b["zhi"]]}
+    d.set_lines("Masses", [f"{tid} {a['masses'][tid]}" for tid in sorted(a["masses"])])
+    for label, coeffs in [("Pair", a["pair"]), ("Bond", a["bondc"]), ("Angle", a["anglec"]),
+                          ("Dihedral", a["dihc"]), ("Improper", a["impc"])]:
+        d.set_lines(f"{label} Coeffs", [f"{tid} {' '.join(coeffs[tid])}" for tid in sorted(coeffs)])
+    d.atoms_comment = None   # "Atoms" with no style comment: the compressor reads only bare headers
+    d.atoms = [lammps_full.Atom(aid, mol, tid, q, x, y, z) for aid, mol, tid, q, x, y, z in a["atoms"]]
+    for label, items in [("Bonds", a["bonds"]), ("Angles", a["angles"]), ("Dihedrals", a["dihs"]), ("Impropers", a["imps"])]:
+        d.set_rows(label, [(idx, tid, list(ids), "") for idx, tid, ids in items])
+    lammps_full.write(d, path)
 
 def expand_main():
     lmp = expand_read_lmp(sys.argv[1])

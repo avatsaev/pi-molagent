@@ -22,7 +22,7 @@ RING_CUTS = os.environ.get("OPLS_RING_CUTS") == "allow"
 sys.path.insert(0, str(HERE.parent.parent / 'structure-analyze' / 'scripts'))
 import auto_detect  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'structure-convert' / 'scripts'))
-from molio.mol2_rows import rows as mol2_rows  # noqa: E402
+from molio.mol2_rows import rows as mol2_rows, lines as mol2_lines  # noqa: E402
 
 
 # ============================================================================
@@ -30,35 +30,12 @@ from molio.mol2_rows import rows as mol2_rows  # noqa: E402
 # ============================================================================
 
 def sanitize_parse_mol2(path):
-    text = open(path, 'rb').read().decode('utf-8', errors='replace')
-    # Normalize CRLF -> LF
-    text = text.replace('\r\n', '\n').replace('\r', '\n')
-    lines = text.split('\n')
-
-    atoms = {}        # id -> (line_index, fields list, raw_line)
-    bonds = []        # (id, a, b, order)
-    sect = None
-    for i, l in enumerate(lines):
-        s = l.strip()
-        if s.startswith('@<TRIPOS>'):
-            sect = s[len('@<TRIPOS>'):].strip()
-            continue
-        if not s:
-            continue
-        if sect == 'ATOM':
-            p = l.split()
-            if len(p) < 6 or not p[0].isdigit():
-                continue
-            atoms[int(p[0])] = (i, p, l)
-        elif sect == 'BOND':
-            p = l.split()
-            if len(p) < 4 or not p[0].isdigit():
-                continue
-            try:
-                bonds.append((int(p[0]), int(p[1]), int(p[2]), p[3]))
-            except ValueError:
-                continue
-    return lines, atoms, bonds
+    """(lines, atoms, bonds) of a mol2 for editing it in place: its lines (line ends LF),
+    atoms {id: (line index, fields, raw line)}, bonds [(id, a, b, order)]."""
+    lines = mol2_lines(path)
+    A, B = mol2_rows(path)
+    atoms = {a["id"]: (a["line"], lines[a["line"]].split(), lines[a["line"]]) for a in A}
+    return lines, atoms, [(b["id"], b["a"], b["b"], b["order"]) for b in B]
 
 def sanitize_sanitize(in_path, out_path):
     lines, atoms, bonds = sanitize_parse_mol2(in_path)

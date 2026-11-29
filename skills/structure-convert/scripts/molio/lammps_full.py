@@ -185,7 +185,8 @@ def write(d, path):
     names = [n for n in WRITE_ORDER if n == "Atoms" or n in d.sections]
     for name in names:
         if name == "Atoms":
-            out += ["Atoms # full" if not d.atoms_comment else "Atoms # " + d.atoms_comment, ""]
+            out += ["Atoms" if d.atoms_comment is None else "Atoms # full" if not d.atoms_comment
+                    else "Atoms # " + d.atoms_comment, ""]
             for a in d.atoms:
                 ln = "%d %d %s %s %s %s %s" % (a.id, a.mol, a.type, charge_text(a.q),
                                                coord_text(a.x), coord_text(a.y), coord_text(a.z))
