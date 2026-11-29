@@ -331,18 +331,9 @@ def fragment_options(args):
 def chain_ends(built_mol2):
     """Heavy atoms carrying the two terminal H of a chain built by
     build_polymer.py, which writes those two atoms last."""
-    last = {a[0] for a in parse_mol2_atoms(built_mol2)[-2:]}
-    ends, sec = set(), None
-    for line in Path(built_mol2).read_text(errors="replace").splitlines():
-        s = line.strip()
-        if s.startswith("@<TRIPOS>"):
-            sec = s[9:]
-            continue
-        f = s.split()
-        if sec == "BOND" and len(f) >= 4 and f[0].isdigit():
-            a, b = int(f[1]), int(f[2])
-            ends |= {b} if a in last else set()
-            ends |= {a} if b in last else set()
+    atoms, bonds = mol2_rows(built_mol2)
+    last = {a["id"] for a in atoms[-2:]}
+    ends = {b["b"] for b in bonds if b["a"] in last} | {b["a"] for b in bonds if b["b"] in last}
     return sorted(ends - last)
 
 
@@ -493,19 +484,9 @@ def improper_sites(mol2):
     place leaves the neighbour count where it was.
     """
     deg = collections.Counter()
-    mode = None
-    for line in Path(mol2).read_text(errors="replace").splitlines():
-        t = line.strip()
-        if t.startswith("@<TRIPOS>BOND"):
-            mode = "b"; continue
-        if t.startswith("@<TRIPOS>"):
-            mode = None; continue
-        if mode != "b" or not t:
-            continue
-        f = t.split()
-        if len(f) >= 4 and f[0].isdigit():
-            deg[int(f[1])] += 1
-            deg[int(f[2])] += 1
+    for b in mol2_rows(mol2)[1]:
+        deg[b["a"]] += 1
+        deg[b["b"]] += 1
     return sum(1 for a in deg if deg[a] == 3)
 
 
@@ -731,18 +712,8 @@ def _try_multibridge(paths, src, work, logs, force_fragment, max_fragment_atoms)
 def ring_cuts_of(design_json):
     """The cuts of a design that lie inside a ring: [(fragment, a, b)]."""
     d = json.loads(Path(design_json).read_text())
-    atoms, bonds = {}, []
-    sec = None
-    for line in open(d["input_mol2"], errors="replace"):
-        s = line.strip()
-        if s.startswith("@<TRIPOS>"):
-            sec = s[9:]
-            continue
-        f = s.split()
-        if sec == "ATOM" and len(f) >= 6 and f[0].isdigit():
-            atoms[int(f[0])] = set()
-        elif sec == "BOND" and len(f) >= 4 and f[0].isdigit():
-            bonds.append((int(f[1]), int(f[2])))
+    A, B = mol2_rows(d["input_mol2"])
+    atoms, bonds = {a["id"]: set() for a in A}, [(b["a"], b["b"]) for b in B]
     for x, y in bonds:
         atoms[x].add(y)
         atoms[y].add(x)

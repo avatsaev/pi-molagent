@@ -117,6 +117,26 @@ try {
     assert(r.plan.ring_cuts.length === 8, `ring cuts recorded: ${JSON.stringify(r.plan.ring_cuts)}`);
     for (const [k, v] of Object.entries(r.plan.coverage)) assert(v[0] === v[1], `${k} coverage ${v.join("/")}`);
   });
+  check("forcefield-opls-verify-1", "verify reads final.lmp with molio.lammps_full: a good file passes; an Atoms line without its coordinates fails and is named", () => {
+    const ex = join(PKG, "skills", "forcefield-opls", "examples", "outputs", "whole_vs_fragmented", "whole", "final.lmp");
+    const good = readFileSync(ex, "utf8");
+    const stage = (name, text) => {
+      const dir = join(tmp, name);
+      for (const d of [".job", "work"]) mkdirSync(join(dir, d), { recursive: true });
+      writeFileSync(join(dir, "work", "final.lmp"), text);
+      writeFileSync(join(dir, ".job", "net_charge"), "0\n");
+      writeFileSync(join(dir, ".job", "plan.json"), JSON.stringify({ route: "fragmented", improper_style: "harmonic",
+        structure: { atoms: 158 } }));
+      return run("python3", [join(SCRIPTS, "finish.py"), "verify", dir], env);
+    };
+    const r1 = stage("v_good", good);
+    assert(r1.code === 0 && /VERDICT: PASS/.test(r1.out), `good file: exit ${r1.code}\n${r1.out}${r1.err}`);
+    const cut = good.replace(/^ 1 1 19 0\.184315 10\.489200 -1\.363820 2\.851070 .*$/m, " 1 1 19 0.184315 10.489200");
+    assert(cut !== good, "the example's first Atoms line changed; update this check");
+    const r2 = stage("v_cut", cut);
+    assert(r2.code !== 0 && /final\.lmp reads as atom_style full\s+FAIL\s+Atoms line with 5 values/.test(r2.out),
+           `cut file: exit ${r2.code}\n${r2.out}${r2.err}`);
+  });
 } finally {
   rmSync(tmp, { recursive: true, force: true });
 }

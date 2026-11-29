@@ -24,6 +24,8 @@ import importlib.util
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[2] / "lib"))
 import check_charges  # noqa: E402
+sys.path.insert(0, str(HERE.parents[1] / "structure-convert" / "scripts"))
+from molio import lammps_full  # noqa: E402
 _spec = importlib.util.spec_from_file_location("stitch", HERE / "12_stitch_v2.py")
 stitch = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(stitch)
@@ -32,10 +34,6 @@ _spec.loader.exec_module(stitch)
 # ============================================================================
 # verify_final.py: verify_final.py <outdir>
 # ============================================================================
-
-verify_SECTIONS = ["Masses", "Pair Coeffs", "Bond Coeffs", "Angle Coeffs",
-            "Dihedral Coeffs", "Improper Coeffs",
-            "Atoms", "Bonds", "Angles", "Dihedrals", "Impropers"]
 
 verify_DELIVERABLES = ["final.lmp", "final.mol2", "final.data", "final.FF.txt"]
 
@@ -48,23 +46,6 @@ def verify_net_formal_charge(outdir):
         return int(p.read_text().strip())
     except (OSError, ValueError):
         return None
-
-def verify_section_present(text, name):
-    return re.search(rf"^[ \t]*{re.escape(name)}[ \t]*(#.*)?$", text, re.M) is not None
-
-def verify_iter_section(text, name):
-    """Yield the data lines of a section, stopping at the next section header."""
-    m = re.search(rf"^[ \t]*{re.escape(name)}[ \t]*(#.*)?$", text, re.M)
-    if not m:
-        return
-    other = [s for s in verify_SECTIONS if s != name] + ["Velocities"]
-    stop = re.compile(r"^[ \t]*(" + "|".join(re.escape(s) for s in other) + r")[ \t]*(#.*)?$")
-    for line in text[m.end():].splitlines():
-        if stop.match(line):
-            return
-        s = line.split("#")[0].strip()
-        if s:
-            yield s.split()
 
 def verify_crosscheck_ligpargen(work, final_lmp, improper_style):
     """Whole route only: compare our file against LigParGen's own.
@@ -137,11 +118,14 @@ def verify_verify(outdir):
     if not final.is_file():
         add("final.lmp exists", False, "missing — the finalize step produced nothing")
         return checks, False
-    text = final.read_text()
+    try:
+        d = lammps_full.read(final)
+    except (lammps_full.DataError, ValueError) as e:
+        add("final.lmp reads as atom_style full", False, str(e))
+        return checks, False
 
     # 1. atom count
-    m = re.search(r"^\s*(\d+)\s+atoms", text, re.M)
-    got = int(m.group(1)) if m else -1
+    got = d.header.get("atoms", -1)
     add("atom count", got == expect,
         f"{got} in final.lmp, {expect} in the structure"
         + ("" if got == expect else "  <- the structure and the force field disagree"))
@@ -155,10 +139,7 @@ def verify_verify(outdir):
     #    A count of zero is not taken on trust -- check 2b below compares the
     #    impropers actually present against what the topology says there should
     #    be, so a section silently lost cannot pass as "this molecule has none".
-    counts = {}
-    for kind in ("bonds", "angles", "dihedrals", "impropers"):
-        m = re.search(rf"^\s*(\d+)\s+{kind}\s*$", text, re.M)
-        counts[kind] = int(m.group(1)) if m else 0
+    counts = {kind: d.header.get(kind, 0) for kind in ("bonds", "angles", "dihedrals", "impropers")}
     required = ["Masses", "Pair Coeffs", "Atoms"]
     for kind, pair in (("bonds", ("Bond Coeffs", "Bonds")),
                        ("angles", ("Angle Coeffs", "Angles")),
@@ -166,7 +147,7 @@ def verify_verify(outdir):
                        ("impropers", ("Improper Coeffs", "Impropers"))):
         if counts[kind]:
             required.extend(pair)
-    missing = [s for s in required if not verify_section_present(text, s)]
+    missing = [s for s in required if s != "Atoms" and s not in d.sections]
     absent = [k for k, v in counts.items() if not v]
     add("sections", not missing,
         (f"all {len(required)} present"
@@ -193,11 +174,12 @@ def verify_verify(outdir):
     # 3. masses. A mass of exactly 12.000 means VMD's isotope-rounded value
     #    survived and the LigParGen atomic weights were never applied.
     bad_mass = []
-    for f in verify_iter_section(text, "Masses"):
-        if len(f) >= 2:
+    for tid, rest in d.coeffs("Masses"):
+        f = rest.partition("#")[0].split()
+        if f:
             try:
-                if abs(float(f[1]) - 12.000) < 1e-9:
-                    bad_mass.append(f[0])
+                if abs(float(f[0]) - 12.000) < 1e-9:
+                    bad_mass.append(tid)
             except ValueError:
                 pass
     add("masses", not bad_mass,
@@ -232,22 +214,12 @@ def verify_verify(outdir):
              f"those terms carry no force field and are physically meaningless")
 
     # 5b. LAMMPS refuses to read a data file whose atoms sit outside the box.
-    bounds = {}
-    for ax in "xyz":
-        mm = re.search(rf"^\s*(\S+)\s+(\S+)\s+{ax}lo\s+{ax}hi", text, re.M)
-        if mm:
-            bounds[ax] = (float(mm.group(1)), float(mm.group(2)))
+    bounds = {ax: tuple(d.box[f"{ax}lo {ax}hi"][:2]) for ax in "xyz" if f"{ax}lo {ax}hi" in d.box}
     outside = 0
     if len(bounds) == 3:
-        for f in verify_iter_section(text, "Atoms"):
-            if len(f) >= 7:
-                try:
-                    xyz = (float(f[4]), float(f[5]), float(f[6]))
-                except ValueError:
-                    continue
-                if any(not (bounds[ax][0] <= v <= bounds[ax][1])
-                       for ax, v in zip("xyz", xyz)):
-                    outside += 1
+        for a in d.atoms:
+            if any(not (bounds[ax][0] <= v <= bounds[ax][1]) for ax, v in zip("xyz", (a.x, a.y, a.z))):
+                outside += 1
     add("box contains atoms", len(bounds) == 3 and outside == 0,
         "all atoms inside the declared box" if len(bounds) == 3 and outside == 0
         else (f"{outside} atom(s) outside the box — LAMMPS will refuse to read this"
@@ -256,24 +228,12 @@ def verify_verify(outdir):
     # 6. improper_style harmonic takes atom I as the centre, so every quadruplet's
     #    first atom must be bonded to the other three. Read that off the Bonds
     #    section rather than trusting a log line from the step that sets it.
-    bonded = set()
-    for f in verify_iter_section(text, "Bonds"):
-        if len(f) >= 4:
-            try:
-                bonded.add(frozenset((int(f[2]), int(f[3]))))
-            except ValueError:
-                pass
-    bad_imp, n_imp = [], 0
-    for f in verify_iter_section(text, "Impropers"):
-        if len(f) < 6:
-            continue
-        try:
-            a, b, c, d = (int(x) for x in f[2:6])
-        except ValueError:
-            continue
-        n_imp += 1
-        if not all(frozenset((a, x)) in bonded for x in (b, c, d)):
-            bad_imp.append(f[0])
+    bonded = {frozenset(ids) for _, _, ids, _ in d.rows("Bonds")}
+    impropers = d.rows("Impropers")
+    bad_imp, n_imp = [], len(impropers)
+    for rid, _, (a, b, c, e), _ in impropers:
+        if not all(frozenset((a, x)) in bonded for x in (b, c, e)):
+            bad_imp.append(rid)
     #    finalize.py moves the centre to position 1 on both styles, so this must hold either
     #    way; what differs is the consequence of it not holding.
     _style = plan.get("improper_style", "harmonic")
@@ -289,12 +249,11 @@ def verify_verify(outdir):
 
     # Duplicate impropers: same four atoms listed twice is double-counted energy.
     seen, dup = set(), 0
-    for f in verify_iter_section(text, "Impropers"):
-        if len(f) >= 6:
-            k = (f[2], frozenset(f[3:6]))
-            if k in seen:
-                dup += 1
-            seen.add(k)
+    for _, _, ids, _ in impropers:
+        k = (ids[0], frozenset(ids[1:]))
+        if k in seen:
+            dup += 1
+        seen.add(k)
     add("no duplicate impropers", dup == 0,
         "none" if dup == 0 else f"{dup} duplicate quadruplet(s) — energy double-counted")
 
@@ -347,7 +306,7 @@ def verify_main():
 
     if left:
         q, n = verify_CHARGE["total"], verify_CHARGE["expected"]
-        n_atoms = sum(1 for f in verify_iter_section(Path(outdir, "work", "final.lmp").read_text(), "Atoms") if len(f) >= 7)
+        n_atoms = len(lammps_full.read(Path(outdir, "work", "final.lmp")).atoms)
         (Path(outdir) / ".job" / "charge_leftover").write_text(f"{q:+.4f} {n} {n_atoms}\n")
         print("")
         route = json.loads((Path(outdir) / ".job" / "plan.json").read_text()).get("route")

@@ -112,23 +112,13 @@ PY
     CONVERTED=yes
 fi
 
-read -r NATOMS NHEAVY NH <<<"$(python3 - "$MOL2" <<'PY'
+read -r NATOMS NHEAVY NH <<<"$(python3 - "$SKILLS_ROOT/structure-convert/scripts" "$MOL2" <<'PY'
 import sys
-n = h = hy = 0
-mode = None
-for line in open(sys.argv[1], errors="replace"):
-    t = line.strip()
-    if t.startswith('@<TRIPOS>ATOM'): mode = 'a'; continue
-    if t.startswith('@<TRIPOS>'):
-        if mode == 'a': break
-        mode = None; continue
-    if mode == 'a' and t:
-        f = t.split()
-        if len(f) >= 6 and f[0].isdigit():
-            n += 1
-            if f[5].split('.')[0].upper() == 'H': hy += 1
-            else: h += 1
-print(n, h, hy)
+sys.path.insert(0, sys.argv[1])
+from molio.mol2_rows import rows
+atoms = rows(sys.argv[2])[0]
+hy = sum(1 for a in atoms if a["type"].split(".")[0].upper() == "H")
+print(len(atoms), len(atoms) - hy, hy)
 PY
 )"
 echo "atoms: ${NATOMS:-0} total, ${NHEAVY:-0} heavy, ${NH:-0} hydrogen"

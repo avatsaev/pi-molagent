@@ -158,8 +158,8 @@ def apply_ff_canonicalize(name_tuple, kind):
     return t
 
 def apply_ff_parse_vmd_data(path):
-    """Parse VMD/TopoTools LAMMPS data file.
-    Returns dict with sections and type→name maps."""
+    """The lines of a VMD/TopoTools LAMMPS data file and the type names of its commented-out
+    "# <Section> Coeffs" blocks: {section: {type id: (name, ...)}}."""
     lines = open(path).readlines()
 
     # Extract type → name maps from Coeff comment blocks.
@@ -194,39 +194,7 @@ def apply_ff_parse_vmd_data(path):
             names = tuple(mm.group(2).split('-'))
             coeff_names[current][tid] = names
 
-    # Also parse Masses for atom name→type_id mapping (in case we need elements)
-    mass_info = {}
-    i = 0
-    while i < len(lines):
-        if lines[i].strip() == 'Masses':
-            j = i + 1
-            while j < len(lines) and lines[j].strip() == '':
-                j += 1
-            while j < len(lines):
-                t = lines[j].rstrip('\n').strip()
-                if not t:
-                    break
-                # "1 12.011 # ANI_C1"
-                mm = re.match(r'(\d+)\s+([\d.]+)(?:\s*#\s*([A-Za-z0-9_]+))?', t)
-                if mm:
-                    tid = int(mm.group(1))
-                    mass = float(mm.group(2))
-                    nm = mm.group(3)
-                    mass_info[tid] = (mass, nm)
-                else:
-                    break
-                j += 1
-            break
-        i += 1
-    # Merge with coeff_names['Pair Coeffs'] if present
-    if 'Pair Coeffs' in coeff_names:
-        for tid, nms in coeff_names['Pair Coeffs'].items():
-            # nms may be (name,) — keep as atom name
-            if tid not in mass_info:
-                mass_info[tid] = (None, nms[0] if nms else None)
-            elif mass_info[tid][1] is None:
-                mass_info[tid] = (mass_info[tid][0], nms[0] if nms else None)
-    return dict(lines=lines, coeff_names=coeff_names, mass_info=mass_info)
+    return dict(lines=lines, coeff_names=coeff_names)
 
 def apply_ff_lookup(ff, kind_section, name_tuple, kind):
     """Look up coefficients by canonical form. Returns (coefs, matched_key) or (None, None)."""

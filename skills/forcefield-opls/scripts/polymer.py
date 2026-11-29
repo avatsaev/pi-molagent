@@ -107,24 +107,17 @@ class Mol:
         self.path = str(path)
         self.el, self.xyz, self.res, self.bond_order = {}, {}, {}, {}
         self.nbr = defaultdict(list)
-        sec = None
-        for line in open(path, errors="replace"):
-            s = line.strip()
-            if s.startswith("@<TRIPOS>"):
-                sec = s[9:]
-                continue
-            f = s.split()
-            if sec == "ATOM" and len(f) >= 6 and f[0].isdigit():
-                i = int(f[0])
-                t = f[5].split(".")[0]
-                self.el[i] = t[0].upper() + (t[1].lower() if len(t) > 1 and t[1].isalpha() else "")
-                self.xyz[i] = tuple(float(v) for v in f[2:5])
-                self.res[i] = int(f[6]) if len(f) > 6 and f[6].lstrip("-").isdigit() else 1
-            elif sec == "BOND" and len(f) >= 4 and f[0].isdigit():
-                a, b = int(f[1]), int(f[2])
-                self.bond_order[frozenset((a, b))] = f[3]
-                self.nbr[a].append(b)
-                self.nbr[b].append(a)
+        atoms, bonds = mol2_rows(path)
+        for r in atoms:
+            i, t = r["id"], r["type"].split(".")[0]
+            self.el[i] = t[0].upper() + (t[1].lower() if len(t) > 1 and t[1].isalpha() else "")
+            self.xyz[i] = (r["x"], r["y"], r["z"])
+            self.res[i] = r["resid"] if r["resid"] is not None else 1
+        for r in bonds:
+            a, b = r["a"], r["b"]
+            self.bond_order[frozenset((a, b))] = r["order"]
+            self.nbr[a].append(b)
+            self.nbr[b].append(a)
         self.ids = sorted(self.el)
         for a in self.ids:
             self.nbr[a].sort()
@@ -806,21 +799,7 @@ def charges_for(roles, n_units):
 def _named_atoms(mol2):
     """[(atom_name, charge)] in file order. final.mol2 carries the chem-env name
     in the atom-name column and the atom's own charge in the last column."""
-    out, mode = [], None
-    for line in Path(mol2).read_text(errors="replace").splitlines():
-        t = line.strip()
-        if t.startswith("@<TRIPOS>ATOM"):
-            mode = "a"; continue
-        if t.startswith("@<TRIPOS>"):
-            if mode == "a":
-                break
-            mode = None; continue
-        if mode != "a" or not t:
-            continue
-        f = t.split()
-        if len(f) >= 9 and f[0].isdigit():
-            out.append((f[1], float(f[8])))
-    return out
+    return [(a["name"], a["charge"]) for a in mol2_rows(mol2)[0] if a["charge"] is not None]
 
 
 def apply_names(src_mol2, names, out_mol2, charges=None):
