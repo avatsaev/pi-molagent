@@ -6,17 +6,15 @@
 # (70 A at least). It writes LAMMPS atom_style full to <out.data>, VMD's log to
 # <out.data>.vmd.log.
 #   <names>  a mol2 with the same atoms: after the topology is built, atom k takes the
-#            type named in <names>, and the bond, angle, dihedral and improper types are
-#            renamed from them. "col6" takes the name from column 6 (the SYBYL type
-#            column), "col2" from column 2 (the atom name column), as
-#            <names>:col6 or <names>:col2.
+#            type named by its atom name in <names>, and the bond, angle, dihedral and
+#            improper types are renamed from them.
 # VMD comes from $VMD, else from molagent.json binaries.vmd. Exit 0 written, 1 VMD wrote
 # nothing or failed, 2 usage error or no VMD.
 set -e
 
 IN=$1; OUT=$2; NAMES=${3:-}
 if [ -z "$IN" ] || [ ! -f "$IN" ] || [ -z "$OUT" ]; then
-    echo "Usage: $0 <input.mol2> <out.data> [<names.mol2>:col6|col2]" >&2
+    echo "Usage: $0 <input.mol2> <out.data> [<names.mol2>]" >&2
     exit 2
 fi
 if [ -z "${VMD:-}" ]; then
@@ -30,22 +28,13 @@ if [ -z "${VMD:-}" ]; then
 fi
 [ -x "$VMD" ] || { echo "ERROR: VMD not found at $VMD" >&2; exit 2; }
 
-BOX=$(python3 - "$IN" <<'PYBOX'
-import sys, math
-xs = []; ys = []; zs = []; mode = None
-for line in open(sys.argv[1], errors="replace"):
-    t = line.strip()
-    if t.startswith('@<TRIPOS>ATOM'):
-        mode = 'a'; continue
-    if t.startswith('@<TRIPOS>'):
-        if mode == 'a':
-            break
-        mode = None; continue
-    if mode == 'a' and t:
-        f = t.split()
-        if len(f) >= 5 and f[0].isdigit():
-            xs.append(float(f[2])); ys.append(float(f[3])); zs.append(float(f[4]))
-ext = max(max(v) - min(v) for v in (xs, ys, zs)) if xs else 0.0
+MOLIO="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../../structure-convert/scripts" && pwd)"
+BOX=$(python3 - "$MOLIO" "$IN" <<'PYBOX'
+import math, sys
+sys.path.insert(0, sys.argv[1])
+from molio.mol2_rows import rows
+atoms = rows(sys.argv[2], min_fields=5)[0]
+ext = max(max(a[c] for a in atoms) - min(a[c] for a in atoms) for c in "xyz") if atoms else 0.0
 print(max(70, int(math.ceil(ext)) + 30))
 PYBOX
 )
@@ -54,22 +43,12 @@ TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 RENAME=""
 if [ -n "$NAMES" ]; then
-    FILE=${NAMES%:*}; COL=${NAMES##*:}
-    case "$COL" in col6) K=5 ;; col2) K=1 ;; *) echo "names must end in :col6 or :col2" >&2; exit 2 ;; esac
-    python3 - "$FILE" "$K" > "$TMP/names.txt" <<'PYEOF'
+    python3 - "$MOLIO" "$NAMES" > "$TMP/names.txt" <<'PYEOF'
 import sys
-mode, k = None, int(sys.argv[2])
-for line in open(sys.argv[1]):
-    t = line.strip()
-    if t.startswith('@<TRIPOS>ATOM'):
-        mode = 'a'; continue
-    if t.startswith('@<TRIPOS>'):
-        mode = None; continue
-    if mode != 'a' or not t:
-        continue
-    p = t.split()
-    if len(p) > k and p[0].isdigit():
-        print(f"{p[0]} {p[k]}")
+sys.path.insert(0, sys.argv[1])
+from molio.mol2_rows import rows
+for a in rows(sys.argv[2], min_fields=5)[0]:
+    print(a["id"], a["name"])
 PYEOF
     RENAME="array set id2name {}
 set fp [open \"$TMP/names.txt\" r]

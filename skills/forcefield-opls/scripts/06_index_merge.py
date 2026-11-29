@@ -3,74 +3,24 @@ import sys
 import os
 import re
 from collections import OrderedDict, defaultdict, Counter
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "structure-convert" / "scripts"))
+from molio import fmt_mol2, lammps_full, model, write_text  # noqa: E402
 # OPLS_DIHEDRALS=nharmonic: the input's Dihedral Coeffs are already nharmonic ("4 C1 C2 C3 C4"),
 # as in a stitched or assembled file; they are kept as they are. Unset: LigParGen's OPLS form,
 # converted to nharmonic.
 NHARMONIC_IN = os.environ.get("OPLS_DIHEDRALS") == "nharmonic"
 # ============================================
-# SECTION HEADERS
-# ============================================
-SECTION_HEADERS = [
-    "Masses",
-    "Pair Coeffs",
-    "Bond Coeffs",
-    "Angle Coeffs",
-    "Dihedral Coeffs",
-    "Improper Coeffs",
-    "Atoms",
-    "Bonds",
-    "Angles",
-    "Dihedrals",
-    "Impropers"
-]
-HEADER_REGEX = re.compile(
-    r"^\s*(" + "|".join(re.escape(h) for h in SECTION_HEADERS) + r")\s*$",
-    re.IGNORECASE
-)
-# ============================================
-# Helper: Extract sections
-# ============================================
-def extract_sections(text):
-    lines = text.splitlines()
-    sections = {}
-    current = None
-    buf = []
-    for line in lines:
-        m = HEADER_REGEX.match(line)
-        if m:
-            if current is not None:
-                sections[current] = buf
-            current = m.group(1)
-            buf = []
-        else:
-            if current:
-                buf.append(line)
-    if current:
-        sections[current] = buf
-    return sections
-# ============================================
 # OUTPUT DIRECTORIES (GLOBAL)
 # ============================================
 OUTPUT_FOLDERS = {
     "lammps": "lammps",
-    "pdb": "pdb",
     "mol2": "mol2",
-    "com": "com",
     "summary": "summary"
 }
 for folder in OUTPUT_FOLDERS.values():
     if not os.path.isdir(folder):
         os.mkdir(folder)
-# ============================================
-# Generic table parser
-# ============================================
-def parse_table(block, ncols_min):
-    out = []
-    for line in block:
-        t = line.split()
-        if len(t) >= ncols_min and t[0].isdigit():
-            out.append(t)
-    return out
 # ============================================
 # LAMMPS DATA HOLDER CLASS
 # ============================================
@@ -80,90 +30,48 @@ class LData:
 # PARSE LAMMPS FILE
 # ============================================
 def parse_lammps(text):
+    d = lammps_full.parse(text)
     data = LData()
-    data.xbox = data.ybox = data.zbox = None
-    warnings = [] # <-- collect warnings (e.g., missing dihedral coeffs)
-    # --- Read box bounds ---
-    for line in text.splitlines():
-        t = line.strip().split()
-        if len(t) == 4:
-            if t[2] == "xlo" and t[3] == "xhi":
-                data.xbox = (float(t[0]), float(t[1]))
-            elif t[2] == "ylo" and t[3] == "yhi":
-                data.ybox = (float(t[0]), float(t[1]))
-            elif t[2] == "zlo" and t[3] == "zhi":
-                data.zbox = (float(t[0]), float(t[1]))
-    sections = extract_sections(text)
-    # --- Masses ---
-    data.masses = OrderedDict()
-    for t in parse_table(sections.get("Masses", []), 2):
-        data.masses[int(t[0])] = float(t[1])
-    # --- Pair Coeffs ---
-    data.pairs = OrderedDict()
-    for t in parse_table(sections.get("Pair Coeffs", []), 3):
-        data.pairs[int(t[0])] = (float(t[1]), float(t[2]))
-    # --- Bond Coeffs ---
-    data.bondc = OrderedDict()
-    for t in parse_table(sections.get("Bond Coeffs", []), 3):
-        data.bondc[int(t[0])] = (float(t[1]), float(t[2]))
-    # --- Angle Coeffs ---
-    data.anglec = OrderedDict()
-    for t in parse_table(sections.get("Angle Coeffs", []), 3):
-        data.anglec[int(t[0])] = (float(t[1]), float(t[2]))
-    # --- Dihedral Coeffs: OPLS (A1..A4), or nharmonic (C1..C4) kept as they are ---
+    data.xbox, data.ybox, data.zbox = (tuple(d.box[k][:2]) if k in d.box else None
+                                       for k in ("xlo xhi", "ylo yhi", "zlo zhi"))
+    warnings = []  # e.g. missing dihedral coeffs
+
+    def coeffs(name):
+        return [(int(t), [float(v) for v in rest.partition("#")[0].split()]) for t, rest in d.coeffs(name)]
+
+    data.masses = OrderedDict((t, v[0]) for t, v in coeffs("Masses"))
+    data.pairs = OrderedDict((t, (v[0], v[1])) for t, v in coeffs("Pair Coeffs"))
+    data.bondc = OrderedDict((t, (v[0], v[1])) for t, v in coeffs("Bond Coeffs"))
+    data.anglec = OrderedDict((t, (v[0], v[1])) for t, v in coeffs("Angle Coeffs"))
+    # Dihedral Coeffs: OPLS (A1..A4), or nharmonic (C1..C4) kept as they are
     data.dihedc = OrderedDict()
-    for t in parse_table(sections.get("Dihedral Coeffs", []), 2):
+    for t, toks in coeffs("Dihedral Coeffs"):
         if NHARMONIC_IN:
-            toks = [float(x) for x in t[1:]]
             if len(toks) >= 5:
                 amps = toks[1:5]   # drop the leading "4" (n-terms flag)
             elif len(toks) == 4:
                 amps = toks
             else:
                 amps = list(toks) + [0.0] * (4 - len(toks))
-            data.dihedc[int(t[0])] = tuple(amps)
+            data.dihedc[t] = tuple(amps)
             continue
-        raw = [float(x) for x in t[1:]]
+        raw = list(toks)
         if len(raw) < 4:
             warnings.append(
-                f"WARNING: dihedral type {t[0]} has only {len(raw)} OPLS coeffs. "
+                f"WARNING: dihedral type {t} has only {len(raw)} OPLS coeffs. "
                 f"Missing terms padded with zero."
             )
             while len(raw) < 4:
                 raw.append(0.0)
-        data.dihedc[int(t[0])] = tuple(raw[:4])
-    # --- Improper Coeffs ---
-    data.impropc = OrderedDict()
-    for t in parse_table(sections.get("Improper Coeffs", []), 4):
-        data.impropc[int(t[0])] = tuple(float(x) for x in t[1:4])
-    # --- Atoms ---
-    data.atoms = []
-    for t in parse_table(sections.get("Atoms", []), 7):
-        data.atoms.append((
-            int(t[0]),
-            int(t[1]),
-            int(t[2]),
-            float(t[3]),
-            float(t[4]),
-            float(t[5]),
-            float(t[6])
-        ))
-    # --- Bonds ---
-    data.bonds = []
-    for t in parse_table(sections.get("Bonds", []), 4):
-        data.bonds.append((int(t[0]), int(t[1]), int(t[2]), int(t[3])))
-    # --- Angles ---
-    data.angles = []
-    for t in parse_table(sections.get("Angles", []), 5):
-        data.angles.append((int(t[0]), int(t[1]), int(t[2]), int(t[3]), int(t[4])))
-    # --- Dihedrals ---
-    data.diheds = []
-    for t in parse_table(sections.get("Dihedrals", []), 6):
-        data.diheds.append((int(t[0]), int(t[1]), int(t[2]), int(t[3]), int(t[4]), int(t[5])))
-    # --- Impropers ---
-    data.improps = []
-    for t in parse_table(sections.get("Impropers", []), 6):
-        data.improps.append((int(t[0]), int(t[1]), int(t[2]), int(t[3]), int(t[4]), int(t[5])))
+        data.dihedc[t] = tuple(raw[:4])
+    data.impropc = OrderedDict((t, tuple(v[0:3])) for t, v in coeffs("Improper Coeffs"))
+    data.atoms = [(a.id, a.mol, int(a.type), a.q, a.x, a.y, a.z) for a in d.atoms]
+
+    def rows(name):
+        return [(rid, int(rtype), *ids) for rid, rtype, ids, _ in d.rows(name)]
+
+    data.bonds, data.angles = rows("Bonds"), rows("Angles")
+    data.diheds, data.improps = rows("Dihedrals"), rows("Impropers")
     data.warnings = warnings
     return data
 # ============================================
@@ -813,82 +721,19 @@ global_reduction_log = {
 }
 global_consistency = OrderedDict()
 # ============================================
-# PDB WRITER (unchanged)
-# ============================================
-def write_pdb(pdbname, data, amap, label_map, group_coeffs):
-    with open(pdbname, "w") as f:
-        f.write("HEADER Converted from LAMMPS\n")
-        resname = "RES"
-        chain = "A"
-        resid = 1
-        for aid, _, atype, q, x, y, z in data.atoms:
-            name = label_map[amap[atype]]
-            clean_name = name[:4]
-            mass = group_coeffs[amap[atype]][0]
-            element = detect_element(mass)
-            line = (
-                f"ATOM "
-                f"{aid:5d} "
-                f"{clean_name:<4s}"
-                f"{resname:>3s} "
-                f"{chain:s}"
-                f"{resid:4d} "
-                f"{x:8.3f}"
-                f"{y:8.3f}"
-                f"{z:8.3f}"
-                f"{1.00:6.2f}"
-                f"{0.00:6.2f} "
-                f"{element:>2s}"
-            )
-            f.write(line + "\n")
-        f.write("END\n")
-# ============================================
-# MOL2 WRITER (unchanged)
+# MOL2 WRITER: the chem-env label of each atom as its name (column 2)
 # ============================================
 def write_mol2(filename, data, amap, label_map, group_coeffs):
-    atoms = data.atoms
-    bonds = data.bonds
-    with open(filename, "w") as f:
-        f.write("@<TRIPOS>MOLECULE\n")
-        f.write(f"{os.path.basename(filename)}\n")
-        f.write(f"{len(atoms)} {len(bonds)} 0 0 0\n")
-        f.write("SMALL\nUSER_CHARGES\n\n")
-        f.write("@<TRIPOS>ATOM\n")
-        for (aid, _, atype, q, x, y, z) in atoms:
-            # correct element from MASS
-            mass = group_coeffs[amap[atype]][0]
-            element = detect_element(mass)
-            name = label_map[amap[atype]]
-            # SYBYL type = element for your examples ("C", "O", "H", "S")
-            sybyl = element
-            f.write(
-                f"{aid:<7d}"
-                f"{sybyl:<8s}"
-                f"{x:10.4f}{y:10.4f}{z:10.4f} "
-                f"{name:<6s} "
-                f"1 RES "
-                f"{q: .4f}\n"
-            )
-        f.write("@<TRIPOS>BOND\n")
-        for (bid, btype, i, j) in bonds:
-            f.write(f"{bid:<6d}{i:<6d}{j:<6d}{1:<3d}\n")
-# ============================================
-# COM WRITER (unchanged)
-# ============================================
-def write_com(filename, base, data, amap, label_map, group_coeffs):
-    with open(filename, "w") as f:
-        f.write(f"%chk={base}.chk\n")
-        f.write("%mem=50GB\n")
-        f.write("%nprocshared=64\n")
-        f.write("# opt freq pop=Hirshfeld M062X/6-31g**\n\n")
-        f.write(f"{base}\n\n")
-        f.write("0 1\n")
-        for (aid, _, atype, q, x, y, z) in data.atoms:
-            # REAL chemical element from Mass
-            mass = group_coeffs[amap[atype]][0]
-            element = detect_element(mass)
-            f.write(f"{element:<2} {x:15.6f} {y:15.6f} {z:15.6f}\n")
-        f.write("\n")
+    s = model.Structure()
+    s.title = os.path.basename(filename)
+    for aid, _, atype, q, x, y, z in data.atoms:
+        a = model.Atom(detect_element(group_coeffs[amap[atype]][0]), x, y, z)
+        a.id, a.name, a.q, a.resid, a.resname = aid, label_map[amap[atype]], q, 1, "RES"
+        s.atoms.append(a)
+    index = {a.id: k for k, a in enumerate(s.atoms)}
+    s.bonds = [(index[i], index[j], "un") for _, _, i, j in data.bonds]
+    s.carries = {"ids", "names", "charges", "residues", "bonds"}
+    write_text(filename, fmt_mol2.write(s)[0])
 # ============================================
 # COEFF MULTIPLICITY HELPER
 # ============================================
@@ -1118,10 +963,8 @@ def process_one_file(infile, prefix, script_dir):
     # Output directory
     base = os.path.splitext(os.path.basename(infile))[0]
     out_lmp = os.path.join("lammps", base + "_reduced.lmp")
-    out_pdb = os.path.join("pdb", base + ".pdb")
     out_sum = os.path.join("summary", base + "_summary.txt")
     out_mol2 = os.path.join("mol2", base + ".mol2")
-    out_com = os.path.join("com", base + ".com")
     # Write LAMMPS reduced
     write_reduced_lammps(out_lmp, data,
                          amap, groups, group_coeffs, label_map,
@@ -1129,8 +972,6 @@ def process_one_file(infile, prefix, script_dir):
                          angmap, new_ang, ang_ex,
                          dmap, new_dih_opls, dih_ex,
                          immap, new_imp, imp_ex)
-    # Write PDB
-    write_pdb(out_pdb, data, amap, label_map, group_coeffs)
     # Write summary including warnings
     write_summary(out_sum, summary, groups, amap, bmap, angmap, dmap, immap, warnings,
                   pair_mult_before, bond_mult_before, angle_mult_before, dihed_mult_before, improp_mult_before,
@@ -1148,7 +989,6 @@ def process_one_file(infile, prefix, script_dir):
         data, amap, bond_ex, ang_ex, dih_ex, imp_ex
     )
     write_mol2(out_mol2, data, amap, label_map, group_coeffs)
-    write_com(out_com, base, data, amap, label_map, group_coeffs)
     # Collect for global consistency summary
     consistency_info = []
     for i in range(len(summary) - 1, -1, -1):

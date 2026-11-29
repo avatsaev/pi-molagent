@@ -40,9 +40,10 @@ class Atom(object):
 class DataFile(object):
     """title: first line. header: {"atoms": n, "atom types": n, ...} as the file states them.
     box: {"xlo xhi": [lo, hi], "ylo yhi": [...], "zlo zhi": [...], "xy xz yz": [...]}.
-    atoms: [Atom], in file order. sections: {name: (header comment, [line, ...])} for every
-    section except Atoms; lines without their newline, comments kept. order: section names in
-    file order."""
+    atoms: [Atom], in file order. atoms_comment: the style comment of the Atoms header ("" writes
+    "Atoms # full", None writes a bare "Atoms"). sections: {name: (header comment, [line, ...])}
+    for every section except Atoms; lines without their newline, comments kept. order: section
+    names in file order."""
 
     def __init__(self):
         self.title, self.header, self.box = "", {}, {}

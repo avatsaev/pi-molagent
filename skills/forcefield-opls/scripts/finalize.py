@@ -168,7 +168,7 @@ def recompress(work, src_mol2, style):
 
 def whole(work, src_mol2, style):
     comp, lmp = work / "whole_comp", work / "final.lmp"
-    vmd(work / "vmd.log", [src_mol2, work / "final.data", f"{comp / 'mol2' / 'whole.mol2'}:col6"])
+    vmd(work / "vmd.log", [src_mol2, work / "final.data", comp / 'mol2' / 'whole.mol2'])
     run("11_apply_ff.py", work / "apply_ff.log", [work / "final.data", comp / "FF.txt", lmp])
     ref = comp / "lammps" / "whole_reduced.lmp"
     replace_if_ok("16_fix_masses.py", work / "fix_masses.log", [lmp, ref, f"{lmp}.tmp"], lmp)
@@ -207,7 +207,7 @@ def chain(argv):
     import tempfile
     tmp = Path(tempfile.mkdtemp())
     try:
-        vmd(tmp / "vmd.log", [named, tmp / "skel.data", f"{named}:col2"])
+        vmd(tmp / "vmd.log", [named, tmp / "skel.data", named])
         run("11_apply_ff.py", tmp / "apply.log", [tmp / "skel.data", a.ff_txt, out])
         replace_if_ok("17_fix_improper_centers.py", tmp / "fix_imp.log", [named, out, f"{out}.tmp"], out)
         if a.improper_style == "harmonic":

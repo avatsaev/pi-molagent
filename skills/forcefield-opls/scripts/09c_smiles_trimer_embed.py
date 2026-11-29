@@ -29,6 +29,7 @@ import argparse
 import os
 import sys
 from collections import defaultdict
+from pathlib import Path
 
 
 def load_mol2_with_rdkit(path):
@@ -137,51 +138,35 @@ def embed_and_optimize(mol, max_attempts=5):
 
 
 def write_mol2(path, mol, sybyl_types, mol_name='trimer'):
-    """Write a mol2 with the provided SYBYL types (RDKit's PDBWriter doesn't
-    keep SYBYL — we hand-roll a minimal mol2 writer here)."""
+    """The embedded chain as mol2 through molio, with the SYBYL types carried from the monomer
+    (an atom with none gets one from element, aromaticity and hybridization)."""
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'structure-convert' / 'scripts'))
+    from molio import fmt_mol2, model, write_text
     conf = mol.GetConformer()
-    n_atoms = mol.GetNumAtoms()
-    n_bonds = mol.GetNumBonds()
-    with open(path, 'w') as f:
-        f.write('@<TRIPOS>MOLECULE\n')
-        f.write(f'{mol_name}\n')
-        f.write(f' {n_atoms} {n_bonds} 0 0 0\n')
-        f.write('SMALL\nUSER_CHARGES\n\n')
-        f.write('@<TRIPOS>ATOM\n')
-        for i in range(n_atoms):
-            atom = mol.GetAtomWithIdx(i)
-            p = conf.GetAtomPosition(i)
-            sty = sybyl_types[i] if i < len(sybyl_types) else atom.GetSymbol()
-            # SYBYL fallback: derive from element + aromaticity
-            if sty == atom.GetSymbol() and len(sty) <= 2:
-                if atom.GetIsAromatic():
-                    sty = atom.GetSymbol() + '.ar'
-                elif atom.GetSymbol() == 'C':
-                    if atom.GetHybridization().name == 'SP3':
-                        sty = 'C.3'
-                    elif atom.GetHybridization().name == 'SP2':
-                        sty = 'C.2'
-                    elif atom.GetHybridization().name == 'SP':
-                        sty = 'C.1'
-                elif atom.GetSymbol() == 'O':
-                    sty = 'O.3' if atom.GetHybridization().name == 'SP3' else 'O.2'
-                elif atom.GetSymbol() == 'N':
-                    sty = 'N.3' if atom.GetHybridization().name == 'SP3' else 'N.2'
-            name = f'{atom.GetSymbol()}'
-            f.write(f"{i+1:6d} {name:<6s} "
-                    f"{p.x:10.4f} {p.y:10.4f} {p.z:10.4f} "
-                    f"{sty:<8s} {1:>3d} {'MOL':<4s} {0.0:10.4f}\n")
-        f.write('@<TRIPOS>BOND\n')
-        for i, b in enumerate(mol.GetBonds(), 1):
-            order = b.GetBondType()
-            order_str = '1'
-            if str(order) == 'AROMATIC':
-                order_str = 'ar'
-            elif str(order) == 'DOUBLE':
-                order_str = '2'
-            elif str(order) == 'TRIPLE':
-                order_str = '3'
-            f.write(f' {i:6d} {b.GetBeginAtomIdx()+1:6d} {b.GetEndAtomIdx()+1:6d} {order_str}\n')
+    s = model.Structure()
+    s.title = mol_name
+    for i, atom in enumerate(mol.GetAtoms()):
+        p = conf.GetAtomPosition(i)
+        el = atom.GetSymbol()
+        sty = sybyl_types[i] if i < len(sybyl_types) else el
+        if sty == el and len(sty) <= 2:
+            hyb = atom.GetHybridization().name
+            if atom.GetIsAromatic():
+                sty = el + '.ar'
+            elif el == 'C':
+                sty = {'SP3': 'C.3', 'SP2': 'C.2', 'SP': 'C.1'}.get(hyb, sty)
+            elif el == 'O':
+                sty = 'O.3' if hyb == 'SP3' else 'O.2'
+            elif el == 'N':
+                sty = 'N.3' if hyb == 'SP3' else 'N.2'
+        a = model.Atom(el, p.x, p.y, p.z)
+        a.id, a.name, a.type, a.q, a.resid, a.resname = i + 1, el, sty, 0.0, 1, 'MOL'
+        s.atoms.append(a)
+    order = {'AROMATIC': 'ar', 'DOUBLE': '2', 'TRIPLE': '3'}
+    s.bonds = [(b.GetBeginAtomIdx(), b.GetEndAtomIdx(), order.get(str(b.GetBondType()), '1'))
+               for b in mol.GetBonds()]
+    s.carries = {'ids', 'names', 'types', 'charges', 'residues', 'bonds', 'orders'}
+    write_text(path, fmt_mol2.write(s)[0])
 
 
 def main():

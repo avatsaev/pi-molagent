@@ -725,11 +725,12 @@ def code_lines(text):
             if ln.strip() and not ln.strip().startswith("#") and not ln.strip().startswith(QUOTES)]
 
 
-MOLIO_CALL = re.compile(r"\b(molio\.|lammps_full\.|mol2_rows\(|fmt_mol2\.|fmt_lammps\.)")
+MOLIO_CALL = re.compile(r"\b(molio\.|lammps_full\.|mol2_rows\(|fmt_mol2\.|fmt_lammps\.|Chem\.MolFrom\w*File\()")
 
 
 def uses_molio(text, func):
-    """True when the body of `func` in `text` reads or writes through molio."""
+    """True when the body of `func` in `text` reads or writes through molio, or reads an RDKit
+    molecule with RDKit's own file reader."""
     m = re.search(r"^(\s*)def\s+%s\s*\(" % re.escape(func), text, re.M)
     if not m:
         return False
