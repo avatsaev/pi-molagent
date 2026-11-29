@@ -9,6 +9,10 @@ decides the route, carves the fragments, and writes plan.json.
 Nothing is submitted. Nothing is guessed. If a required fact is missing, the
 run stops with NEED: lines and exit code 10.
 
+  plan.py carve <design.json> <workdir>       carve every fragment of design.json, write carved.json
+  plan.py redesign <plan.json> [--force-fragment]   design and carve again in the job, with the
+                                              plan's fragment options; updates plan.json
+
 Exit codes
   0   PLANNED       — plan.json written, ready for `run`
   2   usage error
@@ -242,10 +246,7 @@ def resolve_skill_paths():
         "ligpargen": here / "parameterize.sh",
     }
     required = [
-        p["opls"] / "00_sanitize_sybyl.py",
-        p["opls"] / "08_auto_design.py",
-        p["opls"] / "04_preflight_cuts.py",
-        p["opls"] / "03_fragment_v2.py",
+        p["opls"] / "ff_design.py",
         p["opls"] / "finalize.py",
         p["poly"],
         p["ligpargen"],
@@ -592,7 +593,7 @@ def step_sanitize(paths, src, work, logs):
     """Materials Studio writes O.co2 on ester oxygens, which crashes RDKit
     inside LigParGen."""
     out = work / (Path(src).stem + ".sanitized.mol2")
-    rc, txt = run(["python3", paths["opls"] / "00_sanitize_sybyl.py", src, out],
+    rc, txt = run(["python3", paths["opls"] / "ff_design.py", "00_sanitize_sybyl.py", src, out],
                   logs / "sanitize.log")
     if rc != 0 or not out.exists():
         die(3, "ERROR: mol2 sanitize failed.", txt.rstrip(),
@@ -649,7 +650,7 @@ def step_polymer(paths, monomer, poly, work, logs, n_units, suffix=None):
 
 def _design_once(paths, src, work, logs, force_fragment, max_fragment_atoms, radius):
     design_json = work / "design.json"
-    cmd = ["python3", paths["opls"] / "08_auto_design.py", src, design_json,
+    cmd = ["python3", paths["opls"] / "ff_design.py", "08_auto_design.py", src, design_json,
            "--radius", radius]
     if force_fragment:
         cmd.append("--force-fragment")
@@ -713,22 +714,19 @@ def _try_multibridge(paths, src, work, logs, force_fragment, max_fragment_atoms)
 
     Returns the same shape as step_design, or None if it cannot help.
     """
-    mb = paths["opls"] / "08b_multibridge.py"
-    if not mb.is_file():
-        return None
     rc, dtxt, design_json = _design_once(
         paths, src, work, logs, force_fragment, max_fragment_atoms, BRIDGE_RADII[0])
     if rc != 0 or not design_json.exists():
         return None
     out = work / "design.multibridge.json"
-    cmd = ["python3", mb, src, design_json, out]
+    cmd = ["python3", paths["opls"] / "ff_design.py", "08b_multibridge.py", src, design_json, out]
     if max_fragment_atoms:
         cmd += ["--hardcap", max_fragment_atoms]
     rc, txt = run(cmd, logs / "multibridge.log")
     if rc != 0 or not out.exists():
         return None
     shutil.copy(out, design_json)
-    ptxt = run(["python3", paths["opls"] / "04_preflight_cuts.py", design_json],
+    ptxt = run(["python3", paths["opls"] / "ff_design.py", "04_preflight_cuts.py", design_json],
                logs / "preflight_cuts.log")[1]
     if "PREFLIGHT: PASS" not in ptxt:
         return None
@@ -757,7 +755,7 @@ def step_design(paths, src, work, logs, force_fragment, max_fragment_atoms=None,
             paths, src, work, logs, force_fragment, max_fragment_atoms, radius)
         ptxt = ""
         if rc == 0 and design_json.exists():
-            ptxt = run(["python3", paths["opls"] / "04_preflight_cuts.py", design_json],
+            ptxt = run(["python3", paths["opls"] / "ff_design.py", "04_preflight_cuts.py", design_json],
                        logs / "preflight_cuts.log")[1]
         ok = "PREFLIGHT: PASS" in ptxt
         if ok:
@@ -806,7 +804,7 @@ def step_design(paths, src, work, logs, force_fragment, max_fragment_atoms=None,
     # Re-run the winner so design.json and the logs describe what will be built.
     rc, dtxt, design_json = _design_once(
         paths, src, work, logs, force_fragment, max_fragment_atoms, best)
-    ptxt = run(["python3", paths["opls"] / "04_preflight_cuts.py", design_json],
+    ptxt = run(["python3", paths["opls"] / "ff_design.py", "04_preflight_cuts.py", design_json],
                logs / "preflight_cuts.log")[1]
     design = json.loads(design_json.read_text())
     names = [f["name"] for f in design["fragments"]]
@@ -829,15 +827,110 @@ def step_design(paths, src, work, logs, force_fragment, max_fragment_atoms=None,
     return design, design_json, route, dtxt, best, window, _coverage(ptxt)
 
 
+def carve_main(argv):
+    if len(argv) != 2:
+        print("usage: plan.py carve <design.json> <workdir>", file=sys.stderr)
+        return 2
+    return 0 if carve(argv[0], argv[1]) is not None else 3
+
+
+def carve(design_path, workdir):
+    opls = Path(__file__).resolve().parent
+    design = json.loads(Path(design_path).read_text())
+    work = Path(workdir)
+    src = design["input_mol2"]
+    out = []
+
+    for f in design["fragments"]:
+        name, cuts = f["name"], f["cuts"]
+        mol2 = work / f"{name}.mol2"
+        if not cuts:
+            shutil.copy(src, mol2)
+            note = "whole molecule (copied)"
+        else:
+            cmd = ["python3", str(opls / "ff_design.py"), "03_fragment_v2.py", src, str(work),
+                   "--name", name]
+            for c in cuts:
+                cmd += ["--cut", str(c["a"]), str(c["b"]), "--keep-side", c["keep"]]
+            r = subprocess.run(cmd, capture_output=True, text=True)
+            if r.returncode != 0 or not mol2.exists():
+                print(f"CARVE FAIL {name}\n{r.stdout}\n{r.stderr}", file=sys.stderr)
+                return None
+            note = f"carved, {len(cuts)} cut(s)"
+        n = len(parse_mol2_atoms(mol2))
+        out.append({"name": name, "mol2": str(mol2), "atoms": n, "n_cuts": len(cuts)})
+        print(f"  {name}: {note}, {n} atoms")
+
+    (work / "carved.json").write_text(json.dumps(out, indent=2) + "\n")
+    return out
+
+
+def redesign_main(argv):
+    if len(argv) not in (1, 2) or argv[1:] not in ([], ["--force-fragment"]):
+        print("usage: plan.py redesign <plan.json> [--force-fragment]", file=sys.stderr)
+        return 2
+    force = "--force-fragment" in argv
+    fallback = force
+    plan_path = Path(argv[0])
+    plan = json.loads(plan_path.read_text())
+    # a deferred design applies the fragment options the user gave the plan
+    force = force or bool(plan.get("force_fragment"))
+    pin = plan.get("bridge_radius") if plan.get("bridge_radius_pinned") else None
+
+    paths = resolve_skill_paths()
+    work = Path(plan["workdir"])
+    logs = Path(plan["outdir"]) / "logs"
+    struct = plan["structure"]["path"]
+    cap = plan.get("max_fragment_atoms")
+
+    try:
+        (design, design_json, route, dtxt,
+         radius, window, coverage) = step_design(
+            paths, struct, work, logs, force_fragment=force, max_fragment_atoms=cap,
+            pinned_radius=pin)
+    except Need as n:
+        print("REDESIGN FAILED:", file=sys.stderr)
+        for ln in n.lines:
+            print("  " + str(ln), file=sys.stderr)
+        return 3
+
+    carved = carve(design_json, work)
+    if carved is None:
+        print("REDESIGN FAILED: carving the new fragments failed", file=sys.stderr)
+        return 3
+
+    resname = plan["resname"]
+    for i, c in enumerate(carved):
+        c["resname"] = f"{resname[0]}{i:02d}"
+
+    plan["route"] = route
+    plan["route_reason"] = (
+        "the whole-molecule attempt produced no LigParGen output; refragmented "
+        "in-job with the same fragment cap and bridge-radius search as the plan"
+        if fallback else
+        "decided in the job on the relaxed chain, with the plan's fragment options")
+    plan["fragments"] = carved
+    plan["bridge_radius"] = radius
+    plan["bridge_radius_reduced"] = radius != BRIDGE_RADII[0]
+    plan["bridge_window"] = [{"radius": r, "ok": ok, "verdict": v, "detail": d}
+                             for r, ok, v, d in window]
+    plan["coverage"] = {k: list(v) for k, v in coverage.items()}
+    plan_path.write_text(json.dumps(plan, indent=2) + "\n")
+
+    print(f"REDESIGN OK: {len(carved)} fragment(s), bridge radius {radius}"
+          + (f", fragment cap {cap}" if cap else ""))
+    for c in carved:
+        print(f"  {c['name']}: {c['atoms']} atoms, {c['n_cuts']} cut(s), resname {c['resname']}")
+    return 0
+
+
 def step_carve(paths, design, work, logs):
-    """Carve every fragment. The implementation lives in carve.py, which the
-    in-job fallback also calls, so plan time and job time can never drift."""
-    sys.path.insert(0, str(Path(__file__).resolve().parent))
-    import carve as carve_mod
+    """Carve every fragment with carve(), which the job's fallback also runs (plan.py carve,
+    plan.py redesign), so plan time and job time give the same fragments."""
     import io, contextlib
     buf = io.StringIO()
     with contextlib.redirect_stdout(buf):
-        carved = carve_mod.carve(design_json_path(work), work)
+        carved = carve(design_json_path(work), work)
     (logs / "carve.log").write_text(buf.getvalue())
     if carved is None:
         die(3, "ERROR: carving fragments failed.", buf.getvalue().rstrip())
@@ -872,6 +965,10 @@ def resolve_slurm(cfg, nfrag):
 # ── main ─────────────────────────────────────────────────────────────────────
 
 def main():
+    if sys.argv[1:2] == ["carve"]:
+        return carve_main(sys.argv[2:])
+    if sys.argv[1:2] == ["redesign"]:
+        return redesign_main(sys.argv[2:])
     args = build_argparser().parse_args()
     paths = resolve_skill_paths()
     cfg, cfg_path = load_config()

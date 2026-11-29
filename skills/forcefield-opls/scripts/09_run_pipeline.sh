@@ -108,7 +108,7 @@ INPUT_RAW=$(realpath "$INPUT")
 # so the whole downstream pipeline (LigParGen + VMD + the improper-centre step of finalize.py)
 # sees the same, RDKit-loadable mol2.  Stdlib-only; login-node safe.
 INPUT_SAN="$WORKDIR/$(basename "$INPUT_RAW" .mol2).sanitized.mol2"
-python3 "$SCRIPTS/00_sanitize_sybyl.py" "$INPUT_RAW" "$INPUT_SAN" \
+python3 "$SCRIPTS/ff_design.py" 00_sanitize_sybyl.py "$INPUT_RAW" "$INPUT_SAN" \
     2> "$WORKDIR/sanitize.log"
 echo "[0a/4] sanitize:"
 sed 's/^/      /' "$WORKDIR/sanitize.log"
@@ -314,13 +314,13 @@ fi
 
 # 1. Design + preflight
 echo "[1/4] auto-design + preflight"
-if ! python3 "$SCRIPTS/08_auto_design.py" "$INPUT_ABS" "$WORKDIR/design.json" \
+if ! python3 "$SCRIPTS/ff_design.py" 08_auto_design.py "$INPUT_ABS" "$WORKDIR/design.json" \
     $([ "$FORCE_FRAGMENT" -eq 1 ] && echo --force-fragment) \
     > "$WORKDIR/design.log" 2>&1; then
     echo "DESIGN FAILED — see $WORKDIR/design.log" >&2
     exit 3
 fi
-python3 "$SCRIPTS/04_preflight_cuts.py" "$WORKDIR/design.json" \
+python3 "$SCRIPTS/ff_design.py" 04_preflight_cuts.py "$WORKDIR/design.json" \
     > "$WORKDIR/preflight.log" 2>&1 || true
 if ! grep -q '^PREFLIGHT: PASS' "$WORKDIR/preflight.log"; then
     echo "PREFLIGHT FAILED — see $WORKDIR/preflight.log" >&2
@@ -342,7 +342,7 @@ for f in design["fragments"]:
         shutil.copy(inp, os.path.join("$WORKDIR", f"{name}.mol2"))
         print(f"    {name}: whole-molecule (copied)")
         continue
-    args = ["python3", "$SCRIPTS/03_fragment_v2.py", inp, "$WORKDIR",
+    args = ["python3", "$SCRIPTS/ff_design.py", "03_fragment_v2.py", inp, "$WORKDIR",
             "--name", name]
     for c in cuts:
         args += ["--cut", str(c["a"]), str(c["b"]),
@@ -498,11 +498,11 @@ PYCHK
     else
         echo "    whole attempt FAILED: $WVALID — falling back to fragmentation"
         rm -f "$WORKDIR"/whole.mol2 "$WORKDIR"/whole.lammps.lmp "$WORKDIR"/whole.*.lmp
-        if ! python3 "$SCRIPTS/08_auto_design.py" "$INPUT_ABS" "$WORKDIR/design.json" \
+        if ! python3 "$SCRIPTS/ff_design.py" 08_auto_design.py "$INPUT_ABS" "$WORKDIR/design.json" \
             --force-fragment > "$WORKDIR/design.log" 2>&1; then
             echo "DESIGN FAILED (fallback) — see $WORKDIR/design.log" >&2; exit 3
         fi
-        python3 "$SCRIPTS/04_preflight_cuts.py" "$WORKDIR/design.json" \
+        python3 "$SCRIPTS/ff_design.py" 04_preflight_cuts.py "$WORKDIR/design.json" \
             > "$WORKDIR/preflight.log" 2>&1 || true
         if ! grep -q '^PREFLIGHT: PASS' "$WORKDIR/preflight.log"; then
             echo "PREFLIGHT FAILED (fallback) — see $WORKDIR/preflight.log" >&2; exit 3
@@ -515,7 +515,7 @@ for f in design["fragments"]:
     name = f["name"]; cuts = f["cuts"]
     if not cuts:
         shutil.copy(inp, os.path.join("$WORKDIR", f"{name}.mol2")); continue
-    args = ["python3", "$SCRIPTS/03_fragment_v2.py", inp, "$WORKDIR", "--name", name]
+    args = ["python3", "$SCRIPTS/ff_design.py", "03_fragment_v2.py", inp, "$WORKDIR", "--name", name]
     for c in cuts:
         args += ["--cut", str(c["a"]), str(c["b"]), "--keep-side", c["keep"]]
     r = subprocess.run(args, capture_output=True, text=True)

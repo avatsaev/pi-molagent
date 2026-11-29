@@ -42,22 +42,22 @@ try {
     const design = join(tmp, "ring_cut.json");
     writeFileSync(design, JSON.stringify({ input_mol2: PS, R: 2, size_target: [5, 20], size_hardcap: 200,
       fragments: [{ name: "fragA", cuts: [{ a: 5, b: 6, keep: "A" }] }] }));
-    const r = run("python3", [join(SCRIPTS, "04_preflight_cuts.py"), design]);
+    const r = run("python3", [join(SCRIPTS, "ff_design.py"), "04_preflight_cuts.py", design]);
     assert(r.code !== 0 && /cut 5-6 lies inside a ring/.test(r.out) && /PREFLIGHT: FAIL/.test(r.out), r.out.slice(-400));
   });
   check("opls-pipeline-2", "28cb: the multi-bridge designer grows a fragment over a whole Kekule-written ring", () => {
     const py = join(tmp, "close_set.py");
     writeFileSync(py, [
       "import importlib.util, sys",
-      `spec = importlib.util.spec_from_file_location('mb', ${JSON.stringify(join(SCRIPTS, "08b_multibridge.py"))})`,
-      "mb = importlib.util.module_from_spec(spec); spec.loader.exec_module(mb)",
-      `atoms, bonds = mb.ad.parse_mol2(${JSON.stringify(PS)})`,
-      "adj = mb.ad.build_adj(atoms, bonds)",
+      `spec = importlib.util.spec_from_file_location('fd', ${JSON.stringify(join(SCRIPTS, "ff_design.py"))})`,
+      "fd = importlib.util.module_from_spec(spec); spec.loader.exec_module(fd)",
+      `atoms, bonds = fd.design_parse_mol2(${JSON.stringify(PS)})`,
+      "adj = fd.design_build_adj(atoms, bonds)",
       "bbk = {frozenset({b['a'], b['b']}): b for b in bonds}",
-      `_, res = mb.ad.run_structure(${JSON.stringify(PS)})`,
-      "rb = mb.ad.ring_bond_keys(adj)",
-      "S = mb.close_set({5}, adj, bbk, res['ring_systems'], atoms, rb)",
-      "cuts = mb.to_cuts(S, adj, bbk, rb)",
+      `_, res = fd.design_run_structure(${JSON.stringify(PS)})`,
+      "rb = fd.design_ring_bond_keys(adj)",
+      "S = fd.multibridge_close_set({5}, adj, bbk, res['ring_systems'], atoms, rb)",
+      "cuts = fd.multibridge_to_cuts(S, adj, bbk, rb)",
       "print('RING', sorted(a for a in S if a in {5, 6, 7, 8, 9, 10}))",
       "print('CUTS', [(c['a'], c['b']) for c in cuts])",
     ].join("\n"));
@@ -116,7 +116,7 @@ try {
       .filter(c => m.inRing(String(c.a), String(c.b))).map(c => `${c.a}-${c.b}`);
     // 08_auto_design.py, forced below the cap: the bridge around the tail cut reaches the crown ring
     const dj = join(tmp, "crown_design.json");
-    const r = run("python3", [join(SCRIPTS, "08_auto_design.py"), CROWN, dj, "--force-fragment", "--radius", "6"], { OPLS_FRAG_HARDCAP: "54" });
+    const r = run("python3", [join(SCRIPTS, "ff_design.py"), "08_auto_design.py", CROWN, dj, "--force-fragment", "--radius", "6"], { OPLS_FRAG_HARDCAP: "54" });
     assert(r.code === 0, `08_auto_design.py exit ${r.code}\n${(r.out + r.err).slice(-300)}`);
     const cutA = ringCuts(dj);
     assert(cutA.length === 0, `08_auto_design.py cut ring bonds ${cutA.join(" ")}`);
@@ -124,7 +124,7 @@ try {
     const din = join(tmp, "crown_one.json"), dout = join(tmp, "crown_mb.json");
     writeFileSync(din, JSON.stringify({ input_mol2: CROWN, R: 2, size_target: [30, 60], size_hardcap: 60,
       fragments: [{ name: "fragK1", cuts: [] }] }));
-    const q = run("python3", [join(SCRIPTS, "08b_multibridge.py"), CROWN, din, dout, "--hardcap", "60"]);
+    const q = run("python3", [join(SCRIPTS, "ff_design.py"), "08b_multibridge.py", CROWN, din, dout, "--hardcap", "60"]);
     const stuck = q.code === 3 && /STUCK/.test(q.err);
     assert(stuck || (q.code === 0 && ringCuts(dout).length === 0),
       `08b_multibridge.py exit ${q.code}: ring cuts ${q.code === 0 ? ringCuts(dout).join(" ") : "-"}\n${q.err.slice(-300)}`);
