@@ -12,6 +12,15 @@ from collections import Counter
 from collections import OrderedDict
 from collections import defaultdict
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'structure-convert' / 'scripts'))
+from molio.mol2_rows import rows as mol2_rows  # noqa: E402
+from molio import lammps_full  # noqa: E402
+
+
+def pair_names(path):
+    """Pair Coeffs of a LAMMPS data file: type id -> the first word of the line's comment."""
+    return {int(t): rest.split("#", 1)[1].split()[0] for t, rest in lammps_full.read(path).coeffs("Pair Coeffs")
+            if "#" in rest and rest.split("#", 1)[1].split()}
 
 
 # ============================================================================
@@ -19,115 +28,35 @@ from pathlib import Path
 # ============================================================================
 
 def validate_parse_mol2_bonds_and_elements(path):
+    import re
+    A, B = mol2_rows(path)
     atoms = {}
-    bonds = []
-    section = None
-    for l in open(path):
-        s = l.strip()
-        if s.startswith('@<TRIPOS>'):
-            section = s[len('@<TRIPOS>'):].strip()
-            continue
-        if section == 'ATOM' and s:
-            p = s.split()
-            if len(p) < 6:
-                continue
-            aid = int(p[0])
-            # Element: try col 6 (SYBYL) first, fall back to col 2
-            e = p[5].split('.')[0]
-            if len(e) == 2 and e[1].islower():
-                el = e[0].upper() + e[1].lower()
-            elif e and e[0].isupper() and (len(e) == 1 or not e[1].islower()):
-                el = e[0]
-            else:
-                # chem-env name → parse element letter
-                import re
-                m = re.search(r'([A-Z][a-z]?)(\d+)$', p[1])
-                el = m.group(1) if m else p[1][0]
-            atoms[aid] = el
-        elif section == 'BOND' and s:
-            p = s.split()
-            if len(p) >= 3:
-                bonds.append((int(p[1]), int(p[2])))
-    return atoms, bonds
+    for a in A:
+        e = a["type"].split('.')[0]
+        if len(e) == 2 and e[1].islower():
+            el = e[0].upper() + e[1].lower()
+        elif e and e[0].isupper() and (len(e) == 1 or not e[1].islower()):
+            el = e[0]
+        else:
+            m = re.search(r'([A-Z][a-z]?)(\d+)$', a["name"])
+            el = m.group(1) if m else a["name"][0]
+        atoms[a["id"]] = el
+    return atoms, [(b["a"], b["b"]) for b in B]
 
 def validate_parse_lmp_bonds_and_elements(path):
-    atoms = {}
-    bonds = []
+    d = lammps_full.read(path)
     type2elem = {}
-    lines = open(path).readlines()
-
-    # Masses
-    i = 0
-    while i < len(lines):
-        if lines[i].strip() == 'Masses':
-            j = i + 1
-            while j < len(lines) and lines[j].strip() == '':
-                j += 1
-            while j < len(lines):
-                t = lines[j].strip()
-                if not t or t[0].isalpha():
-                    break
-                pp = t.split()
-                try:
-                    tid = int(pp[0])
-                    m = float(pp[1])
-                except Exception:
-                    break
-                for thresh, sym in [(1.5, 'H'), (14.0, 'C'), (15.0, 'N'),
-                                    (17.0, 'O'), (20.0, 'F'), (33.0, 'S'),
-                                    (37.0, 'Cl'), (82.0, 'Br'), (128.0, 'I'),
-                                    (32.0, 'P')]:
-                    if m < thresh:
-                        type2elem[tid] = sym
-                        break
-                else:
-                    type2elem[tid] = 'X'
-                j += 1
-            break
-        i += 1
-
-    # Atoms
-    i = 0
-    while i < len(lines):
-        if lines[i].strip().startswith('Atoms'):
-            j = i + 1
-            while j < len(lines) and lines[j].strip() == '':
-                j += 1
-            while j < len(lines):
-                t = lines[j].strip()
-                if not t:
-                    break
-                pp = t.split()
-                try:
-                    aid = int(pp[0])
-                    tid = int(pp[2])
-                    atoms[aid] = type2elem.get(tid, 'X')
-                except Exception:
-                    break
-                j += 1
-            break
-        i += 1
-
-    # Bonds
-    i = 0
-    while i < len(lines):
-        if lines[i].strip().startswith('Bonds'):
-            j = i + 1
-            while j < len(lines) and lines[j].strip() == '':
-                j += 1
-            while j < len(lines):
-                t = lines[j].strip()
-                if not t:
-                    break
-                pp = t.split()
-                try:
-                    a = int(pp[2]); b = int(pp[3])
-                    bonds.append((a, b))
-                except Exception:
-                    break
-                j += 1
-            break
-        i += 1
+    for t, rest in d.coeffs("Masses"):
+        m = float(rest.split("#")[0].split()[0])
+        for thresh, sym in [(1.5, 'H'), (14.0, 'C'), (15.0, 'N'), (17.0, 'O'), (20.0, 'F'), (33.0, 'S'),
+                            (37.0, 'Cl'), (82.0, 'Br'), (128.0, 'I'), (32.0, 'P')]:
+            if m < thresh:
+                type2elem[int(t)] = sym
+                break
+        else:
+            type2elem[int(t)] = 'X'
+    atoms = {a.id: type2elem.get(int(a.type), 'X') for a in d.atoms}
+    bonds = [(ids[0], ids[1]) for _, _, ids, _ in d.rows("Bonds")] if "Bonds" in d.sections else []
     return atoms, bonds
 
 def validate_bond_element_histogram(atoms, bonds):
@@ -449,69 +378,16 @@ def apply_ff_main():
 
 def named_mol2_parse_final_lmp(path):
     """Pull out atoms (with charges + type ids) and type-name map from Pair Coeffs."""
-    atoms = {}                 # aid → {mol, type_id, q, x, y, z}
-    type_name = {}             # type_id → chem-env name
-    with open(path) as f:
-        lines = f.readlines()
-
-    # Parse Pair Coeffs for type names (trailing # NAME comments)
-    in_pair = False
-    for line in lines:
-        s = line.strip()
-        if s.startswith('Pair Coeffs'):
-            in_pair = True
-            continue
-        if in_pair:
-            if not s:
-                if type_name:
-                    in_pair = False
-                continue
-            if s and s.split()[0].isdigit() and '#' in s:
-                tid = int(s.split()[0])
-                name = s.split('#', 1)[1].strip()
-                type_name[tid] = name
-
-    # Parse Atoms section
-    in_atoms = False
-    for line in lines:
-        s = line.strip()
-        if s.startswith('Atoms'):
-            in_atoms = True
-            continue
-        if in_atoms:
-            if not s:
-                if atoms:
-                    break
-                continue
-            p = s.split()
-            if len(p) >= 7 and p[0].isdigit():
-                atoms[int(p[0])] = {
-                    'mol': int(p[1]), 'type_id': int(p[2]), 'q': float(p[3]),
-                    'x': float(p[4]), 'y': float(p[5]), 'z': float(p[6]),
-                }
+    d = lammps_full.read(path)
+    atoms = {a.id: {"mol": a.mol, "type_id": int(a.type), "q": a.q, "x": a.x, "y": a.y, "z": a.z}
+             for a in d.atoms}
+    type_name = {int(t): rest.split("#", 1)[1].strip() for t, rest in d.coeffs("Pair Coeffs") if "#" in rest}
     return atoms, type_name
 
 def named_mol2_parse_mol2_bonds_and_sybyl(path):
     """Return (sybyl_per_atom_id, bonds_list) — bonds_list of dicts."""
-    sybyl = {}
-    bonds = []
-    sec = None
-    for line in open(path):
-        t = line.strip()
-        if t.startswith('@<TRIPOS>'):
-            sec = t[len('@<TRIPOS>'):].strip()
-            continue
-        if not t:
-            continue
-        if sec == 'ATOM':
-            p = t.split()
-            if len(p) >= 6 and p[0].isdigit():
-                sybyl[int(p[0])] = p[5]
-        elif sec == 'BOND':
-            p = t.split()
-            if len(p) >= 4 and p[0].isdigit():
-                bonds.append({'a': int(p[1]), 'b': int(p[2]), 'order': p[3]})
-    return sybyl, bonds
+    A, B = mol2_rows(path)
+    return {a["id"]: a["type"] for a in A}, [{"a": b["a"], "b": b["b"], "order": b["order"]} for b in B]
 
 def named_mol2_write_named_mol2(atoms, type_name, sybyl, bonds, out_path, title='stitched'):
     n_atoms = len(atoms)
@@ -575,51 +451,15 @@ masses_ELEMENT_MASS = {
 def masses_read_masses(path):
     """Return dict name -> mass_str from Masses section (name from # comment)."""
     out = {}
-    with open(path) as f:
-        lines = f.readlines()
-    j = None
-    for i, ln in enumerate(lines):
-        if ln.strip() == 'Masses':
-            j = i + 1
-            break
-    while j and j < len(lines):
-        s = lines[j].strip()
-        if not s:
-            j += 1
-            continue
-        if s[0].isalpha():
-            break
-        m = re.match(r'(\d+)\s+([\d.eE+-]+)\s*(?:#\s*(\S+))?', s)
-        if m:
-            _, mass, name = m.group(1), m.group(2), m.group(3)
-            if name:
-                out[name] = mass
-        j += 1
+    for _, rest in lammps_full.read(path).coeffs("Masses"):
+        data, _, cmt = rest.partition("#")
+        if cmt.split():
+            out[cmt.split()[0]] = data.split()[0]
     return out
 
 def masses_read_pair_coef_names(path):
     """Read Pair Coeffs section: type_id -> chem-env name."""
-    out = {}
-    in_p = False
-    with open(path) as fh:
-        for line in fh:
-            s = line.strip()
-            bare = s.split('#', 1)[0].strip()
-            if bare == 'Pair Coeffs':
-                in_p = True
-                continue
-            if in_p:
-                if not s:
-                    if out:
-                        break
-                    continue
-                if s and s[0].isalpha() and 'Coeff' not in bare:
-                    break
-                # Match a numeric tid + (any whitespace tokens) + comment
-                m = re.match(r'(\d+)\s+\S+(?:\s+\S+)?\s*#\s*(\S+)', s)
-                if m:
-                    out[int(m.group(1))] = m.group(2)
-    return out
+    return pair_names(path)
 
 def masses_guess_element_from_name(name):
     """Heuristic: chem-env names follow `<MOL>_<E><number>` (e.g. WHO_C7,
@@ -748,66 +588,12 @@ def masses_main():
 
 def charges_parse_pair_names(path):
     """Pair Coeffs: type_id -> chem-env name."""
-    out = {}
-    in_p = False
-    with open(path) as fh:
-        for line in fh:
-            s = line.strip()
-            bare = s.split('#', 1)[0].strip()
-            if bare == 'Pair Coeffs':
-                in_p = True
-                continue
-            if in_p:
-                if not s:
-                    if out:
-                        break
-                    continue
-                if s and s[0].isalpha() and 'Coeff' not in bare:
-                    break
-                m = re.match(r'(\d+)\s+\S+(?:\s+\S+)?\s*#\s*(\S+)', s)
-                if m:
-                    out[int(m.group(1))] = m.group(2)
-    return out
+    return pair_names(path)
 
 def charges_parse_atoms(path):
-    """Atoms section -> list of dicts with id, mol, type, q, x, y, z, comment."""
-    out = []
-    in_a = False
-    with open(path) as fh:
-        for line in fh:
-            s = line.strip()
-            bare = s.split('#', 1)[0].strip()
-            if bare == 'Atoms' or bare.startswith('Atoms'):
-                in_a = True
-                continue
-            if in_a:
-                if not s:
-                    if out:
-                        break
-                    continue
-                if not s.split()[0].isdigit():
-                    if out:
-                        break
-                    continue
-                cleaned = s.split('#', 1)
-                data = cleaned[0].split()
-                if len(data) < 7:
-                    continue
-                comment = ('#' + cleaned[1]) if len(cleaned) > 1 else ''
-                out.append({
-                    'id': int(data[0]),
-                    'mol': data[1],
-                    'type': int(data[2]),
-                    'q': float(data[3]),
-                    'x': float(data[4]),
-                    'y': float(data[5]),
-                    'z': float(data[6]),
-                    'comment': comment.rstrip('\n'),
-                    'raw_x': data[4],
-                    'raw_y': data[5],
-                    'raw_z': data[6],
-                })
-    return out
+    """Atoms section -> list of dicts with id, mol, type, q, x, y, z."""
+    return [{"id": a.id, "mol": str(a.mol), "type": int(a.type), "q": a.q, "x": a.x, "y": a.y, "z": a.z}
+            for a in lammps_full.read(path).atoms]
 
 def charges_main():
     if len(sys.argv) < 4:
@@ -958,33 +744,16 @@ def charges_main():
 def imp_centres_parse_mol2_bonds_by_coord(path):
     """Return (coord_of_mol2_atom_id → mol2_id, adjacency dict keyed by mol2_id).
     We match LAMMPS atoms to mol2 atoms by coordinate (3dp rounding with -0.0→0.0)."""
-    atoms_by_coord = {}
-    xyz_by_id = {}
-    adj = defaultdict(set)
-    with open(path) as f:
-        lines = f.readlines()
-    mode = None
-    for line in lines:
-        t = line.strip()
-        if t.startswith('@<TRIPOS>ATOM'):
-            mode = 'a'; continue
-        if t.startswith('@<TRIPOS>BOND'):
-            mode = 'b'; continue
-        if t.startswith('@<TRIPOS>'):
-            mode = None; continue
-        if not t:
-            continue
-        p = t.split()
-        if mode == 'a' and len(p) >= 5 and p[0].isdigit():
-            aid = int(p[0])
-            def norm(v): return 0.0 if abs(v) < 5e-4 else v
-            x, y, z = norm(float(p[2])), norm(float(p[3])), norm(float(p[4]))
-            atoms_by_coord[(round(x, 3), round(y, 3), round(z, 3))] = aid
-            xyz_by_id[aid] = (x, y, z)
-        elif mode == 'b' and len(p) >= 3 and p[0].isdigit():
-            a, b = int(p[1]), int(p[2])
-            adj[a].add(b); adj[b].add(a)
-    return atoms_by_coord, adj, xyz_by_id
+    A, B = mol2_rows(path, min_fields=5)
+    by, xyz, adj = {}, {}, defaultdict(set)
+    norm = lambda v: 0.0 if abs(v) < 5e-4 else v
+    for a in A:
+        x, y, z = norm(a["x"]), norm(a["y"]), norm(a["z"])
+        by[(round(x, 3), round(y, 3), round(z, 3))] = a["id"]
+        xyz[a["id"]] = (x, y, z)
+    for b in B:
+        adj[b["a"]].add(b["b"]); adj[b["b"]].add(b["a"])
+    return by, adj, xyz
 
 imp_centres_COORD_TOL = 1e-2
 
@@ -1025,28 +794,7 @@ def imp_centres_nearest_within(key, xyz, atoms_by_coord, xyz_by_id, tol=imp_cent
 def imp_centres_parse_lmp(path):
     with open(path) as f:
         lines = f.readlines()
-    # Find Atoms section → {lammps_id: (x, y, z)}
-    coords = {}
-    i = 0
-    while i < len(lines):
-        if lines[i].strip().startswith('Atoms'):
-            j = i + 1
-            while j < len(lines) and not lines[j].strip():
-                j += 1
-            while j < len(lines):
-                s = lines[j].strip()
-                if not s:
-                    j += 1; continue
-                if s[0].isalpha():
-                    break
-                # LAMMPS full style: id mol type q x y z [...]
-                p = s.split('#')[0].split()
-                if len(p) >= 7 and p[0].isdigit():
-                    coords[int(p[0])] = (float(p[4]), float(p[5]), float(p[6]))
-                j += 1
-            break
-        i += 1
-    return lines, coords
+    return lines, {a.id: (a.x, a.y, a.z) for a in lammps_full.read(path).atoms}
 
 def imp_centres_find_center(atoms, adj):
     """Return the atom bonded to all 3 others (or None if ambiguous/missing)."""
@@ -1218,71 +966,24 @@ def imp_harmonic_main():
 # ============================================================================
 
 def export_ff_parse_final_lmp(path):
-    with open(path) as f:
-        lines = f.readlines()
-    def find(sec):
-        for i, l in enumerate(lines):
-            s = l.strip()
-            if s == sec or s.startswith(sec + ' ') or s.startswith(sec + '\t'):
-                j = i + 1
-                while j < len(lines) and not lines[j].strip():
-                    j += 1
-                return j
-        return None
+    d = lammps_full.read(path)
+    type_name, pair = {}, {}
+    for t, rest in d.coeffs("Pair Coeffs"):
+        data, sep, cmt = rest.partition("#")
+        type_name[int(t)] = cmt.split()[0] if sep and cmt.split() else ""
+        pair[int(t)] = data.split()
+    atom_type = {a.id: int(a.type) for a in d.atoms}
 
-    def read_block(start):
-        if start is None: return []
-        out = []
-        j = start
-        while j < len(lines):
-            s = lines[j].strip()
-            if not s:
-                j += 1; continue
-            if s[0].isalpha():
-                break
-            out.append(s)
-            j += 1
-        return out
-
-    # Pair Coeffs: tid coefs... # name
-    type_name = {}
-    pair_coefs = {}
-    for row in read_block(find('Pair Coeffs')):
-        m = re.match(r'(\d+)\s+([^#]+?)(?:\s*#\s*(\S+))?\s*$', row)
-        if m:
-            tid = int(m.group(1))
-            coefs = m.group(2).split()
-            type_name[tid] = m.group(3) or ''
-            pair_coefs[tid] = coefs
-
-    # Atoms — id mol type q x y z ...
-    atom_type = {}
-    for row in read_block(find('Atoms')):
-        p = row.split('#')[0].split()
-        if len(p) >= 3 and p[0].isdigit():
-            atom_type[int(p[0])] = int(p[2])
-
-    def read_bonded(sec_coef, sec_inst, n_atoms):
-        coef = {}
-        for row in read_block(find(sec_coef)):
-            p = row.split('#')[0].split()
-            if p and p[0].isdigit():
-                coef[int(p[0])] = p[1:]
-        inst = {}  # type_id → representative tuple of atom_ids
-        for row in read_block(find(sec_inst)):
-            p = row.split('#')[0].split()
-            if len(p) >= 2 + n_atoms and p[0].isdigit():
-                tid = int(p[1])
-                atoms = tuple(int(x) for x in p[2:2 + n_atoms])
-                inst.setdefault(tid, atoms)
+    def bonded(sc, si):
+        coef = {int(t): rest.split("#")[0].split() for t, rest in d.coeffs(sc)}
+        inst = {}
+        if si in d.sections:
+            for rid, rt, ids, _ in d.rows(si):
+                inst.setdefault(int(rt), tuple(ids))
         return coef, inst
-
-    bond_c,  bond_i  = read_bonded('Bond Coeffs',     'Bonds',     2)
-    angle_c, angle_i = read_bonded('Angle Coeffs',    'Angles',    3)
-    dih_c,   dih_i   = read_bonded('Dihedral Coeffs', 'Dihedrals', 4)
-    imp_c,   imp_i   = read_bonded('Improper Coeffs', 'Impropers', 4)
-    return (type_name, pair_coefs, atom_type,
-            bond_c, bond_i, angle_c, angle_i, dih_c, dih_i, imp_c, imp_i)
+    b = bonded("Bond Coeffs", "Bonds"); a = bonded("Angle Coeffs", "Angles")
+    dh = bonded("Dihedral Coeffs", "Dihedrals"); im = bonded("Improper Coeffs", "Impropers")
+    return (type_name, pair, atom_type, b[0], b[1], a[0], a[1], dh[0], dh[1], im[0], im[1])
 
 def export_ff_names_for(atom_ids, atom_type, type_name):
     return tuple(type_name.get(atom_type.get(a, -1), f'?{a}') for a in atom_ids)
@@ -1327,86 +1028,21 @@ def export_ff_main():
 # ============================================================================
 
 def expand_read_lmp(path):
-    with open(path) as f:
-        lines = f.readlines()
-    def find(sec):
-        for i, l in enumerate(lines):
-            s = l.strip()
-            if s == sec or s.startswith(sec + ' ') or s.startswith(sec + '\t'):
-                j = i + 1
-                while j < len(lines) and not lines[j].strip():
-                    j += 1
-                return j
-        return None
-    def block(start):
-        out = []
-        j = start
-        if j is None: return out
-        while j < len(lines):
-            s = lines[j].strip()
-            if not s: j += 1; continue
-            if s[0].isalpha(): break
-            out.append(s); j += 1
-        return out
-
-    masses = {}
-    for row in block(find('Masses')):
-        p = row.split('#')[0].split()
-        if p and p[0].isdigit():
-            masses[int(p[0])] = float(p[1])
-    pair = {}
-    for row in block(find('Pair Coeffs')):
-        p = row.split('#')[0].split()
-        if p and p[0].isdigit():
-            pair[int(p[0])] = tuple(p[1:])
-    bondc = {}
-    for row in block(find('Bond Coeffs')):
-        p = row.split('#')[0].split()
-        if p and p[0].isdigit():
-            bondc[int(p[0])] = tuple(p[1:])
-    anglec = {}
-    for row in block(find('Angle Coeffs')):
-        p = row.split('#')[0].split()
-        if p and p[0].isdigit():
-            anglec[int(p[0])] = tuple(p[1:])
-    dihc = {}
-    for row in block(find('Dihedral Coeffs')):
-        p = row.split('#')[0].split()
-        if p and p[0].isdigit():
-            dihc[int(p[0])] = tuple(p[1:])
-    impc = {}
-    for row in block(find('Improper Coeffs')):
-        p = row.split('#')[0].split()
-        if p and p[0].isdigit():
-            impc[int(p[0])] = tuple(p[1:])
-    atoms = []  # list of (aid, mol, tid, q, x, y, z)
-    for row in block(find('Atoms')):
-        p = row.split('#')[0].split()
-        if len(p) >= 7 and p[0].isdigit():
-            atoms.append((int(p[0]), int(p[1]), int(p[2]),
-                          float(p[3]), float(p[4]), float(p[5]), float(p[6])))
-
-    def read_bonded(sec, n):
-        out = []
-        for row in block(find(sec)):
-            p = row.split()
-            if len(p) >= 2 + n and p[0].isdigit():
-                out.append((int(p[0]), int(p[1]),
-                            tuple(int(x) for x in p[2:2 + n])))
-        return out
-    bonds = read_bonded('Bonds', 2)
-    angles = read_bonded('Angles', 3)
-    dihs = read_bonded('Dihedrals', 4)
-    imps = read_bonded('Impropers', 4)
+    d = lammps_full.read(path)
+    def coeffs(name):
+        return {int(t): tuple(rest.split("#", 1)[0].split()) for t, rest in d.coeffs(name)}
+    def rows(name):
+        return [(r[0], int(r[1]), tuple(r[2])) for r in d.rows(name)] if name in d.sections else []
     box = {}
-    for line in lines:
-        for k in ('xlo xhi', 'ylo yhi', 'zlo zhi'):
-            if k in line:
-                p = line.split()
-                box[k.split()[0]] = float(p[0]); box[k.split()[1]] = float(p[1])
-    return dict(masses=masses, pair=pair, bondc=bondc, anglec=anglec,
-                dihc=dihc, impc=impc, atoms=atoms,
-                bonds=bonds, angles=angles, dihs=dihs, imps=imps, box=box)
+    for k in ("xlo xhi", "ylo yhi", "zlo zhi"):
+        if k in d.box:
+            box[k.split()[0]], box[k.split()[1]] = d.box[k][0], d.box[k][1]
+    return dict(masses={int(t): float(r.split("#")[0].split()[0]) for t, r in d.coeffs("Masses")},
+                pair=coeffs("Pair Coeffs"), bondc=coeffs("Bond Coeffs"), anglec=coeffs("Angle Coeffs"),
+                dihc=coeffs("Dihedral Coeffs"), impc=coeffs("Improper Coeffs"),
+                atoms=[(a.id, a.mol, int(a.type), a.q, a.x, a.y, a.z) for a in d.atoms],
+                bonds=rows("Bonds"), angles=rows("Angles"), dihs=rows("Dihedrals"), imps=rows("Impropers"),
+                box=box)
 
 def expand_expand(lmp):
     """Give every atom its own type, every bonded instance its own type."""

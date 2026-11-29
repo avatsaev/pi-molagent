@@ -34,6 +34,9 @@ import subprocess
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'structure-convert' / 'scripts'))
+from molio.mol2_rows import rows as mol2_rows  # noqa: E402
+
 SCHEMA = 1
 
 # The route is decided by 08_auto_design.py and by nothing
@@ -76,32 +79,9 @@ def die(code, *msg):
 # ── mol2 parsing (stdlib, no chemistry libraries) ────────────────────────────
 
 def parse_mol2_atoms(path):
-    """Return [(id, name, element)] from the @<TRIPOS>ATOM block.
-
-    The Sybyl type column ('C.ar', 'S.3', 'H') is the element source; the part
-    before the dot is the element. The atom NAME column is not usable for this:
-    names like 'C1'/'CL2' are ambiguous about whether the element is C or Cl.
-    """
-    atoms = []
-    mode = None
-    with open(path, errors="replace") as fh:
-        for line in fh:
-            s = line.strip()
-            if s.startswith("@<TRIPOS>ATOM"):
-                mode = "atom"
-                continue
-            if s.startswith("@<TRIPOS>"):
-                if mode == "atom":
-                    break
-                mode = None
-                continue
-            if mode != "atom" or not s:
-                continue
-            f = s.split()
-            if len(f) < 6 or not f[0].isdigit():
-                continue
-            atoms.append((int(f[0]), f[1], f[5].split(".")[0]))
-    return atoms
+    """Return [(id, name, element)] of the mol2's atoms; the element is the part of the SYBYL type
+    before the dot ('C.ar' -> 'C'), not the atom name, which is ambiguous ('CL2')."""
+    return [(a["id"], a["name"], a["type"].split(".")[0]) for a in mol2_rows(path)[0]]
 
 
 def formula_of(atoms):

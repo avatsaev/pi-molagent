@@ -63,6 +63,8 @@ from itertools import combinations
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'structure-convert' / 'scripts'))
+from molio.mol2_rows import rows as mol2_rows  # noqa: E402
 
 
 CAP = int(os.environ.get("OPLS_STANDIN_CAP", 175))
@@ -656,23 +658,8 @@ def _sha(text):
 
 def parse_mol2(path):
     """Return (atoms, bonds). atoms: [(id, sybyl)] in file order."""
-    atoms, bonds, mode = [], [], None
-    for line in Path(path).read_text(errors="replace").splitlines():
-        t = line.strip()
-        if t.startswith("@<TRIPOS>ATOM"):
-            mode = "a"; continue
-        if t.startswith("@<TRIPOS>BOND"):
-            mode = "b"; continue
-        if t.startswith("@<TRIPOS>"):
-            mode = None; continue
-        if not t or mode is None:
-            continue
-        f = t.split()
-        if mode == "a" and len(f) >= 6 and f[0].isdigit():
-            atoms.append((int(f[0]), f[5]))
-        elif mode == "b" and len(f) >= 4 and f[0].isdigit():
-            bonds.append((int(f[1]), int(f[2]), f[3]))
-    return atoms, bonds
+    A, B = mol2_rows(path)
+    return [(a["id"], a["type"]) for a in A], [(b["a"], b["b"], b["order"]) for b in B]
 
 
 def fingerprint(mol2):

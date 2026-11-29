@@ -31,6 +31,10 @@ import json
 import argparse
 import re
 from collections import defaultdict, OrderedDict
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'structure-convert' / 'scripts'))
+from molio import lammps_full  # noqa: E402
 
 
 # ----------------------- .lmp parsing ------------------------
@@ -38,110 +42,37 @@ from collections import defaultdict, OrderedDict
 def parse_lmp_full(path):
     """Return dict with header counts, atoms, bonds/angles/dihedrals/impropers
     with type ids, and all coefficient sections as type_id → list of coef tokens."""
-    lines = open(path).readlines()
+    d = lammps_full.read(path)
     out = {'atoms': {}, 'masses': {}, 'type_comments': {},
            'pair_coeffs': {}, 'bond_coeffs': {}, 'angle_coeffs': {},
            'dihedral_coeffs': {}, 'improper_coeffs': {},
            'bonds': [], 'angles': [], 'dihedrals': [], 'impropers': [],
            'box': None}
-    # Parse box dimensions from header
     box = {}
-    for line in lines:
-        for k in ('xlo xhi', 'ylo yhi', 'zlo zhi'):
-            if k in line:
-                p = line.split()
-                box[k.split()[0]] = float(p[0])
-                box[k.split()[1]] = float(p[1])
+    for k in ("xlo xhi", "ylo yhi", "zlo zhi"):
+        if k in d.box:
+            box[k.split()[0]], box[k.split()[1]] = d.box[k][0], d.box[k][1]
     if len(box) == 6:
         out['box'] = box
-
-    def parse_section_header(name):
-        for i, l in enumerate(lines):
-            s = l.strip()
-            if s == name or s.startswith(name + ' '):
-                j = i + 1
-                while j < len(lines) and lines[j].strip() == '':
-                    j += 1
-                return j
-        return None
-
-    def read_numeric_block(j, parse_fn):
-        while j < len(lines):
-            s = lines[j].strip()
-            if not s:
-                break
-            if not s[0].isdigit() and not s[0] in '-+':
-                break
-            parse_fn(s)
-            j += 1
-        return j
-
-    # Masses
-    j = parse_section_header('Masses')
-    if j is not None:
-        def mparse(s):
-            m = re.match(r'(\d+)\s+([\d.eE+-]+)(?:\s*#\s*(\S+))?', s)
-            if m:
-                tid = int(m.group(1))
-                out['masses'][tid] = float(m.group(2))
-                if m.group(3):
-                    out['type_comments'].setdefault('atom', {})[tid] = m.group(3)
-        read_numeric_block(j, mparse)
-
-    # Coefficient sections
-    coeff_map = [('Pair Coeffs', 'pair_coeffs', 'atom'),
-                 ('Bond Coeffs', 'bond_coeffs', 'bond'),
-                 ('Angle Coeffs', 'angle_coeffs', 'angle'),
-                 ('Dihedral Coeffs', 'dihedral_coeffs', 'dihedral'),
-                 ('Improper Coeffs', 'improper_coeffs', 'improper')]
-    for sec, key, kind in coeff_map:
-        j = parse_section_header(sec)
-        if j is None:
-            continue
-
-        def mkparse(key=key, kind=kind):
-            def pp(s):
-                m = re.match(r'(\d+)\s+(.+?)(?:\s*#\s*(.+))?$', s)
-                if m:
-                    tid = int(m.group(1))
-                    coefs = tuple(m.group(2).split())
-                    out[key][tid] = coefs
-                    if m.group(3):
-                        nm = tuple(m.group(3).strip().split('-'))
-                        out['type_comments'].setdefault(kind, {})[tid] = nm
-            return pp
-        read_numeric_block(j, mkparse())
-
-    # Atoms
-    j = parse_section_header('Atoms')
-    if j is not None:
-        def aparse(s):
-            p = s.split()
-            if len(p) >= 7:
-                out['atoms'][int(p[0])] = {
-                    'mol': int(p[1]), 'type': int(p[2]),
-                    'q': float(p[3]), 'x': float(p[4]),
-                    'y': float(p[5]), 'z': float(p[6]),
-                }
-        read_numeric_block(j, aparse)
-
-    # Bonds/Angles/Dihedrals/Impropers (instance lists)
-    for sec, key, ncols in [('Bonds', 'bonds', 3), ('Angles', 'angles', 4),
-                            ('Dihedrals', 'dihedrals', 5),
-                            ('Impropers', 'impropers', 5)]:
-        j = parse_section_header(sec)
-        if j is None:
-            continue
-
-        def mkparse(key=key, ncols=ncols):
-            def pp(s):
-                p = s.split()
-                if len(p) >= ncols + 1:
-                    # skip row_id (p[0]), keep (tid, atom_ids...)
-                    out[key].append(tuple(int(x) for x in p[1:ncols + 1]))
-            return pp
-        read_numeric_block(j, mkparse())
-
+    for tid, rest in d.coeffs("Masses"):
+        data, _, cmt = rest.partition("#")
+        out['masses'][int(tid)] = float(data.split()[0])
+        if cmt.split():
+            out['type_comments'].setdefault('atom', {})[int(tid)] = cmt.split()[0]
+    for sec, key, kind in [('Pair Coeffs', 'pair_coeffs', 'atom'), ('Bond Coeffs', 'bond_coeffs', 'bond'),
+                           ('Angle Coeffs', 'angle_coeffs', 'angle'),
+                           ('Dihedral Coeffs', 'dihedral_coeffs', 'dihedral'),
+                           ('Improper Coeffs', 'improper_coeffs', 'improper')]:
+        for tid, rest in d.coeffs(sec):
+            data, _, cmt = rest.partition("#")
+            out[key][int(tid)] = tuple(data.split())
+            if cmt.strip():
+                out['type_comments'].setdefault(kind, {})[int(tid)] = tuple(cmt.strip().split('-'))
+    for a in d.atoms:
+        out['atoms'][a.id] = {'mol': a.mol, 'type': int(a.type), 'q': a.q, 'x': a.x, 'y': a.y, 'z': a.z}
+    for sec, key in [('Bonds', 'bonds'), ('Angles', 'angles'), ('Dihedrals', 'dihedrals'), ('Impropers', 'impropers')]:
+        if sec in d.sections:
+            out[key] = [tuple([int(r[1])] + list(r[2])) for r in d.rows(sec)]
     return out
 
 

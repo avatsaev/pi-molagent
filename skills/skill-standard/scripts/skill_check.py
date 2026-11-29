@@ -712,7 +712,7 @@ def option_rules(name, skill_dir, root, blocks_all, spans, rows, pool, known, pr
 
 # Reuse: steps owned by structure-convert (references/standard.md, Reuse).
 OWNER_IO = "structure-convert"
-IO_DEF = re.compile(r"^\s*def\s+((?:read|parse|load|write)_?(?:mol2|sdf|pdb|xyz|lammps|lmp|data|dump|poscar|cif|gro)\w*)\s*\(", re.M)
+IO_DEF = re.compile(r"^\s*def\s+((?:\w+_)?(?:read|parse|load|write)_?(?:mol2|sdf|pdb|xyz|lammps|lmp|data|dump|poscar|cif|gro|final_lmp)\w*)\s*\(", re.M)
 # a call of the obabel program or an import of the OpenBabel module; a word in a message is no call
 OBABEL = re.compile(r"(?:^|[;&|(`]|\$\(|\bthen|\bdo)\s*obabel\s+-|\b(?:from|import)\s+(?:openbabel|pybel)\b")
 SHARED_NAMES = {"__init__.py"}
@@ -725,11 +725,29 @@ def code_lines(text):
             if ln.strip() and not ln.strip().startswith("#") and not ln.strip().startswith(QUOTES)]
 
 
+MOLIO_CALL = re.compile(r"\b(molio\.|lammps_full\.|mol2_rows\(|fmt_mol2\.|fmt_lammps\.)")
+
+
+def uses_molio(text, func):
+    """True when the body of `func` in `text` reads or writes through molio."""
+    m = re.search(r"^(\s*)def\s+%s\s*\(" % re.escape(func), text, re.M)
+    if not m:
+        return False
+    indent, body = len(m.group(1)), []
+    for ln in text[m.end():].split("\n")[1:]:
+        if ln.strip() and len(ln) - len(ln.lstrip()) <= indent:
+            break
+        body.append(ln)
+    return bool(MOLIO_CALL.search("\n".join(body)))
+
+
 def reuse_rules(name, skill_dir, root, probs):
     """A step another skill owns, done here; a script name another skill also uses."""
     if name != OWNER_IO:
         for rel, text in sorted(skill_files(skill_dir).items()):
             for f in IO_DEF.findall(text):
+                if uses_molio(text, f):
+                    continue
                 probs.append("reuse: %s defines %s; read and write structure files with %s's molio"
                              % (rel, f, OWNER_IO))
             if any(OBABEL.search(ln) for ln in code_lines(text)):

@@ -21,6 +21,8 @@ HERE = Path(__file__).parent.resolve()
 RING_CUTS = os.environ.get("OPLS_RING_CUTS") == "allow"
 sys.path.insert(0, str(HERE.parent.parent / 'structure-analyze' / 'scripts'))
 import auto_detect  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'structure-convert' / 'scripts'))
+from molio.mol2_rows import rows as mol2_rows  # noqa: E402
 
 
 # ============================================================================
@@ -171,29 +173,10 @@ design_PREFLIGHT_HARDCAP = 175    # written to design.json
 design_WHOLE_ATTEMPT_MAX = 200
 
 def design_parse_mol2(path):
-    atoms = {}
-    bonds = []
-    sec = None
-    for line in open(path):
-        s = line.strip()
-        if s.startswith('@<TRIPOS>'):
-            sec = s[len('@<TRIPOS>'):].strip()
-            continue
-        if not s:
-            continue
-        if sec == 'ATOM':
-            p = s.split()
-            if len(p) >= 6 and p[0].isdigit():
-                atoms[int(p[0])] = {
-                    'id': int(p[0]), 'name': p[1], 'sybyl': p[5],
-                    'x': float(p[2]), 'y': float(p[3]), 'z': float(p[4]),
-                }
-        elif sec == 'BOND':
-            p = s.split()
-            if len(p) >= 4 and p[0].isdigit():
-                bonds.append({'id': int(p[0]), 'a': int(p[1]), 'b': int(p[2]),
-                              'order': p[3]})
-    return atoms, bonds
+    A, B = mol2_rows(path)
+    return ({a["id"]: {"id": a["id"], "name": a["name"], "sybyl": a["type"],
+                       "x": a["x"], "y": a["y"], "z": a["z"]} for a in A},
+            [{"id": b["id"], "a": b["a"], "b": b["b"], "order": b["order"]} for b in B])
 
 def design_build_adj(atoms, bonds):
     adj = {aid: set() for aid in atoms}
@@ -781,25 +764,9 @@ def design_main():
 # ============================================================================
 
 def preflight_parse_mol2(path):
-    atoms = []
-    bonds = []
-    sec = None
-    for l in open(path):
-        s = l.rstrip('\n')
-        t = s.strip()
-        if t.startswith('@<TRIPOS>'):
-            sec = t[len('@<TRIPOS>'):].strip()
-            continue
-        if sec == 'ATOM' and t:
-            p = t.split()
-            if len(p) >= 6:
-                atoms.append({'id': int(p[0]), 'type': p[5], 'name': p[1]})
-        elif sec == 'BOND' and t:
-            p = t.split()
-            if len(p) >= 4:
-                bonds.append({'id': int(p[0]), 'a': int(p[1]), 'b': int(p[2]),
-                              'order': p[3]})
-    return atoms, bonds
+    A, B = mol2_rows(path)
+    return ([{"id": a["id"], "type": a["type"], "name": a["name"]} for a in A],
+            [{"id": b["id"], "a": b["a"], "b": b["b"], "order": b["order"]} for b in B])
 
 def preflight_build_adj(atoms, bonds):
     adj = {a['id']: set() for a in atoms}
@@ -1099,35 +1066,12 @@ def preflight_main():
 # ============================================================================
 
 def fragment_parse_mol2(path):
-    lines = open(path).readlines()
-    atoms = []
-    bonds = []
-    sec = None
-    for l in lines:
-        s = l.rstrip('\n')
-        t = s.strip()
-        if t.startswith('@<TRIPOS>'):
-            sec = t[len('@<TRIPOS>'):].strip()
-            continue
-        if sec == 'ATOM' and t:
-            p = t.split()
-            if len(p) < 6:
-                continue
-            atoms.append({
-                'id': int(p[0]),
-                'name': p[1],
-                'x': float(p[2]), 'y': float(p[3]), 'z': float(p[4]),
-                'type': p[5],
-                'subid': int(p[6]) if len(p) > 6 else 1,
-                'subname': p[7] if len(p) > 7 else 'RES',
-                'charge': float(p[8]) if len(p) > 8 else 0.0,
-            })
-        elif sec == 'BOND' and t:
-            p = t.split()
-            if len(p) >= 4:
-                bonds.append({'id': int(p[0]), 'a': int(p[1]),
-                              'b': int(p[2]), 'order': p[3]})
-    return atoms, bonds
+    A, B = mol2_rows(path)
+    return ([{"id": a["id"], "name": a["name"], "x": a["x"], "y": a["y"], "z": a["z"], "type": a["type"],
+              "subid": a["resid"] if a["resid"] is not None else 1,
+              "subname": a["resname"] if a["resname"] is not None else "RES",
+              "charge": a["charge"] if a["charge"] is not None else 0.0} for a in A],
+            [{"id": b["id"], "a": b["a"], "b": b["b"], "order": b["order"]} for b in B])
 
 def fragment_build_adj(atoms, bonds):
     adj = {a['id']: set() for a in atoms}
