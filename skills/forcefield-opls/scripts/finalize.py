@@ -271,7 +271,7 @@ def main(argv=None):
                 print("    validate WARN")
             compress_fragment(work, f, name)
         if a.assembled:
-            print("  assembled path (standin.py)")
+            print("  assembled path (polymer.py assemble)")
             recompress(work, src_mol2, a.improper_style)
         elif frags == ["whole"]:
             print("  whole-molecule path")

@@ -314,7 +314,7 @@ cmd_plan() {
     # a successful result and leave an empty PLAN.txt behind.
     if [ "$rc" -eq 0 ] && [ -f "$outdir/.job/plan.json" ]; then
         echo ""
-        python3 "$SCRIPTS/render_plan.py" "$outdir/.job/plan.json" | tee "$outdir/.job/PLAN.txt"
+        python3 "$SCRIPTS/plan.py" render "$outdir/.job/plan.json" | tee "$outdir/.job/PLAN.txt"
     fi
     return $rc
 }
@@ -490,10 +490,10 @@ cmd_neutralize() {
     [ "${PIPESTATUS[0]}" -eq 0 ] || DIE_CODE=3 die \
         "ERROR: spread_charge.py refused; nothing was changed. See $LOGS/neutralize.log."
     rm -f "$OUTDIR/.job/charge_leftover"
-    python3 "$SCRIPTS/verify_final.py" "$OUTDIR" | tee "$LOGS/verify.log"
+    python3 "$SCRIPTS/finish.py" verify "$OUTDIR" | tee "$LOGS/verify.log"
     local RC=${PIPESTATUS[0]}
     if [ "$RC" -eq 0 ]; then
-        python3 "$SCRIPTS/tidy.py" "$OUTDIR" | sed 's/^/      /'
+        python3 "$SCRIPTS/finish.py" tidy "$OUTDIR" | sed 's/^/      /'
         printf '%s\n' DONE > "$OUTDIR/.job/STATE"
         printf '%s\n' "final.lmp passed every check (charge leftover spread on the user's request)" \
             > "$OUTDIR/.job/STATE.detail"
@@ -502,7 +502,7 @@ cmd_neutralize() {
         printf '%s\n' "verification failed after spreading the charge leftover, see REPORT.md" \
             > "$OUTDIR/.job/STATE.detail"
     fi
-    python3 "$SCRIPTS/report.py" "$OUTDIR" > /dev/null
+    python3 "$SCRIPTS/finish.py" report "$OUTDIR" > /dev/null
     echo "STATE=$(cat "$OUTDIR/.job/STATE")"
     return "$RC"
 }

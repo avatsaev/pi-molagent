@@ -88,7 +88,7 @@ try {
       route_reason: "r", charge_model: "CM1A-LBCC", improper_style: "harmonic", opt: 0, tidied: true,
       input: { path: "m.mol2", atoms: 3, heavy: 1, formula: "H2O", sha256: "0".repeat(64) },
       fragments: [{ name: "fragK1", atoms: 3, n_cuts: 1, resname: "M00" }] }));
-    const r = run("python3", [join(SCRIPTS, "report.py"), dir], env);
+    const r = run("python3", [join(SCRIPTS, "finish.py"), "report", dir], env);
     const md = existsSync(join(dir, "details/REPORT.md")) ? readFileSync(join(dir, "details/REPORT.md"), "utf8") : "";
     for (const f of ["final.lmp", "details/final.mol2", "details/final.FF.txt"])
       assert(md.includes(`| \`${join(dir, f)}\` | 2 B | ok |`), `${f} is not listed as ok:\n${md.slice(md.indexOf("## Files"), md.indexOf("## Files") + 500)}${r.err}`);

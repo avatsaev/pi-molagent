@@ -79,7 +79,7 @@ try {
     }
   });
   check("opls-pipeline-5", "2acf: every example output passes forcefield-opls's verification", () => {
-    const verify = join(PKG, "skills", "forcefield-opls", "scripts", "verify_final.py");
+    const verify = join(PKG, "skills", "forcefield-opls", "scripts", "finish.py");
     const outs = [];
     const walk = (d) => { for (const x of readdirSync(d, { withFileTypes: true })) {
       if (x.isDirectory()) walk(join(d, x.name)); else if (x.name === "final.lmp") outs.push(join(d, x.name)); } };
@@ -92,7 +92,7 @@ try {
       mkdirSync(join(d, ".job"), { recursive: true });
       writeFileSync(join(d, "work", "final.lmp"), text);
       writeFileSync(join(d, ".job", "plan.json"), JSON.stringify({ structure: { atoms } }));
-      const r = run("python3", [verify, d]);
+      const r = run("python3", [verify, "verify", d]);
       assert(r.code === 0 && /VERDICT: PASS/.test(r.out), `${lmp}: exit ${r.code}\n${r.out.slice(-300)}`);
     }
   });

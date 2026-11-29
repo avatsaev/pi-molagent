@@ -40,7 +40,7 @@ fail() {
     echo ""
     echo "FAILED: $1"
     set_state FAILED "$1"
-    python3 "$SCRIPTS/report.py" "$OUTDIR" || true
+    python3 "$SCRIPTS/finish.py" report "$OUTDIR" || true
     exit 1
 }
 
@@ -161,23 +161,23 @@ if [ "$ROUTE" = "reuse" ]; then
     relax_target_if_needed || fail "could not relax the requested chain before
    applying the stored coefficients. logs/relax_target.log has the detail."
     echo "[1/2] applying the stored force field from $BDIR"
-    python3 "$SCRIPTS/bundle.py" use "$OUTDIR" "$BDIR" 2>&1 | sed 's/^/      /'
+    python3 "$SCRIPTS/polymer.py" use "$OUTDIR" "$BDIR" 2>&1 | sed 's/^/      /'
     [ "${PIPESTATUS[0]}" -eq 0 ] || fail "could not apply the stored force field.
    See logs/round_trip.log. Re-run plan with --fresh-bundle to parameterize this
    monomer again instead of reusing what is stored."
     echo ""
     echo "[2/2] verification"
-    python3 "$SCRIPTS/verify_final.py" "$OUTDIR" | tee "$LOGS/verify.log"
+    python3 "$SCRIPTS/finish.py" verify "$OUTDIR" | tee "$LOGS/verify.log"
     VERIFY_RC=${PIPESTATUS[0]}
     if [ "$VERIFY_RC" -eq 0 ]; then
-        python3 "$SCRIPTS/tidy.py" "$OUTDIR" | sed 's/^/      /'
+        python3 "$SCRIPTS/finish.py" tidy "$OUTDIR" | sed 's/^/      /'
         set_state DONE "final.lmp passed every check (stored force field)"
     elif [ "$VERIFY_RC" -eq 10 ]; then
         set_state NEEDS_DECISION "charge leftover: the user decides whether to spread it (opls.sh status)"
     else
         set_state FAILED "verification failed — outputs quarantined, see REPORT.md"
     fi
-    python3 "$SCRIPTS/report.py" "$OUTDIR"
+    python3 "$SCRIPTS/finish.py" report "$OUTDIR"
     echo ""
     echo "=== forcefield-opls job end: $(date -u +%FT%TZ)  STATE=$(cat "$OUTDIR/.job/STATE") ==="
     exit "$VERIFY_RC"
@@ -198,7 +198,7 @@ PY
     export MOLAGENT_EFFECTIVE_CONFIG="$JOBD/config.local.json"
 }
 
-# Stand-ins: pieces of the structure, each through LigParGen whole; standin.py
+# Stand-ins: pieces of the structure, each through LigParGen whole; polymer.py assemble
 # copies every term from the piece in which its atoms match deepest.
 if [ "$ROUTE" = "standin" ]; then
     CHARGE_MODEL=$(jq_get "d['charge_model']")
@@ -258,7 +258,7 @@ PYUP
     echo "[3/5] assembling the structure from the stand-ins"
     bash "$SCRIPTS/vmd_topology.sh" "$STRUCT" "$WORK/skeleton.data" > "$LOGS/vmd.log" 2>&1 \
         || fail "VMD could not build the topology of $STRUCT - see logs/vmd.log"
-    python3 "$SCRIPTS/standin.py" assemble "$WORK/design.json" "$WORK/skeleton.data" \
+    python3 "$SCRIPTS/polymer.py" assemble "$WORK/design.json" "$WORK/skeleton.data" \
         "$WORK" "$WORK/final.lmp" > "$LOGS/assemble.log" 2>&1
     AS_RC=$?
     sed 's/^/      /' "$LOGS/assemble.log"
@@ -267,18 +267,18 @@ PYUP
         > "$LOGS/finalize.log" 2>&1 || fail "finalize exited non-zero - see logs/finalize.log"
 
     echo "[4/5] verification"
-    python3 "$SCRIPTS/verify_final.py" "$OUTDIR" | tee "$LOGS/verify.log"
+    python3 "$SCRIPTS/finish.py" verify "$OUTDIR" | tee "$LOGS/verify.log"
     VERIFY_RC=${PIPESTATUS[0]}
     echo "[5/5] report"
     if [ "$VERIFY_RC" -eq 0 ]; then
-        python3 "$SCRIPTS/tidy.py" "$OUTDIR" | sed 's/^/      /'
+        python3 "$SCRIPTS/finish.py" tidy "$OUTDIR" | sed 's/^/      /'
         set_state DONE "final.lmp passed every check"
     elif [ "$VERIFY_RC" -eq 10 ]; then
         set_state NEEDS_DECISION "charge leftover: the user decides whether to spread it (opls.sh status)"
     else
         set_state FAILED "verification failed - outputs quarantined, see REPORT.md"
     fi
-    python3 "$SCRIPTS/report.py" "$OUTDIR"
+    python3 "$SCRIPTS/finish.py" report "$OUTDIR"
     echo ""
     echo "=== forcefield-opls job end: $(date -u +%FT%TZ)  STATE=$(cat "$OUTDIR/.job/STATE") ==="
     exit "$VERIFY_RC"
@@ -393,7 +393,7 @@ tail -25 "$LOGS/finalize.log" | sed 's/^/      /'
 # ── 6. verification gate ────────────────────────────────────────────────────
 echo ""
 echo "[4/5] verification"
-python3 "$SCRIPTS/verify_final.py" "$OUTDIR" | tee "$LOGS/verify.log"
+python3 "$SCRIPTS/finish.py" verify "$OUTDIR" | tee "$LOGS/verify.log"
 VERIFY_RC=${PIPESTATUS[0]}
 
 echo ""
@@ -407,7 +407,7 @@ print((p.get('bundle') or {}).get('route',''))" 2>/dev/null)
 if { [ "$VERIFY_RC" -eq 0 ] || [ "$VERIFY_RC" -eq 10 ]; } && [ "$BUNDLE_ROUTE" = "build" ]; then
     echo ""
     echo "[5/6] storing the force field for reuse"
-    python3 "$SCRIPTS/bundle.py" write "$OUTDIR" 2>&1 | sed 's/^/      /'
+    python3 "$SCRIPTS/polymer.py" write "$OUTDIR" 2>&1 | sed 's/^/      /'
     BDIR=$(python3 -c "
 import json
 p=json.load(open('$PLAN'))['bundle']
@@ -417,10 +417,10 @@ print(p['store'] + '/' + p['id'])")
         relax_target_if_needed || fail "the basis was parameterized and stored, but
    the requested chain could not be relaxed. logs/relax_target.log has the detail."
         echo "[6/6] building the requested chain from it"
-        python3 "$SCRIPTS/bundle.py" use "$OUTDIR" "$BDIR" 2>&1 | sed 's/^/      /'
+        python3 "$SCRIPTS/polymer.py" use "$OUTDIR" "$BDIR" 2>&1 | sed 's/^/      /'
         [ "${PIPESTATUS[0]}" -eq 0 ] || fail "the basis was parameterized and stored, but
    building the requested chain from it failed. See logs/round_trip.log."
-        python3 "$SCRIPTS/verify_final.py" "$OUTDIR" | tee "$LOGS/verify.log"
+        python3 "$SCRIPTS/finish.py" verify "$OUTDIR" | tee "$LOGS/verify.log"
         VERIFY_RC=${PIPESTATUS[0]}
     else
         fail "the basis was parameterized but the bundle was not written to $BDIR"
@@ -431,14 +431,14 @@ echo "[5/5] report"
 if [ "$VERIFY_RC" -eq 0 ]; then
     # Tidy only on success. A failed run keeps every intermediate, because at
     # that point they are the evidence.
-    python3 "$SCRIPTS/tidy.py" "$OUTDIR" | sed 's/^/      /'
+    python3 "$SCRIPTS/finish.py" tidy "$OUTDIR" | sed 's/^/      /'
     set_state DONE "final.lmp passed every check"
 elif [ "$VERIFY_RC" -eq 10 ]; then
     set_state NEEDS_DECISION "charge leftover: the user decides whether to spread it (opls.sh status)"
 else
     set_state FAILED "verification failed — outputs quarantined, see REPORT.md"
 fi
-python3 "$SCRIPTS/report.py" "$OUTDIR"
+python3 "$SCRIPTS/finish.py" report "$OUTDIR"
 echo ""
 echo "=== forcefield-opls job end: $(date -u +%FT%TZ)  STATE=$(cat "$OUTDIR/.job/STATE") ==="
 exit "$VERIFY_RC"

@@ -33,7 +33,7 @@ A skill is a building block. Each step that a skill of the package already does 
 | DFT CM5 charges | dft-charges-v2 | its scripts |
 | minimise or equilibrate with LAMMPS | lammps-run | `lammps.sh` |
 | a Gaussian input; values from a Gaussian output | gaussian-input-builder; gaussian-parse-output | `prepare_input.py`; `parse_output.py` |
-| check atomic charges; spread a leftover charge | the package | `lib/check_charges.py`; `lib/spread_charge.py` |
+| check atomic charges; spread a leftover charge; close contacts in a structure | the package | `lib/check_charges.py`; `lib/spread_charge.py`; `lib/check_contacts.py` |
 | read `molagent.json`; submit a job | the package | `lib/molagent_config.py`; `lib/molagent_runner.py` |
 
 1. Before writing a script, find the step in the table and in the skills' descriptions; call the owner's script with its options.
