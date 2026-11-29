@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-plan.py — the deterministic half of forcefield-opls.
+opls_plan.py — the deterministic half of forcefield-opls.
 
 Everything here is pure stdlib and runs on the login node in seconds, inside
 RULE #0. It parses the input, optionally builds an N-mer, sanitizes, validates,
@@ -9,9 +9,9 @@ decides the route, carves the fragments, and writes plan.json.
 Nothing is submitted. Nothing is guessed. If a required fact is missing, the
 run stops with NEED: lines and exit code 10.
 
-  plan.py render <plan.json>                  the plan as the user reads it (PLAN.txt)
-  plan.py carve <design.json> <workdir>       carve every fragment of design.json, write carved.json
-  plan.py redesign <plan.json> [--force-fragment]   design and carve again in the job, with the
+  opls_plan.py render <plan.json>                  the plan as the user reads it (PLAN.txt)
+  opls_plan.py carve <design.json> <workdir>       carve every fragment of design.json, write carved.json
+  opls_plan.py redesign <plan.json> [--force-fragment]   design and carve again in the job, with the
                                               plan's fragment options; updates plan.json
 
 Exit codes
@@ -872,7 +872,7 @@ def step_design(paths, src, work, logs, force_fragment, max_fragment_atoms=None,
 
 def carve_main(argv):
     if len(argv) != 2:
-        print("usage: plan.py carve <design.json> <workdir>", file=sys.stderr)
+        print("usage: opls_plan.py carve <design.json> <workdir>", file=sys.stderr)
         return 2
     return 0 if carve(argv[0], argv[1]) is not None else 3
 
@@ -910,7 +910,7 @@ def carve(design_path, workdir):
 
 def redesign_main(argv):
     if len(argv) not in (1, 2) or argv[1:] not in ([], ["--force-fragment"]):
-        print("usage: plan.py redesign <plan.json> [--force-fragment]", file=sys.stderr)
+        print("usage: opls_plan.py redesign <plan.json> [--force-fragment]", file=sys.stderr)
         return 2
     force = "--force-fragment" in argv
     fallback = force
@@ -970,8 +970,8 @@ def redesign_main(argv):
 
 
 def step_carve(paths, design, work, logs):
-    """Carve every fragment with carve(), which the job's fallback also runs (plan.py carve,
-    plan.py redesign), so plan time and job time give the same fragments."""
+    """Carve every fragment with carve(), which the job's fallback also runs (opls_plan.py carve,
+    opls_plan.py redesign), so plan time and job time give the same fragments."""
     import io, contextlib
     buf = io.StringIO()
     with contextlib.redirect_stdout(buf):
@@ -1011,7 +1011,7 @@ def resolve_slurm(cfg, nfrag):
 
 def render_main(argv):
     if len(argv) != 1:
-        print("Usage: plan.py render <plan.json>", file=sys.stderr)
+        print("Usage: opls_plan.py render <plan.json>", file=sys.stderr)
         return 2
     print(render(json.loads(Path(argv[0]).read_text())))
     return 0

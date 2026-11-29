@@ -1,5 +1,5 @@
 #!/bin/bash
-# job_body.sh <outdir>
+# opls_job.sh <outdir>
 #
 # Everything expensive, in one serial pass, inside ONE scheduler job: one job id,
 # one state file. The whole -> fragment fallback is a plain `if`, because by the
@@ -10,7 +10,7 @@
 
 set -uo pipefail
 
-OUTDIR=${1:?usage: job_body.sh <outdir>}
+OUTDIR=${1:?usage: opls_job.sh <outdir>}
 OUTDIR=$(cd -- "$OUTDIR" 2>/dev/null && pwd) || {
     echo "ERROR: the output directory is not reachable from $(hostname): $1" >&2
     echo "       If this ran as a scheduler job, that directory is not shared" >&2
@@ -144,7 +144,7 @@ json.dump(d, open(p, "w"), indent=2)
 PYUP
     echo ""
     echo "[2/6] deciding the fragmentation on the relaxed chain"
-    python3 "$SCRIPTS/plan.py" redesign "$PLAN" > "$LOGS/redesign.log" 2>&1
+    python3 "$SCRIPTS/opls_plan.py" redesign "$PLAN" > "$LOGS/redesign.log" 2>&1
     [ $? -eq 0 ] || { sed 's/^/      /' "$LOGS/redesign.log"
         fail "the relaxed chain could not be fragmented. logs/redesign.log lists
    every bridge radius that was tried and why each failed."; }
@@ -218,7 +218,7 @@ json.dump(d, open(sys.argv[2], "w"), indent=2)
 PYUP
     STRUCT=$(jq_get "d['structure']['path']")
     echo "[1/5] carving the stand-ins from $STRUCT"
-    python3 "$SCRIPTS/plan.py" carve "$WORK/design.json" "$WORK" > "$LOGS/carve.log" 2>&1 \
+    python3 "$SCRIPTS/opls_plan.py" carve "$WORK/design.json" "$WORK" > "$LOGS/carve.log" 2>&1 \
         || fail "carving the stand-ins failed - see logs/carve.log"
     sed 's/^/      /' "$LOGS/carve.log"
 
@@ -363,7 +363,7 @@ if [ "$ROUTE" = "whole" ] && [ "$FRAG_FAILED" -ne 0 ]; then
     echo "       produce nothing, size was not the problem."
     mv -f "$WORK/whole.mol2" "$WORK/whole.mol2.failed" 2>/dev/null
     rm -f "$WORK"/whole.lammps.lmp "$WORK"/whole.*.lmp
-    python3 "$SCRIPTS/plan.py" redesign "$PLAN" --force-fragment > "$LOGS/redesign.log" 2>&1
+    python3 "$SCRIPTS/opls_plan.py" redesign "$PLAN" --force-fragment > "$LOGS/redesign.log" 2>&1
     RD_RC=$?
     sed 's/^/      /' "$LOGS/redesign.log"
     [ "$RD_RC" -eq 0 ] || fail "the whole-molecule attempt produced nothing, and the molecule

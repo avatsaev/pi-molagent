@@ -21,11 +21,11 @@ const readPlan = (dir) => {
 const plan = (input, ...extra) => {
   const dir = join(tmp, `p${n++}`);
   const src = input.startsWith("/") ? input : join(IN, input);
-  const r = run("python3", [join(SCRIPTS, "plan.py"), src, dir, "--improper-style", "harmonic", ...extra], env);
+  const r = run("python3", [join(SCRIPTS, "opls_plan.py"), src, dir, "--improper-style", "harmonic", ...extra], env);
   return { code: r.code, text: r.out + r.err, dir, plan: readPlan(dir) };
 };
 const redesign = (pj, ...extra) => {
-  const r = run("python3", [join(SCRIPTS, "plan.py"), "redesign", pj, ...extra], env);
+  const r = run("python3", [join(SCRIPTS, "opls_plan.py"), "redesign", pj, ...extra], env);
   return { code: r.code, text: r.out + r.err, plan: JSON.parse(readFileSync(pj, "utf8")) };
 };
 const deferredPlan = (extra) => {   // the plan.json a chain that must be relaxed first leaves for the job
@@ -64,14 +64,14 @@ try {
     assert(p.force_fragment === true && p.max_fragment_atoms === 120 && p.bridge_radius === 3 && p.bridge_radius_pinned === true,
            `the deferred plan does not keep the options: ${JSON.stringify([p.force_fragment, p.max_fragment_atoms, p.bridge_radius, p.bridge_radius_pinned])}`);
   });
-  check("forcefield-opls-3", "ccc5: plan.py redesign applies the plan's fragment options and reports a deferred design as one", () => {
+  check("forcefield-opls-3", "ccc5: opls_plan.py redesign applies the plan's fragment options and reports a deferred design as one", () => {
     let r = redesign(deferredPlan({ bridge_radius_pinned: false }));
     assert(r.code === 0 && r.plan.route === "fragmented" && r.plan.fragments.length > 1, tail(r));
     assert(/relaxed chain/.test(r.plan.route_reason), `route reason: ${r.plan.route_reason}`);
     r = redesign(deferredPlan({ bridge_radius_pinned: true, bridge_radius: 3 }));
     assert(r.code === 3 && /--bridge-radius 3 does not produce a usable design/.test(r.text), tail(r));
   });
-  check("forcefield-opls-4", "c069: plan.py redesign accepts --force-fragment, as the job's whole -> fragment fallback calls it", () => {
+  check("forcefield-opls-4", "c069: opls_plan.py redesign accepts --force-fragment, as the job's whole -> fragment fallback calls it", () => {
     const w = plan("pm6.mol2");
     assert(w.code === 0 && w.plan.route === "whole", tail(w));
     const r = redesign(join(w.dir, ".job", "plan.json"), "--force-fragment");

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# prep_body.sh <input> <outdir>
+# opls_prep.sh <input> <outdir>
 #
 # Turn any supported structure file into the one format this pipeline speaks --
 # a Tripos mol2 with bond orders -- and establish what the molecule is before
@@ -14,8 +14,8 @@
 
 set -uo pipefail
 
-IN=${1:?usage: prep_body.sh <input> <outdir>}
-OUTDIR=${2:?usage: prep_body.sh <input> <outdir>}
+IN=${1:?usage: opls_prep.sh <input> <outdir>}
+OUTDIR=${2:?usage: opls_prep.sh <input> <outdir>}
 
 # POSIX absolutisation. GNU `readlink -f` is not available on BSD/macOS, and its
 # failure mode there is an empty string that propagates silently.

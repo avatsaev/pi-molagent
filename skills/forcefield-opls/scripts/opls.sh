@@ -265,7 +265,7 @@ cmd_prep() {
     JOBD="$OUTDIR/.job"
     JOBNAME="prep_$(basename "$SRC" | tr -d '\n' | tr -c 'A-Za-z0-9_-' '_')"
     LOGPREFIX=prep; TIME="00:15:00"; MEM="4gb"
-    BODY="bash '${SCRIPTS}/prep_body.sh' '${SRC}' '${OUTDIR}'"
+    BODY="bash '${SCRIPTS}/opls_prep.sh' '${SRC}' '${OUTDIR}'"
     write_job_script "$JOBD/prep.sh"
     dispatch "$JOBD/prep.sh" "$OUTDIR" "$JOBD/prep_jobid" PREPARING
     if [ "$MODE" = "slurm" ]; then
@@ -306,7 +306,7 @@ cmd_water() {
 cmd_plan() {
     need_env; check_config
     [ $# -ge 2 ] || usage
-    python3 "$SCRIPTS/plan.py" "$@"
+    python3 "$SCRIPTS/opls_plan.py" "$@"
     local rc=$? outdir
     outdir=$(cd "$2" 2>/dev/null && pwd) || return $rc
     # No plan means there was nothing to plan -- water is copied and finished on
@@ -314,7 +314,7 @@ cmd_plan() {
     # a successful result and leave an empty PLAN.txt behind.
     if [ "$rc" -eq 0 ] && [ -f "$outdir/.job/plan.json" ]; then
         echo ""
-        python3 "$SCRIPTS/plan.py" render "$outdir/.job/plan.json" | tee "$outdir/.job/PLAN.txt"
+        python3 "$SCRIPTS/opls_plan.py" render "$outdir/.job/plan.json" | tee "$outdir/.job/PLAN.txt"
     fi
     return $rc
 }
@@ -377,7 +377,7 @@ PY
     JOBD="$OUTDIR/.job"
     JOBNAME="ff_$(planval "$PLAN" molname | tr -d '\n' | tr -c 'A-Za-z0-9_-' '_')"
     LOGPREFIX=job
-    BODY="bash '${SCRIPTS}/job_body.sh' '${OUTDIR}'"
+    BODY="bash '${SCRIPTS}/opls_job.sh' '${OUTDIR}'"
     write_job_script "$JOBD/job.sh"
     dispatch "$JOBD/job.sh" "$OUTDIR" "$JOBD/jobid" SUBMITTED
     if [ "$MODE" = "slurm" ]; then
@@ -473,7 +473,7 @@ cmd_status() {
 
 # Only after the user said yes to the NEED question of a NEEDS_DECISION run: spread the charge leftover
 # evenly over the atoms (lib/spread_charge.py, the same shift in final.lmp, final.mol2 and final.data),
-# verify again and finish the run as job_body.sh would have.
+# verify again and finish the run as opls_job.sh would have.
 cmd_neutralize() {
     [ $# -eq 1 ] || usage
     local OUTDIR; OUTDIR=$(cd "$1" 2>/dev/null && pwd) || DIE_CODE=12 die "ERROR: no such directory: $1"

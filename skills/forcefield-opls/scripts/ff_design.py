@@ -1,8 +1,8 @@
-"""ff_design.py -- the steps plan.py runs to design the fragments: sanitize the mol2,
+"""ff_design.py -- the steps opls_plan.py runs to design the fragments: sanitize the mol2,
 design the cuts and bridges, check them (preflight), the multi-bridge second chance, and carve a
 fragment. One function each.
 
-STEPS maps the file name each step had as a script of its own to its main(); plan.py runs them
+STEPS maps the file name each step had as a script of its own to its main(); opls_plan.py runs them
 by that name, with the command line the script took.
 """
 

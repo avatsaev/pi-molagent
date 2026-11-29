@@ -165,7 +165,7 @@ def verify_verify(outdir):
     st = (plan.get("structure") or {}).get("path")
     if st and Path(st).is_file() and Path(st).suffix.lower() == ".mol2":
         sys.path.insert(0, str(Path(__file__).resolve().parent))
-        import plan as planmod
+        import opls_plan as planmod
         expect_imp = planmod.improper_sites(st)
     if expect_imp is not None:
         add("improper count", counts["impropers"] == expect_imp,
