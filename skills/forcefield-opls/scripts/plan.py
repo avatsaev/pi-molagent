@@ -231,6 +231,9 @@ def build_argparser():
     ap.add_argument("--bridge-radius", type=int, default=None,
                     help="pin the bridge growth radius instead of searching for "
                          "the largest that passes preflight")
+    ap.add_argument("--allow-ring-cuts", action="store_true",
+                    help="use a design that cuts ring bonds, after the user agreed to the bonds "
+                         "the plan named")
     ap.add_argument("--max-fragment-atoms", type=int, default=None,
                     help="cap on carved fragment size; lower it to force a small "
                          "molecule down the fragmented route (whole-vs-fragmented test)")
@@ -650,14 +653,23 @@ def step_polymer(paths, monomer, poly, work, logs, n_units, suffix=None):
     return built
 
 
+RING_ENV = {}   # {"OPLS_RING_CUTS": "allow"} while ring cuts are allowed
+
+
+def _env(extra=None):
+    """The environment of a design or preflight run: the ring-cut switch and the given values."""
+    if not RING_ENV and not extra:
+        return None
+    return dict(os.environ, **RING_ENV, **(extra or {}))
+
+
 def _design_once(paths, src, work, logs, force_fragment, max_fragment_atoms, radius):
     design_json = work / "design.json"
     cmd = ["python3", paths["opls"] / "ff_design.py", "08_auto_design.py", src, design_json,
            "--radius", radius]
     if force_fragment:
         cmd.append("--force-fragment")
-    env = dict(os.environ, OPLS_FRAG_HARDCAP=str(max_fragment_atoms)) \
-        if max_fragment_atoms else None
+    env = _env({"OPLS_FRAG_HARDCAP": str(max_fragment_atoms)} if max_fragment_atoms else None)
     rc, txt = run(cmd, logs / "design.log", env=env)
     return rc, txt, design_json
 
@@ -724,20 +736,90 @@ def _try_multibridge(paths, src, work, logs, force_fragment, max_fragment_atoms)
     cmd = ["python3", paths["opls"] / "ff_design.py", "08b_multibridge.py", src, design_json, out]
     if max_fragment_atoms:
         cmd += ["--hardcap", max_fragment_atoms]
-    rc, txt = run(cmd, logs / "multibridge.log")
+    rc, txt = run(cmd, logs / "multibridge.log", env=_env())
     if rc != 0 or not out.exists():
         return None
     shutil.copy(out, design_json)
     ptxt = run(["python3", paths["opls"] / "ff_design.py", "04_preflight_cuts.py", design_json],
-               logs / "preflight_cuts.log")[1]
+               logs / "preflight_cuts.log", env=_env())[1]
     if "PREFLIGHT: PASS" not in ptxt:
         return None
     design = json.loads(design_json.read_text())
     return design, design_json, dtxt + "\n" + txt, _coverage(ptxt)
 
 
+def ring_cuts_of(design_json):
+    """The cuts of a design that lie inside a ring: [(fragment, a, b)]."""
+    d = json.loads(Path(design_json).read_text())
+    atoms, bonds = {}, []
+    sec = None
+    for line in open(d["input_mol2"], errors="replace"):
+        s = line.strip()
+        if s.startswith("@<TRIPOS>"):
+            sec = s[9:]
+            continue
+        f = s.split()
+        if sec == "ATOM" and len(f) >= 6 and f[0].isdigit():
+            atoms[int(f[0])] = set()
+        elif sec == "BOND" and len(f) >= 4 and f[0].isdigit():
+            bonds.append((int(f[1]), int(f[2])))
+    for x, y in bonds:
+        atoms[x].add(y)
+        atoms[y].add(x)
+
+    def connected_without(a, b):
+        seen, stack = {a}, [a]
+        while stack:
+            u = stack.pop()
+            for v in atoms[u]:
+                if {u, v} == {a, b}:
+                    continue
+                if v == b:
+                    return True
+                if v not in seen:
+                    seen.add(v)
+                    stack.append(v)
+        return False
+    return [(f["name"], c["a"], c["b"]) for f in d["fragments"] for c in f["cuts"]
+            if connected_without(c["a"], c["b"])]
+
+
+def step_design_rings(paths, src, work, logs, force_fragment, max_fragment_atoms,
+                      pinned_radius, allow, first):
+    """No ring-free design passes. Search again with ring cuts allowed; the user decides.
+
+    <first> is the Need of the ring-free search. Returns what step_design returns when <allow>,
+    raises <first> when ring cuts do not help either, and otherwise raises the question that
+    names every ring bond the design would cut."""
+    RING_ENV["OPLS_RING_CUTS"] = "allow"
+    try:
+        found = step_design(paths, src, work, logs, force_fragment, max_fragment_atoms,
+                            pinned_radius, rings=False)
+    except Need:
+        raise first
+    finally:
+        RING_ENV.clear()
+    design, design_json, route, dtxt, best, window, cov = found
+    cuts = ring_cuts_of(design_json)
+    if allow:
+        return design, design_json, route, dtxt, best, window, cov
+    raise Need(
+        "No design of this molecule avoids cutting a ring; one that cuts rings fits the size",
+        "limits and covers every atom, bond and angle.",
+        "",
+        f"It cuts {len(cuts)} ring bond(s); each cut ring is opened and both ends are capped",
+        "with H in that fragment:",
+        *(f"    fragment {frag}: bond {a}-{b}" for frag, a, b in cuts),
+        "",
+        "The terms near each cut come from another fragment in which the ring is whole, as",
+        "for every cut. Ask the user whether to use this design (yes = re-run plan with",
+        "--allow-ring-cuts; no = parameterize a smaller representative fragment instead).",
+        "",
+        *first.lines)
+
+
 def step_design(paths, src, work, logs, force_fragment, max_fragment_atoms=None,
-                pinned_radius=None):
+                pinned_radius=None, rings=True, allow_ring_cuts=False):
     """Design the fragmentation and pick the bridge radius.
 
     Every radius is tried and each candidate design is checked by
@@ -758,7 +840,7 @@ def step_design(paths, src, work, logs, force_fragment, max_fragment_atoms=None,
         ptxt = ""
         if rc == 0 and design_json.exists():
             ptxt = run(["python3", paths["opls"] / "ff_design.py", "04_preflight_cuts.py", design_json],
-                       logs / "preflight_cuts.log")[1]
+                       logs / "preflight_cuts.log", env=_env())[1]
         ok = "PREFLIGHT: PASS" in ptxt
         if ok:
             window.append((radius, True, "ok", ""))
@@ -781,9 +863,13 @@ def step_design(paths, src, work, logs, force_fragment, max_fragment_atoms=None,
         tried = "\n".join(f"    radius {r:<2} {v}" + (f" ({d})" if d else "")
                            for r, _, v, d in window)
         if pinned_radius:
-            raise Need(f"--bridge-radius {pinned_radius} does not produce a usable design:",
-                       tried, "", "Drop the flag to let the plan choose.")
-        raise Need(
+            first = Need(f"--bridge-radius {pinned_radius} does not produce a usable design:",
+                         tried, "", "Drop the flag to let the plan choose.")
+            if rings:
+                return step_design_rings(paths, src, work, logs, force_fragment,
+                                         max_fragment_atoms, pinned_radius, allow_ring_cuts, first)
+            raise first
+        first = Need(
             "This molecule cannot be fragmented within the size limits.",
             "",
             "The cuts are not the problem; the BRIDGE is. A bridge covers the chemistry",
@@ -802,12 +888,16 @@ def step_design(paths, src, work, logs, force_fragment, max_fragment_atoms=None,
             "  (a) parameterize a smaller representative fragment, or",
             "  (b) if it is a polymer, supply the monomer with --head/--tail and a small",
             "      --n-monomers instead of the assembled structure.")
+        if rings:
+            return step_design_rings(paths, src, work, logs, force_fragment,
+                                     max_fragment_atoms, None, allow_ring_cuts, first)
+        raise first
 
     # Re-run the winner so design.json and the logs describe what will be built.
     rc, dtxt, design_json = _design_once(
         paths, src, work, logs, force_fragment, max_fragment_atoms, best)
     ptxt = run(["python3", paths["opls"] / "ff_design.py", "04_preflight_cuts.py", design_json],
-               logs / "preflight_cuts.log")[1]
+               logs / "preflight_cuts.log", env=_env())[1]
     design = json.loads(design_json.read_text())
     names = [f["name"] for f in design["fragments"]]
     route = "whole" if names == ["whole"] else "fragmented"
@@ -889,7 +979,7 @@ def redesign_main(argv):
         (design, design_json, route, dtxt,
          radius, window, coverage) = step_design(
             paths, struct, work, logs, force_fragment=force, max_fragment_atoms=cap,
-            pinned_radius=pin)
+            pinned_radius=pin, allow_ring_cuts=bool(plan.get("allow_ring_cuts")))
     except Need as n:
         print("REDESIGN FAILED:", file=sys.stderr)
         for ln in n.lines:
@@ -917,6 +1007,8 @@ def redesign_main(argv):
     plan["bridge_window"] = [{"radius": r, "ok": ok, "verdict": v, "detail": d}
                              for r, ok, v, d in window]
     plan["coverage"] = {k: list(v) for k, v in coverage.items()}
+    if plan.get("allow_ring_cuts"):
+        plan["ring_cuts"] = [{"fragment": f, "a": x, "b": y} for f, x, y in ring_cuts_of(design_json)]
     plan_path.write_text(json.dumps(plan, indent=2) + "\n")
 
     print(f"REDESIGN OK: {len(carved)} fragment(s), bridge radius {radius}"
@@ -1409,11 +1501,12 @@ def main():
             die(3, "ERROR: no stand-in design:", *why)
         return plan_standin(outdir, plan, design, struct, cfg, resname, work, struct, 1)
 
+    # ring-free fragments first, then stand-ins, then a design that cuts rings (the user decides)
     try:
         (design, design_json, route, design_txt,
          bridge_radius, attempts, coverage) = step_design(
             paths, struct, work, logs, args.force_fragment, args.max_fragment_atoms,
-            args.bridge_radius)
+            args.bridge_radius, rings=False)
     except Need as n:
         if mode != "polymer" and not fragment_options(args):
             design, why = step_standin(paths, struct, work, logs, units=False)
@@ -1421,8 +1514,17 @@ def main():
                 return plan_standin(outdir, plan, design, struct, cfg, resname, work,
                                     struct, 1)
             n.lines += ["", "Stand-in design failed too:", *why]
-        emit_needs(outdir, plan, n.lines)
+        try:
+            (design, design_json, route, design_txt,
+             bridge_radius, attempts, coverage) = step_design_rings(
+                paths, struct, work, logs, args.force_fragment, args.max_fragment_atoms,
+                args.bridge_radius, args.allow_ring_cuts, n)
+        except Need as m:
+            emit_needs(outdir, plan, m.lines)
     plan["max_fragment_atoms"] = args.max_fragment_atoms
+    if args.allow_ring_cuts:
+        plan["allow_ring_cuts"] = True
+        plan["ring_cuts"] = [{"fragment": f, "a": x, "b": y} for f, x, y in ring_cuts_of(design_json)]
     plan["bridge_radius"] = bridge_radius
     plan["bridge_radius_default"] = BRIDGE_RADII[0]
     plan["bridge_radius_reduced"] = bridge_radius != BRIDGE_RADII[0]

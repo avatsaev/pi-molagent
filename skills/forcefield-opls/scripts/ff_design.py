@@ -17,6 +17,8 @@ from collections import defaultdict, deque
 from pathlib import Path
 
 HERE = Path(__file__).parent.resolve()
+# OPLS_RING_CUTS=allow: a bond inside a ring may be a cut (both ends capped with H). Unset: never.
+RING_CUTS = os.environ.get("OPLS_RING_CUTS") == "allow"
 sys.path.insert(0, str(HERE.parent.parent / 'structure-analyze' / 'scripts'))
 import auto_detect  # noqa: E402
 
@@ -279,12 +281,15 @@ def design_rank_backbone_cuts(result, bonds_by_key):
     return candidates
 
 def design_ring_bond_keys(adj):
-    """Every bond that lies inside a ring of any size, as frozenset keys: a bond
+    """Every bond that lies inside a ring of any size, as frozenset keys (none when ring cuts are
+    allowed, so no designer step protects them): a bond
     whose two atoms stay connected when it is removed (the test of
     04_preflight_cuts.py). Decided from the topology alone, so a ring written in
     Kekule form, or larger than the rings structure-analyze finds, counts too.
     """
     keys = set()
+    if RING_CUTS:
+        return keys
     for a in adj:
         for b in adj[a]:
             if a < b and len(adj[a]) > 1 and len(adj[b]) > 1 and design_connected_without(adj, a, b):
@@ -937,9 +942,11 @@ def preflight_main():
                 errors.append(f"[{fd['name']}] cut {c['a']}-{c['b']} is NOT a bond")
                 continue
             if preflight_inside_ring(adj, c['a'], c['b']):
-                errors.append(f"[{fd['name']}] cut {c['a']}-{c['b']} lies inside a ring "
-                              f"(an H cap would open it)")
-                continue
+                if not RING_CUTS:
+                    errors.append(f"[{fd['name']}] cut {c['a']}-{c['b']} lies inside a ring "
+                                  f"(an H cap would open it)")
+                    continue
+                print(f"RING_CUT: [{fd['name']}] {c['a']}-{c['b']}")
             order = bond_lookup[key]['order']
             if order in forbidden_orders:
                 errors.append(f"[{fd['name']}] cut {c['a']}-{c['b']} is order={order} "

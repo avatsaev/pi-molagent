@@ -98,6 +98,25 @@ try {
     assert(/leftover spread evenly/.test(md) && /dft-charges-v2/.test(md) && !/need not be an exact integer/.test(md),
            "the charge sentence is wrong");
   });
+  check("forcefield-opls-ring-1", "ring cuts: a molecule that only ring cuts can split stops and names every ring bond; preflight with ring cuts allowed reports them", () => {
+    const tri = join(PKG, "test", "skills", "fixtures", "tri_cyclo_C40.mol2");   // three C40 rings joined by -CH2CH2-, 368 atoms
+    const r = plan(tri);
+    assert(r.code === 10 && /No design of this molecule avoids cutting a ring/.test(r.text)
+           && /fragment fragJ1: bond 49-50/.test(r.text) && /--allow-ring-cuts/.test(r.text), tail(r));
+    assert(!existsSync(join(r.dir, "work", "carved.json")), "the question was asked but fragments were carved");
+    const design = join(tmp, "ring_ok.json");
+    writeFileSync(design, JSON.stringify({ input_mol2: join(PKG, "test", "skills", "fixtures", "ps.mol2"), R: 2,
+      size_target: [5, 20], size_hardcap: 200, fragments: [{ name: "fragA", cuts: [{ a: 5, b: 6, keep: "A" }] }] }));
+    const q = run("python3", [join(SCRIPTS, "ff_design.py"), "04_preflight_cuts.py", design], { OPLS_RING_CUTS: "allow" });
+    assert(/RING_CUT: \[fragA\] 5-6/.test(q.out) && !/lies inside a ring/.test(q.out), q.out.slice(-400));
+  });
+  check("forcefield-opls-ring-2", "ring cuts: --allow-ring-cuts plans the design, records each cut ring bond, and covers every atom, bond and angle", () => {
+    const tri = join(PKG, "test", "skills", "fixtures", "tri_cyclo_C40.mol2");
+    const r = plan(tri, "--allow-ring-cuts");
+    assert(r.code === 0 && r.plan && r.plan.route === "fragmented" && r.plan.allow_ring_cuts === true, tail(r));
+    assert(r.plan.ring_cuts.length === 8, `ring cuts recorded: ${JSON.stringify(r.plan.ring_cuts)}`);
+    for (const [k, v] of Object.entries(r.plan.coverage)) assert(v[0] === v[1], `${k} coverage ${v.join("/")}`);
+  });
 } finally {
   rmSync(tmp, { recursive: true, force: true });
 }
