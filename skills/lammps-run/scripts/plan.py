@@ -123,12 +123,12 @@ def emit_needs(outdir, lines):
     sys.exit(10)
 
 
-def charge_gate(src, net_charge, out):
+def charge_gate(src, net_charge, out, min_h_charge=None):
     """A data file with its own force field: its charges must be usable before a deck is written."""
     uncharged = ("Is that intended, a model without charges? (yes = re-run plan with --uncharged / "
                  "no = the charges were never assigned: fix the file first)")
     try:
-        res = check_charges.check(str(src), net_charge)
+        res = check_charges.check(str(src), net_charge, min_h_charge)
     except check_charges.Unreadable as e:
         emit_needs(out, [f"The charges cannot be read: {e}.", uncharged])
     print("\n".join(check_charges.report(res, src)))
@@ -140,10 +140,13 @@ def charge_gate(src, net_charge, out):
         die(3, "STOP: the input's charges failed the check above. Nothing was planned or submitted.",
                "      Tell the user which check failed; do not hand-edit the charges.")
     if res["verdict"] == "NEED":
-        n = round(res["total"])
-        emit_needs(out, [res["needs"][0],
-                         f"Is that intended? (yes = re-run plan with --net-charge {n} / no = the charges must "
-                         f"be fixed first)"])
+        n, lines = round(res["total"]), []
+        for statement, question in zip(res["needs"][::2], res["needs"][1::2]):
+            if "--net-charge" in question:
+                question = (f"Is that intended? (yes = re-run plan with --net-charge {n} / no = the charges must "
+                            f"be fixed first)")
+            lines += [statement, question.replace("re-run with", "re-run plan with")]
+        emit_needs(out, lines)
 
 
 def main():
@@ -164,6 +167,9 @@ def main():
     ap.add_argument("--net-charge", type=int, default=0,
                     help="whole-number charge the system is meant to carry (default 0); only after the user "
                          "confirmed it")
+    ap.add_argument("--min-h-charge", type=float, default=None,
+                    help="the lowest H charge the user confirmed as intended; only after the NEED question that "
+                         "names it")
     ap.add_argument("--uncharged", action="store_true",
                     help="the model has no charges; skips the charge check. Only after the user confirmed it")
     ap.add_argument("--dump", action="store_true",
@@ -242,7 +248,7 @@ def main():
         ])
 
     if not is_structure and not args.uncharged:
-        charge_gate(src, args.net_charge, out)
+        charge_gate(src, args.net_charge, out, args.min_h_charge)
 
     plan = {
         "schema": SCHEMA, "skill": "lammps-run", "config_path": cfg_path,

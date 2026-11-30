@@ -189,7 +189,7 @@ def verify_verify(outdir):
     # 4. charges (lib/check_charges.py): the molecule adds up to its net formal charge within 0.001 e, H positive,
     #    O negative, F negative. Per-fragment CM1A-LBCC leaves a leftover; that is the user's call (exit 10).
     netq = verify_net_formal_charge(outdir)
-    res = check_charges.check(str(final), netq if netq is not None else 0)
+    res = check_charges.check(str(final), netq if netq is not None else 0, ask_h=False)
     for label, status, detail in res["items"]:
         add(f"charges: {label}", status in ("ok", "warn"),
             ("warning: " if status == "warn" else "") + detail

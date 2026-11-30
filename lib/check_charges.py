@@ -2,10 +2,12 @@
 """
 check_charges.py — are the atomic charges of a LAMMPS data file or a mol2 usable?  Stdlib only, login-safe.
 
-usage: check_charges.py FILE [--net-charge Q]
-  FILE            LAMMPS data file (atom_style full or charge) or .mol2
-  --net-charge Q  the whole number of e the whole system is meant to carry (default 0). Pass a non-zero value
-                  only after the user confirmed it.
+usage: check_charges.py FILE [--net-charge Q] [--min-h-charge X]
+  FILE              LAMMPS data file (atom_style full or charge) or .mol2
+  --net-charge Q    the whole number of e the whole system is meant to carry (default 0). Pass a non-zero value
+                    only after the user confirmed it.
+  --min-h-charge X  the lowest H charge the user confirmed as intended (negative, e). Pass it only after the
+                    user answered the NEED question that names it.
 
 Checks
   1. charges present  not every charge is 0
@@ -15,21 +17,25 @@ Checks
                       many molecules that are each only slightly off: 10,000 x 0.0005 e = 5 e
   4. signs            H positive (unless bonded to B, Si or a metal), O negative (unless bonded to F or only to O),
                       F negative (unless bonded only to F). Wrong by more than 0.01 e is a failure, 0 to 0.01 e a
-                      warning. A sign-flipped file (H negative, O positive) fails here
+                      warning. A sign-flipped file (H negative, O positive) fails here. When the only wrong
+                      signs are H, the check asks instead (NEED, with the lowest H charge); --min-h-charge then
+                      accepts H down to that value (a warning), and an H below it fails
   5. size             no atom of a multi-atom molecule beyond +-1.5 e (warning)
 Elements come from the mol2 atom types, or from the LAMMPS masses; atoms whose mass matches no element are
 left out of check 4 and counted.
 
 Exit 0 = PASS (warnings allowed), 3 = FAIL, 10 = NEED (everything passes except that the whole system carries a
-whole-number charge other than --net-charge: ask the user the NEED question verbatim, then re-run),
-2 = usage error or unreadable file.
+whole-number charge other than --net-charge, or that some H are negative: ask the user each NEED question
+verbatim, then re-run with the option it names), 2 = usage error or unreadable file.
 
-Importable: check(path, net_charge=0) -> dict(verdict, items=[(label, status, detail)], needs=[...], summary)
-with status 'ok' | 'warn' | 'FAIL' | 'NEED'; report(result, path) -> printable lines; gate(path, net_charge) ->
-exit code for a skill script that has just written `path` (prints the report; on FAIL renames the file to
-<path>.QUARANTINE so it cannot be used by mistake).
+Importable: check(path, net_charge=0, min_h_charge=None, ask_h=True) -> dict(verdict, items=[(label, status,
+detail)], needs=[...], summary) with status 'ok' | 'warn' | 'FAIL' | 'NEED'; report(result, path) -> printable lines;
+gate(path, net_charge, ...) -> exit code for a skill script that has just written `path` (prints the report; on
+FAIL renames the file to <path>.QUARANTINE so it cannot be used by mistake). ask_h=False keeps a negative H a
+failure: for a skill that computed the charges itself.
 """
 
+import math
 import re
 import sys
 
@@ -168,7 +174,7 @@ def describe(ids, atoms):
     return (f'molecule {min(mol)} ({span})' if len(mol) == 1 else span)
 
 
-def check(path, net_charge=0):
+def check(path, net_charge=0, min_h_charge=None, ask_h=True):
     try:
         atoms, bonds = (read_mol2 if path.lower().endswith('.mol2') else read_lammps)(path)
     except (OSError, ValueError, IndexError, KeyError, StopIteration, Unreadable) as e:
@@ -224,7 +230,7 @@ def check(path, net_charge=0):
     for a, b in bonds:
         if a in nbr and b in nbr:
             nbr[a].append(atoms[b][1]); nbr[b].append(atoms[a][1])
-    wrong, near, checked = [], [], {'H': 0, 'O': 0, 'F': 0}
+    wrong, near, confirmed, checked = [], [], [], {'H': 0, 'O': 0, 'F': 0}
     for i, (q, el, _) in atoms.items():
         nb = set(nbr[i])
         if el == 'H':
@@ -242,23 +248,41 @@ def check(path, net_charge=0):
         else:
             continue
         checked[el] += 1
-        if sign * q < -SIGN_TOL:
+        if el == 'H' and q < -SIGN_TOL and min_h_charge is not None and q >= min_h_charge:
+            confirmed.append((i, q))
+        elif sign * q < -SIGN_TOL:
             wrong.append((i, el, q))
         elif sign * q <= 0:
             near.append((i, el, q))
     want = {'H': 'positive', 'O': 'negative', 'F': 'negative'}
-    if wrong:
-        by = {}
-        for i, el, q in wrong:
-            by.setdefault(el, []).append((i, q))
-        items.append(('signs', 'FAIL', '; '.join(
-            f'{len(v)} of {checked[el]} {el} not {want[el]} (atom ' +
-            ', '.join(f'{i} {q:+.4f}' for i, q in v[:3]) + (', ...' if len(v) > 3 else '') + ')'
-            for el, v in by.items()) + ' -- were the charges flipped or put on the wrong atoms?'))
+    by = {}
+    for i, el, q in wrong:
+        by.setdefault(el, []).append((i, q))
+    sign_fail = ('signs', 'FAIL', '; '.join(
+        f'{len(v)} of {checked[el]} {el} not {want[el]} (atom ' +
+        ', '.join(f'{i} {q:+.4f}' for i, q in v[:3]) + (', ...' if len(v) > 3 else '') + ')'
+        for el, v in by.items()) + ' -- were the charges flipped or put on the wrong atoms?')
+    h_need = []
+    if wrong and ask_h and min_h_charge is None and all(el == 'H' for _, el, _ in wrong):
+        low = min(q for _, _, q in wrong)
+        floor = math.floor(low * 1e4) / 1e4
+        shown = ', '.join(f'{i} {q:+.4f}' for i, _, q in sorted(wrong, key=lambda w: w[2])[:5])
+        items.append(('signs', 'NEED', f'{len(wrong)} of {checked["H"]} H are negative, down to {low:+.4f} e '
+                                       f'(atom {shown}{", ..." if len(wrong) > 5 else ""})'))
+        h_need = [f'{len(wrong)} of {checked["H"]} H atoms have a negative charge, down to {low:+.4f} e '
+                  f'(atom {shown}{", ..." if len(wrong) > 5 else ""}).',
+                  f'Are these charges intended? (yes = re-run with --min-h-charge {floor:.4f} / '
+                  f'no = the charges must be fixed first)']
+    elif wrong:
+        items.append(sign_fail)
     else:
-        good = {el: checked[el] - sum(x[1] == el for x in near) for el in 'HOF'}
+        good = {el: checked[el] - sum(x[1] == el for x in near) - (len(confirmed) if el == 'H' else 0) for el in 'HOF'}
         items.append(('signs', 'ok', ', '.join(f'{good[el]} {el} {want[el]}' for el in 'HOF' if good[el])
                       or 'no H, O or F with a clear sign to check'))
+    if confirmed:
+        items.append(('signs, confirmed', 'warn', f'{len(confirmed)} H negative, down to '
+                                                  f'{min(q for _, q in confirmed):+.4f} e, accepted with '
+                                                  f'--min-h-charge {min_h_charge:.4f}'))
     if near:
         items.append(('signs, near zero', 'warn', f'{len(near)} H/O/F atom(s) at or within {SIGN_TOL} e of 0 on '
                                                   f'the wrong side (first: atom {near[0][0]} {near[0][1]} '
@@ -284,6 +308,11 @@ def check(path, net_charge=0):
                                              f'{atoms[i0][1]} {size[i0]:+.4f})'))
 
     status = {s for _, s, _ in items}
+    if 'FAIL' in status and h_need:
+        # something else fails: the negative H are reported as the failure they are without the user's answer
+        items = [sign_fail if it[0] == 'signs' else it for it in items]
+    elif h_need:
+        needs += h_need
     verdict = 'FAIL' if 'FAIL' in status else ('NEED' if 'NEED' in status else 'PASS')
     return {'verdict': verdict, 'items': items, 'needs': needs if verdict == 'NEED' else [], 'summary': summary,
             'total': total}
@@ -298,11 +327,11 @@ def report(res, path):
     return out
 
 
-def gate(path, net_charge=0, quarantine=True):
+def gate(path, net_charge=0, quarantine=True, min_h_charge=None, ask_h=True):
     """The charge gate for skill scripts: check the file just written, print the report, return 0 / 3 / 10.
     FAIL renames the file to <path>.QUARANTINE (unless quarantine=False); NEED keeps it for the user's answer."""
     try:
-        res = check(str(path), net_charge)
+        res = check(str(path), net_charge, min_h_charge, ask_h)
     except Unreadable as e:
         print(f'CHARGE CHECK  cannot read {e}')
         print('VERDICT=FAIL')
@@ -319,12 +348,16 @@ def gate(path, net_charge=0, quarantine=True):
 
 
 def main(argv):
-    args, net = [], 0
+    args, net, min_h = [], 0, None
     it = iter(argv)
     for a in it:
-        if a == '--net-charge':
+        if a in ('--net-charge', '--min-h-charge'):
             try:
-                net = int(next(it))
+                v = next(it)
+                if a == '--net-charge':
+                    net = int(v)
+                else:
+                    min_h = float(v)
             except (StopIteration, ValueError):
                 print(__doc__.strip(), file=sys.stderr)
                 return 2
@@ -334,7 +367,7 @@ def main(argv):
         print(__doc__.strip(), file=sys.stderr)
         return 2
     try:
-        res = check(args[0], net)
+        res = check(args[0], net, min_h)
     except Unreadable as e:
         print(f'CHARGE CHECK  cannot read {e}')
         print('VERDICT=FAIL')

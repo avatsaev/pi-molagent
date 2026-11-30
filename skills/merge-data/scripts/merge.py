@@ -8,7 +8,8 @@ Usage:
 The merged file goes through the charge gate (lib/check_charges.py): every molecule and the whole system must add
 up to a whole number, the system to --net-charge (default 0; set it only after the user confirmed), and H/O/F
 charges must have their physical sign. Exit 0 = PASS, 3 = FAIL (output renamed <output>.QUARANTINE),
-10 = NEED (the system carries a whole-number charge other than --net-charge: ask the user).
+10 = NEED (the system carries a whole-number charge other than --net-charge, or some H are negative: ask the user;
+on yes re-run with the option the NEED names, --net-charge Q or --min-h-charge X).
 Two atoms of the merged structure closer than 0.5 A stop the run before writing (exit 1), unless the same two
 atoms are that close in their input already (a WARN line).
 
@@ -38,6 +39,8 @@ def main():
     ap.add_argument("--net-charge", type=int, default=0,
                     help="whole-number charge the merged system is meant to carry (default 0; only after the user "
                          "confirmed it)")
+    ap.add_argument("--min-h-charge", type=float, default=None,
+                    help="the lowest H charge the user confirmed as intended (only after the NEED question that names it)")
     # Velocities are always dropped: atom IDs are renumbered during canonicalize,
     # but velocities_raw is keyed by original IDs. Re-equilibrate post-merge.
     args = ap.parse_args()
@@ -138,7 +141,7 @@ def main():
                          + "; ".join(kinds))
     write(merged, args.output)
     print(f"  wrote {args.output}")
-    return gate(args.output, args.net_charge)
+    return gate(args.output, args.net_charge, min_h_charge=args.min_h_charge)
 
 if __name__ == "__main__":
     sys.exit(main())

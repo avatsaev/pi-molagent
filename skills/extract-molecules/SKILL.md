@@ -110,7 +110,7 @@ python3 scripts/extract.py "$IN" -m "$SEL" -o "$OUT"
 ```
 
 - CHECK: exit code 0 and stdout contains `EXTRACT done:` plus a line `renumbered: atoms 1..<N>, mols 1..<K>` where `<K>` equals the number of IDs in `$SEL`, and the charge check (`CHARGE CHECK` …) ends `VERDICT=PASS`: every molecule and the selection add up to a whole number, the selection to 0, H positive, O and F negative.
-- ON FAIL, exit 10 (`VERDICT=NEED`): the selection carries a whole-number charge (an ion was picked). Ask the printed NEED question verbatim; on yes re-run with `--net-charge <that charge>`.
+- ON FAIL, exit 10 (`VERDICT=NEED`): the selection carries a whole-number charge (an ion was picked), or some H carry a negative charge. Ask each printed NEED question verbatim; on yes re-run with the option it names: `--net-charge <that charge>`, or `--min-h-charge <value>` (the lowest H charge the user confirmed).
 - ON FAIL, exit 3 (`VERDICT=FAIL`): the output was renamed `$OUT.QUARANTINE` because `$IN`'s charges are wrong. Report the failed check lines verbatim; never edit charges.
 - ON FAIL (`no atoms found with mol_id in [...]` or `selected mol_id X has no atoms`): the ID does not exist in `$IN`. Return to step 1 and re-select.
 - ON FAIL (`failed to parse Atoms line ...`): the file is not `atom_style full`. STOP and tell the user.

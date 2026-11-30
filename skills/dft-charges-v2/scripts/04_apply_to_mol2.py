@@ -119,7 +119,7 @@ def main():
         f"# 04_apply_to_mol2: {n_patched} atoms patched, total q = {total:.3e}, "
         f"-> {out_mol2}\n"
     )
-    sys.exit(gate(out_mol2, 0))
+    sys.exit(gate(out_mol2, 0, ask_h=False))
 
 
 if __name__ == "__main__":

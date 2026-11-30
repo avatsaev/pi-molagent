@@ -54,9 +54,9 @@ Before anything is written, `plan` runs the charge check on it
 (`lib/check_charges.py`): every molecule and the whole system add up to a whole
 number, the system to 0, H is positive, O and F are negative. Wrong signs or a
 molecule that does not add up stop the plan (exit 3); nothing is simulated on such
-a file. A whole-number net charge, or a file with no charges at all, is a NEED
-question: re-run with `--net-charge Q` or `--uncharged` only after the user said
-yes. The generic `.mol2` cleanup below carries no charges and is not checked.
+a file. A whole-number net charge, negative H charges, or a file with no charges
+at all, is a NEED question: re-run with `--net-charge Q`, `--min-h-charge X` (the
+lowest H charge the user confirmed) or `--uncharged` only after the user said yes. The generic `.mol2` cleanup below carries no charges and is not checked.
 
 A `.mol2` carries no force field. For `relax` that is fine: a generic one is
 built from the topology — harmonic bonds at the summed covalent radii, harmonic

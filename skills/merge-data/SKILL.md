@@ -48,7 +48,7 @@ Writes `<output>`, one LAMMPS data file (atom_style full, orthorhombic box) with
 | printed | next action |
 |---|---|
 | `VERDICT=PASS` (`EXIT=0`) | step 2 |
-| `VERDICT=NEED` and a `NEED:` line (`EXIT=10`) | ask the user the NEED question as printed; on yes, run step 1 again with `--net-charge <net_charge>` |
+| `VERDICT=NEED` and `NEED:` lines (`EXIT=10`) | ask the user each NEED question as printed; on yes, run step 1 again with the option it names: `--net-charge <net_charge>` for a net charge, `--min-h-charge <value>` for negative H charges |
 | `VERDICT=FAIL` (`EXIT=3`) | `<output>` was renamed `<output>.QUARANTINE`; report the `FAIL` lines to the user; `python3 $MOLAGENT_PKG_ROOT/lib/check_charges.py <file>` on each input shows which input they come from |
 | `!! WARNING: deleted B carries net charge <q> e` | the deleted molecules carried charge; step 3 decides |
 | `WARN: atoms/mol ratio is <r> (close)` | step 1 |
@@ -84,6 +84,7 @@ Writes `<output>`, one LAMMPS data file (atom_style full, orthorhombic box) with
 | `--no-wrap` | off | keep positions and image flags as read, without making molecules whole: a molecule cut by the wall of a box shorter than the merged box stays cut, and its flags count that box's lengths |
 | `--no-autoswap` | off | keep the files' order: the first is A |
 | `--net-charge <n>` | 0 | the whole-number charge the charge check expects |
+| `--min-h-charge <x>` | — | the lowest H charge the user confirmed as intended, as the NEED question names it; H charges down to it pass the charge check |
 
 ## Outputs
 

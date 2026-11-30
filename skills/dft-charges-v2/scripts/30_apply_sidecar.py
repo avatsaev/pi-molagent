@@ -165,7 +165,7 @@ def main():
         sys.stderr.write("ERROR: total charge %+.9f exceeds 1e-6; the sidecar "
                          "normalization is inconsistent\n" % total)
         return 1
-    return gate(o["out"], 0)
+    return gate(o["out"], 0, ask_h=False)
 
 
 if __name__ == "__main__":

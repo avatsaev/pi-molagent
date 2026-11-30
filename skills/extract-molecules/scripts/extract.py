@@ -280,6 +280,8 @@ def main():
     ap.add_argument("--net-charge", type=int, default=0,
                     help="whole-number charge the selection is meant to carry (default 0; only after the user "
                          "confirmed it)")
+    ap.add_argument("--min-h-charge", type=float, default=None,
+                    help="the lowest H charge the user confirmed as intended (only after the NEED question that names it)")
     args = ap.parse_args()
 
     select_mols = [int(x.strip()) for x in args.mols.split(",")]
@@ -298,7 +300,7 @@ def main():
         print(f"  atom id range: [{min(ids)}, {max(ids)}]  mol ids: {mols}")
     else:
         print(f"  renumbered: atoms 1..{out['n_atoms']}, mols 1..{len(select_mols)}")
-    return gate(args.output, args.net_charge)
+    return gate(args.output, args.net_charge, min_h_charge=args.min_h_charge)
 
 
 if __name__ == "__main__":

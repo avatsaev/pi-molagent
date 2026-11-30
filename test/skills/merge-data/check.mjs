@@ -222,6 +222,23 @@ try {
       assert(Math.abs(dmin(i, j) - want) < 1e-6, `atoms ${i + 1}-${j + 1}: ${dmin(i, j).toFixed(3)} A, input ${want} A`);
     }
   });
+  check("merge-data-17", "negative H charges: the charge check asks with --min-h-charge, the user's value passes, a value above them fails", () => {
+    // molecule 1 of A: C 0, H -0.0213, H +0.0213 -- an end-cap H with a negative charge, as in a TPT-TT chain
+    const neg = aData().replace("1 1 1 -0.1234567 4 5 5", "1 1 1 0.0 4 5 5")
+      .replace("2 1 2 0.0617284 5 5 5", "2 1 2 -0.0213 5 5 5").replace("3 1 2 0.0617283 3 5 5", "3 1 2 0.0213 3 5 5");
+    assert(neg.includes("2 1 2 -0.0213 5 5 5"), "the made input changed; update this check");
+    const pa = put("a_negh.data", neg);
+    const out = join(tmp, "negh.data");
+    const r1 = merge([pa, bFile, "-o", out]);
+    assert(r1.code === 10 && /NEED: .*re-run with --min-h-charge -0\.0213 /.test(r1.out) && existsSync(out),
+           `no option: exit ${r1.code}: ${r1.out.split("\n").filter((l) => l.startsWith("NEED")).join(" | ")}`);
+    const r2 = merge([pa, bFile, "-o", out, "--min-h-charge", "-0.0213"]);
+    assert(r2.code === 0 && /VERDICT=PASS/.test(r2.out) && /signs, confirmed\s+1 H negative/.test(r2.out),
+           `yes: exit ${r2.code}: ${last(r2)}`);
+    const r3 = merge([pa, bFile, "-o", join(tmp, "negh2.data"), "--min-h-charge", "-0.01"]);
+    assert(r3.code === 3 && /FAIL\s+signs\s+1 of \d+ H not positive/.test(r3.out) && existsSync(join(tmp, "negh2.data.QUARANTINE")),
+           `floor above: exit ${r3.code}: ${last(r3)}`);
+  });
 } finally {
   rmSync(tmp, { recursive: true, force: true });
 }

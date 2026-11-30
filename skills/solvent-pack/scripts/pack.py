@@ -49,11 +49,11 @@ def charge_gate_input(args):
     """LAMMPS route: the input molecule's charges must be usable before anything is packed or submitted
     (lib/check_charges.py: whole-number total = --molecule-charge, H/O/F signs). The input is never renamed."""
     print('')
-    rc = gate(args.input, args.molecule_charge, quarantine=False)
+    rc = gate(args.input, args.molecule_charge, quarantine=False, min_h_charge=args.min_h_charge)
     if rc:
         sys.exit(f'  [STOP] the input molecule stopped at the charge check above (exit {rc}). Nothing was packed '
-                 f'or submitted.' + ('  Ask the user the NEED question; on yes re-run with '
-                                     '--molecule-charge <that charge>.' if rc == 10 else ''))
+                 f'or submitted.' + ('  Ask the user each NEED question; on yes re-run with the option it names '
+                                     '(--molecule-charge <that charge> or --min-h-charge <value>).' if rc == 10 else ''))
 
 
 def _runner_mode():
@@ -212,6 +212,9 @@ Examples:
     p.add_argument('--molecule-charge', type=int, default=0,
                    help='Whole-number charge of the input molecule (LAMMPS route; default 0).  Set it only '
                         'after the user confirmed the molecule is an ion.')
+    p.add_argument('--min-h-charge', type=float, default=None,
+                   help='The lowest H charge the user confirmed as intended (only after the NEED question that '
+                        'names it).')
     p.add_argument('--conformers', action='store_true', default=False,
                    help='Run LAMMPS NVT to harvest conformers (default OFF).  '
                         'LAMMPS-input route only -- it needs a force field.')
@@ -283,6 +286,7 @@ _YAML_KEY_MAP = {
     'submit': 'submit',
     'lammps-cmd': 'lammps_cmd', 'lammps_cmd': 'lammps_cmd',
     'molecule-charge': 'molecule_charge', 'molecule_charge': 'molecule_charge',
+    'min-h-charge': 'min_h_charge', 'min_h_charge': 'min_h_charge',
     'ntasks': 'ntasks', 'mem': 'mem', 'walltime': 'walltime',
 }
 
@@ -798,7 +802,7 @@ def run_locally(args):
                               title=f"LAMMPS data -- solvent-pack {label} "
                                     f"(structure {s_idx+1}/{args.num_structures})")
             print('')
-            if gate(out_name, args.molecule_charge * counts[0]):
+            if gate(out_name, args.molecule_charge * counts[0], min_h_charge=args.min_h_charge):
                 failed.append(out_name)
                 continue
         else:

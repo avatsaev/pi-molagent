@@ -120,8 +120,9 @@ The run prints the feasibility verdict, then the audit, then packs.
   (`lib/check_charges.py`: whole-number totals, net charge 0, H positive, O and F negative): each
   `CHARGE CHECK` block ends `VERDICT=PASS`.
 - ON `[STOP] the input molecule stopped at the charge check`: nothing was packed or submitted.
-  `VERDICT=NEED` → the molecule is an ion: ask the NEED question verbatim, on yes re-run with
-  `--molecule-charge <its charge>`. `VERDICT=FAIL` → report the failed lines verbatim; the input's
+  `VERDICT=NEED` → the molecule is an ion, or some H carry a negative charge: ask each NEED question
+  verbatim, on yes re-run with the option it names, `--molecule-charge <its charge>` or
+  `--min-h-charge <value>` (the lowest H charge the user confirmed). `VERDICT=FAIL` → report the failed lines verbatim; the input's
   charges are wrong. Never edit charges.
 - ON `[STOP] ... packed file(s) failed the charge check`: those files were renamed
   `<file>.QUARANTINE`; report the failed lines.
