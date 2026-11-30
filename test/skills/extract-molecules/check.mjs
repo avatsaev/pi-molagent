@@ -43,13 +43,14 @@ try {
     const want = [-0.1234567, 0.0617284, 0.0617283];
     assert(got.every((q, k) => q === want[k]), `charges ${got.join(" ")}, input ${want.join(" ")}`);
   });
-  check("extract-molecules-2", "a468: a Velocities section stops the run with NEED lines and exit 10 unless --drop-velocities is given", () => {
-    const inp = write("v.data", parts({ velocities: true })); const out = join(tmp, "v_out.data");
-    const r = py([inp, "-m", "1", "-o", out]);
-    assert(r.code === 10 && /^NEED: .*Velocities/m.test(r.out) && /--drop-velocities/.test(r.out), `exit ${r.code}: ${r.out.trim()}`);
-    assert(!existsSync(out), "a file was written before the user answered");
-    const r2 = py([inp, "-m", "1", "-o", out, "--drop-velocities"]);
-    assert(r2.code === 0 && existsSync(out) && !lines(out).includes("Velocities"), `--drop-velocities: exit ${r2.code}`);
+  check("extract-molecules-2", "a468, 5f87: the velocities of the chosen atoms are kept, with their new atom ids", () => {
+    const text = parts({ velocities: true }).replace("4 0 0 0\n5 0 0 0\n6 0 0 0", "4 0.4 0 0\n5 0.5 0 0\n6 0.6 0 0");
+    const inp = write("v.data", text); const out = join(tmp, "v_out.data");
+    const r = py([inp, "-m", "2", "-o", out]);
+    assert(r.code === 0, `exit ${r.code} ${r.err.trim().split("\n").pop()}`);
+    const l = lines(out); const k = l.indexOf("Velocities");
+    const v = l.slice(k + 1).filter((x) => x).slice(0, 3).map((x) => x.split(/\s+/).slice(0, 2).join(" "));
+    assert(k > 0 && v.join(",") === "1 0.4,2 0.5,3 0.6", `velocities ${JSON.stringify(v)}`);
   });
   check("extract-molecules-3", "e005: a molecule id given twice in -m is refused before anything is written", () => {
     const inp = write("dup.data", parts()); const out = join(tmp, "dup_out.data");
@@ -83,10 +84,15 @@ try {
     const missing = labels.filter((c) => c && !l.includes(c));
     assert(missing.length === 0 && l.indexOf("Atom Type Labels") < l.indexOf("Masses"), `missing ${JSON.stringify(missing)}`);
   });
-  check("extract-molecules-7", "f226: a Bonds line it cannot read stops the run instead of being skipped", () => {
-    const inp = write("bl.data", parts({ bondType: "CT-CT" })); const out = join(tmp, "bl_out.data");
-    const r = py([inp, "-m", "1", "-o", out]);
-    assert(r.code === 1 && /failed to parse Bonds line/.test(r.err), `exit ${r.code}: ${r.out.trim().split("\n").slice(-1)}`);
+  check("extract-molecules-7", "f226: a Bonds line with a type label is kept, one it cannot read stops the run", () => {
+    const lab = write("bl.data", parts({ bondType: "CT-CT" })); const outl = join(tmp, "bl_out.data");
+    const r = py([lab, "-m", "1", "-o", outl]);
+    assert(r.code === 0 && lines(outl).includes("1 CT-CT 1 2") && lines(outl).includes("2 CT-CT 1 3"),
+           `type label: exit ${r.code}: ${r.err.trim().split("\n").pop()}`);
+    const bad = write("bb.data", parts().replace("2 1 1 3", "2 1 1"));
+    const out = join(tmp, "bb_out.data");
+    const r2 = py([bad, "-m", "1", "-o", out]);
+    assert(r2.code === 1 && /DataError: Bonds line with 3 values, 4 needed/.test(r2.err), `short line: exit ${r2.code}: ${r2.err.trim().split("\n").pop()}`);
     assert(!existsSync(out), "a file without the bonds was written");
   });
   check("extract-molecules-8", "7e44, 210e: a header count with a comment or a tab, and a section name with a tab, are read", () => {
@@ -121,6 +127,13 @@ try {
   check("extract-molecules-9", "95b1: --help gives molecule k the atom ids after those of molecule k-1", () => {
     const r = py(["--help"]);
     assert(r.code === 0 && !/2\*N_per_mol\+1\.\.2\*N_per_mol/.test(r.out) && /N1\+1\.\.N1\+N2/.test(r.out), r.out.split("\n").slice(6, 9).join(" "));
+  });
+  check("extract-molecules-12", "list: one line per run of equal molecules with formula and charge, then the totals", () => {
+    const inp = write("ls.data", parts());
+    const r = py(["list", inp]);
+    const want = ["mols 1-2: 2 x 3 atoms, C3, +0.0000 e each",
+                  "atoms 6 of 6 in the header, image flags, no Velocities section"];
+    assert(r.code === 0 && r.out.trim() === want.join("\n"), `exit ${r.code}:\n${r.out}${r.err}`);
   });
 } finally {
   rmSync(tmp, { recursive: true, force: true });
