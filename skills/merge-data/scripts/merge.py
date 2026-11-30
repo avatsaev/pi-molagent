@@ -9,14 +9,16 @@ The merged file goes through the charge gate (lib/check_charges.py): every molec
 up to a whole number, the system to --net-charge (default 0; set it only after the user confirmed), and H/O/F
 charges must have their physical sign. Exit 0 = PASS, 3 = FAIL (output renamed <output>.QUARANTINE),
 10 = NEED (the system carries a whole-number charge other than --net-charge: ask the user).
+Two atoms of the merged structure closer than 0.5 A stop the run before writing (exit 1), unless the same two
+atoms are that close in their input already (a WARN line).
 
 A is "polymer-like" (preserved, low IDs); B is "solvent-like" (overlapping mols deleted).
 Auto-detect: input with more atoms-per-molecule becomes A unless --no-autoswap.
 """
-import argparse, sys, os
+import argparse, math, sys, os
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from io_lammps_ext import read, write
-from merge_core import merge
+from merge_core import merge, close_pairs, CONTACT
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "lib"))
 from check_charges import gate
 
@@ -39,6 +41,15 @@ def main():
     # Velocities are always dropped: atom IDs are renumbered during canonicalize,
     # but velocities_raw is keyed by original IDs. Re-equilibrate post-merge.
     args = ap.parse_args()
+    if not (args.overlap_cutoff > 0 and math.isfinite(args.overlap_cutoff)):
+        ap.error("--overlap-cutoff must be greater than 0")
+    if args.box:
+        try:
+            box_L = [float(x) for x in args.box.split(",")]
+        except ValueError:
+            box_L = []
+        if len(box_L) != 3 or not all(x > 0 and math.isfinite(x) for x in box_L):
+            ap.error("--box takes three positive lengths: Lx,Ly,Lz")
 
     A = read(args.input_a)
     B = read(args.input_b)
@@ -61,15 +72,25 @@ def main():
 
     box_lo = box_hi = None
     if args.box:
-        L = [float(x) for x in args.box.split(",")]
-        box_lo = [0.0]*3; box_hi = L
+        box_lo = [0.0]*3; box_hi = box_L
 
     qA_in = sum(a["q"] for a in A["atoms"])
     qB_in = sum(a["q"] for a in B["atoms"])
+    nB_in = len(B["atoms"])
+    # positions and box lengths as read, to tell the close pairs an input already holds
+    xyz0 = [[(a["x"], a["y"], a["z"]) for a in X["atoms"]] for X in (A, B)]
+    L0 = [[X["box_hi"][d] - X["box_lo"][d] for d in range(3)] for X in (A, B)]
 
     merged, stats = merge(A, B, overlap_cutoff=args.overlap_cutoff,
                           box_lo=box_lo, box_hi=box_hi, wrap=not args.no_wrap)
     print(f"  wrap moved A: {stats['moved_A']} atoms | B: {stats['moved_B']} atoms")
+    for tag, c in stats["contacts"].items():
+        if c and c[2]:
+            print(f"  WARN: {c[0]} of {c[1]} contacts under {CONTACT} A between molecules of {tag} across its box walls "
+                  f"are not kept in the longer merged box")
+        elif c and c[0]:
+            print(f"  WARN: {c[3]} of {c[1]} contacts under {CONTACT} A between molecules of {tag} pass through the walls "
+                  f"of its own periodic box; {c[0]} of them are not kept in the longer merged box")
     print(f"  B mols deleted: {stats['B_mols_deleted']}")
     print(f"  merged: N={merged['n_atoms']} ({stats['N_A']} A + {stats['N_B_kept']} B kept)")
     print(f"          types: atom={merged['n_atom_types']} bond={merged['n_bond_types']} "
@@ -81,7 +102,7 @@ def main():
     qB_deleted = qB_in - qB_kept
     print(f"  CHARGE SUMMARY:")
     print(f"    A input:        {qA_in:+.6f} e  ({len(A['atoms'])} atoms)")
-    print(f"    B input:        {qB_in:+.6f} e  ({stats['N_A']+stats['N_B_kept']-stats['N_A']+0} → kept {stats['N_B_kept']})")
+    print(f"    B input:        {qB_in:+.6f} e  ({nB_in} → kept {stats['N_B_kept']})")
     print(f"    B kept:         {qB_kept:+.6f} e")
     print(f"    B deleted:      {qB_deleted:+.6f} e  ({stats['B_mols_deleted']} overlapping mols removed)")
     print(f"    Merged total:   {qM:+.6f} e")
@@ -89,6 +110,32 @@ def main():
         print(f"    !! WARNING: deleted B carries net charge {qB_deleted:+.4f} e — merged system "
               f"may not be neutral. Re-neutralize before MD if needed.")
 
+    nA, kept = stats["N_A"], stats["B_kept_index"]
+    src = lambda k: (0, k) if k < nA else (1, kept[k - nA])
+    side = lambda k: "A" if k < nA else "B"
+    def dist_as_read(x, i, j):
+        p, q, L = xyz0[x][i], xyz0[x][j], L0[x]
+        return math.sqrt(sum(((q[d] - p[d]) - L[d] * round((q[d] - p[d]) / L[d])) ** 2 for d in range(3)))
+    new, n_read = [], 0
+    for d, i, j in close_pairs([[a["x"], a["y"], a["z"]] for a in merged["atoms"]],
+                               merged["box_lo"], merged["box_hi"], 0.5):
+        (xi, ii), (xj, jj) = src(i), src(j)
+        if xi == xj and dist_as_read(xi, ii, jj) < 0.5:
+            n_read += 1
+        else:
+            new.append((d, i, j))
+    if n_read:
+        print(f"  WARN: {n_read} atom pair(s) closer than 0.5 A, as in the input already")
+    if new:
+        kinds = []
+        for label, pick in (("two atoms of A", ("A", "A")), ("an atom of A and one of B", ("A", "B")),
+                            ("two atoms of B", ("B", "B"))):
+            these = [(d, i, j) for d, i, j in new if (side(i), side(j)) == pick]
+            if these:
+                d, i, j = these[0]
+                kinds.append(f"{label}: {len(these)} (atoms {i + 1} and {j + 1} at {d:.3f} A)")
+        raise ValueError(f"{len(new)} atom pair(s) closer than 0.5 A in the merged structure, nothing written; "
+                         + "; ".join(kinds))
     write(merged, args.output)
     print(f"  wrote {args.output}")
     return gate(args.output, args.net_charge)

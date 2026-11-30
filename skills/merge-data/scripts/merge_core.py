@@ -1,69 +1,15 @@
-"""6-stage merge pipeline: parse → canonicalize → replicate-B → wrap → assemble → overlap-delete → compact+write."""
+"""Merge pipeline: canonicalize → check the boxes → make molecules whole and wrap into the merged box →
+overlap-delete → assemble."""
 from __future__ import annotations
 import math, sys, os
 from pathlib import Path
 # Locate sibling wrap-unwrap skill: skills/merge-data/scripts/ -> ../../wrap-unwrap/scripts
 _HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(_HERE.parent.parent / "wrap-unwrap" / "scripts"))
-from pbc_core import wrap_atoms
+from pbc_core import wrap_atoms, unwrap_atoms
+CONTACT = 5.0  # A: contacts between molecules counted by lost_contacts
 
 
-def replicate(d, nx, ny, nz):
-    """Tile dict d by (nx, ny, nz) periodic copies. Box dims grow by the same factor.
-    Atom/mol/bond/angle/dihed/improp IDs are offset per tile; topology cleanly duplicated.
-    """
-    if nx == 1 and ny == 1 and nz == 1:
-        return
-    Lx = d["box_hi"][0] - d["box_lo"][0]
-    Ly = d["box_hi"][1] - d["box_lo"][1]
-    Lz = d["box_hi"][2] - d["box_lo"][2]
-
-    base_atoms = list(d["atoms"])
-    base_bonds = list(d.get("bonds", []))
-    base_ang   = list(d.get("angles", []))
-    base_dih   = list(d.get("dihedrals", []))
-    base_imp   = list(d.get("impropers", []))
-
-    N0 = len(base_atoms)
-    M0 = max((a["mol"] for a in base_atoms), default=0)
-    nB0, nA0, nD0, nI0 = len(base_bonds), len(base_ang), len(base_dih), len(base_imp)
-
-    tile = 0
-    for ix in range(nx):
-        for iy in range(ny):
-            for iz in range(nz):
-                if (ix, iy, iz) == (0, 0, 0):
-                    continue
-                tile += 1
-                a_off = N0 * tile
-                m_off = M0 * tile
-                dx, dy, dz = ix * Lx, iy * Ly, iz * Lz
-                for a in base_atoms:
-                    d["atoms"].append({**a,
-                        "id": a["id"] + a_off, "mol": a["mol"] + m_off,
-                        "x": a["x"] + dx, "y": a["y"] + dy, "z": a["z"] + dz})
-                for i, b in enumerate(base_bonds, start=1):
-                    d["bonds"].append({**b,
-                        "id": i + nB0 * tile,
-                        "i": b["i"] + a_off, "j": b["j"] + a_off})
-                for i, e in enumerate(base_ang, start=1):
-                    d["angles"].append({**e, "id": i + nA0 * tile,
-                        "atoms": tuple(x + a_off for x in e["atoms"])})
-                for i, e in enumerate(base_dih, start=1):
-                    d["dihedrals"].append({**e, "id": i + nD0 * tile,
-                        "atoms": tuple(x + a_off for x in e["atoms"])})
-                for i, e in enumerate(base_imp, start=1):
-                    d["impropers"].append({**e, "id": i + nI0 * tile,
-                        "atoms": tuple(x + a_off for x in e["atoms"])})
-
-    d["n_atoms"]     = len(d["atoms"])
-    d["n_bonds"]     = len(d["bonds"])
-    d["n_angles"]    = len(d["angles"])
-    d["n_dihedrals"] = len(d["dihedrals"])
-    d["n_impropers"] = len(d["impropers"])
-    d["box_hi"][0]   = d["box_lo"][0] + nx * Lx
-    d["box_hi"][1]   = d["box_lo"][1] + ny * Ly
-    d["box_hi"][2]   = d["box_lo"][2] + nz * Lz
 
 def canonicalize(d):
     """Renumber atoms 1..N, mols 1..M, types 1..T in input order. In-place modification of dict."""
@@ -165,8 +111,18 @@ def wrap_pre_pass(d, target_lo=None, target_hi=None):
     # Real coords first (account for existing flags) — use SOURCE box dimensions
     from pbc_core import real_coords as _rc
     real = _rc(coords, src_lo, src_hi, flags)
+    # Image flags count the SOURCE box: where the target box has other lengths, place each molecule by its
+    # atoms as written. Each molecule whole along its bonds in the SOURCE box, from its lowest-index atom.
+    as_written = any(abs((src_hi[k] - src_lo[k]) - (target_hi[k] - target_lo[k])) > 1e-6 for k in range(3))
+    if as_written:
+        real = [list(c) for c in coords]
+    index = {a["id"]: k for k, a in enumerate(d["atoms"])}
+    bonds = [(index[b["i"]], index[b["j"]]) for b in d.get("bonds", [])]
+    real = unwrap_atoms(real, src_lo, src_hi, bonds, strict=False)
     # Wrap into TARGET box; new image flags reference target box
     wrapped, new_flags = wrap_atoms(real, target_lo, target_hi, image_flags=None)
+    # positions as read, for the contacts this input loses in a target box longer than its own (merge counts them)
+    d["_src"] = (coords, list(src_lo), list(src_hi)) if as_written else None
     moved = 0
     for i, a in enumerate(d["atoms"]):
         if (abs(a["x"] - wrapped[i][0]) > 1e-9 or
@@ -176,6 +132,51 @@ def wrap_pre_pass(d, target_lo=None, target_hi=None):
         a["x"], a["y"], a["z"] = wrapped[i]
         a["ix"], a["iy"], a["iz"] = new_flags[i]
     return moved
+
+
+def lost_contacts(coords, mols, src_lo, src_hi, placed, tgt_lo, tgt_hi, d=CONTACT):
+    """Pairs of atoms of different molecules closer than d in the source box (minimum image, positions as read),
+    by a cell list. Returns (lost, total, lost_inside, through): lost = d or more apart in the target box as placed;
+    through = the pair's vector as read crosses a wall of an axis whose length differs (minimum image is not the
+    vector as read); lost_inside = lost pairs that do not cross such a wall."""
+    L = [src_hi[k] - src_lo[k] for k in range(3)]
+    T = [tgt_hi[k] - tgt_lo[k] for k in range(3)]
+    differ = [abs(L[k] - T[k]) > 1e-6 for k in range(3)]
+    n = [max(1, int(L[k] // d)) for k in range(3)]
+    cells = {}
+    for i, p in enumerate(coords):
+        cells.setdefault(tuple(math.floor((p[k] - src_lo[k]) / L[k] * n[k]) % n[k] for k in range(3)), []).append(i)
+    d2 = d * d
+    Lx, Ly, Lz = L; Tx, Ty, Tz = T
+    total = lost = lost_inside = through = 0
+    for c, members in cells.items():
+        nbrs = {tuple((c[k] + o[k]) % n[k] for k in range(3))
+                for o in ((dx, dy, dz) for dx in (-1, 0, 1) for dy in (-1, 0, 1) for dz in (-1, 0, 1))}
+        for nb in nbrs:
+            if nb < c or nb not in cells:
+                continue
+            others = cells[nb]
+            for i in members:
+                xi, yi, zi = coords[i]; mi = mols[i]
+                for j in others:
+                    if (nb == c and j <= i) or mols[j] == mi:
+                        continue
+                    xj, yj, zj = coords[j]
+                    x = xj - xi; nx = round(x / Lx); x -= Lx * nx
+                    y = yj - yi; ny = round(y / Ly); y -= Ly * ny
+                    z = zj - zi; nz = round(z / Lz); z -= Lz * nz
+                    if x * x + y * y + z * z < d2:
+                        total += 1
+                        crosses = (nx and differ[0]) or (ny and differ[1]) or (nz and differ[2])
+                        through += 1 if crosses else 0
+                        pi, pj = placed[i], placed[j]
+                        x = pj[0] - pi[0]; x -= Tx * round(x / Tx)
+                        y = pj[1] - pi[1]; y -= Ty * round(y / Ty)
+                        z = pj[2] - pi[2]; z -= Tz * round(z / Tz)
+                        if x * x + y * y + z * z >= d2:
+                            lost += 1
+                            lost_inside += 0 if crosses else 1
+    return lost, total, lost_inside, through
 
 
 def cell_overlap_check(A_coords, B_coords, B_mols, box_lo, box_hi, cutoff):
@@ -193,9 +194,9 @@ def cell_overlap_check(A_coords, B_coords, B_mols, box_lo, box_hi, cutoff):
         print(f"  WARN: small box vs cutoff (L={L}, cutoff={cutoff}) — using single-cell scan", flush=True)
     A_cells = {}
     def cell_of(p):
-        return (int((p[0]-box_lo[0])/L[0]*nx) % nx,
-                int((p[1]-box_lo[1])/L[1]*ny) % ny,
-                int((p[2]-box_lo[2])/L[2]*nz) % nz)
+        return (math.floor((p[0]-box_lo[0])/L[0]*nx) % nx,
+                math.floor((p[1]-box_lo[1])/L[1]*ny) % ny,
+                math.floor((p[2]-box_lo[2])/L[2]*nz) % nz)
     for i, p in enumerate(A_coords):
         A_cells.setdefault(cell_of(p), []).append(i)
     to_delete = set()
@@ -226,6 +227,39 @@ def cell_overlap_check(A_coords, B_coords, B_mols, box_lo, box_hi, cutoff):
     return to_delete
 
 
+def close_pairs(coords, box_lo, box_hi, cutoff=0.5):
+    """Atom pairs closer than cutoff (minimum image), by a cell list: [(d, i, j), ...] closest first."""
+    L = [box_hi[d] - box_lo[d] for d in range(3)]
+    n = [max(1, int(L[d] // cutoff)) for d in range(3)]
+    cells = {}
+    for i, p in enumerate(coords):
+        cells.setdefault(tuple(math.floor((p[d] - box_lo[d]) / L[d] * n[d]) % n[d] for d in range(3)), []).append(i)
+    offsets = [(dx, dy, dz) for dx in (-1, 0, 1) for dy in (-1, 0, 1) for dz in (-1, 0, 1)]
+    c2 = cutoff * cutoff
+    found = []
+    for c, members in cells.items():
+        seen = set()
+        for o in offsets:
+            nb = tuple((c[d] + o[d]) % n[d] for d in range(3))
+            if nb in seen or nb not in cells:
+                continue
+            seen.add(nb)
+            for i in members:
+                p = coords[i]
+                for j in cells[nb]:
+                    if j <= i:
+                        continue
+                    q = coords[j]
+                    d2 = 0.0
+                    for k in range(3):
+                        dk = q[k] - p[k]
+                        dk -= L[k] * round(dk / L[k])
+                        d2 += dk * dk
+                    if d2 < c2:
+                        found.append((math.sqrt(d2), i, j))
+    return sorted(found)
+
+
 def merge(A, B, overlap_cutoff=3.0, box_lo=None, box_hi=None, wrap=True):
     """Main entry. A and B are structured dicts from io_lammps_ext.read().
     Returns merged dict ready for io_lammps_ext.write().
@@ -238,15 +272,12 @@ def merge(A, B, overlap_cutoff=3.0, box_lo=None, box_hi=None, wrap=True):
     # Stage 2b: validate B (solvent) box covers A (polymer) box per axis.
     # If solvent < polymer in any axis, union-merge would leave vacuum slabs
     # in the merged box where solvent doesn't reach — wrecks χ calculations.
-    # We do NOT auto-tile because real solvent_centered.data files are not
-    # perfectly periodic-tileable: replication creates atom overlaps at
-    # tile boundaries that produce explosive SP energies.
     LA = [A["box_hi"][d] - A["box_lo"][d] for d in range(3)]
     LB = [B["box_hi"][d] - B["box_lo"][d] for d in range(3)]
     tol = 1e-3
+    ax = ["x", "y", "z"]
     short = [d for d in range(3) if LB[d] + tol < LA[d]]
     if short:
-        ax = ["x", "y", "z"]
         msg = ", ".join(f"{ax[d]}: B={LB[d]:.2f}<A={LA[d]:.2f}" for d in short)
         raise ValueError(
             f"Solvent (B) box smaller than polymer (A) box in axis {[ax[d] for d in short]}: {msg}. "
@@ -258,8 +289,29 @@ def merge(A, B, overlap_cutoff=3.0, box_lo=None, box_hi=None, wrap=True):
     # Stage 3: choose merged box (max per dim) BEFORE wrapping so image flags
     # are consistent with the merged box, not each input's own box.
     if box_lo is None or box_hi is None:
+        # The union is B's own box only when A's box lies inside it; else B's images are pulled apart
+        out = [d for d in range(3) if A["box_lo"][d] + tol < B["box_lo"][d] or A["box_hi"][d] > B["box_hi"][d] + tol]
+        if out:
+            raise ValueError(
+                f"Polymer (A) box not inside solvent (B) box in axis {[ax[d] for d in out]}: "
+                + ", ".join(f"{ax[d]}: A={A['box_lo'][d]:.4f}..{A['box_hi'][d]:.4f}, "
+                            f"B={B['box_lo'][d]:.4f}..{B['box_hi'][d]:.4f}" for d in out)
+                + ". Give the merged box: --box " + ",".join(repr(LB[d]) for d in range(3))
+                + " (A inside the solvent: B's lengths, A wrapped into them) or --box "
+                + ",".join(repr(max(A["box_hi"][d], B["box_hi"][d]) - min(A["box_lo"][d], B["box_lo"][d]))
+                           for d in range(3))
+                + " (A and B side by side: the union of the two boxes, B's periodic images apart).")
         box_lo = [min(A["box_lo"][d], B["box_lo"][d]) for d in range(3)]
         box_hi = [max(A["box_hi"][d], B["box_hi"][d]) for d in range(3)]
+    else:
+        LM = [box_hi[d] - box_lo[d] for d in range(3)]
+        short = [d for d in range(3) if LM[d] + tol < max(LA[d], LB[d])]
+        if short:
+            raise ValueError(
+                f"--box shorter than an input box in axis {[ax[d] for d in short]}: "
+                + ", ".join(f"{ax[d]}: box={LM[d]:.4f} < {'A' if LA[d] >= LB[d] else 'B'}="
+                            f"{max(LA[d], LB[d]):.4f}" for d in short)
+                + ". Wrapping into it would put atoms on top of each other.")
 
     # Stage 4: wrap both into the MERGED box (target_lo/hi); image flags now
     # reference the merged box dimensions so LAMMPS bond-image checks pass.
@@ -271,6 +323,10 @@ def merge(A, B, overlap_cutoff=3.0, box_lo=None, box_hi=None, wrap=True):
         B["box_lo"] = list(box_lo); B["box_hi"] = list(box_hi)
     else:
         moved_A = moved_B = 0
+        for X in (A, B):
+            longer = any(abs((X["box_hi"][k] - X["box_lo"][k]) - (box_hi[k] - box_lo[k])) > 1e-6 for k in range(3))
+            X["_src"] = ([[a["x"], a["y"], a["z"]] for a in X["atoms"]], list(X["box_lo"]), list(X["box_hi"])) \
+                if longer else None
 
     # Stage 5: overlap check (B mols within cutoff of A atoms)
     A_coords = [[a["x"], a["y"], a["z"]] for a in A["atoms"]]
@@ -281,6 +337,18 @@ def merge(A, B, overlap_cutoff=3.0, box_lo=None, box_hi=None, wrap=True):
 
     # Filter B atoms by surviving mol
     B_kept_atoms = [a for a in B["atoms"] if a["mol"] not in to_delete]
+    B_kept_index = [a["id"] - 1 for a in B_kept_atoms]  # positions in B's Atoms section (ids are 1..N there)
+    # contacts between molecules lost in a target box longer than an input's own: A whole, B's kept molecules
+    contacts = {}
+    for tag, X, keep in (("A", A, None), ("B", B, B_kept_index)):
+        src = X.get("_src")
+        atoms = X["atoms"] if keep is None else B_kept_atoms
+        if src is None:
+            contacts[tag] = None
+            continue
+        xyz = src[0] if keep is None else [src[0][k] for k in keep]
+        contacts[tag] = lost_contacts(xyz, [a["mol"] for a in atoms], src[1], src[2],
+                                      [[a["x"], a["y"], a["z"]] for a in atoms], box_lo, box_hi)
     B_kept_atom_ids = {a["id"] for a in B_kept_atoms}
     B["atoms"] = B_kept_atoms
     # Filter bonds/angles/dihedrals/impropers in B
@@ -392,5 +460,6 @@ def merge(A, B, overlap_cutoff=3.0, box_lo=None, box_hi=None, wrap=True):
     merged["n_dihedral_types"] = T_A_dihed + B["n_dihedral_types"]
     merged["n_improper_types"] = T_A_imp + B["n_improper_types"]
     return merged, {"moved_A": moved_A, "moved_B": moved_B,
+                    "contacts": contacts,
                     "B_mols_deleted": len(to_delete),
-                    "N_A": N_A, "N_B_kept": len(B["atoms"])}
+                    "N_A": N_A, "N_B_kept": len(B["atoms"]), "B_kept_index": B_kept_index}

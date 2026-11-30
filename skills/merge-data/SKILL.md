@@ -1,218 +1,110 @@
 ---
 name: merge-data
-description: Merge two LAMMPS `atom_style full` data files into one, in pure Python, without running LAMMPS. File A is preserved whole and keeps the low atom IDs (the polymer / solute); file B is the solvent — every B molecule with an atom within a cutoff of any A atom is deleted. Types, atom IDs and molecule IDs of B are offset after A; Masses and all Coeffs sections are concatenated; inline atom-label comments survive. Use for requests like "merge these two data files", "combine polymer and solvent", "insert my polymer into a solvent box", "make a polymer+solvent LAMMPS data file", "solvate this system", or the tail end of a chi / Flory-Huggins setup. Orthorhombic only; triclinic is hard-rejected.
+description: Merge two LAMMPS atom_style full data files into one, keeping the first system whole and deleting each molecule of the second that comes within a cutoff of it; the second's types follow the first's and the Coeffs sections are joined. Use when the user says merge or combine two data files, put a polymer or solute into a solvent box, solvate a system, add a third species to a merged file, or finish a chi or Flory-Huggins setup. Not for making a solvent box (use solvent-pack), taking molecules out of a file (use extract-molecules), or wrapping or unwrapping one file (use wrap-unwrap).
 ---
 
 # merge-data
 
-Produces one LAMMPS `atom_style full` data file containing all of A plus the non-overlapping
-molecules of B, in a box that is the per-axis union of the two inputs.
+Writes `<output>`, one LAMMPS data file (atom_style full, orthorhombic box) with every atom of A and each molecule of B that has no atom within the cutoff of an A atom.
 
-## When to use
+## Inputs
 
-- The user asks to merge / combine / concatenate two LAMMPS data files.
-- The user asks to put a polymer (or solute) into an existing solvent box.
-- The user has run `solvent-pack` once per species and now needs the species combined.
-- **Do NOT use** to create the solvent box itself → use `solvent-pack`.
-- **Do NOT use** to pull a subset of molecules out of one file → use `extract-molecules`.
-- **Do NOT use** to only wrap/unwrap a single file → use `wrap-unwrap`.
-
-## Dependencies
-
-| need | molagent.json key | resolved via |
+| input | from | default |
 |---|---|---|
-| python3 stdlib interpreter | none | system `python3` on the login node; no scheduler, no config lookup |
-| sibling `wrap-unwrap` skill scripts (`pbc_core.py`, `io_lammps.py`) | none — hardcoded relative import inside `scripts/merge_core.py` | must exist at `$SKILL_DIR/../wrap-unwrap/scripts/`; verified in Procedure step 1 |
+| `<file_a>`: the system kept whole: a polymer, a solute, or a file merged before | file | — |
+| `<file_b>`: the system that loses its overlapping molecules: a solvent | file | — |
+| `<output>`: the merged file | default | `merged.data` in the current folder |
+| overlap cutoff | default | 3.0 Å |
+| merged box | default | B's box, when A's box lies inside it and is not longer in any axis, within 1e-3 Å (the per-axis union of the two) |
+| `<net_charge>`: the whole number of e the merged system carries | user | 0 |
 
-## Inputs / outputs
+## Steps
 
-Inputs — two LAMMPS data files, both `atom_style full`, both orthorhombic:
+1. Merge. Of the two files, the one with more atoms per molecule becomes A, in either order.
 
-| requirement | enforced by |
+   ```bash
+   python3 $MOLAGENT_PKG_ROOT/skills/merge-data/scripts/merge.py <file_a> <file_b> -o <output>; echo "EXIT=$?"
+   ```
+
+   A run prints the `A = ` and `B = ` lines, `overlap check: <n> B mol(s) to delete`, `merged: …`, `types: …`, the `CHARGE SUMMARY:` lines, `wrote <output>` and the charge check; act on each line as Results say. With a `WARN: atoms/mol ratio` line, check that the `A = ` line names the file to keep whole; when it names the other one, run the command again with the file to keep first and `--no-autoswap`.
+2. Check the deletion: `<n_b>` from the `B = <file> (N=<n_b>, …)` line, `<n_kept>` from `merged: N=<n> (<n_a> A + <n_kept> B kept)`. When `(<n_b> − <n_kept>) / <n_b>` is 0.50 or more, tell the user the number and ask "Lower `--overlap-cutoff`? (a number in Å, or keep)"; on a number, run step 1 again with `--overlap-cutoff <number>`.
+3. Check the charges: the `CHARGE SUMMARY:` lines give the charge of A, of B, of the kept and the deleted B molecules and of the merged file; the block from `CHARGE CHECK` to `VERDICT=` decides (Results). Pass `--net-charge <net_charge>` only after the user confirmed that the system carries that charge.
+4. Check the written file: the counts of its header equal the `merged:` and `types:` lines, and its box lines are the box wanted.
+
+   ```bash
+   head -20 <output>
+   ```
+
+5. A third species: merge `<output>` with it, `<output>` first, then steps 2 to 4 for it.
+
+   ```bash
+   python3 $MOLAGENT_PKG_ROOT/skills/merge-data/scripts/merge.py <output> <file_c> -o <output_2> --no-autoswap; echo "EXIT=$?"
+   ```
+
+6. Report `<output>`, the counts of step 2, the box, and the `types:` line: A's types come first, B's after them (Outputs).
+
+## Results
+
+| printed | next action |
 |---|---|
-| `Atoms` line = `id mol type q x y z [ix iy iz]` (7 or 10 columns) | hard error |
-| no `xy xz yz` tilt (or all three = 0) | hard error |
-| every Bond/Angle/Dihedral/Improper references an existing atom ID | hard error |
-| B box length ≥ A box length **in all three axes** | hard error |
+| `VERDICT=PASS` (`EXIT=0`) | step 2 |
+| `VERDICT=NEED` and a `NEED:` line (`EXIT=10`) | ask the user the NEED question as printed; on yes, run step 1 again with `--net-charge <net_charge>` |
+| `VERDICT=FAIL` (`EXIT=3`) | `<output>` was renamed `<output>.QUARANTINE`; report the `FAIL` lines to the user; `python3 $MOLAGENT_PKG_ROOT/lib/check_charges.py <file>` on each input shows which input they come from |
+| `!! WARNING: deleted B carries net charge <q> e` | the deleted molecules carried charge; step 3 decides |
+| `WARN: atoms/mol ratio is <r> (close)` | step 1 |
+| `WARN: <n> atom pair(s) closer than 0.5 A, as in the input already` | tell the user the input holds atoms on top of each other; the merged file keeps them as they are |
+| `WARN: <n> of <m> contacts under 5.0 A between molecules of <A or B> across its box walls are not kept in the longer merged box` | ask the user "<n> of <m> contacts between molecules of <file> are lost in the longer box. Must they stay together? (yes / no)"; on yes, unwrap that file first (Limits) and run step 1 again with the unwrapped file |
+| `WARN: <t> of <m> contacts under 5.0 A between molecules of <A or B> pass through the walls of its own periodic box; <n> of them are not kept in the longer merged box` | tell the user these <t> contacts exist only in a box of that file's lengths, and <n> of them are lost here (Limits); on the user's word, pack the solvent at those lengths with solvent-pack and run step 1 again with `--box <those lengths>` |
+| `WARN: small box vs cutoff …` | go on: the search visits every pair, with the same result |
+| `B mols deleted: 0` | tell the user that no molecule of B came within the cutoff of A |
+| `ValueError: Polymer (A) box not inside solvent (B) box in axis <axes>` (`EXIT=1`) | ask the user "The polymer box is not inside the solvent box in axis <axes>. Is the polymer inside the solvent (the first `--box` printed: the solvent's lengths, the polymer wrapped into them, the solvent around it deleted) or beside it (the second `--box`: the union of the two boxes, the two systems side by side)? (inside / beside)"; run step 1 again with the `--box` of the answer |
+| `ValueError: Solvent (B) box smaller than polymer (A) box in axis <axes>` (`EXIT=1`) | ask the user "The solvent box is smaller than the polymer box in axis <axis> (<l_b> < <l_a>). Re-run solvent-pack with a box at least <l_a> in that axis? (yes / no)"; on yes, pack the solvent again with solvent-pack at that size |
+| `ValueError: --box shorter than an input box in axis <axes>` (`EXIT=1`) | give a `--box` at least as long as both boxes in each axis |
+| `ValueError: <n> atom pair(s) closer than 0.5 A in the merged structure, nothing written; two atoms of A: …` (`EXIT=1`) | molecules of A that cross the walls of its box meet across the walls of the longer merged box: ask the user "Pack the solvent again in a box of the polymer's lengths, <l_x,l_y,l_z>? (yes / no)"; on yes, ask for the solvent molecule file and its density if not known, run `python3 $MOLAGENT_PKG_ROOT/skills/solvent-pack/scripts/pack.py --input <solvent_molecule> --box "<l_x>,<l_y>,<l_z>" --density <rho> --yes --output <solvent_box>` (solvent-pack's steps), then step 1 again with `<solvent_box>` as `<file_b>` |
+| `… nothing written; an atom of A and one of B: …` (`EXIT=1`) | the cutoff is below 0.5 Å: run step 1 again with `--overlap-cutoff` 0.5 or more |
+| `… nothing written; two atoms of B: …` (`EXIT=1`) | molecules of B that cross the walls of its box meet across the walls of a longer `--box`: run step 1 again with a `--box` of B's lengths |
+| `NotImplementedError: <section> section in <file>: the merged file would lack it` (`EXIT=1`) | tell the user the file holds PairIJ or class2 Coeffs, which this skill does not join; a PairIJ file is written again with Pair Coeffs, one line per atom type |
+| `NotImplementedError: triclinic box not supported` (`EXIT=1`) | stop: tell the user the box is triclinic, and this skill takes only boxes with right angles |
+| `NotImplementedError: Only atom_style full is supported` (`EXIT=1`) | tell the user the Atoms lines must have 7 or 10 columns, `id mol type q x y z` and maybe `ix iy iz`; atomic (5) and molecular (6 or 9) files are converted first |
+| `ValueError: Bond references atom ID not in Atoms section` or `… entry id=<n> type=<t> references atom <i> not in Atoms section` (`EXIT=1`) | tell the user the input names atoms that its Atoms section lacks; the program that made it writes it again |
+| `ValueError: empty file: <path>` (`EXIT=1`) | tell the user the file is empty; check the step that wrote it |
+| `ValueError: failed to parse Atoms line: …` (`EXIT=1`) | tell the user that line of the input cannot be read |
+| `FileNotFoundError` (`EXIT=1`) | ask the user for the right path |
+| `ModuleNotFoundError: No module named 'pbc_core'` or `'io_lammps'` (`EXIT=1`) | `merge_core.py` and `io_lammps_ext.py` read `pbc_core.py` and `io_lammps.py` of the wrap-unwrap skill: tell the user the package is incomplete |
+| `error: …` from the option parser (`EXIT=2`) | fix the command (Options) |
+| another traceback (`EXIT=1`) | report its last line |
 
-Sections read: `Masses`, `Pair Coeffs`, `Bond Coeffs`, `Angle Coeffs`, `Dihedral Coeffs`,
-`Improper Coeffs`, `Atoms`, `Bonds`, `Angles`, `Dihedrals`, `Impropers`. `Velocities` is parsed
-but always dropped.
+## Options
 
-Output — one file at the `-o` path:
-
-| output property | value |
-|---|---|
-| atom IDs | `1..N_A` = all of A, unchanged order; `N_A+1..N` = surviving B atoms |
-| molecule IDs | `1..M_A` (A) then `M_A+1..` (B) |
-| type IDs | concatenated, **never deduplicated**: `n_atom_types = n_atom_types(A) + n_atom_types(B)` (same for bond/angle/dihedral/improper); downstream input scripts must use the new indices |
-| atom-line comments | inline `#` comments on Atoms lines preserved verbatim |
-| box | per-axis union of A and B unless `--box` is given |
-
-## Procedure
-
-Run every command below from `$WORKDIR` (the directory that should hold the merged output), not
-from the skill directory. Scripts are invoked by absolute path via `$SKILL_DIR`.
-
-### 0. Set paths
-
-```bash
-SKILL_DIR="<absolute path to this skill's directory, i.e. the folder containing this SKILL.md>"
-WORKDIR="<absolute path to the directory holding the two input data files>"
-A="$WORKDIR/<polymer_or_solute_file>.data"
-B="$WORKDIR/<solvent_file>.data"
-cd "$WORKDIR"
-```
-
-- CHECK: `ls "$SKILL_DIR/scripts/merge.py" "$A" "$B"` prints all three paths with no
-  `No such file or directory`.
-- ON FAIL: stop and ask the user for the correct path(s); do not guess or search the filesystem.
-
-### 1. Confirm the sibling skill is present
-
-```bash
-ls "$SKILL_DIR/../wrap-unwrap/scripts/pbc_core.py" "$SKILL_DIR/../wrap-unwrap/scripts/io_lammps.py"
-```
-
-- CHECK: both paths print, no `No such file`.
-- ON FAIL: stop and tell the user the `wrap-unwrap` skill must be installed next to `merge-data`;
-  do not copy or edit any file.
-
-### 2. Read both box headers
-
-```bash
-grep -E "xlo xhi|ylo yhi|zlo zhi|xy xz yz" "$A" "$B"
-```
-
-- CHECK 1: no `xy xz yz` line appears, or its first three numbers are all `0`.
-- ON FAIL 1: stop. Tell the user triclinic boxes are rejected and the system must be rebuilt
-  orthorhombic.
-- CHECK 2: compute `L = hi - lo` per axis for each file. The **solvent** file's `L` must be
-  `>=` the **polymer** file's `L` in x, y and z (tolerance `1e-3` Å).
-- ON FAIL 2: stop and ask the user:
-  `"The solvent box is smaller than the polymer box in axis <x|y|z> (<Lsolv> < <Lpoly>). Re-run solvent-pack with a box at least <Lpoly> in that axis. Do you want me to do that? (yes / no)"`
-  Do **not** tile or replicate the solvent to work around this — replicating a packed solvent file
-  creates atom overlaps at the tile boundaries and explosive single-point energies.
-
-### 3. Run the merge
-
-The script decides A/B order itself (the file with more atoms per molecule becomes A); you do not
-need to precompute this.
-
-```bash
-python3 "$SKILL_DIR/scripts/merge.py" "$A" "$B" -o merged.data
-```
-
-Optional flags (see Defaults): `--overlap-cutoff 3.0`, `--box Lx,Ly,Lz`, `--no-wrap`,
-`--no-autoswap`, `--net-charge Q`.
-
-- CHECK 1: exit status 0, and stdout contains the lines `overlap check: <n> B mol(s) to delete`,
-  `merged: N=<n> (<n_A> A + <n_B> B kept)`, `CHARGE SUMMARY:`, `wrote merged.data` and
-  `VERDICT=PASS`. Exit 3 or 10 is the charge check — step 5.
-- ON FAIL 1: read the traceback and match its message against the Failure modes table. Do not
-  retry with different flags until the message has been matched.
-- CHECK 2: stdout does **not** contain a line starting with `WARN: atoms/mol ratio`.
-- ON FAIL 2: the two files have similar-sized molecules, so auto-swap may have picked the wrong
-  one as A. Re-run forcing the polymer/solute file into the first positional slot:
-  ```bash
-  python3 "$SKILL_DIR/scripts/merge.py" "$A" "$B" -o merged.data --no-autoswap
-  ```
-  (reassign `A`/`B` first if the polymer/solute file is not already in `$A`), then re-check
-  against CHECK 1.
-
-### 4. Check the deletion count is sane
-
-From the `merged:` line, compute `deleted_atoms = N_B_input - N_B_kept`
-(`N_B_input` is printed on the `B = ...` line).
-
-- CHECK: `0 < B mols deleted` and `deleted_atoms / N_B_input < 0.50`.
-- ON FAIL, `B mols deleted == 0`: the two systems do not overlap at all. Report it to the user —
-  usually the two boxes have different origins (`lo` not equal) so the polymer sits in vacuum
-  outside the solvent. Ask: `"No solvent molecules were removed. Should I re-run with --box <Lx,Ly,Lz> to force a common origin at 0? (yes / no)"`
-- ON FAIL, `deleted_atoms / N_B_input >= 0.50`: more than half the solvent was removed. Report the
-  number and ask whether to lower `--overlap-cutoff` (allowed answers: a number in Å, or `keep`).
-
-### 5. Check the charges
-
-merge.py ends with the charge check (`lib/check_charges.py`, block `CHARGE CHECK` …
-`VERDICT=`): every molecule and the whole system add up to a whole number, the system to 0
-(`--net-charge Q` only after the user confirmed an ion system), H is positive, O and F negative.
-
-- CHECK: `VERDICT=PASS` (exit 0), and no line starting with
-  `!! WARNING: deleted B carries net charge`.
-- ON FAIL, exit 10 (`VERDICT=NEED`): the system carries a whole-number charge — usually charged
-  solvent molecules were deleted. Ask the printed NEED question verbatim; on yes re-run step 3 with
-  `--net-charge <that charge>`.
-- ON FAIL, exit 3 (`VERDICT=FAIL`): the output was renamed `merged.data.QUARANTINE`. Report the
-  failed check lines verbatim; it is an input's charges that are wrong (wrong signs, missing, or a
-  molecule not adding up), so run `python3 "$MOLAGENT_PKG_ROOT/lib/check_charges.py"` on each input
-  to say which. Never edit charges.
-
-### 6. Verify the written file
-
-```bash
-head -20 merged.data
-grep -c "" merged.data
-```
-
-- CHECK: the header `atoms` / `bonds` / `atom types` counts equal the numbers printed on the
-  `merged:` and `types:` lines of step 3, and the three box lines match the intended box.
-- ON FAIL: report the mismatch; do not hand-edit the file.
-
-### 7. Only if a third species must be added
-
-```bash
-C="$WORKDIR/<third_species_file>.data"
-python3 "$SKILL_DIR/scripts/merge.py" merged.data "$C" -o merged2.data --no-autoswap
-```
-
-- The already-merged file **must** be the first positional argument, and `--no-autoswap` is
-  mandatory — a merged file has a mixed atoms-per-molecule value and auto-swap would pick wrongly.
-- CHECK / ON FAIL: same as steps 3–6.
-
-## Defaults
-
-| setting | default | override |
+| option | default | meaning |
 |---|---|---|
-| overlap cutoff (whole B molecule deleted if any atom is within this of any A atom, PBC min-image) | 3.0 Å | `--overlap-cutoff <float>` |
-| merged box | per-axis union: `lo = min(lo_A, lo_B)`, `hi = max(hi_A, hi_B)` | `--box Lx,Ly,Lz` (forces `lo = 0,0,0`, `hi = L`) |
-| wrap both inputs into the merged box after the box is chosen | on | `--no-wrap` |
-| auto-swap so the larger-molecule file becomes A | on | `--no-autoswap` |
-| Velocities | always dropped | none — re-equilibrate after merging |
-| output title line | `merged via python merge skill` | none |
+| `-o <output>` | — | the file to write; required |
+| `--overlap-cutoff <d>` | 3.0 | Å, above 0; a B molecule with an atom closer than this to an A atom (minimum image, merged box) is deleted; below 0.5, an A and a B atom left closer than 0.5 Å stop the run |
+| `--box <l_x,l_y,l_z>` | the union of the two boxes | the merged box, from 0 to each length, at least as long as both boxes; longer leaves vacuum |
+| `--no-wrap` | off | keep positions and image flags as read, without making molecules whole: a molecule cut by the wall of a box shorter than the merged box stays cut, and its flags count that box's lengths |
+| `--no-autoswap` | off | keep the files' order: the first is A |
+| `--net-charge <n>` | 0 | the whole-number charge the charge check expects |
 
-Ordering constraint that must not be changed: the merged box is chosen **before** wrapping, and
-both inputs are then wrapped into that merged box. Image flags therefore reference the merged box
-dimensions. Wrapping into each input's own box instead makes LAMMPS fail with
-`bond atom missing in image check`.
+## Outputs
+
+| file | content |
+|---|---|
+| `<output>` | atoms 1 to N_A: A, in the order of its Atoms section; then the kept atoms of B in their order. Molecule ids: A's 1 to M_A, then B's, each in the order of first appearance. Types: each input's types numbered again from 1 in the order of first appearance, B's after A's; a type that no atom, bond, angle, dihedral or improper uses is dropped with its Masses and Coeffs lines. Pair, Bond, Angle, Dihedral and Improper Coeffs joined, each line's numbers and comment kept; Masses joined, values only; section headers without their style comments. Bonds, angles, dihedrals and impropers: A's, then B's kept ones, numbered from 1. Charges as read; positions and box with 10 decimals; inline comments of Atoms lines kept. Each molecule made whole along its bonds in its own box, from its first atom at `x + ix·L`, or at `x` as written when its box has other lengths than the merged box, then wrapped into the merged box: image flags count the merged box's lengths. No two atoms closer than 0.5 Å, except pairs an input already holds; no Velocities; title `merged via python merge skill` |
+| `<output>.QUARANTINE` | the merged file, when the charge check failed |
 
 ## Limits
 
-- **atom_style**: only `full` (7 or 10 Atoms columns). `atomic` (5 cols) and `molecular` (6/9 cols)
-  are hard-rejected — convert the file first.
-- **Charge**: deleting overlapping B molecules can leave a net charge. The charge check reports it
-  and stops for a decision; this skill never re-neutralizes.
-- **Two files per invocation.** For three or more species, chain as in step 7.
-- **Overlap deletion is one-directional**: A never loses atoms. If the user wants the *other* file
-  preserved, swap the positional arguments and pass `--no-autoswap`.
-- **Image flags of the inputs are trusted.** If a molecule in an input is broken across PBC and its
-  `ix iy iz` are wrong/absent, it stays broken. Run the `wrap-unwrap` skill on that input first.
-
-## Failure modes
-
-| symptom | cause | action |
-|---|---|---|
-| `NotImplementedError: triclinic box not supported (v1)` | input header has non-zero `xy xz yz` | stop; tell user to rebuild orthorhombic |
-| `NotImplementedError: Only atom_style full is supported ...` | Atoms section is `atomic` / `molecular` | stop; ask user to convert to `atom_style full` |
-| `ValueError: Solvent (B) box smaller than polymer (A) box in axis [...]` | B box shorter than A in ≥1 axis | regenerate solvent box with `solvent-pack`; never tile |
-| `ValueError: Bond references atom ID not in Atoms section` | file written after `reset_atoms id` desynced Bonds | re-export the data file without `reset_atoms id` |
-| `ValueError: Angles/Dihedrals/Impropers entry id=... references atom N not in Atoms section` | truncated or hand-edited data file | re-export the input; do not patch |
-| `ValueError: empty file: <path>` | zero-byte input | check the upstream step that produced it |
-| `WARN: atoms/mol ratio is <x> (close) — auto-swap may be non-deterministic` | the two systems have similar molecule sizes | step 3 CHECK 2 — re-run with `--no-autoswap`, polymer file first |
-| `WARN: small box vs cutoff (L=..., cutoff=...) — using single-cell scan` | a box dimension < 3 × cutoff | result is still correct, only slower; proceed |
-| `!! WARNING: deleted B carries net charge <q> e` | charged solvent molecules removed | step 5 — ask the user before proceeding |
-| `VERDICT=NEED` / exit 10 | the merged system carries a whole-number charge | step 5 — ask the NEED question |
-| `VERDICT=FAIL` / exit 3, `merged.data.QUARANTINE` | an input's charges are wrong | step 5 — check each input, report |
-| `B mols deleted: 0` | boxes have different origins, systems do not overlap | step 4 — re-run with `--box` |
-| LAMMPS reports `bond atom missing in image check` on the merged file | merge was run with `--no-wrap` | re-run the merge without `--no-wrap` |
-| LAMMPS reports huge/NaN initial energy | inputs' `Pair Coeffs` use different mixing or the solvent was tiled | check `Pair Coeffs` block ordering in the merged file; never tile |
+| cannot do | use instead |
+|---|---|
+| a triclinic box | — |
+| atom styles other than full | — |
+| PairIJ or class2 Coeffs | inputs with Pair Coeffs and class1 styles |
+| inputs whose Pair Coeffs need different mixing rules | — : the merged file holds one Pair Coeffs line per type, mixed by one `pair_modify mix` |
+| treat atoms with molecule id 0 one by one: in B they are one molecule, deleted together, and the kept ones of A or B come out sharing one molecule id | give each such atom its own molecule id in the input first |
+| keep, in a merged box longer than an input's box, contacts that image flags join across that box's walls | unwrap that input with wrap-unwrap first, `python3 $MOLAGENT_PKG_ROOT/skills/wrap-unwrap/scripts/unwrap.py <input> -o <unwrapped>`, and merge `<unwrapped>` |
+| keep, in a merged box longer than an input's box, contacts that pass through the walls of that input's own periodic box: they are lost or change length, unwrapped or not | a solvent packed at that input's lengths with solvent-pack, merged with `--box <those lengths>` |
+| keep whole a chain bonded to its own image through the wall, in a merged box longer than its own: its closing bond is cut | a merged box of that input's lengths |
+| more than two files in one run | step 5, one file at a time |
+| delete atoms of A | the other file first, with `--no-autoswap` |
+| make the merged system neutral | — |
+| keep Velocities | equilibrate the merged file |

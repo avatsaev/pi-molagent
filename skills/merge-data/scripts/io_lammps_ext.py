@@ -16,6 +16,15 @@ def read(path):
     """
     d = _base_read(path)
     raw = d["sections_raw"]
+    # Sections the merged file cannot carry: PairIJ needs the A-B cross terms, class2 is not joined
+    for sec in ("PairIJ Coeffs", "BondBond Coeffs", "BondAngle Coeffs", "MiddleBondTorsion Coeffs",
+                "EndBondTorsion Coeffs", "AngleTorsion Coeffs", "AngleAngleTorsion Coeffs",
+                "BondBond13 Coeffs", "AngleAngle Coeffs"):
+        if any(ln.split("#", 1)[0].strip() for ln in raw.get(sec, [])):
+            raise NotImplementedError(
+                f"{sec} section in {path}: the merged file would lack it. Only Masses, Pair, Bond, Angle, "
+                f"Dihedral and Improper Coeffs are joined"
+                + ("; write the input with Pair Coeffs (one line per atom type)" if sec == "PairIJ Coeffs" else ""))
 
     # Angles
     d["angles"] = _parse_topo(raw.get("Angles", []), 3)
@@ -131,7 +140,11 @@ def write(d, path, drop_velocities=True):
         f.write("Atoms # full\n\n")
         for a in d["atoms"]:
             cmt = a.get("comment", "")
-            line = (f"{a['id']} {a['mol']} {a['type']} {a['q']:.6f} "
+            # 6 decimals when they give the charge exactly, else the shortest exact form
+            q = f"{a['q']:.6f}"
+            if float(q) != a["q"]:
+                q = repr(a["q"])
+            line = (f"{a['id']} {a['mol']} {a['type']} {q} "
                     f"{a['x']:.10f} {a['y']:.10f} {a['z']:.10f} "
                     f"{a['ix']} {a['iy']} {a['iz']}")
             if cmt:
