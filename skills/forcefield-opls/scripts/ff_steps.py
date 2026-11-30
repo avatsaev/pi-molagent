@@ -17,6 +17,11 @@ from molio.mol2_rows import rows as mol2_rows  # noqa: E402
 from molio import lammps_full  # noqa: E402
 
 
+def fixed6(v):
+    """v as the number "%.6f" writes: the value the old text writers stored."""
+    return float("%.6f" % v)
+
+
 def pair_names(path):
     """Pair Coeffs of a LAMMPS data file: type id -> the first word of the line's comment."""
     return {int(t): rest.split("#", 1)[1].split()[0] for t, rest in lammps_full.read(path).coeffs("Pair Coeffs")
@@ -158,8 +163,8 @@ def apply_ff_canonicalize(name_tuple, kind):
     return t
 
 def apply_ff_parse_vmd_data(path):
-    """The lines of a VMD/TopoTools LAMMPS data file and the type names of its commented-out
-    "# <Section> Coeffs" blocks: {section: {type id: (name, ...)}}."""
+    """The type names of the commented-out "# <Section> Coeffs" blocks of a VMD/TopoTools
+    LAMMPS data file: {section: {type id: (name, ...)}}."""
     lines = open(path).readlines()
 
     # Extract type → name maps from Coeff comment blocks.
@@ -194,7 +199,7 @@ def apply_ff_parse_vmd_data(path):
             names = tuple(mm.group(2).split('-'))
             coeff_names[current][tid] = names
 
-    return dict(lines=lines, coeff_names=coeff_names)
+    return dict(coeff_names=coeff_names)
 
 def apply_ff_lookup(ff, kind_section, name_tuple, kind):
     """Look up coefficients by canonical form. Returns (coefs, matched_key) or (None, None)."""
@@ -284,59 +289,12 @@ def apply_ff_main():
             for tid, nms in ms[:5]:
                 print(f"  - type {tid}: {'-'.join(nms)}")
 
-    # Write output: preserve VMD header, replace Coeff sections
-    lines = list(vmd['lines'])
-    out = []
-    i = 0
-    # Identify replacement ranges
-    # For each section: find its header line, then skip contents until blank or next section
-    section_range = {}
-    for idx, l in enumerate(lines):
-        s = l.strip()
-        for hdr in apply_ff_SECTIONS:
-            if s == hdr or s == '# ' + hdr or s.startswith('# ' + hdr):
-                # start
-                if hdr not in section_range:
-                    section_range[hdr] = [idx, idx]
-    # End of each range = up to the next header line or blank-before-capital-section
-    # Simpler: re-parse carefully.
-    # We'll emit each line, but when we enter a coefficient block, replace its body with ours.
-    header_set = set(['# ' + h for h in apply_ff_SECTIONS])
-    i = 0
-    while i < len(lines):
-        l = lines[i]
-        s = l.strip()
-        replaced = False
-        if s in header_set:
-            hdr = s[2:]  # strip '# '
-            # Emit real LAMMPS header (uncommented) + coefficients + blank
-            out.append(hdr + '\n\n')
-            for tid, nms, coefs in coefs_blocks[hdr]:
-                name_str = '-'.join(nms)
-                out.append(f"{tid:4d} {' '.join(coefs)} # {name_str}\n")
-            out.append('\n')
-            # Skip the original comment-block body: consume until blank line,
-            # stopping before another section header.
-            j = i + 1
-            while j < len(lines):
-                ts = lines[j].strip()
-                if ts in header_set:
-                    break
-                if ts == '':
-                    j += 1
-                    break
-                if ts.startswith('#'):
-                    j += 1
-                    continue
-                break
-            i = j
-            replaced = True
-        if not replaced:
-            out.append(l)
-            i += 1
-
-    with open(args.output_lmp, 'w') as f:
-        f.writelines(out)
+    # VMD's file with a real Coeffs section for each of its commented type-name blocks
+    d = lammps_full.read(args.input_data)
+    for sec in apply_ff_SECTIONS:
+        if vmd['coeff_names'][sec]:
+            d.set_lines(sec, [f"{tid} {' '.join(coefs)}  # {'-'.join(nms)}" for tid, nms, coefs in coefs_blocks[sec]])
+    lammps_full.write(d, args.output_lmp)
     print(f"OUTPUT={args.output_lmp}")
 
 
@@ -358,27 +316,23 @@ def named_mol2_parse_mol2_bonds_and_sybyl(path):
     return {a["id"]: a["type"] for a in A}, [{"a": b["a"], "b": b["b"], "order": b["order"]} for b in B]
 
 def named_mol2_write_named_mol2(atoms, type_name, sybyl, bonds, out_path, title='stitched'):
-    n_atoms = len(atoms)
-    n_bonds = len(bonds)
-    with open(out_path, 'w') as f:
-        f.write(f'# Named mol2 written by 13_write_named_mol2.py\n')
-        f.write('@<TRIPOS>MOLECULE\n')
-        f.write(f'{title}\n')
-        f.write(f' {n_atoms} {n_bonds} 0 0 0\n')
-        f.write('SMALL\nUSER_CHARGES\n\n')
-        f.write('@<TRIPOS>ATOM\n')
-        for aid in sorted(atoms.keys()):
-            a = atoms[aid]
-            name = type_name.get(a['type_id'], f'T{a["type_id"]}')
-            # mol2 atom-name col should be <=8 chars for most readers; trim if needed
-            name_out = name if len(name) <= 8 else name[:8]
-            sybyl_out = sybyl.get(aid, 'X')
-            f.write(f' {aid:6d} {name_out:<8s} '
-                    f'{a["x"]:12.6f} {a["y"]:12.6f} {a["z"]:12.6f} '
-                    f'{sybyl_out:<8s} 1 RES {a["q"]:.6f}\n')
-        f.write('@<TRIPOS>BOND\n')
-        for i, b in enumerate(bonds, 1):
-            f.write(f' {i:6d} {b["a"]:6d} {b["b"]:6d} {b["order"]}\n')
+    """final.mol2: each atom named by its chem-env type (cut to 8 characters), its SYBYL type from
+    the input mol2, the charge of final.lmp; positions and charges with 6 decimals."""
+    from molio import fmt_mol2, model, write_text
+    s = model.Structure()
+    s.title = title
+    index = {}
+    for k, aid in enumerate(sorted(atoms)):
+        a = atoms[aid]
+        name = type_name.get(a['type_id'], f'T{a["type_id"]}')[:8]
+        el = fmt_mol2.element_of(sybyl.get(aid, 'X'), name)[0] or 'X'
+        m = model.Atom(el, fixed6(a['x']), fixed6(a['y']), fixed6(a['z']))
+        m.id, m.name, m.type, m.q, m.resid, m.resname = aid, name, sybyl.get(aid, 'X'), fixed6(a['q']), 1, 'RES'
+        s.atoms.append(m)
+        index[aid] = k
+    s.bonds = [(index[b['a']], index[b['b']], b['order']) for b in bonds]
+    s.carries = {'ids', 'names', 'types', 'charges', 'residues', 'bonds', 'orders'}
+    write_text(out_path, fmt_mol2.write(s, decimals=6)[0])
 
 def named_mol2_main():
     ap = argparse.ArgumentParser()
@@ -456,57 +410,30 @@ def masses_guess_element_from_name(name):
 def masses_main():
     data_path, ref_path, out_path = sys.argv[1], sys.argv[2], sys.argv[3]
     ref_masses = masses_read_masses(ref_path)
-    with open(data_path) as f:
-        lines = f.readlines()
+    d = lammps_full.read(data_path)
 
-    # Detect whether target has a Masses section.
-    has_masses = any(ln.strip() == 'Masses' for ln in lines)
-
-    if has_masses:
-        # Path (a): update existing block in place.
-        i = 0
-        out = []
-        while i < len(lines):
-            out.append(lines[i])
-            if lines[i].strip() == 'Masses':
-                out.append(lines[i + 1])  # blank line
-                i += 2
-                while i < len(lines):
-                    s = lines[i].strip()
-                    if not s:
-                        out.append(lines[i])
-                        i += 1
-                        continue
-                    if s[0].isalpha():
-                        break
-                    m = re.match(
-                        r'(\s*\d+\s+)([\d.eE+-]+)(\s*#\s*(\S+).*)?$',
-                        lines[i].rstrip('\n'))
-                    if m and m.group(4) and m.group(4) in ref_masses:
-                        new = (f"{m.group(1)}{ref_masses[m.group(4)]}"
-                               f"{m.group(3) or ''}\n")
-                        out.append(new)
-                    else:
-                        out.append(lines[i])
-                    i += 1
+    if "Masses" in d.sections:
+        # (a): each mass whose comment names a type of the reference takes the reference's mass
+        lines = []
+        for tid, rest in d.coeffs("Masses"):
+            data, sep, cmt = rest.partition("#")
+            name = cmt.split()[0] if cmt.split() else None
+            if name in ref_masses and len(data.split()) == 1:
+                lines.append(f"{tid} {ref_masses[name]}  # {cmt.strip()}")
             else:
-                i += 1
-        with open(out_path, 'w') as f:
-            f.writelines(out)
+                lines.append(f"{tid}{rest}")
+        d.set_lines("Masses", lines)
+        lammps_full.write(d, out_path)
         print(f"# masses updated (existing block): {out_path}")
         return
 
-    # Path (b): no Masses block — create one.
+    # (b): no Masses section: one from the reference by name, else from the element of the name
     tid2name = masses_read_pair_coef_names(data_path)
     if not tid2name:
         print(f"ERROR: target has no Masses block AND no parseable "
               f"Pair Coeffs comments in {data_path}")
         sys.exit(1)
-
-    # Build masses block: prefer ref_masses[name], else fall back to
-    # element-symbol heuristic on chem-env name.
-    masses_lines = ['Masses\n', '\n']
-    fallbacks, failures = [], []
+    lines, fallbacks, failures = [], [], []
     for tid in sorted(tid2name):
         nm = tid2name[tid]
         mass = ref_masses.get(nm)
@@ -518,9 +445,7 @@ def masses_main():
             else:
                 failures.append(nm)
                 mass = '1.0'
-        masses_lines.append(f" {tid} {mass} # {nm}\n")
-    masses_lines.append('\n')
-
+        lines.append(f"{tid} {mass}  # {nm}")
     if fallbacks:
         print(f"# Masses fallback (ref miss, element-guess): "
               f"{len(fallbacks)} types")
@@ -531,22 +456,8 @@ def masses_main():
               f"{len(failures)} types defaulted to 1.0")
         for nm in failures[:5]:
             print(f"  - {nm}")
-
-    # Insert before "Atoms" section.
-    out = []
-    inserted = False
-    for line in lines:
-        s = line.strip()
-        bare = s.split('#', 1)[0].strip()
-        if not inserted and (bare == 'Atoms' or bare.startswith('Atoms')):
-            out.extend(masses_lines)
-            inserted = True
-        out.append(line)
-    if not inserted:
-        print(f"ERROR: no Atoms section found in {data_path}")
-        sys.exit(1)
-    with open(out_path, 'w') as f:
-        f.writelines(out)
+    d.set_lines("Masses", lines)
+    lammps_full.write(d, out_path)
     print(f"# masses created (new block, {len(tid2name)} types): {out_path}")
 
 
@@ -663,45 +574,11 @@ def charges_main():
     sum_new = sum(target_charges[a['id']] for a in target_atoms)
     print(f"# net charge: target_old={sum_old:.6f}  → new={sum_new:.6f}")
 
-    # Rewrite Atoms section with new charges (keep id/mol/type/xyz/comment
-    # exactly as in target — only charge column changes).
-    with open(target_path) as fh:
-        lines = fh.readlines()
-    out = []
-    in_a = False
-    for line in lines:
-        s = line.strip()
-        bare = s.split('#', 1)[0].strip()
-        if bare == 'Atoms' or bare.startswith('Atoms'):
-            in_a = True
-            out.append(line)
-            continue
-        if in_a:
-            if not s:
-                out.append(line)
-                # Don't break here — we need to copy any trailing lines too.
-                # The "in atoms" boolean stops once we see a non-atom data line.
-                continue
-            toks = s.split()
-            if not toks or not toks[0].isdigit():
-                in_a = False
-                out.append(line)
-                continue
-            cleaned = s.split('#', 1)
-            data = cleaned[0].split()
-            comment = ('  #' + cleaned[1]) if len(cleaned) > 1 else ''
-            comment = comment.rstrip('\n')
-            aid = int(data[0])
-            mol = data[1]
-            tid = data[2]
-            x, y, z = data[4], data[5], data[6]
-            new_q = target_charges.get(aid, float(data[3]))
-            out.append(
-                f" {aid} {mol} {tid} {new_q:.6f} {x} {y} {z}{comment}\n")
-        else:
-            out.append(line)
-    with open(out_path, 'w') as fh:
-        fh.writelines(out)
+    # only the charge of each atom changes; it is stored as the old writer printed it, %.6f
+    d = lammps_full.read(target_path)
+    for a in d.atoms:
+        a.q = fixed6(target_charges.get(a.id, a.q))
+    lammps_full.write(d, out_path)
     print(f"# wrote {out_path}")
 
 
@@ -760,9 +637,7 @@ def imp_centres_nearest_within(key, xyz, atoms_by_coord, xyz_by_id, tol=imp_cent
     return best[1] if best else None
 
 def imp_centres_parse_lmp(path):
-    with open(path) as f:
-        lines = f.readlines()
-    return lines, {a.id: (a.x, a.y, a.z) for a in lammps_full.read(path).atoms}
+    return {a.id: (a.x, a.y, a.z) for a in lammps_full.read(path).atoms}
 
 def imp_centres_find_center(atoms, adj):
     """Return the atom bonded to all 3 others (or None if ambiguous/missing)."""
@@ -778,7 +653,7 @@ def imp_centres_main():
     args = ap.parse_args()
 
     mol2_by_coord, mol2_adj, mol2_xyz = imp_centres_parse_mol2_bonds_by_coord(args.original_mol2)
-    lmp_lines, lmp_coords = imp_centres_parse_lmp(args.input_lmp)
+    lmp_coords = imp_centres_parse_lmp(args.input_lmp)
 
     # Map LAMMPS atom_id → mol2 atom_id via coord match
     def norm(v): return 0.0 if abs(v) < 5e-4 else v
@@ -795,57 +670,24 @@ def imp_centres_main():
         print(f"WARN coord mapping: {len(lmp_to_mol2)}/{len(lmp_coords)} atoms matched",
               file=sys.stderr)
 
-    # Rewrite Impropers section
-    out = []
-    i = 0
-    fixed = 0
-    ambiguous = 0
-    total = 0
-    while i < len(lmp_lines):
-        out.append(lmp_lines[i])
-        if lmp_lines[i].strip() == 'Impropers':
-            j = i + 1
-            while j < len(lmp_lines) and not lmp_lines[j].strip():
-                out.append(lmp_lines[j]); j += 1
-            while j < len(lmp_lines):
-                s = lmp_lines[j].strip()
-                if not s:
-                    out.append(lmp_lines[j]); j += 1; continue
-                if s[0].isalpha():
-                    break
-                p = s.split()
-                if len(p) >= 6 and p[0].isdigit():
-                    total += 1
-                    iid, tid = int(p[0]), int(p[1])
-                    lmp_atoms = [int(p[2]), int(p[3]), int(p[4]), int(p[5])]
-                    # Translate to mol2 ids for center finding
-                    mol2_atoms = [lmp_to_mol2.get(a) for a in lmp_atoms]
-                    if None in mol2_atoms:
-                        ambiguous += 1
-                        out.append(lmp_lines[j])
-                    else:
-                        center_m = imp_centres_find_center(mol2_atoms, mol2_adj)
-                        if center_m is None:
-                            ambiguous += 1
-                            out.append(lmp_lines[j])
-                        else:
-                            center_l = lmp_atoms[mol2_atoms.index(center_m)]
-                            if center_l == lmp_atoms[0]:
-                                out.append(lmp_lines[j])
-                            else:
-                                fixed += 1
-                                others = [a for a in lmp_atoms if a != center_l]
-                                new = f" {iid} {tid} {center_l} {others[0]} {others[1]} {others[2]}\n"
-                                out.append(new)
-                    j += 1
-                else:
-                    out.append(lmp_lines[j]); j += 1
-            i = j
-            continue
-        i += 1
-
-    with open(args.output_lmp, 'w') as f:
-        f.writelines(out)
+    # each improper whose centre is found moves it to position 1; the others keep their order
+    d = lammps_full.read(args.input_lmp)
+    rows, fixed, ambiguous = [], 0, 0
+    for iid, tid, lmp_atoms, cmt in d.rows("Impropers"):
+        mol2_atoms = [lmp_to_mol2.get(x) for x in lmp_atoms]
+        center_m = None if None in mol2_atoms else imp_centres_find_center(mol2_atoms, mol2_adj)
+        if center_m is None:
+            ambiguous += 1
+        else:
+            center_l = lmp_atoms[mol2_atoms.index(center_m)]
+            if center_l != lmp_atoms[0]:
+                fixed += 1
+                lmp_atoms = [center_l] + [x for x in lmp_atoms if x != center_l]
+        rows.append((iid, tid, lmp_atoms, cmt))
+    total = len(rows)
+    if "Impropers" in d.sections:
+        d.set_rows("Impropers", rows)
+    lammps_full.write(d, args.output_lmp)
 
     print(f"# 17_fix_improper_centers: {total} impropers, {fixed} reordered, "
           f"{ambiguous} ambiguous (left as-is)")
@@ -880,36 +722,18 @@ def imp_harmonic_has_oxygen(comment):
             return True
     return False
 
-def imp_harmonic_rewrite_impropers(lines):
-    out = []
-    in_section = False
-    n_replaced = 0
-    n_o_branch = 0
-    for line in lines:
-        s = line.rstrip('\n')
-        stripped = s.strip()
-        if stripped == 'Improper Coeffs':
-            in_section = True
-            out.append(line)
-            continue
-        if in_section and re.match(r'^[A-Z][a-z]', stripped):
-            # next section header — stop replacing
-            in_section = False
-        if in_section and stripped and stripped[0].isdigit():
-            # parse: "<id> <K> <d> <n> # <comment>" or similar
-            m = re.match(r'^(\s*)(\d+)\s+([\-0-9.eE]+)(\s+[\-0-9.eE]+)?(\s+[\-0-9.eE]+)?\s*(#.*)?$', s)
-            if m:
-                lead, idx, _k, _d, _n, comment = m.groups()
-                comment = comment or ''
-                k_new = 136.4 if imp_harmonic_has_oxygen(comment) else 86.6
-                if k_new == 136.4:
-                    n_o_branch += 1
-                # write canonical: "<id> <K> 0 <comment>"
-                out.append(f"{lead}{idx} {k_new} 0 {comment}\n" if comment else f"{lead}{idx} {k_new} 0\n")
-                n_replaced += 1
-                continue
-        out.append(line)
-    return out, n_replaced, n_o_branch
+def imp_harmonic_rewrite_impropers(d):
+    """Improper Coeffs of `d` to harmonic: K = 136.4 when one of the 4 names is O, else 86.6;
+    chi0 = 0. Returns (types replaced, of them with O)."""
+    lines, n_o = [], 0
+    for tid, rest in d.coeffs("Improper Coeffs"):
+        comment = ("#" + rest.split("#", 1)[1]) if "#" in rest else ""
+        k_new = 136.4 if imp_harmonic_has_oxygen(comment) else 86.6
+        n_o += k_new == 136.4
+        lines.append(f"{tid} {k_new} 0" + (f"  # {comment[1:].strip()}" if comment[1:].strip() else ""))
+    if lines:
+        d.set_lines("Improper Coeffs", lines)
+    return len(lines), n_o
 
 def imp_harmonic_main():
     if len(sys.argv) < 2 or len(sys.argv) > 3:
@@ -917,11 +741,9 @@ def imp_harmonic_main():
         sys.exit(2)
     in_path = sys.argv[1]
     out_path = sys.argv[2] if len(sys.argv) == 3 else in_path
-    with open(in_path) as f:
-        lines = f.readlines()
-    new_lines, n_replaced, n_o = imp_harmonic_rewrite_impropers(lines)
-    with open(out_path, 'w') as f:
-        f.writelines(new_lines)
+    d = lammps_full.read(in_path)
+    n_replaced, n_o = imp_harmonic_rewrite_impropers(d)
+    lammps_full.write(d, out_path)
     sys.stderr.write(
         f"# 18_apply_harmonic_impropers: {n_replaced} improper-type lines replaced "
         f"(K=86.6: {n_replaced - n_o}, K=136.4 [has O]: {n_o}); "
@@ -1077,153 +899,46 @@ def expand_main():
 # 23_dedupe_impropers.py: 23_dedupe_impropers.py — lossless improper-type compression.
 # ============================================================================
 
-imp_dedupe_SECTION_NAMES = {
-    "Masses", "Pair Coeffs", "Bond Coeffs", "Angle Coeffs", "Dihedral Coeffs",
-    "Improper Coeffs", "Atoms", "Velocities", "Bonds", "Angles", "Dihedrals",
-    "Impropers",
-}
-
-def imp_dedupe_section_of(line):
-    """Return the section name if this line is a section header, else None.
-    Handles trailing comments such as 'Atoms # full'."""
-    s = line.split('#')[0].strip()
-    return s if s in imp_dedupe_SECTION_NAMES else None
-
-def imp_dedupe_body_rows(lines, header_idx):
-    """Yield (index, stripped-before-comment, full-line) for a section body."""
-    for j in range(header_idx + 1, len(lines)):
-        if imp_dedupe_section_of(lines[j]) is not None:
-            break
-        s = lines[j].split('#')[0].strip()
-        if s:
-            yield j, s, lines[j]
-
 def imp_dedupe_main():
     if len(sys.argv) != 3:
         print("Usage: 23_dedupe_impropers.py <input.lmp> <output.lmp>",
               file=sys.stderr)
         sys.exit(2)
     inp, outp = sys.argv[1], sys.argv[2]
-    lines = open(inp).read().split('\n')
-    # Keep a trailing empty element only if the file ended with a newline; we
-    # rejoin with '\n' at the end so round-trip is faithful.
-
-    # locate section headers
-    hdr = {}
-    for i, l in enumerate(lines):
-        s = imp_dedupe_section_of(l)
-        if s is not None and s not in hdr:
-            hdr[s] = i
-
-    # --- if there are no impropers, this is a no-op: copy verbatim ---
-    if "Impropers" not in hdr or "Improper Coeffs" not in hdr:
-        open(outp, 'w').write('\n'.join(lines))
+    d = lammps_full.read(inp)
+    if "Impropers" not in d.sections or "Improper Coeffs" not in d.sections:
+        lammps_full.write(d, outp)
         print("no impropers — copied unchanged")
         return
 
-    # --- atom_id -> atom_type_id (Atoms: id mol type q x y z ...) ---
-    atype = {}
-    for _, _, raw in imp_dedupe_body_rows(lines, hdr["Atoms"]):
-        p = raw.split()
-        atype[int(p[0])] = int(p[2])
+    atype = {a.id: int(a.type) for a in d.atoms}
+    old_coeff, old_comment = {}, {}
+    for tid, rest in d.coeffs("Improper Coeffs"):
+        data, sep, cmt = rest.partition("#")
+        old_coeff[int(tid)] = tuple(data.split())
+        old_comment[int(tid)] = cmt.strip() if sep else ""
+    instances = [(iid, int(otype), *ids, cmt) for iid, otype, ids, cmt in d.rows("Impropers")]
 
-    # --- old improper type -> (coeff token tuple, comment string) ---
-    old_coeff = {}
-    old_comment = {}
-    for _, s, raw in imp_dedupe_body_rows(lines, hdr["Improper Coeffs"]):
-        toks = s.split()
-        tid = int(toks[0])
-        old_coeff[tid] = tuple(toks[1:])
-        cmt = raw.split('#', 1)
-        old_comment[tid] = cmt[1].strip() if len(cmt) > 1 else ""
-
-    # --- improper instances: (id, old_type, a1..a4, comment) in file order ---
-    instances = []
-    for _, s, raw in imp_dedupe_body_rows(lines, hdr["Impropers"]):
-        toks = s.split()
-        iid, otype = int(toks[0]), int(toks[1])
-        a1, a2, a3, a4 = (int(toks[2]), int(toks[3]), int(toks[4]), int(toks[5]))
-        cmt = raw.split('#', 1)
-        instances.append((iid, otype, a1, a2, a3, a4,
-                          cmt[1].strip() if len(cmt) > 1 else ""))
-
-    # --- regroup by key = (coeff, center_type, sorted(neighbor_types)) ---
+    # one type per (coefficients, centre type, sorted neighbour types); a1 is the centre
     def key_for(otype, a1, a2, a3, a4):
-        coeff = old_coeff[otype]
-        center_t = atype[a1]                       # a1 = central atom (pos 1)
-        nbr_t = tuple(sorted((atype[a2], atype[a3], atype[a4])))
-        return (coeff, center_t, nbr_t)
+        return (old_coeff[otype], atype[a1], tuple(sorted((atype[a2], atype[a3], atype[a4]))))
 
-    keys = {}
-    for (_, otype, a1, a2, a3, a4, _) in instances:
-        k = key_for(otype, a1, a2, a3, a4)
-        keys.setdefault(k, None)
-    ordered_keys = sorted(keys.keys())
+    ordered_keys = sorted({key_for(*inst[1:6]) for inst in instances})
     key_to_newid = {k: n for n, k in enumerate(ordered_keys, 1)}
     M = len(ordered_keys)
-
-    # coeff + representative comment per new id
-    new_coeff = {key_to_newid[k]: k[0] for k in ordered_keys}
     new_comment = {}
-    for (_, otype, a1, a2, a3, a4, _cmt) in instances:
-        nid = key_to_newid[key_for(otype, a1, a2, a3, a4)]
-        if nid not in new_comment:
-            new_comment[nid] = old_comment.get(otype, "")
-    # instance id -> new type id
-    inst_newtype = {}
-    for (iid, otype, a1, a2, a3, a4, _cmt) in instances:
-        inst_newtype[iid] = key_to_newid[key_for(otype, a1, a2, a3, a4)]
-
-    n_old_types = len(old_coeff)
+    for inst in instances:
+        new_comment.setdefault(key_to_newid[key_for(*inst[1:6])], old_comment.get(inst[1], ""))
     print(f"impropers: {len(instances)} instances | "
-          f"{n_old_types} old types -> {M} deduped types")
+          f"{len(old_coeff)} old types -> {M} deduped types")
 
-    # --- rewrite output ---
-    out = []
-    i = 0
-    n = len(lines)
-    skip = False
-    while i < n:
-        line = lines[i]
-        if skip:
-            if imp_dedupe_section_of(line) is not None:
-                skip = False   # process this header below
-            else:
-                i += 1
-                continue
-        # "N improper types" header count
-        if re.match(r'^\s*\d+\s+improper types\s*$', line):
-            out.append(re.sub(r'(\s*)\d+(\s+improper types)',
-                              r'\g<1>%d\g<2>' % M, line))
-            i += 1
-            continue
-        sec = imp_dedupe_section_of(line)
-        if sec == "Improper Coeffs":
-            out.append(line)          # header
-            out.append('')            # blank
-            for nid in range(1, M + 1):
-                cmt = new_comment.get(nid, "")
-                tail = ' # ' + cmt if cmt else ''
-                out.append(' %d %s%s' % (nid, ' '.join(new_coeff[nid]), tail))
-            out.append('')            # trailing blank before next section
-            i += 1
-            skip = True
-            continue
-        if sec == "Impropers":
-            out.append(line)          # header
-            out.append('')            # blank
-            for (iid, otype, a1, a2, a3, a4, cmt) in instances:
-                tail = ' # ' + cmt if cmt else ''
-                out.append(' %d %d %d %d %d %d%s'
-                           % (iid, inst_newtype[iid], a1, a2, a3, a4, tail))
-            out.append('')            # trailing blank
-            i += 1
-            skip = True
-            continue
-        out.append(line)
-        i += 1
-
-    open(outp, 'w').write('\n'.join(out))
+    d.header["improper types"] = M
+    d.set_lines("Improper Coeffs", [
+        f"{nid} {' '.join(k[0])}" + (f"  # {new_comment[nid]}" if new_comment.get(nid) else "")
+        for k, nid in key_to_newid.items()])
+    d.set_rows("Impropers", [(inst[0], key_to_newid[key_for(*inst[1:6])], list(inst[2:6]), inst[6])
+                             for inst in instances])
+    lammps_full.write(d, outp)
 
 
 STEPS = {

@@ -121,7 +121,8 @@ def read(text, frame=-1, path=None):
     return s
 
 
-def write(s, padding=20.0):
+def write(s, padding=20.0, decimals=4):
+    """Atom positions with `decimals` decimals (4, or more for a file that keeps finer ones)."""
     w = s.copy()
     changes = []
     if w.cell is not None:
@@ -152,7 +153,8 @@ def write(s, padding=20.0):
              "USER_CHARGES" if "charges" in w.carries else "NO_CHARGES", "", "@<TRIPOS>ATOM"]
     charges = "charges" in w.carries
     for a in w.atoms:
-        line = "%7d %-8s %10.4f %10.4f %10.4f %-6s %5d %-8s" % (a.id, a.name, a.x, a.y, a.z, a.type, a.resid, a.resname)
+        xyz = " ".join("%*.*f" % (6 + decimals, decimals, v) for v in (a.x, a.y, a.z))
+        line = "%7d %-8s %s %-6s %5d %-8s" % (a.id, a.name, xyz, a.type, a.resid, a.resname)
         lines.append(line + (" %10s" % charge_text(a.q) if charges else ""))
     lines.append("@<TRIPOS>BOND")
     for k, (i, j, o) in enumerate(w.bonds, 1):

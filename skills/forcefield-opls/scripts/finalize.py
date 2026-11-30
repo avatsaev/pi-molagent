@@ -42,7 +42,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from ff_steps import STEPS  # noqa: E402
+from ff_steps import STEPS, lammps_full  # noqa: E402
 
 
 class StepFailed(Exception):
@@ -120,27 +120,20 @@ def compress_fragment(work, frag, name):
 
 def cvff_integers(lmp):
     """improper_style cvff needs d and n as integers."""
-    out, f = [], 0
-    for l in open(lmp).readlines():
-        s = l.strip()
-        if s == "Improper Coeffs":
-            f = 1
-        elif s and s[0].isalpha() and "Coeffs" not in s:
-            f = 0
-        if f and s and s[0].isdigit():
-            pp = l.split("#", 1)
-            toks = pp[0].split()
-            if len(toks) >= 4:
-                try:
-                    toks[2] = str(int(float(toks[2])))
-                    toks[3] = str(int(float(toks[3])))
-                except ValueError:
-                    pass
-                l = " ".join([""] + toks) + (" #" + pp[1] if len(pp) > 1 else "\n")
-                if not l.endswith("\n"):
-                    l += "\n"
-        out.append(l)
-    open(lmp, "w").writelines(out)
+    d = lammps_full.read(lmp)
+    lines = []
+    for tid, rest in d.coeffs("Improper Coeffs"):
+        data, sep, cmt = rest.partition("#")
+        toks = data.split()
+        if len(toks) >= 3:
+            try:
+                toks[1], toks[2] = str(int(float(toks[1]))), str(int(float(toks[2])))
+            except ValueError:
+                pass
+        lines.append(f"{tid} {' '.join(toks)}" + (f"  # {cmt.strip()}" if sep else ""))
+    if lines:
+        d.set_lines("Improper Coeffs", lines)
+    lammps_full.write(d, lmp)
 
 
 def impropers_and_names(work, src_mol2, style):
