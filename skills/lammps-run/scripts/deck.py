@@ -110,7 +110,7 @@ def load_settings(path):
         t = line.split("#")[0].strip()
         if not t:
             continue
-        head, _, rest = t.partition(" ")
+        head, rest = (t.split(None, 1) + [""])[:2]
         if head in ("pair_style", "bond_style", "angle_style", "dihedral_style",
                     "improper_style", "pair_modify", "kspace_style",
                     "special_bonds", "timestep"):
@@ -182,9 +182,7 @@ def dynamics(data, out_data, cfg, mode, temp=300.0, press=1.0, steps=100000,
                f"iso {press} {press} 1000.0")
     else:
         ens = (f"fix             run all nvt temp {temp} {temp} 100.0")
-    # The interval is the caller's. It used to be steps // 100 -- always a
-    # hundred frames, so "every 5 ps" was not expressible and the request had to
-    # be turned down.
+    # The caller's interval, else a hundred frames over the run.
     every = dump_every if dump_every else max(1, steps // 100)
     dumpline = (f"dump            tr all custom {every} {dump} "
                 f"id type x y z ix iy iz\ndump_modify     tr sort id"

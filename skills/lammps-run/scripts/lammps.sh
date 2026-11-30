@@ -12,7 +12,7 @@ SCRIPTS="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" || {
     echo "ERROR: cannot resolve this script's own directory." >&2; exit 5; }
 
 usage() {
-    sed -n '2,10p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+    sed -n '2,8p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
     exit "${1:-2}"
 }
 
@@ -46,8 +46,7 @@ need_env() {
 }
 
 # ── config ───────────────────────────────────────────────────────────────────
-# Read once, here, and say precisely what is wrong. Four different problems used
-# to arrive as one message that named only the least likely of them.
+# Read once, here, and say precisely what is wrong.
 check_config() {
     local p=$MOLAGENT_EFFECTIVE_CONFIG
     if [ ! -e "$p" ]; then
@@ -249,9 +248,17 @@ load_runner() {   # from the live config, or from a frozen plan
 cmd_plan() {
     need_env; check_config
     [ $# -ge 2 ] || usage
-    python3 "$SCRIPTS/plan.py" "$@"
-    local rc=$? outdir
-    outdir=$(cd "$2" 2>/dev/null && pwd) || return $rc
+    # The output folder is the one plan.py reports, wherever it stands among the arguments.
+    local rc=2 line pj="" outdir
+    while IFS= read -r line; do
+        case "$line" in
+          __PLAN_RC=*) rc=${line#__PLAN_RC=}; continue ;;
+          PLAN_JSON=*) pj=${line#PLAN_JSON=} ;;
+        esac
+        printf '%s\n' "$line"
+    done < <(python3 "$SCRIPTS/plan.py" "$@"; printf '__PLAN_RC=%s\n' "$?")
+    [ -n "$pj" ] || return "$rc"
+    outdir=$(dirname -- "$(dirname -- "$pj")")
     if [ "$rc" -eq 0 ]; then
         echo ""
         python3 "$SCRIPTS/render_plan.py" "$outdir/.job/plan.json" | tee "$outdir/.job/PLAN.txt"
@@ -314,7 +321,7 @@ PY
     [ -n "$SUB" ] || SUB=sbatch
     load_runner plan
     check_outdir_shared "$OUTDIR"
-    STAGED_CFG=$(stage_config "$OUTDIR")
+    STAGED_CFG=$(stage_config "$OUTDIR") || exit $?
     JOBD="$OUTDIR/.job"
     JOBNAME="lmp_$(planval "$PLAN" mode)_$(planval "$PLAN" name | tr -d '\n' | tr -c 'A-Za-z0-9_-' '_')"
     LOGPREFIX=job
@@ -344,12 +351,14 @@ cmd_status() {
     # queue plus an unfinished STATE is the only way to see that from outside.
     # Only trust that when the queue could actually be consulted.
     if [ -n "$JOBID" ] && { [ "$STATE" = "SUBMITTED" ] || [ "$STATE" = "RUNNING" ]; }; then
+        # squeue forgets a finished job after MinJobAge and then answers
+        # "Invalid job id specified": that job has left the queue too.
         if command -v squeue >/dev/null 2>&1; then
-            if squeue -h -j "$JOBID" -o %T >/dev/null 2>&1; then
-                if [ -z "$(squeue -h -j "$JOBID" -o %T 2>/dev/null)" ]; then
-                    STATE=VANISHED
-                    DETAIL="job $JOBID left the queue without writing a final state"
-                fi
+            local q qrc
+            q=$(squeue -h -j "$JOBID" -o %T 2>&1); qrc=$?
+            if { [ "$qrc" -eq 0 ] && [ -z "$q" ]; } || [[ $q == *"Invalid job id"* ]]; then
+                STATE=VANISHED
+                DETAIL="job $JOBID left the queue without writing a final state"
             fi
         fi
     fi
@@ -372,9 +381,13 @@ cmd_status() {
       FAILED)      if [ -f "$OUTDIR/results/REPORT.md" ]; then
                        echo "NEXT=read $OUTDIR/results/REPORT.md — it names the failed check and the log"
                    else
-                       echo "NEXT=read $OUTDIR/logs/lammps.log — DETAIL above is the failure"
+                       echo "NEXT=read $OUTDIR/results/job.log — DETAIL above is the failure"
                    fi;;
-      VANISHED)    echo "NEXT=read $OUTDIR/.job/${LOGNAME}_${JOBID}.log and tell the user; do not resubmit blindly";;
+      VANISHED)    if [ -f "$OUTDIR/.job/${LOGNAME}_${JOBID}.log" ]; then
+                       echo "NEXT=read $OUTDIR/.job/${LOGNAME}_${JOBID}.log and 'sacct -j $JOBID', and tell the user; do not resubmit blindly"
+                   else
+                       echo "NEXT=the job wrote no log: read 'sacct -j $JOBID' and tell the user; do not resubmit blindly"
+                   fi;;
     esac
 }
 

@@ -76,8 +76,8 @@ else
 fi
 RC=$?
 tail -20 "$LOGS/lammps.log" | sed 's/^/      /'
-[ "$RC" -eq 0 ] || fail "LAMMPS exited $RC — see logs/lammps.log"
-[ -s "$RES" ] || fail "LAMMPS finished but wrote no result at $RES — see logs/lammps.log"
+[ "$RC" -eq 0 ] || fail "LAMMPS exited $RC — see results/lammps.log"
+[ -s "$RES" ] || fail "LAMMPS finished but wrote no result at $RES — see results/lammps.log"
 
 # A .data carries positions but no bond orders, so nothing downstream can use it
 # directly. When the run started from a mol2, hand back a mol2: the original
@@ -105,7 +105,7 @@ VRC=${PIPESTATUS[0]}
 if [ "$VRC" -eq 0 ]; then
     set_state DONE "$MODE finished and passed every check"
 else
-    set_state FAILED "verification failed — see logs/verify.log"
+    set_state FAILED "verification failed — see results/verify.log"
 fi
 python3 "$SCRIPTS/report.py" "$OUTDIR" || true
 echo ""

@@ -1,153 +1,119 @@
 ---
 name: lammps-run
-description: Run LAMMPS on a structure — minimise a geometry, or equilibrate it at fixed volume (NVT) or fixed pressure (NPT). Takes a .mol2 (cleaned up with a generic field, geometry only) or a .data/.lmp carrying its own force field. Use when the user says "relax this", "minimise", "clean up the geometry", "atoms are overlapping", "run NVT", "run NPT", "equilibrate", "run MD", or when a built polymer has atoms too close together to parameterize.
+description: Run LAMMPS on one structure — minimise its geometry (relax), or equilibrate it at fixed volume (NVT) or pressure (NPT) — from a .mol2 (relax only, with a generic field) or a LAMMPS data file with its own force field; writes the deck and job script, submits it and checks the result. Use when the user says relax this, minimise, clean up the geometry, atoms are overlapping, run NVT, run NPT, equilibrate, run MD, or when a built polymer has atoms too close to parameterize. Not for a force field (use forcefield-opls), building a polymer (use polymer-builder) or packing a box (use solvent-pack).
 ---
 
 # lammps-run
 
-Three commands. The scripts write the deck, submit the job and check the result.
-**You choose nothing and write no input file.**
+Writes the LAMMPS deck `in.lammps` and the job script `job.sh` of one relax, NVT or NPT run of one structure, runs the job, and checks its result in `<outdir>/results/`.
 
-```
-S="$MOLAGENT_PKG_ROOT/skills/lammps-run/scripts/lammps.sh"
+## Inputs
 
-bash "$S" plan   <structure> <outdir> --mode relax|nvt|npt --cpus N
-bash "$S" run    <outdir>
-bash "$S" status <outdir>
-```
-
-## Scope
-
-Run the scripts. Do not reason about what they would produce, lay out routes and
-trade-offs, or offer a menu of options they already decide. When a decision is
-genuinely the user's the script stops and prints the question — put that to them
-with `ask_user_question` and add nothing. Run only the mode the user named, and stop. Do not chain a second mode
-afterwards, do not equilibrate on your own initiative, do not suggest what to run
-next.
-
-Report what the script printed — its paths and its verdict — and stop. Do not
-open the files it wrote to explain what is in them, and do not carry a fact from
-one skill's output into a comment about another.
-
-## When to use
-
-- A built polymer has atoms on top of each other and cannot be parameterized → `--mode relax`.
-- A structure needs equilibrating before production → `--mode nvt` or `--mode npt`.
-- Do NOT use to produce a force field → `forcefield-opls`.
-- Do NOT use to build a polymer geometry → `polymer-builder`.
-- Do NOT use to pack a box → `solvent-pack`.
-
-## Modes
-
-| mode | what it does | needs |
+| input | from | default |
 |---|---|---|
-| `relax` | minimise the geometry | a `.mol2` or a `.data`/`.lmp` |
-| `nvt` | equilibrate at fixed volume and temperature | a `.data`/`.lmp` with its force field |
-| `npt` | equilibrate at fixed pressure | a `.data`/`.lmp` with its force field |
+| `<structure>`: a `.mol2` (relax only), or a LAMMPS data file `.data`, `.lmp` or `.lmps` of atom_style full, whose coefficients fit the styles below | user | — |
+| `<mode>`: `relax` minimises the geometry; `nvt` equilibrates at fixed volume and temperature; `npt` at fixed pressure, for a packed box | user | — |
+| `<outdir>`: a new folder on storage the compute nodes see, its path without spaces; when the default path holds a space, ask the user for an output folder without one and give it as `<outdir>` | default | `<folder of the structure>/<mode>` |
+| styles of a data file | config | `lammps_defaults`: `pair_style`, `bond_style`, `angle_style`, `dihedral_style`, `improper_style`, `pair_modify`, `kspace_style`, `special_bonds`; a key left out is `lj/cut/coul/long 12.0`, `harmonic`, `harmonic`, `nharmonic`, `harmonic`, `mix geometric tail yes`, `pppm 1.0e-4`, `lj/coul 0.0 0.0 0.5` |
+| a system's own styles and fix lines | file | the settings file of `--settings` (Options) |
+| scheduler | config | `runner.mode` (`slurm` when unset; `local` runs the job here, in the foreground; `dry-run` submits nothing), `runner.slurm.default_partition`, `runner.slurm.account`, `runner.slurm.qos`, `runner.slurm.submitter` (`sbatch` when unset), `cluster.scheduler` |
+| LAMMPS, found in the job | config | `binaries.lammps` after `binaries.lammps_module` is loaded, else `binaries.lammps_fallback`; `mpirun -np <tasks>` with more than one task |
+| package root and config | run | `$MOLAGENT_PKG_ROOT`, `$MOLAGENT_EFFECTIVE_CONFIG`, set by pi |
 
-## Input, and the generic field
+## Steps
 
-A `.data`/`.lmp` carries its own force field and is used as given. Styles come
-from `lammps_defaults` in molagent.json.
+1. Plan the one mode the user named. The scripts choose every value and write every file: run them as written, and add an option of Options only when the user asked for it. A settings file is used as it is (`references/settings.md`). A data file first goes through the charge check (`lib/check_charges.py`): every molecule and the whole system add up to a whole number, the system to `--net-charge`, H is positive, O and F are negative. A `.mol2` gets the generic field: harmonic bonds at the summed covalent radii, harmonic angles from the hybridisation, element Lennard-Jones, no charges, no dihedrals; the deck ramps a soft potential first, then minimises with that field.
 
-Before anything is written, `plan` runs the charge check on it
-(`lib/check_charges.py`): every molecule and the whole system add up to a whole
-number, the system to 0, H is positive, O and F are negative. Wrong signs or a
-molecule that does not add up stop the plan (exit 3); nothing is simulated on such
-a file. A whole-number net charge, negative H charges, or a file with no charges
-at all, is a NEED question: re-run with `--net-charge Q`, `--min-h-charge X` (the
-lowest H charge the user confirmed) or `--uncharged` only after the user said yes. The generic `.mol2` cleanup below carries no charges and is not checked.
+   ```bash
+   bash $MOLAGENT_PKG_ROOT/skills/lammps-run/scripts/lammps.sh plan <structure> <outdir> --mode <mode>
+   ```
 
-A `.mol2` carries no force field. For `relax` that is fine: a generic one is
-built from the topology — harmonic bonds at the summed covalent radii, harmonic
-angles from hybridisation, element-based Lennard-Jones, no charges, no dihedrals.
-It exists only to separate atoms.
+2. Show the printed plan, from `PLAN` to `lammps.sh run`, to the user word for word, with its `ALERT` lines; then go to step 3 at once.
+3. Submit the plan. Give the user the job id and end the turn; the session reports when the job has ended.
 
-**Those numbers are never a deliverable.** The relaxed structure still has to be
-parameterized properly before anything is simulated. For that reason `nvt` and
-`npt` refuse a `.mol2`: a trajectory computed from invented parameters would look
-like a real result.
+   ```bash
+   bash $MOLAGENT_PKG_ROOT/skills/lammps-run/scripts/lammps.sh run <outdir>
+   ```
 
-Overlapping atoms cannot be minimised directly — r⁻¹² at 0.45 Å throws the
-structure apart on the first step — so a `relax` from a `.mol2` ramps a soft
-potential first, then switches to the real one. That is handled; you do not
-configure it.
+4. Read the state of the run, and act on its `NEXT=` line.
 
-## Styles for one system
+   ```bash
+   bash $MOLAGENT_PKG_ROOT/skills/lammps-run/scripts/lammps.sh status <outdir>
+   ```
 
-Styles come from `lammps_defaults` in molagent.json, which describes a site's
-usual organic system. Some systems need their own: TIP4P water needs a tip4p pair
-style, `pppm/tip4p`, and `fix shake`, and its pair style names the atom, bond and
-angle types of the water — properties of one data file, not of a site. Putting
-that in the global config would make every other run wrong.
+5. Report only what lammps-run printed: the `STATE`, the `FINAL` file and the verification lines of `results/REPORT.md`, word for word; then stop. A second mode runs only when the user asks for it, as a new run from step 1 on the `FINAL` file.
 
-`settings.lammps` sitting beside the data file is used automatically. Do not ask
-the user about anything in it: a constraint like `fix shake` is part of the model,
-not a preference — TIP4P without it is a different model. To point elsewhere:
+## Results
 
-    --settings <file>
+| printed | next action |
+|---|---|
+| `CHARGE CHECK …`, `ok`/`warn` lines and `VERDICT=PASS` (step 1) | the charges are usable; the plan follows |
+| `STATE=PLANNED`, `PLAN_JSON=…` and the plan (exit 0) | step 2 |
+| `ALERT` lines in the plan | show them with the plan; go on |
+| `STATE=NEEDS_INPUT` and the `NEED:` lines after it (exit 10), also after `VERDICT=NEED` | ask the user those lines with exactly the choices they list and wait; run step 1 again with the flag the answer names (`--mode`, `--net-charge`, `--min-h-charge`, `--uncharged`), or stop. For `--uncharged`, first ask the user for a settings file with `kspace_style none` and a pair style without long-range coulomb, such as `pair_style lj/cut 12.0` |
+| `VERDICT=FAIL` and `STOP: the input's charges failed the check above` (exit 3) | report the `FAIL` lines word for word and stop; the user fixes the charges |
+| exit 2 (step 1): `ERROR: no such file`, `no such settings file`, `unsupported input`, `the data file cannot be read`, `cannot read --dump-every`, or a usage line | correct the path, the file or the option; step 1 |
+| exit 2 (step 1): `the output directory has a space in its path`, or `exists and is another file` | ask the user for an `<outdir>` without a space, or for another one; step 1 |
+| exit 4: `MOLAGENT_PKG_ROOT` or `MOLAGENT_EFFECTIVE_CONFIG is not set`, the config does not exist, cannot be read or is not valid JSON, `runner.slurm.default_partition is not set`, `cluster.scheduler = "none"` with `runner.mode` `slurm`, `could not stage the config` | run it inside pi; the user corrects molagent.json and runs `/molagent:doctor` |
+| `STATE=SUBMITTED` and `JOB=<id>` (exit 0, step 3) | give the user the job id and end the turn; step 4 once the job has ended |
+| `STATE=DRY_RUN`, `SUBMIT_CMD would be: …` and the job script | show the script; nothing was submitted |
+| `RUN_MODE=local`, then the job's output to `=== lammps-run end: … STATE=<state> ===` (exit 0) | step 4 |
+| exit 12: `ERROR: no such directory`, `no plan.json`, `… is not valid JSON` | step 1 |
+| exit 13: `ERROR: this plan is incomplete` | ask the `NEED` question of `.job/STATE.detail`; step 1 |
+| exit 11: `the planned input file is gone`, `the input file changed after this plan was made`, `records no input hash`, `could not hash the input file` | step 1 on the current file |
+| exit 2 (step 3): `the output directory has a space in its path`, `is on node-local storage`, `cannot create` | ask the user for an `<outdir>` on shared storage without a space; step 1 |
+| exit 6: `ERROR: could not read a job id from the submitter's reply.` | show the reply to the user; run `squeue -u $USER` before step 3 again |
+| exit 5: `ERROR: cannot resolve this script's own directory.` | report it to the user |
+| `STATE=SUBMITTED` or `STATE=RUNNING` (step 4) | the job is queued or running; step 4 again after it ends |
+| `STATE=DONE`, `FINAL=<file>`, `NEXT=report …REPORT.md` | step 5 |
+| `STATE=FAILED` and `NEXT=read …` | read the file it names: `VERDICT: FAIL`, its `FAIL` lines and the result renamed `*.QUARANTINE`; or the `FAILED:` line of `results/job.log`, with the `ERROR` of `results/lammps.log`; report them and stop |
+| `ERROR: Must use kspace_modify gewald for uncharged system` in `results/lammps.log` | the `--uncharged` run lacks the settings file of the `NEEDS_INPUT` row: ask the user for it |
+| `STATE=VANISHED` | the job left the queue without a final state (walltime, memory, node, cancelled): read what `NEXT` names, the job log and `sacct -j <id>`, or `sacct` alone when the job wrote no log; tell the user; step 3 again only when the user says so |
+| `STATE=PLANNED`, `STATE=NEEDS_INPUT`, `STATE=DRY_RUN` (step 4) | step 2, step 1, or nothing was submitted |
+| `STATE=NO_PLAN` or `STATE=NO_SUCH_DIR` | step 1, or check the path |
+| `VERDICT: PASS` in `results/verify.log` | every check passed: result written, atom count, no LAMMPS errors, energy finite (the last `PotEng`, or `E_pair` of a minimisation; every number of the last thermo line finite and below 1e12), coordinates finite, atoms inside the box (the tilted cell of a triclinic box), and for a `.mol2` the overlaps cleared |
 
-Any `pair_style`, `bond_style`, `angle_style`, `dihedral_style`,
-`improper_style`, `pair_modify`, `kspace_style`, `special_bonds` or `timestep`
-line in that file replaces the configured one, and every `fix` line is kept and
-emitted after `read_data`. A style set to `none` is omitted. Nothing else in the
-file is read.
+## Options
 
-Water ships with one: `forcefield-opls/water/settings.lammps`.
+Options of `plan`:
 
-A cutoff longer than half the shortest box side is refused before submission,
-with the numbers — LAMMPS would otherwise count the same pair twice.
-
-## CPUs
-
-`--cpus N` is required. It is not defaulted, because the right number depends on
-system size and on what the queue will give: below a few hundred atoms per rank
-the communication costs more than the work, and the job requests exactly this
-many, so asking for more than the allocation fails outright. `plan` stops and
-suggests a number based on the atom count.
-
-## Procedure
-
-1. `bash "$S" plan <structure> <outdir> --mode <mode> --cpus N`
-   - exit 0 → go to 2
-   - exit 10 → `NEED:` lines. **Put them to the user with `ask_user_question`**, then re-run.
-   - exit 3 → the input's charges failed the charge check. Report the `FAIL` lines verbatim
-     and stop; never edit charges.
-   - exit 2 → bad input; exit 4 → molagent.json incomplete, the message names the key.
-2. Print PLAN.txt verbatim, then go to 3. It is there to be read, not approved.
-3. `bash "$S" run <outdir>` — prints one job id, then stop. Do not poll.
-4. `bash "$S" status <outdir>` — the `NEXT=` line says what to do.
-
-## Verification
-
-Every run is checked: the result exists, the atom count is unchanged, LAMMPS
-reported no errors, the energy and coordinates are finite, and every atom is
-inside the box. A `relax` from a `.mol2` also re-checks the contacts that
-prompted it — "2 fused before, 0 after" — so a minimisation that did not achieve
-anything is not reported as a success.
-
-Any failure renames the result to `*.QUARANTINE` and sets `STATE=FAILED`.
+| option | default | meaning |
+|---|---|---|
+| `--mode relax\|nvt\|npt` | — | the run; without it `plan` asks |
+| `--cpus <n>` | atoms / 200, at least 1, at most 16 | MPI tasks the job asks for; the job uses the tasks the scheduler gives |
+| `--steps <n>` | 20000 (relax), 100000 (nvt, npt) | relax: the minimiser's iterations (force evaluations 10 times as many); nvt, npt: MD steps |
+| `--temperature <k>` | 300.0 | K; nvt, npt, and the soft push-off of a `.mol2` relax |
+| `--pressure <atm>` | 1.0 | npt |
+| `--timestep <fs>` | 1.0 | nvt, npt |
+| `--seed <n>` | 48291 | velocities and the push-off thermostat |
+| `--settings <file>` | `settings.lammps` beside `<structure>` | the system's own styles and fix lines (`references/settings.md`) |
+| `--dump` | off | nvt, npt: write `results/traj.lammpstrj`, 100 frames over the run |
+| `--dump-every <interval>` | — | `5ps`, `500fs` or a step count; sets `--dump` |
+| `--net-charge <q>` | 0 | the whole-number charge of the system, after the user confirmed it |
+| `--min-h-charge <x>` | — | the lowest H charge the user confirmed as intended, as the NEED question names it |
+| `--uncharged` | off | a model without charges, after the user confirmed it: skips the charge check (`references/settings.md`) |
 
 ## Outputs
 
-```
-<outdir>/
-  in.lammps       the deck
-  <name>.data     the structure it reads
-  job.sh          the job script
-  results/        initial_<name>.data — the structure it started from
-                  the output .data, log.lammps, the trajectory, REPORT.md
-  .job/           bookkeeping; nothing you need to open
-```
-
-Three files and `results/`. Put the run directory **inside** the folder the
-structure came from — `water/npt/`, not a sibling of `water/`.
+| file | content |
+|---|---|
+| `<outdir>/in.lammps` | the deck |
+| `<outdir>/<file>`: the data file under its own name and extension, each space as `_`; for a `.mol2`, `generic.data` and `generic.json` | the structure the deck reads |
+| `<outdir>/job.sh` | the job script: 1 node, `--cpus` tasks, 8 GB, 1 h (relax) or 24 h (nvt, npt) |
+| `<outdir>/results/relaxed.data`, `nvt.data` or `npt.data` | the result; with the coefficients of a data file, without those of the generic field |
+| `<outdir>/results/relaxed.mol2` | a `.mol2` relax: the input `.mol2` with the relaxed coordinates |
+| `<outdir>/results/traj.lammpstrj` | with `--dump` or `--dump-every`: id, type, x, y, z and image flags |
+| `<outdir>/results/initial_<file>` | the structure the run started from |
+| `<outdir>/results/log.lammps`, `lammps.log`, `job.log`, `verify.log`, `REPORT.md` | LAMMPS log and screen output, the job's output, the checks, the report |
+| `<outdir>/.job/` | `plan.json`, `PLAN.txt`, `STATE`, `STATE.detail`, `jobid`, the staged `config.json`, `job_<id>.log` and `.err` |
 
 ## Limits
 
-- **Orthorhombic boxes.** No triclinic handling.
-- **One structure per run.** No replicas, no multi-system decks.
-- **Equilibration, not production.** Long production runs belong in your own
-  project scripts; this exists to get a structure into a usable state.
-- The output directory must be on shared storage when a scheduler is used —
-  `plan` and `run` refuse a node-local path rather than let the job die silently.
+| cannot do | use instead |
+|---|---|
+| a force field, or nvt and npt of a `.mol2` | relax the `.mol2`, then forcefield-opls, then nvt or npt on its data file |
+| the cutoff `ALERT` of a triclinic box from the distance between opposite faces: it compares the cutoff with half of xhi−xlo, yhi−ylo and zhi−zlo | the user checks those distances |
+| several structures in one run, replicas | one run per structure |
+| production runs | the user's project scripts |
+| coefficients of other styles than those in force | a settings file with their styles |
+| other job resources | none; ask the user |

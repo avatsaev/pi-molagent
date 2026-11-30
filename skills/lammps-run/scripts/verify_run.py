@@ -18,13 +18,17 @@ sys.path.insert(0, str(HERE))
 
 
 def read_data_atoms(path):
-    """[(id, type, x, y, z)] plus the box, from a LAMMPS data file."""
+    """[(id, type, x, y, z)] plus the box, from a LAMMPS data file; box["tilt"] = (xy, xz, yz)
+    of a triclinic box."""
     txt = Path(path).read_text(errors="replace")
     box = {}
     for ax in "xyz":
         m = re.search(rf"^\s*(\S+)\s+(\S+)\s+{ax}lo\s+{ax}hi", txt, re.M)
         if m:
             box[ax] = (float(m.group(1)), float(m.group(2)))
+    m = re.search(r"^\s*(\S+)\s+(\S+)\s+(\S+)\s+xy\s+xz\s+yz", txt, re.M)
+    if m:
+        box["tilt"] = tuple(float(v) for v in m.groups())
     m = re.search(r"^\s*Atoms.*$", txt, re.M)
     atoms = []
     if m:
@@ -71,22 +75,57 @@ def main():
                        "Out of range atoms") if w in logtxt]
     add("no LAMMPS errors", not bad, "clean" if not bad else "; ".join(bad))
 
-    # A blown-up run shows as a non-finite or absurd energy.
-    e = None
-    for m in re.finditer(r"^\s*\d+\s+(\S+)\s+(\S+)", logtxt, re.M):
-        try:
-            e = float(m.group(2))
-        except ValueError:
-            pass
-    finite = e is None or (math.isfinite(e) and abs(e) < 1e12)
+    # A blown-up run shows as a non-finite or absurd energy: the PotEng column of
+    # the thermo header (E_pair for the minimiser's), else the third column; and
+    # as any non-finite number of the last thermo line.
+    e, col, name, hdr, row = None, 2, "value", None, None
+    for line in logtxt.splitlines():
+        f = line.split()
+        if f and f[0] == "Step":
+            hdr = f
+            col, name = next(((f.index(k), k) for k in ("PotEng", "E_pair") if k in f), (2, "value"))
+        elif len(f) > col and f[0].isdigit():
+            try:
+                e, row = float(f[col]), f
+            except ValueError:
+                pass
+    nonfinite = []
+    if hdr and row and len(row) == len(hdr):
+        for k, v in zip(hdr, row):
+            try:
+                if not (math.isfinite(float(v)) and abs(float(v)) < 1e12):
+                    nonfinite.append(k)
+            except ValueError:
+                pass
+    finite = e is None or (math.isfinite(e) and abs(e) < 1e12 and not nonfinite)
     add("energy finite", finite,
-        "no energy parsed" if e is None else f"last value {e:.4g}")
+        "no energy parsed" if e is None else f"last {name} {e:.4g}"
+        + (f"; not finite or above 1e12: {', '.join(nonfinite)}" if nonfinite else ""))
 
     add("coordinates finite",
         all(all(math.isfinite(v) for v in a[2:]) for a in atoms),
         "all real" if atoms else "no atoms")
 
-    if len(box) == 3 and atoms:
+    if all(ax in box for ax in "xyz") and atoms and "tilt" in box:
+        # A triclinic box: an atom is inside when its fractional coordinates in
+        # the tilted cell lie within 0..1 (LAMMPS: x = xlo + a*lx + b*xy + c*xz,
+        # y = ylo + b*ly + c*yz, z = zlo + c*lz), give or take 1e-9: an atom on a
+        # face comes out about 1e-16 beyond 0 or 1 by rounding, and 1e-9 is 1e-7 A
+        # in a 100 A cell, far below any real displacement.
+        (xlo, xhi), (ylo, yhi), (zlo, zhi) = box["x"], box["y"], box["z"]
+        xy, xz, yz = box["tilt"]
+        margin = 1e-9
+
+        def frac(x, y, z):
+            c = (z - zlo) / (zhi - zlo)
+            b = (y - ylo - c * yz) / (yhi - ylo)
+            return (x - xlo - b * xy - c * xz) / (xhi - xlo), b, c
+        outside = sum(1 for a in atoms
+                      if any(not (-margin <= u <= 1.0 + margin) for u in frac(*a[2:])))
+        add("atoms inside the box", outside == 0,
+            "all inside" if outside == 0
+            else f"{outside} outside — LAMMPS will refuse to read this")
+    elif len(box) == 3 and atoms:
         outside = sum(1 for a in atoms
                       if any(not (box[ax][0] <= v <= box[ax][1])
                              for ax, v in zip("xyz", a[2:])))

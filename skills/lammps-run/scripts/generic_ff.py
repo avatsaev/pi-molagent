@@ -131,21 +131,26 @@ def write_data(m, out):
     for e, i in sorted(m["et"].items(), key=lambda kv: kv[1]):
         x, d = UFF.get(e, UFF["C"])
         A(f"{i} {d:.5f} {x * SIGMA_FROM_X:.5f}  # {e}")
-    A("\nBond Coeffs\n")
+    # A section without entries is left out: LAMMPS refuses an empty one.
+    if m["bt"]:
+        A("\nBond Coeffs\n")
     for (e1, e2), i in sorted(m["bt"].items(), key=lambda kv: kv[1]):
         r0 = COVALENT.get(e1, 0.76) + COVALENT.get(e2, 0.76)
         A(f"{i} {BOND_K:.1f} {r0:.4f}  # {e1}-{e2}")
-    A("\nAngle Coeffs\n")
+    if m["at"]:
+        A("\nAngle Coeffs\n")
     for (ec, hyb, _), i in sorted(m["at"].items(), key=lambda kv: kv[1]):
         A(f"{i} {ANGLE_K:.1f} {THETA.get(hyb, 109.5):.1f}  # {ec}.{hyb or '3'}")
     A("\nAtoms # full\n")
     for a in m["atoms"]:
         A(f"{a['id']} 1 {m['et'][a['el']]} 0.0 "
           f"{a['x']:.4f} {a['y']:.4f} {a['z']:.4f}")
-    A("\nBonds\n")
+    if m["blist"]:
+        A("\nBonds\n")
     for n, (t, a, b) in enumerate(m["blist"], 1):
         A(f"{n} {t} {a} {b}")
-    A("\nAngles\n")
+    if m["alist"]:
+        A("\nAngles\n")
     for n, (t, a, b, c) in enumerate(m["alist"], 1):
         A(f"{n} {t} {a} {b} {c}")
     Path(out).write_text("\n".join(L) + "\n")

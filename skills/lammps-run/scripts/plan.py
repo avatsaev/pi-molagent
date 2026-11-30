@@ -123,14 +123,31 @@ def emit_needs(outdir, lines):
     sys.exit(10)
 
 
+def own_copy(out, data, src):
+    """True when <data> is the copy that the earlier plan of <src> in <out> made, unchanged since:
+    its plan.json names <data> and <src>, and <data> still has the input hash it recorded."""
+    try:
+        p = json.loads((out / ".job" / "plan.json").read_text())
+        return (p.get("data") == str(data) and p["input"]["path"] == str(src)
+                and sha256_of(data) == p["input"]["sha256"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+
+
+def read_or_stop(src, net_charge, min_h_charge=None):
+    """The charge check's reading of a data file; a file it cannot read stops the plan."""
+    try:
+        return check_charges.check(str(src), net_charge, min_h_charge)
+    except check_charges.Unreadable as e:
+        die(2, f"ERROR: the data file cannot be read: {e}.",
+               "       Give a LAMMPS data file of atom_style full.")
+
+
 def charge_gate(src, net_charge, out, min_h_charge=None):
     """A data file with its own force field: its charges must be usable before a deck is written."""
     uncharged = ("Is that intended, a model without charges? (yes = re-run plan with --uncharged / "
                  "no = the charges were never assigned: fix the file first)")
-    try:
-        res = check_charges.check(str(src), net_charge, min_h_charge)
-    except check_charges.Unreadable as e:
-        emit_needs(out, [f"The charges cannot be read: {e}.", uncharged])
+    res = read_or_stop(src, net_charge, min_h_charge)
     print("\n".join(check_charges.report(res, src)))
     print("")
     failed = [label for label, status, _ in res["items"] if status == "FAIL"]
@@ -163,7 +180,7 @@ def main():
                     help="a LAMMPS settings file for this system; its styles and "
                          "fix lines replace the ones in molagent.json")
     ap.add_argument("--cpus", type=int, default=None,
-                    help="MPI ranks to run on. Asked for if not given.")
+                    help="MPI ranks to run on. Default: one per 200 atoms, 1 to 16.")
     ap.add_argument("--net-charge", type=int, default=0,
                     help="whole-number charge the system is meant to carry (default 0); only after the user "
                          "confirmed it")
@@ -201,9 +218,9 @@ def main():
         die(2, f"ERROR: no such file: {src}")
     src = src.resolve()
     out = Path(args.outdir).expanduser().resolve()
-    # Flat. A run directory holds the deck, the structure it reads, the job
-    # script and the result -- the four things a person opens. Bookkeeping lives
-    # in .job, logs in logs, and nothing else is created.
+    if " " in str(out):
+        die(2, f"ERROR: the output directory has a space in its path: {out}",
+               "       LAMMPS cannot read a deck that names it. Choose a folder without spaces.")
     # A run directory holds three files: the deck, the structure it reads, and
     # the job script. Bookkeeping goes in .job, which `ls` does not show, and
     # everything LAMMPS emits goes in results/. Nothing else is created here.
@@ -225,10 +242,12 @@ def main():
 
     ext = src.suffix.lower()
     is_structure = ext in (".mol2",)
-    if not is_structure and ext not in (".data", ".lmp"):
+    if not is_structure and ext not in (".data", ".lmp", ".lmps"):
         die(2, f"ERROR: unsupported input '{ext}'.",
-               "       Give a .mol2 (cleanup with a generic field) or a .data/.lmp",
+               "       Give a .mol2 (cleanup with a generic field) or a .data/.lmp/.lmps",
                "       carrying its own force field.")
+    if is_structure:
+        settings_src = None
 
     # A mol2 has no force field. For cleanup that is fine -- a generic one is
     # built from the topology. For dynamics it is not: running MD on invented
@@ -249,6 +268,8 @@ def main():
 
     if not is_structure and not args.uncharged:
         charge_gate(src, args.net_charge, out, args.min_h_charge)
+    elif not is_structure:
+        read_or_stop(src, args.net_charge)
 
     plan = {
         "schema": SCHEMA, "skill": "lammps-run", "config_path": cfg_path,
@@ -280,8 +301,13 @@ def main():
         plan["result"] = str(result / "relaxed.data")
         plan["steps"] = steps
     else:
-        # Named after what it came from, so the directory says what it holds.
-        data = work / src.name
+        # Named after what it came from, so the directory says what it holds; a
+        # space becomes _, since a read_data path cannot hold one.
+        data = work / src.name.replace(" ", "_")
+        if data.name != src.name and data.exists() and data.resolve() != src.resolve() \
+                and data.read_bytes() != src.read_bytes() and not own_copy(out, data, src):
+            die(2, f"ERROR: {data} exists and is another file;",
+                   f"       the copy of '{src.name}' would replace it. Choose another output folder.")
         if data.resolve() != src.resolve():
             shutil.copy(src, data)
         plan["data"] = str(data)
@@ -339,15 +365,28 @@ def main():
                 "the box collapses and the run usually dies in the electrostatics. "
                 "--mode nvt is the meaningful one for one molecule.")
 
+    # The deck's timestep is --timestep; a settings file's own timestep is named
+    # when it differs.
+    ts = (override or {}).get("styles", {}).get("timestep")
+    if ts is not None and not is_structure and args.mode in ("nvt", "npt"):
+        try:
+            same = float(ts) == args.timestep
+        except ValueError:
+            same = False
+        if not same:
+            alerts.append(
+                f"timestep: the settings file says {ts} fs, the deck uses {args.timestep} fs "
+                f"(--timestep). Re-run plan with --timestep {ts} to use the file's.")
+
     plan["alerts"] = alerts
 
     (work / "in.lammps").write_text(text)
     plan["deck"] = str(work / "in.lammps")
 
-    # CPU count is not defaulted. runner.local.ntasks is a site convenience, not
-    # a statement about this molecule, and the right number depends on system
-    # size and on what the queue will give -- too many ranks on a small system is
-    # slower than fewer, and asking for more than the allocation is a hard fail.
+    # runner.local.ntasks is a site convenience, not a statement about this
+    # molecule, and the right number depends on system size and on what the queue
+    # will give -- too many ranks on a small system is slower than fewer, and
+    # asking for more than the allocation is a hard fail.
     # A number, not a question. Roughly one rank per 200 atoms: below that the
     # communication costs more than the work. --cpus overrides it.
     if args.cpus is None:
