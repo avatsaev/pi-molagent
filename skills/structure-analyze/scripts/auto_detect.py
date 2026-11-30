@@ -15,6 +15,10 @@ count will not account for PBC-bond connectivity.
 
 import sys
 from collections import defaultdict, deque
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "structure-convert" / "scripts"))
+from molio import lammps_full  # noqa: E402
 
 
 # ============================================================
@@ -71,175 +75,40 @@ def atom_n_bonds(graph, atom_id):
 
 
 # ============================================================
-# LAMMPS DATA FILE PARSER (standalone, self-contained)
+# LAMMPS DATA FILE (structure-convert's molio.lammps_full)
 # ============================================================
 
 def parse_data_file(filename):
     """
-    Parse a LAMMPS data file into a structured dict.
-
-    Handles both VMD-commented Coeffs (# Pair Coeffs / # 1  E_C4)
-    and FF-applied uncommented Coeffs (Pair Coeffs / 1 0.07 3.55 # E_C4).
+    A LAMMPS data file as the dict the analysis works on, read with molio.lammps_full: atoms
+    {id: {mol, type_id, charge, x, y, z, comment}}, bonds/angles/dihedrals/impropers as tuples
+    (id, type, atom ids...), box, masses {type: mass text}, type names from the comments of Pair
+    Coeffs, else of Masses (VMD writes the same names in both), and the header type counts.
     """
-    with open(filename, 'r') as f:
-        lines = f.read().split('\n')
-
-    data = {
-        "header_line": lines[0],
-        "atoms": {},
-        "bonds": [],
-        "angles": [],
-        "dihedrals": [],
-        "impropers": [],
-        "box": {"xlo": 0, "xhi": 0, "ylo": 0, "yhi": 0, "zlo": 0, "zhi": 0,
-                "xy": 0, "xz": 0, "yz": 0},
-        "masses": {},
-        "atom_type_names": {},
-        "type_id_to_name": {},
-        "name_to_type_id": {},
-        "pair_coeffs_lines": [],
-        "bond_coeffs_lines": [],
-        "angle_coeffs_lines": [],
-        "dihedral_coeffs_lines": [],
-        "improper_coeffs_lines": [],
-        "masses_lines": [],
-        "n_atom_types": 0, "n_bond_types": 0, "n_angle_types": 0,
-        "n_dihedral_types": 0, "n_improper_types": 0,
-    }
-
-    # Header counts and box
-    for line in lines[1:20]:
-        s = line.strip()
-        if "atom types" in s:     data["n_atom_types"] = int(s.split()[0])
-        elif "bond types" in s:   data["n_bond_types"] = int(s.split()[0])
-        elif "angle types" in s:  data["n_angle_types"] = int(s.split()[0])
-        elif "dihedral types" in s: data["n_dihedral_types"] = int(s.split()[0])
-        elif "improper types" in s: data["n_improper_types"] = int(s.split()[0])
-        elif "xlo" in s:
-            p = s.split(); data["box"]["xlo"] = float(p[0]); data["box"]["xhi"] = float(p[1])
-        elif "ylo" in s:
-            p = s.split(); data["box"]["ylo"] = float(p[0]); data["box"]["yhi"] = float(p[1])
-        elif "zlo" in s:
-            p = s.split(); data["box"]["zlo"] = float(p[0]); data["box"]["zhi"] = float(p[1])
-        elif "xy" in s and "xz" in s:
-            p = s.split()
-            data["box"]["xy"] = float(p[0]); data["box"]["xz"] = float(p[1]); data["box"]["yz"] = float(p[2])
-
-    def find_section(name):
-        for i, line in enumerate(lines):
-            if line.strip().startswith(name):
-                return i
-        return None
-
-    def collect_section_lines(idx):
-        """Collect lines from section start until blank line (after data begins)."""
-        if idx is None:
-            return []
-        result = []
-        for i in range(idx, len(lines)):
-            result.append(lines[i])
-            if i > idx + 1 and not lines[i].strip():
-                break
-        return result
-
-    def extract_names_from_coeffs(raw_lines):
-        """Extract {type_id: name} from either commented or uncommented coeffs lines."""
-        names = {}
-        for line in raw_lines:
-            s = line.strip()
-            if s.startswith('#'):
-                # Commented format: '# 1  E_C4'
-                content = s.lstrip('#').strip()
-                parts = content.split()
-                if len(parts) >= 2 and parts[0].isdigit():
-                    names[int(parts[0])] = parts[1]
-            elif s and s[0].isdigit() and '#' in s:
-                # Uncommented format: '1 0.07 3.55 # E_C4'
-                tid = int(s.split()[0])
-                name = s.split('#')[1].strip()
-                names[tid] = name
-        return names
-
-    # Try both commented and uncommented section names
-    for prefix, key in [
-        ("Pair Coeffs", "pair_coeffs_lines"),
-        ("Bond Coeffs", "bond_coeffs_lines"),
-        ("Angle Coeffs", "angle_coeffs_lines"),
-        ("Dihedral Coeffs", "dihedral_coeffs_lines"),
-        ("Improper Coeffs", "improper_coeffs_lines"),
-    ]:
-        idx = find_section("# " + prefix)
-        if idx is None:
-            idx = find_section(prefix)
-        data[key] = collect_section_lines(idx)
-
-    # Pair Coeffs type names
-    pair_names = extract_names_from_coeffs(data["pair_coeffs_lines"])
-    data["atom_type_names"] = pair_names
-    data["type_id_to_name"] = dict(pair_names)
-    data["name_to_type_id"] = {v: k for k, v in pair_names.items()}
-
-    # Masses
-    idx = find_section("Masses")
-    data["masses_lines"] = collect_section_lines(idx)
-    for line in data["masses_lines"]:
-        s = line.strip()
-        if s and not s.startswith('#') and s.split()[0].isdigit():
-            parts = s.split()
-            data["masses"][int(parts[0])] = parts[1]
-            # If no pair coeffs names, get names from masses comments
-            if '#' in s:
-                tid = int(parts[0])
-                name = s.split('#')[1].strip()
-                if tid not in data["atom_type_names"]:
-                    data["atom_type_names"][tid] = name
-                    data["type_id_to_name"][tid] = name
-                    data["name_to_type_id"][name] = tid
-
-    # Atoms
-    idx = find_section("Atoms")
-    if idx is not None:
-        for i in range(idx + 1, len(lines)):
-            s = lines[i].strip()
-            if not s:
-                if data["atoms"]:
-                    break
-                continue
-            parts = s.split()
-            if len(parts) >= 7 and parts[0].isdigit():
-                aid = int(parts[0])
-                comment = s.split('#', 1)[1].strip() if '#' in s else ''
-                data["atoms"][aid] = {
-                    "mol": int(parts[1]), "type_id": int(parts[2]),
-                    "charge": parts[3],
-                    "x": float(parts[4]), "y": float(parts[5]), "z": float(parts[6]),
-                    "comment": comment,
-                }
-
-    # Topology
-    def parse_topo(section_name, n_ids):
-        idx = find_section(section_name)
-        if idx is None:
-            return []
-        entries = []
-        for i in range(idx + 1, len(lines)):
-            s = lines[i].strip()
-            if not s:
-                if entries:
-                    break
-                continue
-            parts = s.split()
-            if len(parts) >= (2 + n_ids) and parts[0].isdigit():
-                entries.append(tuple(int(p) for p in parts[:2 + n_ids]))
-            elif not parts[0].isdigit():
-                break
-        return entries
-
-    data["bonds"] = parse_topo("Bonds", 2)
-    data["angles"] = parse_topo("Angles", 3)
-    data["dihedrals"] = parse_topo("Dihedrals", 4)
-    data["impropers"] = parse_topo("Impropers", 4)
-
+    d = lammps_full.read(filename)
+    data = {"header_line": d.title, "atoms": {}, "box": {"xy": 0, "xz": 0, "yz": 0}, "masses": {},
+            "atom_type_names": {}, "type_id_to_name": {}, "name_to_type_id": {}}
+    for k in ("xlo xhi", "ylo yhi", "zlo zhi"):
+        lo, hi = (d.box.get(k) or [0, 0])[:2]
+        data["box"][k.split()[0]], data["box"][k.split()[1]] = lo, hi
+    if "xy xz yz" in d.box:
+        data["box"]["xy"], data["box"]["xz"], data["box"]["yz"] = d.box["xy xz yz"][:3]
+    for kind in ("atom", "bond", "angle", "dihedral", "improper"):
+        data[f"n_{kind}_types"] = d.header.get(f"{kind} types", 0)
+    names = {}
+    for sec in ("Pair Coeffs", "Masses"):
+        for tid, rest in d.coeffs(sec):
+            if "#" in rest and tid.isdigit() and int(tid) not in names:
+                names[int(tid)] = rest.split("#", 1)[1].strip()
+            if sec == "Masses" and tid.isdigit():
+                data["masses"][int(tid)] = rest.split("#")[0].split()[0]
+    data["atom_type_names"], data["type_id_to_name"] = dict(names), dict(names)
+    data["name_to_type_id"] = {v: k for k, v in names.items()}
+    for a in d.atoms:
+        data["atoms"][a.id] = {"mol": a.mol, "type_id": int(a.type), "charge": lammps_full.charge_text(a.q),
+                               "x": a.x, "y": a.y, "z": a.z, "comment": a.comment}
+    for sec, key in (("Bonds", "bonds"), ("Angles", "angles"), ("Dihedrals", "dihedrals"), ("Impropers", "impropers")):
+        data[key] = [(rid, int(t), *ids) for rid, t, ids, _ in d.rows(sec)]
     return data
 
 

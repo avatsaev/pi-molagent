@@ -85,7 +85,7 @@ Writes a text report `structure_report.txt` and a JSON file `structure.json` of 
 | steps 2, 3 and 5: `EXIT=1`, `ValueError: Unsupported extension: .<ext>` | as the `EXT=` row |
 | steps 2 to 5: `EXIT=1`, `FileNotFoundError` | check the path `<mol>` |
 | `can't open file` naming a script | `$MOLAGENT_PKG_ROOT` is not set or wrong: run inside pi, or set it to the package folder that holds this skill's SKILL.md |
-| step 2, 3 or 5: `EXIT=1` and any other `KeyError`, `IndexError` or `ValueError` traceback | STOP; the file is not a valid mol2 or `atom_style full` data file, or is cut short or edited (a 5-column atom line, a word in a number field): report the failing line; the file stays as it is |
+| step 2, 3 or 5: `EXIT=1` and any other `KeyError`, `IndexError`, `ValueError` or `DataError` traceback | STOP; the file is not a valid mol2 or `atom_style full` data file, or is cut short or edited (a 5-column atom line, a word in a number field): report the failing line; the file stays as it is |
 | steps 2, 3 and 5: `EXIT=2` and `usage:` | correct the option: `<max_ring_size>` is one integer |
 | step 3: `EXIT=0`, `Total rings:` higher by exactly `<large_rings>`, and every ring size added to `Ring sizes:` from 8 to `<max_ring_size>` | use `structure_report_ring<max_ring_size>.txt` |
 | step 3: `EXIT=0` and `diff` prints nothing | the raised cap found no new ring: keep `structure_report.txt`, tell the user, and ask the user to check the ring size |

@@ -30,6 +30,7 @@ HERE = Path(__file__).parent.resolve()
 sys.path.insert(0, str(HERE))
 
 import auto_detect  # noqa: E402
+from molio import fmt_mol2, read_text  # noqa: E402  (auto_detect put molio on the path)
 
 
 # ============================================================
@@ -75,34 +76,10 @@ def mol2_to_data_dict(path):
     Element/mass for each atom is inferred from SYBYL type. Atom type IDs are
     assigned one per unique element so auto_detect's mass-based classifier works.
     """
-    atoms = {}
-    bonds_raw = []
-    section = None
-    with open(path) as fh:
-        for line in fh:
-            s = line.rstrip('\n')
-            t = s.strip()
-            if t.startswith('@<TRIPOS>'):
-                section = t[len('@<TRIPOS>'):].strip()
-                continue
-            if not t:
-                continue
-            if section == 'ATOM':
-                p = t.split()
-                if len(p) >= 6 and p[0].isdigit():
-                    aid = int(p[0])
-                    name = p[1]
-                    x, y, z = float(p[2]), float(p[3]), float(p[4])
-                    sybyl = p[5]
-                    charge = p[8] if len(p) >= 9 else '0.0'
-                    atoms[aid] = {
-                        'name': name, 'sybyl': sybyl,
-                        'x': x, 'y': y, 'z': z, 'charge': charge,
-                    }
-            elif section == 'BOND':
-                p = t.split()
-                if len(p) >= 4 and p[0].isdigit():
-                    bonds_raw.append((int(p[0]), int(p[1]), int(p[2]), p[3]))
+    s = fmt_mol2.read(read_text(path), 1, path)      # the first MOLECULE record; a bad line stops it
+    atoms = {a.id: {"name": a.name, "sybyl": a.type, "x": a.x, "y": a.y, "z": a.z,
+                    "charge": str(a.q) if a.q is not None else "0.0"} for a in s.atoms}
+    bonds_raw = [(k, s.atoms[i].id, s.atoms[j].id, o) for k, (i, j, o) in enumerate(s.bonds, 1)]
 
     # Assign element to each atom
     elements = {}
