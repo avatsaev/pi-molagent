@@ -41,7 +41,7 @@ def add_skill_to_path(skill_name: str) -> None:
     -------
         from molagent_paths import add_skill_to_path
         add_skill_to_path("wrap-unwrap")
-        from io_lammps import read_lammps_data   # noqa: E402
+        from pbc_core import unwrap_atoms   # noqa: E402
     """
     import sys
     p = str(skill_scripts(skill_name))

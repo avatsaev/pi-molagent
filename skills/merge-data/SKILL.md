@@ -70,7 +70,7 @@ Writes `<output>`, one LAMMPS data file (atom_style full, orthorhombic box) with
 | `ValueError: empty file: <path>` (`EXIT=1`) | tell the user the file is empty; check the step that wrote it |
 | `ValueError: failed to parse Atoms line: …` (`EXIT=1`) | tell the user that line of the input cannot be read |
 | `FileNotFoundError` (`EXIT=1`) | ask the user for the right path |
-| `ModuleNotFoundError: No module named 'pbc_core'` or `'io_lammps'` (`EXIT=1`) | `merge_core.py` and `io_lammps_ext.py` read `pbc_core.py` and `io_lammps.py` of the wrap-unwrap skill: tell the user the package is incomplete |
+| `ModuleNotFoundError: No module named 'pbc_core'` or `'molio'` (`EXIT=1`) | `merge_core.py` reads `pbc_core.py` of the wrap-unwrap skill, `io_lammps_ext.py` structure-convert's `molio`: tell the user the package is incomplete |
 | `error: …` from the option parser (`EXIT=2`) | fix the command (Options) |
 | another traceback (`EXIT=1`) | report its last line |
 
