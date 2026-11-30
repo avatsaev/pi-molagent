@@ -64,7 +64,7 @@ try {
     const out = join(tmp, "names_w.pdb");
     const r = py([S("wrap.py"), inp, "-o", out]);
     assert(r.code === 0, `exit ${r.code} ${r.err.trim().split("\n").pop()}`);
-    const atomsOut = readFileSync(out, "utf8").split("\n").filter((l) => l.startsWith("ATOM"));
+    const atomsOut = readFileSync(out, "utf8").split("\n").filter((l) => /^(ATOM  |HETATM)/.test(l));
     const names = atomsOut.map((l) => l.slice(12, 16));
     assert(names[0] === "C101" && names[1] === " C2 ", `columns 13-16: ${JSON.stringify(names)}`);
     assert(atomsOut.every((l) => l.slice(17, 20) === "RNG"), "residue name moved");
@@ -108,7 +108,7 @@ try {
     const out = join(tmp, "br_u.pdb");
     const r = py([S("unwrap.py"), inp, "-o", out]);
     assert(r.code === 0 && /\(pdb, 1 bonds\)/.test(r.out), `exit ${r.code}: ${r.out.trim()} ${r.err.trim().split("\n").pop()}`);
-    const x = readFileSync(out, "utf8").split("\n").filter((l) => l.startsWith("ATOM")).map((l) => Number(l.slice(30, 38)));
+    const x = readFileSync(out, "utf8").split("\n").filter((l) => /^(ATOM  |HETATM)/.test(l)).map((l) => Number(l.slice(30, 38)));
     assert(Math.abs(x[1] - x[0]) < 10, `C-Br spans ${Math.abs(x[1] - x[0]).toFixed(2)} A`);
   });
 } finally {

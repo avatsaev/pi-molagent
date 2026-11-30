@@ -1,89 +1,72 @@
 #!/usr/bin/env python3
 """Validate that a structure file has an orthorhombic box (or no box info, which is also OK
-if user supplies --box CLI flag downstream).
+if user supplies --box CLI flag downstream). The box is read with structure-convert's molio.
 
 Exits 0 with "OK" on stdout if good. Exits 1 with reason on stderr if triclinic.
 
 Usage:
     python3 validate_box.py <file>
 """
-import sys, os, re
+import os, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import pbc_io  # noqa: E402
+from pbc_io import molio, fmt_pdb, fmt_xyz  # noqa: E402
+from molio import fmt_lammps  # noqa: E402
 
-def detect_format(path):
-    e = os.path.splitext(path)[1].lower().lstrip(".")
-    if e in ("data","lmp","lammps"): return "lammps"
-    if e == "xyz": return "xyz"
-    if e == "mol2": return "mol2"
-    if e == "pdb": return "pdb"
-    return None
 
 def main():
     if len(sys.argv) != 2:
         print("usage: python3 validate_box.py <file>", file=sys.stderr)
         sys.exit(2)
     path = sys.argv[1]
-    fmt = detect_format(path)
-    if fmt is None:
+    try:
+        fmt = pbc_io.detect_format(path)
+    except ValueError:
         print(f"ERROR: unknown file extension: {path}", file=sys.stderr)
         sys.exit(1)
+    text = molio.read_text(path)
 
     if fmt == "lammps":
-        # Scan header for xy xz yz tilt
-        with open(path) as f:
-            for ln in f:
-                s = ln.strip()
-                if any(s.startswith(x) for x in ("Atoms","Masses","Pair","Bond","Angle",
-                                                  "Dihedral","Improper","Velocities")):
-                    break
-                if "xy xz yz" in s:
-                    p = s.split()
-                    try:
-                        xy = float(p[0]); xz = float(p[1]); yz = float(p[2])
-                        if abs(xy) > 1e-9 or abs(xz) > 1e-9 or abs(yz) > 1e-9:
-                            print(f"TRICLINIC: xy={xy} xz={xz} yz={yz} (any nonzero -> triclinic)",
-                                  file=sys.stderr)
-                            sys.exit(1)
-                    except (ValueError, IndexError):
-                        print(f"WARN: could not parse tilt factors: {s!r}", file=sys.stderr)
-                        sys.exit(1)
+        tilt = next((ln for ln in text.split("\n") if "xy xz yz" in ln.split("#")[0]), None)
+        if tilt is not None:
+            try:
+                xy, xz, yz = fmt_lammps.parse(text)[2]["xy xz yz"][:3]
+            except (ValueError, IndexError, KeyError):
+                print(f"WARN: could not parse tilt factors: {tilt.strip()!r}", file=sys.stderr)
+                sys.exit(1)
+            if abs(xy) > 1e-9 or abs(xz) > 1e-9 or abs(yz) > 1e-9:
+                print(f"TRICLINIC: xy={xy} xz={xz} yz={yz} (any nonzero -> triclinic)", file=sys.stderr)
+                sys.exit(1)
         print("OK orthorhombic LAMMPS data")
-        sys.exit(0)
     elif fmt == "pdb":
-        # CRYST1 line cols 34-40, 41-47, 48-54 are alpha beta gamma
-        with open(path) as f:
-            for ln in f:
-                if ln.startswith("CRYST1"):
-                    al = float(ln[33:40]); be = float(ln[40:47]); ga = float(ln[47:54])
-                    if abs(al-90) > 1e-3 or abs(be-90) > 1e-3 or abs(ga-90) > 1e-3:
-                        print(f"TRICLINIC: alpha={al} beta={be} gamma={ga} (must be 90° each)",
-                              file=sys.stderr)
-                        sys.exit(1)
-                    print(f"OK orthorhombic PDB (a={ln[6:15].strip()} b={ln[15:24].strip()} c={ln[24:33].strip()})")
-                    sys.exit(0)
-        print("OK PDB (no CRYST1 record — caller must supply --box at wrap/unwrap step)")
-        sys.exit(0)
+        cell = fmt_pdb.read(text, -1, path).cell
+        if cell is None:
+            print("OK PDB (no CRYST1 record — caller must supply --box at wrap/unwrap step)")
+            sys.exit(0)
+        a, b, c, al, be, ga = cell.params()
+        if abs(al - 90) > 1e-3 or abs(be - 90) > 1e-3 or abs(ga - 90) > 1e-3:
+            print(f"TRICLINIC: alpha={round(al, 2)} beta={round(be, 2)} gamma={round(ga, 2)} (must be 90° each)",
+                  file=sys.stderr)
+            sys.exit(1)
+        print(f"OK orthorhombic PDB (a={a:.3f} b={b:.3f} c={c:.3f})")
     elif fmt == "xyz":
-        # Extended-xyz Lattice="..." — 9 floats, off-diagonals must be 0
-        with open(path) as f:
-            lines = f.read().splitlines()
-        if len(lines) < 2: print("ERROR: empty xyz", file=sys.stderr); sys.exit(1)
-        comment = lines[1]
-        m = re.search(r'Lattice="([^"]+)"', comment)
-        if m:
-            v = [float(x) for x in m.group(1).split()]
-            if len(v) == 9:
-                offs = [abs(v[1]), abs(v[2]), abs(v[3]), abs(v[5]), abs(v[6]), abs(v[7])]
-                if max(offs) > 1e-9:
-                    print(f"TRICLINIC: Lattice off-diagonals = {offs} (must be all zero)",
-                          file=sys.stderr)
-                    sys.exit(1)
-                print(f"OK orthorhombic xyz (Lx={v[0]} Ly={v[4]} Lz={v[8]})")
-                sys.exit(0)
-        print("OK xyz (no Lattice in comment — caller must supply --box at wrap/unwrap step)")
-        sys.exit(0)
-    elif fmt == "mol2":
+        if len(text.splitlines()) < 2:
+            print("ERROR: empty xyz", file=sys.stderr)
+            sys.exit(1)
+        cell = fmt_xyz.read(text, -1, path).cell
+        if cell is None:
+            print("OK xyz (no Lattice in comment — caller must supply --box at wrap/unwrap step)")
+            sys.exit(0)
+        v = cell.vectors
+        offs = [abs(v[i][j]) for i in range(3) for j in range(3) if i != j]
+        if max(offs) > 1e-9:
+            print(f"TRICLINIC: Lattice off-diagonals = {offs} (must be all zero)", file=sys.stderr)
+            sys.exit(1)
+        print(f"OK orthorhombic xyz (Lx={v[0][0]} Ly={v[1][1]} Lz={v[2][2]})")
+    else:
         print("OK mol2 (no box info in mol2 format — caller must supply --box at wrap/unwrap step)")
-        sys.exit(0)
+    sys.exit(0)
+
 
 if __name__ == "__main__":
     main()

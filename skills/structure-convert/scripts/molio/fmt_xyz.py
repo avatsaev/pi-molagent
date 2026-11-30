@@ -130,7 +130,8 @@ def write(s, padding=20.0):
     return "\n".join(out) + "\n", w, changes
 
 
-def write_extended(s, padding=20.0):
+def write_extended(s, padding=20.0, decimals=8):
+    """Positions with `decimals` decimals."""
     w = s.copy()
     changes = []
     _hydrogen(w, changes)
@@ -149,7 +150,7 @@ def write_extended(s, padding=20.0):
         head = 'Properties=%s pbc="F F F"' % props
     out = [str(len(w.atoms)), head]
     for a in w.atoms:
-        line = "%-3s %16.8f %16.8f %16.8f" % (a.el, a.x, a.y, a.z)
+        line = "%-3s %s" % (a.el, " ".join("%*.*f" % (8 + decimals, decimals, v) for v in (a.x, a.y, a.z)))
         if "charges" in w.carries:
             line += " %12s" % charge_text(a.q or 0.0)
         out.append(line)

@@ -31,7 +31,7 @@ Writes `<output>`, the input with every atom folded into the box (wrap) or with 
    awk '/^(ATOM|HETATM)/ && substr($0, 77, 2) !~ /[A-Za-z]/ {n++} END {print n + 0}' <input>
    ```
 
-   Above 0: tell the user that the output gives these atoms elements guessed from their names, wrong for some two-letter elements (`references/formats.md`).
+   Above 0: tell the user that these atoms get elements guessed from their names (`references/formats.md`).
 2. Choose. The user asks to unwrap, to make the molecules whole, to remove the jumps across the box, or for centre-of-mass analysis: step 4. The user asks to wrap or to fold the atoms into the box: step 3. A LAMMPS file without image flags, or with wrong ones, that needs them: step 4, then step 3 on its output. Neither or both asked: ask the user "wrap or unwrap?" and wait. Ask for `<output>` when the request names none. What each format reads and writes: `references/formats.md`.
 3. Wrap:
 
@@ -68,12 +68,15 @@ Writes `<output>`, the input with every atom folded into the box (wrap) or with 
 | `WRAP done: <input> -> <output> (<format>)` (exit 0) | report `<output>` |
 | `UNWRAP done: <input> -> <output> (LAMMPS, <n> bonds, <m> bonded atoms)` or `(<format>, <n> bonds)` (exit 0) | check `<n>` as step 4 says, then report |
 | `0 bonds` in that line | nothing was made whole: a LAMMPS file without `Bonds`, single atoms, or mol2 `BOND` lines that name absent atoms; for an xyz or pdb give `--bonds <bonds_file>` |
+| `NOTE: <n> bonds name atoms that are not in the file; they are left out` | tell the user these mol2 `BOND` lines were left out, so their atoms are not joined |
+| `NOTE: elements of <n> atoms guessed from their names …` or `… read from labels that are not plain element symbols` | tell the user the elements, used by the bond search, come from the names or labels (`references/formats.md`) |
+| `NOTE: NEED_ELEMENTS: names read as one element but also an element of their own: <names>` | tell the user these names were read as the two-letter element (`FE1` as Fe); a wrong reading changes the bonds found: give the file with its element column filled |
+| another `NOTE: …` (exit 0) | report it with `<output>` |
 | `box required for <format>` (exit 1) | ask the user for the box; rerun the step with `--box` |
 | `unwrap I2 violation: bond (<i>,<j>) dim=<d> …` (exit 1) | the bond of the atoms at positions `<i>` and `<j>` (counted from 0 in the file's atom order) stays longer than half the box along axis `<d>` (0 is x): ask the user whether the structure is a crystal or a chain bonded to its own periodic image, and wait; yes: rerun step 4 with `--no-strict`; no: tell the user the bonds or the positions are wrong |
 | `NotImplementedError: triclinic …` (exit 1) | as `TRICLINIC` |
-| `NotImplementedError: Only atom_style full is supported` (exit 1) | tell the user the Atoms lines must read `id mol type q x y z` with or without `ix iy iz` |
-| `ValueError: Bond references atom ID not in Atoms section` (exit 1) | tell the user the Bonds section names atoms that are not in Atoms |
-| `ValueError: non-numeric serial in PDB` (exit 1) | tell the user to renumber the atoms below 100000, or to give the structure as LAMMPS data or xyz |
+| `DataError: Atoms line with <n> values; atom_style full has 7, or 10 with image flags` or `DataError: atom_style <style>; this reader takes atom_style full` (exit 1) | tell the user the Atoms lines must read `id mol type q x y z` with or without `ix iy iz` |
+| `DataError: Bonds line <n> names atom <m>, which is not in Atoms` (exit 1) | tell the user the Bonds section names atoms that are not in Atoms |
 | `error: argument --box-lo: expected one argument` (exit 2) | write the corners with `=`: `--box-lo=<ax,ay,az> --box-hi=<bx,by,bz>` |
 | another `error:` from the option parser (exit 2) | fix the command: `-o <output>` is required, and `wrap.py` takes no `--bonds` |
 | another traceback (exit 1) | report its last line |
@@ -107,7 +110,6 @@ Both keep the atoms in their order with their ids, names, types and charges, the
 | write another format (a PDB or mol2 with elements, for a viewer) | structure-convert on `<output>` |
 | keep molecules that touch next to each other (a stack of chains); each molecule is made whole on its own | — |
 | LAMMPS atom styles other than full | — |
-| PDB serials of 100000 and more (hybrid-36, past the 5 digits of the serial column) | LAMMPS data or xyz |
 | change the bonds of a LAMMPS file | its Bonds section |
 | make whole a molecule whose atoms are in no `CONECT` bond of a pdb that has `CONECT` | unwrap a copy without the `CONECT` lines, `grep -v '^CONECT' "<input>" > "<copy>"` with a `<copy>` that ends in `.pdb`: all its bonds then come from the distances, so a water or an ion closer to a molecule than a bond length is bonded to it and written next to it; the output has no `CONECT` |
 | pick, merge or pack molecules | extract-molecules, merge-data, solvent-pack |

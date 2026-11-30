@@ -52,7 +52,22 @@ def _sections(lines):
     return sec
 
 
-def read(text, frame=-1, path=None):
+def molecule_record(text, frame=-1):
+    """The lines of a MOLECULE record's header as written, from the line after @<TRIPOS>MOLECULE to
+    the next section, for `write(..., molecule=...)`."""
+    recs = _records(text)
+    k = len(recs) - 1 if frame == -1 else frame - 1
+    out = []
+    for line in recs[k][1:] if 0 <= k < len(recs) else []:
+        if line.startswith("@<TRIPOS>"):
+            break
+        out.append(line)
+    return out
+
+
+def read(text, frame=-1, path=None, dangling="error"):
+    """dangling: "error" refuses a bond that names an atom the file lacks; "drop" leaves it out
+    with a note."""
     recs = _records(text)
     if not recs:
         raise ValueError("no @<TRIPOS>MOLECULE record")
@@ -101,16 +116,22 @@ def read(text, frame=-1, path=None):
         if a.id in index:
             raise ValueError("atom id %d appears twice" % a.id)
         index[a.id] = i
+    dropped = 0
     for ln in sec.get("BOND", []):
         p = ln.split()
         if len(p) < 4:
             continue
         i, j = int(p[1]), int(p[2])
         if i not in index or j not in index:
-            raise ValueError("bond %s names an atom that is not in the file" % p[0])
+            if dangling != "drop":
+                raise ValueError("bond %s names an atom that is not in the file" % p[0])
+            dropped += 1
+            continue
         order = p[3].lower()
         s.bonds.append((index[i], index[j], order if order in ORDERS else "un"))
     s.carries |= {"bonds", "orders"}
+    if dropped:
+        s.notes.append("%d bonds name atoms that are not in the file; they are left out" % dropped)
     crys = sec.get("CRYSIN", [])
     if crys:
         p = crys[0].split()
@@ -121,8 +142,10 @@ def read(text, frame=-1, path=None):
     return s
 
 
-def write(s, padding=20.0, decimals=4):
-    """Atom positions with `decimals` decimals (4, or more for a file that keeps finer ones)."""
+def write(s, padding=20.0, decimals=4, molecule=None):
+    """Atom positions with `decimals` decimals (4, or more for a file that keeps finer ones).
+    molecule: the MOLECULE header lines to write as read (molecule_record); its atom and bond
+    counts are set to the ones written."""
     w = s.copy()
     changes = []
     if w.cell is not None:
@@ -148,9 +171,15 @@ def write(s, padding=20.0, decimals=4):
         w.bonds = [(i, j, "un") for i, j, _ in w.bonds]
     w.carries |= {"ids", "names", "types", "residues"}
     w.carries &= CARRIES
-    lines = ["@<TRIPOS>MOLECULE", (w.title or "molecule").split("\n")[0] or "molecule",
-             " %d %d 0 0 0" % (len(w.atoms), len(w.bonds)), "SMALL",
-             "USER_CHARGES" if "charges" in w.carries else "NO_CHARGES", "", "@<TRIPOS>ATOM"]
+    if molecule is not None:
+        head = list(molecule)
+        if len(head) > 1 and head[1].split()[:2] != [str(len(w.atoms)), str(len(w.bonds))]:
+            head[1] = " ".join([str(len(w.atoms)), str(len(w.bonds))] + head[1].split()[2:])
+        lines = ["@<TRIPOS>MOLECULE"] + head + ["@<TRIPOS>ATOM"]
+    else:
+        lines = ["@<TRIPOS>MOLECULE", (w.title or "molecule").split("\n")[0] or "molecule",
+                 " %d %d 0 0 0" % (len(w.atoms), len(w.bonds)), "SMALL",
+                 "USER_CHARGES" if "charges" in w.carries else "NO_CHARGES", "", "@<TRIPOS>ATOM"]
     charges = "charges" in w.carries
     for a in w.atoms:
         xyz = " ".join("%*.*f" % (6 + decimals, decimals, v) for v in (a.x, a.y, a.z))
