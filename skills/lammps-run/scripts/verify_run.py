@@ -15,33 +15,22 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(HERE.parents[1] / "structure-convert" / "scripts"))
+from molio import fmt_lammps, lammps_full  # noqa: E402
 
 
 def read_data_atoms(path):
-    """[(id, type, x, y, z)] plus the box, from a LAMMPS data file; box["tilt"] = (xy, xz, yz)
-    of a triclinic box."""
-    txt = Path(path).read_text(errors="replace")
-    box = {}
-    for ax in "xyz":
-        m = re.search(rf"^\s*(\S+)\s+(\S+)\s+{ax}lo\s+{ax}hi", txt, re.M)
-        if m:
-            box[ax] = (float(m.group(1)), float(m.group(2)))
-    m = re.search(r"^\s*(\S+)\s+(\S+)\s+(\S+)\s+xy\s+xz\s+yz", txt, re.M)
-    if m:
-        box["tilt"] = tuple(float(v) for v in m.groups())
-    m = re.search(r"^\s*Atoms.*$", txt, re.M)
+    """[(id, type, x, y, z)] plus the box, from a LAMMPS data file (molio's section parser, so that a file
+    whose topology does not add up still gives its atoms); box["tilt"] = (xy, xz, yz) of a triclinic box."""
+    _, _, raw, secs = fmt_lammps.parse(Path(path).read_text(errors="replace"))
+    box = {k[0]: tuple(raw[k][:2]) for k in ("xlo xhi", "ylo yhi", "zlo zhi") if k in raw}
+    if "xy xz yz" in raw:
+        box["tilt"] = tuple(raw["xy xz yz"][:3])
     atoms = []
-    if m:
-        stop = re.compile(r"^\s*[A-Z][A-Za-z ]*\s*$")
-        for line in txt[m.end():].splitlines():
-            s = line.split("#")[0].strip()
-            if not s:
-                continue
-            if stop.match(line):
-                break
-            f = s.split()
-            if len(f) >= 7 and f[0].isdigit():
-                atoms.append((int(f[0]), int(f[2]), float(f[4]), float(f[5]), float(f[6])))
+    for data, _ in secs.get("Atoms", ("", []))[1]:
+        f = data.split()
+        if len(f) >= 7 and f[0].isdigit():
+            atoms.append((int(f[0]), int(f[2]), float(f[4]), float(f[5]), float(f[6])))
     return atoms, box
 
 
@@ -66,7 +55,14 @@ def main():
         report(checks, out, res)
         return 1
 
-    atoms, box = read_data_atoms(res)
+    try:
+        lammps_full.read(res)
+    except (lammps_full.DataError, ValueError) as e:
+        add("result reads as atom_style full", False, str(e))
+    try:
+        atoms, box = read_data_atoms(res)
+    except ValueError:
+        atoms, box = [], {}
     add("atom count", len(atoms) == plan["atoms"],
         f"{len(atoms)} out, {plan['atoms']} in")
 

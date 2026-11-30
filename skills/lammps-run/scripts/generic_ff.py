@@ -31,6 +31,10 @@ import sys
 from collections import defaultdict
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "structure-convert" / "scripts"))
+from molio import lammps_full  # noqa: E402
+from molio.mol2_rows import rows as mol2_rows  # noqa: E402
+
 COVALENT = {"H": 0.31, "B": 0.84, "C": 0.76, "N": 0.71, "O": 0.66, "F": 0.57,
             "SI": 1.11, "P": 1.07, "S": 1.05, "CL": 1.02, "BR": 1.20, "I": 1.39}
 MASS = {"H": 1.008, "B": 10.811, "C": 12.011, "N": 14.007, "O": 15.999,
@@ -49,27 +53,12 @@ THETA = {"3": 109.5, "2": 120.0, "AR": 120.0, "1": 180.0, "PL3": 120.0}
 
 
 def parse_mol2(path):
-    atoms, bonds, mode = [], [], None
-    for line in Path(path).read_text(errors="replace").splitlines():
-        t = line.strip()
-        if t.startswith("@<TRIPOS>ATOM"):
-            mode = "a"; continue
-        if t.startswith("@<TRIPOS>BOND"):
-            mode = "b"; continue
-        if t.startswith("@<TRIPOS>"):
-            mode = None; continue
-        if not t or mode is None:
-            continue
-        f = t.split()
-        if mode == "a" and len(f) >= 6 and f[0].isdigit():
-            sy = f[5]
-            atoms.append({"id": int(f[0]), "sybyl": sy,
-                          "el": sy.split(".")[0].upper(),
-                          "hyb": (sy.split(".")[1].upper() if "." in sy else ""),
-                          "x": float(f[2]), "y": float(f[3]), "z": float(f[4])})
-        elif mode == "b" and len(f) >= 4 and f[0].isdigit():
-            bonds.append((int(f[1]), int(f[2])))
-    return atoms, bonds
+    """The atoms (id, SYBYL type, element and hybridisation from it, position) and bonds of a mol2."""
+    rows, bonds = mol2_rows(path)
+    atoms = [{"id": r["id"], "sybyl": r["type"], "el": r["type"].split(".")[0].upper(),
+              "hyb": (r["type"].split(".")[1].upper() if "." in r["type"] else ""),
+              "x": r["x"], "y": r["y"], "z": r["z"]} for r in rows]
+    return atoms, [(r["a"], r["b"]) for r in bonds]
 
 
 def build(mol2):
@@ -113,47 +102,29 @@ def build(mol2):
 
 
 def write_data(m, out):
-    L = []
-    A = L.append
-    A("Generic cleanup force field -- geometry only, never a deliverable\n")
-    A(f"{len(m['atoms'])} atoms")
-    A(f"{len(m['blist'])} bonds")
-    A(f"{len(m['alist'])} angles")
-    A(f"{len(m['et'])} atom types")
-    A(f"{len(m['bt'])} bond types")
-    A(f"{len(m['at'])} angle types\n")
-    for k in "xyz":
-        A(f"{m['lo'][k]:.4f} {m['hi'][k]:.4f} {k}lo {k}hi")
-    A("\nMasses\n")
-    for e, i in sorted(m["et"].items(), key=lambda kv: kv[1]):
-        A(f"{i} {MASS.get(e, 12.011):.4f}  # {e}")
-    A("\nPair Coeffs\n")
-    for e, i in sorted(m["et"].items(), key=lambda kv: kv[1]):
-        x, d = UFF.get(e, UFF["C"])
-        A(f"{i} {d:.5f} {x * SIGMA_FROM_X:.5f}  # {e}")
-    # A section without entries is left out: LAMMPS refuses an empty one.
+    """The cleanup data file, through molio.lammps_full; positions and box with 4 decimals."""
+    f4 = lambda v: float(f"{v:.4f}")
+    d = lammps_full.DataFile()
+    d.title = "Generic cleanup force field -- geometry only, never a deliverable"
+    d.header = {"bonds": 0, "angles": 0, "atom types": len(m["et"]), "bond types": len(m["bt"]),
+                "angle types": len(m["at"])}
+    d.box = {f"{k}lo {k}hi": [f4(m["lo"][k]), f4(m["hi"][k])] for k in "xyz"}
+    types = sorted(m["et"].items(), key=lambda kv: kv[1])
+    d.set_lines("Masses", [f"{i} {MASS.get(e, 12.011):.4f}  # {e}" for e, i in types])
+    d.set_lines("Pair Coeffs", [f"{i} {UFF.get(e, UFF['C'])[1]:.5f} {UFF.get(e, UFF['C'])[0] * SIGMA_FROM_X:.5f}  # {e}"
+                                for e, i in types])
+    # a section without entries is left out: LAMMPS refuses an empty one
     if m["bt"]:
-        A("\nBond Coeffs\n")
-    for (e1, e2), i in sorted(m["bt"].items(), key=lambda kv: kv[1]):
-        r0 = COVALENT.get(e1, 0.76) + COVALENT.get(e2, 0.76)
-        A(f"{i} {BOND_K:.1f} {r0:.4f}  # {e1}-{e2}")
+        d.set_lines("Bond Coeffs", [f"{i} {BOND_K:.1f} {COVALENT.get(e1, 0.76) + COVALENT.get(e2, 0.76):.4f}  # {e1}-{e2}"
+                                    for (e1, e2), i in sorted(m["bt"].items(), key=lambda kv: kv[1])])
     if m["at"]:
-        A("\nAngle Coeffs\n")
-    for (ec, hyb, _), i in sorted(m["at"].items(), key=lambda kv: kv[1]):
-        A(f"{i} {ANGLE_K:.1f} {THETA.get(hyb, 109.5):.1f}  # {ec}.{hyb or '3'}")
-    A("\nAtoms # full\n")
-    for a in m["atoms"]:
-        A(f"{a['id']} 1 {m['et'][a['el']]} 0.0 "
-          f"{a['x']:.4f} {a['y']:.4f} {a['z']:.4f}")
-    if m["blist"]:
-        A("\nBonds\n")
-    for n, (t, a, b) in enumerate(m["blist"], 1):
-        A(f"{n} {t} {a} {b}")
-    if m["alist"]:
-        A("\nAngles\n")
-    for n, (t, a, b, c) in enumerate(m["alist"], 1):
-        A(f"{n} {t} {a} {b} {c}")
-    Path(out).write_text("\n".join(L) + "\n")
+        d.set_lines("Angle Coeffs", [f"{i} {ANGLE_K:.1f} {THETA.get(hyb, 109.5):.1f}  # {ec}.{hyb or '3'}"
+                                     for (ec, hyb, _), i in sorted(m["at"].items(), key=lambda kv: kv[1])])
+    d.atoms = [lammps_full.Atom(a["id"], 1, m["et"][a["el"]], 0.0, f4(a["x"]), f4(a["y"]), f4(a["z"]))
+               for a in m["atoms"]]
+    d.set_rows("Bonds", [(n, t, [a, b], "") for n, (t, a, b) in enumerate(m["blist"], 1)])
+    d.set_rows("Angles", [(n, t, [a, b, c], "") for n, (t, a, b, c) in enumerate(m["alist"], 1)])
+    lammps_full.write(d, out)
 
 
 def pair_info(m):
