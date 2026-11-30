@@ -2,24 +2,27 @@
 """Extract specific molecules from a LAMMPS atom_style full data file.
 
 Usage:
-    python3 extract.py <input.data> -m M1,M2,... -o <output.data> [--keep-original-ids]
+    python3 extract.py <input.data> -m M1,M2,... -o <output.data> [--keep-original-ids] [--drop-velocities]
 
 By default:
-    - Selected atoms are renumbered chain-grouped: first selected mol becomes
-      atoms 1..N_per_mol, second 2*N_per_mol+1..2*N_per_mol, etc. (assuming
-      uniform mol size). If mols have non-uniform sizes, atoms are still
-      renumbered contiguously in the order mols appear in -m.
+    - Selected atoms are renumbered chain-grouped: the first selected mol becomes
+      atoms 1..N1, the second N1+1..N1+N2, etc., in the order mols appear in -m;
+      inside a mol, in the order of the input atom IDs. Each mol ID once in -m.
     - Mol IDs renumbered 1..K where K = number of selected mols.
     - Bonds/angles/dihedrals/impropers filtered to those entirely within the
       selection; atom refs remapped.
-    - Pair/Bond/Angle/Dihedral/Improper Coeffs preserved as-is (unused types
-      harmless for LAMMPS).
-    - Box dimensions preserved.
+    - Masses, every Coeffs section and the Type Labels sections preserved as-is
+      (unused types harmless for LAMMPS).
+    - Box dimensions and the xy xz yz tilt line preserved.
     - Image flags preserved verbatim from input (caller must ensure input has
       valid image flags; use wrap-unwrap skill first if not sure).
+    - Charges written exactly: 6 decimals when they give the charge exactly, else the shortest exact form;
+      the box, the tilt and the coordinates the same way with 10 decimals.
 
 --keep-original-ids: atoms/mols keep their input IDs (only filtering happens).
 --net-charge Q: whole-number charge the selection is meant to carry (default 0; only after the user confirmed it).
+--drop-velocities: write the output without the input's Velocities section (only after the user agreed). An input
+with a Velocities section and no --drop-velocities: NEED lines, exit 10, nothing written.
 
 The output goes through the charge gate (lib/check_charges.py): every molecule and the whole selection must add up
 to a whole number, the selection to --net-charge, and H/O/F charges must have their physical sign.
@@ -37,9 +40,10 @@ def parse(path):
            "n_dihedrals": 0, "n_impropers": 0,
            "n_atom_types": 0, "n_bond_types": 0, "n_angle_types": 0,
            "n_dihedral_types": 0, "n_improper_types": 0,
-           "box": [(0.0, 0.0)] * 3,
+           "box": [(0.0, 0.0)] * 3, "tilt": None,
            "sections": {}}
-    SECTIONS = {"Masses", "Pair Coeffs", "Bond Coeffs", "Angle Coeffs",
+    SECTIONS = {"Atom Type Labels", "Bond Type Labels", "Angle Type Labels",
+                "Dihedral Type Labels", "Improper Type Labels", "Masses", "Pair Coeffs", "Bond Coeffs", "Angle Coeffs",
                 "Dihedral Coeffs", "Improper Coeffs", "Atoms", "Bonds", "Angles",
                 "Dihedrals", "Impropers", "Velocities",
                 "PairIJ Coeffs", "BondBond Coeffs", "BondAngle Coeffs",
@@ -61,7 +65,7 @@ def parse(path):
     i = 1
     # Header
     while i < len(lines):
-        s = lines[i].strip()
+        s = " ".join(lines[i].split("#", 1)[0].split())
         if not s: i += 1; continue
         if is_section_header(s): break
         for kw, key in (("atoms", "n_atoms"), ("bonds", "n_bonds"), ("angles", "n_angles"),
@@ -78,12 +82,15 @@ def parse(path):
             if tag in s:
                 p = s.split()
                 out["box"][di] = (float(p[0]), float(p[1]))
+        if "xy xz yz" in s:
+            p = s.split()
+            out["tilt"] = (float(p[0]), float(p[1]), float(p[2]))
         i += 1
 
     # Sections
     cur = None; buf = []
     while i < len(lines):
-        s = lines[i].strip()
+        s = " ".join(lines[i].split())
         sh = is_section_header(s)
         if sh is not None:
             if cur is not None: out["sections"][cur] = buf
@@ -165,8 +172,9 @@ def extract(data, select_mols, keep_original_ids=False):
             try:
                 etype = int(p[1])
                 old_refs = [int(x) for x in p[2:2 + n_atom_refs]]
-            except (ValueError, IndexError):
-                continue
+                if len(old_refs) != n_atom_refs: raise IndexError("too few atom ids")
+            except (ValueError, IndexError) as e:
+                raise ValueError(f"failed to parse {section_name} line {ln!r}: {e}")
             if any(r not in selected_old_ids for r in old_refs): continue
             new_refs = [atom_remap[r] for r in old_refs]
             new_id += 1
@@ -183,8 +191,8 @@ def extract(data, select_mols, keep_original_ids=False):
         p = s.split()
         try:
             bt = int(p[1]); i = int(p[2]); j = int(p[3])
-        except (ValueError, IndexError):
-            continue
+        except (ValueError, IndexError) as e:
+            raise ValueError(f"failed to parse Bonds line {ln!r}: {e}")
         if i not in selected_old_ids or j not in selected_old_ids: continue
         new_bid += 1
         new_i = atom_remap[i]; new_j = atom_remap[j]
@@ -208,6 +216,7 @@ def extract(data, select_mols, keep_original_ids=False):
         "n_dihedral_types": data["n_dihedral_types"],
         "n_improper_types": data["n_improper_types"],
         "box": data["box"],
+        "tilt": data["tilt"],
         "atoms": new_atoms,
         "bonds": bonds_out,
         "angles": angles_out,
@@ -215,6 +224,12 @@ def extract(data, select_mols, keep_original_ids=False):
         "impropers": impropers_out,
         "src_sections": data["sections"],
     }
+
+
+def num(v):
+    """10 decimals when they give the number exactly, else the shortest exact form"""
+    s = f"{v:.10f}"
+    return s if float(s) == v else repr(v)
 
 
 def write(out, path):
@@ -235,10 +250,16 @@ def write(out, path):
         f.write("\n")
         for tag, di in (("xlo xhi", 0), ("ylo yhi", 1), ("zlo zhi", 2)):
             lo, hi = out["box"][di]
-            f.write(f"{lo:.10f} {hi:.10f} {tag}\n")
+            f.write(f"{num(lo)} {num(hi)} {tag}\n")
+        if out["tilt"] is not None:
+            xy, xz, yz = out["tilt"]
+            f.write(f"{num(xy)} {num(xz)} {num(yz)} xy xz yz\n")
         f.write("\n")
-        for sec in ("Masses", "Pair Coeffs", "Bond Coeffs", "Angle Coeffs",
-                    "Dihedral Coeffs", "Improper Coeffs"):
+        for sec in ("Atom Type Labels", "Bond Type Labels", "Angle Type Labels", "Dihedral Type Labels",
+                    "Improper Type Labels", "Masses", "Pair Coeffs", "PairIJ Coeffs", "Bond Coeffs",
+                    "Angle Coeffs", "Dihedral Coeffs", "Improper Coeffs", "BondBond Coeffs", "BondAngle Coeffs",
+                    "MiddleBondTorsion Coeffs", "EndBondTorsion Coeffs", "AngleTorsion Coeffs",
+                    "AngleAngleTorsion Coeffs", "BondBond13 Coeffs", "AngleAngle Coeffs"):
             if sec in out["src_sections"]:
                 f.write(f"{sec}\n\n")
                 for ln in out["src_sections"][sec]:
@@ -247,8 +268,12 @@ def write(out, path):
         # Atoms
         f.write("Atoms # full\n\n")
         for a in out["atoms"]:
-            line = (f"{a['id']} {a['mol']} {a['type']} {a['q']:.6f} "
-                    f"{a['x']:.10f} {a['y']:.10f} {a['z']:.10f} "
+            # 6 decimals when they give the charge exactly, else the shortest exact form
+            q = f"{a['q']:.6f}"
+            if float(q) != a["q"]:
+                q = repr(a["q"])
+            line = (f"{a['id']} {a['mol']} {a['type']} {q} "
+                    f"{num(a['x'])} {num(a['y'])} {num(a['z'])} "
                     f"{a['ix']} {a['iy']} {a['iz']}")
             if a.get("comment"):
                 line += "  " + a["comment"]
@@ -277,6 +302,8 @@ def main():
     ap.add_argument("-o", "--output", required=True, help="output LAMMPS data file")
     ap.add_argument("--keep-original-ids", action="store_true",
                     help="preserve original atom/mol IDs (default: renumber chain-grouped 1..N)")
+    ap.add_argument("--drop-velocities", action="store_true",
+                    help="write the output without the input's Velocities section (only after the user agreed)")
     ap.add_argument("--net-charge", type=int, default=0,
                     help="whole-number charge the selection is meant to carry (default 0; only after the user "
                          "confirmed it)")
@@ -285,8 +312,16 @@ def main():
     args = ap.parse_args()
 
     select_mols = [int(x.strip()) for x in args.mols.split(",")]
+    if len(set(select_mols)) != len(select_mols):
+        ap.error(f"-m lists a molecule id more than once: {args.mols}")
+    if os.path.exists(args.output) and os.path.exists(args.input) and os.path.samefile(args.input, args.output):
+        ap.error(f"-o names the input file: {args.output}")
     data = parse(args.input)
     out = extract(data, select_mols, keep_original_ids=args.keep_original_ids)
+    if "Velocities" in data["sections"] and not args.drop_velocities:
+        print("NEED: The input has a Velocities section; the output will have no velocities.")
+        print("NEED: Proceed? (yes = re-run with --drop-velocities / no = stop)")
+        return 10
     write(out, args.output)
 
     print(f"EXTRACT done: {args.input} -> {args.output}")

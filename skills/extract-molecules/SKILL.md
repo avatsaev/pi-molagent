@@ -1,187 +1,142 @@
 ---
 name: extract-molecules
-description: Extract a chosen subset of molecules (selected by mol ID) from a LAMMPS `atom_style full` data file and write a new data file containing only those molecules. Renumbers atom IDs chain-grouped (mol 1 = 1..N, mol 2 = N+1..2N, ...) and mol IDs 1..K in selection order, filters bonds/angles/dihedrals/impropers to the selection and remaps their atom references, and copies Masses/Coeffs/box/image flags/inline atom comments verbatim. Use when the user says "extract chains", "keep only molecules 2,3,6", "pull 5 chains out of the bulk system", "drop the solvent and keep the polymer", "make a polymer-only data file", "subset of a LAMMPS data file", or needs contiguous chain-grouped atom IDs for Colvars `atomNumbersRange`.
+description: Write a LAMMPS atom_style full data file that holds only the molecules chosen by molecule id, with atom ids renumbered molecule by molecule, molecule ids 1..K in the order chosen and the bonds, angles, dihedrals and impropers inside them remapped; Masses, every Coeffs section, box, image flags and atom comments kept. Use when the user says extract chains, keep only molecules 2,3,6, pull 5 chains out of the bulk system, drop the solvent and keep the polymer, make a polymer-only data file, take a subset of a LAMMPS data file, or needs contiguous atom ids per chain for Colvars atomNumbersRange.
 ---
 
 # extract-molecules
 
-Produces one LAMMPS `atom_style full` data file containing only the selected mol IDs, with atom IDs renumbered 1..N grouped chain-by-chain and mol IDs renumbered 1..K in the order the user listed them. Pure Python 3 stdlib; runs locally, no scheduler needed for the extraction itself.
+Writes `<output>`: the molecules of `<input>` listed in `<mols>`, with atom ids 1..N molecule by molecule and molecule ids 1..K in the order of `<mols>`.
 
-## When to use
+## Inputs
 
-- User asks to keep N of M molecules/chains from a bulk data file (e.g. "5 of the 10 chains").
-- User asks to strip solvent from a polymer+solvent data file by mol ID.
-- User needs mol IDs 1..K with contiguous chain-grouped atom IDs (Colvars `atomNumbersRange`, group definitions, per-chain fixes).
-- Do NOT use for these — hand off instead:
-  - Combining two data files into one -> `merge-data`.
-  - Deleting molecules by distance/overlap rather than by mol ID -> `merge-data`.
-  - Fixing/creating image flags, making molecules whole, wrapping into the box -> `wrap-unwrap`.
-  - Adding or packing new copies of a molecule -> `solvent-pack`.
-  - Selecting by atom ID, atom type, element, or a spatial region -> NOT SUPPORTED. Stop and ask the user for mol IDs.
-  - Cutting a molecule in half (keeping part of one mol ID) -> NOT SUPPORTED. The selection unit is a whole mol ID.
-
-## Dependencies
-
-| need | molagent.json key | resolved via |
+| input | from | default |
 |---|---|---|
-| `scripts/extract.py` itself | none | Python 3 standard library only; no config read |
-| triclinic pre-check (step 2) | none | `$MOLAGENT_PKG_ROOT/skills/wrap-unwrap/scripts/validate_box.py` (sibling skill, also pure stdlib) |
-| LAMMPS binary (step 8 production gate only) | `binaries.lammps`, `binaries.lammps_module`, `binaries.lammps_fallback` | `"$MOLAGENT_PKG_ROOT/lib/resolve_binary.sh" lammps` |
-| submission of that LAMMPS job | `runner.mode`, `runner.slurm.account`, `runner.slurm.default_partition`, `runner.slurm.qos`, `runner.slurm.submitter` | read before any `sbatch` |
+| `<input>`: a LAMMPS data file, atom_style full (`id mol type q x y z`, with or without `ix iy iz`) | file | — |
+| `<mols>`: the molecule ids to keep, comma-separated, each once, in the order that numbers them 1..K | user | — |
+| `<output>`: the file to write | user | — |
+| drop the Velocities section of `<input>` | user | — |
+| `<net_charge>`: the whole-number charge the chosen molecules carry | user | 0 |
+| `<lammps_input>`: the LAMMPS input script of the production run | user | — |
+| `<origids_output>`: the copy with the ids of `<input>` (step 5) | default | `<output>` with `.data` replaced by `_origids.data` |
+| `<check_dir>`: an empty folder for the files of step 5 | default | `energy_check` next to `<output>` |
+| the LAMMPS binary and module, and the job of step 5 | config | `binaries.lammps` (`binaries.lammps_fallback` when it is empty), `binaries.lammps_module`, `runner.mode`, `runner.slurm.submitter`, `runner.slurm.default_partition`, `runner.slurm.account`, `runner.slurm.qos`; the step 5 command reads them |
 
-Never hardcode a binary path, account, partition, or qos. Steps 1-7 need no environment at all.
+## Steps
 
-## Inputs / outputs
+1. List the molecules of `<input>`: each run of consecutive molecule ids with the same atom count, then the atom total, the columns of the Atoms lines, the Velocities section and a tilted box.
 
-Inputs:
-- `$IN` — LAMMPS `atom_style full` data file, orthorhombic box. Atoms lines must be `id mol type q x y z [ix iy iz]`, optional trailing `# comment`. Any other atom style is rejected at step 5.
-- `-m $SEL` — mol IDs to extract, comma-separated, in the desired output order. Must be unique and must exist in `$IN`.
-- `-o $OUT` — output path.
+   ```bash
+   awk '/^[ \t]*[0-9]+[ \t]+atoms[ \t\r]*(#.*)?$/ && !f {h = $1}
+   /xy[ \t]+xz[ \t]+yz/ {tl = ($1 != 0 || $2 != 0 || $3 != 0)}
+   /^Atoms/ {f = 1; next}
+   /^Velocities/ {v = 1}
+   /^[A-Za-z]/ {f = 0}
+   f {sub(/#.*/, ""); if (NF >= 7) {n[$2]++; t++; k = NF; if (!t0 || $2 < lo) lo = $2; if (!t0 || $2 > hi) hi = $2; t0 = 1}}
+   END {for (m = lo; t0 && m <= hi + 1; m++) {if ((m in n) && n[m] == c && m == p + 1) {p = m; continue}
+          if (c != "") print "mols " s "-" p ": " c " atoms each"; if (m in n) {s = m; p = m; c = n[m]} else c = ""}
+        print "atoms " t + 0 " of " h + 0 " in the header, columns " k + 0 (v ? ", Velocities section" : ", no Velocities section") (tl ? ", tilted box" : "")}' "<input>"
+   ```
 
-Outputs (in the working dir):
-- `$OUT` — extracted LAMMPS data file.
-- `${OUT%.data}_origids.data` — regression copy written with `--keep-original-ids` (steps 6-8).
-- stdout summary starting with `EXTRACT done:`.
+   The user gave explicit ids: use them. Otherwise show the list and ask "Which molecule ids should I extract? Give a comma-separated list in the order you want them numbered 1..K (e.g. `2,3,6,7,10`)." and wait. Each id must be in the list, each once; otherwise show the list and ask again. Then act on the last line:
 
-## Procedure
+   | last line shows | then |
+   |---|---|
+   | two different atom numbers, or columns other than 7 and 10 | STOP: the Atoms lines are not `id mol type q x y z [ix iy iz]`; tell the user |
+   | equal atom numbers, columns 10 | step 3; the image flags are kept as they are |
+   | equal atom numbers, columns 7, `tilted box` | step 3; the output gets the image flags `0 0 0`, which give LAMMPS the same energy (each bond by its shortest image); step 2 takes no tilted box (Limits): tell the user that a molecule across a box wall stays cut in a viewer |
+   | equal atom numbers, columns 7, no `tilted box`, a chosen molecule may cross a box wall | step 2 |
+   | equal atom numbers, columns 7, no `tilted box`, no chosen molecule across a box wall | step 3; the output gets the image flags `0 0 0` |
+2. Make the molecules whole and give them image flags with wrap-unwrap, then use `<unwrapped>` as `<input>` from step 1 on:
 
-Set the variables once, and run every command below from the extract-molecules skill directory (`cwd = $MOLAGENT_PKG_ROOT/skills/extract-molecules`, so `scripts/extract.py` resolves):
+   ```bash
+   python3 $MOLAGENT_PKG_ROOT/skills/wrap-unwrap/scripts/unwrap.py "<input>" -o "<unwrapped>"
+   ```
 
-```bash
-IN=<path to input data file>
-OUT=<path to output data file>
-```
+   `UNWRAP done:` (exit 0): step 1 with `<unwrapped>`. Any other line: act as the Results of wrap-unwrap say.
+3. Extract. Step 1 printed `Velocities section`: before the command, ask the user the question of the Velocities row of Results and wait; yes: add `--drop-velocities`; no: stop. Add `--net-charge <net_charge>` only after the user confirmed that charge (Results).
 
-### 1. Get the mol ID selection
+   ```bash
+   python3 $MOLAGENT_PKG_ROOT/skills/extract-molecules/scripts/extract.py "<input>" -m "<mols>" -o "<output>"
+   ```
 
-If the user already gave explicit mol IDs, use them verbatim and go to step 2. Otherwise list what exists:
+   The command reads no config and needs no batch job. Check `EXTRACT done:`, the line `renumbered: atoms 1..<N>, mols 1..<K>` with `<K>` the number of ids in `<mols>`, and `VERDICT=PASS` at the end of the charge check (`CHARGE CHECK` …): every molecule and the selection add up to a whole number, the selection to `<net_charge>`, H positive, O and F negative. Go to step 4.
+4. Check the counts of the `atoms: … bonds: … angles: … dihedrals: … impropers: …` line.
 
-```bash
-awk '/^Atoms/{f=1;next} /^(Velocities|Bonds|Angles|Dihedrals|Impropers|Masses|Pair|Bond|Angle|Dihedral|Improper)/{f=0} f{sub(/#.*/,""); if (NF>=7 && $1 ~ /^[0-9]+$/) c[$2]++} END{for (m in c) print m, c[m]}' "$IN" | sort -n
-```
+   | counts | then |
+   |---|---|
+   | `bonds: 0`, the header of `<input>` has bonds, and a chosen molecule has more than one atom (step 1) | STOP: the Bonds section names atom ids that are not in Atoms; tell the user |
+   | any other counts, one species chosen: atoms `<K>` times those of one molecule (step 1), every other count a multiple of `<K>` | step 5 |
+   | any other counts, one species chosen, and a count that is not so | stop: a wrong id was chosen, or the input has bonds between molecules; show the step 1 list and confirm the ids with the user |
+   | any other counts, several species chosen | step 5 |
 
-Then ask the user exactly: "Which mol IDs should I extract? Give a comma-separated list in the order you want them numbered 1..K (e.g. `2,3,6,7,10`)."
-Allowed answer: a comma-separated list of integers that appear in the left column above.
+   Bonds, angles, dihedrals and impropers between a chosen and an unchosen molecule are left out: when they explain a shortfall, tell the user so before going on.
+5. Check the energy before `<output>` goes into a production run; the user says the file is only for viewing: skip this step. No `<lammps_input>`: ask the user "I need a LAMMPS input script (pair/bond/angle/dihedral/improper styles + `run 0`) to verify the extraction. Provide the path, or answer `skip` to accept the file without the energy check." and wait for a path or `skip`. Write the copy with the input's ids, with the options of step 3:
 
-- CHECK: the sum of the right-hand column equals the `N atoms` value in the header of `$IN`; the requested IDs all appear in the left column; the requested list has no duplicates.
-- ON FAIL: if the sums disagree, the file is not `atom_style full` — stop and tell the user. If an ID is missing or duplicated, show the list above and ask again. Do not guess IDs.
+   ```bash
+   python3 $MOLAGENT_PKG_ROOT/skills/extract-molecules/scripts/extract.py "<input>" -m "<mols>" -o "<origids_output>" --keep-original-ids
+   ```
 
-Assign the confirmed list to a variable and reuse it in every later step — do not retype it:
+   In `<check_dir>`, write `in.output.lmp` and `in.origids.lmp`: the `units`, `atom_style`, styles and `special_bonds` lines of `<lammps_input>`, then `read_data` of `<output>` or of `<origids_output>`, `thermo_style custom step pe`, `thermo_modify format float %.12g` and `run 0`; for a `tilted box`, `kspace_style` after `read_data`. Then run both, in one batch job with `runner.mode` `slurm`, in the shell with `runner.mode` `local`:
 
-```bash
-SEL=<comma-separated mol IDs in the order they should be numbered 1..K>
-```
+   ```bash
+   cd "<check_dir>" && RUN=$(python3 -c 'import json, os, sys; c = json.load(open(os.environ["MOLAGENT_EFFECTIVE_CONFIG"])); b, r = c.get("binaries") or {}, c.get("runner") or {}; s = r.get("slurm") or {}; lmp = b.get("lammps") or b.get("lammps_fallback") or sys.exit("ERROR: set binaries.lammps in molagent.json"); job = ["#!/bin/bash", "set -e"] + (["module load " + b["lammps_module"]] if b.get("lammps_module") else []) + ["%s -in in.%s.lmp -log log.%s.lammps" % (lmp, t, t) for t in ("output", "origids")]; open("sp.sh", "w").write("\n".join(job) + "\n"); opts = ["--%s=%s" % (o, s[k]) for k, o in (("default_partition", "partition"), ("account", "account"), ("qos", "qos")) if s.get(k)]; print("bash sp.sh" if r.get("mode") == "local" else " ".join([s.get("submitter") or "sbatch", "--wait", "--ntasks=1", "--time=00:30:00", "--output=sp.job.out"] + opts + ["sp.sh"]))') && $RUN; echo "EXIT=$?"; grep -h -A1 PotEng log.output.lammps log.origids.lammps
+   ```
 
-Selection order is load-bearing: the k-th ID in `$SEL` becomes mol ID k in the output.
+## Results
 
-### 2. Reject triclinic boxes
+| printed | next action |
+|---|---|
+| `mols <a>-<b>: <n> atoms each` and `atoms <t> of <h> in the header, columns <k>, …` (step 1) | as the table of step 1 says |
+| `EXTRACT done: …` and `VERDICT=PASS` (exit 0) | step 4 |
+| `VERDICT=NEED` and `NEED:` lines (exit 10) | ask the user each NEED question as printed: the chosen molecules carry a whole-number charge (an ion was chosen), or some H carry a negative charge; yes: run step 3 again with the option it names, `--net-charge <net_charge>` or `--min-h-charge <value>`; no: stop |
+| `NEED: The input has a Velocities section; the output will have no velocities.` and `NEED: Proceed? (yes = re-run with --drop-velocities / no = stop)` (exit 10, no file written) | the Velocities question: ask it as printed; yes: run step 3 again with `--drop-velocities`; no: stop |
+| `VERDICT=FAIL` (exit 3) | `<output>` was renamed `<output>.QUARANTINE`: the charges of `<input>` are not usable; report the FAIL lines as printed and STOP |
+| `error: -m lists a molecule id more than once` (exit 2) | show the step 1 list and ask the user for the ids again, each once |
+| `ValueError: selected mol_id <m> has no atoms` or `no atoms found with mol_id in […]` (exit 1) | `<m>` is not a molecule of `<input>`: show the step 1 list and ask the user again |
+| `ValueError: invalid literal for int()` (exit 1) | `<mols>` holds something other than integers and commas: ask the user again |
+| `ValueError: failed to parse Atoms line …` (exit 1) | STOP: the Atoms lines are of another atom style, or give a type label in place of the type number; tell the user |
+| `ValueError: failed to parse Bonds line …`, or of an `Angles`, `Dihedrals` or `Impropers` line (exit 1) | STOP: that line gives a type label in place of the type number, fewer atom ids than its section needs, or another word that is not a whole number; tell the user |
+| `ValueError: empty file: …` (exit 1) | wrong path: ask the user for the file |
+| `FileNotFoundError` (exit 1) | `<input>` or the folder of `<output>` does not exist: ask the user for the right path |
+| `error: -o names the input file` (exit 2) | ask the user for another `<output>` |
+| another `error:` of the option parser (exit 2) | fix the command: `-m` and `-o` are required |
+| another traceback (exit 1) | report its last line to the user |
+| `EXIT=0` and two equal `PotEng` values (step 5) | hand `<output>` on: to merge-data for merging, to wrap-unwrap for wrapping or unwrapping, except a `tilted box` (Limits) |
+| `EXIT=0` and two different `PotEng` values (step 5) | STOP: the remapped bonded terms are wrong; report both values and `<lammps_input>`, and keep `<output>` out of use |
+| `ERROR: set binaries.lammps in molagent.json` and `EXIT=1` (step 5) | ask the user to set `binaries.lammps`, or run `/molagent:doctor`; then step 5 again |
+| another `EXIT=` above 0 (step 5) | report the `ERROR` line of `sp.job.out` (slurm), of the shell output (local) or of the two logs; a refused job: show the submitter's error, which the user corrects in `runner.slurm` |
+| step 5: LAMMPS warns `Inconsistent image flags` | the image flags came from `<input>` as they are, and the energy does not depend on them; for whole molecules with consistent flags: step 2 on `<input>` |
 
-```bash
-python3 "$MOLAGENT_PKG_ROOT/skills/wrap-unwrap/scripts/validate_box.py" "$IN"
-```
+## Options
 
-- CHECK: exit code 0 and stdout contains `OK orthorhombic`.
-- ON FAIL (`TRICLINIC ...` on stderr, exit 1): STOP. `scripts/extract.py` does not carry the `xy xz yz` tilt line through, so the output box would silently become orthorhombic and the physics would change. Tell the user this skill does not support triclinic boxes.
-
-### 3. Reject class2 / cross-term / velocity sections
-
-```bash
-grep -nE '^(PairIJ Coeffs|BondBond Coeffs|BondAngle Coeffs|MiddleBondTorsion Coeffs|EndBondTorsion Coeffs|AngleTorsion Coeffs|AngleAngleTorsion Coeffs|BondBond13 Coeffs|AngleAngle Coeffs|Velocities)' "$IN"
-```
-
-- CHECK: no output (exit status 1 from grep).
-- ON FAIL, any `* Coeffs` line matched: STOP. `scripts/extract.py` only writes back `Masses`, `Pair Coeffs`, `Bond Coeffs`, `Angle Coeffs`, `Dihedral Coeffs`, `Improper Coeffs`; every other coeff section is silently dropped and the output force field would be incomplete. Tell the user, do not run the extraction.
-- ON FAIL, only `Velocities` matched: ask the user exactly: "This file has a Velocities section. Extraction drops it — the output will have no velocities. Proceed? (yes / no)". `yes` -> continue to step 4. `no` -> stop.
-
-### 4. Check image flags
-
-```bash
-awk '/^Atoms/{f=1;next} f{sub(/#.*/,""); if (NF>0 && $1 ~ /^[0-9]+$/) {print NF; exit}}' "$IN"
-```
-
-- CHECK: prints `10` (image flags present; they are copied verbatim into the output).
-- ON FAIL, prints `7`: the input has no image flags and the output will get `0 0 0` on every atom. If any selected molecule can cross a periodic boundary, STOP and run the `wrap-unwrap` skill (`unwrap.py`) on `$IN` first, then restart at step 2 with the unwrapped file as `$IN`.
-- ON FAIL, prints anything other than 7 or 10: STOP — the Atoms section is not `id mol type q x y z [ix iy iz]`. Tell the user.
-
-### 5. Extract (renumbered — this is the file you deliver)
-
-```bash
-python3 scripts/extract.py "$IN" -m "$SEL" -o "$OUT"
-```
-
-- CHECK: exit code 0 and stdout contains `EXTRACT done:` plus a line `renumbered: atoms 1..<N>, mols 1..<K>` where `<K>` equals the number of IDs in `$SEL`, and the charge check (`CHARGE CHECK` …) ends `VERDICT=PASS`: every molecule and the selection add up to a whole number, the selection to 0, H positive, O and F negative.
-- ON FAIL, exit 10 (`VERDICT=NEED`): the selection carries a whole-number charge (an ion was picked), or some H carry a negative charge. Ask each printed NEED question verbatim; on yes re-run with the option it names: `--net-charge <that charge>`, or `--min-h-charge <value>` (the lowest H charge the user confirmed).
-- ON FAIL, exit 3 (`VERDICT=FAIL`): the output was renamed `$OUT.QUARANTINE` because `$IN`'s charges are wrong. Report the failed check lines verbatim; never edit charges.
-- ON FAIL (`no atoms found with mol_id in [...]` or `selected mol_id X has no atoms`): the ID does not exist in `$IN`. Return to step 1 and re-select.
-- ON FAIL (`failed to parse Atoms line ...`): the file is not `atom_style full`. STOP and tell the user.
-- ON FAIL (`empty file: ...`): wrong path. STOP and ask for the correct file.
-
-### 6. Check the counts
-
-Read the `atoms/bonds/angles/dihedrals/impropers` numbers from the `EXTRACT done` summary.
-
-- CHECK: if all selected molecules are identical (same species), `atoms` = K × (atoms per molecule from step 1), and the same K-multiple holds for bonds, angles, dihedrals, impropers.
-- ON FAIL, counts are not the expected multiple and the molecules were supposed to be identical: STOP. Either a wrong mol ID was selected or the source file has inter-molecular bonds. Re-run step 1's listing and confirm the per-mol atom counts with the user before continuing.
-- ON FAIL, `bonds: 0` when the input has bonds: the Bonds section references atom IDs absent from Atoms (typical after `reset_atoms id`). STOP and report it.
-
-Bonds/angles/dihedrals/impropers that reference BOTH a selected and an unselected molecule are dropped by design. If the count shortfall is explained by such cross-molecule terms, say so explicitly to the user before continuing.
-
-### 7. Write the regression copy and compare headers
-
-```bash
-python3 scripts/extract.py "$IN" -m "$SEL" -o "${OUT%.data}_origids.data" --keep-original-ids
-diff <(grep -E ' (atoms|bonds|angles|dihedrals|impropers|atom types|bond types|angle types|dihedral types|improper types)$' "$OUT") \
-     <(grep -E ' (atoms|bonds|angles|dihedrals|impropers|atom types|bond types|angle types|dihedral types|improper types)$' "${OUT%.data}_origids.data")
-```
-
-- CHECK: `diff` prints nothing (exit 0).
-- ON FAIL: renumbering changed the topology counts — a remap bug. STOP, do not deliver `$OUT`, report the diff.
-
-### 8. Production gate — single-point energy regression
-
-Required before the extracted file is used in any production run. Skip only if the user explicitly says the file is for inspection/visualization only.
-
-```bash
-LMP=$("$MOLAGENT_PKG_ROOT/lib/resolve_binary.sh" lammps)
-```
-
-Run one single-point energy with `$LMP` on `$OUT` and one on `${OUT%.data}_origids.data`, using the SAME LAMMPS input script (the user's production input with `run 0`), changing only the `read_data` path. Submit per `runner.mode`; if `runner.mode` is `slurm`, build the job from `runner.slurm.account` / `runner.slurm.default_partition` / `runner.slurm.qos` and submit with `runner.slurm.submitter`.
-
-- CHECK: the two total potential energies are bit-identical.
-- ON FAIL, energies differ: STOP. This means the topology remap is wrong. Do not use `$OUT`; report both energies and the input script used.
-- ON FAIL, no production LAMMPS input script exists: ask the user exactly: "I need a LAMMPS input script (pair/bond/angle/dihedral/improper styles + `run 0`) to verify the extraction. Provide the path, or answer `skip` to accept the file without the energy check." Allowed answers: a path, or `skip`.
-- ON FAIL, `resolve_binary.sh` exits 1: report the message it prints (it states the `molagent.json` key to set) and run `/molagent:doctor`. Do not substitute a hardcoded LAMMPS path.
-
-After a successful step 8 (or an explicit user skip), hand off: merging `$OUT` with another system -> `merge-data`; re-wrapping or re-unwrapping it -> `wrap-unwrap`.
-
-## Defaults
-
-| default | value | override |
+| option | default | meaning |
 |---|---|---|
-| atom ID renumbering | on: 1..N, grouped by molecule | `--keep-original-ids` |
-| mol ID renumbering | on: 1..K in `$SEL` order | `--keep-original-ids` |
-| atom order inside a molecule | ascending original atom ID | none (not configurable) |
-| topology IDs (bond/angle/... ids) | renumbered contiguously from 1 | `--keep-original-ids` (keeps input topology IDs) |
-| Masses + Pair/Bond/Angle/Dihedral/Improper Coeffs | copied verbatim; unused type IDs kept | none |
-| type counts in header | copied from input, not reduced | none |
-| box dimensions | copied verbatim from input | none |
-| image flags | copied verbatim; `0 0 0` if the input had 7 columns | none (fix the input with `wrap-unwrap`) |
-| inline `#` comments on Atoms lines | preserved | none |
-| Velocities section | dropped | none |
-| output precision | charge `%.6f`, coordinates and box `%.10f` | none |
+| `-m <mols>` | — | the molecule ids to keep, comma-separated, each once; the k-th id becomes molecule k |
+| `-o <output>` | — | the file to write |
+| `--drop-velocities` | off | write `<output>` without the Velocities section of `<input>`; only after the user said yes |
+| `--net-charge <net_charge>` | 0 | the whole-number charge the chosen molecules carry; only after the user confirmed it |
+| `--min-h-charge <value>` | — | the lowest H charge the user confirmed as intended, as the NEED question names it |
+| `--keep-original-ids` | off | keep the atom, molecule, bond, angle, dihedral and improper ids of `<input>`; only the filter runs |
+
+## Outputs
+
+| file | content |
+|---|---|
+| `<output>` | the atoms of the chosen molecules, ids 1..N molecule by molecule in the order of `<mols>` and by input id inside a molecule, molecule ids 1..K; each charge, coordinate, box bound and tilt as the same number (6 decimals for a charge, 10 for the others, when they give it exactly, else the shortest exact form); image flags as in `<input>` (`0 0 0` for an input without); atom comments kept; the bonds, angles, dihedrals and impropers with all their atoms chosen, renumbered from 1; the header's type counts, and the lines of the Masses, every Coeffs and every Type Labels section, as in `<input>` (section names without their style comment); no Velocities section |
+| `<output>.QUARANTINE` | `<output>` when the charge check failed |
+| `<origids_output>` (step 5) | the same atoms and terms with the ids of `<input>` |
+| `<check_dir>/sp.sh`, `log.output.lammps`, `log.origids.lammps`, `sp.job.out` (step 5) | the job script, the two LAMMPS logs, the job's output (slurm) |
 
 ## Limits
 
-- Selection granularity is a whole mol ID. Partial-molecule or per-atom selection -> refuse.
-- Data files only. Trajectory frames (`.lammpstrj`) -> refuse; extract from the corresponding data file.
-- Does not merge, pack, wrap, unwrap, or reassign types -> `merge-data`, `solvent-pack`, `wrap-unwrap`.
-
-## Failure modes
-
-| symptom | cause | action |
-|---|---|---|
-| duplicate ID in `$SEL` (e.g. `2,2,5`) | same molecule requested twice; the remap is overwritten and the output is corrupt | dedupe `$SEL` and rerun step 5 |
-| LAMMPS reports `Bonds/Angles assigned incorrectly` reading `$OUT` | inconsistent image flags inherited from `$IN` | unwrap `$IN` with `wrap-unwrap`, then re-extract from step 2 |
-| LAMMPS warns about unused atom/bond/... types in `$OUT` | type counts are copied from the input, not reduced | harmless, no action |
-</content>
-</invoke>
+| cannot do | use instead |
+|---|---|
+| choose atoms by atom id, type, element or region, or keep part of a molecule | ask the user for whole molecule ids |
+| combine two data files, or delete molecules by overlap | merge-data |
+| make molecules whole, wrap them into the box, fix image flags | wrap-unwrap |
+| merge, wrap or unwrap a `tilted box`: merge-data and wrap-unwrap refuse a nonzero `xy xz yz` line | — |
+| pack new copies of a molecule | solvent-pack |
+| read a trajectory (`.lammpstrj`) | extract from the matching data file |
+| other atom styles, or type labels in place of type numbers in Atoms, Bonds, Angles, Dihedrals or Impropers | — |
+| keep velocities, or terms between a chosen and an unchosen molecule | — |
+| reduce the type counts to the types used: unused types stay, and LAMMPS reads them | — |
