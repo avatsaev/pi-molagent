@@ -8,7 +8,7 @@
  * 1. resources_discover — add skills/ and prompts/ to pi's resource paths.
  * 2. session_start      — load molagent.json, probe environment, write the
  *                         effective config to a tempfile, set env vars.
- * 3. tool_call          — RULE #0 login-node compute guard (strict/warn/off).
+ * 3. tool_call          — RULE #0 login-node budget (G5) and the G1-G4 guards.
  * 4. before_agent_start — inject a short context header so the LLM knows
  *                         which skills are ready and which slash commands exist;
  *                         also append the MOLAGENT_PROFILE about.md to the system prompt.
@@ -28,20 +28,11 @@ import type { EnvironmentProbe }         from "./env-check.js";
 import { registerCommands }   from "./commands.js";
 import { buildContextBlock }  from "./context.js";
 import { evaluateGuards, isSubmission } from "./guards.js";
+import { loginGuardActive, judgeLoginCommand, budgetKillNote, BUDGET_MARK } from "./loginguard.js";
 import { runPreflight }      from "./preflight.js";
 import { getPkgRoot, getSkillsRoot } from "./paths.js";
 import { createJobWatch }    from "./jobwatch.js";
 import type { JobWatch }      from "./jobwatch.js";
-
-// ─── RULE #0 — compute-forbidden patterns ────────────────────────────────────
-// Mirror of the list in steering/AGENTS.md RULE #0.
-// numpy/scipy/torch/tensorflow/rdkit/openbabel/pybel/DECIMER/MolScribe are
-// forbidden on the login node.  matplotlib + pandas are narrow-allowed.
-
-const FORBIDDEN_IMPORTS =
-  /\b(numpy|scipy|torch|tensorflow|rdkit|openbabel|pybel|DECIMER|MolScribe)\b/;
-
-const PYTHON_INVOCATION = /\bpython3?\b/;
 
 // ─── failed skill scripts ─────────────────────────────────────────────────────
 // A failing skill script is a problem worth keeping, so the result the model reads
@@ -148,6 +139,9 @@ export default function molagentExtension(pi: ExtensionAPI) {
   // was for a person to run qstat and relay it. The watcher records the ids
   // this package submits and speaks when one reaches a terminal state.
   let jobWatch: JobWatch | null = null;
+  // Tool calls G5 ran inside the login-node budget, so their results can be
+  // read as "stopped by the budget" rather than "the script failed".
+  const budgeted = new Set<string>();
 
   pi.on("tool_result", async (event, ctx) => {
     // Everything here is wrapped: a throw in this handler is indistinguishable
@@ -164,6 +158,15 @@ export default function molagentExtension(pi: ExtensionAPI) {
         jobWatch = createJobWatch(pi, m => { if (ctx.hasUI) ctx.ui.notify(m, "info"); });
       }
       jobWatch.noteResult(cmd, output);
+      // A command the login-node budget stopped is not a skill fault: say what
+      // to do instead (submit it), and do not ask for a skill-feedback entry.
+      const id = String((event as any).toolCallId ?? "");
+      if (budgeted.delete(id) || cmd.includes(BUDGET_MARK)) {
+        const note = budgetKillNote(output, sessionState?.cfg);
+        if (note) {
+          return { content: [...(event.content ?? []), { type: "text" as const, text: note }] };
+        }
+      }
       return skillFailureNote(event, cmd, output);
     } catch (e: any) {
       if (ctx.hasUI) ctx.ui.notify(`job watch hook failed: ${e?.message ?? e}`, "error");
@@ -171,6 +174,17 @@ export default function molagentExtension(pi: ExtensionAPI) {
   });
 
   pi.on("tool_call", async (event, ctx) => {
+    // bg_start runs a shell command too; RULE #0 holds for it (run in the
+    // background is still run on the login node).
+    if ((event as any).toolName === "bg_start") {
+      const input = (event as any).input ?? {};
+      if (!sessionState || !loginGuardActive(sessionState.cfg)) return;
+      const v = judgeLoginCommand(String(input.command ?? ""), sessionState.cfg);
+      if (v.block) return { block: true, reason: v.reason };
+      input.command = v.command;
+      return;
+    }
+
     if (!isToolCallEventType("bash", event)) return;
 
     const cmd = event.input.command ?? "";
@@ -211,32 +225,16 @@ export default function molagentExtension(pi: ExtensionAPI) {
       }
     }
 
-    const policy = sessionState?.cfg?.cluster?.login_node_compute_policy ?? "warn";
-    if (policy === "off") return; // G5 disabled
-
-    // G5 triggers only when python is called AND a forbidden library imported
-    if (!PYTHON_INVOCATION.test(cmd)) return;
-    if (!FORBIDDEN_IMPORTS.test(cmd)) return;
-
-    const match = cmd.match(FORBIDDEN_IMPORTS)?.[0] ?? "heavy compute library";
-    const message =
-      `RULE #0 — Login-node compute guard\n\n` +
-      `Detected \`${match}\` in a Python command:\n\`\`\`\n${cmd.slice(0, 300)}\n\`\`\`\n\n` +
-      `Heavy compute (numpy/scipy/rdkit/…) is forbidden on the login node.\n` +
-      `Submit via SLURM instead, or set \`cluster.login_node_compute_policy: "off"\` in molagent.json to disable this guard.`;
-
-    if (policy === "strict") {
-      ctx.ui.notify(`RULE #0 blocked: ${match}`, "error");
-      return { block: true, reason: `RULE #0: ${match} on login node is forbidden.` };
+    // G5 — the login-node budget. Decides on its own and never waits for a
+    // person: a block reason tells the model to submit through SLURM.
+    if (!sessionState || !loginGuardActive(sessionState.cfg)) return;
+    const v = judgeLoginCommand(cmd, sessionState.cfg);
+    if (v.block) {
+      ctx.ui.notify("RULE #0: sent to SLURM instead of the login node", "info");
+      return { block: true, reason: v.reason };
     }
-
-    // policy === "warn"
-    const proceed = await ctx.ui.confirm("RULE #0 — Login-node compute guard", message);
-    if (!proceed) {
-      return { block: true, reason: `RULE #0: user declined ${match} on login node.` };
-    }
-    // User confirmed — allow through with a warning
-    ctx.ui.notify(`⚠️  Allowed by user: ${match} on login node`, "info");
+    event.input.command = v.command;
+    budgeted.add(event.toolCallId);
   });
 
   // ── before_agent_start ────────────────────────────────────────────────────

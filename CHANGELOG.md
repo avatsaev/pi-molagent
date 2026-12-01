@@ -2,6 +2,19 @@
 
 ## [Unreleased]
 
+### Changed
+
+- **RULE #0 is a budget, not a question.** G5 (`extension/loginguard.ts`) no longer opens a
+  confirm dialog that could wait for days. On every bash and bg_start command on a login node it
+  blocks parallel fan-out (python or compute sent to the background, `xargs -P`, `parallel`),
+  blocks python/compute when the user's memory is short or busy python processes are already
+  running, and runs everything else inside a CPU-time budget (`ulimit -t`), `nice 10` and
+  `oom_score_adj 1000`. A block or a budget kill tells the agent to submit the work to SLURM
+  itself. It reads load, not command words: `python3 script.py` is covered, `sbatch --wrap`
+  is not stopped. New keys `cluster.login_node_cpu_seconds` (60), `login_node_reserve_mb` (300),
+  `login_node_max_busy_python` (2); policy `"auto"` (default) or `"off"`, `"warn"`/`"strict"`
+  read as `"auto"`. Off inside a SLURM job. RULE #0 text in `steering/AGENTS.md` updated.
+
 ### Added
 
 - **Charge gate** `lib/check_charges.py` (stdlib), run by every skill that writes or runs a

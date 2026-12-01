@@ -53,10 +53,10 @@
     }
   },
 
-  "_cluster_doc": "login_node_compute_policy: 'strict' (block) | 'warn' (default, confirm) | 'off' (disabled).",
+  "_cluster_doc": "login_node_compute_policy: 'auto' (default: the login-node budget, never asks) | 'off' (disabled).",
   "cluster": {
     "name":                          "my-cluster",
-    "login_node_compute_policy":     "warn",
+    "login_node_compute_policy":     "auto",
     "login_node_python_stdlib_only": true,
     "scratch_dir":                   "/tmp/$SLURM_JOB_ID",
     "module_load_cmd":               "module load"

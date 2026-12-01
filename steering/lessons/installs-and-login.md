@@ -28,7 +28,7 @@ QOS come from `molagent.json`.
 
 ## SLURM template for quick Python introspection
 
-Replaces the "just one quick one-liner on login" reflex. `{{...}}` from config:
+For work G5 sent away, or anything that needs a conda environment. `{{...}}` from config:
 
 ```bash
 cat > /tmp/inspect.slurm <<EOF
@@ -46,16 +46,15 @@ EOF
 sbatch /tmp/inspect.slurm
 ```
 
-## Narrow matplotlib exception (authorized 2026-04-22)
+## From asking to a budget (2026-05)
 
-A single plotting script on the login node is acceptable **only if all four**
-hold:
-
-1. Library scope: matplotlib plus small pandas only. No torch, rdkit,
-   openbabel, scipy, DECIMER, ML or OCR.
-2. Under 60 s wall, single-threaded, serial.
-3. Gate before running: `pgrep -u $USER python` returns ≤ 1.
-4. Never two concurrently; re-run the gate between plots.
+The 2026-04-22 matplotlib exception and the confirm dialog are gone. The dialog
+waited for a person who was often not there, so work stood still for days, and
+it judged command words, not load. Since then G5 (`extension/loginguard.ts`)
+runs every login-node command inside a CPU/memory budget, blocks parallel
+fan-out, and when it blocks or stops a command the agent submits it to SLURM
+itself. The 2026-04-09 case — many forked python processes — is the one G5
+still blocks outright.
 
 ## If you realize mid-stride you launched something forbidden
 

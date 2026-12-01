@@ -124,7 +124,7 @@ Key sections:
   "binaries":        { "vmd": "...", "lammps": "lmp_mpi", "gaussian": "g16" },
   "ligpargen":       { "container": "...", "boss_dir": "...", "src_dir": "..." },
   "runner":          { "mode": "slurm", "slurm": { "account": "..." } },
-  "cluster":         { "name": "uarizona-puma", "login_node_compute_policy": "warn" },
+  "cluster":         { "name": "uarizona-puma", "login_node_compute_policy": "auto" },
   "lammps_defaults": { "pair_style": "lj/cut/coul/long 12.0", ... }
 }
 ```
@@ -164,12 +164,23 @@ separate agent processes.
 
 ---
 
-## RULE #0 — Login-node compute guard
+## RULE #0 — Login-node budget
 
-The extension enforces the login-node compute rule via a `tool_call` hook.
+The extension guards the login node with a `tool_call` hook (G5,
+`extension/loginguard.ts`) on every bash and bg_start command. It decides on
+its own and never waits for an answer:
 
-| Policy | Behavior |
-|--------|----------|
+| Command | What happens |
+|---------|--------------|
+| python or a compute program sent to the background, `xargs -P`, `parallel` | blocked; the agent submits it to SLURM |
+| python / compute while memory is short or 2 busy python processes run | blocked; the agent submits it to SLURM |
+| anything else | runs inside a budget: 60 s CPU per process, `nice 10`, killed first if memory runs out |
+
+Set `cluster.login_node_compute_policy` to `"off"` to disable it; the budget
+numbers are `cluster.login_node_cpu_seconds`, `login_node_reserve_mb` and
+`login_node_max_busy_python` in `molagent.json`. It is off inside a SLURM job.
+
+--------|----------|
 | `warn` (default) | Confirm prompt before allowing heavy Python |
 | `strict` | Hard block — command is rejected |
 | `off` | Guard disabled |
@@ -192,7 +203,7 @@ Set via `cluster.login_node_compute_policy` in `molagent.json`.
 
 ```
 pi-molagent/
-├── extension/          TypeScript extension (config, env-check, commands, RULE #0 hook)
+├── extension/          TypeScript extension (config, env-check, commands, RULE #0 budget)
 ├── skills/             26 SKILL.md-bearing skill directories (12 OPLS/LAMMPS + 14 Gaussian)
 ├── lib/                Shared Python + shell helpers (molagent_config.py, resolve_binary.sh, …)
 ├── steering/           AGENTS.md + knowledge/ + lessons/

@@ -107,7 +107,10 @@ Cluster identity and RULE #0 enforcement policy.
 | Key | Default | Description |
 |-----|---------|-------------|
 | `name` | `unknown` | Free-form label shown in status bar |
-| `login_node_compute_policy` | `warn` | `"strict"` (hard block) \| `"warn"` (confirm) \| `"off"` |
+| `login_node_compute_policy` | `auto` | `"auto"`: the login-node budget G5 (see below) \| `"off"`: disabled. `"warn"` and `"strict"` are old names for `"auto"`; nothing asks the user any more |
+| `login_node_cpu_seconds` | `60` | CPU seconds one process may use on the login node; then it is stopped and the agent submits it to SLURM |
+| `login_node_reserve_mb` | `300` | Free memory (MB) kept for the pi sessions; below it python/compute commands go to SLURM |
+| `login_node_max_busy_python` | `2` | Busy python processes of the user at which new python commands go to SLURM |
 | `login_node_python_stdlib_only` | `true` | Informational; used in doctor report |
 | `scratch_dir` | `/tmp/$SLURM_JOB_ID` | `GAUSS_SCRDIR` and temporary directories |
 | `module_load_cmd` | `module load` | Rendered into job scripts |

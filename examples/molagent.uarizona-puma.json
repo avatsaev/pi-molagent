@@ -40,7 +40,7 @@
 
   "cluster": {
     "name":                          "uarizona-puma",
-    "login_node_compute_policy":     "warn",
+    "login_node_compute_policy":     "auto",
     "login_node_python_stdlib_only": true,
     "scratch_dir":                   "/tmp/$SLURM_JOB_ID",
     "module_load_cmd":               "module load",

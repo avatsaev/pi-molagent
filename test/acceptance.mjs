@@ -36,6 +36,7 @@ const { loadConfig, isConfigured } = await import(join(MIRROR, "config.mts"));
 const { probeEnvironment }         = await import(join(MIRROR, "env-check.mts"));
 const { buildContextBlock, LINE_BUDGET } = await import(join(MIRROR, "context.mts"));
 const { evaluateGuards }           = await import(join(MIRROR, "guards.mts"));
+const G5 = await import(join(MIRROR, "loginguard.mts"));
 const { parseJobLimits, decide }   = await import(join(MIRROR, "preflight.mts"));
 const { renderDoctorReport, buildInitConfig, runSmokeTest } = await import(join(MIRROR, "commands.mts"));
 
@@ -79,15 +80,15 @@ async function withConfig(obj) {
 const SLURM_CTX = cfg => ({ cfg, probe: null, preflightDone: true });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// A1 — fresh account, no config: opls-pipeline must be refused, keys named
+// A1 — fresh account, no config: 09_run_pipeline.sh must be refused, keys named
 // ─────────────────────────────────────────────────────────────────────────────
 {
   const r = await withConfig(null);
   const probe = await probeEnvironment(r.config, PKG);
 
-  check("A1", "no config: opls-pipeline blocked and missing keys named", () => {
+  check("A1", "no config: 09_run_pipeline.sh blocked and missing keys named", () => {
     const v = evaluateGuards(
-      `bash ${PKG}/skills/opls-pipeline/scripts/09_run_pipeline.sh in.mol2 /work`,
+      `bash ${PKG}/skills/forcefield-opls/scripts/09_run_pipeline.sh in.mol2 /work`,
       { cfg: r.config, probe, preflightDone: true },
     );
     assert(v, "expected a block, got none");
@@ -172,8 +173,8 @@ check("A3b", "G4 demands the ids come from the user and consults no detector", (
 check("A3c", "no head/tail detection survives anywhere in the package", () => {
   const out = execFileSync("bash", ["-lc",
     `cd ${PKG} && grep -rIl "detect_head_tail\\|head_atom\\|tail_atom\\|polymer_sites" ` +
-    `skills/structure-analyze skills/polymer-builder skills/ligpargen-from-mol ` +
-    `skills/opls-pipeline skills/forcefield-opls extension 2>/dev/null || true`],
+    `skills/structure-analyze skills/polymer-builder ` +
+    `skills/forcefield-opls extension 2>/dev/null || true`],
     { encoding: "utf8" }).trim();
   assert(out === "", `head/tail detection still present in:\n${out}`);
   assert(!existsSync(join(PKG, "skills/structure-analyze/scripts/detect_head_tail.py")),
@@ -342,7 +343,7 @@ check("A6", "shipped site profile still produces a valid SLURM job script", () =
     writeFileSync(cfgFile, JSON.stringify(base));
     try {
       const out = execFileSync("bash", [
-        join(PKG, "skills", "ligpargen-from-mol", "scripts", "parameterize.sh"),
+        join(PKG, "skills", "forcefield-opls", "scripts", "parameterize.sh"),
         "--smiles", "CCO", "--molname", "a10", "--resname", "ETH",
         "--formats", "lammps", "--outdir", mkdtempSync(join(tmpdir(), "a10-")),
       ], { encoding: "utf8", timeout: 30000, stdio: ["ignore", "pipe", "pipe"],
@@ -425,20 +426,20 @@ check("A14", "G4 covers forcefield-opls: partial polymer blocked, AS-IS allowed"
 });
 
 check("A15", "plan runs on the login node: no chemistry libraries anywhere in it", () => {
-  // RULE #0. plan.py and everything it calls at plan time must be pure stdlib,
+  // RULE #0. opls_plan.py and everything it calls at plan time must be pure stdlib,
   // because it runs on the login node. RDKit/OpenBabel live in the job.
   const banned = /^\s*(import|from)\s+(numpy|scipy|pandas|torch|tensorflow|rdkit|openbabel|pybel|matplotlib)\b/m;
-  const planTime = ["plan.py", "render_plan.py", "carve.py", "verify_final.py", "report.py"];
+  const planTime = ["opls_plan.py", "ff_design.py", "finish.py"];
   for (const f of planTime) {
     const src = readFileSync(join(FFS, f), "utf8");
     assert(!banned.test(src), `${f} imports a non-stdlib library and cannot run on a login node`);
   }
   // The identity check DOES need RDKit — it must therefore only be reachable
   // from the job body, never from plan.
-  assert(/mol_to_smiles\.sh/.test(readFileSync(join(FFS, "job_body.sh"), "utf8")),
-         "job_body.sh does not run the identity check");
-  assert(!/mol_to_smiles\.sh/.test(readFileSync(join(FFS, "plan.py"), "utf8")),
-         "plan.py reaches the RDKit identity check on the login node");
+  assert(/identity\.py/.test(readFileSync(join(FFS, "opls_job.sh"), "utf8")),
+         "opls_job.sh does not run the identity check");
+  assert(!/identity\.py/.test(readFileSync(join(FFS, "opls_plan.py"), "utf8")),
+         "opls_plan.py reaches the RDKit identity check on the login node");
   return `${planTime.length} plan-time scripts are stdlib-only; the RDKit check is job-side only`;
 });
 
@@ -452,9 +453,9 @@ check("A16", "plan is deterministic: same input twice gives byte-identical plan.
   const env = { ...process.env,
     MOLAGENT_PKG_ROOT: PKG,
     MOLAGENT_EFFECTIVE_CONFIG: join(cfgDir, "molagent.json") };
-  const input = join(PKG, "skills/opls-pipeline/examples/inputs/pm6.mol2");
+  const input = join(PKG, "skills/forcefield-opls/examples/inputs/pm6.mol2");
   const runPlan = () => execFileSync("python3",
-    [join(FFS, "plan.py"), input, join(out, "d"), "--improper-style", "harmonic"],
+    [join(FFS, "opls_plan.py"), input, join(out, "d"), "--improper-style", "harmonic"],
     { env, encoding: "utf8" });
 
   runPlan();
@@ -477,14 +478,14 @@ check("A16", "plan is deterministic: same input twice gives byte-identical plan.
 check("A17", "the verification gate passes known-good output and catches damage", () => {
   const d = mkdtempSync(join(tmpdir(), "molagent-ffo-ver-"));
   mkdirSync(join(d, "work"), { recursive: true });
-  const ref = join(PKG, "skills/opls-pipeline/examples/outputs/pm6/final.lmp");
+  const ref = join(PKG, "skills/forcefield-opls/examples/outputs/whole_vs_fragmented/whole/final.lmp");
   const good = readFileSync(ref, "utf8");
   mkdirSync(join(d, ".job"), { recursive: true });
   writeFileSync(join(d, ".job", "plan.json"), JSON.stringify({ structure: { atoms: 158 } }));
 
   const verify = () => {
     try {
-      return { rc: 0, out: execFileSync("python3", [join(FFS, "verify_final.py"), d], { encoding: "utf8" }) };
+      return { rc: 0, out: execFileSync("python3", [join(FFS, "finish.py"), "verify", d], { encoding: "utf8" }) };
     } catch (e) { return { rc: e.status, out: e.stdout || "" }; }
   };
 
@@ -520,11 +521,7 @@ check("A18", "forcefield-opls is the only user-facing OPLS entry point", () => {
     return (t.match(/^description: (.*)$/m) || [])[1] || "";
   };
   for (const old of ["ligpargen-from-mol", "opls-pipeline"]) {
-    const d = desc(old);
-    assert(/^INTERNAL/.test(d), `${old} is still advertised as user-facing`);
-    assert(/forcefield-opls/.test(d), `${old} does not point at forcefield-opls`);
-    assert(!/parameterize this molecule/i.test(d),
-           `${old} still claims the trigger phrase "parameterize this molecule"`);
+    assert(!existsSync(join(PKG, "skills", old)), `${old} still exists; its scripts live in forcefield-opls`);
   }
   const nu = desc("forcefield-opls");
   for (const phrase of ["OPLS-AA", "parameterize this molecule", "LigParGen"]) {
@@ -555,13 +552,13 @@ check("A19", "improper style is asked, never defaulted", () => {
   const out = mkdtempSync(join(tmpdir(), "molagent-imp-out-"));
   const env = { ...process.env, MOLAGENT_PKG_ROOT: PKG,
                 MOLAGENT_EFFECTIVE_CONFIG: join(cfgDir, "molagent.json") };
-  const input = join(PKG, "skills/opls-pipeline/examples/inputs/pm6.mol2");
+  const input = join(PKG, "skills/forcefield-opls/examples/inputs/pm6.mol2");
 
   // LigParGen emits cvff; 09b_finalize.sh's own default silently rewrites them
   // to harmonic with different constants. That is a physics choice, so the plan
   // must stop rather than pick.
   let rc = 0, output = "";
-  try { output = execFileSync("python3", [join(FFS, "plan.py"), input, join(out, "d")],
+  try { output = execFileSync("python3", [join(FFS, "opls_plan.py"), input, join(out, "d")],
                               { env, encoding: "utf8" }); }
   catch (e) { rc = e.status; output = e.stdout || ""; }
   assert(rc === 10, `expected NEEDS_INPUT (10), got ${rc}`);
@@ -573,7 +570,7 @@ check("A19", "improper style is asked, never defaulted", () => {
 
   // and it must be accepted when given
   for (const style of ["cvff", "harmonic"]) {
-    execFileSync("python3", [join(FFS, "plan.py"), input, join(out, style),
+    execFileSync("python3", [join(FFS, "opls_plan.py"), input, join(out, style),
                              "--improper-style", style], { env, encoding: "utf8" });
     const pl = JSON.parse(readFileSync(join(out, style, ".job", "plan.json"), "utf8"));
     assert(pl.improper_style === style, `${style} was not recorded`);
@@ -597,7 +594,7 @@ check("A20", "whole and fragmented routes produce the same force field", () => {
     assert(cw[k] === cf[k], `${k} type count differs: whole ${cw[k]} vs fragmented ${cf[k]}`);
 
   const out = execFileSync("python3",
-    [join(PKG, "skills/opls-pipeline/scripts/bench_whole_vs_fragmented.py"),
+    [join(PKG, "skills/forcefield-opls/scripts/finish.py"), "bench",
      "--whole", W, "--fragmented", F], { encoding: "utf8" });
   const m = out.match(/TOTAL_INSTANCE_MISMATCHES=(\d+)/);
   assert(m, "the comparator printed no total");
@@ -618,7 +615,7 @@ check("A21", "the gate catches a box that does not contain the molecule", () => 
   const shrunk = good.replace(/^\s*\S+\s+\S+\s+zlo zhi\s*$/m, "0.0 1.0 zlo zhi");
   writeFileSync(join(d, "work", "final.lmp"), shrunk);
   let rc = 0, out = "";
-  try { out = execFileSync("python3", [join(FFS, "verify_final.py"), d], { encoding: "utf8" }); }
+  try { out = execFileSync("python3", [join(FFS, "finish.py"), "verify", d], { encoding: "utf8" }); }
   catch (e) { rc = e.status; out = e.stdout || ""; }
   assert(rc !== 0, "a molecule outside its own box was accepted");
   assert(/box contains atoms\s+FAIL/.test(out), `the box check did not fire:\n${out}`);
@@ -634,10 +631,10 @@ check("A22", "--force-fragment on a small molecule refuses instead of crashing",
   const out = mkdtempSync(join(tmpdir(), "molagent-ff-out-"));
   const env = { ...process.env, MOLAGENT_PKG_ROOT: PKG,
                 MOLAGENT_EFFECTIVE_CONFIG: join(cfgDir, "molagent.json") };
-  const input = join(PKG, "skills/opls-pipeline/examples/inputs/pm6.mol2");
+  const input = join(PKG, "skills/forcefield-opls/examples/inputs/pm6.mol2");
   const run = extra => {
     try { return { rc: 0, out: execFileSync("python3",
-      [join(FFS, "plan.py"), input, join(out, extra.length ? "b" : "a"),
+      [join(FFS, "opls_plan.py"), input, join(out, extra.length ? "b" : "a"),
        "--improper-style", "harmonic", "--force-fragment", ...extra],
       { env, encoding: "utf8" }) }; }
     catch (e) { return { rc: e.status, out: e.stdout || "" }; }
@@ -659,7 +656,7 @@ check("A22", "--force-fragment on a small molecule refuses instead of crashing",
   return `refuses without a cap; with --max-fragment-atoms 120 it carves ${pl.fragments.length} real fragments`;
 });
 
-// helper: a config + env for driving plan.py directly
+// helper: a config + env for driving opls_plan.py directly
 function ffEnv() {
   const cfgDir = mkdtempSync(join(tmpdir(), "molagent-ff2-cfg-"));
   writeFileSync(join(cfgDir, "molagent.json"), JSON.stringify({
@@ -668,7 +665,7 @@ function ffEnv() {
                           MOLAGENT_EFFECTIVE_CONFIG: join(cfgDir, "molagent.json") } };
 }
 function runPlanRaw(env, argv) {
-  try { return { rc: 0, out: execFileSync("python3", [join(FFS, "plan.py"), ...argv],
+  try { return { rc: 0, out: execFileSync("python3", [join(FFS, "opls_plan.py"), ...argv],
                                           { env, encoding: "utf8" }) }; }
   catch (e) { return { rc: e.status, out: (e.stdout || "") + (e.stderr || "") }; }
 }
@@ -676,7 +673,7 @@ function runPlanRaw(env, argv) {
 check("A23", "a non-mol2 input must go through prep, and the prep must match it", () => {
   const { cfgDir, env } = ffEnv();
   const out = mkdtempSync(join(tmpdir(), "molagent-prep-"));
-  const mol2 = join(PKG, "skills/opls-pipeline/examples/inputs/pm6.mol2");
+  const mol2 = join(PKG, "skills/forcefield-opls/examples/inputs/pm6.mol2");
   // a stand-in for a user's non-mol2 file
   const fake = join(out, "thing.pdb");
   writeFileSync(fake, "REMARK not really a pdb\nEND\n");
@@ -726,7 +723,7 @@ check("A24", "perceived bond orders are not used until the user confirms them", 
   writeFileSync(fake, "REMARK not really a pdb\nEND\n");
   mkdirSync(join(d, "prepared"), { recursive: true });
   const conv = join(d, "prepared", "input.converted.mol2");
-  writeFileSync(conv, readFileSync(join(PKG, "skills/opls-pipeline/examples/inputs/pm6.mol2"), "utf8"));
+  writeFileSync(conv, readFileSync(join(PKG, "skills/forcefield-opls/examples/inputs/pm6.mol2"), "utf8"));
   const sha = execFileSync("python3", ["-c",
     "import hashlib,sys;print(hashlib.sha256(open(sys.argv[1],'rb').read()).hexdigest())",
     fake], { encoding: "utf8" }).trim();
@@ -757,7 +754,7 @@ check("A24", "perceived bond orders are not used until the user confirms them", 
 check("A25", "every bridge radius is scanned and the largest that passes is used", () => {
   const { cfgDir, env } = ffEnv();
   const out = mkdtempSync(join(tmpdir(), "molagent-rad-"));
-  const input = join(PKG, "skills/opls-pipeline/examples/inputs/IEICO-4F.mol2");
+  const input = join(PKG, "skills/forcefield-opls/examples/inputs/SF-PDI2.mol2");
 
   let r = runPlanRaw(env, [input, join(out, "a"), "--improper-style", "harmonic"]);
   assert(r.rc === 0, `plan failed: ${r.out}`);
@@ -824,7 +821,7 @@ check("A26", "the config is staged into the outdir, not referenced where it live
   const out = mkdtempSync(join(tmpdir(), "molagent-stage-out-"));
   const env = { ...process.env, MOLAGENT_PKG_ROOT: PKG,
                 MOLAGENT_EFFECTIVE_CONFIG: join(cfgDir, "config.json") };
-  const input = join(PKG, "skills/opls-pipeline/examples/inputs/pm6.mol2");
+  const input = join(PKG, "skills/forcefield-opls/examples/inputs/pm6.mol2");
 
   let r = sh(["plan", input, join(out, "d"), "--improper-style", "harmonic"], env);
   assert(r.rc === 0, `plan failed: ${r.out}`);
@@ -853,7 +850,7 @@ check("A27", "a node-local output directory is refused before anything is submit
   const cfgDir = ffCfg();
   const env = { ...process.env, MOLAGENT_PKG_ROOT: PKG,
                 MOLAGENT_EFFECTIVE_CONFIG: join(cfgDir, "config.json") };
-  const input = join(PKG, "skills/opls-pipeline/examples/inputs/pm6.mol2");
+  const input = join(PKG, "skills/forcefield-opls/examples/inputs/pm6.mol2");
   const bad = join(tmpdir(), "molagent-nodelocal-test");
   mkdirSync(bad, { recursive: true });
   const r = sh(["prep", input, bad], env);
@@ -870,14 +867,15 @@ check("A28", "there is no --formats promise the run cannot keep", () => {
   // The plan used to print "formats lammps,gromacs [you asked]" while the job
   // hardcoded lammps. A confirmation block must not promise what the executor
   // discards, so the option is gone rather than half-honoured.
-  const planSrc = readFileSync(join(FFS, "plan.py"), "utf8");
+  const planSrc = readFileSync(join(FFS, "opls_plan.py"), "utf8");
   assert(!/add_argument\("--formats"/.test(planSrc), "--formats is still a flag");
   assert(!/FORMAT_KEYS/.test(planSrc), "the format key list is still there");
-  const render = readFileSync(join(FFS, "render_plan.py"), "utf8");
+  const pl0 = readFileSync(join(FFS, "opls_plan.py"), "utf8");
+  const render = pl0.slice(pl0.indexOf("def render_main("), pl0.indexOf("\ndef main():"));
   assert(!/formats/.test(render), "the plan still displays a formats line");
-  const jb = readFileSync(join(FFS, "job_body.sh"), "utf8");
+  const jb = readFileSync(join(FFS, "opls_job.sh"), "utf8");
   const declared = (jb.match(/^FORMATS=/gm) || []).length;
-  assert(declared === 0, "job_body.sh still computes a FORMATS variable");
+  assert(declared === 0, "opls_job.sh still computes a FORMATS variable");
   assert(/--formats "lammps,boss"/.test(jb),
          "the internal LigParGen call should still request lammps+boss");
   return "flag, key list, plan line and unused variable all gone; internal call unchanged";
@@ -887,14 +885,15 @@ check("A29", "the in-job fallback re-designs through the same search the plan us
   // Calling 08_auto_design.py directly here reset the bridge radius to its
   // default and dropped --max-fragment-atoms, so the job built a fragment set
   // that differed from the one in PLAN.txt.
-  const jb = readFileSync(join(FFS, "job_body.sh"), "utf8");
-  assert(/redesign\.py/.test(jb), "the fallback does not call redesign.py");
+  const jb = readFileSync(join(FFS, "opls_job.sh"), "utf8");
+  assert(/opls_plan\.py" redesign/.test(jb), "the fallback does not call opls_plan.py redesign");
   assert(!/08_auto_design\.py/.test(jb),
-         "job_body.sh still invokes the designer directly, bypassing the radius search");
-  const rd = readFileSync(join(FFS, "redesign.py"), "utf8");
-  assert(/planmod\.step_design/.test(rd), "redesign.py does not reuse plan.py's search");
-  assert(/max_fragment_atoms/.test(rd), "redesign.py does not carry the fragment cap over");
-  return "fallback goes through redesign.py, which reuses step_design and the cap";
+         "opls_job.sh still invokes the designer directly, bypassing the radius search");
+  const pl = readFileSync(join(FFS, "opls_plan.py"), "utf8");
+  const rd = pl.slice(pl.indexOf("def redesign_main("), pl.indexOf("def step_carve("));
+  assert(/step_design\(/.test(rd), "opls_plan.py redesign does not reuse its own search");
+  assert(/max_fragment_atoms/.test(rd), "opls_plan.py redesign does not carry the fragment cap over");
+  return "fallback goes through opls_plan.py redesign, which reuses step_design and the cap";
 });
 
 check("A30", "the MISSES count reports zero-filled instances, not file lines", () => {
@@ -918,7 +917,7 @@ check("A30", "the MISSES count reports zero-filled instances, not file lines", (
      "bond inconsistencies (0):", "angle inconsistencies (0):",
      "dihedral inconsistencies (0):", "improper inconsistencies (0):"].join("\n") + "\n");
   let out = "";
-  try { out = execFileSync("python3", [join(FFS, "verify_final.py"), d], { encoding: "utf8" }); }
+  try { out = execFileSync("python3", [join(FFS, "finish.py"), "verify", d], { encoding: "utf8" }); }
   catch (e) { out = e.stdout || ""; }
   assert(/3 zero-filled instance/.test(out),
          `expected 3 zero-filled (2 atom + 1 bond), got:\n${out}`);
@@ -935,7 +934,7 @@ check("A31", "dry-run leaves a state the caller can act on", () => {
   const out = mkdtempSync(join(tmpdir(), "molagent-dry-"));
   const env = { ...process.env, MOLAGENT_PKG_ROOT: PKG,
                 MOLAGENT_EFFECTIVE_CONFIG: join(cfgDir, "config.json") };
-  const input = join(PKG, "skills/opls-pipeline/examples/inputs/pm6.mol2");
+  const input = join(PKG, "skills/forcefield-opls/examples/inputs/pm6.mol2");
   sh(["plan", input, join(out, "d"), "--improper-style", "harmonic"], env);
   const r = sh(["run", join(out, "d")], env);
   assert(/STATE=DRY_RUN/.test(r.out), "dry-run does not report its own state");
@@ -960,7 +959,7 @@ check("A32", "the shell runs outside GNU/bash-4 userland", () => {
     [/mktemp --suffix/, "mktemp --suffix (GNU only)"],
     [/realpath -m/, "realpath -m (GNU only)"],
   ];
-  for (const f of ["opls.sh", "prep_body.sh", "job_body.sh"]) {
+  for (const f of ["opls.sh", "opls_prep.sh", "opls_job.sh"]) {
     const src = readFileSync(join(FFS, f), "utf8")
       .split("\n").filter(l => !/^\s*#/.test(l)).join("\n");   // comments may name them
     for (const [re, what] of bad)
@@ -974,7 +973,7 @@ check("A33", "the bridge radius can be pinned, for reproducing a run", () => {
   const out = mkdtempSync(join(tmpdir(), "molagent-pin-"));
   const env = { ...process.env, MOLAGENT_PKG_ROOT: PKG,
                 MOLAGENT_EFFECTIVE_CONFIG: join(cfgDir, "config.json") };
-  const input = join(PKG, "skills/opls-pipeline/examples/inputs/IEICO-4F.mol2");
+  const input = join(PKG, "skills/forcefield-opls/examples/inputs/SF-PDI2.mol2");
   const run = (extra) => runPlanRaw(env, [input, join(out, extra.length ? "b" : "a"),
                                           "--improper-style", "harmonic", ...extra]);
 
@@ -1036,7 +1035,7 @@ check("A34", "tidy reorganises the run and never reaches outside it", () => {
     design_json: join(d, "work", "design.json"), resname: "PM6",
     fragments: [{ name: "fragK1", atoms: 100, mol2: join(d, "work", "fragK1.mol2") }] }));
 
-  const out = execFileSync("python3", [join(FFS, "tidy.py"), d], { encoding: "utf8" });
+  const out = execFileSync("python3", [join(FFS, "finish.py"), "tidy", d], { encoding: "utf8" });
   assert(existsSync(foreign), "tidy moved a file belonging to a different run");
   assert(/not touching/.test(out) || true, "");
 
@@ -1073,7 +1072,7 @@ check("A34", "tidy reorganises the run and never reaches outside it", () => {
     writeFileSync(join(e, "work", ".ligpargen_work", "whole", "whole.gmx.itp"), "itp");
   mkdirSync(join(e, ".job"), { recursive: true });
     writeFileSync(join(e, ".job", "plan.json"), JSON.stringify({ route, molname: "mymol" }));
-    execFileSync("python3", [join(FFS, "tidy.py"), e], { encoding: "utf8" });
+    execFileSync("python3", [join(FFS, "finish.py"), "tidy", e], { encoding: "utf8" });
     assert(existsSync(join(e, "details", "ligpargen")) === want,
            `route=${route}: ligpargen/ ${want ? "should" : "should not"} be kept`);
     if (want)
@@ -1083,7 +1082,7 @@ check("A34", "tidy reorganises the run and never reaches outside it", () => {
   }
 
   // running it again must be safe
-  const again = execFileSync("python3", [join(FFS, "tidy.py"), d], { encoding: "utf8" });
+  const again = execFileSync("python3", [join(FFS, "finish.py"), "tidy", d], { encoding: "utf8" });
   assert(/nothing to tidy/.test(again), "a second run did something");
   rmSync(d, { recursive: true, force: true });
   rmSync(outside, { recursive: true, force: true });
@@ -1095,8 +1094,8 @@ check("A35", "the whole route is checked against LigParGen's own output", () => 
   // there are two independent routes to the same answer: its file, and ours
   // (VMD topology + FF.txt lookup). Comparing them checks the pipeline against
   // its source rather than against itself.
-  const src = readFileSync(join(FFS, "verify_final.py"), "utf8");
-  assert(/def crosscheck_ligpargen/.test(src), "the cross-check is gone");
+  const src = readFileSync(join(FFS, "finish.py"), "utf8");
+  assert(/def \w*crosscheck_ligpargen/.test(src), "the cross-check is gone");
   assert(/route.*==.*"whole"/.test(src), "it is not restricted to the whole route");
   // The comparator exits non-zero when it finds mismatches -- which is the
   // answer, not a failure. Judging it by exit code made the check silently
@@ -1116,10 +1115,10 @@ check("A36", "a molecule no single bridge can cover is covered by several", () =
   // though no individual term needs them all: an angle needs two of the hub's
   // neighbours, never four. 08b_multibridge.py rebuilds those as several
   // smaller fragments.
-  const mb = join(PKG, "skills/opls-pipeline/scripts/08b_multibridge.py");
-  assert(existsSync(mb), "the multi-bridge pass is missing");
-  const src = readFileSync(join(FFS, "plan.py"), "utf8");
-  assert(/_try_multibridge/.test(src), "plan.py does not call it");
+  const mb = join(PKG, "skills/forcefield-opls/scripts/ff_design.py");
+  assert(/^def multibridge_main\(/m.test(readFileSync(mb, "utf8")), "the multi-bridge pass is missing");
+  const src = readFileSync(join(FFS, "opls_plan.py"), "utf8");
+  assert(/_try_multibridge/.test(src), "opls_plan.py does not call it");
 
   // It must be a LAST resort: only reachable once every radius has failed, and
   // never when the user pinned one.
@@ -1131,8 +1130,9 @@ check("A36", "a molecule no single bridge can cover is covered by several", () =
 
   // It reuses preflight's own coverage functions, so it cannot disagree with
   // the check that judges the result.
-  const mbsrc = readFileSync(mb, "utf8");
-  assert(/pf\.process_fragment/.test(mbsrc) && /pf\.compute_dist_from_caps/.test(mbsrc),
+  const all = readFileSync(mb, "utf8");
+  const mbsrc = all.slice(all.indexOf("# 08b_multibridge.py"));
+  assert(/preflight_process_fragment/.test(mbsrc) && /preflight_compute_dist_from_caps/.test(mbsrc),
          "it reimplements coverage instead of importing preflight's");
   assert(/hardcap|cap/.test(mbsrc), "it does not bound fragment size");
   return "present, reachable only after every radius fails, and scored by preflight's own code";
@@ -1148,7 +1148,7 @@ check("A38", "lammps-run asks for CPUs and refuses invented dynamics", () => {
   const out = mkdtempSync(join(tmpdir(), "molagent-lr-out-"));
   const env = { ...process.env, MOLAGENT_PKG_ROOT: PKG,
                 MOLAGENT_EFFECTIVE_CONFIG: join(cfgDir, "config.json") };
-  const mol2 = join(PKG, "skills/opls-pipeline/examples/inputs/pm6.mol2");
+  const mol2 = join(PKG, "skills/forcefield-opls/examples/inputs/pm6.mol2");
   const run = (...a) => {
     try { return { rc: 0, out: execFileSync("python3", [join(LR, "plan.py"), ...a],
                                             { env, encoding: "utf8" }) }; }
@@ -1211,14 +1211,14 @@ check("A39", "a molecule with no impropers is not asked which improper style", (
   assert(pl.impropers === 0, `expected 0 impropers, got ${pl.impropers}`);
 
   // A molecule that does have impropers must still be asked.
-  r = runPlanRaw(env, [join(PKG, "skills/opls-pipeline/examples/inputs/pm6.mol2"),
+  r = runPlanRaw(env, [join(PKG, "skills/forcefield-opls/examples/inputs/pm6.mol2"),
                        join(out, "p")]);
   assert(r.rc === 10 && /improper style/i.test(r.out),
          "a molecule with impropers was not asked");
 
   // The gate must not demand sections a molecule cannot have, and must not let a
   // lost section pass as "this molecule has none".
-  const src = readFileSync(join(FFS, "verify_final.py"), "utf8");
+  const src = readFileSync(join(FFS, "finish.py"), "utf8");
   assert(/counts\[kind\]/.test(src), "required sections are still hardcoded");
   assert(/improper count/.test(src),
          "nothing cross-checks the improper count against the topology");
@@ -1228,7 +1228,7 @@ check("A39", "a molecule with no impropers is not asked which improper style", (
 });
 
 check("A40", "a chain the skill built is relaxed; one the user supplied is not", () => {
-  const src = readFileSync(join(FFS, "plan.py"), "utf8");
+  const src = readFileSync(join(FFS, "opls_plan.py"), "utf8");
 
   // Built here -> relaxing it is part of building it, and the plan says so before
   // anything is spent. The design is left to the job, because fragmentation is
@@ -1248,26 +1248,27 @@ check("A40", "a chain the skill built is relaxed; one the user supplied is not",
 
   // The job relaxes, then runs the ordinary design -- not the whole->fragment
   // fallback, which would force a small basis to fragment when it should not.
-  const job = readFileSync(join(FFS, "job_body.sh"), "utf8");
+  const job = readFileSync(join(FFS, "opls_job.sh"), "utf8");
   assert(/ROUTE" = "deferred"/.test(job), "the job does not handle the deferred route");
-  const rd = readFileSync(join(FFS, "redesign.py"), "utf8");
-  assert(/force = "--force-fragment" in sys\.argv/.test(rd),
+  const pl = readFileSync(join(FFS, "opls_plan.py"), "utf8");
+  const rd = pl.slice(pl.indexOf("def redesign_main("), pl.indexOf("def step_carve("));
+  assert(/force = "--force-fragment" in argv/.test(rd),
          "redesign still hardcodes force_fragment");
-  const calls = job.match(/redesign\.py" "\$PLAN"[^\n]*/g) || [];
+  const calls = job.match(/plan\.py" redesign "\$PLAN"[^\n]*/g) || [];
   assert(calls.length === 2, `expected two redesign calls, found ${calls.length}`);
   assert(calls.filter(c => c.includes("--force-fragment")).length === 1,
          "exactly one call — the whole->fragment fallback — should force fragments");
 
   // Coefficients alone are not enough: FF.txt carries no charges, so a bundle
   // must carry them too or the chain keeps the builder's monomer charges.
-  const bun = readFileSync(join(FFS, "bundle.py"), "utf8");
+  const bun = readFileSync(join(FFS, "polymer.py"), "utf8");
   assert(/q_interior/.test(bun), "the bundle stores no charges");
   assert(/def charges_for/.test(bun), "no way to expand charges to a chain length");
   // one module owns the bundle format: writing it, reading it, applying it
   assert(/def cmd_write/.test(bun) && /def cmd_use/.test(bun),
          "writing and using a bundle live outside the module that defines it");
-  assert(/bundle\.py/.test(bun.slice(bun.indexOf("PIPELINE_FILES"))),
-         "bundle.py is not in its own pipeline signature, so old bundles survive it");
+  assert(/polymer\.py/.test(bun.slice(bun.indexOf("PIPELINE_FILES"))),
+         "polymer.py is not in its own pipeline signature, so old bundles survive it");
   return "built chains relaxed, supplied ones untouched, design deferred, charges carried";
 });
 
@@ -1345,7 +1346,7 @@ check("A42", "water is handed a model, not parameterized", () => {
   // Asked for water ready to simulate, the files land. Which model to copy is
   // not a decision worth interrupting anyone for: TIP4P is what OPLS-AA was
   // parameterized alongside, and --water-model picks the other.
-  const src = readFileSync(join(FFS, "plan.py"), "utf8");
+  const src = readFileSync(join(FFS, "opls_plan.py"), "utf8");
   assert(/def is_water/.test(src), "water is not detected");
   assert(/--water-model/.test(src), "there is no way to pick the other model");
   assert(!/emit_needs\(outdir, plan, \[\s*\n\s*"This is water/.test(src),
@@ -1443,6 +1444,67 @@ check("A44", "routing that the model gets wrong is in the injected block", () =>
          "water routing is offered when the skill is not ready");
   return "water and polymer routing reach the model before the prompt, and only when ready";
 });
+
+// ─────────────────────────────────────────────────────────────────────────────
+// A45-A47 — RULE #0 login-node budget (G5): decides alone, reads load not words
+// ─────────────────────────────────────────────────────────────────────────────
+{
+  const cfg  = { cluster: { scheduler: "slurm", login_node_compute_policy: "auto" },
+                 runner:  { slurm: { account: "acct", default_partition: "part", qos: "q" } } };
+  const roomy = () => ({ freeMb: 1500, busyPython: 0 });
+
+  check("A45", "G5 blocks parallel fan-out and tells the model to submit, not to ask", () => {
+    for (const c of [
+      "for f in *.mol2; do python3 a.py $f & done; wait",
+      "ls *.xyz | xargs -P 8 -n1 python3 conv.py",
+      "parallel python3 a.py ::: 1 2 3",
+      "nohup python3 long.py > log 2>&1",
+    ]) {
+      const v = G5.judgeLoginCommand(c, cfg, roomy);
+      assert(v.block, `not blocked: ${c}`);
+      assert(/sbatch --account=acct --partition=part --qos=q/.test(v.reason), "no SLURM route in the reason");
+      assert(/Do not ask the user/.test(v.reason), "reason does not forbid asking");
+    }
+    return "& / xargs -P / parallel / nohup blocked with a ready sbatch route";
+  });
+
+  check("A46", "G5 lets ordinary work through inside the budget", () => {
+    for (const c of [
+      "python3 -c 'import numpy; print(numpy.__version__)'",
+      "python3 skills/x/scripts/plan.py in.mol2",
+      "sbatch --wrap \"python3 a.py & python3 b.py & wait\"",
+      "cat > job.slurm <<EOF\npython3 a.py &\npython3 b.py &\nwait\nEOF",
+      "grep -c ATOM a.mol2 2>&1 && awk '{print $1 & $2}' f",
+      "ls -l | xargs -P 1 echo",
+    ]) {
+      const v = G5.judgeLoginCommand(c, cfg, roomy);
+      assert(!v.block, `blocked: ${c} (${v.reason})`);
+      assert(v.command.endsWith(c), "original command altered");
+      assert(/ulimit -St 60; ulimit -Ht 70;/.test(v.command), "no CPU budget in front");
+      assert(v.command.includes(G5.BUDGET_MARK), "budget mark missing");
+    }
+    return "numpy one-liner, scripts, sbatch --wrap, heredoc job scripts, awk & all run";
+  });
+
+  check("A47", "G5 sends python to SLURM when there is no room, and is off where it should be", () => {
+    const low  = G5.judgeLoginCommand("python3 a.py", cfg, () => ({ freeMb: 120, busyPython: 0 }));
+    assert(low.block && /120 MB/.test(low.reason), "low memory not caught");
+    const busy = G5.judgeLoginCommand("python3 a.py", cfg, () => ({ freeMb: 1500, busyPython: 2 }));
+    assert(busy.block && /2 busy python/.test(busy.reason), "busy python not caught");
+    const ls   = G5.judgeLoginCommand("ls -l", cfg, () => ({ freeMb: 10, busyPython: 9 }));
+    assert(!ls.block, "inspection blocked when memory is low");
+    assert(G5.loginGuardActive(cfg, {}), "inactive on a login node");
+    assert(!G5.loginGuardActive(cfg, { SLURM_JOB_ID: "1" }), "active inside a SLURM job");
+    assert(!G5.loginGuardActive({ cluster: { scheduler: "none" } }, {}), "active without a scheduler");
+    assert(!G5.loginGuardActive({ cluster: { login_node_compute_policy: "off" } }, {}), "policy off ignored");
+    assert(G5.loginGuardActive({ cluster: { login_node_compute_policy: "warn" } }, {}), "old 'warn' value disables it");
+    assert(G5.budgetKillNote("Command exited with code 152", cfg), "CPU-limit kill not recognised");
+    assert(!G5.budgetKillNote("Command exited with code 1", cfg), "ordinary failure read as a budget kill");
+    const src = readFileSync(join(PKG, "extension", "index.ts"), "utf8");
+    assert(!/ui\.confirm\(/.test(src), "index.ts still opens a confirm dialog");
+    return "low memory / busy python go to SLURM, ls still runs; off in jobs, no scheduler, policy off";
+  });
+}
 
 // ─── report ──────────────────────────────────────────────────────────────────
 console.log("\nmolagent acceptance suite (§6)\n" + "─".repeat(72));

@@ -25,13 +25,11 @@ const ALL_SKILL_NAMES = [
   "structure-analyze",
   "polymer-builder",
   "structure-convert",
-  "ligpargen-from-mol",
-  "opls-pipeline",
+  "forcefield-opls",
   "solvent-pack",
   "merge-data",
   "wrap-unwrap",
   "extract-molecules",
-  "dft-charges",
   "dft-charges-v2",
   "dihedral-fit-pipeline",
   "plot-standards",
@@ -54,17 +52,17 @@ const isSlurm = (c: MolagentConfig) =>
   (c.cluster as any)?.scheduler !== "none" && (c.runner as any)?.mode !== "local";
 
 const REQUIRED_KEYS: KeySpec[] = [
-  { key: "binaries.vmd", why: "opls-pipeline (topology perception)",
+  { key: "binaries.vmd", why: "forcefield-opls (topology perception)",
     how: "`which vmd`, or `module avail vmd`, or the install path such as ~/vmd/bin/vmd" },
-  { key: "binaries.apptainer", why: "ligpargen-from-mol, opls-pipeline (BOSS container)",
+  { key: "binaries.apptainer", why: "forcefield-opls, polymer-csp (BOSS container)",
     how: "`which apptainer` **on a compute node** — many sites have it only there, which is fine; the job re-resolves it at run time" },
-  { key: "ligpargen.container", why: "ligpargen-from-mol, opls-pipeline",
+  { key: "ligpargen.container", why: "forcefield-opls, polymer-csp",
     how: "absolute path to your BOSS/LigParGen .sif image. Leave unset if you use a native conda install instead — see docs/INSTALL.md" },
-  { key: "ligpargen.boss_dir", why: "ligpargen-from-mol, opls-pipeline",
+  { key: "ligpargen.boss_dir", why: "forcefield-opls, polymer-csp",
     how: "the BOSS installation directory (the one containing its scripts and parameter files)" },
-  { key: "ligpargen.src_dir", why: "ligpargen-from-mol, opls-pipeline",
+  { key: "ligpargen.src_dir", why: "forcefield-opls, polymer-csp",
     how: "the patched LigParGen source tree, used as PYTHONPATH inside the container" },
-  { key: "ligpargen.conda_python", why: "ligpargen-from-mol, opls-pipeline",
+  { key: "ligpargen.conda_python", why: "forcefield-opls, polymer-csp",
     how: "`conda run -n ligpargen which python` — must be the absolute path, not the env name" },
   { key: "ligpargen.conda_profile", why: "molecule identity check (RDKit + OpenBabel)",
     how: "usually <conda-root>/etc/profile.d/conda.sh; only needed if obabel/rdkit are not already on PATH" },
@@ -146,7 +144,7 @@ export function renderDoctorReport(
   lines.push(`**Runner mode:** ${cfg.runner?.mode ?? "?"}`);
   lines.push(`**Scheduler reachable:** ${probe.slurmAvailable ? "✅" : "❌ (sbatch/squeue not on PATH)"}`);
   lines.push(`**Rules injected from:** ${probe.agentsmdPath ? `✅ \`${probe.agentsmdPath}\`` : "❌ steering/AGENTS.md not found — sessions lose RULE #0/#1/#2"}`);
-  lines.push(`**RULE #0 policy:** ${cfg.cluster?.login_node_compute_policy ?? "warn"}`);
+  lines.push(`**RULE #0 policy:** ${cfg.cluster?.login_node_compute_policy ?? "auto"}`);
   lines.push("");
 
   // Binaries
@@ -199,7 +197,7 @@ export function renderDoctorReport(
   lines.push("2. /molagent:doctor            lists every key still unset, with how to find it");
   lines.push("3. edit the config             fill in what step 2 named");
   lines.push("4. /molagent:doctor            repeat until the checklist is empty");
-  lines.push("5. /molagent:test ligpargen-from-mol    first real run");
+  lines.push("5. /molagent:test forcefield-opls       first real run");
   lines.push("```");
 
   return lines.join("\n");
@@ -263,7 +261,7 @@ export function buildInitConfig(probe: EnvironmentProbe): Record<string, unknown
     runner,
     cluster: prune({
       scheduler:                     slurmAvailable ? "slurm" : "none",
-      login_node_compute_policy:     "warn",
+      login_node_compute_policy:     "auto",
       login_node_python_stdlib_only: true,
       scratch_dir:                   slurmAvailable ? "/tmp/$SLURM_JOB_ID" : null,
       module_load_cmd:               "module load",
@@ -318,13 +316,13 @@ export async function runSmokeTest(
     return { passed: false, message: `❌ scripts/ directory not found at ${scriptsDir}` };
   }
 
-  // ligpargen-from-mol is the onboarding smoke test (R5.3). Checking that files
+  // forcefield-opls's parameterize.sh is the onboarding smoke test (R5.3). Checking that files
   // exist proves nothing about whether the config actually works, so drive the
   // real script in dry-run: it resolves every ligpargen.* key, computes the
   // container bind list and renders the scheduler directives, then stops
   // without submitting. That exercises the whole chain a first-time user needs
   // working, at no cluster cost.
-  if (skill === "ligpargen-from-mol") {
+  if (skill === "forcefield-opls") {
     return smokeLigpargen(pkgRoot);
   }
 
@@ -354,7 +352,7 @@ function smokeLigpargen(pkgRoot: string): { passed: boolean; message: string } {
   }
 
   const outdir = mkdtempSync(join(tmpdir(), "molagent-smoke-out-"));
-  const script = join(pkgRoot, "skills", "ligpargen-from-mol", "scripts", "parameterize.sh");
+  const script = join(pkgRoot, "skills", "forcefield-opls", "scripts", "parameterize.sh");
 
   try {
     const out = execFileSync("bash", [
@@ -374,14 +372,14 @@ function smokeLigpargen(pkgRoot: string): { passed: boolean; message: string } {
 
     return {
       passed: true,
-      message: `✅ ligpargen-from-mol: dry-run OK — ${checks.join(", ")}. Nothing was submitted.`,
+      message: `✅ forcefield-opls (parameterize.sh): dry-run OK — ${checks.join(", ")}. Nothing was submitted.`,
     };
   } catch (err) {
     const e = err as { stderr?: string; stdout?: string; message: string };
     const detail = (e.stderr || e.stdout || e.message).trim().split("\n").slice(0, 6).join("\n");
     return {
       passed: false,
-      message: `❌ ligpargen-from-mol dry-run failed:\n${detail}\n\nFix the named config key, then re-run /molagent:doctor.`,
+      message: `❌ forcefield-opls (parameterize.sh) dry-run failed:\n${detail}\n\nFix the named config key, then re-run /molagent:doctor.`,
     };
   }
 }

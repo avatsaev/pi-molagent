@@ -150,10 +150,17 @@ const ClusterSchema = Type.Object(
     })),
     preflight:                    Type.Optional(PreflightSchema),
     login_node_compute_policy:    Type.Optional(Type.Union([
+      Type.Literal("auto"),
       Type.Literal("strict"),
       Type.Literal("warn"),
       Type.Literal("off"),
-    ], { default: "warn" })),
+    ], { default: "auto", description: "\"auto\" = the login-node budget (G5, extension/loginguard.ts); \"off\" disables it. \"warn\"/\"strict\" are old names for \"auto\": nothing asks any more" })),
+    login_node_cpu_seconds:       Type.Optional(Type.Number({ default: 60,
+      description: "CPU seconds one process may use on the login node before it is stopped and sent to SLURM" })),
+    login_node_reserve_mb:        Type.Optional(Type.Number({ default: 300,
+      description: "Free memory (MB) kept for the pi sessions; below it python/compute commands go to SLURM" })),
+    login_node_max_busy_python:   Type.Optional(Type.Number({ default: 2,
+      description: "Busy python processes of the user at which new python commands go to SLURM" })),
     login_node_python_stdlib_only: Type.Optional(Type.Boolean({ default: true })),
     scratch_dir:                  Type.Optional(Type.String({ default: "/tmp/$SLURM_JOB_ID" })),
     module_load_cmd:              Type.Optional(Type.String({ default: "module load" })),
@@ -253,7 +260,10 @@ export const DEFAULTS: MolagentConfig = {
   },
   cluster: {
     name:                          "unknown",
-    login_node_compute_policy:     "warn",
+    login_node_compute_policy:     "auto",
+    login_node_cpu_seconds:        60,
+    login_node_reserve_mb:         300,
+    login_node_max_busy_python:    2,
     login_node_python_stdlib_only: true,
     scratch_dir:                   "/tmp/$SLURM_JOB_ID",
     module_load_cmd:               "module load",
@@ -555,7 +565,7 @@ export async function loadConfig(cwd: string): Promise<LoadResult> {
     warnings.push(
       `No molagent.json found (looked in: ${candidates.join(", ")}). ` +
       `Using built-in defaults, which have no ligpargen paths — ` +
-      `ligpargen-from-mol and opls-pipeline will fail at job submission. ` +
+      `forcefield-opls and polymer-csp will fail at job submission. ` +
       `Run /molagent:init --global to create one.`,
     );
   }

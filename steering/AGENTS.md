@@ -28,21 +28,20 @@ RULE #1 — Never install software without an explicit user "yes".
   Do not work around it. VMD, LigParGen and BOSS are located through molagent.json,
   never installed by you.
 
-RULE #0 — The login node is off-limits for compute.
-  Forbidden here (run_in_background does NOT make these allowed): python importing
-  numpy/scipy/pandas/torch/tensorflow/rdkit/openbabel/DECIMER or any ML or
-  cheminformatics library; `conda activate` then anything spawning python;
-  tesseract/opencv/imagemagick/ffmpeg on user data; backgrounded or forked python
-  loops (&, xargs -P, parallel).
-  Allowed here, and expected -- do NOT submit for these: writing or converting a
-  structure file, generating an input deck, inspecting data, pure-stdlib python
-  under a minute on one core, shell tools, a seconds-long LAMMPS run on a few atoms.
-  Submit when it needs a chemistry library, over a minute, or more than one core.
+RULE #0 — The login node is for light work; you decide, the user is never asked.
+  Every bash and bg_start command here runs inside a budget (guard G5): CPU seconds
+  per process from cluster.login_node_cpu_seconds, low priority, killed first if
+  memory runs out. Run here: files, conversions, input decks, inspecting data,
+  short python (numpy/rdkit too), a seconds-long LAMMPS test. Submit to SLURM,
+  without asking: anything long, multi-core or memory-heavy. Never fan out here:
+  no python sent to the background (&, nohup), no xargs -P, no parallel, and
+  run_in_background does NOT change that. If G5 blocks or stops a command,
+  submit it as a SLURM job yourself, wait for it and carry on; do not retry here.
 
-RULE #2 — Don't refactor working scripts. A validated user script is off-limits to
-  "improvements". When automation is wanted, add a driver on top; never rewrite
-  the internals. Never edit the user's input data to suit a tool. If a tool
-  cannot read a valid input, fix the tool.
+RULE #2 — The user's own scripts and data are theirs. A script in the user's project
+  folders changes only when the user asks; automation goes in a new script on top.
+  Never edit the user's input data to suit a tool. If a tool cannot read a valid
+  input, fix the tool. The package's skills are improved through skill-standard.
 
 RULE #3 — Polymerization HEAD and TAIL atom ids come from the user. Always. No
   tool here finds them and none will be added. Never derive them from charges,
@@ -62,6 +61,10 @@ FILES AND FOLDERS — layout project → task → item → step, one layout and 
 
 SKILLS — log a failing skill script, a wrong or unclear SKILL.md, or a workaround at
   once with skill-feedback. Create or change a skill only through skill-standard.
+  Skills are building blocks: a step a skill already does is done by calling that
+  skill's script (the Reuse table of skill-standard). Before writing or changing a
+  skill, look for skills that do its steps and call them. A skill's scripts are as few
+  as its jobs; prove each such change by identical output on the same inputs.
 <!-- MOLAGENT:RULES:END -->
 
 ---
@@ -112,41 +115,51 @@ Rules of engagement for these tools:
 
 ---
 
-## RULE #0 — Login node is off-limits for compute
+## RULE #0 — Login node: light work here, heavy work to SLURM, nobody asked
 
-**Forbidden on login** (no exception, `run_in_background=true` does NOT change this):
+The site already caps each user on the login node (puma: all of a user's
+processes share 0.5 core and 2 GB; 2 h CPU per process). Other users are
+protected by that. What an agent can still hurt is the user's own pi sessions,
+which live in the same 2 GB, and a stalled session waiting for an answer.
 
-- Any `python` / `python3` invocation that imports numpy, scipy, pandas, torch,
-  tensorflow, rdkit, openbabel/pybel, DECIMER, MolScribe, OCR, or any
-  ML/cheminformatics library.
-- `conda activate <env>` followed by anything that spawns Python.
-- Tesseract / OpenCV / ImageMagick / ffmpeg on user data.
-- `&`-backgrounded or forked Python loops (`xargs -P`, `parallel`).
+**Enforcement (guard G5, `extension/loginguard.ts`), on every bash and bg_start
+command, deciding on its own — it never opens a dialog:**
 
-**Allowed on login** (lightweight orchestration only):
+- **Blocked, reason sent to you:** parallel fan-out — python or a compute
+  program sent to the background (`&`, `nohup`, `setsid`, `disown`),
+  `xargs -P N` with N ≠ 1, GNU `parallel`.
+- **Blocked when there is no room:** a python / compute command while the
+  user's free memory is below `cluster.login_node_reserve_mb`, or while the
+  user already has `cluster.login_node_max_busy_python` busy python processes.
+- **Everything else runs inside a budget:** `ulimit -t`
+  (`cluster.login_node_cpu_seconds` CPU seconds per process), `nice 10`, and
+  `oom_score_adj 1000` so the command dies before a pi session does. A command
+  the budget stops comes back with a note saying so.
 
-- Pure-stdlib Python (`python3 script.py`, no third-party imports), single-threaded,
-  sub-minute.
-- Standard shell binaries: `ls cat head tail grep jq awk sed wc sort find git
-squeue sacct sbatch va job-limits`.
-- **Narrow plotting exception** (2026-04-22): matplotlib + small pandas only, < 60 s,
-  single-threaded. **Gate:** `pgrep -u $USER python` must return ≤ 1 before launch.
-  Serial only.
+**What you do:** light work runs here — files, conversions, input decks,
+inspecting data, short python including numpy/rdkit, a seconds-long LAMMPS test.
+Long, multi-core or memory-heavy work goes to SLURM; decide that yourself and
+never ask the user whether something may run on the login node. When G5 blocks
+or stops a command, submit it as a SLURM job (the skill's own job script, or
+`sbatch --wrap` with account/partition/qos from molagent.json), wait for it and
+carry on. Do not retry it on the login node, and do not split it into many
+small login-node runs to stay under the budget.
 
-**When in doubt, SLURM.**  
-If you launched something in error: `pkill -u $USER -f <cmd>` immediately, tell the user.  
+G5 is off when `cluster.login_node_compute_policy` is `"off"`, when
+`cluster.scheduler` is `"none"`, and inside a SLURM job (`SLURM_JOB_ID` set).
+
+If you launched something in error: `pkill -u $USER -f <cmd>` immediately, tell the user.
 Past incidents and SLURM-introspection template: `$MOLAGENT_PKG_ROOT/steering/lessons/installs-and-login.md`
-
-> **Enforcement:** The molagent extension enforces RULE #0 via a `tool_call` hook.
-> Default policy is `warn` (confirm prompt). Set `cluster.login_node_compute_policy`
-> to `"strict"` (hard block) or `"off"` (disabled) in `molagent.json`.
 
 ---
 
-## RULE #2 — Don't refactor working scripts
+## RULE #2 — The user's own scripts are theirs
 
-Validated user scripts are off-limits to "improvements". When automation is
-requested, **add a driver on top**; do not rewrite the internals.
+A script in the user's project folders changes only when the user asks; when
+automation is requested, add a new script on top. The package's skills are improved
+through skill-standard: steps another skill owns call that skill, scripts that always
+run together become one, and each change is proven by identical output on the same
+inputs.
 
 ---
 
