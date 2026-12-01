@@ -31,36 +31,17 @@ from data_file import (parse_dihedral_coeffs, write_with_replacements,
                        find_dihedral_type_for_atoms, parse_atoms,
                        zero_dihedral_types_through_bonds)  # noqa
 from lammps_runner import (write_scan_inputs, parse_new_txt, scan_angles, angle_key,
-                           restrained_dihedrals, submit_dirs, wait_jobs)  # noqa
+                           restrained_dihedrals, submit_dirs, wait_jobs,
+                           other_restraint_targets)  # noqa
 from dihedral_geom import compute_dihedral  # noqa
 from structure import order_terminal_first  # noqa
 from data_file import parse_xyz_multi  # noqa
 from gates import pause_gate  # noqa
+from manifest import load_manifest, family_label, family_paths  # noqa
 from reporting import write_report, mirror_plot, pyplot  # noqa
 
 
 CONFIG = {"POLL_INTERVAL_S": 30}
-
-
-def load_manifest(run_root):
-    return json.loads((Path(run_root) / "MANIFEST.json").read_text())
-
-
-def family_label(q, manifest):
-    for name, meta in manifest.get("paths_meta", {}).items():
-        if tuple(meta.get("scanned_atoms", [])) == tuple(q):
-            return meta.get("family", "-".join(map(str, q)))
-    return "-".join(map(str, q))
-
-
-def family_paths(family, manifest):
-    out, seen = [], set()
-    for name, meta in manifest.get("paths_meta", {}).items():
-        if meta.get("family") != family: continue
-        key = name.removesuffix("_pes")
-        if key in seen: continue
-        seen.add(key); out.append((key, meta))
-    return out
 
 
 def build_data_with_both(src_data, dst_data, terminal_q, internal_q,
@@ -94,20 +75,6 @@ def build_data_with_both(src_data, dst_data, terminal_q, internal_q,
     finally:
         try: os.unlink(tmp.name)
         except OSError: pass
-
-
-def compute_other_restraints(data_path, scanned_quad, all_bb_quads):
-    atoms = parse_atoms(data_path)
-    out = []
-    for q in all_bb_quads:
-        if tuple(q) == tuple(scanned_quad) or tuple(q) == tuple(reversed(scanned_quad)):
-            continue
-        try:
-            p = [atoms[a][2:] for a in q]
-            out.append((tuple(q), compute_dihedral(*p)))
-        except KeyError:
-            continue
-    return out
 
 
 def existing_lmp_dir(run_root, cocc_widx, occo_widx, path_name, family, top_cocc_idx,
@@ -176,7 +143,7 @@ def prepare(run_root, cocc_winners, occo_winners, candidates, terminal_q, intern
                 build_data_with_both(src_data, data_file, terminal_q, internal_q,
                                       cocc_coefs, occo_coefs, all_key_quads,
                                       xyz_path=meta.get("xyz_path"), frame_index=0)
-                other_targets = compute_other_restraints(data_file, focal_q, all_bb)
+                other_targets = other_restraint_targets(data_file, focal_q, all_bb)
                 write_scan_inputs(sub, "molecule.data", scan_atoms=focal_q,
                                   angles=scan_angles(run_root, scan_name),
                                   T_init=T_init, K_max=K_max,

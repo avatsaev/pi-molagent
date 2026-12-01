@@ -38,11 +38,13 @@ from data_file import (parse_dihedral_coeffs, write_with_replacements,
                        find_dihedral_type_for_atoms, parse_atoms,
                        zero_dihedral_types_through_bonds)  # noqa
 from lammps_runner import (write_scan_inputs, parse_new_txt, scan_angles, angle_key,
-                           restrained_dihedrals, submit_dirs, wait_jobs)  # noqa
+                           restrained_dihedrals, submit_dirs, wait_jobs,
+                           other_restraint_targets)  # noqa
 from dihedral_geom import compute_dihedral  # noqa
 from structure import order_terminal_first  # noqa
 from data_file import parse_xyz_multi  # noqa
 from gates import pause_gate  # noqa
+from manifest import load_manifest, family_label, family_paths  # noqa
 from reporting import write_report, mirror_plot, pyplot  # noqa
 
 
@@ -50,29 +52,6 @@ CONFIG = {
     "WINNER_TOL_KCAL": 0.10,   # candidates within this of best max_RMSE = co-winners
     "POLL_INTERVAL_S": 30,
 }
-
-
-def load_manifest(run_root):
-    return json.loads((Path(run_root) / "MANIFEST.json").read_text())
-
-
-def family_label(q, manifest):
-    paths_meta = manifest.get("paths_meta", {})
-    for name, meta in paths_meta.items():
-        if tuple(meta.get("scanned_atoms", [])) == tuple(q):
-            return meta.get("family", "-".join(map(str, q)))
-    return "-".join(map(str, q))
-
-
-def family_paths(family, manifest):
-    """Return unique (scan_name_no_pes, meta) pairs in this family."""
-    out, seen = [], set()
-    for name, meta in manifest.get("paths_meta", {}).items():
-        if meta.get("family") != family: continue
-        key = name.removesuffix("_pes")
-        if key in seen: continue
-        seen.add(key); out.append((key, meta))
-    return out
 
 
 # ── Build data file with candidate coefs ─────────────────────────────────────
@@ -125,21 +104,6 @@ def build_data_with_candidate(src_data, dst_data, focal_quad,
         except OSError: pass
 
 
-def compute_other_restraints(data_path, scanned_quad, all_key_quads):
-    atoms = parse_atoms(data_path)
-    out = []
-    for q in all_key_quads:
-        if tuple(q) == tuple(scanned_quad) or tuple(q) == tuple(reversed(scanned_quad)):
-            continue
-        try:
-            p = [atoms[a][2:] for a in q]
-            phi = compute_dihedral(*p)
-            out.append((tuple(q), phi))
-        except KeyError:
-            continue
-    return out
-
-
 # ── Phase prep / submit / wait / collect ─────────────────────────────────────
 def prepare_phase(run_root, phase, candidates, family, all_key_quads,
                    other_family_coefs, manifest, T_init=20.0, K_max=500.0):
@@ -168,7 +132,7 @@ def prepare_phase(run_root, phase, candidates, family, all_key_quads,
                 xyz_path=meta.get("xyz_path"),
                 frame_index=0,
             )
-            other_targets = compute_other_restraints(data_file, focal_q, all_backbone_quads)
+            other_targets = other_restraint_targets(data_file, focal_q, all_backbone_quads)
             write_scan_inputs(
                 sub, "molecule.data", scan_atoms=focal_q,
                 angles=scan_angles(run_root, scan_name),
@@ -398,7 +362,7 @@ def prepare_phase3(run_root, phase2_winners, terminal_winner_coefs, terminal_q,
                 xyz_path=meta.get("xyz_path"), frame_index=0,
             )
             all_bb = restrained_dihedrals(run_root, key_quads)
-            other_targets = compute_other_restraints(data_file, terminal_q, all_bb)
+            other_targets = other_restraint_targets(data_file, terminal_q, all_bb)
             write_scan_inputs(sub, "molecule.data", scan_atoms=terminal_q,
                               angles=scan_angles(run_root, scan_name),
                               T_init=T_init, K_max=K_max,

@@ -18,19 +18,11 @@ Usage:
 import argparse
 import json
 import sys
-import subprocess
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent / "lib"))
 from gates import pause_gate  # noqa
-
-
-# Locate sibling structure-analyze skill: skills/dihedral-fit-pipeline/scripts/
-# -> ../../structure-analyze/scripts/describe_molecule.py
-STRUCTURE_ANALYZE = str(
-    Path(__file__).resolve().parent.parent.parent
-    / "structure-analyze" / "scripts" / "describe_molecule.py"
-)
+from structure import describe_molecule  # noqa
 
 
 def find_molecule_file(mol_dir):
@@ -40,19 +32,6 @@ def find_molecule_file(mol_dir):
         if p.exists():
             return p
     sys.exit(f"ERROR: no molecule.{{mol2,data,lmp}} found in {mol_dir}/")
-
-
-def call_structure_analyze(mol_path):
-    out = subprocess.run(
-        ["python3", STRUCTURE_ANALYZE, str(mol_path), "--json"],
-        capture_output=True, text=True
-    )
-    if out.returncode != 0:
-        sys.exit(f"structure-analyze failed: {out.stderr}")
-    # Strip non-JSON preamble
-    lines = out.stdout.splitlines()
-    json_start = next(i for i, l in enumerate(lines) if l.lstrip().startswith("{"))
-    return json.loads("\n".join(lines[json_start:]))
 
 
 def propose_dihedrals(topology):
@@ -104,7 +83,7 @@ def main():
         sys.exit(f"ERROR: {out_dir} already populated. Pass --force to overwrite.")
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    topology = call_structure_analyze(mol_path)
+    topology = describe_molecule(mol_path)
     (out_dir / "structure_analyze_raw.json").write_text(json.dumps(topology, indent=2))
 
     proposed = propose_dihedrals(topology)

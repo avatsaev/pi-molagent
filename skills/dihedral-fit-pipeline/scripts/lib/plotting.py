@@ -46,31 +46,6 @@ def save_and_close(fig, path):
     plt.close(fig)
 
 
-def plot_pes(angles, energies, path, label="DFT", color="#1A1A1A",
-              xlabel="dihedral (deg)", ylabel="E (kcal/mol)", title=None):
-    fig, ax = plt.subplots(figsize=(11, 5.5))
-    ax.plot(angles, energies, "o-", color=color, linewidth=LW_PRIMARY,
-            markersize=MS, label=label)
-    standard_axes(ax, xlabel, ylabel, title)
-    ax.legend(fontsize=LEGEND_SIZE)
-    save_and_close(fig, path)
-
-
-def plot_pair(angles, e1, e2, path, label1="DFT", label2="LAMMPS",
-              color1="#1A1A1A", color2="#D62728",
-              xlabel="dihedral (deg)", ylabel="E (kcal/mol, rel min)",
-              title=None, rmse_text=None):
-    fig, ax = plt.subplots(figsize=(11, 5.5))
-    ax.plot(angles, e1, "o-", color=color1, linewidth=LW_PRIMARY, markersize=MS, label=label1)
-    ax.plot(angles, e2, "s--", color=color2, linewidth=LW_PRIMARY, markersize=MS-1, label=label2)
-    standard_axes(ax, xlabel, ylabel, title)
-    if rmse_text:
-        ax.text(0.02, 0.97, rmse_text, transform=ax.transAxes, fontsize=11, va="top",
-                bbox=dict(facecolor="white", edgecolor="#888", boxstyle="round,pad=0.35"))
-    ax.legend(fontsize=LEGEND_SIZE, loc="best")
-    save_and_close(fig, path)
-
-
 def plot_before_after(angles, e_before, e_after, path,
                        title="Outlier audit", xlabel="dihedral (deg)",
                        ylabel="E (kcal/mol)", flagged=None):
@@ -87,22 +62,4 @@ def plot_before_after(angles, e_before, e_after, path,
                     marker="x", linewidth=2.5, label="flagged outlier")
     standard_axes(ax, xlabel, ylabel, title)
     ax.legend(fontsize=LEGEND_SIZE, loc="best")
-    save_and_close(fig, path)
-
-
-def plot_rmse_vs_n(n_values, rmse_values, path, chosen_n=None,
-                    title="N selection (elbow)", path_label=""):
-    fig, ax = plt.subplots(figsize=(8, 5))
-    ax.plot(n_values, rmse_values, "o-", color="#1F77B4", linewidth=LW_PRIMARY, markersize=MS)
-    if chosen_n is not None:
-        idx = list(n_values).index(chosen_n)
-        ax.plot(chosen_n, rmse_values[idx], "s", color="red", markersize=12,
-                label=f"chosen N={chosen_n}")
-        ax.legend(fontsize=LEGEND_SIZE)
-    ax.set_xlabel("N (number of nharmonic terms)", fontsize=LABEL_SIZE)
-    ax.set_ylabel("Fit RMSE (kcal/mol)", fontsize=LABEL_SIZE)
-    title_full = title + (f"  [{path_label}]" if path_label else "")
-    ax.set_title(title_full, fontsize=TITLE_SIZE, fontweight="bold")
-    ax.tick_params(labelsize=TICK_SIZE)
-    ax.grid(True, ls=":", alpha=0.3)
     save_and_close(fig, path)

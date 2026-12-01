@@ -15,6 +15,7 @@ from pathlib import Path
 from string import Template
 
 from data_file import enclose_box, parse_atoms  # also puts the package lib/ on the path
+from dihedral_geom import compute_dihedral  # noqa: E402
 import molagent_config  # noqa: E402
 import molagent_runner  # noqa: E402
 
@@ -214,6 +215,21 @@ def restrained_dihedrals(run_root, key_quads):
         if tuple(q) not in quads and tuple(q)[::-1] not in quads:
             quads.append(tuple(q))
     return quads
+
+
+def other_restraint_targets(data_path, scanned_quad, quads):
+    """[(quad, its dihedral angle in data_path)] of every quad that is not the scanned one: the angles the
+    non-scanned dihedrals are held at."""
+    atoms = parse_atoms(data_path)
+    out = []
+    for q in quads:
+        if tuple(q) == tuple(scanned_quad) or tuple(q) == tuple(reversed(scanned_quad)):
+            continue
+        try:
+            out.append((tuple(q), compute_dihedral(*[atoms[a][2:] for a in q])))
+        except KeyError:
+            continue
+    return out
 
 
 def check_coulomb_cutoff(data_path):

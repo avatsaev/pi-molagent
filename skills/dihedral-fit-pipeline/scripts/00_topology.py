@@ -21,12 +21,12 @@ import argparse
 import json
 import os
 import shutil
-import subprocess
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent / "lib"))
 from data_file import find_dihedral_type_for_atoms  # noqa
+from structure import describe_molecule  # noqa
 
 
 STAGE_FOLDERS = [
@@ -53,28 +53,6 @@ def make_stage_folders(run_root):
         (Path(run_root) / f).mkdir(parents=True, exist_ok=True)
         if f.startswith("0") and not f.endswith("plots"):
             (Path(run_root) / f / "plots").mkdir(exist_ok=True)
-
-
-def call_structure_analyze(data_path):
-    """Run describe_molecule.py --json on the data file. Strip non-JSON lines."""
-    # Locate sibling structure-analyze skill: skills/dihedral-fit-pipeline/scripts/
-    # -> ../../structure-analyze/scripts/describe_molecule.py
-    _here = Path(__file__).resolve().parent
-    describe = _here.parent.parent / "structure-analyze" / "scripts" / "describe_molecule.py"
-    cmd = [
-        "python3",
-        str(describe),
-        str(data_path),
-        "--json",
-    ]
-    out = subprocess.run(cmd, capture_output=True, text=True, check=False)
-    text = out.stdout + out.stderr
-    # Find JSON object (first '{' to last '}' on its own line)
-    start = text.find("{")
-    end = text.rfind("}")
-    if start < 0 or end < 0:
-        sys.exit(f"ERROR: structure-analyze produced no JSON.\n{text}")
-    return json.loads(text[start:end+1])
 
 
 def parse_key_dihedrals(arg, topology):
@@ -160,7 +138,7 @@ def main():
     data_in_inputs = inputs_dir / "molecule.data"
 
     # Topology detection
-    topo = call_structure_analyze(data_in_inputs)
+    topo = describe_molecule(data_in_inputs)
     with open(inputs_dir / "topology.json", "w") as f:
         json.dump(topo, f, indent=2)
 

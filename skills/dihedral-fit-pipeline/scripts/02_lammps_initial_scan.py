@@ -37,15 +37,13 @@ from data_file import (parse_dihedral_coeffs, write_with_replacements,
                        find_dihedral_type_for_atoms, parse_atoms,
                        zero_dihedral_types_through_bonds)  # noqa
 from lammps_runner import (write_scan_inputs, parse_new_txt, scan_angles,
-                           restrained_dihedrals, submit_dirs, wait_jobs)  # noqa
+                           restrained_dihedrals, submit_dirs, wait_jobs,
+                           other_restraint_targets)  # noqa
 from gates import pause_gate  # noqa
+from manifest import load_manifest  # noqa
 from reporting import write_report, mirror_plot, kv_table_md, pyplot  # noqa
 from data_file import parse_xyz_multi  # noqa
 from dihedral_geom import compute_dihedral  # noqa
-
-
-def load_manifest(run_root):
-    return json.loads((Path(run_root) / "MANIFEST.json").read_text())
 
 
 def zero_key_dihedral_coeffs(src_data, dst_data, key_quads):
@@ -86,24 +84,6 @@ def build_path_specific_data(src_data, dst_data, xyz_path, frame_index=0):
     return new_xyz
 
 
-def compute_path_other_restraints(data_path, scanned_quad, all_key_dihedrals):
-    """For a path-specific data file, compute the current dihedral angle of each
-    NON-SCANNED key dihedral. Returns list of (quad, angle_deg) tuples.
-    """
-    atoms = parse_atoms(data_path)  # {atom_id: (atype, q, x, y, z)}
-    out = []
-    for q in all_key_dihedrals:
-        if tuple(q) == tuple(scanned_quad) or tuple(q) == tuple(reversed(scanned_quad)):
-            continue
-        try:
-            p = [atoms[a][2:] for a in q]   # (x, y, z) tuple
-            phi = compute_dihedral(*p)
-            out.append((tuple(q), phi))
-        except KeyError:
-            continue
-    return out
-
-
 def prepare(run_root, t_inits, k_maxs, restrain_others=True,
             keep_other_restraints_at_T0=False, stage_suffix=""):
     manifest = load_manifest(run_root)
@@ -140,10 +120,7 @@ def prepare(run_root, t_inits, k_maxs, restrain_others=True,
             build_path_specific_data(zeroed_data, path_data, xyz_path, frame_index=0)
             # Compute non-scanned key dihedral targets for fit restraints
             if restrain_others:
-                other_targets = compute_path_other_restraints(
-                    path_data, scanned_quad=tuple(q),
-                    all_key_dihedrals=all_backbone,
-                )
+                other_targets = other_restraint_targets(path_data, tuple(q), all_backbone)
                 print(f"[prepare] {name}: starting struct from {Path(xyz_path).name} step 0; "
                       f"other-key-dihedral targets: {[(t[0], round(t[1],1)) for t in other_targets]}")
             else:

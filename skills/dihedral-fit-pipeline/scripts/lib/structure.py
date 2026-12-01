@@ -1,11 +1,26 @@
-"""structure.py — the structure analysis the stages need, through structure-analyze's auto_detect:
-which key dihedral is terminal (stages 04, 05) and which atoms turn with a scanned bond (stage 00b). Stdlib.
+"""structure.py — the structure analysis the stages need, through structure-analyze: its description of the
+molecule (stages 00, 00a), which key dihedral is terminal (04, 05), which atoms turn with a scanned bond (00b). Stdlib.
 """
+import json
+import subprocess
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "structure-analyze" / "scripts"))
+_SA = Path(__file__).resolve().parents[3] / "structure-analyze" / "scripts"
+sys.path.insert(0, str(_SA))
 import auto_detect  # noqa: E402
+
+
+def describe_molecule(path):
+    """structure-analyze's describe_molecule.py --json of a mol2 or LAMMPS data file."""
+    r = subprocess.run(["python3", str(_SA / "describe_molecule.py"), str(path), "--json"],
+                       capture_output=True, text=True)
+    if r.returncode:
+        sys.exit(f"ERROR: structure-analyze failed: {r.stderr.strip()}")
+    try:
+        return json.loads(r.stdout)
+    except ValueError:
+        sys.exit(f"ERROR: structure-analyze produced no JSON.\n{r.stdout}{r.stderr}")
 
 
 def order_terminal_first(key_dihedrals, data_path):

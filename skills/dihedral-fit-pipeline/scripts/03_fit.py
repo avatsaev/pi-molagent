@@ -26,6 +26,7 @@ sys.path.insert(0, str(Path(__file__).parent / "lib"))
 import nharmonic_fit as nh  # noqa
 from lammps_runner import parse_new_txt, angle_key  # noqa
 from gates import pause_gate  # noqa
+from manifest import load_manifest, family_label  # noqa
 from reporting import write_report, mirror_plot, kv_table_md  # noqa
 import matplotlib
 matplotlib.use("Agg")
@@ -38,19 +39,6 @@ CONFIG = {
     "ELBOW_TOL": 0.02,                # kcal/mol — RMSE drop below this = elbow
     "N_MAX_HARD": 15,                 # extend up to here if still improving
 }
-
-
-def load_manifest(run_root):
-    return json.loads((Path(run_root) / "MANIFEST.json").read_text())
-
-
-def family_of(scanned_atoms, manifest):
-    """Family label for a scan based on which key dihedral it belongs to."""
-    paths_meta = manifest.get("paths_meta", {})
-    for name, meta in paths_meta.items():
-        if tuple(meta.get("scanned_atoms", [])) == tuple(scanned_atoms):
-            return meta.get("family", "-".join(map(str, scanned_atoms)))
-    return "-".join(map(str, scanned_atoms))
 
 
 def read_dft_repaired(csv_path):
@@ -181,7 +169,7 @@ def main():
         dihedral = info["dihedral"]
         scan = info["scan"]
         T = int(info["T_init"]); K = int(info["K_max"])
-        family = family_of(dihedral, manifest)
+        family = family_label(dihedral, manifest)
 
         scan_dir = run_root / "02_lammps_initial_scan" / f"{'-'.join(map(str,dihedral))}__{scan}__T{T}_K{K}"
         new_txt = scan_dir / "new.txt"
