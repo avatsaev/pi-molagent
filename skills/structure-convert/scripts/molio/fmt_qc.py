@@ -135,7 +135,37 @@ def read_gaussian_input(text, frame=-1, path=None):
                 order = {1.0: "1", 1.5: "ar", 2.0: "2", 3.0: "3"}.get(o, "un")
                 s.bonds.append((key[0], key[1], order))
         s.carries |= {"bonds", "orders"}
+    else:
+        table = _connectivity_table(job[i + 1:], len(s.atoms))
+        if table:
+            s.bonds = table
+            s.carries |= {"bonds", "orders"}
+            s.notes.append("a connectivity table after the coordinates was read; the route has no geom=connectivity")
     return s
+
+
+def _connectivity_table(lines, n):
+    """Bonds of a block that is a connectivity table without doubt: n lines numbered 1..n in order, each the atom
+    then (neighbour, order) pairs of atoms 1..n. None for anything else."""
+    rows = []
+    for ln in lines:
+        if not ln.strip():
+            break
+        rows.append(ln.split())
+    if len(rows) != n or n == 0:
+        return None
+    bonds, seen = [], set()
+    for k, p in enumerate(rows, 1):
+        if p[0] != str(k) or len(p) % 2 == 0:
+            return None
+        for m in range(1, len(p), 2):
+            if not p[m].isdigit() or not 1 <= int(p[m]) <= n or not _isfloat(p[m + 1]):
+                return None
+            key = (min(k, int(p[m])) - 1, max(k, int(p[m])) - 1)
+            if key[0] != key[1] and key not in seen:
+                seen.add(key)
+                bonds.append((key[0], key[1], {1.0: "1", 1.5: "ar", 2.0: "2", 3.0: "3"}.get(float(p[m + 1]), "un")))
+    return bonds
 
 
 # ---------------- Gaussian output ----------------

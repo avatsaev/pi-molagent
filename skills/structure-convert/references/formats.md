@@ -34,9 +34,11 @@ A name that reads both as one element plus a label and as a two-letter element (
 | sdf, mol | bonds and orders 1 2 3, 4 for aromatic, 8 for unknown; amide (`am`) is written as 1 |
 | pdb | CONECT bonds without orders |
 | data | bonds without orders; written with one bond type per element pair |
-| Gaussian input | the connectivity section of `geom=connectivity` |
+| Gaussian input | the connectivity section of `geom=connectivity`; without the keyword, a block of one line per atom, numbered 1..N, of neighbour and order pairs, with the note `a connectivity table after the coordinates was read; the route has no geom=connectivity` (`check.mjs` 14) |
 
 `--bonds guess` on an input with bonds: the input's bonds stay, in their order, with OpenBabel's orders, when OpenBabel finds the same bonds; else OpenBabel's bonds are written and the NEED names the missing and the new ones.
+
+`molio.elements` also holds, for other skills, the covalent radius of each element Z 1..103 (`COVALENT`: Cordero et al. 2008 as RDKit 2025.09 lists them) and the standard atomic weights (`MASS`).
 
 ## Atom types and charges
 

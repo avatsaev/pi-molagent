@@ -343,6 +343,16 @@ print("OK")`;
     const r = run("python3", ["-B", "-c", py, f, join(tmp, "back.data")]);
     assert(r.code === 0 && r.out.includes("OK"), `exit ${r.code}\n${r.out}${r.err}`);
   });
+  check("structure-convert-14", "f4b9: a Gaussian input's connectivity table without geom=connectivity is read when it is one without doubt, with a note; a ModRedundant line is no table", () => {
+    const atoms = "C 0.0 0.0 0.0\nH 0.63 0.63 0.63\nH -0.63 -0.63 0.63\nH -0.63 0.63 -0.63\nH 0.63 -0.63 -0.63\n";
+    const table = put("conn.gjf", "#p opt b3lyp/6-31g(d)\n\nmethane\n\n0 1\n" + atoms + "\n 1 2 1.0 3 1.0 4 1.0 5 1.0\n 2\n 3\n 4\n 5\n\n");
+    const modred = put("modred.gjf", "#p opt=modredundant b3lyp/6-31g(d)\n\nmethane\n\n0 1\n" + atoms + "\n1 2 F\n\n");
+    const code = "import sys; sys.path.insert(0, sys.argv[1]); import molio; from molio import fmt_qc; "
+      + "s = fmt_qc.read_gaussian_input(molio.read_text(sys.argv[2]), 1, sys.argv[2]); print(len(s.bonds), '|', '; '.join(s.notes))";
+    const a = run("python3", ["-B", "-c", code, SCRIPTS, table]), b = run("python3", ["-B", "-c", code, SCRIPTS, modred]);
+    assert(a.code === 0 && /^4 \| a connectivity table after the coordinates was read/.test(a.out), `table: ${a.out}${a.err}`);
+    assert(b.code === 0 && /^0 \| $/m.test(b.out), `ModRedundant line read as bonds: ${b.out}${b.err}`);
+  });
 } finally {
   rmSync(tmp, { recursive: true, force: true });
 }

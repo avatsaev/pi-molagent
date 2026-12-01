@@ -1,39 +1,20 @@
 #!/usr/bin/env python3
 """
-Step 1 for a future Codex-like Gaussian agent:
-validate a molecular structure before Gaussian input generation.
+check_structure.py -- validate one molecular structure before a Gaussian input is written.
 
-What this script does
----------------------
-1. Accepts common molecular inputs: Gaussian .com/.gjf/.gau/.inp, XYZ, PDB,
-   MOL/SDF/MOL2, SMILES, and generic coordinate tables from many other
-   extensions such as .dat/.txt/.coord. Unknown extensions are parsed by
-   automatic fallback when Cartesian coordinates can be recognized.
-2. Builds a 3D structure when the input has no coordinates, especially SMILES.
-3. Builds or reads connectivity.
-4. Determines how many disconnected molecules/fragments are present.
-5. Checks basic element validity, close contacts, isolated atoms, and abnormal
-   coordination/valence patterns.
-6. Infers what can be said about charge and multiplicity, but does not blindly
-   claim a state when the input format does not contain enough information.
-7. Compares any user-declared state, such as neutral, cation, radical anion,
-   triplet, etc., with electron-count parity and explicit file information.
-
-Important scientific limitation
--------------------------------
-For coordinate-only formats such as XYZ, the total charge, spin multiplicity,
-and exact bond orders are not uniquely defined by geometry alone. This script
-therefore reports a chemically reasonable candidate and flags uncertainty.
-The future Gaussian-input step must ask the user to confirm charge/multiplicity
-when the state is not explicit.
+Reads a Gaussian input, XYZ, PDB, MOL/SDF or MOL2 file through structure-convert's molio, or builds 3D
+coordinates from a SMILES with RDKit; builds or reads the connectivity; counts the fragments; checks elements,
+close contacts, isolated atoms and coordination/valence; reports what can be said about charge and multiplicity
+and compares it with a user-declared state. Coordinate-only formats do not define the charge, the spin or the
+bond orders: the state is a provisional candidate the user confirms. Standard library, RDKit for --smiles only.
 
 Examples
 --------
-    python 1_check_structure_connectivity.py --input molecule.xyz
-    python 1_check_structure_connectivity.py --input molecule.com --state neutral
-    python 1_check_structure_connectivity.py --smiles "c1ccccc1" --name benzene
-    python 1_check_structure_connectivity.py --input complex.xyz --state radical-anion --tol 1.25
-    python 1_check_structure_connectivity.py --input molecule.sdf --json
+    check_structure.py --input molecule.xyz
+    check_structure.py --input molecule.com --state neutral
+    check_structure.py --smiles "c1ccccc1" --name benzene
+    check_structure.py --input complex.xyz --state radical-anion --tol 1.25
+    check_structure.py --input molecule.sdf --json
 """
 
 from __future__ import annotations
@@ -44,102 +25,33 @@ import io
 import json
 import math
 import re
-import shutil
-import subprocess
 import sys
-import tempfile
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
-import networkx as nx
-import numpy as np
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "structure-convert" / "scripts"))
+import molio  # noqa: E402
+from molio import elements, fmt_mol2, fmt_pdb, fmt_qc, fmt_sdf, fmt_xyz  # noqa: E402
 
-# RDKit is useful for SMILES and high-quality MOL/SDF/MOL2 parsing, but it
-# must not be a hard dependency for ordinary coordinate files. On some HPC
-# systems, RDKit can fail because it was compiled against a different NumPy
-# ABI. In that case, this script still parses Gaussian, XYZ, PDB, MOL/MOL2/SDF
-# fallback, and generic coordinate tables. For SMILES, the script tries RDKit
-# first, then Open Babel Python bindings, then the obabel command-line tool.
-try:  # pragma: no cover - depends on local environment
-    # Some broken RDKit/NumPy installations print long ABI tracebacks during
-    # import even when the exception is caught. Suppress that noise by default;
-    # expose the captured diagnostic only with --verbose.
-    _rdkit_stderr = io.StringIO()
-    with contextlib.redirect_stderr(_rdkit_stderr):
-        from rdkit import Chem, RDLogger
-        from rdkit.Chem import AllChem
-    # Keep normal command-line output clean. RDKit parser warnings are useful
-    # only during debugging, not in the default summary report.
-    RDLogger.DisableLog("rdApp.*")
-    PTABLE = Chem.GetPeriodicTable()
-    RDKIT_AVAILABLE = True
-    RDKIT_IMPORT_ERROR = None
-except Exception as exc:  # pragma: no cover
-    Chem = None
-    AllChem = None
-    RDLogger = None
-    PTABLE = None
-    RDKIT_AVAILABLE = False
-    _captured = _rdkit_stderr.getvalue() if "_rdkit_stderr" in globals() else ""
-    RDKIT_IMPORT_ERROR = (str(exc) + ("\n" + _captured if _captured else "")).strip()
-
-# Open Babel is optional. It is used as a fallback for SMILES when RDKit is not
-# available. Coordinate-file parsing does not require Open Babel.
-try:  # pragma: no cover - depends on local environment
-    from openbabel import openbabel as ob
-    from openbabel import pybel
-    OPENBABEL_PYTHON_AVAILABLE = True
-    OPENBABEL_IMPORT_ERROR = None
-except Exception as exc:  # pragma: no cover
-    ob = None
-    pybel = None
-    OPENBABEL_PYTHON_AVAILABLE = False
-    OPENBABEL_IMPORT_ERROR = str(exc)
-
-ELEMENT_SYMBOLS: List[str] = [
-    "", "H", "He", "Li", "Be", "B", "C", "N", "O", "F", "Ne",
-    "Na", "Mg", "Al", "Si", "P", "S", "Cl", "Ar", "K", "Ca",
-    "Sc", "Ti", "V", "Cr", "Mn", "Fe", "Co", "Ni", "Cu", "Zn",
-    "Ga", "Ge", "As", "Se", "Br", "Kr", "Rb", "Sr", "Y", "Zr",
-    "Nb", "Mo", "Tc", "Ru", "Rh", "Pd", "Ag", "Cd", "In", "Sn",
-    "Sb", "Te", "I", "Xe", "Cs", "Ba", "La", "Ce", "Pr", "Nd",
-    "Pm", "Sm", "Eu", "Gd", "Tb", "Dy", "Ho", "Er", "Tm", "Yb",
-    "Lu", "Hf", "Ta", "W", "Re", "Os", "Ir", "Pt", "Au", "Hg",
-    "Tl", "Pb", "Bi", "Po", "At", "Rn", "Fr", "Ra", "Ac", "Th",
-    "Pa", "U", "Np", "Pu", "Am", "Cm", "Bk", "Cf", "Es", "Fm",
-    "Md", "No", "Lr", "Rf", "Db", "Sg", "Bh", "Hs", "Mt", "Ds",
-    "Rg", "Cn", "Nh", "Fl", "Mc", "Lv", "Ts", "Og",
-]
-FALLBACK_Z_BY_SYMBOL: Dict[str, int] = {sym: z for z, sym in enumerate(ELEMENT_SYMBOLS) if sym}
+# Allowed valences of the elements outside TYPICAL_VALENCES: the positive entries of RDKit 2025.09's
+# periodic-table valence lists (an element with only "any" or 0 there has none).
+ELEMENT_VALENCES: Dict[str, Set[int]] = {
+    "H": {1}, "Li": {1}, "Be": {2}, "B": {3}, "C": {4}, "N": {3}, "O": {2}, "F": {1}, "Na": {1}, "Mg": {2},
+    "Al": {3}, "Si": {4}, "P": {3, 5}, "S": {2, 4, 6}, "Cl": {1}, "K": {1}, "Ca": {2}, "Ga": {3}, "Ge": {4},
+    "As": {3, 5}, "Se": {2, 4, 6}, "Br": {1}, "Rb": {1}, "Sr": {2}, "In": {3}, "Sn": {2, 4}, "Sb": {3, 5},
+    "Te": {2, 4, 6}, "I": {1, 3, 5}, "Xe": {2, 4, 6}, "Cs": {1}, "Ba": {2}, "Pb": {2, 4}, "Bi": {3, 5},
+    "Po": {2, 4, 6}, "At": {1, 3, 5}, "Fr": {1}, "Ra": {2}
+}
 
 GAUSSIAN_EXTENSIONS = {".com", ".gjf", ".gau", ".inp"}
 XYZ_EXTENSIONS = {".xyz"}
 PDB_EXTENSIONS = {".pdb", ".ent"}
 MOL_EXTENSIONS = {".mol", ".sdf", ".mol2"}
-GENERIC_COORD_EXTENSIONS = {".dat", ".txt", ".coord", ".coords", ".cart", ".geometry", ".geom"}
 
 DEFAULT_TOL = 1.20
 DEFAULT_METAL_TOL = 1.35
 OVERLAP_FACTOR = 0.40
-
-# Conservative covalent radii (Angstrom) for common molecular elements.
-# These values avoid under-bonding normal C-H distances (~1.09-1.10 A)
-# if a toolkit installation reports unusually small covalent radii.
-MANUAL_COVALENT_RADII: Dict[str, float] = {
-    "H": 0.31,
-    "B": 0.84,
-    "C": 0.76,
-    "N": 0.71,
-    "O": 0.66,
-    "F": 0.57,
-    "Si": 1.11,
-    "P": 1.07,
-    "S": 1.05,
-    "Cl": 1.02,
-    "Br": 1.20,
-    "I": 1.39,
-}
 
 # Typical allowed valences for common main-group atoms. This is intentionally
 # permissive for hypervalent atoms. For metals, coordination chemistry is too
@@ -329,26 +241,16 @@ def symbol_to_z(token: str) -> int:
         if not 1 <= z <= 118:
             raise ValueError(f"Invalid atomic number {z}")
         return z
-    symbol = normalize_element_token(token)
-    if PTABLE is not None:
-        z = int(PTABLE.GetAtomicNumber(symbol))
-        if z != 0:
-            return z
-    z = FALLBACK_Z_BY_SYMBOL.get(symbol)
-    if z is None:
+    z = elements.Z.get(normalize_element_token(token))
+    if not z:
         raise ValueError(f"Unknown element '{token}'")
     return int(z)
 
 
 def z_to_symbol(z: int) -> str:
     z = int(z)
-    if PTABLE is not None:
-        try:
-            return str(PTABLE.GetElementSymbol(z))
-        except Exception:
-            pass
-    if 1 <= z < len(ELEMENT_SYMBOLS):
-        return ELEMENT_SYMBOLS[z]
+    if 1 <= z < len(elements.SYMBOLS):
+        return elements.SYMBOLS[z]
     raise ValueError(f"Invalid atomic number {z}")
 
 
@@ -356,19 +258,9 @@ def is_metal(z: int) -> bool:
     return int(z) in METAL_ATOMIC_NUMBERS
 
 
-def get_rdkit_valences(symbol: str) -> Optional[Set[int]]:
-    """Return RDKit's allowed valences when available.
-
-    If RDKit is unavailable, return None and rely on manual/default rules.
-    """
-    if PTABLE is None:
-        return None
-    z = symbol_to_z(symbol)
-    try:
-        vals = list(PTABLE.GetValenceList(z))
-    except Exception:
-        vals = []
-    vals = [int(v) for v in vals if int(v) > 0]
+def element_valences(symbol: str) -> Optional[Set[int]]:
+    """Allowed valences of an element outside TYPICAL_VALENCES (ELEMENT_VALENCES), else None."""
+    vals = ELEMENT_VALENCES.get(z_to_symbol(symbol_to_z(symbol)))
     return set(vals) if vals else None
 
 
@@ -412,21 +304,12 @@ def default_max_reasonable_coordination(z: int) -> int:
 
 
 def covalent_radius(symbol: str) -> float:
+    """molio's covalent radius (Cordero 2008, Z 1..103); a period-wise guess above."""
     normalized = normalize_element_token(symbol)
-    if normalized in MANUAL_COVALENT_RADII:
-        return MANUAL_COVALENT_RADII[normalized]
-
+    r = elements.COVALENT.get(normalized)
+    if r:
+        return r
     z = symbol_to_z(normalized)
-    if PTABLE is not None:
-        try:
-            r = float(PTABLE.GetRcovalent(z))
-            if r > 0:
-                return r
-        except Exception:
-            pass
-
-    # Period-aware fallback for rare/superheavy elements where toolkit data may
-    # be incomplete. This is deliberately approximate and conservative.
     if z <= 2:
         return 0.30
     if z <= 10:
@@ -442,9 +325,21 @@ def covalent_radius(symbol: str) -> float:
     return 1.90
 
 
+def rdkit():
+    """RDKit's Chem and AllChem, imported for --smiles only."""
+    err = io.StringIO()
+    try:
+        with contextlib.redirect_stderr(err):  # a broken RDKit/NumPy build prints long ABI tracebacks
+            from rdkit import Chem, RDLogger
+            from rdkit.Chem import AllChem
+    except Exception as exc:
+        raise ValueError(f"RDKit is not usable: {exc} {err.getvalue().strip()}".strip())
+    RDLogger.DisableLog("rdApp.*")
+    return Chem, AllChem
+
+
 def rdkit_mol_to_structure(mol, source: str, source_format: str, name: str, add_hs_for_smiles: bool = False) -> StructureRecord:
-    if not RDKIT_AVAILABLE:
-        raise ValueError(f"RDKit is not available in this Python environment: {RDKIT_IMPORT_ERROR}")
+    Chem, AllChem = rdkit()
     if mol is None:
         raise ValueError("Could not parse molecule")
 
@@ -519,652 +414,79 @@ def rdkit_mol_to_structure(mol, source: str, source_format: str, name: str, add_
     )
 
 
-def gaussian_coordinate_line_has_xyz(line: str) -> bool:
-    """Return True if a Gaussian coordinate line appears to contain x y z.
-
-    This is used only to identify the charge/multiplicity line context. It
-    accepts standard Cartesian lines like "C 0.0 0.0 0.0" and ONIOM-like lines
-    where x/y/z are the last three numeric tokens. It does not validate the
-    element itself here.
-    """
-    parts = line.split()
-    if len(parts) < 4:
-        return False
-    vals: List[float] = []
-    for token in parts[1:]:
-        try:
-            vals.append(float(token))
-        except ValueError:
-            pass
-    return len(vals) >= 3
+BOND_ORDERS = {"1": 1.0, "2": 2.0, "3": 3.0, "ar": 1.5, "am": 1.5}  # molio's orders; any other is 1.0
 
 
-def find_gaussian_charge_mult(lines: Sequence[str]) -> Tuple[int, int, int]:
-    """Find Gaussian charge/multiplicity line with coordinate-context checking.
-
-    The old approach accepted the first line containing exactly two integers.
-    That can misread a title/comment line. Here, the candidate is accepted only
-    if the next non-blank line looks like a Cartesian coordinate line.
-    """
-    for i, line in enumerate(lines):
-        m = re.fullmatch(r"\s*([+-]?\d+)\s+([1-9]\d*)\s*", line)
-        if not m:
-            continue
-
-        next_nonblank = None
-        for j in range(i + 1, min(i + 8, len(lines))):
-            if lines[j].strip():
-                next_nonblank = lines[j]
-                break
-
-        if next_nonblank is not None and gaussian_coordinate_line_has_xyz(next_nonblank):
-            return int(m.group(1)), int(m.group(2)), i + 1
-
-    raise ValueError("Could not find a valid Gaussian charge/multiplicity line followed by coordinates")
-
-
-def parse_gaussian_connectivity_table(lines: Sequence[str], start_index: int, natoms: int) -> Optional[List[Tuple[int, int, float]]]:
-    """Parse the optional Gaussian connectivity table after Cartesian coordinates.
-
-    Gaussian inputs written with Geom=Connectivity contain a bond table after
-    the coordinate block. Example:
-        1 2 1.5 6 1.5 7 1.0
-        2 3 1.5
-
-    Atom indices in the table are 1-based. Returned bonds are 0-based and
-    deduplicated. If no valid connectivity table is present, return None.
-    """
-    bonds: List[Tuple[int, int, float]] = []
-    seen: Set[Tuple[int, int]] = set()
-
-    i = start_index
-    while i < len(lines) and not lines[i].strip():
-        i += 1
-
-    for lineno in range(i, len(lines)):
-        line = lines[lineno].strip()
-        if not line:
-            break
-        parts = line.split()
-        if not parts:
-            continue
-        if not re.fullmatch(r"\d+", parts[0]):
-            break
-
-        atom_i = int(parts[0])
-        if atom_i < 1 or atom_i > natoms:
-            break
-
-        rest = parts[1:]
-        if len(rest) % 2 != 0:
-            # Not a valid Gaussian connectivity line; stop rather than guessing.
-            break
-
-        for k in range(0, len(rest), 2):
-            nbr_token = rest[k]
-            order_token = rest[k + 1]
-            if not re.fullmatch(r"\d+", nbr_token):
-                break
-            atom_j = int(nbr_token)
-            if atom_j < 1 or atom_j > natoms:
-                break
-            try:
-                order = float(order_token)
-            except ValueError:
-                break
-            a = atom_i - 1
-            b = atom_j - 1
-            if a == b:
-                continue
-            key = (min(a, b), max(a, b))
-            if key not in seen:
-                seen.add(key)
-                bonds.append((key[0], key[1], order))
-
-    return bonds if bonds else None
+def structure_from_molio(m, path: Path, source_format: str, metadata: Dict[str, object], formal: bool = False,
+                         file_charge: Optional[int] = None, file_multiplicity: Optional[int] = None) -> StructureRecord:
+    """A StructureRecord of a molio Structure: elements (D/T as H), positions, bonds with their orders,
+    formal charges when the format carries them."""
+    atoms: List[AtomRecord] = []
+    for k, a in enumerate(m.atoms, 1):
+        if a.el == elements.DUMMY:
+            raise ValueError(f"Unknown element '{a.name or a.el}'")
+        z = symbol_to_z(a.el)
+        atoms.append(AtomRecord(k, z_to_symbol(z), z, a.x, a.y, a.z, int(a.formal or 0) if formal else 0))
+    if not atoms:
+        raise ValueError(f"No atoms found in {path}")
+    bonds = [(min(i, j), max(i, j), BOND_ORDERS.get(o, 1.0)) for i, j, o in m.bonds]
+    if m.notes:
+        metadata = dict(metadata, reader_notes=list(m.notes))
+    return StructureRecord(str(path), source_format, sanitize_name(path.stem), atoms, bonds or None,
+                           file_charge, file_multiplicity, metadata)
 
 
 def parse_gaussian_file(path: Path) -> StructureRecord:
-    lines = path.read_text(errors="replace").splitlines()
-    charge, mult, start = find_gaussian_charge_mult(lines)
-
-    atoms: List[AtomRecord] = []
-    coord_end = start
-    for lineno in range(start, len(lines)):
-        coord_end = lineno
-        line = lines[lineno].strip()
-        if not line:
-            break
-        parts = line.split()
-        if len(parts) < 4:
-            raise ValueError(f"Bad Gaussian coordinate line {lineno + 1}: {line}")
-        z = symbol_to_z(parts[0])
-        vals: List[float] = []
-        for token in parts[1:]:
-            try:
-                vals.append(float(token))
-            except ValueError:
-                pass
-        if len(vals) < 3:
-            raise ValueError(f"Could not extract x y z from line {lineno + 1}: {line}")
-        x, y, zc = vals[-3:]
-        atoms.append(AtomRecord(len(atoms) + 1, z_to_symbol(z), z, x, y, zc))
-    if not atoms:
-        raise ValueError(f"No atoms found in Gaussian input {path}")
-
-    explicit_bonds = parse_gaussian_connectivity_table(lines, coord_end + 1, len(atoms))
+    m = fmt_qc.read_gaussian_input(molio.read_text(str(path)), 1, str(path))
+    if m.charge is None or m.mult is None:
+        raise ValueError("Could not find a valid Gaussian charge/multiplicity line followed by coordinates")
     metadata: Dict[str, object] = {}
-    if explicit_bonds:
-        metadata["gaussian_connectivity_bonds"] = len(explicit_bonds)
+    if m.bonds:
+        metadata["gaussian_connectivity_bonds"] = len(m.bonds)
         metadata["bond_orders_reliable"] = True
-
-    return StructureRecord(
-        str(path),
-        "gaussian",
-        sanitize_name(path.stem),
-        atoms,
-        explicit_bonds,
-        charge,
-        mult,
-        metadata,
-    )
+    return structure_from_molio(m, path, "gaussian", metadata, file_charge=m.charge, file_multiplicity=m.mult)
 
 
 def parse_xyz_file(path: Path) -> StructureRecord:
-    lines = path.read_text(errors="replace").splitlines()
-    if len(lines) < 3:
-        raise ValueError(f"XYZ file {path} is too short")
-    try:
-        natoms = int(lines[0].strip())
-    except ValueError as exc:
-        raise ValueError(f"First line of XYZ file must be atom count: {path}") from exc
-    atoms: List[AtomRecord] = []
-    for lineno, line in enumerate(lines[2:2 + natoms], start=3):
-        parts = line.split()
-        if len(parts) < 4:
-            raise ValueError(f"Bad XYZ atom line {lineno}: {line}")
-        z = symbol_to_z(parts[0])
-        x, y, zc = map(float, parts[1:4])
-        atoms.append(AtomRecord(len(atoms) + 1, z_to_symbol(z), z, x, y, zc))
-    if len(atoms) != natoms:
-        raise ValueError(f"XYZ file says {natoms} atoms, but {len(atoms)} were read")
-    return StructureRecord(str(path), "xyz", sanitize_name(path.stem), atoms, None, None, None, {"comment": lines[1]})
-
-
-def guess_element_from_atom_name(name: str) -> str:
-    """Guess element from a PDB/MOL2 atom name/type token."""
-    raw = str(name).strip()
-    if not raw:
-        raise ValueError("Empty atom name")
-    raw = raw.split(".")[0]
-    raw = re.sub(r"[^A-Za-z]", "", raw)
-    if not raw:
-        raise ValueError(f"Could not infer element from atom name '{name}'")
-    # Try two-letter element first when it is valid, otherwise one-letter.
-    if len(raw) >= 2:
-        two = raw[:2].capitalize()
-        if two in FALLBACK_Z_BY_SYMBOL:
-            return two
-    one = raw[0].upper()
-    if one in FALLBACK_Z_BY_SYMBOL:
-        return one
-    raise ValueError(f"Could not infer element from atom name '{name}'")
-
-
-def make_structure_from_atoms(
-    path: Path,
-    source_format: str,
-    atoms: List[AtomRecord],
-    bonds: Optional[List[Tuple[int, int, float]]] = None,
-    metadata: Optional[Dict[str, object]] = None,
-    file_charge: Optional[int] = None,
-    file_multiplicity: Optional[int] = None,
-) -> StructureRecord:
-    if not atoms:
-        raise ValueError(f"No atoms found in {path}")
-    return StructureRecord(
-        str(path),
-        source_format,
-        sanitize_name(path.stem),
-        atoms,
-        bonds if bonds else None,
-        file_charge,
-        file_multiplicity,
-        metadata or {"bond_orders_reliable": False},
-    )
+    m = fmt_xyz.read(molio.read_text(str(path)), 1, str(path))
+    return structure_from_molio(m, path, "xyz", {"comment": m.title})
 
 
 def parse_pdb_file(path: Path) -> StructureRecord:
-    """Parse PDB/HETATM coordinates without requiring RDKit."""
-    lines = path.read_text(errors="replace").splitlines()
-    atoms: List[AtomRecord] = []
-    serial_to_idx: Dict[int, int] = {}
-    bonds_seen: Set[Tuple[int, int]] = set()
-    bonds: List[Tuple[int, int, float]] = []
-
-    for line in lines:
-        rec = line[:6].strip().upper()
-        if rec not in {"ATOM", "HETATM"}:
-            continue
-        try:
-            serial = int(line[6:11].strip())
-        except ValueError:
-            serial = len(atoms) + 1
-        try:
-            x = float(line[30:38])
-            y = float(line[38:46])
-            zc = float(line[46:54])
-        except ValueError:
-            parts = line.split()
-            nums = []
-            for token in parts:
-                try:
-                    nums.append(float(token))
-                except ValueError:
-                    pass
-            if len(nums) < 3:
-                raise ValueError(f"Could not parse PDB coordinates from line: {line}")
-            x, y, zc = nums[-3:]
-        elem = line[76:78].strip() if len(line) >= 78 else ""
-        if not elem:
-            elem = guess_element_from_atom_name(line[12:16].strip())
-        znum = symbol_to_z(elem)
-        serial_to_idx[serial] = len(atoms)
-        atoms.append(AtomRecord(len(atoms) + 1, z_to_symbol(znum), znum, x, y, zc))
-
-    for line in lines:
-        if not line.startswith("CONECT"):
-            continue
-        fields = line.split()
-        if len(fields) < 3:
-            continue
-        try:
-            src_serial = int(fields[1])
-        except ValueError:
-            continue
-        if src_serial not in serial_to_idx:
-            continue
-        i = serial_to_idx[src_serial]
-        for token in fields[2:]:
-            try:
-                dst_serial = int(token)
-            except ValueError:
-                continue
-            if dst_serial not in serial_to_idx:
-                continue
-            j = serial_to_idx[dst_serial]
-            if i == j:
-                continue
-            key = (min(i, j), max(i, j))
-            if key not in bonds_seen:
-                bonds_seen.add(key)
-                bonds.append((key[0], key[1], 1.0))
-
-    metadata = {"bond_orders_reliable": False, "pdb_bond_orders_unreliable": True}
-    return make_structure_from_atoms(path, "pdb", atoms, bonds, metadata)
-
-
-def parse_v3000_mol_block(text: str, path: Path, source_format: str) -> StructureRecord:
-    atoms: List[AtomRecord] = []
-    bonds: List[Tuple[int, int, float]] = []
-    atom_id_to_idx: Dict[int, int] = {}
-    in_atom = False
-    in_bond = False
-    for line in text.splitlines():
-        clean = line.strip()
-        if "M  V30 BEGIN ATOM" in clean:
-            in_atom = True
-            continue
-        if "M  V30 END ATOM" in clean:
-            in_atom = False
-            continue
-        if "M  V30 BEGIN BOND" in clean:
-            in_bond = True
-            continue
-        if "M  V30 END BOND" in clean:
-            in_bond = False
-            continue
-        if not clean.startswith("M  V30"):
-            continue
-        parts = clean.replace("M  V30", "", 1).strip().split()
-        if in_atom and len(parts) >= 5:
-            atom_id = int(parts[0])
-            elem = parts[1]
-            znum = symbol_to_z(elem)
-            x, y, zc = map(float, parts[2:5])
-            atom_id_to_idx[atom_id] = len(atoms)
-            atoms.append(AtomRecord(len(atoms) + 1, z_to_symbol(znum), znum, x, y, zc))
-        elif in_bond and len(parts) >= 4:
-            try:
-                order = float(parts[1]) if parts[1].replace('.', '', 1).isdigit() else 1.0
-                a1 = int(parts[2])
-                a2 = int(parts[3])
-            except ValueError:
-                continue
-            if a1 in atom_id_to_idx and a2 in atom_id_to_idx:
-                i, j = atom_id_to_idx[a1], atom_id_to_idx[a2]
-                bonds.append((min(i, j), max(i, j), order))
-    if not atoms:
-        raise ValueError("No V3000 atoms found")
-    metadata = {"bond_orders_reliable": True, "mol_v3000_fallback_parser": True, "rdkit_formal_charge_sum": 0}
-    return make_structure_from_atoms(path, source_format, atoms, bonds, metadata, file_charge=0)
-
-
-def parse_v2000_mol_block(text: str, path: Path, source_format: str) -> StructureRecord:
-    lines = text.splitlines()
-    counts_idx = None
-    natoms = nbonds = None
-    for i, line in enumerate(lines[:25]):
-        parts = line.split()
-        if len(parts) >= 2:
-            try:
-                a = int(parts[0])
-                b = int(parts[1])
-            except ValueError:
-                continue
-            if a > 0 and b >= 0:
-                counts_idx = i
-                natoms, nbonds = a, b
-                break
-    if counts_idx is None or natoms is None or nbonds is None:
-        raise ValueError("Could not find MOL/SDF counts line")
-
-    atoms: List[AtomRecord] = []
-    atom_start = counts_idx + 1
-    for k in range(natoms):
-        line = lines[atom_start + k]
-        parts = line.split()
-        if len(parts) < 4:
-            raise ValueError(f"Bad MOL atom line: {line}")
-        x, y, zc = map(float, parts[0:3])
-        elem = parts[3]
-        znum = symbol_to_z(elem)
-        atoms.append(AtomRecord(len(atoms) + 1, z_to_symbol(znum), znum, x, y, zc))
-
-    bonds: List[Tuple[int, int, float]] = []
-    bond_start = atom_start + natoms
-    for k in range(nbonds):
-        if bond_start + k >= len(lines):
-            break
-        line = lines[bond_start + k]
-        parts = line.split()
-        if len(parts) < 3:
-            continue
-        try:
-            i = int(parts[0]) - 1
-            j = int(parts[1]) - 1
-            order_raw = int(float(parts[2]))
-        except ValueError:
-            continue
-        if 0 <= i < natoms and 0 <= j < natoms and i != j:
-            order = 1.5 if order_raw == 4 else float(order_raw if order_raw > 0 else 1)
-            bonds.append((min(i, j), max(i, j), order))
-
-    metadata = {"bond_orders_reliable": True, "mol_v2000_fallback_parser": True, "rdkit_formal_charge_sum": 0}
-    return make_structure_from_atoms(path, source_format, atoms, bonds, metadata, file_charge=0)
+    m = fmt_pdb.read(molio.read_text(str(path)), 1, str(path))
+    return structure_from_molio(m, path, "pdb", {"bond_orders_reliable": False, "pdb_bond_orders_unreliable": True})
 
 
 def parse_mol2_file(path: Path) -> StructureRecord:
-    text = path.read_text(errors="replace")
-    atoms: List[AtomRecord] = []
-    bonds: List[Tuple[int, int, float]] = []
-    atom_id_to_idx: Dict[int, int] = {}
-    section = None
-    for line in text.splitlines():
-        clean = line.strip()
-        if not clean:
-            continue
-        if clean.upper().startswith("@<TRIPOS>"):
-            section = clean.upper().replace("@<TRIPOS>", "")
-            continue
-        if section == "ATOM":
-            parts = clean.split()
-            if len(parts) < 6:
-                continue
-            try:
-                atom_id = int(parts[0])
-                x, y, zc = map(float, parts[2:5])
-            except ValueError:
-                continue
-            atom_type = parts[5]
-            try:
-                elem = guess_element_from_atom_name(atom_type)
-            except ValueError:
-                elem = guess_element_from_atom_name(parts[1])
-            znum = symbol_to_z(elem)
-            atom_id_to_idx[atom_id] = len(atoms)
-            atoms.append(AtomRecord(len(atoms) + 1, z_to_symbol(znum), znum, x, y, zc))
-        elif section == "BOND":
-            parts = clean.split()
-            if len(parts) < 4:
-                continue
-            try:
-                a1 = int(parts[1]); a2 = int(parts[2])
-            except ValueError:
-                continue
-            btype = parts[3].lower()
-            if btype in {"ar", "am"}:
-                order = 1.5
-            else:
-                try:
-                    order = float(btype)
-                except ValueError:
-                    order = 1.0
-            if a1 in atom_id_to_idx and a2 in atom_id_to_idx:
-                i, j = atom_id_to_idx[a1], atom_id_to_idx[a2]
-                bonds.append((min(i, j), max(i, j), order))
-    if not atoms:
-        raise ValueError(f"Could not parse MOL2 atoms from {path}")
-    metadata = {"bond_orders_reliable": True, "mol2_fallback_parser": True, "rdkit_formal_charge_sum": 0}
-    return make_structure_from_atoms(path, "mol2", atoms, bonds, metadata, file_charge=0)
+    m = fmt_mol2.read(molio.read_text(str(path)), 1, str(path))
+    return structure_from_molio(m, path, "mol2", {"bond_orders_reliable": True, "rdkit_formal_charge_sum": 0},
+                                file_charge=0)
 
 
 def parse_mol_like_file(path: Path) -> StructureRecord:
-    ext = path.suffix.lower()
-    source_format = ext.lstrip(".") or "mol"
-
-    # MOL2 has a simple robust text parser; use it first to avoid RDKit/NumPy issues.
-    if ext == ".mol2":
+    """MOL/SDF: the first record, its bond orders and formal charges (their total is the file's charge)."""
+    if path.suffix.lower() == ".mol2":
         return parse_mol2_file(path)
-
-    # Try RDKit when available, but fall back to text parsers if RDKit is broken
-    # or rejects a slightly nonstandard MOL/SDF file.
-    if RDKIT_AVAILABLE:
-        try:
-            if ext == ".sdf":
-                supplier = Chem.SDMolSupplier(str(path), removeHs=False, sanitize=False)
-                mol = next((m for m in supplier if m is not None), None)
-            else:
-                mol = Chem.MolFromMolFile(str(path), removeHs=False, sanitize=False)
-            if mol is not None:
-                try:
-                    Chem.SanitizeMol(mol)
-                except Exception:
-                    pass
-                return rdkit_mol_to_structure(mol, str(path), source_format, path.stem)
-        except Exception:
-            pass
-
-    text = path.read_text(errors="replace")
-    first_block = text.split("$$$$", 1)[0]
-    try:
-        if "V3000" in first_block or "M  V30" in first_block:
-            return parse_v3000_mol_block(first_block, path, source_format)
-        return parse_v2000_mol_block(first_block, path, source_format)
-    except Exception:
-        # Last resort for malformed MOL/SDF-like coordinate files.
-        return parse_generic_coordinate_file(path, source_format=f"{source_format}_generic_fallback")
-
-
-def try_parse_coordinate_line(line: str) -> Optional[Tuple[str, float, float, float]]:
-    clean = line.strip().replace(",", " ")
-    if not clean or clean.startswith(("#", "!", "//", ";")):
-        return None
-    parts = clean.split()
-    if len(parts) < 4:
-        return None
-
-    # Pattern 1: Element x y z
-    try:
-        znum = symbol_to_z(parts[0])
-        x, y, zc = map(float, parts[1:4])
-        return z_to_symbol(znum), x, y, zc
-    except Exception:
-        pass
-
-    # Pattern 2: x y z Element
-    try:
-        x, y, zc = map(float, parts[0:3])
-        znum = symbol_to_z(parts[3])
-        return z_to_symbol(znum), x, y, zc
-    except Exception:
-        pass
-
-    # Pattern 3: index Element x y z
-    if len(parts) >= 5:
-        try:
-            int(float(parts[0]))
-            znum = symbol_to_z(parts[1])
-            x, y, zc = map(float, parts[2:5])
-            return z_to_symbol(znum), x, y, zc
-        except Exception:
-            pass
-
-    return None
-
-
-def parse_generic_coordinate_file(path: Path, source_format: str = "generic_coordinates") -> StructureRecord:
-    """Parse the longest recognizable Cartesian coordinate block from any text file."""
-    lines = path.read_text(errors="replace").splitlines()
-    best: List[Tuple[str, float, float, float]] = []
-    current: List[Tuple[str, float, float, float]] = []
-    for line in lines:
-        parsed = try_parse_coordinate_line(line)
-        if parsed is not None:
-            current.append(parsed)
-        else:
-            if len(current) > len(best):
-                best = current
-            current = []
-    if len(current) > len(best):
-        best = current
-
-    # Some files have coordinate lines separated by comments; if no contiguous
-    # block is found, collect all recognizable coordinate lines as a fallback.
-    if not best:
-        all_hits = [p for line in lines if (p := try_parse_coordinate_line(line)) is not None]
-        best = all_hits
-
-    if not best:
-        raise ValueError(
-            f"Could not recognize Cartesian coordinates in {path}. The file may be a binary/proprietary format, "
-            "or it may need conversion to XYZ/PDB/MOL/SDF/Gaussian first."
-        )
-
-    atoms: List[AtomRecord] = []
-    for sym, x, y, zc in best:
-        znum = symbol_to_z(sym)
-        atoms.append(AtomRecord(len(atoms) + 1, z_to_symbol(znum), znum, x, y, zc))
-    metadata = {"bond_orders_reliable": False, "generic_coordinate_fallback": True}
-    return make_structure_from_atoms(path, source_format, atoms, None, metadata)
+    m = fmt_sdf.read(molio.read_text(str(path)), 1, str(path))
+    q = int(sum(a.formal or 0 for a in m.atoms))
+    return structure_from_molio(m, path, path.suffix.lower().lstrip(".") or "mol",
+                                {"rdkit_formal_charge_sum": q, "bond_orders_reliable": True}, formal=True, file_charge=q)
 
 
 def smiles_with_rdkit(smiles: str, name: Optional[str] = None) -> StructureRecord:
-    if not RDKIT_AVAILABLE:
-        raise ValueError(f"RDKit is not usable: {RDKIT_IMPORT_ERROR}")
+    Chem, _ = rdkit()
     mol = Chem.MolFromSmiles(smiles)
     if mol is None:
         raise ValueError(f"RDKit could not parse SMILES: {smiles}")
     return rdkit_mol_to_structure(mol, smiles, "smiles", name or "smiles_structure", add_hs_for_smiles=True)
 
 
-def smiles_with_openbabel_python(smiles: str, name: Optional[str] = None) -> StructureRecord:
-    """Build 3D coordinates from SMILES with Open Babel Python bindings."""
-    if not OPENBABEL_PYTHON_AVAILABLE:
-        raise ValueError(f"Open Babel Python bindings are not usable: {OPENBABEL_IMPORT_ERROR}")
-
-    mol = pybel.readstring("smi", smiles)
-    if mol is None:
-        raise ValueError(f"Open Babel could not parse SMILES: {smiles}")
-    mol.addh()
-    try:
-        mol.make3D(forcefield="mmff94", steps=250)
-    except Exception:
-        # Fall back to default Open Babel builder if the force field is unavailable.
-        mol.make3D()
-
-    atoms: List[AtomRecord] = []
-    for i, atom in enumerate(mol.atoms):
-        znum = int(atom.atomicnum)
-        x, y, zc = atom.coords
-        atoms.append(AtomRecord(i + 1, z_to_symbol(znum), znum, float(x), float(y), float(zc)))
-
-    bonds: List[Tuple[int, int, float]] = []
-    try:
-        for bond in ob.OBMolBondIter(mol.OBMol):
-            i = int(bond.GetBeginAtomIdx()) - 1
-            j = int(bond.GetEndAtomIdx()) - 1
-            order = float(bond.GetBondOrder())
-            bonds.append((i, j, order))
-    except Exception:
-        bonds = None
-
-    metadata = {
-        "bond_orders_reliable": True,
-        "smiles_backend": "openbabel-python",
-        "rdkit_formal_charge_sum": 0,
-    }
-    return make_structure_from_atoms(smiles, "smiles", atoms, bonds, metadata, name or "smiles_structure")
-
-
-def smiles_with_obabel_cli(smiles: str, name: Optional[str] = None) -> StructureRecord:
-    """Build 3D coordinates from SMILES with the obabel command-line tool."""
-    obabel_exe = shutil.which("obabel") or shutil.which("babel")
-    if not obabel_exe:
-        raise ValueError("Open Babel command-line tool 'obabel' was not found in PATH")
-
-    with tempfile.TemporaryDirectory() as tmpdir:
-        out_path = Path(tmpdir) / "smiles_generated.sdf"
-        cmd = [obabel_exe, f"-:{smiles}", "-O", str(out_path), "--gen3d", "-h"]
-        proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-        if proc.returncode != 0 or not out_path.exists() or out_path.stat().st_size == 0:
-            raise ValueError(
-                "Open Babel command-line SMILES conversion failed. "
-                f"Command: {' '.join(cmd)}\nSTDERR: {proc.stderr.strip()}"
-            )
-        structure = parse_mol_like_file(out_path)
-        structure.source = smiles
-        structure.source_format = "smiles"
-        structure.name = sanitize_name(name or "smiles_structure")
-        structure.metadata["smiles_backend"] = "obabel-cli"
-        structure.metadata["bond_orders_reliable"] = True
-        return structure
-
-
 def parse_smiles(smiles: str, name: Optional[str] = None) -> StructureRecord:
-    """Parse SMILES and generate 3D coordinates.
-
-    SMILES does not contain Cartesian coordinates. Therefore, this path needs a
-    molecule builder. The script tries, in order:
-      1. RDKit
-      2. Open Babel Python bindings
-      3. obabel command-line executable
-
-    If none of these is available, the user must convert the SMILES to a 3D
-    coordinate file first, for example XYZ/SDF/PDB/Gaussian.
-    """
-    errors: List[str] = []
-
-    for backend in (smiles_with_rdkit, smiles_with_openbabel_python, smiles_with_obabel_cli):
-        try:
-            return backend(smiles, name)
-        except Exception as exc:
-            errors.append(f"{backend.__name__}: {exc}")
-
-    raise ValueError(
-        "Could not generate a 3D structure from SMILES. SMILES has no coordinates, so RDKit or Open Babel is required.\n"
-        + "\n".join(f"- {err}" for err in errors)
-    )
+    """3D coordinates from a SMILES, built by RDKit (ETKDG, then UFF)."""
+    try:
+        return smiles_with_rdkit(smiles, name)
+    except Exception as exc:
+        raise ValueError(f"Could not generate a 3D structure from SMILES with RDKit: {exc}")
 
 
 def load_structure(path: Optional[str], smiles: Optional[str], name: Optional[str] = None) -> StructureRecord:
@@ -1174,47 +496,31 @@ def load_structure(path: Optional[str], smiles: Optional[str], name: Optional[st
         raise ValueError("Provide either --input or --smiles")
     p = Path(path)
     ext = p.suffix.lower()
-
-    # Known formats first.
-    parser_errors: List[str] = []
-    known_parsers = []
     if ext in GAUSSIAN_EXTENSIONS:
-        known_parsers.append(parse_gaussian_file)
+        parsers = [parse_gaussian_file]
     elif ext in XYZ_EXTENSIONS:
-        known_parsers.append(parse_xyz_file)
+        parsers = [parse_xyz_file]
     elif ext in PDB_EXTENSIONS:
-        known_parsers.append(parse_pdb_file)
+        parsers = [parse_pdb_file]
     elif ext in MOL_EXTENSIONS:
-        known_parsers.append(parse_mol_like_file)
-
-    # For unknown or generic extensions, try lightweight text-coordinate parsers
-    # before the MOL/SDF parser. This keeps .txt/.dat Gaussian-like coordinate
-    # files clean and avoids unnecessary toolkit parser warnings.
-    if not known_parsers:
-        known_parsers = [parse_gaussian_file, parse_xyz_file, parse_pdb_file]
-
-    for parser_func in known_parsers:
+        parsers = [parse_mol_like_file]
+    else:  # another extension: the formats in turn
+        parsers = [parse_gaussian_file, parse_xyz_file, parse_pdb_file, parse_mol2_file, parse_mol_like_file]
+    errors: List[str] = []
+    for parser_func in parsers:
         try:
             return parser_func(p)
         except Exception as exc:
-            parser_errors.append(f"{parser_func.__name__}: {exc}")
+            errors.append(f"{parser_func.__name__}: {exc}")
+    raise ValueError(
+        f"Could not parse input file '{p}' as any supported coordinate format "
+        "(Gaussian input, XYZ, PDB, MOL/SDF, MOL2). Parser errors: " + " | ".join(errors[-5:]))
 
-    try:
-        return parse_generic_coordinate_file(p)
-    except Exception as exc:
-        parser_errors.append(f"parse_generic_coordinate_file: {exc}")
 
-    # Last resort: some users may give a MOL/SDF/MOL2 file with a nonstandard
-    # extension. Try the MOL-like parser only after generic coordinate parsing.
-    try:
-        return parse_mol_like_file(p)
-    except Exception as exc:
-        parser_errors.append(f"parse_mol_like_file: {exc}")
-        raise ValueError(
-            f"Could not parse input file '{p}' as any supported coordinate format. "
-            "Tried Gaussian, XYZ, PDB, generic Cartesian-coordinate fallback, and MOL/SDF/MOL2. "
-            "Parser errors: " + " | ".join(parser_errors[-5:])
-        ) from exc
+def distance(a: AtomRecord, b: AtomRecord) -> float:
+    """|a - b|, summed in the order numpy's norm sums."""
+    dx, dy, dz = a.x - b.x, a.y - b.y, a.z - b.z
+    return math.sqrt(dx * dx + dy * dy + dz * dz)
 
 
 def build_distance_bonds(structure: StructureRecord, tol: float, metal_tol: float, include_hh: bool = False) -> List[Tuple[int, int, float]]:
@@ -1223,27 +529,65 @@ def build_distance_bonds(structure: StructureRecord, tol: float, metal_tol: floa
     for i in range(len(atoms)):
         ai = atoms[i]
         ri = covalent_radius(ai.symbol)
-        xyz_i = np.array([ai.x, ai.y, ai.z], dtype=float)
         for j in range(i + 1, len(atoms)):
             aj = atoms[j]
             if not include_hh and ai.symbol == "H" and aj.symbol == "H":
                 continue
             rj = covalent_radius(aj.symbol)
-            xyz_j = np.array([aj.x, aj.y, aj.z], dtype=float)
             factor = metal_tol if (is_metal(ai.atomic_num) or is_metal(aj.atomic_num)) else tol
             cutoff = factor * (ri + rj)
-            d = float(np.linalg.norm(xyz_i - xyz_j))
+            d = distance(ai, aj)
             if d <= cutoff:
                 bonds.append((i, j, 1.0))
     return bonds
 
 
-def build_graph(structure: StructureRecord, bonds: Sequence[Tuple[int, int, float]]) -> nx.Graph:
-    G = nx.Graph()
-    for atom in structure.atoms:
-        G.add_node(atom.index - 1, symbol=atom.symbol, atomic_num=atom.atomic_num)
+class Graph:
+    """The bond graph: atoms 0..n-1, each bond with its order; neighbours in the order bonds were added."""
+
+    def __init__(self, n: int):
+        self.adj: Dict[int, Dict[int, float]] = {i: {} for i in range(n)}
+
+    def add_edge(self, i: int, j: int, order: float) -> None:
+        self.adj[i][j] = order
+        self.adj[j][i] = order
+
+    def neighbors(self, i: int) -> Iterable[int]:
+        return iter(self.adj[i])
+
+    def degree_of(self, i: int) -> int:
+        return len(self.adj[i])
+
+    def degrees(self) -> List[Tuple[int, int]]:
+        return [(i, len(nb)) for i, nb in self.adj.items()]
+
+    def edges_of(self, i: int) -> List[Tuple[int, int, Dict[str, float]]]:
+        return [(i, j, {"order": o}) for j, o in self.adj[i].items()]
+
+    def number_of_edges(self) -> int:
+        return sum(len(nb) for nb in self.adj.values()) // 2
+
+    def connected_components(self) -> List[Set[int]]:
+        seen: Set[int] = set()
+        comps: List[Set[int]] = []
+        for start in self.adj:
+            if start in seen:
+                continue
+            comp, todo = {start}, [start]
+            while todo:
+                for nb in self.adj[todo.pop()]:
+                    if nb not in comp:
+                        comp.add(nb)
+                        todo.append(nb)
+            seen |= comp
+            comps.append(comp)
+        return comps
+
+
+def build_graph(structure: StructureRecord, bonds: Sequence[Tuple[int, int, float]]) -> Graph:
+    G = Graph(len(structure.atoms))
     for i, j, order in bonds:
-        G.add_edge(int(i), int(j), order=float(order))
+        G.add_edge(int(i), int(j), float(order))
     return G
 
 
@@ -1345,12 +689,10 @@ def check_close_contacts(structure: StructureRecord) -> List[Dict[str, object]]:
     atoms = structure.atoms
     for i, ai in enumerate(atoms):
         ri = covalent_radius(ai.symbol)
-        xyz_i = np.array([ai.x, ai.y, ai.z], dtype=float)
         for j in range(i + 1, len(atoms)):
             aj = atoms[j]
             rj = covalent_radius(aj.symbol)
-            xyz_j = np.array([aj.x, aj.y, aj.z], dtype=float)
-            d = float(np.linalg.norm(xyz_i - xyz_j))
+            d = distance(ai, aj)
             if d < OVERLAP_FACTOR * (ri + rj):
                 contacts.append({
                     "atom_i": i + 1,
@@ -1366,10 +708,7 @@ def atom_distance(structure: StructureRecord, i: int, j: int) -> float:
     """Distance between two 0-based atom indices in Angstrom."""
     ai = structure.atoms[i]
     aj = structure.atoms[j]
-    return float(np.linalg.norm(
-        np.array([ai.x, ai.y, ai.z], dtype=float) -
-        np.array([aj.x, aj.y, aj.z], dtype=float)
-    ))
+    return distance(ai, aj)
 
 
 # Conservative distance rules used only when the input format does not provide
@@ -1463,7 +802,7 @@ def likely_bond_order_from_distance(sym1: str, sym2: str, distance: float) -> Tu
 def atom_has_distance_inferred_complete_valence(
     structure: StructureRecord,
     atom_index0: int,
-    G: nx.Graph,
+    G: Graph,
     allowed: Set[int],
 ) -> bool:
     """Return True if short-bond distances plausibly complete valence.
@@ -1487,7 +826,7 @@ def atom_has_distance_inferred_complete_valence(
         return False
     return any(abs(estimated - val) <= 0.25 for val in allowed)
 
-def check_atom_coordination(structure: StructureRecord, G: nx.Graph) -> List[AtomIssue]:
+def check_atom_coordination(structure: StructureRecord, G: Graph) -> List[AtomIssue]:
     issues: List[AtomIssue] = []
     has_reliable_bond_orders = bool(structure.explicit_bonds) and bool(
         structure.metadata.get("bond_orders_reliable", False)
@@ -1497,10 +836,10 @@ def check_atom_coordination(structure: StructureRecord, G: nx.Graph) -> List[Ato
 
     for atom in structure.atoms:
         idx0 = atom.index - 1
-        degree = int(G.degree[idx0])
+        degree = int(G.degree_of(idx0))
         sym = atom.symbol
         bond_order_sum = 0.0
-        for _, nbr, data in G.edges(idx0, data=True):
+        for _, nbr, data in G.edges_of(idx0):
             bond_order_sum += float(data.get("order", 1.0))
 
         if degree == 0 and len(structure.atoms) > 1:
@@ -1533,7 +872,7 @@ def check_atom_coordination(structure: StructureRecord, G: nx.Graph) -> List[Ato
         # RDKit valence data for the broader periodic table when available.
         allowed = TYPICAL_VALENCES.get(sym)
         if allowed is None:
-            allowed = get_rdkit_valences(sym)
+            allowed = element_valences(sym)
 
         if allowed is not None and degree > 0:
             if has_reliable_bond_orders:
@@ -1579,8 +918,8 @@ def check_atom_coordination(structure: StructureRecord, G: nx.Graph) -> List[Ato
     return issues
 
 
-def fragments_from_graph(structure: StructureRecord, G: nx.Graph) -> List[Dict[str, object]]:
-    comps = sorted(nx.connected_components(G), key=lambda c: (len(c), min(c)), reverse=True)
+def fragments_from_graph(structure: StructureRecord, G: Graph) -> List[Dict[str, object]]:
+    comps = sorted(G.connected_components(), key=lambda c: (len(c), min(c)), reverse=True)
     out: List[Dict[str, object]] = []
     for frag_id, comp in enumerate(comps, start=1):
         indices = sorted(int(i) for i in comp)
@@ -1612,7 +951,7 @@ def validate_structure(structure: StructureRecord, declared_state_text: Optional
 
     G = build_graph(structure, bonds)
     fragments = fragments_from_graph(structure, G)
-    isolated = [i + 1 for i, degree in G.degree() if degree == 0]
+    isolated = [i + 1 for i, degree in G.degrees() if degree == 0]
     close_contacts = check_close_contacts(structure)
     issues = check_atom_coordination(structure, G)
     inferred = infer_state(structure, declared_tuple)
@@ -1664,6 +1003,7 @@ def validate_structure(structure: StructureRecord, declared_state_text: Optional
         status = "REVIEW_REQUIRED"
     else:
         status = "WARNING"
+    messages.extend(f"Reader note: {n}" for n in structure.metadata.get("reader_notes", []))  # shown, status unchanged
 
     return StructureCheckResult(
         name=structure.name,
@@ -1824,15 +1164,14 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         description="Step 1: check structure, connectivity, fragments, valence/coordination, and charge/spin consistency before Gaussian input generation."
     )
     parser.add_argument("--input", "-i", help="Input structure file: .com/.gjf/.gau/.inp, .xyz, .pdb, .mol/.sdf/.mol2")
-    parser.add_argument("--smiles", help="SMILES string. A 3D structure will be generated with RDKit or Open Babel.")
+    parser.add_argument("--smiles", help="SMILES string. RDKit builds the 3D structure.")
     parser.add_argument("--name", help="Molecule/system name. Used mainly with --smiles.")
     parser.add_argument("--state", help="User-declared state: neutral, cation, anion, radical, radical-cation, radical-anion, triplet, or 'charge multiplicity' like '0 1'.")
     parser.add_argument("--tol", type=float, default=DEFAULT_TOL, help=f"Distance connectivity tolerance for normal atoms. Default: {DEFAULT_TOL}")
     parser.add_argument("--metal-tol", type=float, default=DEFAULT_METAL_TOL, help=f"Distance connectivity tolerance for metals. Default: {DEFAULT_METAL_TOL}")
-    parser.add_argument("--force-distance", action="store_true", help="Ignore explicit bonds from MOL/SDF/PDB/SMILES and rebuild connectivity from distances.")
+    parser.add_argument("--force-distance", action="store_true", help="Ignore explicit bonds of the file (Gaussian connectivity, PDB CONECT, MOL/SDF, MOL2) or of the SMILES and rebuild connectivity from distances.")
     parser.add_argument("--json", action="store_true", help="Also write a JSON report.")
     parser.add_argument("--details", action="store_true", help="Print the full detailed report instead of the compact summary.")
-    parser.add_argument("--verbose", action="store_true", help="Print optional backend/parser diagnostics, such as RDKit/Open Babel import errors.")
     parser.add_argument("--out-prefix", default=None, help="Output prefix for JSON report. Default: molecule name.")
     args = parser.parse_args(argv)
 
@@ -1845,13 +1184,6 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             metal_tol=args.metal_tol,
             force_distance=args.force_distance,
         )
-        if args.verbose:
-            if not RDKIT_AVAILABLE and RDKIT_IMPORT_ERROR:
-                print("RDKit diagnostic:", file=sys.stderr)
-                print(RDKIT_IMPORT_ERROR, file=sys.stderr)
-            if not OPENBABEL_PYTHON_AVAILABLE and OPENBABEL_IMPORT_ERROR:
-                print("Open Babel Python diagnostic:", file=sys.stderr)
-                print(OPENBABEL_IMPORT_ERROR, file=sys.stderr)
         if args.details:
             print_report(result)
         else:
