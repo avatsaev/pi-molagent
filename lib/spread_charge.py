@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """
 spread_charge.py — make each molecule add up to a whole number by spreading its leftover evenly over its atoms.
-Stdlib only, login-safe. Use ONLY after the user said yes to exactly this; nothing calls it on its own.
+Stdlib only, login-safe. Use only after the user said yes to exactly this; solvent-pack runs it on its own copy
+of a molecule whose leftover the charge check takes as rounding (at most 0.001 e).
 
 usage: spread_charge.py FILE [FILE ...]
   FILE  LAMMPS data file (atom_style full or charge) or .mol2. Several files must hold the same atoms with the

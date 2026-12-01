@@ -47,6 +47,8 @@ Writes `<output>`: `<count>` copies of the molecule of `<input>`, whole, at rand
 | `[STOP] the input molecule stopped at the charge check above (exit 3)` after `VERDICT=FAIL` (exit 1) | STOP: the charges of `<input>` are not usable; report the FAIL lines as printed |
 | `[STOP] <n> packed file(s) failed the charge check and were renamed <file>.QUARANTINE` (exit 1) | report the FAIL lines of each `CHARGE CHECK` as printed and STOP |
 | `NOTE: <text>` | tell the user: elements read from atom names, atom lines read by their fields, bonds left out, or what the writer changed |
+| `SPREAD  atoms 1-<n> (<n> atoms): total <q> e -> <z> e, <d> e added to every atom` | the molecule's rounding leftover was spread over its atoms in `details/<stem>_spread<ext>`, which was packed; report `<q>` and `<d>` |
+| `[STOP] spread_charge.py stopped (exit <n>)` (exit 1) | STOP: report the `SPREAD` line above it |
 | `[!!]  WARNING: Could not place '<label>' copy <n>` | the box holds fewer copies than asked: report how many, and ask for a larger box, a smaller count or a smaller `--min-dist` |
 | `[!]  WARNING: '<label>' longest dim` | the molecule is longer than 0.9 of the shortest box side; report it |
 | `[!!]  Found <n> close contact(s) below 1.50 Ang` | tell the user to minimise `<output>` (lammps-run) before MD |
@@ -87,7 +89,7 @@ Writes `<output>`: `<count>` copies of the molecule of `<input>`, whole, at rand
 | `--no-randomize` | off | place in input order instead of a shuffled queue |
 | `--seed <seed>` | 20260817 | the random seed |
 | `--molecule-charge <charge>`, `--min-h-charge <value>` | 0, — | only after the NEED question that names them |
-| `--conformers` | off | pack copies of conformers from a vacuum NVT run of the molecule (LAMMPS data input) |
+| `--conformers` | off | pack copies of conformers from a vacuum NVT run of the molecule (LAMMPS data input), new ones on every run |
 | `--conformer-temp <t>`, `--conformer-count <n>`, `--conformer-timeout <s>` | `min(500, 200 + 50 sqrt(n_heavy))` K, `min(count x num-structures, 100)`, 7200 | the conformer run: production temperature, frames, wall-clock limit |
 | `--allow-extreme-temp`, `--allow-conformer-fallback` | off | only when the user asks: a conformer temperature of 1000 K or more; the input geometry when LAMMPS gives no frame |
 | `--lammps-cmd "<cmd>"`, `--ntasks <n>` | Inputs, `$SLURM_NTASKS` else 8 | the LAMMPS command and its MPI ranks |
@@ -101,11 +103,12 @@ Writes `<output>`: `<count>` copies of the molecule of `<input>`, whole, at rand
 | file | content |
 |---|---|
 | `<output>`; `<stem>_1<ext>` … `<stem>_<n><ext>` with `--num-structures` | the packed box from the origin, in the format of `<input>`, a molecule id or residue per copy (rows below) |
-| `<output>` of a LAMMPS data file | the box as `xlo xhi` …; the force field, atom comments and charges of `<input>`; positions with 6 decimals; Bonds, Angles, Dihedrals, Impropers; no Velocities, no image flags |
+| `<output>` of a LAMMPS data file | the box as `xlo xhi` …; the force field, atom comments and charges of `<input>` (of `details/<stem>_spread<ext>` after a `SPREAD` line), every copy adding up to a whole number; positions with 6 decimals; Bonds, Angles, Dihedrals, Impropers; no Velocities, no image flags |
 | `<output>` of a mol2 | the box as `CRYSIN`; the names, types and charges of `<input>`; `BOND` with orders |
 | `<output>` of a pdb | the box as `CRYST1`; the names, residue names and chains of `<input>`; `CONECT` up to atom 99999 |
 | `<output>` of an xyz | the box as `Lattice`; the elements; no bonds |
 | `<output>.QUARANTINE` | a packed LAMMPS data file that failed the charge check |
+| `<run_folder>/details/<stem>_spread<ext>` | `<input>` with its leftover from a whole-number charge spread evenly over its atoms (`lib/spread_charge.py`), when it had one |
 | `<run_folder>/details/pack_<label>_compute.yaml`, `submit_pack_<label>.slurm`, `pack_<jobid>.log`, `pack_<jobid>.err` | the batch job: its options, script and output |
 | `<run_folder>/details/conformer_<label>/molecule.data`, `conformer.in`, `conformer.log`, `lammps_screen.log`, `conformers.dump` | the conformer run |
 

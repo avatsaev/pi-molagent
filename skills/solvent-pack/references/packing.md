@@ -25,6 +25,7 @@ The default `min_dist` of 2.0 Å fits DME at 0.87 g/cm³ (172 Å³ per molecule)
 | close contacts | atoms of two copies closer than 1.5 Å, by minimum image (cell list) |
 | bond lengths | bonds longer than 2.5 Å, by minimum image; a packed xyz has no bonds |
 | charges (LAMMPS data) | `lib/check_charges.py` on `<input>` with net charge `--molecule-charge`, and on each packed file with net charge count × `--molecule-charge`: whole-number totals, H positive, O and F negative |
+| charge leftover (LAMMPS data) | a molecule within 0.001 e of a whole number passes the check; `lib/spread_charge.py` spreads that leftover evenly over its atoms in `details/<stem>_spread<ext>`, which is packed, so the box adds up to a whole number for any count (case `L3_dmso_box_density`: 68 DMSO of +0.0003 e each gave +0.0204 e, above the 0.01 e the check allows a system) |
 
 ## The conformer run
 

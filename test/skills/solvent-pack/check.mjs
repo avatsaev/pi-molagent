@@ -113,6 +113,21 @@ pack_io.write_lammps(d, ${JSON.stringify(out)}, "t")`);
 print(len(d['bonds']), m['notes'])`);
     assert(r.code === 0 && /^2 /.test(r.out) && /1 bonds name atoms that are not in the file/.test(r.out), `exit ${r.code}: ${r.out.trim() || last(r)}`);
   });
+  check("solvent-pack-11", "ff9a: a molecule with a rounding leftover from a whole number is packed from a copy with the leftover spread, so any count adds up; the input stays as it was", () => {
+    const inp = put("left.lmp", data({ q: ["-0.1231567", "0.0617284", "0.0617283"] }));
+    const before = readFileSync(inp, "utf8");
+    const r = run("python3", ["-B", "-c", `import sys
+sys.path.insert(0, ${JSON.stringify(S)})
+import pack, pack_io
+out = pack.spread_leftover(${JSON.stringify(inp)}, ${JSON.stringify(join(tmp, "det"))})
+q = [a['charge'] for a in pack_io.read_lammps(out)['atoms']]
+print(out.split('/')[-1], abs(sum(q) * 1000) < 1e-9, q)
+print(pack.spread_leftover(${JSON.stringify(put("whole.lmp", data()))}, ${JSON.stringify(join(tmp, "det2"))}).split('/')[-1])`]);
+    assert(r.code === 0 && /SPREAD  atoms 1-3 \(3 atoms\): total \+0\.0003 e -> 0 e/.test(r.out) && /^left_spread\.lmp True /m.test(r.out),
+           `exit ${r.code}: ${r.out.trim() || last(r)}`);
+    assert(/^whole\.lmp$/m.test(r.out) && !existsSync(join(tmp, "det2", "whole_spread.lmp")), `whole molecule: ${r.out.trim()}`);
+    assert(readFileSync(inp, "utf8") === before, "the input file changed");
+  });
 } finally {
   rmSync(tmp, { recursive: true, force: true });
 }

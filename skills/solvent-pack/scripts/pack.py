@@ -27,6 +27,7 @@ Run `python3 pack.py --help` for the full flag list.
 import argparse
 import os
 import shlex
+import shutil
 import subprocess
 import sys
 import time
@@ -55,6 +56,30 @@ def charge_gate_input(args):
         sys.exit(f'  [STOP] the input molecule stopped at the charge check above (exit {rc}). Nothing was packed '
                  f'or submitted.' + ('  Ask the user each NEED question; on yes re-run with the option it names '
                                      '(--molecule-charge <that charge> or --min-h-charge <value>).' if rc == 10 else ''))
+
+
+SPREAD = os.path.join(HERE, '..', '..', '..', 'lib', 'spread_charge.py')
+
+
+def spread_leftover(path, workdir):
+    """LAMMPS route: the molecule's leftover from a whole-number charge, at most the 0.001 e the charge check
+    takes as rounding, spread evenly over its atoms in a copy, <workdir>/<stem>_spread<ext>
+    (lib/spread_charge.py), so the packed box adds up to a whole number however many copies it holds.
+    Returns the file to pack from: the copy, or `path` when the molecule adds up already."""
+    stem, ext = os.path.splitext(os.path.basename(path))
+    copy = os.path.join(workdir, f'{stem}_spread{ext}')
+    os.makedirs(workdir, exist_ok=True)
+    shutil.copyfile(path, copy)
+    r = subprocess.run([sys.executable, SPREAD, copy], capture_output=True, text=True)
+    lines = [ln for ln in r.stdout.splitlines() if ln.strip()]
+    if r.returncode == 0 and any('nothing to do' in ln for ln in lines):
+        os.remove(copy)
+        return path
+    for ln in lines:
+        print(f'  {ln}')
+    if r.returncode != 0:
+        sys.exit(f'  [STOP] spread_charge.py stopped (exit {r.returncode}). Nothing was packed.')
+    return copy
 
 
 def _runner_mode():
@@ -543,8 +568,10 @@ def run_locally(args):
     args.mode = infer_mode(args)
     args.output = derive_output(args.input, fmt, args.output)
     guard_output_format(fmt, args.output)
+    pack_from = args.input
     if fmt == 'lammps':
         charge_gate_input(args)
+        pack_from = spread_leftover(args.input, details_dir(args.input, args.output))
 
     if args.conformers and fmt != 'lammps':
         sys.exit(
@@ -558,7 +585,7 @@ def run_locally(args):
     meta = None
     try:
         if fmt == 'lammps':
-            parsed = pack_io.read_lammps(args.input)
+            parsed = pack_io.read_lammps(pack_from)
         else:
             parsed, meta = pack_io.read_molecule(args.input)
     except pack_io.FormatError as e:
