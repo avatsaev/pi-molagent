@@ -50,6 +50,10 @@ import sys
 from collections import defaultdict
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'structure-convert' / 'scripts'))
+from molio import fmt_mol2, model, write_text  # noqa: E402
+from molio.mol2_rows import rows as mol2_rows  # noqa: E402
+
 
 # ---------------- element utilities ----------------
 
@@ -82,47 +86,28 @@ def element_of(sybyl_or_name):
 # ---------------- mol2 I/O ----------------
 
 def parse_mol2(path):
-    atoms, bonds = [], []
-    mode = None
-    with open(path) as f:
-        for line in f:
-            t = line.strip()
-            if t.startswith('@<TRIPOS>ATOM'):
-                mode = 'atom'; continue
-            if t.startswith('@<TRIPOS>BOND'):
-                mode = 'bond'; continue
-            if t.startswith('@<TRIPOS>'):
-                mode = 'other'; continue
-            if not t:
-                continue
-            p = t.split()
-            if mode == 'atom' and len(p) >= 6 and p[0].isdigit():
-                atoms.append({
-                    'id': int(p[0]), 'name': p[1],
-                    'x': float(p[2]), 'y': float(p[3]), 'z': float(p[4]),
-                    'sybyl': p[5],
-                    'q': float(p[8]) if len(p) > 8 else 0.0,
-                })
-            elif mode == 'bond' and len(p) >= 4 and p[0].isdigit():
-                bonds.append({'a': int(p[1]), 'b': int(p[2]), 'order': p[3]})
-    return atoms, bonds
+    """The atoms (id, name, position, SYBYL type, charge, 0.0 when the line has none) and bonds (a, b,
+    order) of the mol2's first MOLECULE record, read with structure-convert's molio."""
+    rows, brows = mol2_rows(path)
+    atoms = [{'id': r['id'], 'name': r['name'], 'x': r['x'], 'y': r['y'], 'z': r['z'], 'sybyl': r['type'],
+              'q': r['charge'] if r['charge'] is not None else 0.0} for r in rows]
+    return atoms, [{'a': r['a'], 'b': r['b'], 'order': r['order']} for r in brows]
 
 
 def write_mol2(path, atoms, bonds, name='polymer'):
-    with open(path, 'w') as f:
-        f.write('@<TRIPOS>MOLECULE\n')
-        f.write(f'{name}\n')
-        f.write(f' {len(atoms)} {len(bonds)} 0 0 0\n')
-        f.write('SMALL\nUSER_CHARGES\n\n')
-        f.write('@<TRIPOS>ATOM\n')
-        for a in atoms:
-            f.write(f"{a['id']:6d} {a['name']:<6s} "
-                    f"{a['x']:10.4f} {a['y']:10.4f} {a['z']:10.4f} "
-                    f"{a['sybyl']:<8s} {a.get('resid', 1):>3d} "
-                    f"{a.get('resname', 'MOL'):<4s} {a.get('q', 0.0):10.4f}\n")
-        f.write('@<TRIPOS>BOND\n')
-        for i, b in enumerate(bonds, 1):
-            f.write(f" {i:6d} {b['a']:6d} {b['b']:6d} {b['order']}\n")
+    """The chain as mol2, through molio's writer: positions with 4 decimals, charges as built."""
+    s = model.Structure()
+    s.title = name
+    index = {}
+    for k, a in enumerate(atoms):
+        m = model.Atom(fmt_mol2.element_of(a['sybyl'], a['name'])[0] or element_of(a['sybyl']), a['x'], a['y'], a['z'])
+        m.id, m.name, m.type, m.q = a['id'], a['name'], a['sybyl'], a.get('q', 0.0)
+        m.resid, m.resname = a.get('resid', 1), a.get('resname', 'MOL')
+        s.atoms.append(m)
+        index[a['id']] = k
+    s.bonds = [(index[b['a']], index[b['b']], b['order']) for b in bonds]
+    s.carries = {'ids', 'names', 'types', 'charges', 'residues', 'bonds', 'orders'}
+    write_text(path, fmt_mol2.write(s)[0])
 
 
 # ---------------- geometry ----------------
