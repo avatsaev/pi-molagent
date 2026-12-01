@@ -1,0 +1,59 @@
+# gaussian-scan-analysis — what it reads, defaults, notes
+
+Source: `scripts/scan_analysis.py`; every case ran in `test_folder/gaussian-scan-analysis` (4 real DME relaxed-scan
+logs of 37 points, gaussian-scan's relaxed manifest, an external-rigid DME-dimer scan with made-up single-point
+logs carrying counterpoise, frequency and thermochemistry lines, fragment manifests).
+
+## What a point is
+
+| source | points |
+|---|---|
+| one log (`--log`, or a manifest of `relaxed`, `rigid-gaussian`, `gic-relaxed`, `auto-gic-relaxed`) | the last SCF energy before each `Optimization completed` / `Stationary point found` (else every SCF energy, with a warning); the geometry is the last orientation block before that marker, as molio reads it: Input orientation, else Z-Matrix, else Standard |
+| a manifest of `external-rigid`, `external-relaxed` | one log per job (`expected_output_file`, found next to the manifest, then in the working directory, then as `input_file` with `.log` / `.out`): its last SCF energy, its last geometry |
+
+The `coordinate` column of a one-log ModRedundant scan is the start value Gaussian prints for the first scanned
+coordinate (Initial Parameters, `Scan`) plus `i` times the step of its `S` line (DME `D 2 5 6 9 S 36 10.0`:
+-0.0001, 9.9999, …); a log without an `S` line keeps the point index. External modes: the manifest's
+displacement. The `actual_coordinate` column is measured on each geometry: `--coord`, else the first `B/A/D/L … S`
+line of the manifest, else the fragment centre distance of `--fragment-fixed` and `--fragment-moving`.
+
+Energy-table columns: `scan_index coordinate actual_coordinate E_Ha relE_eV relE_kcalmol relE_kJmol output_found
+normal_termination opt_converged n_imag lowest_freq_cm1 output_file`; missing values are `NA`; a failed point keeps
+its row.
+
+Frequencies of a one-log scan go to each point when the log has one frequency block per point, else only the last
+point carries them. Thermochemistry needs `Opt Freq` points; counterpoise needs `Counterpoise=` jobs.
+
+## Defaults
+
+| option | default |
+|---|---|
+| mode | single (`--manifest` or `--log`); `--compare`; `--interaction-energy` (checked first, before `--compare`) |
+| `--reference`, `--reference-point` | `minimum`; an invalid or missing point falls back to `minimum` with a note |
+| `--center-mode` | `centroid`; `com` uses molio's standard atomic weights, 12.0 for a dummy atom |
+| `--label` | the manifest stem without `_scan_manifest` |
+| `--output-prefix` | the label (single), `scan_compare`, `interaction_scan`; sanitized (`[^A-Za-z0-9_.-]` → `_`), so no path |
+| `--extract-geometry`, `--points "3,5"` | `none`; `all` is min and max; `all_points` is every point with a geometry and ignores `--points` |
+| `--plot` | off; needs matplotlib, without it the tables are written and no `.png` |
+| overwriting | refused; `--force` |
+| errors | one `ERROR:` line, exit 2; `--debug` prints the traceback |
+
+Compare mode aligns datasets by `scan_index` only; each dataset has its own reference (default its minimum), so
+`delta_relE_kcalmol` is a difference of relative energies; `--reference first` gives each the first point as zero.
+Interaction mode: `E_int(R) = E_complex(R) - sum_i E_fragment_i(R)` from absolute SCF energies at the same
+`scan_index`; the fragment datasets are read with `--reference none`.
+
+## Notes and warnings
+
+| text | meaning |
+|---|---|
+| `No usable energies were found. Check whether the Gaussian jobs finished and output paths match the manifest.` | no log found, or no `SCF Done` in it |
+| `Output file not found.`, `No SCF energy found.`, `No final geometry found.` | a point's log is missing, stopped before the first SCF, has no orientation block |
+| `Using all SCF energies as fallback; for relaxed scans this may include intermediate optimization steps.` | no optimization marker: the rows are SCF steps, not scan points |
+| `Frequency data could not be mapped cleanly to this scan point; n_imaginary is NA, not zero.` | frequency blocks and points differ in number |
+| `Duplicate scan_index value(s) found: ...` | the manifest repeats an index; alignment breaks |
+| `Reference point <N> has no valid energy; fell back to minimum.`, `Reference mode 'point' was requested but no reference point was provided; fell back to minimum.` | the reference used is the minimum |
+| `No valid energies found; relative energies could not be computed.` | every point failed |
+| `No thermochemistry table was written because no ZPE/enthalpy/Gibbs thermochemistry data were found.` | the points had no frequency job |
+| `Endpoint scan points may be reported as local extrema; …` | the first and last points count as extrema |
+| `ERROR: compare item must look like label=path. Got: <s>`, `ERROR: Duplicate compare label: <L>`, `Duplicate fragment-manifest label: <L>` | the `LABEL=path` items |

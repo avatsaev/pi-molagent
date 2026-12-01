@@ -17,6 +17,7 @@ silently dropping the point.
 from __future__ import annotations
 
 import argparse
+import bisect
 import json
 import math
 import re
@@ -32,28 +33,9 @@ HARTREE_TO_KCAL = 627.5094740631
 HARTREE_TO_KJ = 2625.499638
 EV_NM = 1239.8419843320026
 
-ELEMENT_SYMBOLS = [
-    "", "H", "He", "Li", "Be", "B", "C", "N", "O", "F", "Ne",
-    "Na", "Mg", "Al", "Si", "P", "S", "Cl", "Ar", "K", "Ca",
-    "Sc", "Ti", "V", "Cr", "Mn", "Fe", "Co", "Ni", "Cu", "Zn",
-    "Ga", "Ge", "As", "Se", "Br", "Kr", "Rb", "Sr", "Y", "Zr",
-    "Nb", "Mo", "Tc", "Ru", "Rh", "Pd", "Ag", "Cd", "In", "Sn",
-    "Sb", "Te", "I", "Xe", "Cs", "Ba", "La", "Ce", "Pr", "Nd",
-    "Pm", "Sm", "Eu", "Gd", "Tb", "Dy", "Ho", "Er", "Tm", "Yb",
-    "Lu", "Hf", "Ta", "W", "Re", "Os", "Ir", "Pt", "Au", "Hg",
-    "Tl", "Pb", "Bi", "Po", "At", "Rn", "Fr", "Ra", "Ac", "Th",
-    "Pa", "U", "Np", "Pu", "Am", "Cm", "Bk", "Cf", "Es", "Fm",
-    "Md", "No", "Lr", "Rf", "Db", "Sg", "Bh", "Hs", "Mt", "Ds",
-    "Rg", "Cn", "Nh", "Fl", "Mc", "Lv", "Ts", "Og",
-]
-ATOMIC_MASSES = {
-    "H": 1.00784, "He": 4.00260, "Li": 6.94, "Be": 9.01218, "B": 10.81,
-    "C": 12.011, "N": 14.007, "O": 15.999, "F": 18.998, "Ne": 20.180,
-    "Na": 22.990, "Mg": 24.305, "Al": 26.982, "Si": 28.085, "P": 30.974,
-    "S": 32.06, "Cl": 35.45, "Ar": 39.948, "K": 39.098, "Ca": 40.078,
-    "Br": 79.904, "I": 126.904, "Fe": 55.845, "Ni": 58.693, "Cu": 63.546,
-    "Zn": 65.38, "Ag": 107.868, "Au": 196.967, "Hg": 200.592, "Pb": 207.2,
-}
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "structure-convert" / "scripts"))
+from molio import elements, fmt_qc, fmt_xyz  # noqa: E402
+from molio.model import Atom as MolioAtom, Structure  # noqa: E402
 
 
 @dataclass
@@ -119,93 +101,71 @@ def ensure_can_write(path: Path, force: bool) -> None:
         raise FileExistsError(f"Refusing to overwrite existing file {path}. Use --force to overwrite.")
 
 
-def normalize_symbol_from_atomic_number(z: int) -> str:
-    if z == 0:
-        return "X"
-    if 0 < z < len(ELEMENT_SYMBOLS):
-        return ELEMENT_SYMBOLS[z]
-    return "X"
+ORIENTATIONS = ("Input orientation:", "Z-Matrix orientation:", "Standard orientation:")
 
 
-def parse_orientation_blocks(text: str, orientation_name: str) -> List[List[Atom]]:
-    lines = text.splitlines()
-    blocks: List[List[Atom]] = []
-    for i, line in enumerate(lines):
-        if orientation_name.lower() not in line.lower():
-            continue
-        j = i + 1
-        dash_count = 0
-        while j < len(lines):
-            if re.match(r"\s*-{5,}\s*$", lines[j]):
-                dash_count += 1
-                if dash_count == 2:
-                    j += 1
-                    break
-            j += 1
-        atoms: List[Atom] = []
-        idx = 1
-        while j < len(lines):
-            if re.match(r"\s*-{5,}\s*$", lines[j]):
-                break
-            parts = lines[j].split()
-            if len(parts) >= 6:
-                try:
-                    z = int(parts[1])
-                    x, y, zc = float(parts[3]), float(parts[4]), float(parts[5])
-                    atoms.append(Atom(normalize_symbol_from_atomic_number(z), x, y, zc, idx))
-                    idx += 1
-                except Exception:
-                    pass
-            j += 1
-        if atoms:
-            blocks.append(atoms)
-    return blocks
+def geometry_frame(text: str, frame: int) -> List[Atom]:
+    """Geometry `frame` (1-based, -1 the last) of a Gaussian output as molio reads it: the Input orientation
+    blocks, else the Z-Matrix, else the Standard orientation blocks. [] when the output has none."""
+    try:
+        s = fmt_qc.read_gaussian_output(text, frame)
+    except ValueError:
+        return []
+    return [Atom(a.el, a.x, a.y, a.z, k) for k, a in enumerate(s.atoms, 1)]
 
 
 def final_geometry_from_text(text: str) -> List[Atom]:
-    blocks = (
-        parse_orientation_blocks(text, "Standard orientation")
-        or parse_orientation_blocks(text, "Input orientation")
-        or parse_orientation_blocks(text, "Z-Matrix orientation")
-    )
-    return blocks[-1] if blocks else []
+    return geometry_frame(text, -1)
 
 
 def parse_completed_scan_point_geometries(text: str) -> List[List[Atom]]:
-    """Return the latest orientation block before each optimized scan point.
+    """The latest geometry before each optimized scan point.
 
-    Gaussian relaxed scans are written as one long output containing many
-    optimization subjobs.  The final geometry for a scan point is the latest
-    orientation block before a successful optimization marker.  Gaussian wording
-    varies (for example "Optimization completed." vs "Optimization completed on
-    the basis of negligible forces."), so match the stable substring.
-    """
-    lines = text.splitlines()
-    latest: List[Atom] = []
+    Gaussian relaxed scans are written as one long output containing many optimization subjobs; the
+    geometry of a scan point is the latest orientation block (of the kind molio reads) before its
+    "Optimization completed" marker (the wording after it varies)."""
+    lines = text.split("\n")
+    starts: Dict[str, List[int]] = {k: [] for k in ORIENTATIONS}
+    marks: List[int] = []
+    for i, line in enumerate(lines):
+        t = line.strip()
+        if t in starts:
+            starts[t].append(i)
+        elif "Optimization completed" in line:
+            marks.append(i)
+    kind = next((k for k in ORIENTATIONS if starts[k]), None)
+    if kind is None:
+        return []
+    frames: Dict[int, List[Atom]] = {}
     geometries: List[List[Atom]] = []
-    i = 0
-    while i < len(lines):
-        if re.search(r"Standard orientation:|Input orientation:|Z-Matrix orientation:", lines[i]):
-            header = lines[i].split(":", 1)[0].strip()
-            block_text = "\n".join(lines[i:])
-            blocks = parse_orientation_blocks(block_text, header)
-            if blocks:
-                latest = blocks[0]
-            # Skip over this orientation table for speed/readability.
-            j = i + 1
-            dash_count = 0
-            while j < len(lines):
-                if re.match(r"\s*-{5,}\s*$", lines[j]):
-                    dash_count += 1
-                    if dash_count >= 3:
-                        break
-                j += 1
-            i = j
-        elif "Optimization completed" in lines[i]:
-            if latest:
-                geometries.append(latest)
-        i += 1
+    for m in marks:
+        n = bisect.bisect_left(starts[kind], m)
+        if n:
+            if n not in frames:
+                frames[n] = geometry_frame(text, n)
+            geometries.append(frames[n])
     return geometries
+
+
+_SCAN_LINE = re.compile(r"^\s*([BADL])\s+((?:\d+\s+){2,4})S\s+(\d+)\s+([-+]?\d*\.?\d+(?:[DEde][-+]?\d+)?)", re.M)
+
+
+def scan_coordinate_values(text: str, n_points: int) -> Optional[List[float]]:
+    """The requested coordinate of each point of a relaxed ModRedundant scan: the start value Gaussian prints
+    for the first scanned coordinate (Initial Parameters, "Scan") plus i times the step of its S line. None
+    when the log has no such S line or no start value."""
+    sec = text.find("ModRedundant input section has been read")
+    if sec < 0:
+        return None
+    m = _SCAN_LINE.search(text, sec)
+    if not m:
+        return None
+    kind, atoms, step = m.group(1), [int(x) for x in m.group(2).split()], float(m.group(4).replace("D", "E"))
+    name = {"B": "R", "A": "A", "D": "D", "L": "L"}[kind]
+    start = re.search(r"!\s*\S+\s+%s\(%s\)\s+([-+]?\d+\.\d+)\s+Scan\s" % (name, ",".join(map(str, atoms))), text)
+    if not start:
+        return None
+    return [float(start.group(1)) + i * step for i in range(n_points)]
 
 
 def parse_scf_energies(text: str) -> List[float]:
@@ -419,8 +379,12 @@ def parse_single_gaussian_scan_log(log_path: Path, manifest: Dict[str, object], 
     elif freq_blocks or global_lowest is not None:
         freq_mode = "final-only"
 
+    scanned = scan_coordinate_values(text, len(energies))
     for idx, e in enumerate(energies):
-        cv = coord_values[idx] if idx < len(coord_values) else float(idx)
+        if scanned and (idx >= len(coord_values) or coord_values[idx] is None):
+            cv = scanned[idx]
+        else:
+            cv = coord_values[idx] if idx < len(coord_values) else float(idx)
         warn: List[str] = []
         if common_warn:
             warn.append(common_warn)
@@ -667,7 +631,7 @@ def center(atoms: Sequence[Atom], mode: str = "centroid") -> Tuple[float, float,
     if not atoms:
         return (float("nan"), float("nan"), float("nan"))
     if mode == "com":
-        weights = [ATOMIC_MASSES.get(a.symbol, 12.0) for a in atoms]
+        weights = [elements.MASS.get(a.symbol) or 12.0 for a in atoms]
     else:
         weights = [1.0 for _ in atoms]
     total = sum(weights)
@@ -876,10 +840,11 @@ def write_counterpoise_table(path: Path, dataset: ScanDataset, force: bool) -> b
     return False
 
 def xyz_text(atoms: Sequence[Atom], title: str) -> str:
-    lines = [str(len(atoms)), title]
-    for a in atoms:
-        lines.append(f"{a.symbol:<3} {a.x:16.8f} {a.y:16.8f} {a.z:16.8f}")
-    return "\n".join(lines) + "\n"
+    """One xyz frame, written by molio."""
+    st = Structure()
+    st.title = title
+    st.atoms = [MolioAtom(a.symbol, a.x, a.y, a.z) for a in atoms]
+    return fmt_xyz.write(st)[0]
 
 
 def extract_geometries(dataset: ScanDataset, prefix: str, mode: str, force: bool, selected: Optional[List[int]] = None) -> List[str]:
