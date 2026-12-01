@@ -36,7 +36,7 @@ def rotate_around_axis(p, axis_p1, axis_p2, theta_deg):
 
     NOTE: positive right-hand rotation around (p2→p3) DECREASES the standard atan2-based
     dihedral by the same amount. So when calling this to set a dihedral to a target,
-    pass theta = -(target_phi - current_phi) (see rotate_dihedral_to below).
+    pass theta = -(target_phi - current_phi).
     """
     th = math.radians(theta_deg)
     k = vnorm(vsub(axis_p2, axis_p1))

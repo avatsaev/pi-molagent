@@ -3,11 +3,11 @@
 
 User flow:
   1. User puts molecule in <MOL_DIR>/. Provides molecule.mol2 (or molecule.data) + gaussian_template.gjf.
-  2. This script reads molecule, runs structure-analyze, identifies rings/backbone/chains.
-  3. Detects equivalent dihedrals via symmetry (no need to scan both ring1-ring2 AND ring2-ring3
-     if rings 1, 2, 3 are identical).
-  4. Writes report + proposed dihedral list to results_pipeline/00_topology/.
-  5. PAUSE — user reviews, approves (or edits dihedrals.json), then runs 00b.
+  2. This script runs structure-analyze on it: rings, sidechain arms and, for a ring-free
+     molecule, the heavy-atom backbone dihedrals, which become the proposed scans. A molecule
+     with rings gets no proposal: its inter-ring quartets come from the user.
+  3. Writes report + proposed dihedral list to results_pipeline/00_topology/.
+  4. PAUSE — user reviews, approves (or edits dihedrals_proposed.json), then runs 00b.
 
 Refuses to overwrite results_pipeline/00_topology/ unless --force is given.
 
@@ -55,72 +55,35 @@ def call_structure_analyze(mol_path):
     return json.loads("\n".join(lines[json_start:]))
 
 
-def detect_dihedral_symmetries(topology, mol_path):
-    """Identify equivalent dihedrals via local atom-environment fingerprints.
-
-    For each proposed dihedral (a, b, c, d), compute a hash of the local
-    environments around the central bond (b, c). Two dihedrals with the same
-    hash are equivalent (one scan suffices for both).
-    """
-    # For ring molecules: backbone_bonds gives ring-ring dihedrals.
-    # For ring-free: heavy_atom_backbone_dihedrals.
+def propose_dihedrals(topology):
+    """The heavy-atom backbone dihedrals of a ring-free molecule; [] when it has rings."""
     structure = topology["structure"]
-    if structure.get("backbone_bonds"):
-        # Ring-bearing case
-        proposed = structure["backbone_bonds"]
-    else:
-        proposed = structure.get("heavy_atom_backbone_dihedrals", [])
-
-    # Naive symmetry: identical atom-type quadruplet → equivalent
-    type_groups = {}
-    for d in proposed:
-        # Use canonical type tuple (forward or reversed, whichever is smaller)
-        t = tuple(d) if tuple(d) < tuple(reversed(d)) else tuple(reversed(d))
-        type_groups.setdefault(t, []).append(d)
-
-    equivalents = []
-    for t, group in type_groups.items():
-        if len(group) > 1:
-            equivalents.append({"canonical_quad": list(t), "members": [list(d) for d in group]})
-    return proposed, equivalents
+    if structure.get("rings_total", 0):
+        return []
+    return [list(q) for q in structure.get("heavy_atom_backbone_dihedrals", [])]
 
 
-def write_report(out_dir, mol_path, topology, proposed_dihedrals, equivalents):
+def write_report(out_dir, mol_path, topology, proposed_dihedrals):
     structure = topology["structure"]
-    lines = []
-    lines.append(f"# Topology report — {mol_path.name}\n")
-    lines.append(f"## Molecule")
-    lines.append(f"- Atoms: {structure.get('n_atoms', '?')}")
-    lines.append(f"- Heavy atoms: {structure.get('n_heavy_atoms', '?')}")
-    lines.append(f"- Rings: {structure.get('n_rings', 0)}")
-    if structure.get("rings"):
-        for i, r in enumerate(structure["rings"]):
-            kind = r.get("aromaticity", "?")
-            size = r.get("size", "?")
-            atoms = r.get("atoms", [])
-            lines.append(f"  - ring {i}: {size}-membered, {kind}, atoms {atoms}")
-    lines.append(f"- Sidechains: {len(structure.get('sidechains', []))}")
-    lines.append(f"- Polymerization: head={structure.get('polymer_head')}, tail={structure.get('polymer_tail')}")
-    lines.append("")
+    sizes = ", ".join(f"{n} x {k}-membered" for k, n in sorted(structure.get("ring_sizes", {}).items(),
+                                                              key=lambda kv: int(kv[0])))
+    lines = [f"# Topology report — {mol_path.name}\n", "## Molecule",
+             f"- Atoms: {structure.get('n_atoms', '?')}, bonds: {structure.get('n_bonds', '?')}",
+             f"- Rings: {structure.get('rings_total', 0)}"
+             + (f" ({structure.get('rings_aromatic', 0)} aromatic; {sizes})" if sizes else ""),
+             f"- Sidechain arms: {structure.get('n_sidechain_arms', 0)}", ""]
     lines.append(f"## Proposed dihedrals to scan ({len(proposed_dihedrals)})")
-    lines.append(f"Each entry below identifies one DFT torsion scan to run. The atom indices are 1-based, matching the LAMMPS data file numbering.\n")
+    if structure.get("rings_total", 0):
+        lines.append("The molecule has rings: inter-ring quartets are not detected here. Write the quartets "
+                     "to scan into `approved_dihedrals_for_scan` of dihedrals_proposed.json.\n")
+    else:
+        lines.append("Each entry below identifies one DFT torsion scan to run. The atom indices are 1-based, "
+                     "matching the molecule file numbering.\n")
     for i, d in enumerate(proposed_dihedrals):
-        label = "-".join(str(a) for a in d)
-        lines.append(f"  - dihedral_{i:02d}: atoms `{label}`")
-    lines.append("")
-    if equivalents:
-        lines.append(f"## Detected symmetric dihedrals ({len(equivalents)} groups)")
-        lines.append("These dihedrals are equivalent by local atom-type symmetry. Only ONE scan per group is needed; the result applies to all members of the group.\n")
-        for grp in equivalents:
-            lines.append(f"  - canonical: `{'-'.join(str(a) for a in grp['canonical_quad'])}`")
-            for m in grp["members"]:
-                lines.append(f"    - member: `{'-'.join(str(a) for a in m)}`")
-        lines.append("")
-    lines.append(f"## What to do next")
-    lines.append(f"1. Review the dihedral list above.")
-    lines.append(f"2. Edit `{out_dir}/dihedrals_proposed.json` if you want to add/remove dihedrals or override symmetries.")
-    lines.append(f"3. Confirm by running `00b_gaussian_setup.py --mol-dir <MOL_DIR>`.")
-    lines.append("")
+        lines.append(f"  - dihedral_{i:02d}: atoms `{'-'.join(str(a) for a in d)}`")
+    lines += ["", "## What to do next", "1. Review the dihedral list above.",
+              f"2. Edit `{out_dir}/dihedrals_proposed.json` if you want to add/remove dihedrals.",
+              "3. Confirm by running `00b_gaussian_setup.py --mol-dir <MOL_DIR>`.", ""]
     (out_dir / "REPORT.md").write_text("\n".join(lines))
 
 
@@ -144,30 +107,27 @@ def main():
     topology = call_structure_analyze(mol_path)
     (out_dir / "structure_analyze_raw.json").write_text(json.dumps(topology, indent=2))
 
-    proposed, equivalents = detect_dihedral_symmetries(topology, mol_path)
+    proposed = propose_dihedrals(topology)
     proposed_json = {
         "molecule_file": str(mol_path),
         "n_atoms": topology["structure"].get("n_atoms"),
-        "n_rings": topology["structure"].get("n_rings", 0),
-        "proposed_dihedrals": [list(d) for d in proposed],
-        "equivalent_groups": equivalents,
-        "approved_dihedrals_for_scan": [list(d) for d in proposed],  # user can edit
+        "n_rings": topology["structure"].get("rings_total", 0),
+        "proposed_dihedrals": proposed,
+        "approved_dihedrals_for_scan": proposed,  # user can edit
     }
     (out_dir / "dihedrals_proposed.json").write_text(json.dumps(proposed_json, indent=2))
 
-    write_report(out_dir, mol_path, topology, proposed, equivalents)
+    write_report(out_dir, mol_path, topology, proposed)
 
     summary = [
         f"Molecule: {mol_path.name}",
-        f"Atoms: {topology['structure'].get('n_atoms', '?')}, Rings: {topology['structure'].get('n_rings', 0)}",
+        f"Atoms: {topology['structure'].get('n_atoms', '?')}, Rings: {topology['structure'].get('rings_total', 0)}",
         f"Proposed dihedrals to scan: {len(proposed)}",
     ]
     for d in proposed:
         summary.append(f"  - {'-'.join(str(a) for a in d)}")
-    if equivalents:
-        summary.append(f"Symmetric groups (one scan each): {len(equivalents)}")
-        for g in equivalents:
-            summary.append(f"  - canonical {'-'.join(str(a) for a in g['canonical_quad'])} (×{len(g['members'])} instances)")
+    if topology["structure"].get("rings_total", 0):
+        summary.append("Rings present: no quartets proposed; write them into approved_dihedrals_for_scan")
 
     summary.append("")
     summary.append(f"REVIEW: read {out_dir}/REPORT.md")

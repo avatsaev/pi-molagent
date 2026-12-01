@@ -1,18 +1,22 @@
-"""lammps_runner.py — LAMMPS scan input + SLURM submit generation.
+"""lammps_runner.py — LAMMPS scan inputs and the SLURM jobs of every stage.
 
 Generates the verif1/mixed-style clean protocol (T=20 K Langevin, K=500 restraint,
-30 000 + 20 000 steps + minimisation, no fluctuations).
+30 000 + 20 000 steps + minimisation, no fluctuations). Settings come from molagent.json
+through lib/molagent_config.py; jobs go out through lib/molagent_runner.py.
 """
 import csv
 import json
 import math
 import os
 import re
-import shutil
+import subprocess
+import time
 from pathlib import Path
 from string import Template
 
-from data_file import parse_atoms
+from data_file import enclose_box, parse_atoms  # also puts the package lib/ on the path
+import molagent_config  # noqa: E402
+import molagent_runner  # noqa: E402
 
 
 # Single molecule in vacuum, like the gas-phase DFT scan: non-periodic
@@ -248,6 +252,7 @@ def write_scan_inputs(out_dir, data_filename, scan_atoms, angles,
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     a1, a2, a3, a4 = scan_atoms
+    enclose_box(out_dir / data_filename)
     check_coulomb_cutoff(out_dir / data_filename)
 
     # Build OTHER restraints. NOTE: LAMMPS `fix restrain dihedral` uses
@@ -298,19 +303,6 @@ def write_scan_inputs(out_dir, data_filename, scan_atoms, angles,
     (out_dir / "submit.slurm").write_text(slurm)
 
 
-def _molagent_config():
-    """Effective molagent config, or {} when unavailable."""
-    import json, os as _os
-    path = _os.environ.get("MOLAGENT_EFFECTIVE_CONFIG")
-    if not path or not _os.path.isfile(path):
-        return {}
-    try:
-        with open(path) as fh:
-            return json.load(fh)
-    except (OSError, ValueError):
-        return {}
-
-
 def _slurm_partition_block():
     """Return SLURM partition/qos/account directives, from molagent.json.
 
@@ -324,13 +316,12 @@ def _slurm_partition_block():
                             configured account but no qos (a non-default
                             partition rarely accepts the default qos)
     """
-    import os as _os
-    slurm = (_molagent_config().get("runner") or {}).get("slurm") or {}
+    slurm = (molagent_config.config().get("runner") or {}).get("slurm") or {}
     default_partition = slurm.get("default_partition") or ""
     account = slurm.get("account") or ""
     qos = slurm.get("qos") or ""
 
-    override = (_os.environ.get("LAMMPS_PIPELINE_PARTITION") or "").strip()
+    override = (os.environ.get("LAMMPS_PIPELINE_PARTITION") or "").strip()
     if override:
         partition, qos = override, ""
     else:
@@ -357,7 +348,7 @@ def _module_block():
     no module is configured, in which case the job relies on lammps being on
     PATH (the template still falls back through lmp_mpi -> lmp).
     """
-    cfg = _molagent_config()
+    cfg = molagent_config.config()
     cluster = cfg.get("cluster") or {}
     binaries = cfg.get("binaries") or {}
     load = cluster.get("module_load_cmd") or "module load"
@@ -374,7 +365,7 @@ def _module_block():
 
 def _lammps_fallback():
     """Absolute fallback binary from binaries.lammps_fallback, else empty."""
-    return ((_molagent_config().get("binaries") or {}).get("lammps_fallback") or "")
+    return ((molagent_config.config().get("binaries") or {}).get("lammps_fallback") or "")
 
 
 def parse_new_txt(path):
@@ -394,3 +385,30 @@ def parse_new_txt(path):
             except (ValueError, IndexError):
                 continue
     return sorted(out)
+
+
+def submit_dirs(specs, script="submit.slurm"):
+    """Submit <dir>/<script> of every spec from its own directory; the specs that went out,
+    each with its "job_id". A rejected job prints `[submit ERROR] <dir>: <sbatch stderr>`."""
+    molagent_runner.preflight(molagent_config.slurm_defaults().get("account"))
+    out = []
+    for s in specs:
+        try:
+            jid = molagent_runner.submit_slurm(Path(s["dir"]) / script, cwd=s["dir"])
+        except subprocess.CalledProcessError as e:
+            print(f"[submit ERROR] {s['dir']}: {(e.stderr or '').strip()}")
+            continue
+        out.append({**s, "job_id": jid})
+    return out
+
+
+def wait_jobs(job_ids, poll, tag="wait"):
+    """Return once none of job_ids is in the user's squeue."""
+    pending = set(job_ids)
+    while pending:
+        out = subprocess.run(["squeue", "-h", "-o", "%i", "-u", subprocess.getoutput("whoami")],
+                             capture_output=True, text=True)
+        pending &= set(out.stdout.split())
+        if pending:
+            print(f"[{tag}] {len(pending)} jobs still queued/running...")
+            time.sleep(poll)

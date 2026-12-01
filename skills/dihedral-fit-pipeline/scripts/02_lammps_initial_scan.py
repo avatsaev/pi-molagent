@@ -29,9 +29,7 @@ import csv
 import json
 import math
 import shutil
-import subprocess
 import sys
-import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent / "lib"))
@@ -39,10 +37,10 @@ from data_file import (parse_dihedral_coeffs, write_with_replacements,
                        find_dihedral_type_for_atoms, parse_atoms,
                        zero_dihedral_types_through_bonds)  # noqa
 from lammps_runner import (write_scan_inputs, parse_new_txt, scan_angles,
-                           restrained_dihedrals)  # noqa
+                           restrained_dihedrals, submit_dirs, wait_jobs)  # noqa
 from gates import pause_gate  # noqa
 from reporting import write_report, mirror_plot, kv_table_md, pyplot  # noqa
-from drift import parse_xyz_multi  # noqa
+from data_file import parse_xyz_multi  # noqa
 from dihedral_geom import compute_dihedral  # noqa
 
 
@@ -178,13 +176,7 @@ def prepare(run_root, t_inits, k_maxs, restrain_others=True,
 def submit(run_root, stage_suffix=""):
     stage = Path(run_root) / f"02_lammps_initial_scan{stage_suffix}"
     specs = json.loads((stage / "submit_specs.json").read_text())["specs"]
-    job_ids = []
-    for s in specs:
-        out = subprocess.run(["sbatch", str(Path(s["dir"]) / "submit.slurm")],
-                             cwd=s["dir"], capture_output=True, text=True)
-        if out.returncode != 0:
-            print(f"[submit ERROR] {s['dir']}: {out.stderr}"); continue
-        job_ids.append({**s, "job_id": out.stdout.strip().split()[-1]})
+    job_ids = submit_dirs(specs)
     with open(stage / "job_ids.json", "w") as f:
         json.dump(job_ids, f, indent=2)
     print(f"[submit] {len(job_ids)} jobs queued.")
@@ -192,15 +184,7 @@ def submit(run_root, stage_suffix=""):
 
 def wait_for_jobs(run_root, poll=30, stage_suffix=""):
     stage = Path(run_root) / f"02_lammps_initial_scan{stage_suffix}"
-    pending = {j["job_id"] for j in json.loads((stage / "job_ids.json").read_text())}
-    while pending:
-        out = subprocess.run(["squeue", "-h", "-o", "%i", "-u", subprocess.getoutput("whoami")],
-                              capture_output=True, text=True)
-        running = set(out.stdout.strip().split())
-        pending = pending & running
-        if pending:
-            print(f"[wait] {len(pending)} jobs still queued/running...")
-            time.sleep(poll)
+    wait_jobs([j["job_id"] for j in json.loads((stage / "job_ids.json").read_text())], poll)
 
 
 def collect(run_root, interactive=True, stage_suffix=""):

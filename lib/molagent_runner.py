@@ -90,6 +90,7 @@ def submit_slurm(
     script_path: str | Path,
     extra_args: list[str] | None = None,
     dry_run: bool = False,
+    cwd: str | Path | None = None,
 ) -> str:
     """
     Submit a SLURM job and return the job ID string.
@@ -99,6 +100,7 @@ def submit_slurm(
     script_path : path to the rendered .slurm script
     extra_args  : additional sbatch arguments (e.g. ["--dependency=afterok:123"])
     dry_run     : if True, print the command but do not execute
+    cwd         : directory sbatch runs in, the job's submit directory (default: the current one)
     """
     cfg       = config()
     submitter = (cfg.get("runner") or {}).get("slurm", {}).get("submitter", "sbatch")
@@ -109,7 +111,7 @@ def submit_slurm(
         return "dry-run"
 
     result = subprocess.run(
-        cmd, capture_output=True, text=True, check=True,
+        cmd, capture_output=True, text=True, check=True, cwd=cwd,
     )
     # sbatch output: "Submitted batch job 123456"
     match = re.search(r"(\d+)", result.stdout)

@@ -1,169 +1,100 @@
 #!/usr/bin/env python3
-"""00b_gaussian_setup.py — generate Gaussian .gjf + SLURM submit scripts for each approved dihedral.
+"""00b_gaussian_setup.py — the Gaussian relaxed-scan input and SLURM job of each approved dihedral.
 
 Reads:
-  - <MOL_DIR>/molecule.{mol2,data,lmp}                  (geometry source)
-  - <MOL_DIR>/gaussian_template.gjf                     (user-provided header: %nproc, %mem, #p line)
+  - <MOL_DIR>/molecule.{mol2,data,lmp}                  (geometry, through molio)
+  - <MOL_DIR>/gaussian_template.gjf                     (route, title, charge and multiplicity lines)
   - <MOL_DIR>/results_pipeline/00_topology/dihedrals_proposed.json (approved list)
 
 For each approved dihedral (a, b, c, d):
-  - Build starting xyz: pre-rotate the molecule so dihedral angle = 0° (user-stated convention)
-  - Build .gjf: header from template + rotated coords + footer "D a b c d S 36 10.000000"
-  - Build SLURM submit script
+  - turn the b side of bond b-c until the dihedral is 0 deg (structure-analyze finds the side, refuses a ring bond)
+  - start.com: the template's lines and the turned coordinates
+  - gaussian-scan writes the relaxed scan input from it: D a b c d S 36 10.0, NoSymm, %mem and %nprocshared
+    as given (--mem, --nprocshared: the user's answer)
+  - submit.slurm: --ntasks = %nprocshared, --mem = %mem + 15 %
 
-PAUSES after generating: user reviews .gjf files before submitting.
+PAUSES after generating: user reviews the inputs before submitting.
 
 Folder layout created:
   <MOL_DIR>/results_pipeline/00_gaussian/
     <dihedral_label>/                # e.g. 2-5-6-9
-      scan.gjf
-      submit.slurm
-      (after submit: scan.log, scan.chk)
-
-User submits manually with `00c_gaussian_submit.py` OR `cd <dir> && sbatch submit.slurm`.
+      start.com, scan_relaxed_scan.com, scan_scan_manifest.json, scan_scan_workflow_summary.txt, submit.slurm
+      (after submit: scan_relaxed_scan.log)
 
 Usage:
-    00b_gaussian_setup.py --mol-dir <MOL_DIR>
+    00b_gaussian_setup.py --mol-dir <MOL_DIR> --mem 32GB --nprocshared 16
 """
 import argparse
 import json
-import os
 import math
+import re
+import subprocess
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent / "lib"))
+from data_file import read_molecule  # noqa  (also puts the package lib/ on the path)
+from dihedral_geom import compute_dihedral, rotate_around_axis  # noqa
 from gates import pause_gate  # noqa
-from drift import parse_xyz_multi  # noqa
-from dihedral_geom import compute_dihedral  # noqa
+from structure import side_of_bond  # noqa
+import molagent_config  # noqa
 
 
 def load_molecule_xyz(mol_dir):
-    """Read xyz coords from molecule.{mol2,data}. Returns list of (symbol, x, y, z)."""
+    """Elements and positions [(symbol, x, y, z)], bonds and path of molecule.{mol2,data,lmp}."""
     for ext in ("mol2", "data", "lmp"):
         p = mol_dir / f"molecule.{ext}"
         if p.exists():
-            return _parse_geom(p, ext), p
+            atoms, bonds = read_molecule(p)
+            return atoms, bonds, p
     sys.exit(f"ERROR: no molecule.* in {mol_dir}")
 
 
-def _parse_geom(path, ext):
-    """Minimal parser for mol2 or LAMMPS data atom coords."""
-    text = path.read_text()
-    if ext == "mol2":
-        atoms = []
-        in_block = False
-        for line in text.splitlines():
-            s = line.strip()
-            if s.startswith("@<TRIPOS>ATOM"): in_block = True; continue
-            if s.startswith("@<TRIPOS>") and in_block: break
-            if in_block and s:
-                parts = s.split()
-                # atom_id name x y z type ...
-                atoms.append((parts[5].split(".")[0], float(parts[2]), float(parts[3]), float(parts[4])))
-        return atoms
-    elif ext in ("data", "lmp"):
-        # LAMMPS data Atoms section: id mol type charge x y z ...
-        atoms = {}
-        in_atoms = False
-        type_to_sym = {}  # try to read Masses section for guess
-        for line in text.splitlines():
-            s = line.strip()
-            if s == "Atoms" or s.startswith("Atoms #"):
-                in_atoms = True; continue
-            if in_atoms and (s.startswith("Velocities") or s.startswith("Bonds")): break
-            if in_atoms and s:
-                parts = s.split()
-                if len(parts) >= 7:
-                    aid = int(parts[0])
-                    x, y, z = float(parts[4]), float(parts[5]), float(parts[6])
-                    sym = type_to_sym.get(int(parts[2]), "C")  # fallback C
-                    atoms[aid] = (sym, x, y, z)
-        return [atoms[i] for i in sorted(atoms)]
+def set_dihedral(coords, bonds, quad, target=0.0):
+    """coords with the b side of bond b-c turned about the b->c axis so that dihedral a-b-c-d is
+    `target`; returns (new coords, the change of the dihedral in degrees). Turning the b side by
+    +t (right hand, b->c) changes the dihedral by -t."""
+    a, b, c, d = quad
+    xyz = lambda cs, k: cs[k - 1][1:4]  # noqa: E731
+    delta = target - compute_dihedral(xyz(coords, a), xyz(coords, b), xyz(coords, c), xyz(coords, d))
+    new = list(coords)
+    for k in side_of_bond(bonds, b, c):
+        new[k - 1] = (coords[k - 1][0], *rotate_around_axis(xyz(coords, k), xyz(coords, b), xyz(coords, c), -delta))
+    return new, delta
 
 
-def rodrigues_rotate(coords, axis_atom_a, axis_atom_b, atoms_to_rotate, delta_deg):
-    """Rotate `atoms_to_rotate` (1-indexed) around axis from atom a to atom b by delta_deg degrees."""
-    ax_p1 = coords[axis_atom_a - 1][1:4]
-    ax_p2 = coords[axis_atom_b - 1][1:4]
-    axis = [ax_p2[i] - ax_p1[i] for i in range(3)]
-    amag = math.sqrt(sum(a*a for a in axis))
-    k = [a/amag for a in axis]
-    theta = math.radians(delta_deg)
-    ct, st = math.cos(theta), math.sin(theta)
-    new_coords = list(coords)
-    for idx in atoms_to_rotate:
-        s, x, y, z = coords[idx - 1]
-        rx, ry, rz = x-ax_p1[0], y-ax_p1[1], z-ax_p1[2]
-        kx, ky, kz = k
-        dot = kx*rx + ky*ry + kz*rz
-        cross = (ky*rz - kz*ry, kz*rx - kx*rz, kx*ry - ky*rx)
-        nx = rx*ct + cross[0]*st + kx*dot*(1-ct) + ax_p1[0]
-        ny = ry*ct + cross[1]*st + ky*dot*(1-ct) + ax_p1[1]
-        nz = rz*ct + cross[2]*st + kz*dot*(1-ct) + ax_p1[2]
-        new_coords[idx - 1] = (s, nx, ny, nz)
-    return new_coords
+SCAN = Path(__file__).resolve().parents[2] / "gaussian-scan" / "scripts" / "scan_workflow.py"
+INPUT = "scan_relaxed_scan.com"   # gaussian-scan's name for --output-prefix scan
+LOG = "scan_relaxed_scan.log"
 
 
-def find_atoms_to_rotate(mol_path, axis_atom_a, axis_atom_b):
-    """Find atoms on the 'a' side of bond (a,b) — i.e., connected to a NOT through b.
-    For mol2 we read bonds. For LAMMPS data we read Bonds section. Then BFS from `a` excluding `b`.
-    """
-    text = mol_path.read_text()
-    bonds = []
-    if mol_path.suffix == ".mol2" or "@<TRIPOS>" in text:
-        in_b = False
-        for line in text.splitlines():
-            s = line.strip()
-            if s.startswith("@<TRIPOS>BOND"): in_b = True; continue
-            if s.startswith("@<TRIPOS>") and in_b: break
-            if in_b and s:
-                p = s.split()
-                bonds.append((int(p[1]), int(p[2])))
-    else:
-        in_b = False
-        for line in text.splitlines():
-            s = line.strip()
-            if s == "Bonds" or s.startswith("Bonds #"):
-                in_b = True; continue
-            if in_b and (s.startswith("Angles") or s.startswith("Dihedrals")): break
-            if in_b and s:
-                p = s.split()
-                if len(p) >= 4:
-                    bonds.append((int(p[2]), int(p[3])))
-    # BFS from a, skip going through b
-    adj = {}
-    for x, y in bonds:
-        adj.setdefault(x, set()).add(y); adj.setdefault(y, set()).add(x)
-    adj.setdefault(axis_atom_a, set()).discard(axis_atom_b)
-    visited = {axis_atom_a}
-    queue = [axis_atom_a]
-    while queue:
-        cur = queue.pop(0)
-        for nb in adj.get(cur, set()):
-            if nb == axis_atom_b: continue
-            if nb in visited: continue
-            visited.add(nb); queue.append(nb)
-    return sorted(visited - {axis_atom_a})
+def write_start(out_path, template_lines, coords):
+    """The template's lines (link 0, route, title, charge and multiplicity), then the coordinates."""
+    lines = [ln.rstrip("\n") for ln in template_lines]
+    while lines and not lines[-1].strip():
+        lines.pop()
+    lines += [f" {sym:<2s}              {x:14.8f} {y:14.8f} {z:14.8f}" for sym, x, y, z in coords]
+    out_path.write_text("\n".join(lines) + "\n\n")
 
 
-def write_gjf(out_path, template_lines, coords, dihedral_atoms, chkname):
-    """Write a Gaussian .gjf: template header + coords + ModRedundant footer."""
-    a, b, c, d = dihedral_atoms
-    lines = []
-    # Replace %chk if present
-    for ln in template_lines:
-        if ln.strip().startswith("%chk"):
-            lines.append(f"%chk={chkname}\n")
-        else:
-            lines.append(ln if ln.endswith("\n") else ln + "\n")
-    # Write atoms
-    for sym, x, y, z in coords:
-        lines.append(f" {sym:<2s}              {x:14.8f} {y:14.8f} {z:14.8f}\n")
-    lines.append("\n")
-    lines.append(f"D {a} {b} {c} {d} S 36 10.000000\n")
-    lines.append("\n")
-    out_path.write_text("".join(lines))
+def mem_gb(text):
+    """GB of a %mem value: 32GB, 32000MB, 32gb."""
+    m = re.fullmatch(r"\s*(\d+(?:\.\d+)?)\s*([GM])B?\s*", text, re.I)
+    if not m:
+        sys.exit(f"ERROR: --mem {text}: give the memory as <n>GB or <n>MB")
+    return float(m.group(1)) / (1024.0 if m.group(2).upper() == "M" else 1.0)
+
+
+def gaussian_scan(job_dir, quad, mem, nproc, force):
+    """gaussian-scan's relaxed scan of quad from job_dir/start.com, written in job_dir."""
+    cmd = ["python3", str(SCAN), "--input", "start.com", "--scan-mode", "relaxed",
+           "--coord", "D:%s:36:10.0" % ",".join(map(str, quad)), "--mem", mem, "--nprocshared", str(nproc),
+           "--output-prefix", "scan", "--write"] + (["--force"] if force else [])
+    r = subprocess.run(cmd, cwd=job_dir, capture_output=True, text=True)
+    if r.returncode:
+        sys.exit(f"ERROR: gaussian-scan failed for {job_dir.name}: {(r.stderr or r.stdout).strip()}")
+    notes = r.stdout.split("Notes")[1].split("Next steps")[0] if "Notes" in r.stdout else ""
+    return [ln[2:] for ln in notes.splitlines() if ln.startswith("- ") and ln[2:] != "None"]
 
 
 SLURM_TEMPLATE = """#!/bin/bash
@@ -171,30 +102,18 @@ SLURM_TEMPLATE = """#!/bin/bash
 #SBATCH --output=slurm-%j.out
 {alloc_block}
 #SBATCH --nodes=1
-#SBATCH --ntasks=32
+#SBATCH --ntasks={ntasks}
 #SBATCH --cpus-per-task=1
-#SBATCH --mem=58gb
+#SBATCH --mem={mem_job}
 #SBATCH --time={walltime}
 
 {module_block}
 export GAUSS_SCRDIR={scratch_dir}
 mkdir -p $GAUSS_SCRDIR
 cd $SLURM_SUBMIT_DIR
-g16 < scan.gjf > scan.log
+g16 < {input} > {log}
 echo "DONE"
 """
-
-
-def _molagent_config():
-    """Effective molagent config, or {} when unavailable."""
-    path = os.environ.get("MOLAGENT_EFFECTIVE_CONFIG")
-    if not path or not os.path.isfile(path):
-        return {}
-    try:
-        with open(path) as fh:
-            return json.load(fh)
-    except (OSError, ValueError):
-        return {}
 
 
 def _job_env():
@@ -204,7 +123,7 @@ def _job_env():
     accounting gets a partition line alone. Walltime keeps the pipeline's 220 h
     request but is capped by runner.slurm.max_walltime_h when that is lower.
     """
-    cfg = _molagent_config()
+    cfg = molagent_config.config()
     slurm = (cfg.get("runner") or {}).get("slurm") or {}
     cluster = cfg.get("cluster") or {}
     binaries = cfg.get("binaries") or {}
@@ -251,7 +170,10 @@ def main():
     ap.add_argument("--mol-dir", required=True)
     ap.add_argument("--no-interactive", action="store_true")
     ap.add_argument("--force", action="store_true")
+    ap.add_argument("--mem", required=True, help="%%mem of each scan, e.g. 32GB (ask the user)")
+    ap.add_argument("--nprocshared", type=int, required=True, help="%%nprocshared of each scan (ask the user)")
     args = ap.parse_args()
+    job_mem = "%dgb" % math.ceil(mem_gb(args.mem) * 1.15)
     mol_dir = Path(args.mol_dir).resolve()
     topology_dir = mol_dir / "results_pipeline" / "00_topology"
     if not topology_dir.exists():
@@ -262,10 +184,10 @@ def main():
     # Gaussian template
     template_path = mol_dir / "gaussian_template.gjf"
     if not template_path.exists():
-        sys.exit(f"ERROR: {template_path} missing. Place a .gjf header (%chk, %nproc, %mem, #p, blank, title, blank, charge mult).")
+        sys.exit(f"ERROR: {template_path} missing. Place a .gjf header (#p line, blank, title, blank, charge mult).")
     template_lines = template_path.read_text().splitlines(keepends=True)
 
-    coords, mol_path = load_molecule_xyz(mol_dir)
+    coords, bonds, mol_path = load_molecule_xyz(mol_dir)
     out_root = mol_dir / "results_pipeline" / "00_gaussian"
     if out_root.exists() and any(out_root.iterdir()) and not args.force:
         sys.exit(f"ERROR: {out_root} already populated. Pass --force to overwrite.")
@@ -277,26 +199,28 @@ def main():
         label = f"{a}-{b}-{c}-{dx}"
         sub = out_root / label
         sub.mkdir(exist_ok=True)
-        # Pre-rotate so this dihedral starts at 0°
-        cur_phi = compute_dihedral(coords[a-1][1:4], coords[b-1][1:4], coords[c-1][1:4], coords[dx-1][1:4])
-        delta = 0.0 - cur_phi
-        rot_atoms = find_atoms_to_rotate(mol_path, a, b)
-        new_coords = rodrigues_rotate(coords, b, c, rot_atoms, delta)
-        # Verify
-        new_phi = compute_dihedral(new_coords[a-1][1:4], new_coords[b-1][1:4], new_coords[c-1][1:4], new_coords[dx-1][1:4])
-        write_gjf(sub / "scan.gjf", template_lines, new_coords, d, f"{label}.chk")
-        (sub / "submit.slurm").write_text(
-            SLURM_TEMPLATE.format(label=label, **_job_env()))
+        # Turn the molecule about bond b-c so this dihedral starts at 0 deg
+        new_coords, delta = set_dihedral(coords, bonds, d)
+        new_phi = compute_dihedral(*(new_coords[k - 1][1:4] for k in d))
+        if abs(new_phi) > 0.05:
+            sys.exit(f"ERROR: {label} starts at {new_phi:.3f} deg after the turn, not 0")
+        write_start(sub / "start.com", template_lines, new_coords)
+        notes = gaussian_scan(sub, d, args.mem, args.nprocshared, args.force)
+        (sub / "submit.slurm").write_text(SLURM_TEMPLATE.format(
+            label=label, ntasks=args.nprocshared, mem_job=job_mem, input=INPUT, log=LOG, **_job_env()))
         summary_jobs.append({"dihedral": d, "label": label, "dir": str(sub.resolve()),
-                             "starting_phi": new_phi, "rotated_by": delta})
+                             "starting_phi": new_phi, "rotated_by": delta, "input": INPUT, "log": LOG,
+                             "scan_manifest": str((sub / "scan_scan_manifest.json").resolve()), "notes": notes})
 
     (out_root / "manifest.json").write_text(json.dumps({"jobs": summary_jobs}, indent=2))
 
     summary = [f"{len(summary_jobs)} Gaussian scan inputs generated under {out_root}/", ""]
     for j in summary_jobs:
         summary.append(f"  {j['label']}: starting D = {j['starting_phi']:+.2f}° (rotated by {j['rotated_by']:+.1f}°), dir={j['dir']}")
+        summary += [f"    gaussian-scan note: {n}" for n in j["notes"]]
+    summary.append(f"  each job: %mem={args.mem} %nprocshared={args.nprocshared}; SLURM --ntasks={args.nprocshared} --mem={job_mem}")
     summary.append("")
-    summary.append("REVIEW: open each scan.gjf to verify header/geometry/footer.")
+    summary.append(f"REVIEW: open each {INPUT} to verify route/geometry/scan line.")
     summary.append("NEXT: submit jobs via `00c_gaussian_submit.py --mol-dir <MOL_DIR>` (auto)")
     summary.append(f"  OR manually: for each dir, `cd <dir> && sbatch submit.slurm`")
 

@@ -30,9 +30,7 @@ Output: 04_verification/
 import argparse
 import csv
 import json
-import subprocess
 import sys
-import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent / "lib"))
@@ -40,9 +38,10 @@ from data_file import (parse_dihedral_coeffs, write_with_replacements,
                        find_dihedral_type_for_atoms, parse_atoms,
                        zero_dihedral_types_through_bonds)  # noqa
 from lammps_runner import (write_scan_inputs, parse_new_txt, scan_angles, angle_key,
-                           restrained_dihedrals)  # noqa
+                           restrained_dihedrals, submit_dirs, wait_jobs)  # noqa
 from dihedral_geom import compute_dihedral  # noqa
-from drift import parse_xyz_multi  # noqa
+from structure import order_terminal_first  # noqa
+from data_file import parse_xyz_multi  # noqa
 from gates import pause_gate  # noqa
 from reporting import write_report, mirror_plot, pyplot  # noqa
 
@@ -55,42 +54,6 @@ CONFIG = {
 
 def load_manifest(run_root):
     return json.loads((Path(run_root) / "MANIFEST.json").read_text())
-
-
-# ── Terminal vs internal classification (heavy-degree heuristic) ─────────────
-def parse_heavy_neighbors(data_path):
-    SECTIONS = {"Masses", "Pair Coeffs", "Bond Coeffs", "Angle Coeffs", "Dihedral Coeffs",
-                "Improper Coeffs", "Atoms", "Velocities", "Bonds", "Angles", "Dihedrals", "Impropers"}
-    section, masses, atoms, bonds = None, {}, {}, []
-    for ln in Path(data_path).read_text().splitlines():
-        s = ln.strip()
-        if not s: continue
-        head = s.split("#")[0].strip()
-        if head in SECTIONS:
-            section = head; continue
-        parts = s.split()
-        if section == "Masses" and len(parts) >= 2:
-            try: masses[int(parts[0])] = float(parts[1])
-            except: pass
-        elif section == "Atoms" and len(parts) >= 7:
-            try: atoms[int(parts[0])] = int(parts[2])
-            except: pass
-        elif section == "Bonds" and len(parts) >= 4:
-            try: bonds.append((int(parts[2]), int(parts[3])))
-            except: pass
-    def is_heavy(a): return masses.get(atoms.get(a, 0), 0) > 1.5
-    nbr = {a: [] for a in atoms}
-    for a, b in bonds:
-        if is_heavy(a) and is_heavy(b):
-            nbr[a].append(b); nbr[b].append(a)
-    return nbr
-
-
-def order_terminal_first(key_dihedrals, data_path):
-    nbr = parse_heavy_neighbors(data_path)
-    def score(q):
-        return min(len(nbr.get(q[0], [])), len(nbr.get(q[3], [])))
-    return sorted(key_dihedrals, key=lambda q: score(q))
 
 
 def family_label(q, manifest):
@@ -231,13 +194,7 @@ def prepare_phase(run_root, phase, candidates, family, all_key_quads,
 def submit_phase(run_root, phase):
     stage = Path(run_root) / "04_verification" / f"phase{phase}"
     specs = json.loads((stage / "submit_specs.json").read_text())["specs"]
-    job_ids = []
-    for s in specs:
-        out = subprocess.run(["sbatch", "submit.slurm"], cwd=s["dir"],
-                              capture_output=True, text=True)
-        if out.returncode != 0:
-            print(f"[submit ERROR] {s['dir']}: {out.stderr.strip()}"); continue
-        job_ids.append({**s, "job_id": out.stdout.strip().split()[-1]})
+    job_ids = submit_dirs(specs)
     (stage / "job_ids.json").write_text(json.dumps(job_ids, indent=2))
     print(f"[phase {phase} submit] {len(job_ids)} jobs queued")
 
@@ -245,15 +202,7 @@ def submit_phase(run_root, phase):
 def wait_phase(run_root, phase):
     stage = Path(run_root) / "04_verification" / f"phase{phase}"
     jobs = json.loads((stage / "job_ids.json").read_text())
-    pending = {j["job_id"] for j in jobs}
-    while pending:
-        out = subprocess.run(["squeue", "-h", "-o", "%i", "-u", subprocess.getoutput("whoami")],
-                              capture_output=True, text=True)
-        running = set(out.stdout.strip().split())
-        pending = pending & running
-        if pending:
-            print(f"[wait phase {phase}] {len(pending)} jobs still running...")
-            time.sleep(CONFIG["POLL_INTERVAL_S"])
+    wait_jobs([j["job_id"] for j in jobs], CONFIG["POLL_INTERVAL_S"], f"wait phase {phase}")
 
 
 def collect_phase(run_root, phase, dft_repaired_dir):
@@ -476,7 +425,7 @@ def collect_phase3(run_root, dft_repaired_dir, phase1_top_pes_per_path):
     plots_dir = stage / "plots"; plots_dir.mkdir(exist_ok=True)
     specs = json.loads((stage / "submit_specs.json").read_text())["specs"]
 
-    def load_lmp(p):
+    def lammps_pe_by_angle(p):
         raw = parse_new_txt(p)
         pts = sorted((a % 360.0, e) for a, e in raw)
         e0 = min(e for _, e in pts); pts = [(a, e - e0) for a, e in pts]
@@ -518,7 +467,7 @@ def collect_phase3(run_root, dft_repaired_dir, phase1_top_pes_per_path):
                 color="#000000", lw=2.0, ms=5,
                 label=f"phase1 top (other family = 0)  RMSE={p1_rmse:.3f}")
         for i, s in enumerate(sorted(ss, key=lambda x: x["candidate_idx"])):
-            lmp = load_lmp(Path(s["dir"]) / "new.txt")
+            lmp = lammps_pe_by_angle(Path(s["dir"]) / "new.txt")
             comm = sorted(set(dft) & set(lmp))
             rmse_dft = float(np.sqrt(np.mean([(dft[a] - lmp[a]) ** 2 for a in comm])))
             diff_p1 = max(abs(lmp[a] - p1[a]) for a in sorted(set(p1) & set(lmp)))

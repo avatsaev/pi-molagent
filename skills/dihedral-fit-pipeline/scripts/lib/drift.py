@@ -3,37 +3,8 @@
 Used by Stage 02 (drift audit) AND Stage 01 (outlier classification: distinguish
 random DFT noise from structural-rearrangement-induced PES discontinuities).
 """
-import math
-from pathlib import Path
-
-try:
-    from dihedral_geom import compute_dihedral, angular_distance
-except ImportError:
-    from .dihedral_geom import compute_dihedral, angular_distance
-
-
-def parse_xyz_multi(path):
-    """Parse multi-frame xyz. Returns list of frames; each frame = list of (xyz)."""
-    frames = []
-    with open(path) as f:
-        lines = f.readlines()
-    i = 0; n_lines = len(lines)
-    while i < n_lines:
-        try:
-            n_atoms = int(lines[i].strip())
-        except (ValueError, IndexError):
-            i += 1; continue
-        i += 2  # atom count + comment
-        frame = []
-        for j in range(n_atoms):
-            if i + j >= n_lines: break
-            parts = lines[i + j].split()
-            if len(parts) < 4: break
-            frame.append((parts[0], float(parts[1]), float(parts[2]), float(parts[3])))
-        if len(frame) == n_atoms:
-            frames.append(frame)
-        i += n_atoms
-    return frames
+from data_file import parse_xyz_multi
+from dihedral_geom import compute_dihedral, angular_distance
 
 
 def drift_per_scan_step(xyz_path, key_dihedrals, scanned_quad=None):

@@ -1,230 +1,137 @@
-"""data_file.py — minimal LAMMPS data file parser/writer.
+"""data_file.py — every structure file the pipeline reads or writes, through structure-convert's molio.
 
-Just enough to:
-- Read atoms (id, type, charge, x, y, z) and bonds.
-- Read Dihedral Coeffs section (preserving comment lines).
-- Replace the Dihedral Coeffs block with a new one (in-place keys).
-- Update atom xyz for selected atom IDs.
-
-Pure stdlib.
+LAMMPS data files (atom_style full) through molio.lammps_full; the molecule of stage 00b (mol2 or
+LAMMPS data) and multi-frame xyz files through molio's readers and writers. Importing this module
+also puts the package lib/ (molagent_config, molagent_runner) on the path. Stdlib.
 """
+import sys
 from pathlib import Path
 
-
-SECTION_KEYWORDS = (
-    "Masses", "Pair Coeffs", "Bond Coeffs", "Angle Coeffs",
-    "Dihedral Coeffs", "Improper Coeffs",
-    "Atoms", "Bonds", "Angles", "Dihedrals", "Impropers",
-    "Velocities",
-)
+_SKILLS = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(_SKILLS / "structure-convert" / "scripts"))
+sys.path.insert(0, str(_SKILLS.parent / "lib"))
+import molio  # noqa: E402
+from molio import fmt_xyz, lammps_full  # noqa: E402
+from molio.model import Atom, Structure  # noqa: E402
 
 
 def parse_atoms(path):
-    """Return {atom_id: (atom_type, charge, x, y, z)} dict."""
-    out = {}
-    in_atoms = False
-    with open(path) as f:
-        for line in f:
-            s = line.strip()
-            if s.startswith("Atoms"):
-                in_atoms = True; continue
-            if in_atoms and any(s.startswith(k) for k in SECTION_KEYWORDS if k != "Atoms"):
-                break
-            if in_atoms and s and not s.startswith("#"):
-                parts = s.split()
-                try:
-                    aid = int(parts[0])
-                    at = int(parts[2])
-                    q = float(parts[3])
-                    x = float(parts[4]); y = float(parts[5]); z = float(parts[6])
-                    out[aid] = (at, q, x, y, z)
-                except (ValueError, IndexError):
-                    pass
-    return out
+    """{atom_id: (atom_type, charge, x, y, z)}."""
+    return {a.id: (int(a.type), a.q, a.x, a.y, a.z) for a in lammps_full.read(path).atoms}
 
 
 def parse_dihedrals(path):
-    """Return list of (id, type, a1, a2, a3, a4)."""
-    out = []
-    in_d = False
-    with open(path) as f:
-        for line in f:
-            s = line.strip()
-            if s.startswith("Dihedrals"):
-                in_d = True; continue
-            if in_d and any(s.startswith(k) for k in SECTION_KEYWORDS if k != "Dihedrals"):
-                break
-            if in_d and s and not s.startswith("#"):
-                parts = s.split()
-                try:
-                    out.append((int(parts[0]), int(parts[1]),
-                                int(parts[2]), int(parts[3]),
-                                int(parts[4]), int(parts[5])))
-                except (ValueError, IndexError):
-                    pass
-    return out
+    """[(id, type, a1, a2, a3, a4)] in file order."""
+    return [(rid, int(t), *ids) for rid, t, ids, _ in lammps_full.read(path).rows("Dihedrals")]
 
 
 def parse_dihedral_coeffs(path):
-    """Return {type: [coef list]}. Preserves coefficient count per line."""
-    coeffs = {}
-    in_dc = False
-    with open(path) as f:
-        for line in f:
-            s = line.strip()
-            if s.startswith("Dihedral Coeffs"):
-                in_dc = True; continue
-            if in_dc and any(s.startswith(k) for k in SECTION_KEYWORDS if k != "Dihedral Coeffs"):
-                break
-            if in_dc and s and not s.startswith("#"):
-                parts = s.split("#")[0].split()
-                try:
-                    dtype = int(parts[0])
-                    n_terms = int(parts[1])
-                    cv = [float(parts[2+i]) for i in range(n_terms)]
-                    coeffs[dtype] = cv
-                except (ValueError, IndexError):
-                    pass
-    return coeffs
+    """{type: [coefficients]} of an nharmonic Dihedral Coeffs section (`type n A1 .. An`)."""
+    out = {}
+    for t, rest in lammps_full.read(path).coeffs("Dihedral Coeffs"):
+        p = rest.split("#")[0].split()
+        try:
+            n = int(p[0])
+            if len(p) >= 1 + n:
+                out[int(t)] = [float(v) for v in p[1:1 + n]]
+        except (ValueError, IndexError):
+            pass
+    return out
 
 
-def write_with_replacements(src_path, dst_path,
-                             new_dihedral_coeffs=None,
-                             new_atom_xyz=None):
-    """Write a copy of src_path to dst_path with optional in-place replacements.
-
-    Parameters
-    ----------
-    new_dihedral_coeffs : dict {type: [coef list]} or None
-        If provided, replaces the entire Dihedral Coeffs block. Comment lines
-        from the original block are dropped — supply comments via dict key
-        ordering (writer adds `# type N` only).
-    new_atom_xyz : dict {atom_id: (x, y, z)} or None
-        If provided, atom rows for these IDs get updated coords. Other atom
-        rows are preserved verbatim.
-    """
-    with open(src_path) as f:
-        lines = f.readlines()
-
-    out = []
-    i = 0
-    n = len(lines)
-    while i < n:
-        line = lines[i]
-        s = line.strip()
-
-        if new_dihedral_coeffs is not None and s.startswith("Dihedral Coeffs"):
-            out.append("Dihedral Coeffs\n\n")
-            for dtype in sorted(new_dihedral_coeffs.keys()):
-                cv = new_dihedral_coeffs[dtype]
-                cv_str = " ".join(f"{c:.6f}" for c in cv)
-                out.append(f"  {dtype}  {len(cv)}  {cv_str}\n")
-            out.append("\n")
-            i += 1
-            while i < n:
-                t = lines[i].strip()
-                if any(t.startswith(k) for k in SECTION_KEYWORDS if k != "Dihedral Coeffs"):
-                    break
-                i += 1
-            continue
-
-        if new_atom_xyz is not None and s.startswith("Atoms"):
-            out.append(line); i += 1
-            if i < n and not lines[i].strip():
-                out.append(lines[i]); i += 1
-            while i < n:
-                t = lines[i].rstrip("\n")
-                ts = t.strip()
-                if not ts:
-                    out.append(lines[i]); i += 1; continue
-                if any(ts.startswith(k) for k in SECTION_KEYWORDS if k != "Atoms"):
-                    break
-                parts = ts.split()
-                try:
-                    aid = int(parts[0])
-                except ValueError:
-                    out.append(lines[i]); i += 1; continue
-                if aid in new_atom_xyz:
-                    nx, ny, nz = new_atom_xyz[aid]
-                    parts[4] = f"{nx:.9f}"
-                    parts[5] = f"{ny:.9f}"
-                    parts[6] = f"{nz:.9f}"
-                    out.append("  " + "  ".join(parts) + "\n")
-                else:
-                    out.append(lines[i])
-                i += 1
-            continue
-
-        out.append(line)
-        i += 1
-
+def write_with_replacements(src_path, dst_path, new_dihedral_coeffs=None, new_atom_xyz=None):
+    """Copy src_path to dst_path, replacing the Dihedral Coeffs lines with new_dihedral_coeffs
+    ({type: [coefficients]}, written `type n A1 .. An` at 6 decimals, in type order) and the
+    positions of the atoms in new_atom_xyz ({atom_id: (x, y, z)}, rounded to 9 decimals)."""
+    d = lammps_full.read(src_path)
+    if new_dihedral_coeffs is not None and "Dihedral Coeffs" in d.sections:
+        d.set_lines("Dihedral Coeffs", ["%d %d %s" % (t, len(cv), " ".join("%.6f" % c for c in cv))
+                                        for t, cv in sorted(new_dihedral_coeffs.items())])
+    if new_atom_xyz is not None:
+        for a in d.atoms:
+            if a.id in new_atom_xyz:
+                a.x, a.y, a.z = (float("%.9f" % v) for v in new_atom_xyz[a.id])
     Path(dst_path).parent.mkdir(parents=True, exist_ok=True)
-    with open(dst_path, "w") as f:
-        f.writelines(out)
+    lammps_full.write(d, str(dst_path))
+
+
+def enclose_box(path, margin=10.0):
+    """When an atom of the data file lies outside its box, set each box edge to the atoms' extent plus
+    `margin`: a non-periodic run (boundary s s s) reads only the atoms inside the box. True when changed."""
+    d = lammps_full.read(path)
+    if d.is_triclinic():
+        raise SystemExit(f"ERROR: {path} has a tilted box; give the molecule an orthogonal box")
+    changed = False
+    for k, key in enumerate(("xlo xhi", "ylo yhi", "zlo zhi")):
+        v = [(a.x, a.y, a.z)[k] for a in d.atoms]
+        lo, hi = d.box[key][:2]
+        if min(v) < lo or max(v) >= hi:
+            d.box[key] = [round(min(v) - margin, 6), round(max(v) + margin, 6)]
+            changed = True
+    if changed:
+        lammps_full.write(d, str(path))
+    return changed
 
 
 def find_dihedral_type_for_atoms(path, atom_quad):
-    """Return the dihedral type (int) of the first matching dihedral instance."""
-    a1, a2, a3, a4 = atom_quad
-    for did, dtype, x1, x2, x3, x4 in parse_dihedrals(path):
-        if (x1, x2, x3, x4) == (a1, a2, a3, a4) or (x1, x2, x3, x4) == (a4, a3, a2, a1):
+    """Type of the first dihedral a1-a2-a3-a4 (either direction), else None."""
+    q = tuple(atom_quad)
+    for _, dtype, *ids in parse_dihedrals(path):
+        if tuple(ids) in (q, q[::-1]):
             return dtype
     return None
 
 
 def find_all_dihedral_types_through_bond(data_path, atom_b, atom_c):
-    """Return a sorted list of unique dihedral TYPE ids for every dihedral
-    in <data_path> whose central bond is (atom_b, atom_c) (or its reverse).
-
-    For a single rotatable bond, *all* dihedrals through that bond rotate
-    together when the bond's torsion is driven. For ring-ring bonds there
-    are typically 4 such dihedrals at potentially different atom types.
-    For a CH2-CH2 bond (DME) there are ~9 (1 OCCO heavy + 8 H-containing).
-
-    Used by the canonical zero_key_dihedral_coeffs() so that ALL rotating
-    nharmonic contributions are switched off during a residual-fit scan.
-    """
-    types = set()
-    in_dihedrals = False
-    with open(data_path) as f:
-        for line in f:
-            s = line.strip()
-            if s == "Dihedrals" or s.startswith("Dihedrals #"):
-                in_dihedrals = True; continue
-            if in_dihedrals and any(s.startswith(k) for k in
-                                     ("Impropers", "Velocities", "Bonds", "Angles", "Atoms")):
-                break
-            if in_dihedrals and s:
-                parts = s.split()
-                if len(parts) >= 6:
-                    try:
-                        dtype = int(parts[1])
-                        b, c = int(parts[3]), int(parts[4])
-                        if (b, c) == (atom_b, atom_c) or (b, c) == (atom_c, atom_b):
-                            types.add(dtype)
-                    except (ValueError, IndexError):
-                        continue
-    return sorted(types)
+    """Sorted dihedral types of every dihedral whose central bond is atom_b-atom_c: all of them
+    turn together when that bond's torsion is driven (4 for a ring-ring bond, 9 for DME's CH2-CH2)."""
+    return sorted({dtype for _, dtype, _, b, c, _ in parse_dihedrals(data_path)
+                   if (b, c) in ((atom_b, atom_c), (atom_c, atom_b))})
 
 
 def zero_dihedral_types_through_bonds(src_data, dst_data, key_quads):
-    """Canonical OCCO/COCC zero for residual-fit scans (handles ring case correctly).
-
-    For each key dihedral (a, b, c, d), enumerate ALL dihedrals through the
-    central bond (b, c), collect the union of their types, and zero those
-    types' nharmonic coefficients. Other dihedrals (not on a scanned bond)
-    keep their original FF values.
-
-    Returns the set of types that were zeroed.
-    """
+    """Write dst_data with zero coefficients for every dihedral type through the central bond of a
+    key dihedral; every other type keeps its value. Returns the zeroed types."""
     coeffs = parse_dihedral_coeffs(src_data)
-    types_to_zero = set()
-    for q in key_quads:
-        a, b, c, d = q
-        for t in find_all_dihedral_types_through_bond(src_data, b, c):
-            types_to_zero.add(t)
-    new_coeffs = {}
-    for t, cv in coeffs.items():
-        new_coeffs[t] = ([0.0] * len(cv)) if t in types_to_zero else list(cv)
-    write_with_replacements(src_data, dst_data, new_dihedral_coeffs=new_coeffs)
-    return types_to_zero
+    zero = {t for _, b, c, _ in key_quads for t in find_all_dihedral_types_through_bond(src_data, b, c)}
+    write_with_replacements(src_data, dst_data,
+                            new_dihedral_coeffs={t: [0.0] * len(cv) if t in zero else list(cv)
+                                                 for t, cv in coeffs.items()})
+    return zero
+
+
+def parse_xyz_multi(path):
+    """Frames of a multi-frame xyz: [[(element, x, y, z), ...], ...]; [] for an empty file."""
+    text = molio.read_text(str(path))
+    if not text.strip():
+        return []
+    n = fmt_xyz.read(text, 1, str(path)).frame[1]
+    return [[(a.el, a.x, a.y, a.z) for a in fmt_xyz.read(text, k, str(path)).atoms] for k in range(1, n + 1)]
+
+
+def write_xyz_frames(path, frames, comments):
+    """Write frames [[(element, x, y, z), ...], ...] as one xyz file, a comment line each."""
+    text = []
+    for fr, comment in zip(frames, comments):
+        s = Structure()
+        s.title = comment
+        s.atoms = [Atom(el, x, y, z) for el, x, y, z in fr]
+        text.append(fmt_xyz.write(s)[0])
+    molio.write_text(str(path), "".join(text))
+
+
+def read_molecule(path):
+    """Elements and positions [(element, x, y, z)] in atom-id order and bonds [(id, id)] of a
+    mol2 or LAMMPS data file; atom ids must run 1..N."""
+    path = str(path)
+    fmt = molio.for_read(path)
+    if fmt is None:
+        raise SystemExit(f"ERROR: {path} is not a structure file molio reads")
+    s = molio.read(path, fmt)
+    order = sorted(range(len(s.atoms)), key=lambda k: s.atoms[k].id if s.atoms[k].id is not None else k + 1)
+    ids = [s.atoms[k].id for k in order]
+    if None not in ids and ids != list(range(1, len(ids) + 1)):
+        raise SystemExit(f"ERROR: the atom ids of {path} do not run 1..{len(ids)}")
+    rank = {k: i + 1 for i, k in enumerate(order)}
+    atoms = [(s.atoms[k].el, s.atoms[k].x, s.atoms[k].y, s.atoms[k].z) for k in order]
+    return atoms, [(rank[i], rank[j]) for i, j, _ in s.bonds]

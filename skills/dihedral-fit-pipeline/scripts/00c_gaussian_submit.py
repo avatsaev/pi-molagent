@@ -7,7 +7,8 @@ Reads:
 Three modes:
   --mode submit  : sbatch each job, write job_ids.json
   --mode wait    : poll squeue until all done
-  --mode collect : parse each scan.log → scan_pes.csv + scan_optimized.xyz
+  --mode collect : gaussian-scan-analysis reads each scan log (energies, geometries of every point)
+                   → scan_pes.csv + scan_optimized.xyz
   --mode auto    : submit + wait + collect
 
 Usage:
@@ -15,80 +16,57 @@ Usage:
 """
 import argparse
 import json
-import re
 import subprocess
 import sys
-import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent / "lib"))
+from data_file import parse_xyz_multi, write_xyz_frames  # noqa
 from dihedral_geom import compute_dihedral  # noqa
 from gates import pause_gate  # noqa
+from lammps_runner import submit_dirs, wait_jobs  # noqa
+
+ANALYSIS = Path(__file__).resolve().parents[2] / "gaussian-scan-analysis" / "scripts" / "scan_analysis.py"
 
 
 HARTREE_TO_KCAL = 627.509474
-Z_TO_SYM = {1: "H", 6: "C", 8: "O", 7: "N", 9: "F", 16: "S"}
 
 
 def submit(mol_dir):
     manifest = json.loads((mol_dir / "results_pipeline" / "00_gaussian" / "manifest.json").read_text())
-    out = []
-    for job in manifest["jobs"]:
-        d = Path(job["dir"])
-        r = subprocess.run(["sbatch", str(d / "submit.slurm")], cwd=d, capture_output=True, text=True)
-        if r.returncode != 0:
-            print(f"ERROR submitting {job['label']}: {r.stderr}"); continue
-        jid = r.stdout.strip().split()[-1]
-        out.append({**job, "job_id": jid})
-        print(f"submitted {job['label']} → {jid}")
+    out = submit_dirs(manifest["jobs"])
+    for job in out:
+        print(f"submitted {job['label']} → {job['job_id']}")
     (mol_dir / "results_pipeline" / "00_gaussian" / "job_ids.json").write_text(json.dumps(out, indent=2))
     print(f"\n{len(out)} Gaussian jobs queued.")
 
 
 def wait_for_jobs(mol_dir, poll=60):
     jid_file = mol_dir / "results_pipeline" / "00_gaussian" / "job_ids.json"
-    pending = {j["job_id"] for j in json.loads(jid_file.read_text())}
-    while pending:
-        out = subprocess.run(["squeue", "-h", "-o", "%i", "-u", subprocess.getoutput("whoami")],
-                              capture_output=True, text=True)
-        running = set(out.stdout.strip().split())
-        pending = pending & running
-        print(f"[wait] {len(pending)} Gaussian jobs still queued/running...")
-        if pending: time.sleep(poll)
+    wait_jobs([j["job_id"] for j in json.loads(jid_file.read_text())], poll, "wait Gaussian")
 
 
-def parse_log(log_path, n_atoms):
-    """Parse a Gaussian opt=modredundant scan log.
-    Returns list of (energy_Hartree, geometry) for each completed scan step.
-    """
-    geometries = []; energies = []
-    recent_geom = None; recent_scf = None
-    state = "outside"; rows = []; header_left = 0
-    with open(log_path) as f:
-        for line in f:
-            if "Standard orientation" in line:
-                state = "in_std_header"; header_left = 4; rows = []; continue
-            if state == "in_std_header":
-                header_left -= 1
-                if header_left == 0: state = "in_std_atoms"
-                continue
-            if state == "in_std_atoms":
-                s = line.split()
-                if "---" in line:
-                    state = "outside"; rows = []
-                elif len(s) >= 6 and s[0].isdigit() and s[1].isdigit():
-                    z = int(s[1])
-                    rows.append((Z_TO_SYM.get(z, "X"), float(s[3]), float(s[4]), float(s[5])))
-                    if len(rows) == n_atoms:
-                        recent_geom = list(rows); state = "outside"; rows = []
-                continue
-            m = re.match(r"\s*SCF Done:\s+E\(\S+\)\s*=\s*(-?\d+\.\d+)", line)
-            if m: recent_scf = float(m.group(1))
-            if "Optimization completed" in line:
-                if recent_geom and recent_scf is not None:
-                    geometries.append(recent_geom); energies.append(recent_scf)
-                    recent_geom = None
-    return geometries, energies
+def scan_points(job_dir, quad, log_name):
+    """[(E_Hartree, geometry)] of each completed point of a scan log, read by gaussian-scan-analysis into
+    job_dir/analysis (its energy table and one point_NNNN.xyz per point)."""
+    out = job_dir / "analysis"
+    out.mkdir(exist_ok=True)
+    manifest = job_dir / "scan_scan_manifest.json"
+    src = ["--manifest", str(manifest)] if manifest.exists() else ["--log", str(job_dir / log_name)]
+    cmd = ["python3", str(ANALYSIS), *src, "--coord", "D:" + ",".join(map(str, quad)),
+           "--extract-geometry", "all_points", "--output-prefix", "scan", "--force"]
+    r = subprocess.run(cmd, cwd=out, capture_output=True, text=True)
+    if r.returncode:
+        sys.exit(f"ERROR: gaussian-scan-analysis failed for {job_dir.name}: {(r.stderr or r.stdout).strip()}")
+    points = []
+    for ln in (out / "scan_scan_energy_table.dat").read_text().splitlines():
+        p = ln.split()
+        if not p or p[0].startswith("#") or p[3] == "NA":
+            continue
+        xyz = out / f"scan_point_{int(p[0]):04d}.xyz"
+        if xyz.exists():
+            points.append((float(p[3]), parse_xyz_multi(xyz)[0]))
+    return points
 
 
 def collect(mol_dir):
@@ -96,22 +74,12 @@ def collect(mol_dir):
     summary = []
     for job in manifest["jobs"]:
         d = Path(job["dir"])
-        log_path = d / "scan.log"
+        log_path = d / job.get("log", "scan.log")
         if not log_path.exists():
             summary.append({"label": job["label"], "status": "missing log"}); continue
-        # Read n_atoms from .gjf
-        gjf = (d / "scan.gjf").read_text().splitlines()
-        coord_start = next(i for i, ln in enumerate(gjf)
-                            if len(ln.strip().split()) == 2 and ln.strip().split()[0].lstrip("-").isdigit()
-                            and ln.strip().split()[1].isdigit()) + 1
-        # count atom lines until blank or modredundant
-        n_atoms = 0
-        for ln in gjf[coord_start:]:
-            s = ln.strip()
-            if not s or s.startswith("D ") or s.split()[0].startswith("@"): break
-            n_atoms += 1
-
-        geometries, energies = parse_log(log_path, n_atoms)
+        points = scan_points(d, job["dihedral"], log_path.name)
+        energies = [e for e, _ in points]
+        geometries = [g for _, g in points]
         if not energies:
             summary.append({"label": job["label"], "status": "no completed steps"}); continue
         e_min = min(energies)
@@ -129,12 +97,9 @@ def collect(mol_dir):
                 f.write(f"{i},{(i*10.0) % 360.0},{phi},{e},{(e-e_min)*HARTREE_TO_KCAL}\n")
         # Write xyz
         xyz_path = d / "scan_optimized.xyz"
-        with open(xyz_path, "w") as f:
-            for i, (fr, e) in enumerate(zip(geometries, energies)):
-                f.write(f"{n_atoms}\n")
-                f.write(f"step={i} E_kcal={(e-e_min)*HARTREE_TO_KCAL:.4f} D={phi_per[i]:.2f}\n")
-                for sym, x, y, z in fr:
-                    f.write(f" {sym:<2s}  {x:14.8f}  {y:14.8f}  {z:14.8f}\n")
+        write_xyz_frames(xyz_path, geometries,
+                         [f"step={i} E_kcal={(e-e_min)*HARTREE_TO_KCAL:.4f} D={phi_per[i]:.2f}"
+                          for i, e in enumerate(energies)])
         summary.append({"label": job["label"], "status": "complete",
                          "n_steps": len(energies), "barrier_kcal": (max(energies)-min(energies))*HARTREE_TO_KCAL,
                          "csv": str(csv_path), "xyz": str(xyz_path)})
