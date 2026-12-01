@@ -77,7 +77,11 @@ check("lammps-run-4", "b3ff: a failed run names log files that exist", () => {
   const out = join(dir, "relax");
   const p = plan(env, join(dir, "tip4p.data"), out, "--mode", "relax", "--steps", "10");
   assert(p.code === 0, `plan exit ${p.code}\n${p.err.slice(-300)}`);
-  const j = run("bash", [join(S, "job_body.sh"), out], env);
+  // an mpirun on PATH that runs its program without MPI: a real one inside a batch job can stop the job
+  mkdirSync(join(dir, "bin"), { recursive: true });
+  writeFileSync(join(dir, "bin", "mpirun"), '#!/bin/bash\n[ "$1" = "-np" ] && shift 2\nexec "$@"\n');
+  chmodSync(join(dir, "bin", "mpirun"), 0o755);
+  const j = run("bash", [join(S, "job_body.sh"), out], { ...env, PATH: `${join(dir, "bin")}:${process.env.PATH}` });
   const named = (j.out.match(/^FAILED: .* see (\S+)$/m) || [])[1];
   rmSync(join(out, "results", "REPORT.md"), { force: true });
   const st = run("bash", [join(S, "lammps.sh"), "status", out], env);
