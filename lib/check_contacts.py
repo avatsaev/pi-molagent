@@ -34,10 +34,12 @@ Exit 0 if clean, 1 if anything is FUSED, 2 on usage error.
 import argparse
 import json
 import math
-import re
 import sys
 from collections import defaultdict, deque
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "skills" / "structure-convert" / "scripts"))
+from molio import fmt_mol2, lammps_full, read_text  # noqa: E402
 
 # Cordero et al. 2008, angstrom. Used to decide what perception would call a bond.
 COVALENT = {
@@ -58,24 +60,11 @@ CLASH_FACTOR = 0.70
 
 
 def parse(path):
-    atoms, bonds, mode = [], [], None
-    for line in Path(path).read_text(errors="replace").splitlines():
-        t = line.strip()
-        if t.startswith("@<TRIPOS>ATOM"):
-            mode = "a"; continue
-        if t.startswith("@<TRIPOS>BOND"):
-            mode = "b"; continue
-        if t.startswith("@<TRIPOS>"):
-            mode = None; continue
-        if not t or mode is None:
-            continue
-        f = t.split()
-        if mode == "a" and len(f) >= 6 and f[0].isdigit():
-            atoms.append({"id": int(f[0]), "el": f[5].split(".")[0].upper(),
-                          "x": float(f[2]), "y": float(f[3]), "z": float(f[4])})
-        elif mode == "b" and len(f) >= 4 and f[0].isdigit():
-            bonds.append((int(f[1]), int(f[2])))
-    return atoms, bonds
+    """Atoms {id, el, x, y, z} and bonds (id, id) of a mol2, read with structure-convert's molio: the element
+    from the SYBYL type, else from the atom name."""
+    s = fmt_mol2.read(read_text(str(path)), 1, str(path), dangling="drop")
+    atoms = [{"id": a.id, "el": a.el.upper(), "x": a.x, "y": a.y, "z": a.z} for a in s.atoms]
+    return atoms, [(s.atoms[i].id, s.atoms[j].id) for i, j, _ in s.bonds]
 
 
 def excluded_pairs(bonds):
@@ -147,20 +136,7 @@ def from_data(data_path, mol2_path):
     checked, not assumed.
     """
     atoms, bonds = parse(mol2_path)
-    txt = Path(data_path).read_text(errors="replace")
-    m = re.search(r"^\s*Atoms.*$", txt, re.M)
-    if not m:
-        raise ValueError(f"no Atoms section in {data_path}")
-    coords, stop = {}, re.compile(r"^\s*[A-Z][A-Za-z ]*\s*$")
-    for line in txt[m.end():].splitlines():
-        s = line.split("#")[0].strip()
-        if not s:
-            continue
-        if stop.match(line):
-            break
-        f = s.split()
-        if len(f) >= 7 and f[0].isdigit():
-            coords[int(f[0])] = (float(f[4]), float(f[5]), float(f[6]))
+    coords = {a.id: (a.x, a.y, a.z) for a in lammps_full.read(str(data_path)).atoms}
     moved = []
     for a in atoms:
         if a["id"] not in coords:

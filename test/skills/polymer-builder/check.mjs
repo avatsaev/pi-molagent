@@ -32,6 +32,40 @@ function units(chain, mono, head, tail, n) {
   return maps;
 }
 const neighbours = (mol, id) => mol.bonds.filter(b => b.a === id || b.b === id).map(b => (b.a === id ? b.b : b.a));
+const Z = { H: 1, C: 6, N: 7, O: 8, F: 9, S: 16, Cl: 17 };
+const element = (atom) => atom.type.split(".")[0];
+const vec = (p, q) => [q.x - p.x, q.y - p.y, q.z - p.z];
+const crossv = (u, v) => [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+const dotv = (u, v) => u[0] * v[0] + u[1] * v[1] + u[2] * v[2];
+/** Dihedral a-b-c-d in degrees, IUPAC sign (positive: clockwise looking from b to c), as RDKit measures it. */
+function dihedral(a, b, c, d) {
+  const b1 = vec(a, b), b2 = vec(b, c), b3 = vec(c, d);
+  return Math.atan2(Math.sqrt(dotv(b2, b2)) * dotv(b1, crossv(b2, b3)), dotv(crossv(b1, b2), crossv(b2, b3))) * 180 / Math.PI;
+}
+const wrap = (x) => ((x % 360) + 540) % 360 - 180;
+/** A or D of a junction atom: its neighbour (not skip) on a shortest path to goal; then highest Z, then lowest id. */
+function backboneRef(mono, id, skip, goal) {
+  const m = byId(mono), dist = new Map([[goal, 0]]), queue = [goal];
+  while (queue.length) {
+    const x = queue.shift();
+    for (const y of neighbours(mono, x)) {
+      if (!dist.has(y) && y !== id && y !== skip) { dist.set(y, dist.get(x) + 1); queue.push(y); }
+    }
+  }
+  const near = neighbours(mono, id).filter(k => k !== skip && dist.has(k));
+  near.sort((p, q) => dist.get(p) - dist.get(q) || Z[element(m.get(q))] - Z[element(m.get(p))] || p - q);
+  return near[0];
+}
+/** The monomer with its atom ids reversed (atom k becomes atom n + 1 - k). */
+function reversedCopy(src, dst) {
+  const mono = readMol2(src), n = mono.atoms.length, rid = (k) => n + 1 - k;
+  const atoms = [...mono.atoms].sort((p, q) => rid(p.id) - rid(q.id))
+    .map(a => `${rid(a.id)} ${a.name} ${a.x} ${a.y} ${a.z} ${a.type} 1 MOL ${a.q ?? 0}`);
+  const bonds = mono.bonds.map((b, k) => `${k + 1} ${rid(b.a)} ${rid(b.b)} ${b.order}`);
+  writeFileSync(dst, ["@<TRIPOS>MOLECULE", "reversed", ` ${n} ${bonds.length} 0 0 0`, "SMALL", "USER_CHARGES", "",
+    "@<TRIPOS>ATOM", ...atoms, "@<TRIPOS>BOND", ...bonds, ""].join("\n"));
+  return dst;
+}
 /** A copy of a mol2 whose atom types are bare elements, as structure-convert writes them; without the bonds in drop. */
 function bareCopy(src, dst, drop = []) {
   let sec = "";
@@ -116,10 +150,21 @@ try {
       assert(Math.abs(d - want) < 0.002, `${name}: ${d.toFixed(3)} A, ${want} expected`);
     }
   });
-  check("polymer-builder-7", "cd4f: the --junction-dihedral help says syn alternates the dihedral", () => {
-    const help = run("python3", [BUILD, "--help"]).out.replace(/\s+/g, " ");
-    const at = help.lastIndexOf("--junction-dihedral JUNCTION_DIHEDRAL");
-    assert(at >= 0 && /syn[^.;]*alternately/.test(help.slice(at, at + 600)), help.slice(at, at + 400));
+  check("polymer-builder-7", "1d94: --tacticity mirrors units only where the backbone has stereocentres; elsewhere a NOTE and the same chain as iso", () => {
+    const ps = buildLog(PS, 1, 4, 3, "ps_stereo", "--tacticity", "syn");
+    assert(ps.code === 0 && /^# backbone stereocentres: atom 3: --tacticity applies$/m.test(ps.out) && /^# tacticity: mirrored units 2$/m.test(ps.out), ps.out.slice(0, 1500));
+    // ethane, the repeat unit of polyethylene: HEAD 5 (H on C1), TAIL 6 (H on C2)
+    const pe = join(tmp, "pe.mol2");
+    writeFileSync(pe, ["@<TRIPOS>MOLECULE", "pe", " 8 7 0 0 0", "SMALL", "NO_CHARGES", "", "@<TRIPOS>ATOM",
+      "1 C1 0.000 0.000 0.000 C.3 1 MOL", "2 C2 1.540 0.000 0.000 C.3 1 MOL", "3 H3 -0.363 1.028 0.000 H 1 MOL",
+      "4 H4 -0.363 -0.513 0.889 H 1 MOL", "5 H5 -0.363 -0.513 -0.889 H 1 MOL", "6 H6 1.903 1.028 0.000 H 1 MOL",
+      "7 H7 1.903 -0.513 0.889 H 1 MOL", "8 H8 1.903 -0.513 -0.889 H 1 MOL", "@<TRIPOS>BOND", "1 1 2 1", "2 1 3 1",
+      "3 1 4 1", "4 1 5 1", "5 2 6 1", "6 2 7 1", "7 2 8 1", ""].join("\n"));
+    for (const [mono, head, tail, name] of [[pe, 5, 6, "pe"], [PM6, 106, 1, "pm6"]]) {
+      const syn = buildLog(mono, head, tail, 3, `${name}_syn`, "--tacticity", "syn"), iso = buildLog(mono, head, tail, 3, `${name}_iso`);
+      assert(syn.code === 0 && /^# backbone stereocentres: none/m.test(syn.out) && /^# NOTE: --tacticity syn has no effect/m.test(syn.out), `${name}: ${syn.out.slice(0, 1200)}`);
+      assert(readFileSync(syn.prefix + ".mol2", "utf8") === readFileSync(iso.prefix + ".mol2", "utf8"), `${name}: syn and iso chains differ`);
+    }
   });
   check("polymer-builder-8", "5115: the --help describes the monomer as a .mol2 file only", () => {
     const help = run("python3", [BUILD, "--help"]).out.replace(/\s+/g, " ");
@@ -133,7 +178,7 @@ try {
     assert(Math.abs(d - 1.48) < 0.002, `bare PM6: junction ${d.toFixed(3)} A, 1.48 expected`);
     const ps = readMol2(PS), n = 4, path = bareCopy(PS, join(tmp, "ps_bare.mol2"));
     const syn = buildLog(path, 1, 4, n, "ps_bare_syn", "--tacticity", "syn");
-    assert(syn.code === 0 && /# polymer type: VINYL-like/.test(syn.out), syn.out.slice(-300));
+    assert(syn.code === 0 && /# polymer type: SATURATED/.test(syn.out), syn.out.slice(-300));
     const maps = units(readMol2(syn.prefix + ".mol2"), ps, 1, 4, n);
     const signs = maps.map((mp, u) => volume(mp.get(3), mp.get(2), u < n - 1 ? maps[u + 1].get(2) : mp.get(4), mp.get(5)) > 0 ? "+" : "-").join("");
     assert([...signs].every((s, k) => k === 0 || s !== signs[k - 1]), `bare PS syn gives ${signs}`);
@@ -146,46 +191,108 @@ try {
     const stop = buildLog(bareCopy(PS, join(tmp, "ps_bare_pyramidal.mol2"), [[3, 13]]), 1, 4, 2, "ps_bare_pyramidal");
     assert(stop.code === 1 && /ERROR: cannot tell the hybridization of junction atom 3/.test(stop.out), stop.out.slice(-300));
   });
-  check("polymer-builder-10", "cfb5, 215f: the overlapping pairs are listed closest first, each with the monomer atom and the unit of both atoms", () => {
+  check("polymer-builder-10", "cfb5, 215f, bbff: the FUSED and CLASH pairs are listed closest first, each with the monomer atom and the unit of both atoms; FUSED pairs from 0.9 A up are listed", () => {
     const pm6 = readMol2(PM6);
-    const r = buildLog(PM6, 106, 1, 2, "pm6_dimer_0", "--junction-dihedral", "0", "--bond-length", "1.54");
-    const lines = [...r.out.matchAll(/^ {4}(\d+)-(\d+): ([\d.]+) Å {2}monomer atom (\d+) \(\S+\) of unit (\d+), monomer atom (\d+) \(\S+\) of unit (\d+)$/gm)];
-    assert(r.code === 0 && /# WARNING: \d+ atom pair/.test(r.out) && lines.length > 1, r.out.slice(-400));
-    const chain = readMol2(r.prefix + ".mol2"), pos = byId(chain), maps = units(chain, pm6, 106, 1, 2);
-    for (const [k, [, ia, ib, d, ma, ua, mb, ub]] of lines.entries()) {
-      assert(maps[ua - 1].get(+ma).id === +ia && maps[ub - 1].get(+mb).id === +ib, `pair ${ia}-${ib} named wrong`);
-      assert(Math.abs(dist(pos.get(+ia), pos.get(+ib)) - d) < 0.002, `pair ${ia}-${ib}: ${d} A listed`);
-      assert(k === 0 || +d >= +lines[k - 1][3], `pair ${ia}-${ib} listed after a farther one`);
+    const r = buildLog(PM6, 106, 1, 3, "pm6_pairs", "--print-all-overlaps");
+    assert(r.code === 0 && /^# WARNING: close contacts: \d+ FUSED/m.test(r.out), r.out.slice(-400));
+    const chain = readMol2(r.prefix + ".mol2"), pos = byId(chain), maps = units(chain, pm6, 106, 1, 3);
+    for (const kind of ["FUSED", "CLASH"]) {
+      const lines = [...r.out.matchAll(new RegExp(`^ {4}${kind} (\\d+)-(\\d+): ([\\d.]+) Å \\(.*?\\)  monomer atom (\\d+) \\(\\S+\\) of unit (\\d+), monomer atom (\\d+) \\(\\S+\\) of unit (\\d+)$`, "gm"))];
+      assert(lines.length > 1, `${kind}: ${lines.length} lines`);
+      for (const [k, [, ia, ib, d, ma, ua, mb, ub]] of lines.entries()) {
+        assert(maps[ua - 1].get(+ma).id === +ia && maps[ub - 1].get(+mb).id === +ib, `${kind} pair ${ia}-${ib} named wrong`);
+        assert(Math.abs(dist(pos.get(+ia), pos.get(+ib)) - d) < 0.002, `${kind} pair ${ia}-${ib}: ${d} A listed`);
+        assert(k === 0 || +d >= +lines[k - 1][3], `${kind} pair ${ia}-${ib} listed after a farther one`);
+      }
+      if (kind === "FUSED") assert(lines.some(l => +l[3] >= 0.9), "no FUSED pair from 0.9 A up");
     }
   });
-  check("polymer-builder-11", "7198: the grid overlap count equals a count over all pairs, and sp3 junctions default to 180 degrees", () => {
+  check("polymer-builder-11", "7198, 6bc2: the FUSED count equals a count over all pairs with the same rule, and every junction defaults to 180 degrees", () => {
     const r = buildLog(PM6, 106, 1, 5, "pm6_5mer");
-    const got = +(r.out.match(/# WARNING: (\d+) atom pair/) || [0, 0])[1];
-    const at = readMol2(r.prefix + ".mol2").atoms;
+    const got = +(r.out.match(/# WARNING: close contacts: (\d+) FUSED/) || [0, 0])[1];
+    const chain = readMol2(r.prefix + ".mol2"), at = chain.atoms;
+    const RC = { H: 0.31, C: 0.76, N: 0.71, O: 0.66, F: 0.57, S: 1.05 };
+    const near = new Set();
+    const adj = new Map(at.map(a => [a.id, new Set()]));
+    for (const b of chain.bonds) { adj.get(b.a).add(b.b); adj.get(b.b).add(b.a); }
+    for (const [a, ns] of adj) for (const b of ns) { near.add(`${a}-${b}`); for (const c of adj.get(b)) near.add(`${a}-${c}`); }
     let all = 0;
-    for (let i = 0; i < at.length; i++) for (let j = i + 1; j < at.length; j++) if (dist(at[i], at[j]) < 0.9) all++;
-    assert(got === all && all > 0, `log counts ${got} pairs, all pairs give ${all}`);
-    const ps = buildLog(PS, 1, 4, 3, "ps_default");
-    assert(/^# building: 3-mer; .*dihedral=180°/m.test(ps.out), ps.out.slice(0, 600));
+    for (let i = 0; i < at.length; i++) for (let j = i + 1; j < at.length; j++) {
+      if (near.has(`${at[i].id}-${at[j].id}`)) continue;
+      if (dist(at[i], at[j]) < 1.15 * (RC[element(at[i])] + RC[element(at[j])])) all++;
+    }
+    assert(got === all && all > 0, `log counts ${got} FUSED pairs, all pairs give ${all}`);
+    for (const [mono, head, tail, name] of [[PS, 1, 4, "ps_default"], [PM6, 106, 1, "pm6_default"]]) {
+      const d = buildLog(mono, head, tail, 3, name);
+      assert(/^# building: 3-mer; junction torsion=180°, pattern same/m.test(d.out), `${name}: ${d.out.slice(0, 800)}`);
+    }
   });
   check("polymer-builder-12", "7a7d: the --seed help names --tacticity atac and --regio random", () => {
     const help = run("python3", [BUILD, "--help"]).out.replace(/\s+/g, " ");
-    assert(/--seed SEED random seed for --tacticity atac and --regio random/.test(help), help.slice(help.lastIndexOf("--seed"), help.lastIndexOf("--seed") + 120));
+    assert(/--seed SEED random seed for --torsion-pattern random, --tacticity atac and --regio random/.test(help), help.slice(help.lastIndexOf("--seed"), help.lastIndexOf("--seed") + 140));
   });
-  check("polymer-builder-13", "0b77: the --junction-dihedral help puts syn's + 180 on the first junction and says where a junction ends", () => {
+  check("polymer-builder-13", "0b77, 6bc2: the --torsion help names the ring S (0 = syn, 180 = anti) and --torsion-pattern random the + 180", () => {
     const help = run("python3", [BUILD, "--help"]).out.replace(/\s+/g, " ");
-    const at = help.lastIndexOf("--junction-dihedral JUNCTION_DIHEDRAL");
-    const text = help.slice(at, at + 600);
-    assert(/syn alternately this value \+ 180 and this value from the first junction/.test(text) &&
-           /ends at twice its dihedral as placed plus the target/.test(text), text);
+    assert(/--torsion TORSION, --junction-dihedral TORSION/.test(help) && /0 = syn, 180 = anti/.test(help) &&
+           /random = each junction at --torsion or --torsion \+ 180 at random \(both junction atoms sp2 only\)/.test(help), help.slice(help.indexOf("--torsion"), help.indexOf("--torsion") + 700));
   });
-  check("polymer-builder-14", "38e9: the log names the junction dihedral as a target and claims no aligned, coplanar or trans junction", () => {
-    for (const [mono, head, tail, name, want] of [[PM6, 106, 1, "pm6_log", "0"], [PS, 1, 4, "ps_log", "180"]]) {
+  check("polymer-builder-14", "38e9: the log names the junction dihedral and claims no aligned, coplanar or trans junction", () => {
+    for (const [mono, head, tail, name, want] of [[PM6, 106, 1, "pm6_log", ""], [PS, 1, 4, "ps_log", ", tacticity iso"]]) {
       const r = buildLog(mono, head, tail, 2, name);
-      assert(r.code === 0 && new RegExp(`^# building: 2-mer; junction target dihedral=${want}°, then tacticity applied$`, "m").test(r.out), r.out.slice(0, 900));
+      assert(r.code === 0 && new RegExp(`^# building: 2-mer; junction torsion=180°, pattern same${want}$`, "m").test(r.out), r.out.slice(0, 900));
       const claim = r.out.split("\n").find(line => /aligned|coplanar|trans\b/.test(line));
       assert(!claim, `${name}: ${claim}`);
     }
+  });
+  check("polymer-builder-15", "6648: every junction torsion A-B-C-D equals --torsion (IUPAC sign; --junction-dihedral the same), 180 by default", () => {
+    const pm6 = readMol2(PM6), ps = readMol2(PS);
+    const cases = [[pm6, PM6, 106, 98, 1, 2, 3, 35, ["--junction-dihedral", "35"]],
+                   [pm6, PM6, 106, 98, 1, 2, 3, -60, ["--junction-dihedral", "-60"]],
+                   [pm6, PM6, 106, 98, 1, 2, 3, 0, ["--torsion", "0"]],
+                   [pm6, PM6, 106, 98, 1, 2, 3, 180, []],
+                   [ps, PS, 1, 2, 4, 3, 4, 180, []]];
+    for (const [mono, path, head, hp, tail, tp, n, want, extra] of cases) {
+      const maps = units(build(path, head, tail, n, `dih_${want}_${n}`, ...extra), mono, head, tail, n);
+      const a = backboneRef(mono, tp, tail, hp), d = backboneRef(mono, hp, head, tp);
+      for (let u = 0; u < n - 1; u++) {
+        const got = dihedral(maps[u].get(a), maps[u].get(tp), maps[u + 1].get(hp), maps[u + 1].get(d));
+        assert(Math.abs(wrap(got - want)) < 0.5, `junction ${u + 1}: ${got.toFixed(1)} degrees, ${want} wanted`);
+      }
+    }
+  });
+  check("polymer-builder-16", "7004: the same monomer with other atom ids gives the same chain; the dihedral runs over the ring S of each side", () => {
+    const pm6 = readMol2(PM6), n = 3, rev = reversedCopy(PM6, join(tmp, "pm6_reversed.mol2")), back = readMol2(rev);
+    const r = buildLog(PM6, 106, 1, n, "pm6_ids", "--junction-dihedral", "35");
+    const s = buildLog(rev, 159 - 106, 159 - 1, n, "pm6_ids_reversed", "--junction-dihedral", "35");
+    assert(r.code === 0 && s.code === 0, s.out.slice(-300));
+    assert(/# junction torsion A-B-C-D: A and D are atom \d+ \(S\) at the HEAD parent and atom \d+ \(S\) at the TAIL parent/.test(r.out), r.out.slice(0, 1200));
+    const ma = units(readMol2(r.prefix + ".mol2"), pm6, 106, 1, n), mb = units(readMol2(s.prefix + ".mol2"), back, 53, 158, n);
+    let worst = 0;
+    for (let u = 0; u < n; u++) for (const [id, atom] of ma[u]) worst = Math.max(worst, dist(atom, mb[u].get(159 - id)));
+    assert(worst < 0.002, `atoms differ by up to ${worst.toFixed(3)} A between the two numberings`);
+  });
+  check("polymer-builder-17", "6bc2: --torsion-pattern random puts each junction at --torsion or + 180, as the log lists; an sp3 junction refuses it", () => {
+    const pm6 = readMol2(PM6), n = 8;
+    const r = buildLog(PM6, 106, 1, n, "pm6_random", "--torsion-pattern", "random", "--seed", "3");
+    const listed = ((r.out.match(/^# torsions: (.*) \(degrees, junction 1 to N-1\)$/m) || [])[1] || "").split(", ").map(Number);
+    assert(r.code === 0 && listed.length === n - 1, r.out.slice(0, 1500));
+    const maps = units(readMol2(r.prefix + ".mol2"), pm6, 106, 1, n), a = backboneRef(pm6, 2, 1, 98), d = backboneRef(pm6, 98, 106, 2);
+    for (let u = 0; u < n - 1; u++) {
+      const got = dihedral(maps[u].get(a), maps[u].get(2), maps[u + 1].get(98), maps[u + 1].get(d));
+      assert(Math.abs(wrap(got - listed[u])) < 0.5 && [0, 180].includes(Math.abs(listed[u])), `junction ${u + 1}: ${got.toFixed(1)}, listed ${listed[u]}`);
+    }
+    assert(new Set(listed.map(Math.abs)).size === 2, `only ${listed.join(", ")}`);
+    const ps = buildLog(PS, 1, 4, 3, "ps_random", "--torsion-pattern", "random");
+    assert(ps.code === 1 && /ERROR: --torsion-pattern random needs both junction atoms sp2/.test(ps.out), ps.out.slice(-300));
+  });
+  check("polymer-builder-18", "c31d: lib/check_contacts.py takes the element from the atom name when the type is none: two H 1.0 A apart with LigParGen-style types are a CLASH, not FUSED", () => {
+    const m = join(tmp, "ligtypes.mol2");
+    writeFileSync(m, ["@<TRIPOS>MOLECULE", "m", " 4 2 0 0 0", "SMALL", "NO_CHARGES", "", "@<TRIPOS>ATOM",
+      "1 C1 0.000 0.000 0.000 TOL_C1 1 MOL", "2 H1 1.090 0.000 0.000 TOL_H1 1 MOL", "3 C2 5.000 0.000 0.000 TOL_C1 1 MOL",
+      "4 H2 1.090 1.000 0.000 TOL_H1 1 MOL", "@<TRIPOS>BOND", "1 1 2 1", "2 3 4 1", ""].join("\n"));
+    const r = run("python3", ["-B", join(PKG, "lib", "check_contacts.py"), m, "--json"]);
+    const j = JSON.parse(r.out);
+    assert(j.fused.length === 0 && j.clashes.some(c => c.ela === "H" && c.elb === "H"), r.out.slice(0, 400));
   });
 } finally {
   rmSync(tmp, { recursive: true, force: true });

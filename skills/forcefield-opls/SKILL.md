@@ -95,7 +95,7 @@ The plan prints its route and the reason: WHOLE, STANDIN, FRAGMENTED, REUSE, or 
 |---|---|---|
 | `--improper-style cvff\|harmonic` | asked by `plan` | `cvff`: as LigParGen gives them; `harmonic`: K = 86.6 (136.4 if any of the 4 atoms is O), χ0 = 0 |
 | `--head <id> --tail <id> --n-monomers <n>` | — | polymer mode: build the n-mer and parameterize it in the same run |
-| `--regio ht\|alt\|random` `--tacticity iso\|syn\|atac` `--junction-dihedral D` `--seed S` | ht, iso, 0, 42 | polymer geometry: orientation of the units, tacticity, dihedral at each junction, seed of a random regio or tacticity |
+| `--regio ht\|alt\|random` `--tacticity iso\|syn\|atac` `--junction-dihedral D` `--seed S` | ht, iso, 180, 42 | polymer geometry, passed to polymer-builder: orientation of the units, tacticity at backbone stereocentres, torsion at each junction, seed of a random regio or tacticity |
 | `--name` `--resname` | input basename; its first 3 letters | file names; 3-character residue code |
 | `--charge-model CM1A\|CM1A-LBCC` | `ligpargen.charge_model`, else CM1A-LBCC | LigParGen charge model |
 | `--opt 0\|1\|2\|3` | 0 | BOSS optimization level; 0 = single point at the input geometry |

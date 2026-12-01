@@ -145,68 +145,39 @@ if [ -n "$HEAD_ID" ] && [ -n "$TAIL_ID" ]; then
     # overlap-free result to $TRIMER_MOL2.
     SUCCESS=0
     ATTEMPT=0
-    # Order: (1) iso/30  default → typical conjugated polymer (planar).
-    #        (2) iso/60       → puckered backbone, fixes PTB7-Th-style sidechain
-    #                           interlock at the junction.
-    #        (3) syn/180      → flips alternating monomers, good for mild overlap.
-    #        (4) atac/30 seed=7  → random rotation around junction.
-    #        (5) atac/60 seed=7  → random rotation, puckered backbone.
-    #        (6) atac/30 seed=17 → second random seed.
-    for spec in "iso 30 42" "iso 60 42" "syn 180 42" "atac 30 7" "atac 60 7" "atac 30 17"; do
+    # Order: (1) same/30 → typical conjugated polymer (near planar).
+    #        (2) same/60  → puckered backbone, fixes PTB7-Th-style sidechain
+    #                       interlock at the junction.
+    #        (3) same/180 → anti at every junction.
+    #        (4) random/30 seed=7  → each junction 30 or 210 deg at random.
+    #        (5) random/60 seed=7  → each junction 60 or 240 deg at random.
+    #        (6) random/30 seed=17 → second random seed.
+    # random needs a conjugated (sp2-sp2) junction; polymer-builder refuses it
+    # otherwise and the attempt is skipped.
+    for spec in "same 30 42" "same 60 42" "same 180 42" "random 30 7" "random 60 7" "random 30 17"; do
         ATTEMPT=$((ATTEMPT + 1))
-        read TAC JD SEED <<< "$spec"
+        read PAT JD SEED <<< "$spec"
         TMPDIR="$WORKDIR/.polymer_attempt_${ATTEMPT}"
         mkdir -p "$TMPDIR"
         TMP_PREFIX="$TMPDIR/trimer"
-        echo "  attempt $ATTEMPT: tacticity=$TAC junction-dihedral=${JD}° seed=$SEED" | tee -a "$TRIMER_LOG"
+        echo "  attempt $ATTEMPT: torsion-pattern=$PAT torsion=${JD}° seed=$SEED" | tee -a "$TRIMER_LOG"
         # polymer-builder is stdlib-only — login-node safe.
         python3 "$POLY_BUILDER" "$INPUT_SAN" \
             --head "$HEAD_ID" --tail "$TAIL_ID" \
             --n-monomers "$N_MONOMERS" \
-            --regio ht --tacticity "$TAC" \
-            --junction-dihedral "$JD" \
-            --bond-length 1.54 \
+            --regio ht --torsion-pattern "$PAT" \
+            --torsion "$JD" \
             --seed "$SEED" \
             --output-prefix "$TMP_PREFIX" \
             >> "$TRIMER_LOG" 2>&1 || {
                 echo "    polymer-builder FAILED (see $TRIMER_LOG)" | tee -a "$TRIMER_LOG"
                 continue
             }
-        # Check overlap report from the build log: WARNING means overlapping.
-        if grep -q "^# WARNING:" "$TRIMER_LOG.attempt_$ATTEMPT" 2>/dev/null; then :; fi
-        # Re-extract just THIS attempt's overlap status by checking the trimer
-        # mol2 against the threshold using stdlib geometry.
-        OVERLAP_COUNT=$(python3 - "$TMP_PREFIX.mol2" 0.9 <<'PYEOF'
-import sys, math
-mol2_path = sys.argv[1]
-threshold = float(sys.argv[2])
-atoms = []
-mode = None
-for line in open(mol2_path):
-    s = line.strip()
-    if s.startswith('@<TRIPOS>ATOM'):
-        mode = 'a'; continue
-    if s.startswith('@<TRIPOS>BOND'):
-        mode = 'b'; break
-    if s.startswith('@<TRIPOS>'):
-        mode = None; continue
-    if mode == 'a' and s and s.split()[0].isdigit():
-        p = s.split()
-        atoms.append((float(p[2]), float(p[3]), float(p[4])))
-n = len(atoms)
-th2 = threshold * threshold
-count = 0
-for i in range(n):
-    xi, yi, zi = atoms[i]
-    for j in range(i + 1, n):
-        xj, yj, zj = atoms[j]
-        dx = xi - xj; dy = yi - yj; dz = zi - zj
-        if dx*dx + dy*dy + dz*dz < th2:
-            count += 1
-print(count)
-PYEOF
-)
-        echo "    overlap count: $OVERLAP_COUNT atom pair(s) < 0.9 Å" | tee -a "$TRIMER_LOG"
+        # Atom pairs at bonding distance (lib/check_contacts.py FUSED): LigParGen
+        # would read them as bonds.
+        OVERLAP_COUNT=$(python3 "$MOLAGENT_PKG_ROOT/lib/check_contacts.py" "$TMP_PREFIX.mol2" --json \
+            | python3 -c "import json, sys; print(len(json.load(sys.stdin)['fused']))")
+        echo "    close contacts: $OVERLAP_COUNT FUSED atom pair(s)" | tee -a "$TRIMER_LOG"
         if [ "$OVERLAP_COUNT" -eq 0 ]; then
             cp "$TMP_PREFIX.mol2" "$TRIMER_MOL2"
             echo "    SUCCESS: clean trimer mol2 written → $TRIMER_MOL2" | tee -a "$TRIMER_LOG"

@@ -1,0 +1,27 @@
+# polymer-builder — current options:
+#   --regio                = ht
+#   --tacticity            = iso
+#   --torsion              = 0°
+#   --torsion-pattern      = same
+#   --bond-length          = by junction type
+#   --seed                 = 42
+# (override any of these on the command line; missing required values will be prompted below)
+
+# input: inputs/pm6.mol2  atoms=158  bonds=167
+# monomer: 158 atoms (80 heavy, 78 H), 167 bonds  [C68, F2, H78, O2, S8]
+# junction atoms: HEAD parent = atom 98 (C, sp2); TAIL parent = atom 2 (C, sp2)
+# polymer type: CONJUGATED (both junction atoms sp2): --torsion-pattern same or random
+# backbone stereocentres: none: --tacticity does not apply
+# junction bond: 1.48 Å, the default for a sp2-sp2 junction
+# building: 5-mer; junction torsion=0°, pattern same
+# junction torsion A-B-C-D: A and D are atom 92 (S) at the HEAD parent and atom 3 (S) at the TAIL parent, IUPAC sign
+# regio=ht; junctions: HT=4
+# sanity: atoms=782/782  bonds=831/831  ok=True
+# junction check: 4 bonds of 1.480-1.480 Å; angles at the junction atoms within 0.00° of the monomer's angles (OK)
+# close contacts: none (no FUSED and no CLASH pair)
+# wrote outputs/pm6_5mer_ht_t0/polymer.mol2
+
+# post-write sanity check (independent re-parse of the file):
+#   mol2 : 782 atoms, 831 bonds, 1 disconnected component(s), sizes=[782]
+#   expected: 1 component, 782 atoms, 831 bonds
+#   OK: the .mol2 file matches the expected topology.

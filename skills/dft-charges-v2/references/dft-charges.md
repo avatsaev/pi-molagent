@@ -17,7 +17,7 @@ The sidecar `<monomer>.charges.json`: `monomer_mol2`, `monomer_atoms`, `head`, `
 
 ## The oligomer before Gaussian
 
-polymer-builder screens overlaps at 0.9 Å, so a built chain can hold contacts near 1.3 Å, and Gaussian's SCF then ends with `SCF has not converged. Gradients and post-SCF results would be GARBAGE!!` and `Error termination via Lnk1e in l701.exe`. lammps-run's `--mode relax` cleans the geometry with a generic field and writes `results/relaxed.mol2`, the oligomer with its residues, types and bonds and the relaxed positions. On a polystyrene 11-mer the relax moved the shortest non-bonded contact from 1.363 Å to 2.174 Å and cut the contacts under 2.2 Å from 50 to 1; the Opt then finished in 51 steps (the user's run, 2026-11).
+polymer-builder places rigid units, so a built chain can hold contacts near 1.3 Å (its log lists them as FUSED and CLASH pairs), and Gaussian's SCF then ends with `SCF has not converged. Gradients and post-SCF results would be GARBAGE!!` and `Error termination via Lnk1e in l701.exe`. lammps-run's `--mode relax` cleans the geometry with a generic field and writes `results/relaxed.mol2`, the oligomer with its residues, types and bonds and the relaxed positions. On a polystyrene 11-mer the relax moved the shortest non-bonded contact from 1.363 Å to 2.174 Å and cut the contacts under 2.2 Å from 50 to 1; the Opt then finished in 51 steps (the user's run, 2026-11).
 
 ## Matching atoms
 

@@ -192,7 +192,7 @@ def build_argparser():
                     help="chain length; triggers polymer mode with --head/--tail")
     ap.add_argument("--regio", default="ht", choices=["ht", "alt", "random"])
     ap.add_argument("--tacticity", default="iso", choices=["iso", "syn", "atac"])
-    ap.add_argument("--junction-dihedral", type=float, default=0.0)
+    ap.add_argument("--junction-dihedral", type=float, default=180.0)
     ap.add_argument("--seed", type=int, default=42)
 
     ap.add_argument("--confirm-perceived", action="store_true",
@@ -582,8 +582,7 @@ def step_polymer(paths, monomer, poly, work, logs, n_units, suffix=None):
            "--head", poly["head"], "--tail", poly["tail"],
            "--n-monomers", n_units,
            "--regio", poly["regio"], "--tacticity", poly["tacticity"],
-           "--junction-dihedral", poly["junction_dihedral"],
-           "--bond-length", 1.54, "--seed", poly["seed"],
+           "--junction-dihedral", poly["junction_dihedral"], "--seed", poly["seed"],
            "--output-prefix", prefix]
     rc, txt = run(cmd, logs / f"polymer_build{'_' + suffix if suffix else ''}.log")
     built = Path(str(prefix) + ".mol2")
@@ -603,13 +602,8 @@ def step_polymer(paths, monomer, poly, work, logs, n_units, suffix=None):
     import check_contacts
     poly["contacts"] = check_contacts.check(built)
 
-    m = re.search(r"^# WARNING: (\d+) atom pair\(s\) within", txt, re.M)
-    if m:
-        poly["overlaps"] = int(m.group(1))
-    elif re.search(r"^# overlap check: no atoms closer", txt, re.M):
-        poly["overlaps"] = 0
-    else:
-        poly["overlaps"] = None
+    c = poly["contacts"]
+    poly["overlaps"] = len(c.get("fused") or []) + len(c.get("clashes") or [])
     poly["built_mol2"] = str(built)
     return built
 
@@ -1067,13 +1061,14 @@ def render(plan):
         L.append(f"                 regio={p['regio']}  tacticity={p['tacticity']}  "
                  f"junction dihedral={p['junction_dihedral']:g}deg  seed={p['seed']}")
         L.append(f"  built          {st['atoms']} atoms ({st['heavy']} heavy)  {st['formula']}")
-        ov = p.get("overlaps")
-        if ov is None:
-            L.append("  close contacts not reported by the builder")
-        elif ov == 0:
-            L.append("  close contacts none below 0.9 A")
+        c = p.get("contacts")
+        if not c:
+            L.append("  close contacts not checked")
+        elif not (c.get("fused") or c.get("clashes")):
+            L.append("  close contacts none (no FUSED, no CLASH pair)")
         else:
-            L.append(f"  close contacts {ov} atom pair(s) below 0.9 A")
+            L.append(f"  close contacts {len(c.get('fused') or [])} FUSED (at bonding distance), "
+                     f"{len(c.get('clashes') or [])} CLASH (inside 70% of van der Waals contact)")
     else:
         L.append("  mode           AS-IS — parameterizing this file exactly as given")
         L.append("                 (no N-mer is built. To build one, re-run with")
