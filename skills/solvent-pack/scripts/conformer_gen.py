@@ -18,16 +18,16 @@ Safety:
 import math
 import os
 import random
+import shutil
 import subprocess
+import sys
 import time
 from copy import deepcopy
 
 import numpy as np
 
-from packer_core import (
-    write_single_molecule_data,
-    center_molecule,
-)
+from pack_io import read_frames, write_single
+from packer_core import center_molecule
 
 
 # Default LAMMPS command blocks (OPLS-AA)
@@ -190,7 +190,7 @@ def harvest_conformers(data,
                        'ylo': float(lo[1]), 'yhi': float(hi[1]),
                        'zlo': float(lo[2]), 'zhi': float(hi[2])}
     data_copy = os.path.join(workdir, 'molecule.data')
-    write_single_molecule_data(data_one, data_copy)
+    write_single(data_one, data_copy)
 
     # Vacuum harvest: plain cutoff for LJ and Coulomb, no Ewald/PPPM. PPPM re-initialisation at
     # each new 'run' segfaults at random with the cluster's LAMMPS 7Feb2024 + system FFTW
@@ -344,9 +344,8 @@ def harvest_conformers(data,
             raise RuntimeError(msg)
     except FileNotFoundError:
         msg = (f"[conformer_gen] LAMMPS command not found: "
-               f"'{lammps_cmd.split()[0]}'. Auto-detect failed; "
-               f"pass --lammps-cmd explicitly or load this cluster's LAMMPS "
-               f"module (binaries.lammps_module in molagent.json).")
+               f"'{lammps_cmd.split()[0]}'. Load binaries.lammps_module of "
+               f"molagent.json, or pass --lammps-cmd.")
         if allow_fallback:
             print(f"  [!!] {msg}\n  Falling back to single geometry.")
             return []
@@ -370,7 +369,7 @@ def harvest_conformers(data,
             return []
         raise RuntimeError(msg)
 
-    frames = _parse_dump(dumpfile)
+    frames = read_frames(dumpfile, len(atoms))
     print(f"    extracted {len(frames)} frames")
 
     if not frames:
@@ -396,35 +395,6 @@ def harvest_conformers(data,
     return conformers
 
 
-def _parse_dump(dumpfile):
-    """Parse a LAMMPS custom dump (id type xu yu zu).
-    Returns a list of frames; each frame is a dict {atom_id: (x,y,z)}.
-    """
-    frames = []
-    with open(dumpfile, 'r') as fh:
-        while True:
-            header = fh.readline()
-            if not header:
-                break
-            if 'ITEM: TIMESTEP' not in header:
-                continue
-            fh.readline()
-            fh.readline()
-            n_atoms = int(fh.readline().strip())
-            fh.readline()
-            fh.readline(); fh.readline(); fh.readline()
-            fh.readline()
-
-            coords = {}
-            for _ in range(n_atoms):
-                parts = fh.readline().split()
-                aid = int(parts[0])
-                x, y, z = float(parts[2]), float(parts[3]), float(parts[4])
-                coords[aid] = (x, y, z)
-            frames.append(coords)
-    return frames
-
-
 def _build_conformers_from_frames(reference_data, frames):
     conformers = []
     for frame in frames:
@@ -439,30 +409,27 @@ def _build_conformers_from_frames(reference_data, frames):
 
 
 # ----------------------------------------------------------------------
-#  LAMMPS COMMAND AUTO-DETECTION
+#  LAMMPS COMMAND
 # ----------------------------------------------------------------------
 
 def autodetect_lammps_cmd(n_tasks=None):
-    """Build a LAMMPS command string.
-
-    Tries, in order:
-      1. `which lmp_mpi` (after the cluster's LAMMPS module is loaded)
-      2. `which lmp`
-    Then prefixes with `mpirun -np <n_tasks>` if n_tasks > 1.
-
-    Returns None if no binary is found.
+    """The LAMMPS command of molagent.json: binaries.lammps, else
+    binaries.lammps_fallback, the first found on PATH or as a path, under
+    `runner.local.mpirun -np <n_tasks>` when n_tasks > 1 (default
+    $SLURM_NTASKS, else 1). None when neither is found.
     """
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                    '..', '..', '..', 'lib'))
+    import molagent_config
+    try:
+        cfg = molagent_config.config()
+    except RuntimeError:
+        cfg = {}
+    b = cfg.get('binaries') or {}
+    mpirun = ((cfg.get('runner') or {}).get('local') or {}).get('mpirun') or 'mpirun'
     if n_tasks is None:
         n_tasks = int(os.environ.get('SLURM_NTASKS', '1'))
-
-    for binary in ('lmp_mpi', 'lmp'):
-        try:
-            r = subprocess.run(['which', binary], capture_output=True,
-                               text=True, timeout=5)
-            if r.returncode == 0 and r.stdout.strip():
-                if n_tasks > 1:
-                    return f"mpirun -np {n_tasks} {binary}"
-                return binary
-        except (FileNotFoundError, subprocess.TimeoutExpired):
-            continue
+    for binary in (b.get('lammps'), b.get('lammps_fallback')):
+        if binary and shutil.which(binary):
+            return f"{mpirun} -np {n_tasks} {binary}" if n_tasks > 1 else binary
     return None

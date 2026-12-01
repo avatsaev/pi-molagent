@@ -1,221 +1,19 @@
 """
 solvent-pack: core packer.
 
-Parse + geometry + best-of-K dispersion packing + multi-template merge with
-type-ID offsets + LAMMPS data writer + cell-list close-contact scan + bond-
-length sanity check.
+Geometry, the feasibility estimate of a request, best-of-K dispersion packing,
+the multi-template merge with type-ID offsets, the cell-list close-contact scan
+and the bond-length sanity check. The files are read and written by pack_io.
 
-The placement engine (`pack_molecules`), the type-offset merge logic
-(`_shift_ids_and_label`), the coeff-line cleaner (`_clean_coeff_line`),
-and the cell-list overlap scan (`scan_close_contacts`) are preserved
-verbatim from the user's 6-month-refined source (packer.py v12).
-
-Triclinic boxes are hard-rejected at parse time (see parse_lammps_data).
-
-Pure stdlib + numpy. No third-party scientific deps.
+Pure stdlib + numpy.
 """
+import bisect
 import math
-import os
+import random
 import time
-from collections import defaultdict
 from copy import deepcopy
 
 import numpy as np
-
-
-# Physical constants
-# Canonical home is molio, which is stdlib-only; re-exported here so every
-# existing `from packer_core import ...` keeps working unchanged.
-from molio import (AVOGADRO, A3_TO_CM3,
-                   compute_box_from_density, compute_count_from_density)
-
-
-# ----------------------------------------------------------------------
-#  LAMMPS DATA-FILE PARSER  (triclinic hard-rejected)
-# ----------------------------------------------------------------------
-
-def parse_lammps_data(filename):
-    """
-    Parse a LAMMPS 'atom_style full' data file.
-    Returns a dict with all sections and type counts.
-
-    HARD ERROR if the box has non-zero xy/xz/yz tilt factors (triclinic).
-    Mixed systems should be merged with the merge-data skill, which also
-    rejects triclinic — keep this convention consistent across skills.
-    """
-    data = {
-        'filename':        os.path.basename(filename),
-        'filepath':        os.path.abspath(filename),
-        'header':          {},
-        'box':             {},
-        'pair_coeffs':     [],
-        'bond_coeffs':     [],
-        'angle_coeffs':    [],
-        'dihedral_coeffs': [],
-        'improper_coeffs': [],
-        'masses':          [],
-        'atoms':           [],
-        'bonds':           [],
-        'angles':          [],
-        'dihedrals':       [],
-        'impropers':       [],
-    }
-
-    count_map = {
-        'atoms':           'n_atoms',
-        'bonds':           'n_bonds',
-        'angles':          'n_angles',
-        'dihedrals':       'n_dihedrals',
-        'impropers':       'n_impropers',
-        'atom types':      'n_atom_types',
-        'bond types':      'n_bond_types',
-        'angle types':     'n_angle_types',
-        'dihedral types':  'n_dihedral_types',
-        'improper types':  'n_improper_types',
-    }
-    box_keys = {
-        'xlo xhi': ('xlo', 'xhi'),
-        'ylo yhi': ('ylo', 'yhi'),
-        'zlo zhi': ('zlo', 'zhi'),
-    }
-    SECTION_HEADERS = {
-        'pair coeffs', 'bond coeffs', 'angle coeffs',
-        'dihedral coeffs', 'improper coeffs',
-        'masses', 'atoms', 'bonds', 'angles', 'dihedrals', 'impropers',
-        'velocities',
-    }
-
-    with open(filename, 'r') as fh:
-        lines = fh.readlines()
-
-    section = None
-
-    for raw in lines:
-        # Strip CRLF (Scientist H1) — Windows-edited data files leave \r in
-        # comments which then propagate into the output and confuse downstream
-        # tools.
-        raw = raw.replace('\r', '')
-        line = raw.strip()
-        if not line or line.startswith('#'):
-            continue
-
-        low    = line.lower()
-        low_nc = low.split('#')[0].strip()
-
-        # Triclinic gate: detect `xy xz yz` line in the header
-        if low_nc.endswith('xy xz yz'):
-            parts = line.split()
-            try:
-                xy, xz, yz = float(parts[0]), float(parts[1]), float(parts[2])
-            except (ValueError, IndexError):
-                xy = xz = yz = 0.0
-            if abs(xy) > 1e-9 or abs(xz) > 1e-9 or abs(yz) > 1e-9:
-                raise ValueError(
-                    f"[parse_lammps_data] Triclinic input box detected in "
-                    f"'{filename}': xy={xy}, xz={xz}, yz={yz}. "
-                    f"solvent-pack only supports orthorhombic boxes. "
-                    f"Use the merge-data skill convention: wrap to an "
-                    f"orthorhombic cell first, then pack."
-                )
-            continue
-
-        if low_nc in SECTION_HEADERS:
-            section = low_nc
-            continue
-
-        if section is None:
-            matched = False
-            for key, attr in count_map.items():
-                if low.endswith(key):
-                    try:
-                        data['header'][attr] = int(line.split()[0])
-                        matched = True
-                    except ValueError:
-                        pass
-                    break
-            if matched:
-                continue
-
-            for key, (lo, hi) in box_keys.items():
-                if key in low:
-                    parts = line.split()
-                    data['box'][lo] = float(parts[0])
-                    data['box'][hi] = float(parts[1])
-                    break
-            continue
-
-        if section == 'velocities':
-            continue
-
-        if section == 'pair coeffs':
-            data['pair_coeffs'].append(line)
-        elif section == 'bond coeffs':
-            data['bond_coeffs'].append(line)
-        elif section == 'angle coeffs':
-            data['angle_coeffs'].append(line)
-        elif section == 'dihedral coeffs':
-            data['dihedral_coeffs'].append(line)
-        elif section == 'improper coeffs':
-            data['improper_coeffs'].append(line)
-
-        elif section == 'masses':
-            parts   = line.split()
-            comment = line[line.index('#'):] if '#' in line else ''
-            data['masses'].append((int(parts[0]), float(parts[1]), comment))
-
-        elif section == 'atoms':
-            parts   = line.split()
-            comment = line[line.index('#'):] if '#' in line else ''
-            data['atoms'].append({
-                'id':      int(parts[0]),
-                'mol':     int(parts[1]),
-                'type':    int(parts[2]),
-                'charge':  float(parts[3]),
-                'x':       float(parts[4]),
-                'y':       float(parts[5]),
-                'z':       float(parts[6]),
-                'comment': comment,
-            })
-
-        elif section == 'bonds':
-            p = line.split()
-            data['bonds'].append({
-                'id': int(p[0]), 'type': int(p[1]),
-                'i': int(p[2]), 'j': int(p[3]),
-            })
-
-        elif section == 'angles':
-            p = line.split()
-            data['angles'].append({
-                'id': int(p[0]), 'type': int(p[1]),
-                'i': int(p[2]), 'j': int(p[3]), 'k': int(p[4]),
-            })
-
-        elif section == 'dihedrals':
-            p = line.split()
-            data['dihedrals'].append({
-                'id': int(p[0]), 'type': int(p[1]),
-                'i': int(p[2]), 'j': int(p[3]),
-                'k': int(p[4]), 'l': int(p[5]),
-            })
-
-        elif section == 'impropers':
-            p = line.split()
-            data['impropers'].append({
-                'id': int(p[0]), 'type': int(p[1]),
-                'i': int(p[2]), 'j': int(p[3]),
-                'k': int(p[4]), 'l': int(p[5]),
-            })
-
-    for k in ('n_atom_types', 'n_bond_types', 'n_angle_types',
-              'n_dihedral_types', 'n_improper_types'):
-        data[k] = data['header'].get(k, 0)
-
-    return data
-
-
-# Short alias as required by the SKILL.md import test.
-parse_data = parse_lammps_data
 
 
 # ----------------------------------------------------------------------
@@ -356,133 +154,6 @@ def compute_molecule_mass(data):
 
 
 # ----------------------------------------------------------------------
-#  COEFF-LINE CLEANER (used by single-molecule data writer)
-# ----------------------------------------------------------------------
-
-def _clean_coeff_line(line):
-    """Strip non-numeric tokens from a coeff line, preserving as comment.
-    Preserved verbatim from source v12 (lines 446-475)."""
-    if '#' in line:
-        body, comment = line.split('#', 1)
-        comment = comment.strip()
-    else:
-        body = line
-        comment = ''
-
-    tokens = body.split()
-    if not tokens:
-        return line
-
-    numeric_parts = [tokens[0]]
-    label_parts   = []
-    for t in tokens[1:]:
-        try:
-            float(t)
-            numeric_parts.append(t)
-        except ValueError:
-            label_parts.append(t)
-
-    result = ' '.join(numeric_parts)
-    extra = ' '.join(label_parts)
-    if extra and comment:
-        result += f'  # {extra} {comment}'
-    elif extra:
-        result += f'  # {extra}'
-    elif comment:
-        result += f'  # {comment}'
-    return result
-
-
-# ----------------------------------------------------------------------
-#  SINGLE-MOLECULE DATA-FILE WRITER (for conformer generation)
-# ----------------------------------------------------------------------
-
-def write_single_molecule_data(data, outfile):
-    atoms     = data['atoms']
-    bonds     = data['bonds']
-    angles    = data['angles']
-    dihedrals = data['dihedrals']
-    impropers = data['impropers']
-    box       = data['box']
-
-    with open(outfile, 'w') as f:
-        f.write(f"LAMMPS data -- single molecule for conformer generation\n\n")
-
-        f.write(f" {len(atoms)} atoms\n")
-        f.write(f" {len(bonds)} bonds\n")
-        f.write(f" {len(angles)} angles\n")
-        f.write(f" {len(dihedrals)} dihedrals\n")
-        f.write(f" {len(impropers)} impropers\n")
-        f.write(f" {data['n_atom_types']} atom types\n")
-        f.write(f" {data['n_bond_types']} bond types\n")
-        f.write(f" {data['n_angle_types']} angle types\n")
-        f.write(f" {data['n_dihedral_types']} dihedral types\n")
-        f.write(f" {data['n_improper_types']} improper types\n\n")
-
-        if box:
-            f.write(f" {box.get('xlo', 0.0):.6f} {box.get('xhi', 50.0):.6f}  xlo xhi\n")
-            f.write(f" {box.get('ylo', 0.0):.6f} {box.get('yhi', 50.0):.6f}  ylo yhi\n")
-            f.write(f" {box.get('zlo', 0.0):.6f} {box.get('zhi', 50.0):.6f}  zlo zhi\n\n")
-
-        def _section(header, lines):
-            if lines:
-                f.write(f"{header}\n\n")
-                for ln in lines:
-                    f.write(f" {_clean_coeff_line(ln)}\n")
-                f.write("\n")
-
-        _section("Pair Coeffs",     data['pair_coeffs'])
-        _section("Bond Coeffs",     data['bond_coeffs'])
-        _section("Angle Coeffs",    data['angle_coeffs'])
-        _section("Dihedral Coeffs", data['dihedral_coeffs'])
-        _section("Improper Coeffs", data['improper_coeffs'])
-
-        if data['masses']:
-            f.write("Masses\n\n")
-            for (tid, mass, comment) in data['masses']:
-                f.write(f" {tid} {mass:.6f} {comment}\n")
-            f.write("\n")
-
-        f.write("Atoms # full\n\n")
-        for a in atoms:
-            f.write(f"{a['id']:6d} {a['mol']:6d} {a['type']:6d} "
-                    f"{a['charge']:12.6f} "
-                    f"{a['x']:14.6f} {a['y']:14.6f} {a['z']:14.6f}"
-                    f"  {a['comment']}\n")
-        f.write("\n")
-
-        if bonds:
-            f.write("Bonds\n\n")
-            for b in bonds:
-                f.write(f"{b['id']:8d} {b['type']:6d} "
-                        f"{b['i']:8d} {b['j']:8d}\n")
-            f.write("\n")
-
-        if angles:
-            f.write("Angles\n\n")
-            for a_ in angles:
-                f.write(f"{a_['id']:8d} {a_['type']:6d} "
-                        f"{a_['i']:8d} {a_['j']:8d} {a_['k']:8d}\n")
-            f.write("\n")
-
-        if dihedrals:
-            f.write("Dihedrals\n\n")
-            for d_ in dihedrals:
-                f.write(f"{d_['id']:8d} {d_['type']:6d} "
-                        f"{d_['i']:8d} {d_['j']:8d} "
-                        f"{d_['k']:8d} {d_['l']:8d}\n")
-            f.write("\n")
-
-        if impropers:
-            f.write("Impropers\n\n")
-            for imp in impropers:
-                f.write(f"{imp['id']:8d} {imp['type']:6d} "
-                        f"{imp['i']:8d} {imp['j']:8d} "
-                        f"{imp['k']:8d} {imp['l']:8d}\n")
-            f.write("\n")
-
-
-# ----------------------------------------------------------------------
 #  PRE-CHECKS
 # ----------------------------------------------------------------------
 
@@ -505,13 +176,10 @@ def precheck(templates, Lx, Ly, Lz):
 
 # ----------------------------------------------------------------------
 #  PACKING ENGINE
-#  (Preserved verbatim from source v12 lines 1004-1144 except for the
-#   `verbose` print prefix tag.)
 # ----------------------------------------------------------------------
 
 def _shift_ids_and_label(lines, offset, src_tag):
-    """Add per-source labels and type-ID offsets to coeff lines.
-    Preserved verbatim from source v12 (lines 950-974)."""
+    """Add per-source labels and type-ID offsets to coeff lines."""
     out = []
     for line in lines:
         parts = line.split(None, 1)
@@ -534,12 +202,9 @@ def pack_molecules(templates, Lx, Ly, Lz,
     Each template dict must have: 'data', 'count', 'label', and optionally
     'conformers' (list of data-like dicts produced by conformer_gen).
 
-    Algorithm preserved verbatim from source v12.
-
     `randomize` controls the placement queue: True shuffles species
     interleaving (default), False packs species block-by-block in input order.
     """
-    import random
     if seed is not None:
         random.seed(seed)
         np.random.seed(seed)
@@ -772,8 +437,6 @@ pack = pack_molecules
 
 # ----------------------------------------------------------------------
 #  BOND-LENGTH SANITY CHECK
-#  threshold lowered to 2.5 Å (was 4.0); warning text mentions
-#  legitimate longer bonds (C-S, S-S, metal-ligand).
 # ----------------------------------------------------------------------
 
 def check_bond_lengths(atoms, bonds, Lx, Ly, Lz, threshold=2.5):
@@ -837,7 +500,7 @@ def check_bond_lengths(atoms, bonds, Lx, Ly, Lz, threshold=2.5):
 
 
 # ----------------------------------------------------------------------
-#  CLOSE-CONTACT SCANNER  (cell-list, preserved verbatim)
+#  CLOSE-CONTACT SCANNER  (cell-list)
 # ----------------------------------------------------------------------
 
 def scan_close_contacts(atoms, Lx, Ly, Lz, threshold=1.5, max_report=20):
@@ -916,100 +579,191 @@ def scan_close_contacts(atoms, Lx, Ly, Lz, threshold=1.5, max_report=20):
 
 
 # ----------------------------------------------------------------------
-#  LAMMPS DATA-FILE WRITER
+#  FEASIBILITY
+#
+#  The packer rejects a placement when any atom of the new molecule lies within
+#  ``min_dist`` of any atom of an already-placed molecule. That is the same as
+#  requiring the molecules' *exclusion bodies* — the union of spheres of radius
+#  ``min_dist / 2`` centred on every atom — never to overlap.
+#
+#  So feasibility is a packing-fraction question:
+#
+#      phi = count * V_excl / V_box
+#
+#  Random sequential addition, which is what the packer does, jams near phi ~ 0.38.
+#  Long before that it slows down sharply. Measured for 100 water at 1.0 g/cm3:
+#
+#      min_dist 1.6 -> phi 0.185 ->   1.2 s
+#      min_dist 1.8 -> phi 0.249 ->  10.7 s
+#      min_dist 2.0 -> phi 0.325 ->  did not finish in 120 s
+#
+#  feasibility() computes phi before any placement is attempted, so an impossible
+#  request is reported in a second instead of grinding for hours.
+#
+#  One Monte-Carlo pass records each sample point's distance to the nearest atom.
+#  Every radius is then a lookup against that sorted array, so the whole radius
+#  sweep — including the bisection for a workable min_dist — costs one pass.
 # ----------------------------------------------------------------------
 
-def write_lammps_data(combined, output_file,
-                      title="LAMMPS data file -- generated by solvent-pack"):
-    box       = combined['box']
-    atoms     = combined['atoms']
-    bonds     = combined['bonds']
-    angles    = combined['angles']
-    dihedrals = combined['dihedrals']
-    impropers = combined['impropers']
+# Bands calibrated against the measurements above.
+PHI_OK = 0.20
+PHI_SLOW = 0.30
+PHI_JAM = 0.38
 
-    with open(output_file, 'w') as f:
-        f.write(f"{title}\n\n")
-
-        f.write(f" {len(atoms)} atoms\n")
-        f.write(f" {len(bonds)} bonds\n")
-        f.write(f" {len(angles)} angles\n")
-        f.write(f" {len(dihedrals)} dihedrals\n")
-        f.write(f" {len(impropers)} impropers\n")
-        f.write(f" {combined['n_atom_types']} atom types\n")
-        f.write(f" {combined['n_bond_types']} bond types\n")
-        f.write(f" {combined['n_angle_types']} angle types\n")
-        f.write(f" {combined['n_dihedral_types']} dihedral types\n")
-        f.write(f" {combined['n_improper_types']} improper types\n\n")
-
-        f.write(f" {box['xlo']:.6f} {box['xhi']:.6f}  xlo xhi\n")
-        f.write(f" {box['ylo']:.6f} {box['yhi']:.6f}  ylo yhi\n")
-        f.write(f" {box['zlo']:.6f} {box['zhi']:.6f}  zlo zhi\n\n")
-
-        def _section(header, lines):
-            if lines:
-                f.write(f"{header}\n\n")
-                for ln in lines:
-                    f.write(f" {ln}\n")
-                f.write("\n")
-
-        _section("Pair Coeffs",     combined['pair_coeffs'])
-        _section("Bond Coeffs",     combined['bond_coeffs'])
-        _section("Angle Coeffs",    combined['angle_coeffs'])
-        _section("Dihedral Coeffs", combined['dihedral_coeffs'])
-        _section("Improper Coeffs", combined['improper_coeffs'])
-
-        if combined['masses']:
-            f.write(" Masses\n\n")
-            for (tid, mass, comment) in combined['masses']:
-                f.write(f" {tid} {mass:.6f} {comment}\n")
-            f.write("\n")
-
-        f.write(" Atoms # full\n\n")
-        for a in atoms:
-            f.write(f"{a['id']:6d} {a['mol']:6d} {a['type']:6d} "
-                    f"{a['charge']:12.6f} "
-                    f"{a['x']:14.6f} {a['y']:14.6f} {a['z']:14.6f}"
-                    f"  {a['comment']}\n")
-        f.write("\n")
-
-        if bonds:
-            f.write(" Bonds\n\n")
-            for b in bonds:
-                f.write(f"{b['id']:8d} {b['type']:6d} "
-                        f"{b['i']:8d} {b['j']:8d}\n")
-            f.write("\n")
-
-        if angles:
-            f.write(" Angles\n\n")
-            for a_ in angles:
-                f.write(f"{a_['id']:8d} {a_['type']:6d} "
-                        f"{a_['i']:8d} {a_['j']:8d} {a_['k']:8d}\n")
-            f.write("\n")
-
-        if dihedrals:
-            f.write(" Dihedrals\n\n")
-            for d_ in dihedrals:
-                f.write(f"{d_['id']:8d} {d_['type']:6d} "
-                        f"{d_['i']:8d} {d_['j']:8d} "
-                        f"{d_['k']:8d} {d_['l']:8d}\n")
-            f.write("\n")
-
-        if impropers:
-            f.write(" Impropers\n\n")
-            for imp in impropers:
-                f.write(f"{imp['id']:8d} {imp['type']:6d} "
-                        f"{imp['i']:8d} {imp['j']:8d} "
-                        f"{imp['k']:8d} {imp['l']:8d}\n")
-            f.write("\n")
-
-    print(f"\n  [OK]  Wrote '{output_file}'")
-    print(f"     {len(atoms):>8,} atoms")
-    print(f"     {len(bonds):>8,} bonds")
-    print(f"     {len(angles):>8,} angles")
-    print(f"     {len(dihedrals):>8,} dihedrals")
-    print(f"     {len(impropers):>8,} impropers")
+R_MAX = 3.0        # largest exclusion radius profiled, i.e. min_dist 6.0 Ang
+MIN_DIST_FLOOR = 0.8   # shorter than a chemical bond; meaningless below this
 
 
-# Short alias.
-write_data = write_lammps_data
+class ExclusionProfile:
+    """Volume of the union of spheres around a molecule, for any radius.
+
+    Deterministic for a given seed.
+    """
+
+    def __init__(self, coords, seed=20260817):
+        if not coords:
+            raise ValueError("no atoms")
+        n = len(coords)
+        samples = max(20000, min(120000, 3_000_000 // n))
+
+        xs = [c[0] for c in coords]
+        ys = [c[1] for c in coords]
+        zs = [c[2] for c in coords]
+        lo = (min(xs) - R_MAX, min(ys) - R_MAX, min(zs) - R_MAX)
+        hi = (max(xs) + R_MAX, max(ys) + R_MAX, max(zs) + R_MAX)
+        self.box_v = (hi[0] - lo[0]) * (hi[1] - lo[1]) * (hi[2] - lo[2])
+
+        grid = None
+        if n > 64:
+            cell = R_MAX
+            grid = {}
+            for c in coords:
+                k = (int((c[0] - lo[0]) / cell), int((c[1] - lo[1]) / cell),
+                     int((c[2] - lo[2]) / cell))
+                grid.setdefault(k, []).append(c)
+            neigh = [(i, j, k) for i in (-1, 0, 1) for j in (-1, 0, 1)
+                     for k in (-1, 0, 1)]
+
+        rng = random.Random(seed)
+        r_max2 = R_MAX * R_MAX
+        nearest = []
+        for _ in range(samples):
+            px = rng.uniform(lo[0], hi[0])
+            py = rng.uniform(lo[1], hi[1])
+            pz = rng.uniform(lo[2], hi[2])
+
+            if grid is None:
+                best = r_max2
+                for (ax, ay, az) in coords:
+                    d2 = (px - ax) ** 2 + (py - ay) ** 2 + (pz - az) ** 2
+                    if d2 < best:
+                        best = d2
+            else:
+                kx = int((px - lo[0]) / R_MAX)
+                ky = int((py - lo[1]) / R_MAX)
+                kz = int((pz - lo[2]) / R_MAX)
+                best = r_max2
+                for (dx, dy, dz) in neigh:
+                    for (ax, ay, az) in grid.get((kx + dx, ky + dy, kz + dz), ()):
+                        d2 = (px - ax) ** 2 + (py - ay) ** 2 + (pz - az) ** 2
+                        if d2 < best:
+                            best = d2
+            if best < r_max2:
+                nearest.append(best ** 0.5)
+
+        nearest.sort()
+        self._nearest = nearest
+        self._samples = samples
+
+    def volume(self, radius):
+        """Union volume at *radius*. Free after construction."""
+        if radius <= 0.0:
+            return 0.0
+        r = min(radius, R_MAX)
+        covered = bisect.bisect_right(self._nearest, r)
+        return self.box_v * covered / self._samples
+
+    def phi(self, count, vol_box, min_dist):
+        return count * self.volume(min_dist / 2.0) / vol_box
+
+    def suggest_min_dist(self, count, vol_box, target=PHI_OK):
+        """Largest min_dist whose phi is at or below *target*, or None."""
+        if self.phi(count, vol_box, MIN_DIST_FLOOR) > target:
+            return None
+        lo, hi = MIN_DIST_FLOOR, 2.0 * R_MAX
+        for _ in range(40):
+            mid = 0.5 * (lo + hi)
+            if self.phi(count, vol_box, mid) <= target:
+                lo = mid
+            else:
+                hi = mid
+        return lo
+
+
+def feasibility(coords, count, Lx, Ly, Lz, min_dist):
+    """Judge a packing request before any placement is attempted.
+
+    Returns a dict with ``phi``, ``verdict`` in {'ok', 'slow', 'stall', 'jam'},
+    and, when the request is not 'ok', the largest ``min_dist`` that would be.
+    """
+    vol_box = Lx * Ly * Lz
+    prof = ExclusionProfile(coords)
+    phi = prof.phi(count, vol_box, min_dist)
+
+    if phi <= PHI_OK:
+        verdict = 'ok'
+    elif phi <= PHI_SLOW:
+        verdict = 'slow'
+    elif phi <= PHI_JAM:
+        verdict = 'stall'
+    else:
+        verdict = 'jam'
+
+    out = {
+        'phi': phi,
+        'verdict': verdict,
+        'v_excl': prof.volume(min_dist / 2.0),
+        'vol_box': vol_box,
+        'vol_per_molecule': vol_box / count if count else float('inf'),
+        'min_dist': min_dist,
+        'suggested_min_dist': None,
+        'density_factor': None,
+    }
+    if verdict != 'ok':
+        out['suggested_min_dist'] = prof.suggest_min_dist(count, vol_box)
+        out['density_factor'] = PHI_OK / phi
+    return out
+
+
+def feasibility_report(a, count):
+    """Human-readable verdict. Every line states a number the user can act on."""
+    L = [
+        f"  exclusion-volume fraction phi = {a['phi']:.3f} "
+        f"(min_dist {a['min_dist']:.2f} Ang, {count} molecules, "
+        f"{a['vol_per_molecule']:.1f} Ang^3 each)",
+    ]
+    if a['verdict'] == 'ok':
+        L.append(f"  FEASIBLE     phi <= {PHI_OK} — placement should take seconds.")
+        return '\n'.join(L)
+
+    if a['verdict'] == 'slow':
+        L.append(f"  SLOW         phi is between {PHI_OK} and {PHI_SLOW}. "
+                 f"Placement will work but may take minutes.")
+    elif a['verdict'] == 'stall':
+        L.append(f"  WILL STALL   phi is above {PHI_SLOW}. Random sequential "
+                 f"placement grinds here and may never finish.")
+    else:
+        L.append(f"  IMPOSSIBLE   phi is above the RSA jamming limit "
+                 f"{PHI_JAM}. No placement order can succeed.")
+
+    L.append("  Options, both of which are yours to choose:")
+    if a['suggested_min_dist'] is not None:
+        L.append(f"    - lower min_dist to {a['suggested_min_dist']:.2f} Ang "
+                 f"(phi ~ {PHI_OK:.2f})")
+    else:
+        L.append(f"    - no min_dist above {MIN_DIST_FLOOR} Ang makes this box "
+                 f"feasible")
+    if a['density_factor'] is not None:
+        L.append(f"    - pack at {a['density_factor']:.2f}x this density into a "
+                 f"larger box, then compress with NPT to the target density")
+    return '\n'.join(L)

@@ -1,0 +1,119 @@
+// solvent-pack: one check per fixed problem of its scripts (the problem id is in each description).
+// The checks run pack_io and the batch route of pack.py, which are standard library; packing imports numpy.
+import { writeFileSync, readFileSync, existsSync, rmSync, chmodSync } from "node:fs";
+import { join } from "node:path";
+import { PKG, check, assert, run, tempDir, report } from "../lib.mjs";
+
+const S = join(PKG, "skills", "solvent-pack", "scripts");
+const tmp = tempDir("solvent-pack");
+const put = (name, text) => { const p = join(tmp, name); writeFileSync(p, text); return p; };
+// Python with pack_io imported; -B: no __pycache__ is written into the package
+const io = (code) => run("python3", ["-B", "-c", `import sys\nsys.path.insert(0, ${JSON.stringify(S)})\nimport pack_io\n${code}`]);
+const last = (r) => (r.err.trim().split("\n").pop() || r.out.trim().split("\n").pop() || "");
+const readErr = (path) => `
+try:
+    pack_io.read_molecule(${JSON.stringify(path)}) if not ${JSON.stringify(path)}.endswith(".lmp") else pack_io.read_lammps(${JSON.stringify(path)})
+    print("READ")
+except pack_io.FormatError as e:
+    print("FormatError:", e)`;
+
+// a C, H, Cl molecule in a LigParGen-style mol2: its atom types are no element symbols
+const mol2 = (bonds = ["1 1 2 1", "2 1 3 1"]) => ["@<TRIPOS>MOLECULE", "chm", ` 3 ${bonds.length} 0 0 0`, "SMALL", "USER_CHARGES", "",
+  "@<TRIPOS>ATOM", "1 C 0.0 0.0 0.0 CHL3_C1 1 RES -0.0500", "2 H 1.09 0.0 0.0 CHL3_H1 1 RES 0.1000",
+  "3 Cl -0.6 1.5 0.0 CHL3_Cl1 1 RES -0.0500", "@<TRIPOS>BOND", ...bonds, ""].join("\n");
+// a C-H-H molecule in a 10 A box; atom 2 written across the x wall with image flag -1
+const data = ({ pair = ["Pair Coeffs", "", "1 0.066 3.5", "2 0.03 2.5"], q = ["-0.1234567", "0.0617284", "0.0617283"] } = {}) => [
+  "chh", "", "3 atoms", "2 bonds", "", "2 atom types", "1 bond types", "",
+  "0 10 xlo xhi", "0 10 ylo yhi", "0 10 zlo zhi", "", "Masses", "", "1 12.011", "2 1.008", "", ...pair, "",
+  "Bond Coeffs", "", "1 340.0 1.09", "", "Atoms # full", "",
+  `1 1 1 ${q[0]} 0.5 5.0 5.0 0 0 0`, `2 1 2 ${q[1]} 9.41 5.0 5.0 -1 0 0`, `3 1 2 ${q[2]} 0.5 6.09 5.0 0 0 0`, "",
+  "Bonds", "", "1 1 1 2", "2 1 1 3", ""].join("\n");
+
+try {
+  check("solvent-pack-1", "4f37: a mol2 whose types are no element symbols gets its elements from the atom names, so the mass is right", () => {
+    const r = io(`d, m = pack_io.read_molecule(${JSON.stringify(put("chm.mol2", mol2()))})
+mm = {t: x for t, x, _ in d['masses']}
+print("%.3f" % sum(mm[a['type']] for a in d['atoms']), m['notes'])`);
+    assert(r.code === 0 && r.out.startsWith("48.469 ") && /read from their names/.test(r.out), `exit ${r.code}: ${r.out.trim() || last(r)}`);
+  });
+  check("solvent-pack-2", "5828: pdb atom lines off their columns are read by their fields, with a NOTE", () => {
+    const pdb = put("off.pdb", ["ATOM      1 TOL_RES A   1    1.000   1.000   0.000  1.00  0.00  C",
+      "ATOM      2 TOL_RES A   1   -0.412   1.000   0.000  1.00  0.00  H", "END", ""].join("\n"));
+    const r = io(`d, m = pack_io.read_molecule(${JSON.stringify(pdb)})
+print(len(d['atoms']), [x for _, x, _ in d['masses']], m['notes'])`);
+    assert(r.code === 0 && /^2 \[12\.011, 1\.008\]/.test(r.out) && /not in PDB columns/.test(r.out), `exit ${r.code}: ${r.out.trim() || last(r)}`);
+  });
+  check("solvent-pack-3", "6705: a LAMMPS data molecule written across its box wall is read whole, with its image flags", () => {
+    const r = io(`d = pack_io.read_lammps(${JSON.stringify(put("wall.lmp", data()))})
+a, b = d['atoms'][0], d['atoms'][1]
+print("%.4f" % (((a['x'] - b['x']) ** 2 + (a['y'] - b['y']) ** 2 + (a['z'] - b['z']) ** 2) ** 0.5))`);
+    assert(r.code === 0 && r.out.trim() === "1.0900", `bond 1-2: exit ${r.code}: ${r.out.trim() || last(r)}`);
+  });
+  check("solvent-pack-4", "5b78: a data file with PairIJ Coeffs, a class2 Coeffs section or Type Labels stops, naming the section", () => {
+    const ij = put("ij.lmp", data({ pair: ["PairIJ Coeffs", "", "1 1 0.066 3.5", "1 2 0.0445 2.958", "2 2 0.03 2.5"] }));
+    const c2 = put("c2.lmp", data().replace("Atoms # full", "BondBond Coeffs\n\n1 3.5 1.0 1.0\n\nAtoms # full"));
+    const tl = put("tl.lmp", data().replace("Masses", "Atom Type Labels\n\n1 c3\n2 hc\n\nMasses"));
+    for (const [p, sec] of [[ij, "PairIJ Coeffs"], [c2, "BondBond Coeffs"], [tl, "Atom Type Labels"]]) {
+      const r = io(readErr(p));
+      assert(r.code === 0 && r.out.includes(`FormatError: ${p}: ${sec} section.`), `${sec}: ${r.out.trim() || last(r)}`);
+    }
+  });
+  check("solvent-pack-5", "b6a5: a mol2 with two MOLECULE records stops instead of packing all its atoms as one molecule", () => {
+    const p = put("two.mol2", mol2() + mol2());
+    const r = io(readErr(p));
+    assert(r.code === 0 && /FormatError: .*: 2 molecules or frames in one file/.test(r.out), r.out.trim() || last(r));
+  });
+  check("solvent-pack-6", "ff09: a format other than mol2, pdb, xyz and LAMMPS data stops naming structure-convert, also mol2 text named .gro", () => {
+    const r = io(readErr(put("chm.gro", mol2())));
+    assert(r.code === 0 && /unrecognised format \(GROMACS gro\).*structure-convert/.test(r.out), r.out.trim() || last(r));
+  });
+  check("solvent-pack-7", "2528: the packed data file keeps every charge exactly", () => {
+    const out = join(tmp, "exact.lmp");
+    const r = io(`d = pack_io.read_lammps(${JSON.stringify(put("q.lmp", data()))})
+pack_io.write_lammps(d, ${JSON.stringify(out)}, "t")`);
+    assert(r.code === 0 && existsSync(out), `exit ${r.code}: ${last(r)}`);
+    const lines = readFileSync(out, "utf8").split("\n");
+    const k = lines.findIndex((l) => l.startsWith("Atoms"));
+    const q = lines.slice(k + 2, k + 5).map((l) => l.split(/\s+/)[3]);
+    assert(q.join(" ") === "-0.1234567 0.0617284 0.0617283", `charges ${q.join(" ")}`);
+  });
+  check("solvent-pack-8", "b215: the conformer dump is read up to its last complete frame", () => {
+    const frame = (t, rows) => ["ITEM: TIMESTEP", `${t}`, "ITEM: NUMBER OF ATOMS", "2", "ITEM: BOX BOUNDS pp pp pp",
+      "-20 20", "-20 20", "-20 20", "ITEM: ATOMS id type xu yu zu", ...rows];
+    const p = put("cut.dump", [...frame(0, ["1 1 0.0 0.0 0.0", "2 2 1.0 0.0 0.0"]), ...frame(100, ["1 1 0.1 0.0 0.0"])].join("\n") + "\n");
+    const r = io(`print(pack_io.read_frames(${JSON.stringify(p)}, 2))`);
+    assert(r.code === 0 && r.out.trim() === "[{1: (0.0, 0.0, 0.0), 2: (1.0, 0.0, 0.0)}]", `exit ${r.code}: ${r.out.trim() || last(r)}`);
+  });
+  check("solvent-pack-9", "b600, 4e1e: the batch job gets --allow-dense and --min-h-charge, and its preflight, submitter, account and modules from molagent.json", () => {
+    const sub = put("fake_submit.sh", '#!/bin/bash\necho "$@" > "$(dirname "$0")/submit.args"\necho "Submitted batch job 4242"\n');
+    chmodSync(sub, 0o755);
+    const cfg = put("config.json", JSON.stringify({
+      runner: { mode: "slurm", slurm: { submitter: sub, default_partition: "part1", account: "acct1", qos: "q1" } },
+      cluster: { module_load_cmd: "module load", extra_modules: ["gcc/1"],
+                 preflight: { allocation_cmd: "echo ALLOC", limits_cmd: "echo LIMITS {account}" } },
+      binaries: { lammps: "lmp_x", lammps_module: "lammps/x" } }));
+    const neg = data({ q: ["-0.1", "0.1213", "-0.0213"] });
+    const inp = put("negh.lmp", neg);
+    const r = run("python3", ["-B", join(S, "pack.py"), "--input", inp, "--count", "10", "--density", "0.5",
+      "--allow-dense", "--min-h-charge", "-0.0213", "--yes"], { MOLAGENT_EFFECTIVE_CONFIG: cfg, MOLAGENT_PKG_ROOT: PKG });
+    assert(r.code === 0 && /Submitted batch job 4242/.test(r.out), `exit ${r.code}: ${last(r)}`);
+    assert(/\$ echo ALLOC\n\s+ALLOC/.test(r.out) && /\$ echo LIMITS acct1\n\s+LIMITS acct1/.test(r.out), "preflight lines missing");
+    const det = join(tmp, "negh_packed", "details");
+    const yaml = readFileSync(join(det, "pack_negh_compute.yaml"), "utf8");
+    assert(/^allow_dense: true$/m.test(yaml) && /^min_h_charge: -0\.0213$/m.test(yaml) && /^submit: false$/m.test(yaml), `YAML:\n${yaml}`);
+    const job = readFileSync(join(det, "submit_pack_negh.slurm"), "utf8");
+    for (const want of ["#SBATCH --partition=part1", "#SBATCH --account=acct1", "#SBATCH --qos=q1", `#SBATCH --output=${det}/pack_%j.log`,
+                        "module load gcc/1", "module load lammps/x", "--yes --no-submit"]) {
+      assert(job.includes(want), `job script lacks ${want}`);
+    }
+    assert(readFileSync(join(tmp, "submit.args"), "utf8").trim() === join(det, "submit_pack_negh.slurm"), "submitter arguments");
+  });
+  check("solvent-pack-10", "3966: a mol2 bond that names an atom the file lacks is left out, with a NOTE", () => {
+    const r = io(`d, m = pack_io.read_molecule(${JSON.stringify(put("dangle.mol2", mol2(["1 1 2 1", "2 1 3 1", "3 3 4 1"])))})
+print(len(d['bonds']), m['notes'])`);
+    assert(r.code === 0 && /^2 /.test(r.out) && /1 bonds name atoms that are not in the file/.test(r.out), `exit ${r.code}: ${r.out.trim() || last(r)}`);
+  });
+} finally {
+  rmSync(tmp, { recursive: true, force: true });
+}
+report();

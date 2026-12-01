@@ -26,6 +26,8 @@ Run `python3 pack.py --help` for the full flag list.
 """
 import argparse
 import os
+import shlex
+import subprocess
 import sys
 import time
 
@@ -33,16 +35,15 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
-# Sizing a box and dispatching a job needs only the density arithmetic, which
-# is stdlib. packer_core and conformer_gen both import numpy, and importing
-# numpy is the login-node compute rule, so they are imported inside
-# run_locally() -- the one path that actually runs on a compute node.
-from molio import (AVOGADRO, A3_TO_CM3,
-                   compute_box_from_density, compute_count_from_density)
-import molio
-import feasibility
+# Sizing a box and dispatching a job needs only pack_io, which is stdlib.
+# packer_core and conformer_gen import numpy, which is compute, so they are
+# imported inside run_locally() -- the path that runs on a compute node.
+from pack_io import (AVOGADRO, A3_TO_CM3,
+                     compute_box_from_density, compute_count_from_density)
+import pack_io
 sys.path.insert(0, os.path.join(HERE, '..', '..', '..', 'lib'))
 from check_charges import gate  # noqa: E402
+import molagent_config  # noqa: E402
 
 
 def charge_gate_input(args):
@@ -58,15 +59,10 @@ def charge_gate_input(args):
 
 def _runner_mode():
     """runner.mode from the effective config; 'local' when it is unavailable."""
-    import json
-    path = os.environ.get('MOLAGENT_EFFECTIVE_CONFIG')
-    if not path or not os.path.isfile(path):
-        return 'local'
     try:
-        with open(path) as fh:
-            return (json.load(fh).get('runner') or {}).get('mode') or 'local'
-    except (OSError, ValueError):
-        return 'local' 
+        return molagent_config.runner_mode()
+    except (RuntimeError, OSError, ValueError):
+        return 'local'
 
 # Fixed so the same input and flags reproduce the same box.  Override with
 # --seed to get a different packing.
@@ -237,8 +233,8 @@ Examples:
     # cluster that says "slurm" gets the scheduler without anyone passing a
     # flag -- packing a polymer is numpy work on a login node otherwise.
     p.add_argument('--submit', action='store_true',
-                   help='Render slurm.tmpl and sbatch-submit. Default when '
-                        'runner.mode is slurm.')
+                   help='Submit a batch job (runner.slurm in molagent.json). '
+                        'Default when runner.mode is slurm.')
     p.add_argument('--no-submit', action='store_false', dest='submit',
                    help='Run here instead of submitting. Default when '
                         'runner.mode is local.')
@@ -274,6 +270,7 @@ _YAML_KEY_MAP = {
     'min-dist': 'min_dist', 'min_dist': 'min_dist',
     'dispersion-k': 'dispersion_k', 'dispersion_k': 'dispersion_k',
     'max-attempts': 'max_attempts', 'max_attempts': 'max_attempts',
+    'allow-dense': 'allow_dense', 'allow_dense': 'allow_dense',
     'randomize': 'randomize', 'seed': 'seed',
     'conformers': 'conformers',
     'conformer-temp': 'conformer_temp', 'conformer_temp': 'conformer_temp',
@@ -501,7 +498,7 @@ def derive_output(input_path, fmt, explicit):
 def guard_output_format(input_fmt, out_path):
     """A geometry file carries no force field, so it can never become a .data."""
     out_ext = os.path.splitext(out_path)[1].lower()
-    out_fmt = molio._EXT_MAP.get(out_ext)
+    out_fmt = pack_io.format_of(out_path, write=True)
     if input_fmt == 'lammps':
         if out_fmt not in (None, 'lammps'):
             sys.exit(f"  [ERR] input is a LAMMPS data file but --output is "
@@ -525,10 +522,9 @@ def guard_output_format(input_fmt, out_path):
 
 def run_locally(args):
     from packer_core import (
-        parse_lammps_data, center_molecule,
-        molecule_extent, molecule_dimensions, compute_molecule_mass,
-        precheck, pack_molecules, scan_close_contacts, check_bond_lengths,
-        write_lammps_data,
+        center_molecule, molecule_extent, molecule_dimensions,
+        compute_molecule_mass, precheck, pack_molecules, scan_close_contacts,
+        check_bond_lengths, feasibility, feasibility_report,
     )
     from conformer_gen import (
         harvest_conformers, autodetect_lammps_cmd,
@@ -540,8 +536,8 @@ def run_locally(args):
         sys.exit(f"  [ERR] --input not found: {args.input!r}")
 
     try:
-        fmt = molio.detect_format(args.input)
-    except molio.FormatError as e:
+        fmt = pack_io.detect_format(args.input)
+    except pack_io.FormatError as e:
         sys.exit(f"  [ERR] {e}")
 
     args.mode = infer_mode(args)
@@ -560,13 +556,16 @@ def run_locally(args):
 
     # -- Parse input --
     meta = None
-    if fmt == 'lammps':
-        parsed = parse_lammps_data(args.input)
-    else:
-        try:
-            parsed, meta = molio.read_molecule(args.input)
-        except molio.FormatError as e:
-            sys.exit(f"  [ERR] {e}")
+    try:
+        if fmt == 'lammps':
+            parsed = pack_io.read_lammps(args.input)
+        else:
+            parsed, meta = pack_io.read_molecule(args.input)
+    except pack_io.FormatError as e:
+        sys.exit(f"  [ERR] {e}")
+    if meta is not None:
+        for note in meta['notes']:
+            print(f"  NOTE: {note}")
         print(f"\n  Route: geometry only ({fmt}) -- no force field, no LAMMPS, "
               f"no scheduler.")
     center_molecule(parsed['atoms'])
@@ -672,9 +671,9 @@ def run_locally(args):
     # -- Pre-check: can `count` of them be placed at this min_dist --
     coords = [(a['x'], a['y'], a['z']) for a in parsed['atoms']]
 
-    fz = feasibility.assess(coords, counts[0], Lx, Ly, Lz, args.min_dist)
+    fz = feasibility(coords, counts[0], Lx, Ly, Lz, args.min_dist)
     print()
-    print(feasibility.report(fz, counts[0]))
+    print(feasibility_report(fz, counts[0]))
     # min_dist is a placement margin, not a physical property: it exists so
     # molecules are not dropped on top of each other. When the requested value
     # will not fit the requested count and density, shrink it to one that does
@@ -691,7 +690,7 @@ def run_locally(args):
             print(f"  {sug:.2f} still clears the {OVERLAP_FLOOR} Ang overlap check. "
                   f"Packing.")
             args.min_dist = sug
-            fz = feasibility.assess(coords, counts[0], Lx, Ly, Lz, args.min_dist)
+            fz = feasibility(coords, counts[0], Lx, Ly, Lz, args.min_dist)
         else:
             sys.exit(
                 f"\n  [STOP] {counts[0]} molecules will not fit at this density "
@@ -751,9 +750,9 @@ def run_locally(args):
         if lammps_cmd is None:
             lammps_cmd = autodetect_lammps_cmd(n_tasks=ntasks)
         if lammps_cmd is None:
-            sys.exit("  [ERR] could not auto-detect lmp_mpi / lmp.  "
-                     "Load the LAMMPS module for this cluster (see "
-                     "binaries.lammps_module in molagent.json) or pass --lammps-cmd.")
+            sys.exit("  [ERR] neither binaries.lammps nor binaries.lammps_fallback of "
+                     "molagent.json is on PATH.  Load binaries.lammps_module, set "
+                     "binaries.lammps, or pass --lammps-cmd.")
 
         workdir = os.path.join(details_dir(args.input, args.output),
                                f'conformer_{label}')
@@ -798,15 +797,16 @@ def run_locally(args):
             out_name = f"{base}_{s_idx+1}{ext_}"
         os.makedirs(os.path.dirname(os.path.abspath(out_name)), exist_ok=True)
         if meta is None:
-            write_lammps_data(combined, out_name,
-                              title=f"LAMMPS data -- solvent-pack {label} "
-                                    f"(structure {s_idx+1}/{args.num_structures})")
+            pack_io.write_lammps(combined, out_name,
+                                 f"LAMMPS data -- solvent-pack {label} "
+                                 f"(structure {s_idx+1}/{args.num_structures})")
             print('')
             if gate(out_name, args.molecule_charge * counts[0], min_h_charge=args.min_h_charge):
                 failed.append(out_name)
                 continue
         else:
-            molio.write_packed(combined, meta, out_name, counts[0])
+            for note in pack_io.write_packed(combined, meta, out_name, counts[0]):
+                print(f"  NOTE: {note}")
         outputs.append(out_name)
 
     print("\n  Done.  Outputs:")
@@ -821,26 +821,69 @@ def run_locally(args):
 #  SLURM dispatch path
 # ----------------------------------------------------------------------
 
-def submit_via_slurm(args):
-    """Render the SLURM template and sbatch-submit.
+def preflight(account):
+    """The allocation and limits commands of cluster.preflight in molagent.json, with what they print."""
+    pf = (molagent_config.config().get('cluster') or {}).get('preflight') or {}
+    cmds = [pf[k] for k in ('allocation_cmd', 'limits_cmd')
+            if pf.get(k) and (account or '{account}' not in pf[k])]
+    if not cmds:
+        return
+    print(f"\n  HPC preflight:")
+    for c in cmds:
+        cmd = shlex.split(c.format(account=account, user=os.environ.get('USER', '')))
+        try:
+            r = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
+            print(f"  $ {' '.join(cmd)}")
+            for line in (r.stdout or '').splitlines():
+                print(f"    {line}")
+            if r.returncode != 0 and r.stderr:
+                print(f"    [stderr] {r.stderr.strip()}")
+        except FileNotFoundError:
+            print(f"  $ {' '.join(cmd)}  -- not found in PATH")
+        except subprocess.TimeoutExpired:
+            print(f"  $ {' '.join(cmd)}  -- timed out")
 
-    For SLURM submission we still want a YAML on disk so the compute
-    node re-reads the same config.  If --config was used, reuse it; if
-    not, materialise the resolved CLI args to a YAML in the CWD.
+
+def job_script(workdir, label, yaml_path, ntasks, mem, walltime):
+    """The batch job that runs pack.py on the compute node: runner.slurm, cluster.module_load_cmd,
+    cluster.extra_modules and binaries.lammps_module of molagent.json."""
+    cfg, sl = molagent_config.config(), molagent_config.slurm_defaults()
+    if not sl.get('default_partition'):
+        sys.exit('ERROR: no SLURM partition. Set runner.slurm.default_partition in '
+                 'molagent.json (then run /molagent:doctor).')
+    cl, b = cfg.get('cluster') or {}, cfg.get('binaries') or {}
+    load = cl.get('module_load_cmd') or 'module load'
+    lines = ['#!/bin/bash', f'#SBATCH --job-name=pack_{label}', '#SBATCH --nodes=1',
+             f'#SBATCH --ntasks={ntasks}', f'#SBATCH --mem={mem}', f'#SBATCH --time={walltime}']
+    lines += [f'#SBATCH --{o}={sl[k]}' for k, o in (('default_partition', 'partition'),
+                                                     ('account', 'account'), ('qos', 'qos')) if sl.get(k)]
+    lines += [f'#SBATCH --output={workdir}/pack_%j.log', f'#SBATCH --error={workdir}/pack_%j.err',
+              '', 'set -e', '', f'cd "{workdir}"', '']
+    lines += [f'{load} {m}' for m in cl.get('extra_modules') or []]
+    lines += ([f'{load} {b["lammps_module"]}'] if b.get('lammps_module') else
+              ['# no binaries.lammps_module in molagent.json: lammps is taken from PATH'])
+    lines += ['', f'export NTASKS="${{SLURM_NTASKS:-{ntasks}}}"',
+              '# --no-submit: the compute node reads the same runner.mode and would submit again',
+              f'python3 "{os.path.join(HERE, "pack.py")}" --config "{yaml_path}" --yes --no-submit']
+    return '\n'.join(lines) + '\n'
+
+
+def submit_via_slurm(args):
+    """Write the batch job and submit it with runner.slurm.submitter.
+
+    The compute node re-reads the run from a YAML: the resolved arguments, with
+    submit false, in details/ of the run folder.
     """
-    from slurm_dispatch import (render_slurm, preflight_va_joblimits,
-                                sbatch_submit, DEFAULT_ACCOUNT)
+    import molagent_runner
 
     try:
-        if molio.detect_format(args.input) == 'lammps':
+        if pack_io.detect_format(args.input) == 'lammps':
             charge_gate_input(args)
-    except molio.FormatError as e:
+    except pack_io.FormatError as e:
         sys.exit(f"  [ERR] {e}")
     workdir = details_dir(args.input, args.output)
-    # SLURM cannot carry a space. sbatch splits the script path on it, an
-    # absolute `#SBATCH --output=` is rejected as an invalid directive, and a
-    # relative one leaves the job running with its log written nowhere -- so a
-    # failure arrives as silence. Say so here instead.
+    # SLURM cannot carry a space: sbatch splits the script path on it, and an
+    # `#SBATCH --output=` with one is rejected.
     if " " in workdir:
         sys.exit(
             f"  [STOP] the output directory has a space in its path:\n"
@@ -851,38 +894,25 @@ def submit_via_slurm(args):
             f"         Nothing was written.")
     os.makedirs(workdir, exist_ok=True)
 
-    # Always materialise a SANITIZED child YAML for the compute node.
-    # The user-facing YAML may carry `submit: true`; on the compute node
-    # that would trigger another sbatch submission (infinite chain).
-    # We force `submit=false` in the child by dumping from the resolved
-    # args after locally setting args.submit=False. The batch script also passes
-    # --no-submit, because a value the dump forgets to write is a value the
-    # child fills in from runner.mode -- and runner.mode says slurm on the
-    # compute node too.
+    # submit false in the YAML, and --no-submit in the job: the compute node
+    # reads the same runner.mode and would submit again.
     if args.config:
         print(f"  User YAML: {os.path.abspath(args.config)}")
-    label_for_yaml = os.path.splitext(os.path.basename(args.input or 'pack'))[0]
-    yaml_path = os.path.join(workdir, f'pack_{label_for_yaml}_compute.yaml')
+    label = os.path.splitext(os.path.basename(args.input or 'pack'))[0]
+    yaml_path = os.path.join(workdir, f'pack_{label}_compute.yaml')
     _orig_submit = args.submit
     args.submit = False
     _dump_args_to_yaml(args, yaml_path)
     args.submit = _orig_submit
     print(f"  Wrote compute-node YAML (submit forced false): {yaml_path}")
 
-    # Auto-detect ntasks
     ntasks = args.ntasks or 8
+    preflight(molagent_config.slurm_defaults().get('account'))
 
-    preflight_va_joblimits(account=DEFAULT_ACCOUNT)
-
-    label = os.path.splitext(os.path.basename(args.input or 'pack'))[0]
-    slurm_script = render_slurm(
-        workdir    = workdir,
-        job_name   = f'pack_{label}',
-        input_yaml = yaml_path,
-        ntasks     = ntasks,
-        mem        = args.mem,
-        walltime   = args.walltime,
-    )
+    slurm_script = os.path.join(workdir, f'submit_pack_{label}.slurm')
+    with open(slurm_script, 'w') as fh:
+        fh.write(job_script(workdir, label, yaml_path, ntasks, args.mem, args.walltime))
+    os.chmod(slurm_script, 0o755)
     print(f"  Rendered: {slurm_script}")
 
     if not args.yes:
@@ -895,12 +925,15 @@ def submit_via_slurm(args):
             print("  Skipped sbatch.")
             return
 
-    rc, out, err = sbatch_submit(slurm_script, cwd=workdir)
-    if rc == 0:
-        print(f"  Submitted: {out}")
-    else:
-        print(f"  [ERR] sbatch rc={rc}: {err}")
-        sys.exit(rc)
+    try:
+        jobid = molagent_runner.submit_slurm(slurm_script)
+    except subprocess.CalledProcessError as e:
+        print(f"  [ERR] sbatch rc={e.returncode}: {(e.stderr or '').strip()}")
+        sys.exit(e.returncode)
+    except (OSError, RuntimeError) as e:
+        print(f"  [ERR] sbatch: {e}")
+        sys.exit(1)
+    print(f"  Submitted batch job {jobid}")
 
 
 def _dump_args_to_yaml(args, path):
@@ -917,9 +950,11 @@ def _dump_args_to_yaml(args, path):
         ('min_dist',              args.min_dist),
         ('dispersion_k',          args.dispersion_k),
         ('max_attempts',          args.max_attempts),
+        ('allow_dense',           args.allow_dense),
         ('randomize',             args.randomize),
         ('seed',                  args.seed),
         ('molecule_charge',       args.molecule_charge),
+        ('min_h_charge',          args.min_h_charge),
         ('conformers',            args.conformers),
         ('conformer_temp',        args.conformer_temp),
         ('conformer_count',       args.conformer_count),
