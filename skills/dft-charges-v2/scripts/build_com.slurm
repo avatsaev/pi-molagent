@@ -1,9 +1,9 @@
 #!/bin/bash
 # build_com.slurm — write the "Opt pop=Hirshfeld" .com via gaussian-input-builder.
 #
-# Runs as a job because gaussian-input-builder -> gaussian-structure-check
-# imports numpy and networkx at module load, which RULE #0 bars on a login node.
-# This is a driver around the skill script; it never edits the skill.
+# A batch job: gaussian-input-builder -> gaussian-structure-check imports numpy
+# and networkx. dft_charges.py com submits it with the scheduler values of
+# molagent.json and waits for it.
 #
 # Follows gaussian-input-builder SKILL.md: step-4 preview, step-5 status gate,
 # step-8 write. Only $TITLE.com is copied into $OUT_DIR -- every preview, JSON

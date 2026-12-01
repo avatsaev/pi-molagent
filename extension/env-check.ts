@@ -60,9 +60,6 @@ const SKILL_REQUIREMENTS: Record<string, string[]> = {
   "merge-data":                [],
   "wrap-unwrap":               [],
   "extract-molecules":         [],
-  // Superseded by dft-charges-v2; kept because v2 calls its extractor, mapper
-  // and mol2 writer unchanged.
-  //
   // dft-charges-v2 DOES submit Gaussian, unlike the gaussian-* builders below.
   // It is still declared with no binary dependency on purpose: Gaussian is
   // reached inside the batch job via `module load <binaries.gaussian_module>`,

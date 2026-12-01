@@ -1,6 +1,8 @@
 """Tripos mol2: atoms with ids, names, SYBYL types, residues and partial charges; bonds with
 orders; an optional CRYSIN cell. Several MOLECULE records are several frames."""
 
+import re
+
 from . import elements
 from .model import Atom, Structure, Cell, standard_cell, zero_origin, renumber, mols_as_residues, charge_text
 
@@ -214,3 +216,36 @@ def replace_coords(text, coords):
     if k != len(coords):
         raise ValueError("the template has %d atoms, the coordinates %d" % (k, len(coords)))
     return "\n".join(out)
+
+
+def replace_charges(text, charges):
+    """The same mol2 text with new partial charges, each written exactly (charge_text): the charge field of an
+    atom line is replaced in place; a line without one gets it, with subst_id 1 and subst_name MOL where those
+    are missing too; a NO_CHARGES record becomes USER_CHARGES. Every other character stays as it is."""
+    out, inside, k, head = [], False, 0, -1
+    for raw in text.split("\n"):
+        line = raw.rstrip("\r")
+        if line.startswith("@<TRIPOS>"):
+            inside = line.startswith("@<TRIPOS>ATOM")
+            head = 0 if line.startswith("@<TRIPOS>MOLECULE") else -1
+            out.append(line)
+            continue
+        if head >= 0:
+            head += 1
+            if head == 4 and line.strip().upper() == "NO_CHARGES":
+                line = line.replace(line.strip(), "USER_CHARGES")
+        p = line.split()
+        if inside and len(p) >= 6 and not line.lstrip().startswith("#"):
+            q = charge_text(charges[k])
+            k += 1
+            if len(p) >= 9:
+                m = list(re.finditer(r"\S+", line))[8]
+                line = line[:m.start()] + q.rjust(m.end() - m.start()) + line[m.end():] if len(q) < m.end() - m.start() \
+                    else line[:m.start()] + q + line[m.end():]
+            else:
+                line = line.rstrip() + " " + " ".join((["1"] if len(p) < 7 else []) + (["MOL"] if len(p) < 8 else []) + [q])
+        out.append(line)
+    if k != len(charges):
+        raise ValueError("the template has %d atoms, the charges %d" % (k, len(charges)))
+    return "\n".join(out)
+

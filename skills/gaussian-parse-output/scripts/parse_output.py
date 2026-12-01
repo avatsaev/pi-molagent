@@ -712,6 +712,39 @@ def parse_charges(text: str) -> Dict[str, Any]:
     return charges
 
 
+CM5_HEADER = "Hirshfeld charges, spin densities, dipoles, and CM5 charges"
+
+
+def cm5_rows(text: str) -> Tuple[List[Tuple[int, str, float]], float]:
+    """The atom rows of the last Hirshfeld/CM5 block of a Pop=Hirshfeld log, [(index, symbol, CM5 charge)]
+    (rows of 8 fields: index, symbol, Q-H, S-H, Dx, Dy, Dz, Q-CM5), and the CM5 total of its Tot row (0.0 when
+    the row is missing). ValueError when the log holds no such block."""
+    lines = text.split("\n")
+    header_positions = [i for i, l in enumerate(lines) if CM5_HEADER in l]
+    if not header_positions:
+        raise ValueError("CM5 header not found")
+    rows: List[Tuple[int, str, float]] = []
+    tot_q = 0.0
+    i = header_positions[-1] + 2
+    while i < len(lines):
+        toks = lines[i].split()
+        if not toks:
+            break
+        if toks[0].lower() == "tot":
+            try:
+                tot_q = float(toks[-1])
+            except ValueError:
+                pass
+            break
+        if len(toks) >= 8 and toks[0].isdigit():
+            try:
+                rows.append((int(toks[0]), toks[1], float(toks[7])))
+            except ValueError:
+                break
+        i += 1
+    return rows, tot_q
+
+
 def detect_common_errors(text: str) -> List[str]:
     checks = [
         (r"Error termination", "Gaussian error termination"),

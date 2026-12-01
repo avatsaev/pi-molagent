@@ -1,555 +1,136 @@
 ---
 name: dft-charges-v2
-description: THE single entry point for DFT atomic charges. Computes Hirshfeld-CM5 charges with Gaussian (default M06-2X/6-31G(d), Opt, gas phase) and hands back a mol2 whose charge column is filled. Two modes. MOLECULE mode takes one finite molecule and returns `<name>.mol2` with CM5 charges. POLYMER mode takes ONE monomer mol2 plus user-supplied HEAD/TAIL, picks an odd oligomer length that fits a Gaussian budget, runs the oligomer, and returns the monomer mol2 plus a `<monomer>.charges.json` sidecar holding three charge sets — interior, head-terminal, tail-terminal — so a chain of ANY length can later be built with correct charges and exact neutrality. Use when the user says DFT charges, CM5 charges, Hirshfeld charges, M06-2X charges, partial charges, atomic charges, "charges for my monomer", "charges for a polymer", "charges before the force field", "replace the LigParGen charges", or "mol2 with charges".
+description: Hirshfeld-CM5 atomic charges from a Gaussian optimisation (default M06-2X/6-31G(d), gas phase), written into the molecule's mol2 and into its force field (forcefield-opls's final.lmp and final.mol2); for a polymer repeat unit, interior, head and tail charge sets in a sidecar that charges a chain of any length. Use when the user says DFT charges, CM5 charges, Hirshfeld charges, M06-2X charges, charges for my monomer, charges for a polymer, replace the LigParGen charges, put DFT charges into the force field, or mol2 with charges. Not for the force field itself (use forcefield-opls).
 ---
 
 # dft-charges-v2
 
-Produces DFT charges and nothing else: no bonded terms, no LJ parameters, no
-atom types, no force field. The deliverable is always a mol2 with column 9
-filled, plus — in polymer mode — one JSON sidecar.
+Writes Hirshfeld-CM5 charges from a Gaussian log into `<mol2>` and each `<target>`, or, for a monomer, into `<monomer>.charges.json` and `<monomer>.mol2`.
 
-Charges are **always computed before** the force field. `forcefield-opls`
-overwrites the mol2 charge column with CM1A-LBCC, so the sidecar/mol2 produced
-here is the reference that gets copied back **after** the force field is built.
+## Inputs
 
-## When to use
-
-- The user wants DFT / CM5 / Hirshfeld / M06-2X charges for any molecule.
-- The user wants a mol2 with a filled charge column, to hand to `forcefield-opls`.
-- The user wants charges for a polymer repeat unit that will be used at several
-  chain lengths.
-- The user hands over a finished Gaussian log and wants its CM5 charges put on a
-  structure (skip to step 8, extraction-only path).
-
-Do NOT use when:
-- The user wants the force field itself → `forcefield-opls`.
-- The user wants CM1A-LBCC charges only → they come free with `forcefield-opls`.
-- The user wants a generic Gaussian input with no charge purpose →
-  `gaussian-input-builder`; a single point → `gaussian-sp`; frequencies →
-  `gaussian-freq`.
-- The user wants to read some other quantity out of a log →
-  `gaussian-parse-output`.
-- The user wants ESP / Merz-Kollman / CHELPG charges → not supported here; this
-  skill produces Hirshfeld-CM5 only (see Limits).
-- The molecule is an ion → see Limits, this skill is neutral-only.
-
-## Dependencies
-
-| need | molagent.json key | resolved via |
+| input | from | default |
 |---|---|---|
-| Gaussian binary | `binaries.gaussian` | written into the job script |
-| Gaussian module | `binaries.gaussian_module` | `module load` line in `scripts/run_g16.slurm`; STOP and ask if unset |
-| scheduler account / partition / qos / submitter | `runner.slurm.account`, `runner.slurm.default_partition`, `runner.slurm.qos`, `runner.slurm.submitter` | read in step 6 |
-| Gaussian scratch | `cluster.scratch_dir` | `GAUSS_SCRDIR` in the job script |
-| python | `binaries.python` | `"$MOLAGENT_PKG_ROOT/lib/resolve_binary.sh" python` |
-| CM5 extraction | — | `$MOLAGENT_PKG_ROOT/skills/dft-charges-v2/scripts/02_extract_cm5.py` |
-| connectivity reference `.com` | — | `$MOLAGENT_PKG_ROOT/skills/dft-charges-v2/scripts/00_make_gaussian_com.py` |
-| atom-graph mapping | — | `$MOLAGENT_PKG_ROOT/skills/dft-charges-v2/scripts/03_map_atoms.py` |
-| mol2 charge writer | — | `$MOLAGENT_PKG_ROOT/skills/dft-charges-v2/scripts/04_apply_to_mol2.py` |
-| oligomer construction | — | `$MOLAGENT_PKG_ROOT/skills/polymer-builder/scripts/build_polymer.py` |
-| MM relax of the built oligomer (mandatory, step 3b) | `binaries.lammps`, `binaries.lammps_module` | sibling skill `lammps-run` (`scripts/lammps.sh --mode relax`) |
-| Gaussian input writer | — | `$MOLAGENT_PKG_ROOT/skills/gaussian-input-builder/scripts/prepare_input.py` |
+| `<structure>`: one neutral molecule or monomer | file | — |
+| the mode: molecule, polymer, or a finished `<log>` to apply | user | molecule |
+| `<head>`, `<tail>`: the HEAD and TAIL atom ids of a monomer | user | — |
+| `<method>`, `<basis>`: the level of theory | user | `M062X`, `6-31G(d)` |
+| `<workdir>`: the folder for the run | user | — |
+| `<target>`: forcefield-opls's `final.lmp` and `details/final.mol2` of the same molecule | file | — |
+| the jobs | config | `runner.mode`, `runner.slurm.submitter`, `runner.slurm.account`, `runner.slurm.default_partition`, `runner.slurm.qos`, `runner.slurm.request_walltime_h`, `cluster.preflight`, `cluster.module_load_cmd`, `cluster.scratch_dir`, `binaries.gaussian`, `binaries.gaussian_module`, `binaries.python` |
 
-`prepare_input.py` imports `numpy` and `networkx` through
-`gaussian-structure-check`. Those must NOT be imported on a login node
-(RULE #0), so step 4 runs it inside a one-core job.
+## Steps
 
-## Inputs / outputs
+1. Pick the mode: the user gave a finished Gaussian log → step 7; the user calls the structure a monomer or repeat unit, or wants charges for several chain lengths → polymer; otherwise molecule. Unclear: ask "Is this one finite molecule, or a polymer repeat unit whose charges must work at any chain length?" and wait.
+2. A `<structure>` that is no `.mol2`: convert it, then use `<workdir>/prep/prepared/input.converted.mol2` as `<mol2>` once `bash $MOLAGENT_PKG_ROOT/skills/forcefield-opls/scripts/opls.sh status "<workdir>/prep"` prints `STATE=PREPARED`. A `.mol2` is `<mol2>`.
 
-Inputs:
-- MOLECULE mode: one structure file. `.mol2` is used directly; `.mol/.sdf/.pdb/.xyz`
-  must be converted first with `bash "$MOLAGENT_PKG_ROOT/skills/forcefield-opls/scripts/opls.sh" prep <input> <tmpdir>`.
-- POLYMER mode: one monomer `.mol2`, plus **HEAD and TAIL atom IDs from the user**
-  (RULE #3 — never derived, never guessed).
-- Extraction-only path: a finished Gaussian `.log` containing a CM5 block, plus
-  the structure its charges belong on.
+   ```bash
+   bash $MOLAGENT_PKG_ROOT/skills/forcefield-opls/scripts/opls.sh prep "<structure>" "<workdir>/prep"
+   ```
+3. Polymer only. Ask "Give the HEAD and TAIL atom IDs of this monomer, as two integers." and wait; then size, build and relax the oligomer; report `N_UNITS`, `OLIGOMER_ATOMS` and `VERDICT`:
 
-Outputs, all in `$WORKDIR`, nothing else written there:
+   ```bash
+   python3 $MOLAGENT_PKG_ROOT/skills/dft-charges-v2/scripts/dft_charges.py pick "<mol2>" --head-id <head> --tail-id <tail>
+   python3 $MOLAGENT_PKG_ROOT/skills/polymer-builder/scripts/build_polymer.py "<mol2>" --head <head> --tail <tail> --n-monomers <n_units> --regio ht --tacticity iso --output-prefix "<workdir>/gaussian/oligomer"
+   bash $MOLAGENT_PKG_ROOT/skills/lammps-run/scripts/lammps.sh plan "<workdir>/gaussian/oligomer.mol2" "<workdir>/gaussian/relax" --mode relax
+   bash $MOLAGENT_PKG_ROOT/skills/lammps-run/scripts/lammps.sh run "<workdir>/gaussian/relax"
+   ```
 
-| mode | file | content |
+   Wait until `bash $MOLAGENT_PKG_ROOT/skills/lammps-run/scripts/lammps.sh status "<workdir>/gaussian/relax"` prints `STATE=DONE`; `<oligomer>` is `<workdir>/gaussian/relax/results/relaxed.mol2`, the structure of step 4.
+4. Report the atom count of the structure to compute and the level `<method>/<basis> Opt pop=Hirshfeld`, gas phase, charge 0, multiplicity 1; ask the user to keep it or name another method or basis, and wait. Then write the Gaussian input: a batch job (`build_com.slurm`, gaussian-input-builder's `prepare_input.py`) that the command waits for:
+
+   ```bash
+   python3 $MOLAGENT_PKG_ROOT/skills/dft-charges-v2/scripts/dft_charges.py com "<structure_to_compute>" "<workdir>/gaussian" --title <title> --method <method> --basis <basis>
+   ```
+5. Submit the Gaussian job; wait until `squeue -h -j <jobid>` prints nothing. A job that runs for days with converged forces: `references/dft-charges.md`, stalled optimisation.
+
+   ```bash
+   python3 $MOLAGENT_PKG_ROOT/skills/dft-charges-v2/scripts/dft_charges.py job "<workdir>/gaussian/<title>.com"
+   ```
+6. Check the log: `LOG=OK`.
+
+   ```bash
+   python3 $MOLAGENT_PKG_ROOT/skills/dft-charges-v2/scripts/dft_charges.py check "<workdir>/gaussian/<title>.log"
+   ```
+7. Apply. Molecule, or a finished `<log>`: the charges go into `<mol2>`, and with `--target` into forcefield-opls's force field, which carries its own charges until then (run step 7 again after forcefield-opls). A log run from another numbering than `<mol2>`: add `--com <com>`, the `.com` it was run from, with `geom=connectivity`.
+
+   ```bash
+   python3 $MOLAGENT_PKG_ROOT/skills/dft-charges-v2/scripts/dft_charges.py apply "<log>" "<mol2>" --target "<ff_dir>/final.lmp" --target "<ff_dir>/details/final.mol2"
+   ```
+
+   Polymer: the three charge sets, then each chain built from this monomer with `--regio ht` (its mol2, or forcefield-opls's `final.lmp` and `details/final.mol2`):
+
+   ```bash
+   python3 $MOLAGENT_PKG_ROOT/skills/dft-charges-v2/scripts/dft_charges.py split --oligomer "<oligomer>" --log "<workdir>/gaussian/<title>.log" --monomer "<mol2>" --head-id <head> --tail-id <tail> --n-units <n_units> --level "<method>/<basis> Opt pop=Hirshfeld gas" --out "<workdir>/<monomer>.charges.json" --write-monomer-mol2 "<workdir>/<monomer>.mol2"
+   python3 $MOLAGENT_PKG_ROOT/skills/dft-charges-v2/scripts/dft_charges.py sidecar --sidecar "<workdir>/<monomer>.charges.json" --target "<chain>" --n-units <chain_units> --out "<charged_chain>"
+   ```
+8. Report the mode, the structure computed and its atom count, the level, every file written, its total charge, and in polymer mode the three set sizes and `oligomer_n`.
+
+## Results
+
+| printed | next action |
+|---|---|
+| `VERDICT=ok` (pick) | step 3, build with `N_UNITS` |
+| `VERDICT=too_big` (pick) | ask the user whether to cut the side chains of the monomer first |
+| `VERDICT=too_small` (pick) | report it; `N_UNITS` is valid |
+| `COM=<path>` (com, exit 0) | step 5 |
+| `gate=STOP REVIEW_REQUIRED` (com, exit 3) | show the `Messages:` lines; ask the user before going on |
+| `gate=STOP no Status parsed` (exit 4) or no `wrote=` (exit 5) (com) | report the `build_com.report` lines printed |
+| `JOB=<path>` and `Submitted batch job <jobid>` (job, exit 0) | step 5, wait |
+| `ERROR: set binaries.gaussian_module in molagent.json` (job, exit 4) | ask the user for the Gaussian module name, or run `/molagent:doctor` |
+| `ERROR: submitter exit <n>` (job) | report it; the user corrects `runner.slurm` |
+| `LOG=OK` (check, exit 0) | step 7 |
+| `LOG=STOP no CM5 block` (check, exit 1) | the run had no `pop=Hirshfeld`: step 4 again |
+| `LOG=STOP no Normal termination` (check, exit 1) | read the end of the log and `<title>.slurm.out`; report the Gaussian error |
+| `LOG=STOP no Optimization completed` (check, exit 1) | the geometry is no minimum: report it; `references/dft-charges.md` |
+| `LOG=STOP the CM5 block is at another geometry` (check, exit 1) | a single point with `pop=Hirshfeld` at the final geometry: step 4 with `--route` |
+| `cm5_geometry_shift=0.0000 A` and `LOG=OK` | the CM5 block came before convergence, at the same geometry: step 7 |
+| `wrote <mol2>`, `target <file>: <n> atoms mapped`, each `VERDICT=PASS` (apply, exit 0) | step 8 |
+| `ERROR: the atoms of <log> are not those of <mol2> in file order` (exit 1) | step 7 with `--com` and the `.com` the log was run from |
+| `ERROR: CM5 header not found`, `atom count mismatch`, `element histogram mismatch`, `no atom map … keeps every bond`, `H-count-per-heavy-atom mismatch` (exit 1) | STOP: the log, the mol2 and the target are not one molecule; report it |
+| `VERDICT=FAIL` and `<file>.QUARANTINE written` (exit 3) | the charge check (`lib/check_charges.py`) failed: STOP, `<file>` was not changed; report the FAIL lines |
+| `VERDICT=NEED` (exit 10) | the molecule is an ion: STOP (Limits) |
+| `interior_atoms=…  head_atoms=…  tail_atoms=…`, `sum_interior` and `sum_head_plus_tail` 0 (split, exit 0) | step 7, sidecar; report the three sizes |
+| `ERROR: unit <u> … was not built with --regio ht, or HEAD/TAIL are wrong` (exit 1) | ask the user for HEAD and TAIL again; step 3 |
+| `ERROR: element mismatch at position` (split, exit 1) | STOP: the log is not of this oligomer |
+| `patched=<n> of <n> atoms` and `VERDICT=PASS` (sidecar, exit 0) | step 8 |
+| `ERROR: regio mismatch`, `target has units`, `unit <u> has <n> atoms, expected` (sidecar, exit 1) | STOP: the chain was not built from this monomer with `--regio ht`; report it |
+| `STATE=PREPARED` (step 2), `STATE=DONE` (step 3) | the next step; another `STATE`: act as forcefield-opls's or lammps-run's Results say |
+| `ERROR: <file>: no such file` (exit 1), an `error:` of the option parser (exit 2) | fix the path or the command |
+
+## Options
+
+| option | default | meaning |
 |---|---|---|
-| molecule | `<name>.mol2` | input geometry + connectivity, column 9 = CM5, Σq = 0 |
-| polymer | `<monomer>.mol2` | the monomer, column 9 = interior charges |
-| polymer | `<monomer>.charges.json` | three charge sets + full provenance |
-| both | `<stem>.com`, `run_g16.slurm`, `<stem>.log`, `<stem>.chk` | inside `$WORKDIR/gaussian/` only |
-
-Sidecar schema (`<monomer>.charges.json`):
-
-```json
-{
-  "monomer_mol2": "ptb7th.mol2",
-  "monomer_atoms": 123,
-  "head": 7, "tail": 45,
-  "regio": "ht", "tacticity": "iso",
-  "oligomer_n": 5, "oligomer_atoms": 605,
-  "level": "M062X/6-31G(d) Opt pop=Hirshfeld gas",
-  "source_log": "gaussian/ptb7th_5mer_opt.log",
-  "charge_model": "Hirshfeld-CM5",
-  "normalization": "interior sum 0; head+tail sum 0 jointly",
-  "interior":      {"1": -0.0712, "2": 0.1033, "...": 0.0},
-  "head_terminal": {"1": -0.0688, "...": 0.0},
-  "tail_terminal": {"1": -0.0701, "...": 0.0}
-}
-```
-
-Keys of the three maps are **monomer** atom IDs (1-based, as in
-`monomer_mol2`). `interior` omits both HEAD-H and TAIL-H. `head_terminal` omits
-TAIL-H only. `tail_terminal` omits HEAD-H only.
-
-## Procedure
-
-```bash
-SKILL_DIR="$MOLAGENT_PKG_ROOT/skills/dft-charges-v2"
-DFTC="$MOLAGENT_PKG_ROOT/skills/dft-charges-v2/scripts"
-WORKDIR=<absolute output directory>
-mkdir -p "$WORKDIR/gaussian"
-cd "$WORKDIR"
-```
-
-### 1. Pick the mode
-
-Apply the first matching rule:
-
-1. The user supplied a finished Gaussian `.log` and asked to apply its charges →
-   **extraction-only**, go to step 8.
-2. The user called the structure a monomer / repeat unit, or asked for charges
-   that will be reused at several chain lengths → **POLYMER mode**.
-3. Otherwise → **MOLECULE mode**.
-
-CHECK: the mode is one of `extraction-only`, `polymer`, `molecule`.
-ON FAIL: ask the user verbatim: "Is this one finite molecule, or a polymer
-repeat unit whose charges must work at any chain length?" Allowed answers:
-`molecule` or `monomer`.
-
-### 2. Ensure the input is a mol2
-
-```bash
-case "$INPUT" in
-  *.mol2) STRUCT="$INPUT" ;;
-  *) bash "$MOLAGENT_PKG_ROOT/skills/forcefield-opls/scripts/opls.sh" prep "$INPUT" "$WORKDIR/prep" ;;
-esac
-```
-
-For the non-mol2 branch, wait for the job, then
-`bash "$MOLAGENT_PKG_ROOT/skills/forcefield-opls/scripts/opls.sh" status "$WORKDIR/prep"`,
-take `prep/prepared/input.converted.mol2` as `$STRUCT`, move it to
-`$WORKDIR/<name>.mol2` and `rm -rf "$WORKDIR/prep"` so no scratch tree survives.
-
-CHECK: `STATE=PREPARED`, and `DETAIL=` reports the expected atom count.
-ON FAIL: report the printed message. If `DETAIL` says
-`bond_orders=perceived`, tell the user the input carried no bond orders so
-OpenBabel guessed them, which will affect later OPLS atom typing but not the
-charges.
-
-### 3. POLYMER mode only — HEAD/TAIL and oligomer length
-
-Ask the user verbatim, through `ask_user_question`:
-"Give the HEAD and TAIL atom IDs of this monomer, as two integers."
-Allowed answers: two integers. **Never derive them** (RULE #3).
-
-```bash
-python3 "$SKILL_DIR/scripts/10_pick_oligomer.py" "$STRUCT" --head-id "$HEAD" --tail-id "$TAIL"
-```
-
-The flags are `--head-id` / `--tail-id`, deliberately NOT `--head` / `--tail`.
-This script builds nothing, and guard G4 blocks any command carrying
-`--head`/`--tail` without `--n-monomers`. The ids are used only to check they
-exist and to report their elements; the sizing rule depends solely on the atom
-count. `build_polymer.py` below keeps the real `--head`/`--tail`, where G4 must
-keep firing.
-
-It prints `N_UNITS=<odd n>` `OLIGOMER_ATOMS=<count>` `VERDICT=<ok|too_big|too_small>`
-using the rule in Defaults. Report those three numbers to the user, then build:
-
-```bash
-python3 "$MOLAGENT_PKG_ROOT/skills/polymer-builder/scripts/build_polymer.py" \
-    "$STRUCT" \
-    --head "$HEAD" --tail "$TAIL" --n-monomers "$N_UNITS" \
-    --regio ht --tacticity iso \
-    --output-prefix "$WORKDIR/gaussian/oligomer"
-```
-
-The monomer is the ONLY positional argument; the output goes to
-`--output-prefix`, which gets `.mol2` appended. Passing the output as a second
-positional fails with `unrecognized arguments`.
-
-`--regio ht` is mandatory here and is recorded in the sidecar. With `ht` every
-`flips[k]` is `False`, so unit 1 keeps HEAD-H and unit n keeps TAIL-H
-deterministically. Any other regio makes the terminal identity vary per unit and
-the three sets stop being well defined.
-
-CHECK: `oligomer.mol2` exists, its atom count equals `OLIGOMER_ATOMS`, and it
-contains `resid` values `1..N_UNITS`.
-ON FAIL: `VERDICT=too_big` → the monomer alone exceeds the budget; STOP and ask
-the user whether to truncate sidechains first. A build failure → report
-`build_polymer.py`'s message verbatim; do not hand-edit the monomer.
-
-### 3b. POLYMER mode only — MM-relax the oligomer before Gaussian (mandatory)
-
-`build_polymer.py` writes a raw tiled geometry and screens overlaps only at
-0.9 A, so a chain can leave the builder with non-bonded contacts near 1.3 A —
-shorter than a real C-H bond. Gaussian's SCF does not survive that: it fails with
-`SCF has not converged. Gradients and post-SCF results would be GARBAGE!!` and
-`Error termination via Lnk1e in l701.exe`, a few Opt steps in, after burning
-hours. Never send a freshly built oligomer straight to Gaussian.
-
-```bash
-S="$MOLAGENT_PKG_ROOT/skills/lammps-run/scripts/lammps.sh"
-bash "$S" plan "$WORKDIR/gaussian/oligomer.mol2" "$WORKDIR/gaussian/relax" --mode relax
-bash "$S" run  "$WORKDIR/gaussian/relax"
-bash "$S" status "$WORKDIR/gaussian/relax"
-```
-
-`--mode relax` takes the mol2 as-is and builds a generic cleanup field with no
-charges; those parameters are not a deliverable and only the coordinates are used.
-Omit `--cpus`: `plan` sizes it from the atom count.
-
-Wait for `STATE=DONE`, then move the relaxed coordinates back into the mol2. This
-is required because the LAMMPS `.data` carries no `resid`, and step 8 groups atoms
-by `resid` to identify units:
-
-```bash
-cd "$WORKDIR/gaussian"
-cp oligomer.mol2 oligomer_raw.mol2
-python3 "$SKILL_DIR/scripts/12_relaxed_coords_to_mol2.py" \
-    relax/results/relaxed.data oligomer_raw.mol2 oligomer.mol2
-rm -f oligomer_raw.mol2
-```
-
-That script rewrites only the x/y/z columns and element-checks every atom against
-the data file's mass before writing anything.
-
-CHECK, all three:
-- `lammps.sh status` prints `STATE=DONE` and `relax finished and passed every check`
-- the transfer prints `patched=` equal to `OLIGOMER_ATOMS`
-- `resid` still runs `1..N_UNITS`, counts `N-1`, `N-2` repeated, `N-1`
-
-ON FAIL:
-- `STATE` not `DONE` → report what `lammps.sh status` printed; never fall back to
-  the unrelaxed geometry
-- `element mismatch` → the `.data` is not this structure; STOP
-- `resid` lost → the wrong columns were overwritten; STOP, do not patch by hand
-
-Cheap sanity check worth doing before spending DFT time: the shortest non-bonded
-contact (excluding 1-2 and 1-3 pairs) should exceed ~2.0 A. On a validated
-polystyrene 11-mer the relax moved it from 1.363 A to 2.174 A and cut contacts
-under 2.2 A from 50 to 1, after which the SCF converged and the Opt finished in
-51 steps.
-
-### 4. Confirm the level of theory, then write the Gaussian input
-
-Report to the user: atom count of the species that will be calculated, and the
-default level `M062X/6-31G(d) Opt pop=Hirshfeld`, gas phase, charge 0
-multiplicity 1. Ask through `ask_user_question` whether to keep it or override
-method/basis. Do not submit before the answer.
-
-Then, in a one-core job (numpy/networkx must not load on the login node):
-
-```bash
-sbatch --account="$ACCOUNT" --partition="$PARTITION" --qos="$QOS" \
-    "$SKILL_DIR/scripts/build_com.slurm"
-```
-with `STRUCT_IN`, `OUT_DIR="$WORKDIR/gaussian"`, `TITLE`, `METHOD`, `BASIS`,
-`NPROC`, `MEMGB` exported. It runs `prepare_input.py` with
-`--job opt --extra-route "pop=Hirshfeld"`, applies the step-5 status gate of
-`gaussian-input-builder`, copies only `$TITLE.com` into `$OUT_DIR`, and leaves no
-preview/JSON/log files behind.
-
-`ROUTE` override: exporting `ROUTE="<route text>"` instead makes the job write
-that route verbatim via `--job custom`, replacing `--job opt --method --basis
---extra-route`. Use it only when the route cannot be expressed by the normal
-flags. The one real case is a relaxed-criterion restart,
-`ROUTE="M062X/6-31G(d) Opt=Loose pop=Hirshfeld"` (step 7b), because `--job opt`
-plus `--extra-route Opt=Loose` would emit an ambiguous `Opt Opt=Loose`. Custom
-mode performs NO route, basis or functional validation — state that when
-reporting, and never use it to sidestep a gate.
-
-CHECK: `$WORKDIR/gaussian/$TITLE.com` exists; line 4 contains both the method/basis
-and `pop=Hirshfeld`; the file ends with a real empty line
-(`tail -c 2 ... | od -An -c` shows `\n \n`).
-ON FAIL: `Status=REVIEW_REQUIRED` → STOP, show the Step-1 messages, ask the user
-before forcing. Missing `pop=Hirshfeld` → STOP; CM5 cannot be produced without it.
-
-### 5. Write the job script with matching resources
-
-```bash
-sed -e "s/__JOBNAME__/$TITLE/g" -e "s/__NTASKS__/$NPROC/g" \
-    -e "s/__MEMGB__/$MEMGB/g" -e "s/__WALLTIME__/$WALLTIME/g" \
-    -e "s/__ACCOUNT__/$ACCOUNT/g" -e "s/__PARTITION__/$PARTITION/g" \
-    -e "s/__QOS__/$QOS/g" -e "s|__GAUSS_MODULE__|$GAUSS_MODULE|g" \
-    "$SKILL_DIR/scripts/run_g16.slurm.in" > "$WORKDIR/gaussian/run_g16.slurm"
-```
-
-CHECK: `%nprocshared` in the `.com` equals `--ntasks` in the slurm file, and
-`%mem` equals `--mem`. Assert it, do not eyeball it:
-
-```bash
-cd "$WORKDIR/gaussian"
-python3 "$SKILL_DIR/scripts/15_assert_resources.py" "$TITLE.com" run_g16.slurm
-grep -c "__" run_g16.slurm
-```
-
-CHECK: `15_assert_resources.py` prints `RESOURCES MATCH` and exits 0, AND
-`grep -c "__"` prints `0` — any surviving double-underscore token means a `sed`
-substitution was missed and the job would fail or run with a wrong value.
-
-ON FAIL: the script prints which value disagrees. Regenerate the `.com` with
-`--nprocshared`/`--mem-gb` set to the job's real values; never hand-edit either file.
-
-### 6. Preflight, then submit
-
-```bash
-va && job-limits "$ACCOUNT"
-cd "$WORKDIR/gaussian" && "$SUBMITTER" run_g16.slurm
-```
-
-CHECK: preflight returned parseable output with free CPU ≥ `$NPROC`, and the
-submitter printed `Submitted batch job <JOBID>`.
-ON FAIL: submission before a successful preflight is blocked (G3). If the
-partition or qos is rejected, retry with `runner.slurm.fallback_partitions` in
-order; then ask the user. Never invent a partition.
-
-### 7. Validate the finished log
-
-```bash
-cd "$WORKDIR/gaussian"
-grep -c "Normal termination of Gaussian" "$TITLE.log"
-grep -c "Optimization completed" "$TITLE.log"
-grep -c "Hirshfeld charges, spin densities, dipoles, and CM5 charges" "$TITLE.log"
-```
-
-CHECK: all three ≥ 1.
-ON FAIL: no `Normal termination` → read the slurm output and the last 40 lines of
-the log, report the Gaussian error, do not resubmit blindly. No
-`Optimization completed` → the geometry is not a stationary point; STOP and report.
-No CM5 block → `pop=Hirshfeld` was missing; the log is unusable.
-
-Then check the CM5 block sits at the OPTIMIZED geometry, not the starting one.
-Existence is not enough: Gaussian can print the population analysis at the first
-point and converge later, in which case all three checks above still pass while
-the charges belong to the input structure.
-
-```bash
-OPT_LINE=$(grep -n "Optimization completed" "$TITLE.log" | head -1 | cut -d: -f1)
-CM5_LINE=$(grep -n "Hirshfeld charges, spin densities, dipoles, and CM5 charges" "$TITLE.log" | tail -1 | cut -d: -f1)
-echo "OPT_LINE=$OPT_LINE CM5_LINE=$CM5_LINE"
-```
-
-CHECK: `CM5_LINE` is greater than `OPT_LINE`.
-ON FAIL: the CM5 block precedes convergence. Do not use it blindly — extract the
-final geometry and measure how far it moved from the job's input geometry:
-
-```bash
-python3 "$MOLAGENT_PKG_ROOT/skills/gaussian-parse-output/scripts/parse_output.py" \
-    "$TITLE.log" --write-geometry --geometry-format xyz \
-    --geometry-output /tmp/final.xyz --no-summary-file --quiet
-```
-
-If the maximum per-atom displacement is 0, both are the same structure and the
-charges are valid — report the measured number, do not just assert it. If it is
-non-zero, the charges are from the wrong geometry: run a separate single point
-with `pop=Hirshfeld` at the final geometry and use that log instead.
-
-Observed on a 470-atom PM6 trimer: `CM5_LINE=6313` vs `OPT_LINE=10614`, and the
-displacement measured 0.0000 A, so the log was usable. Every existing check had
-passed regardless.
-
-### 7b. Opt stalled on displacement with converged forces
-
-A system with long floppy sidechains can satisfy the force and energy criteria
-and never satisfy `Maximum Displacement`, because the sidechains slide on a flat
-surface at no energy cost. Observed on the same PM6 trimer: 510 steps over
-6 d 22 h, `Maximum Force` 13x below threshold, energy flat to 1e-10 Hartree, and
-`Maximum Displacement` oscillating 0.004–0.010 against a 0.0018 threshold with no
-trend. It would have consumed the whole walltime and produced nothing.
-
-Diagnose:
-
-```bash
-grep -E "Maximum Force|Maximum Displacement" "$TITLE.log" | tail -12
-grep "SCF Done" "$TITLE.log" | tail -5
-```
-
-When Force reads `YES`, Displacement reads `NO`, and the last SCF energies agree
-to ~1e-9 Hartree or better, the geometry is already a minimum and further tight
-steps will not converge it. Report that with the numbers and let the USER decide;
-never cancel a running job on your own initiative. If they choose a restart:
-
-```bash
-# 1. last geometry out of the stalled log
-python3 "$MOLAGENT_PKG_ROOT/skills/gaussian-parse-output/scripts/parse_output.py" \
-    "$TITLE.log" --write-geometry --geometry-format xyz \
-    --geometry-output "$WORKDIR/gaussian/last.xyz" --no-summary-file --quiet
-# 2. CHECK its element order still matches oligomer.mol2 — step 8 maps on that
-# 3. preserve the stalled run, then cancel the job
-mv "$TITLE.log" "${TITLE}_tight_STALLED.log"
-# scancel <the job id>
-# 4. rebuild with a relaxed criterion through the ROUTE override of step 4:
-#    ROUTE="M062X/6-31G(d) Opt=Loose pop=Hirshfeld"  STRUCT_IN=.../last.xyz
-```
-
-The PM6 restart converged in 1 step and 21 minutes with a measured geometry
-change of 0.0000 A, confirming the stall was the criterion and not the structure.
-
-CHECK: the restart log passes every step-7 gate, including the
-CM5-after-convergence line check.
-ON FAIL: do not loosen further. Report and ask.
-
-### 8. Extract and deliver
-
-**MOLECULE mode / extraction-only:**
-
-```bash
-cd "$WORKDIR"
-python3 "$DFTC/02_extract_cm5.py" gaussian/"$TITLE".log /tmp/q.$$
-python3 "$DFTC/00_make_gaussian_com.py" "$NAME.mol2" /tmp/ref.$$.com ref
-python3 "$DFTC/03_map_atoms.py" /tmp/ref.$$.com "$NAME.mol2" /tmp/map.$$
-python3 "$DFTC/04_apply_to_mol2.py" "$NAME.mol2" /tmp/q.$$ /tmp/map.$$ /tmp/out.$$.mol2 &&
-  mv /tmp/out.$$.mol2 "$NAME.mol2"; rm -f /tmp/q.$$ /tmp/ref.$$.com /tmp/map.$$
-```
-
-CHECK: `02_extract_cm5` reports the same atom count as the mol2;
-`03_map_atoms` reports `all elements match per-pair`; `04_apply_to_mol2` reports
-that many atoms patched with `total q` at most 1e-9 in magnitude, and its charge
-check (`lib/check_charges.py`) ends `VERDICT=PASS`: H positive, O and F negative,
-the molecule adding up to 0.
-ON FAIL `VERDICT=FAIL`: the patched file was quarantined and `$NAME.mol2` was not
-replaced. Wrong signs mean the CM5 charges landed on the wrong atoms (a bad map) —
-STOP and report the failed lines; never edit charges.
-ON FAIL: an atom-count or element-histogram mismatch means the log is not this
-molecule — STOP and report; never force the map.
-
-**POLYMER mode:**
-
-```bash
-cd "$WORKDIR"
-python3 "$SKILL_DIR/scripts/20_split_units.py" \
-    --oligomer gaussian/oligomer.mol2 \
-    --log      gaussian/"$TITLE".log \
-    --monomer  "$MONOMER.mol2" \
-    --head "$HEAD" --tail "$TAIL" --n-units "$N_UNITS" --regio ht \
-    --level "$LEVEL" \
-    --out "$MONOMER.charges.json" \
-    --write-monomer-mol2 "$MONOMER.mol2"
-```
-
-It groups the log's CM5 charges by the oligomer's `resid`, takes unit
-`(n+1)/2` as interior, unit 1 as head-terminal, unit n as tail-terminal, maps each
-unit's atoms back to monomer atom IDs, applies the normalization in Defaults,
-writes the sidecar, and fills the monomer mol2's column 9 with the interior set.
-
-CHECK: the script prints `interior_atoms=N-2`, `head_atoms=N-1`,
-`tail_atoms=N-1`, `sum_interior` at most 1e-9, `sum_head_plus_tail` at most 1e-9.
-ON FAIL: any per-unit atom count that disagrees with those three expected values
-means the oligomer was not built with `--regio ht` or HEAD/TAIL are wrong —
-STOP, report, and re-ask the user for HEAD/TAIL.
-
-### 9. Report
-
-State: the mode, the species actually calculated and its atom count, the level of
-theory, the deliverable paths, Σq of the mol2, and — in polymer mode — the three
-set sizes and `oligomer_n`. Say explicitly that no force field was produced and
-that `forcefield-opls` will overwrite these charges, so they must be copied back
-from the sidecar afterwards.
-
-CHECK: the report names every file written and no file that was not.
-
-### 10. Applying the sidecar to a built chain (called by other skills)
-
-```bash
-python3 "$SKILL_DIR/scripts/30_apply_sidecar.py" \
-    --sidecar "$MONOMER.charges.json" --target <built polymer .mol2 or .lmp> \
-    --n-units <chain length> --out <patched file>
-```
-
-It refuses to run when the target's `regio` or monomer atom count disagrees with
-the sidecar.
-
-CHECK: printed `patched=<all atoms>`, `total_q` at most 1e-6 in magnitude, and the
-charge check of the written file ends `VERDICT=PASS` (on `VERDICT=FAIL` the output
-was renamed `<out>.QUARANTINE`: report the failed lines, do not use it).
-ON FAIL: a count mismatch means the chain was not built from this monomer, or with
-a different regio — STOP; do not patch.
-
-## Defaults
-
-| item | default | override |
-|---|---|---|
-| method | `M062X` | confirmed with the user each run (step 4) |
-| basis | `6-31G(d)` | same |
-| job type | `Opt` | same |
-| population keyword | `pop=Hirshfeld` (the only source of CM5) | none — required |
-| solvation | gas phase | none |
-| charge / multiplicity | `0` / `1` | none — see Limits |
-| oligomer length | largest **odd** n with `n × monomer_atoms ≤ 250`, preferring the n whose total lands in 150–200; never below 3 | `--n-units` on `10_pick_oligomer.py` |
-| interior unit index | `(n+1)/2` | none |
-| regio / tacticity for the oligomer | `ht` / `iso` | none — `ht` is required for well-defined terminal sets |
-| MM relax before Gaussian, polymer mode | mandatory (step 3b) | none — a raw built oligomer diverges the SCF |
-| normalization | interior set → Σ = 0 exactly; head and tail sets → Σ(head)+Σ(tail) = 0 jointly, preserving their difference | none |
-| charge precision | 6 decimals | none |
-| `%nprocshared` / `%mem` | 64 / 160GB, asserted equal to the job's `--ntasks` / `--mem` | `NPROC` / `MEMGB` |
-| Gaussian route construction | `--job opt --method --basis --extra-route pop=Hirshfeld` | `ROUTE` env on `build_com.slurm` writes the route verbatim via `--job custom`; no validation (step 4) |
-| walltime | `runner.slurm.request_walltime_h` | `WALLTIME` |
-| Gaussian scratch | `cluster.scratch_dir` | none |
-| files left in `$WORKDIR` | the mol2 and, in polymer mode, the sidecar; everything Gaussian lives in `$WORKDIR/gaussian/` | none |
+| `pick --n-units <n>`, `--max-atoms <n>`, `--pref <lo> <hi>` | rule, 250, 150 200 | the oligomer length: the largest odd n with at most `--max-atoms` atoms, preferring a total inside `--pref` |
+| `com --method`, `--basis` | `M062X`, `6-31G(d)` | the level, after the user's answer of step 4 |
+| `com --nproc <n>`, `--memgb <gb>` | 64, 160 | `%nprocshared` and `%mem` of the input; the job takes them |
+| `com --route "<route>"` | — | the route written as given, unchecked; a restart such as `Opt=Loose` (references) |
+| `job --walltime <h:mm:ss>` | `runner.slurm.request_walltime_h` | the job's time limit |
+| `apply --com <com>` | — | the `.com` the log was run from, with `geom=connectivity`, when its atoms are not those of `<mol2>` in order |
+| `apply --target <file>` | — | a mol2 or LAMMPS data file of the same molecule to charge; repeat it |
+| `apply -o <out.mol2>` | `<mol2>` | write the charged mol2 elsewhere |
+| `split --level "<text>"`, `--write-monomer-mol2 <file>` | — | the level recorded in the sidecar; the monomer mol2 to write |
+| `split --regio`, `sidecar --regio` | `ht` | only `ht` |
+
+## Outputs
+
+| file | content |
+|---|---|
+| `<mol2>`, each `<target>` | the same file with the CM5 charges, total 0 at 6 decimals; every other field as it was |
+| `<file>.QUARANTINE` | a charged file that failed the charge check; `<file>` unchanged |
+| `<workdir>/gaussian/<title>.com`, `build_com.report`, `build_com.job.out` | the Gaussian input, the report of its job |
+| `<workdir>/gaussian/run_g16.slurm`, `<title>.log`, `<title>.slurm.out` | the Gaussian job (`GAUSS_SCRDIR` from `cluster.scratch_dir`), its log and output |
+| `<workdir>/<monomer>.charges.json` | the interior, head-terminal and tail-terminal sets by monomer atom id, with their provenance (`references/dft-charges.md`) |
+| `<workdir>/<monomer>.mol2` | the monomer with the interior set, each cap H with its terminal set's charge |
+| `<charged_chain>` | the chain: unit 1 head-terminal, units 2..n-1 interior, unit n tail-terminal |
 
 ## Limits
 
-- **Downstream force field: build polymers from the MONOMER, never from the
-  assembled chain.** `forcefield-opls` cross-checks molecular identity with
-  OpenBabel and RDKit, and the InChI library refuses molecules above ~1024 atoms
-  (`ERROR: Too many atoms [did you forget 'LargeMolecules' switch?]`). RDKit then
-  returns an empty InChI, the skill compares it against OpenBabel's valid string
-  and reports a bond-order mismatch that does not exist. Verified on a 1094-atom
-  PM6 7-mer: both toolkits agreed on the formula `C476H534F14O14S56`, yet the run
-  FAILED. Passing the monomer with `--head/--tail/--n-monomers` makes the skill
-  check identity on a small basis oligomer instead (3-mer, 470 atoms) and then
-  apply it to the full chain — which is how the working PTB7-Th 10-mer force
-  field was produced. There is no flag to skip that gate; do not look for one.
-
-- **Hirshfeld-CM5 only.** No ESP, Merz-Kollman, CHELPG or Mulliken path exists
-  here. `pop=Hirshfeld` is the only population keyword written.
-- **Net charge 0 only.** `02_extract_cm5.py` forces the sum to exactly zero, so an
-  ion would silently receive wrong charges. For a charged species: STOP.
-- **One species per run.** Never point this at a packed box or a multi-molecule
-  data file.
-- **`regio ht` only, in polymer mode.** Under `alt` or `random`, `flips[k]` varies
-  and the surviving cap H differs per unit, so interior / head / tail stop being
-  well defined. The sidecar records the regio and `30_apply_sidecar.py` refuses a
-  mismatch.
-- **The oligomer is a model, not the chain.** Charges come from an n-mer;
-  applying them to a much longer chain assumes the interior unit is converged with
-  respect to n. For a strongly conjugated backbone, say so when reporting.
-- **This skill produces no force field.** Bonded terms, LJ, atom types and masses
-  are `forcefield-opls`'s job, and it will overwrite the charge column — the
-  sidecar exists precisely so the charges can be restored afterwards.
-- **HEAD/TAIL come from the user.** Always. No fallback, no inference (RULE #3).
-- **Login node runs stdlib only.** Steps 1–3 and 8–10 are pure stdlib and
-  login-safe. Step 4 (`prepare_input.py`, numpy/networkx) and step 6 (Gaussian)
-  must go through the scheduler.
-
-## Failure modes
-
-| symptom | cause | action |
-|---|---|---|
-| `binaries.gaussian_module` unset | Gaussian module name not configured | STOP, ask the user for the module name, then `/molagent:doctor`. Never guess it |
-| `g16: command not found` in the slurm output | module not loaded on the compute node | check the `module load` line in `run_g16.slurm`; confirm the module name with the user |
-| `VERDICT=too_big` from `10_pick_oligomer.py` | monomer alone is above the budget | ask the user whether to truncate sidechains; do not silently use a trimer |
-| `VERDICT=too_small` | even a high odd n stays under 150 atoms | report it; the chosen n is still valid, just cheap |
-| `build_polymer.py` reports overlapping atoms | bad HEAD/TAIL, or a geometry that cannot tile | report verbatim; re-ask for HEAD/TAIL; never hand-edit the monomer |
-| `Status=REVIEW_REQUIRED` in step 4 | structure validator flagged the geometry | show the messages, ask the user before adding `--force` |
-| `%nprocshared` ≠ `--ntasks`, or `%mem` ≠ `--mem` | resources set in one file only | regenerate the `.com` with explicit `--nprocshared`/`--mem-gb`; never hand-edit |
-| no `Normal termination of Gaussian` | crash, walltime, or full scratch | read the slurm output; fix the cause before resubmitting |
-| no `Optimization completed` | Opt did not converge | STOP; the geometry is not a stationary point |
-| `CM5 header not found in <log>` | job ran without `pop=Hirshfeld` | regenerate the `.com`; that log cannot be used |
-| CM5 block line number is BELOW the `Optimization completed` line | Gaussian printed the population analysis at the first point | measure the input-to-final displacement (step 7). Zero → same structure, charges valid. Non-zero → rerun a single point with `pop=Hirshfeld` at the final geometry |
-| `Maximum Force` YES but `Maximum Displacement` NO for hundreds of steps | floppy sidechains sliding on a flat surface; the tight criterion is unreachable | step 7b: report the numbers, let the user decide, then restart from the last geometry with `ROUTE="... Opt=Loose ..."` |
-| `forcefield-opls` FAILED with `InChI mismatch` on a long chain, and `identity.txt` starts with `ERROR: Too many atoms` | the chain exceeds the ~1024-atom InChI limit, so RDKit returned an empty string | not a bond-order problem. Re-run `forcefield-opls` from the MONOMER with `--head/--tail/--n-monomers`; see Limits |
-| `SCF has not converged` + `Error termination via Lnk1e in l701.exe` | the oligomer geometry was not MM-relaxed; contacts near 1.3 A | do step 3b, then rebuild the `.com` from the relaxed coordinates. Do not reach for `SCF=XQC` first — the geometry is the cause |
-| `[molagent G4] partial polymer request: --n-monomers still missing` | a command carried `--head`/`--tail` without `--n-monomers` | the sizing and split scripts take `--head-id`/`--tail-id`; only `build_polymer.py` uses `--head`/`--tail`, and there all three flags must be present |
-| `ERROR: atom count mismatch` from `03_map_atoms.py` | log is a different molecule | STOP and report; never force the map |
-| `interior_atoms` ≠ N−2 | oligomer not built with `--regio ht`, or wrong HEAD/TAIL | STOP; rebuild the oligomer; re-ask for HEAD/TAIL |
-| `sum_interior` above 1e-9 | normalization did not run | bug in `20_split_units.py`; report, do not patch by hand |
-| `30_apply_sidecar.py` reports a regio mismatch | chain built with a different regio than the charges | rebuild the chain with `ht`, or recompute charges for that regio |
-| sidecar and monomer mol2 separated | the pair must travel together | the sidecar names `monomer_mol2` and its atom count; re-pair them before use |
+| cannot do | use instead |
+|---|---|
+| an ion, a radical, solvation, ESP, Merz-Kollman, CHELPG or Mulliken charges | — |
+| a force field (bonds, LJ, types) | forcefield-opls, then step 7 with `--target` |
+| a polymer of `--regio alt` or `random`, or a chain with its atoms in another order than polymer-builder writes | `--regio ht` |
+| a packed box or several molecules in one run | one molecule per run |
+| find HEAD and TAIL | the user gives them |

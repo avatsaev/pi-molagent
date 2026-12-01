@@ -26,7 +26,6 @@ Run `python3 pack.py --help` for the full flag list.
 """
 import argparse
 import os
-import shlex
 import shutil
 import subprocess
 import sys
@@ -848,29 +847,6 @@ def run_locally(args):
 #  SLURM dispatch path
 # ----------------------------------------------------------------------
 
-def preflight(account):
-    """The allocation and limits commands of cluster.preflight in molagent.json, with what they print."""
-    pf = (molagent_config.config().get('cluster') or {}).get('preflight') or {}
-    cmds = [pf[k] for k in ('allocation_cmd', 'limits_cmd')
-            if pf.get(k) and (account or '{account}' not in pf[k])]
-    if not cmds:
-        return
-    print(f"\n  HPC preflight:")
-    for c in cmds:
-        cmd = shlex.split(c.format(account=account, user=os.environ.get('USER', '')))
-        try:
-            r = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
-            print(f"  $ {' '.join(cmd)}")
-            for line in (r.stdout or '').splitlines():
-                print(f"    {line}")
-            if r.returncode != 0 and r.stderr:
-                print(f"    [stderr] {r.stderr.strip()}")
-        except FileNotFoundError:
-            print(f"  $ {' '.join(cmd)}  -- not found in PATH")
-        except subprocess.TimeoutExpired:
-            print(f"  $ {' '.join(cmd)}  -- timed out")
-
-
 def job_script(workdir, label, yaml_path, ntasks, mem, walltime):
     """The batch job that runs pack.py on the compute node: runner.slurm, cluster.module_load_cmd,
     cluster.extra_modules and binaries.lammps_module of molagent.json."""
@@ -934,7 +910,7 @@ def submit_via_slurm(args):
     print(f"  Wrote compute-node YAML (submit forced false): {yaml_path}")
 
     ntasks = args.ntasks or 8
-    preflight(molagent_config.slurm_defaults().get('account'))
+    molagent_runner.preflight(molagent_config.slurm_defaults().get('account'))
 
     slurm_script = os.path.join(workdir, f'submit_pack_{label}.slurm')
     with open(slurm_script, 'w') as fh:

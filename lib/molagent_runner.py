@@ -4,6 +4,7 @@ molagent_runner.py — SLURM / local / dry-run dispatch for molagent skills.
 Provides:
   render_slurm()   — fill {{ placeholders }} in a .slurm.tmpl file
   submit_slurm()   — render + sbatch and return job ID
+  preflight()      — run and print the cluster.preflight commands
   run_local()      — run a command locally (no SLURM)
   dispatch()       — unified interface that reads runner.mode from config
 """
@@ -115,6 +116,35 @@ def submit_slurm(
     if not match:
         raise RuntimeError(f"Could not parse job ID from sbatch output: {result.stdout!r}")
     return match.group(1)
+
+
+def preflight(account: str | None = None) -> None:
+    """
+    Run the allocation and limits commands of cluster.preflight in molagent.json
+    (allocation_cmd, limits_cmd; {account} and {user} filled in) and print what
+    they answer. Prints nothing when the config names none; a command that needs
+    {account} is skipped without one.
+    """
+    import shlex
+    pf = (config().get("cluster") or {}).get("preflight") or {}
+    cmds = [pf[k] for k in ("allocation_cmd", "limits_cmd")
+            if pf.get(k) and (account or "{account}" not in pf[k])]
+    if not cmds:
+        return
+    print("\n  HPC preflight:")
+    for c in cmds:
+        cmd = shlex.split(c.format(account=account, user=os.environ.get("USER", "")))
+        try:
+            r = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
+            print(f"  $ {' '.join(cmd)}")
+            for line in (r.stdout or "").splitlines():
+                print(f"    {line}")
+            if r.returncode != 0 and r.stderr:
+                print(f"    [stderr] {r.stderr.strip()}")
+        except FileNotFoundError:
+            print(f"  $ {' '.join(cmd)}  -- not found in PATH")
+        except subprocess.TimeoutExpired:
+            print(f"  $ {' '.join(cmd)}  -- timed out")
 
 
 # ─── Local execution ──────────────────────────────────────────────────────────
