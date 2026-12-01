@@ -53,36 +53,18 @@ from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
 
-ELEMENT_SYMBOLS = [
-    "", "H", "He", "Li", "Be", "B", "C", "N", "O", "F", "Ne",
-    "Na", "Mg", "Al", "Si", "P", "S", "Cl", "Ar", "K", "Ca",
-    "Sc", "Ti", "V", "Cr", "Mn", "Fe", "Co", "Ni", "Cu", "Zn",
-    "Ga", "Ge", "As", "Se", "Br", "Kr", "Rb", "Sr", "Y", "Zr",
-    "Nb", "Mo", "Tc", "Ru", "Rh", "Pd", "Ag", "Cd", "In", "Sn",
-    "Sb", "Te", "I", "Xe", "Cs", "Ba", "La", "Ce", "Pr", "Nd",
-    "Pm", "Sm", "Eu", "Gd", "Tb", "Dy", "Ho", "Er", "Tm", "Yb",
-    "Lu", "Hf", "Ta", "W", "Re", "Os", "Ir", "Pt", "Au", "Hg",
-    "Tl", "Pb", "Bi", "Po", "At", "Rn", "Fr", "Ra", "Ac", "Th",
-    "Pa", "U", "Np", "Pu", "Am", "Cm", "Bk", "Cf", "Es", "Fm",
-    "Md", "No", "Lr", "Rf", "Db", "Sg", "Bh", "Hs", "Mt", "Ds",
-    "Rg", "Cn", "Nh", "Fl", "Mc", "Lv", "Ts", "Og",
-]
-SYMBOL_TO_Z = {s: i for i, s in enumerate(ELEMENT_SYMBOLS) if s}
-SYMBOL_TO_Z.update({"X": 0, "Bq": 0})
+_SKILLS = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(_SKILLS / "structure-convert" / "scripts"))
+sys.path.insert(0, str(_SKILLS.parent / "lib"))
+import molio  # noqa: E402
+from molio import elements, fmt_qc, fmt_xyz  # noqa: E402
+from check_contacts import COVALENT  # noqa: E402  (covalent radii, angstrom)
 
-ATOMIC_MASSES = {
-    "H": 1.00784, "He": 4.00260, "Li": 6.94, "Be": 9.01218, "B": 10.81,
-    "C": 12.011, "N": 14.007, "O": 15.999, "F": 18.998, "Ne": 20.180,
-    "Na": 22.990, "Mg": 24.305, "Al": 26.982, "Si": 28.085, "P": 30.974,
-    "S": 32.06, "Cl": 35.45, "Ar": 39.948, "K": 39.098, "Ca": 40.078,
-    "Br": 79.904, "I": 126.904, "Fe": 55.845, "Ni": 58.693, "Cu": 63.546,
-    "Zn": 65.38, "Ag": 107.868, "Au": 196.967, "Hg": 200.592, "Pb": 207.2,
-}
 
-COVALENT_RADII = {
-    "H": 0.31, "C": 0.76, "N": 0.71, "O": 0.66, "F": 0.57,
-    "P": 1.07, "S": 1.05, "Cl": 1.02, "Br": 1.20, "I": 1.39, "Si": 1.11,
-}
+def atomic_mass(symbol: str) -> Optional[float]:
+    """Standard atomic weight of an element (molio); None for a dummy atom."""
+    m = elements.MASS.get(symbol)
+    return m if m else None
 
 
 @dataclass
@@ -145,17 +127,6 @@ def sanitize_name(name: str) -> str:
 def add_unique_note(notes: List[str], note: str) -> None:
     if note and note not in notes:
         notes.append(note)
-
-
-def normalize_symbol(symbol: str) -> str:
-    symbol = re.sub(r"\(.*\)", "", symbol.strip())
-    if symbol.lower() == "bq":
-        return "Bq"
-    if symbol.upper() == "X":
-        return "X"
-    if not symbol:
-        raise ValueError("Empty atom symbol.")
-    return symbol[0].upper() + symbol[1:].lower()
 
 
 def strip_route_prefix(route: str) -> str:
@@ -340,92 +311,21 @@ def parse_gaussian_input(path: Path) -> MoleculeData:
     charge, mult = int(m.group(1)), int(m.group(2))
     i += 1
 
-    atoms: List[Atom] = []
-    idx = 1
-    while i < len(lines):
-        line = lines[i]
-        if not line.strip():
-            i += 1
-            break
-        if line.lstrip().startswith(("!", "//")):
-            i += 1
-            continue
-        parts = line.split()
-        if len(parts) < 4:
-            break
-        sym = normalize_symbol(parts[0])
-        if sym not in SYMBOL_TO_Z:
-            raise ValueError(f"Unsupported or malformed atom symbol '{parts[0]}' in {path}.")
-        try:
-            x, y, z = float(parts[1]), float(parts[2]), float(parts[3])
-        except Exception:
-            break
-        atoms.append(Atom(sym, x, y, z, idx))
-        idx += 1
+    while i < len(lines) and lines[i].strip():  # the coordinate block ends at the first blank line
         i += 1
-
+    i += 1
     post_text = "\n".join(lines[i:]).strip("\n")
-    if not atoms:
-        raise ValueError(f"No Cartesian coordinates found in Gaussian input {path}.")
+    # a ghost atom (Bq) keeps its label: molio reads it as a dummy (X), which has no basis functions
+    atoms = [Atom(a.name if a.el == elements.DUMMY and a.name else a.el, a.x, a.y, a.z, k)
+             for k, a in enumerate(fmt_qc.read_gaussian_input(text, 1, str(path)).atoms, 1)]
     return MoleculeData(sanitize_name(path.stem), atoms, charge, mult, route, link0, title, post_text)
 
 
 def parse_xyz(path: Path) -> MoleculeData:
-    lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
-    if len(lines) < 2:
-        raise ValueError(f"XYZ file too short: {path}")
-    try:
-        nat = int(lines[0].split()[0])
-    except Exception as exc:
-        raise ValueError(f"First line of XYZ must be atom count: {path}") from exc
-    atoms: List[Atom] = []
-    for idx, line in enumerate(lines[2:2 + nat], start=1):
-        parts = line.split()
-        if len(parts) < 4:
-            raise ValueError(f"Bad XYZ coordinate line: {line}")
-        sym = normalize_symbol(parts[0])
-        if sym not in SYMBOL_TO_Z:
-            raise ValueError(f"Unsupported atom symbol '{parts[0]}' in {path}.")
-        atoms.append(Atom(sym, float(parts[1]), float(parts[2]), float(parts[3]), idx))
-    return MoleculeData(sanitize_name(path.stem), atoms, 0, 1, "", {}, lines[1].strip() or path.stem, "")
-
-
-def parse_orientation_blocks(text: str, orientation_name: str) -> List[List[Atom]]:
-    lines = text.splitlines()
-    blocks: List[List[Atom]] = []
-    for i, line in enumerate(lines):
-        if orientation_name.lower() not in line.lower():
-            continue
-        j = i + 1
-        dash_count = 0
-        while j < len(lines):
-            if re.match(r"\s*-{5,}\s*$", lines[j]):
-                dash_count += 1
-                if dash_count == 2:
-                    j += 1
-                    break
-            j += 1
-        atoms: List[Atom] = []
-        idx = 1
-        while j < len(lines):
-            if re.match(r"\s*-{5,}\s*$", lines[j]):
-                break
-            parts = lines[j].split()
-            if len(parts) >= 6:
-                try:
-                    atomic_num = int(parts[1])
-                    x, y, z = float(parts[3]), float(parts[4]), float(parts[5])
-                except Exception:
-                    j += 1
-                    continue
-                if atomic_num == 0:
-                    atoms.append(Atom("X", x, y, z, idx)); idx += 1
-                elif 0 < atomic_num < len(ELEMENT_SYMBOLS):
-                    atoms.append(Atom(ELEMENT_SYMBOLS[atomic_num], x, y, z, idx)); idx += 1
-            j += 1
-        if atoms:
-            blocks.append(atoms)
-    return blocks
+    """The first frame of an xyz file (molio)."""
+    m = fmt_xyz.read(molio.read_text(str(path)), 1, str(path))
+    atoms = [Atom(a.el, a.x, a.y, a.z, k) for k, a in enumerate(m.atoms, 1)]
+    return MoleculeData(sanitize_name(path.stem), atoms, 0, 1, "", {}, m.title or path.stem, "")
 
 
 def _looks_like_gaussian_output_not_route(line: str) -> bool:
@@ -479,23 +379,18 @@ def extract_route_from_output(text: str) -> str:
     return candidates[-1] if candidates else ""
 
 
-def parse_charge_mult_from_output(text: str) -> Tuple[int, int]:
-    matches = re.findall(r"Charge\s*=\s*([-+]?\d+)\s+Multiplicity\s*=\s*(\d+)", text)
-    if matches:
-        ch, mult = matches[-1]
-        return int(ch), int(mult)
-    return 0, 1
-
-
 def parse_gaussian_output(path: Path) -> MoleculeData:
-    text = path.read_text(encoding="utf-8", errors="replace").replace("\r\n", "\n").replace("\r", "\n")
-    blocks = (parse_orientation_blocks(text, "Standard orientation")
-              or parse_orientation_blocks(text, "Input orientation")
-              or parse_orientation_blocks(text, "Z-Matrix orientation"))
-    if not blocks:
+    """The last geometry, charge and multiplicity of a Gaussian output (molio), its route and link0."""
+    text = molio.read_text(str(path)).replace("\r\n", "\n").replace("\r", "\n")
+    try:
+        m = fmt_qc.read_gaussian_output(text, -1, str(path))
+    except ValueError:
         raise ValueError(f"No usable geometry found in Gaussian output {path}.")
-    charge, mult = parse_charge_mult_from_output(text)
-    return MoleculeData(sanitize_name(path.stem), blocks[-1], charge, mult, extract_route_from_output(text), parse_link0(text.splitlines()), f"{path.stem} final geometry", "")
+    atoms = [Atom(a.el, a.x, a.y, a.z, k) for k, a in enumerate(m.atoms, 1)]
+    charge = m.charge if m.charge is not None else 0
+    mult = m.mult if m.mult is not None else 1
+    return MoleculeData(sanitize_name(path.stem), atoms, charge, mult, extract_route_from_output(text),
+                        parse_link0(text.splitlines()), f"{path.stem} final geometry", "")
 
 
 def read_molecule(path_text: str) -> MoleculeData:
@@ -575,10 +470,10 @@ def infer_fragments_by_distance(mol: MoleculeData, scale: float = 1.25) -> List[
         if ra != rb:
             parent[rb] = ra
     for i, ai in enumerate(mol.atoms):
-        ri = COVALENT_RADII.get(ai.symbol, 0.85)
+        ri = COVALENT.get(ai.symbol.upper(), 0.85)
         for j in range(i + 1, n):
             aj = mol.atoms[j]
-            rj = COVALENT_RADII.get(aj.symbol, 0.85)
+            rj = COVALENT.get(aj.symbol.upper(), 0.85)
             d = math.sqrt((ai.x - aj.x)**2 + (ai.y - aj.y)**2 + (ai.z - aj.z)**2)
             if d <= scale * (ri + rj):
                 union(i, j)
@@ -599,7 +494,7 @@ def atoms_from_indices(mol: MoleculeData, indices: Sequence[int]) -> List[Atom]:
 
 
 def missing_masses(atoms: Sequence[Atom]) -> List[str]:
-    return sorted({a.symbol for a in atoms if a.symbol not in ATOMIC_MASSES})
+    return sorted({a.symbol for a in atoms if atomic_mass(a.symbol) is None})
 
 
 def center_of_atoms(atoms: Sequence[Atom], mode: str = "centroid") -> Tuple[float, float, float]:
@@ -612,7 +507,7 @@ def center_of_atoms(atoms: Sequence[Atom], mode: str = "centroid") -> Tuple[floa
         total = 0.0
         sx = sy = sz = 0.0
         for a in atoms:
-            m = ATOMIC_MASSES[a.symbol]
+            m = atomic_mass(a.symbol)
             total += m
             sx += m * a.x; sy += m * a.y; sz += m * a.z
         return sx / total, sy / total, sz / total
@@ -628,7 +523,7 @@ def norm_vec(v: Tuple[float, float, float]) -> Tuple[float, float, float]:
     return v[0]/n, v[1]/n, v[2]/n
 
 
-def parse_xyz_vector(text: str) -> Tuple[float, float, float]:
+def parse_direction_vector(text: str) -> Tuple[float, float, float]:
     parts = [float(x.strip()) for x in text.split(",")]
     if len(parts) != 3:
         raise ValueError("XYZ vector must be like 0,0,1")
@@ -943,10 +838,10 @@ def displaced_molecule(mol: MoleculeData, moving_indices: Sequence[int], directi
 
 def build_gic_center_lines(label: str, indices: Sequence[int], mode: str, mol: MoleculeData) -> List[str]:
     if mode == "mass":
-        missing = sorted({mol.atoms[i-1].symbol for i in indices if mol.atoms[i-1].symbol not in ATOMIC_MASSES})
+        missing = sorted({mol.atoms[i-1].symbol for i in indices if atomic_mass(mol.atoms[i-1].symbol) is None})
         if missing:
             raise ValueError("Cannot build mass-center GIC; missing atomic masses for: " + ", ".join(missing))
-        weights = [ATOMIC_MASSES[mol.atoms[i-1].symbol] for i in indices]
+        weights = [atomic_mass(mol.atoms[i-1].symbol) for i in indices]
         denom = sum(weights)
         x_terms = [f"X({i})*{w:.8g}" for i, w in zip(indices, weights)]
         y_terms = [f"Y({i})*{w:.8g}" for i, w in zip(indices, weights)]
@@ -1103,8 +998,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument("--extra-keyword", action="append", default=[])
     parser.add_argument("--charge", type=int)
     parser.add_argument("--multiplicity", type=int)
-    parser.add_argument("--mem", default="24GB")
-    parser.add_argument("--nprocshared", type=int, default=max(1, min(8, os.cpu_count() or 1)))
+    parser.add_argument("--mem", help="%%mem of every input, e.g. 32GB; the user gives it (required with --write)")
+    parser.add_argument("--nprocshared", type=int, help="%%nprocshared of every input; the user gives it (required with --write)")
     parser.add_argument("--no-nosymm", action="store_true", help="Do not automatically add NoSymm to relaxed/GIC scans.")
 
     parser.add_argument("--output-prefix")
@@ -1114,6 +1009,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument("--force", action="store_true")
 
     args = parser.parse_args(argv)
+    if args.write and (not args.mem or not args.nprocshared):
+        raise ValueError("--write needs --mem and --nprocshared: ask the user for the memory and the CPU count of the jobs.")
     if args.steps <= 0:
         raise ValueError("--steps must be positive.")
     if args.scan_mode in {"external-rigid", "external-relaxed", "auto-gic-relaxed"} and abs(args.step_size) <= 1.0e-14:
@@ -1222,7 +1119,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             cb = center_of_atoms(moving_atoms, "centroid")
             direction = norm_vec((cb[0]-ca[0], cb[1]-ca[1], cb[2]-ca[2]))
         elif args.direction == "xyz":
-            direction = parse_xyz_vector(args.direction_vector)
+            direction = parse_direction_vector(args.direction_vector)
         else:
             if not args.direction_atoms:
                 raise ValueError("--direction atom-pair requires --direction-atoms i,j")
