@@ -46,6 +46,7 @@ An explicit `--*-output` path is taken from the working directory.
 | `parse_termination(text)`, `parse_scf_energies(text)`, `parse_optimization(text)`, `parse_frequencies(text, scale)`, `parse_thermochemistry(text)`, `parse_orbital_energies(text, ...)`, `parse_dipole(text)`, `parse_polarizability(text)`, `parse_charges(text)`, `detect_common_errors(text)` | one value group of a log's text |
 | `cm5_rows(text)` | `[(index, symbol, CM5)]` of the last Hirshfeld/CM5 block and its CM5 total (dft-charges-v2) |
 | `choose_final_geometry(text)` | the last geometry (molio), its source, the block counts |
+| `log_source(path)` → `LogSource`, `log_template(src)` | a finished job as the start of the next one: the last geometry as given, charge and multiplicity, first route, `%chk`/`%mem`/`%nprocshared`, whether it optimized and ended normally; the log as a template input (gaussian-sp, gaussian-freq) |
 
 One Gaussian job per file: route, termination and orbitals are taken from the last occurrence, so concatenated
 jobs mix.

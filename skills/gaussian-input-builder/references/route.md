@@ -93,3 +93,16 @@ an empty line. Name `<title>.com` in `--out-dir`, `<title>` = `<name>_<job>`; an
 | `Element-specific basis/ECP was provided for element(s) not present in the structure` | an element the structure has |
 | `Basis/ECP file not found for <El>`, `--element-basis must look like Element=path` | the path or the form |
 | `Unknown --job '<word>'` | a job of the table |
+
+## For other skills
+
+`from gaussian_input import …` (`sys.path.insert(0, "$MOLAGENT_PKG_ROOT/skills/gaussian-input-builder/scripts")`):
+
+| function | gives |
+|---|---|
+| `com_text(link0, route, title, charge, multiplicity, atoms, blocks)`, `link0_lines(oldchk, chk, mem, nproc)`, `route_line(chunks)` | the text of an input (`title=None`: Geom=AllCheck, no title, charge or atoms) |
+| `read_gaussian_input(path)` → `GaussianInput`, `input_atoms(ginp)` | the parts of a `.com` (Link 0, route, title, charge and multiplicity, coordinate lines, blocks); its atoms by molio with the labels as written |
+| `split_route_tokens`, `strip_route_hash`, `normalize_route_prefix`, `has_job(route, word)`, `has_geom_check`, `has_geom_allcheck`, `has_guess_read`, `has_gen_basis`, `has_chkbasis`, `has_scrf_read`, `remove_job_tokens(tokens, patterns)`, `replace_method_basis`, `replace_basis_with_chkbasis` | the words of a route |
+| `has_scrf_read_lines`, `contains_basis_block`, `extract_scrf_read_blocks` | the blocks after the coordinates |
+| `resources(mem, nproc, write, *sources)` | `%mem`, `%nprocshared`: the user's, else the first source's (`%nproc` counts); none: a ValueError with `write` |
+| `checkpoint_reference_status(chk, base_dir)` | an old checkpoint: the name, where it was found, whether it exists |

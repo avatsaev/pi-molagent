@@ -91,7 +91,7 @@ Writes one single-point input `<new>.com` and checks Gaussian inputs as single p
 | option | default | meaning |
 |---|---|---|
 | `--optimized-output <log>`, `--template-input <com>`, `--no-auto-oldchk`, `--force-oldchk-from-output` | the log's route; checkpoint mode when the log's `.chk` exists | from a log |
-| `--oldchk <chk>`, `--geom-mode check|allcheck`, `--no-guess-read` | `check`, `Guess=Read` | from a checkpoint |
+| `--oldchk <chk>`, `--geom-mode check` or `allcheck`, `--no-guess-read` | `check`, `Guess=Read` | from a checkpoint |
 | `--optimized-input <com>` | — | from a `.com` with optimized coordinates |
 | `--input-com <com>`, `--no-related-output`, `--force-oldchk-from-input`, `--allow-input-coordinates` | a check; with `--write` the related log | a prepared input |
 | `--method`, `--basis` | the source's; `ChkBasis` from a checkpoint, `6-31G(d,p)` without a route | the level of theory |

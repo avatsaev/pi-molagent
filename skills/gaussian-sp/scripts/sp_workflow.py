@@ -16,16 +16,19 @@ import re
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Dict, List, Optional, Sequence, Tuple
+from typing import List, Optional, Sequence, Tuple
 
 _SKILLS = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_SKILLS / "structure-convert" / "scripts"))
 sys.path.insert(0, str(_SKILLS / "gaussian-input-builder" / "scripts"))
 sys.path.insert(0, str(_SKILLS / "gaussian-parse-output" / "scripts"))
 import molio  # noqa: E402
-from molio import fmt_qc  # noqa: E402
-from gaussian_input import com_text  # noqa: E402  (gaussian-input-builder's writer)
-import parse_output  # noqa: E402  (gaussian-parse-output's log reader)
+from gaussian_input import (  # noqa: E402  (gaussian-input-builder: the text of a Gaussian input)
+    GaussianInput, checkpoint_reference_status, com_text, contains_basis_block, extract_scrf_read_blocks,
+    has_gen_basis, has_geom_allcheck, has_geom_check, has_guess_read, has_job, has_scrf_read, has_scrf_read_lines,
+    input_atoms, is_gaussian_input_path, link0_lines, link0_value, normalize_route_prefix, read_gaussian_input,
+    remove_job_tokens, replace_basis_with_chkbasis, replace_method_basis, resources, split_route_tokens)
+from parse_output import LogSource, log_source, log_template  # noqa: E402  (gaussian-parse-output: the log)
 
 # Route job keywords that should not survive when converting a previous route
 # into a single-point route.
@@ -39,30 +42,6 @@ JOB_KEYWORD_PATTERNS = [
     r"^force$",
 ]
 
-SCRF_READ_RE = re.compile(r"scrf\s*=\s*\(([^)]*\bread\b[^)]*)\)", re.IGNORECASE)
-
-@dataclass
-class GaussianInput:
-    path: Path
-    link0: Dict[str, str]
-    route: str
-    title_lines: List[str]
-    charge_mult: Optional[Tuple[int, int]]
-    coordinates: List[str]
-    post_blocks: List[str]
-    raw_lines: List[str]
-
-
-@dataclass
-class GaussianOutputGeometry:
-    path: Path
-    atoms: List[Tuple[str, float, float, float]]
-    charge_mult: Optional[Tuple[int, int]]
-    optimization_completed: bool
-    normal_termination: bool
-    route: Optional[str] = None
-    link0: Dict[str, str] = field(default_factory=dict)
-
 
 @dataclass
 class SPCheckResult:
@@ -75,236 +54,21 @@ class SPCheckResult:
 
 # ----------------------------- basic parsing -----------------------------
 
-def strip_route_hash(route: str) -> str:
-    route = route.strip()
-    return re.sub(r"^#\s*[PNpnTt]*\s*", "", route).strip()
-
-
-def normalize_route_prefix(route: str, prefix: str = "#P") -> str:
-    body = strip_route_hash(route)
-    return f"{prefix} {body}".strip()
-
-
-def split_route_tokens(route: str) -> List[str]:
-    """Split a Gaussian route while preserving parenthesized groups."""
-    body = strip_route_hash(route)
-    tokens: List[str] = []
-    buf: List[str] = []
-    depth = 0
-    for ch in body:
-        if ch == "(":
-            depth += 1
-            buf.append(ch)
-        elif ch == ")":
-            depth = max(0, depth - 1)
-            buf.append(ch)
-        elif ch.isspace() and depth == 0:
-            if buf:
-                tokens.append("".join(buf))
-                buf = []
-        else:
-            buf.append(ch)
-    if buf:
-        tokens.append("".join(buf))
-    return tokens
-
-
-def is_gaussian_input_path(path: Path) -> bool:
-    return path.suffix.lower() in {".com", ".gjf", ".gau", ".inp"}
-
-
-def split_post_blocks(text: str) -> List[str]:
-    if not text.strip():
-        return []
-    return [b.strip() for b in re.split(r"\n\s*\n", text.strip()) if b.strip()]
-
-
-def read_gaussian_input(path: Path) -> GaussianInput:
-    """The sections of a Gaussian input: Link 0, route, title, charge and multiplicity, the coordinate lines as
-    written and the blocks after them; its atoms are read by molio when written (input_atoms)."""
-    lines = molio.read_text(str(path)).splitlines()
-    i = 0
-    link0: Dict[str, str] = {}
-
-    while i < len(lines) and lines[i].strip().startswith("%"):
-        line = lines[i].strip()
-        if "=" in line:
-            k, v = line[1:].split("=", 1)
-            link0[k.strip().lower()] = v.strip()
-        else:
-            link0[line[1:].strip().lower()] = ""
-        i += 1
-
-    while i < len(lines) and not lines[i].strip():
-        i += 1
-    if i >= len(lines) or not lines[i].lstrip().startswith("#"):
-        raise ValueError(f"Could not find Gaussian route section in {path}")
-
-    route_lines: List[str] = []
-    while i < len(lines) and lines[i].strip():
-        route_lines.append(lines[i].strip())
-        i += 1
-    route = " ".join(route_lines)
-
-    while i < len(lines) and not lines[i].strip():
-        i += 1
-
-    title_lines: List[str] = []
-    charge_mult: Optional[Tuple[int, int]] = None
-    coords: List[str] = []
-    post_blocks: List[str] = []
-
-    if has_geom_allcheck(route):
-        remaining = "\n".join(lines[i:]).strip()
-        post_blocks = split_post_blocks(remaining) if remaining else []
-        return GaussianInput(path, link0, route, title_lines, charge_mult, coords, post_blocks, lines)
-
-    while i < len(lines) and lines[i].strip():
-        title_lines.append(lines[i].rstrip())
-        i += 1
-    while i < len(lines) and not lines[i].strip():
-        i += 1
-
-    if i < len(lines):
-        m = re.fullmatch(r"\s*([+-]?\d+)\s+([1-9]\d*)\s*", lines[i])
-        if m:
-            charge_mult = (int(m.group(1)), int(m.group(2)))
-            i += 1
-
-    while i < len(lines) and lines[i].strip():
-        coords.append(lines[i].rstrip())
-        i += 1
-
-    remaining = "\n".join(lines[i:]).strip()
-    post_blocks = split_post_blocks(remaining) if remaining else []
-    return GaussianInput(path, link0, route, title_lines, charge_mult, coords, post_blocks, lines)
-
-
 # --------------------------- Gaussian output parsing ------------------------
 
-def read_final_geometry_from_gaussian_output(path: Path) -> GaussianOutputGeometry:
-    """The last geometry of a log as given (Input, else Z-Matrix, else Standard orientation), its charge and
-    multiplicity, first route and Link 0 (%chk, %mem, %nprocshared), read by gaussian-parse-output."""
-    text = molio.read_text(str(path))
-    lines = text.splitlines()
-    geom, _source, _counts = parse_output.choose_final_geometry(text)
-    if not geom:
-        raise ValueError(
-            f"Could not find a Standard orientation or Input orientation coordinate table in {path}. "
-            "Use --oldchk mode or provide an optimized Gaussian input with coordinates."
-        )
-    charge, mult = parse_output.parse_charge_multiplicity(text)
-    cards = parse_output.parse_route_cards(lines)
-    return GaussianOutputGeometry(
-        path=path,
-        atoms=[(a["symbol"], a["x"], a["y"], a["z"]) for a in geom],
-        charge_mult=(charge, mult) if charge is not None and mult is not None else None,
-        optimization_completed=any("Optimization completed" in line for line in lines),
-        normal_termination=any("Normal termination of Gaussian" in line for line in lines),
-        route=normalize_route_prefix(cards[0]) if cards else None,
-        link0={k: v for k, v in parse_output.parse_link0(text).items() if v},
-    )
-
-
-def output_template_from_log(gout: GaussianOutputGeometry) -> Optional[GaussianInput]:
-    if not gout.route:
-        return None
-    return GaussianInput(
-        path=gout.path,
-        link0=dict(gout.link0),
-        route=gout.route,
-        title_lines=[gout.path.stem],
-        charge_mult=gout.charge_mult,
-        coordinates=[],
-        post_blocks=[],
-        raw_lines=[],
-    )
-
-
 # ----------------------------- route checks -------------------------------
-
-def route_lower(route: str) -> str:
-    return strip_route_hash(route).lower()
-
-
-def has_opt(route: str) -> bool:
-    return any(re.fullmatch(r"opt(?:=.*|\(.*\))?", t.lower()) for t in split_route_tokens(route))
-
-
-def has_freq(route: str) -> bool:
-    return any(re.fullmatch(r"freq(?:=.*|\(.*\))?", t.lower()) for t in split_route_tokens(route))
-
 
 def has_explicit_sp(route: str) -> bool:
     return any(t.lower() == "sp" for t in split_route_tokens(route))
 
 
-def has_td(route: str) -> bool:
-    return any(re.fullmatch(r"td(?:=.*|\(.*\))?", t.lower()) for t in split_route_tokens(route))
-
-
-def has_nmr(route: str) -> bool:
-    return any(re.fullmatch(r"nmr(?:=.*|\(.*\))?", t.lower()) for t in split_route_tokens(route))
-
-
-def has_irc(route: str) -> bool:
-    return any(re.fullmatch(r"irc(?:=.*|\(.*\))?", t.lower()) for t in split_route_tokens(route))
-
-
-def has_force(route: str) -> bool:
-    return any(t.lower() == "force" for t in split_route_tokens(route))
-
-
-def has_geom_allcheck(route: str) -> bool:
-    return "geom=allcheck" in route_lower(route).replace(" ", "")
-
-
-def has_geom_check(route: str) -> bool:
-    compact = route_lower(route).replace(" ", "")
-    return "geom=check" in compact and "geom=allcheck" not in compact
-
-
-def has_guess_read(route: str) -> bool:
-    r = route_lower(route).replace(" ", "")
-    return "guess=read" in r or "guess=(read" in r
-
-
-def has_gen_basis(route: str) -> bool:
-    r = route_lower(route)
-    return "/gen" in r or "/genecp" in r
-
-
-def has_scrf_read(route: str) -> bool:
-    return SCRF_READ_RE.search(route) is not None
-
-
-def has_scrf_read_lines(blocks: Sequence[str]) -> bool:
-    for block in blocks:
-        if re.search(r"\bEps\s*=", block, re.IGNORECASE):
-            return True
-        if re.search(r"\bEpsInf\s*=", block, re.IGNORECASE):
-            return True
-        if re.search(r"\bSolvent\w*\s*=", block, re.IGNORECASE):
-            return True
-    return False
-
-
-def contains_basis_block(blocks: Sequence[str]) -> bool:
-    for block in blocks:
-        if "****" in block:
-            return True
-        if re.search(r"^\s*[A-Z][a-z]?\s+0\s*$", block, re.MULTILINE):
-            return True
-    return False
-
-
 def detect_job(route: str) -> str:
-    opt = has_opt(route)
-    freq = has_freq(route)
-    td = has_td(route)
-    nmr = has_nmr(route)
-    irc = has_irc(route)
-    force = has_force(route)
+    opt = has_job(route, "opt")
+    freq = has_job(route, "freq")
+    td = has_job(route, "td")
+    nmr = has_job(route, "nmr")
+    irc = has_job(route, "irc")
+    force = has_job(route, "force")
     checkpoint_geom = has_geom_allcheck(route) or has_geom_check(route)
     if opt and freq:
         return "optfreq"
@@ -395,48 +159,6 @@ def check_sp_input(ginp: GaussianInput, request: Optional[str] = None) -> SPChec
 
 
 # --------------------------- route construction ---------------------------
-
-def remove_job_tokens(tokens: Sequence[str]) -> List[str]:
-    out: List[str] = []
-    for tok in tokens:
-        low = tok.lower()
-        is_job = any(re.fullmatch(pat, low) for pat in JOB_KEYWORD_PATTERNS)
-        if not is_job:
-            out.append(tok)
-    return out
-
-
-def replace_method_basis(tokens: Sequence[str], method: Optional[str], basis: Optional[str]) -> List[str]:
-    if not method and not basis:
-        return list(tokens)
-    out: List[str] = []
-    replaced = False
-    for tok in tokens:
-        if not replaced and "/" in tok and not tok.startswith("/"):
-            old_method, old_basis = tok.split("/", 1)
-            out.append(f"{method or old_method}/{basis or old_basis}")
-            replaced = True
-        else:
-            out.append(tok)
-    if not replaced:
-        if not method:
-            raise ValueError("--basis was given but no method/basis token was found in the template route. Provide --method too.")
-        out.insert(0, f"{method}/{basis or 'ChkBasis'}")
-    return out
-
-
-def replace_basis_with_chkbasis(tokens: Sequence[str]) -> List[str]:
-    out: List[str] = []
-    replaced = False
-    for tok in tokens:
-        if not replaced and "/" in tok and not tok.startswith("/"):
-            method, _basis = tok.split("/", 1)
-            out.append(f"{method}/ChkBasis")
-            replaced = True
-        else:
-            out.append(tok)
-    return out
-
 
 def is_scrf_token(tok: str) -> bool:
     return tok.strip().lower().startswith("scrf")
@@ -536,7 +258,7 @@ def build_sp_route_from_template(
     args=None,
 ) -> str:
     tokens = split_route_tokens(route)
-    tokens = remove_job_tokens(tokens)
+    tokens = remove_job_tokens(tokens, JOB_KEYWORD_PATTERNS)
 
     # Apply user method/basis override before ChkBasis logic.
     user_overrode_level = bool(method or basis)
@@ -595,24 +317,6 @@ def build_sp_route_from_args(args, checkpoint_mode: bool = False) -> str:
 
 # ---------------------------- output builders -----------------------------
 
-def link0_value(ginp: Optional[GaussianInput], key: str, default: Optional[str] = None) -> Optional[str]:
-    if ginp and key.lower() in ginp.link0:
-        return ginp.link0[key.lower()]
-    return default
-
-
-def resources(args, *sources: Optional[GaussianInput]) -> Tuple[str, str]:
-    """%mem and %nprocshared: the user's (--mem, --nprocshared), else the first source (.com, log) that has them
-    (%nproc counts as %nprocshared). Missing: with --write a ValueError; a preview shows the option to give."""
-    mem = args.mem or next((v for g in sources if (v := link0_value(g, "mem"))), None)
-    nproc = args.nprocshared or next(
-        (v for g in sources if (v := link0_value(g, "nprocshared") or link0_value(g, "nproc"))), None)
-    missing = [opt for opt, v in (("--mem", mem), ("--nprocshared", nproc)) if not v]
-    if missing and args.write:
-        raise ValueError(f"%mem/%nprocshared: give {' and '.join(missing)} (not given, and the starting file has none).")
-    return str(mem or "(give --mem)"), str(nproc or "(give --nprocshared)")
-
-
 def default_sp_chk(old_or_input: Path) -> str:
     stem = old_or_input.stem
     stem = re.sub(r"_(opt|freq|optfreq|opt_freq|sp|singlepoint|single_point)$", "", stem, flags=re.IGNORECASE)
@@ -622,10 +326,6 @@ def default_sp_chk(old_or_input: Path) -> str:
 def output_path_from_source(src: Path, suffix: str = "_sp.com") -> Path:
     stem = re.sub(r"_(opt|freq|optfreq|opt_freq|sp|singlepoint|single_point)$", "", src.stem, flags=re.IGNORECASE)
     return src.with_name(f"{stem}{suffix}")
-
-
-def extract_scrf_read_blocks(blocks: Sequence[str]) -> List[str]:
-    return [b for b in blocks if has_scrf_read_lines([b])]
 
 
 def build_extra_read_blocks(args) -> List[str]:
@@ -639,17 +339,6 @@ def build_extra_read_blocks(args) -> List[str]:
     if lines:
         blocks.append("\n".join(lines))
     return blocks
-
-
-def input_atoms(ginp: GaussianInput) -> List[Tuple[str, float, float, float]]:
-    """The atoms of a .com as molio reads them, each with its label as written (Bq, O1, C(Fragment=1), 6)."""
-    mol = fmt_qc.read_gaussian_input("\n".join(ginp.raw_lines), 1, str(ginp.path))
-    return [(a.name or a.el, a.x, a.y, a.z) for a in mol.atoms]
-
-
-def link0_lines(oldchk: Optional[str], chk: str, mem: str, nproc: str) -> List[Tuple[str, str]]:
-    pairs = [("OldChk", oldchk), ("chk", chk), ("mem", mem), ("nprocshared", nproc)]
-    return [(k, v) for k, v in pairs if v]
 
 
 def assemble_coordinate_input(chk, mem, nproc, route, title, charge_mult, atoms, post_blocks) -> str:
@@ -680,7 +369,7 @@ def build_from_optimized_input(ginp: GaussianInput, args) -> str:
         args=args,
     )
     chk = args.chk or default_sp_chk(ginp.path)
-    mem, nproc = resources(args, ginp)
+    mem, nproc = resources(args.mem, args.nprocshared, args.write, ginp)
     title = args.title or ((ginp.title_lines[0] + " single point") if ginp.title_lines else f"{ginp.path.stem}_sp")
     charge_mult = args.charge_mult or ginp.charge_mult
     if charge_mult is None:
@@ -690,21 +379,6 @@ def build_from_optimized_input(ginp: GaussianInput, args) -> str:
     if has_scrf_read(route):
         post_blocks.extend(build_extra_read_blocks(args))
     return assemble_coordinate_input(chk, mem, nproc, route, title, charge_mult, input_atoms(ginp), post_blocks)
-
-
-def checkpoint_reference_status(chk_text: str, base_dir: Path) -> Tuple[str, Path, bool]:
-    chk_ref = str(chk_text).strip()
-    chk_path = Path(chk_ref)
-    if not chk_path.is_absolute():
-        # Prefer relative to output/log directory; also check current directory.
-        candidate = base_dir / chk_path
-        exists = candidate.exists() or chk_path.exists()
-        if candidate.exists():
-            return chk_ref, candidate, True
-        if chk_path.exists():
-            return chk_ref, chk_path, True
-        return chk_ref, candidate, exists
-    return chk_ref, chk_path, chk_path.exists()
 
 
 def build_from_oldchk(oldchk: Path, template: Optional[GaussianInput], args, log: Optional[GaussianInput] = None) -> str:
@@ -734,7 +408,7 @@ def build_from_oldchk(oldchk: Path, template: Optional[GaussianInput], args, log
         post_blocks.extend(build_extra_read_blocks(args))
 
     new_chk = args.chk or default_sp_chk(oldchk)
-    mem, nproc = resources(args, template, log)
+    mem, nproc = resources(args.mem, args.nprocshared, args.write, template, log)
     return assemble_checkpoint_input(
         oldchk=str(oldchk),
         chk=new_chk,
@@ -748,8 +422,8 @@ def build_from_oldchk(oldchk: Path, template: Optional[GaussianInput], args, log
     )
 
 
-def build_from_optimized_output(gout: GaussianOutputGeometry, template: Optional[GaussianInput], args) -> str:
-    log = output_template_from_log(gout)
+def build_from_optimized_output(gout: LogSource, template: Optional[GaussianInput], args) -> str:
+    log = log_template(gout)
     effective_template = template or log
     if effective_template:
         route = build_sp_route_from_template(
@@ -776,14 +450,14 @@ def build_from_optimized_output(gout: GaussianOutputGeometry, template: Optional
 
     chk = args.chk or default_sp_chk(gout.path)
     title = args.title or f"{gout.path.stem} single point from final optimized geometry"
-    mem, nproc = resources(args, template, log)
+    mem, nproc = resources(args.mem, args.nprocshared, args.write, template, log)
     return assemble_coordinate_input(chk, mem, nproc, route, title, charge_mult, gout.atoms, post_blocks)
 
 
-def build_from_optimized_output_auto(gout: GaussianOutputGeometry, template: Optional[GaussianInput], args) -> str:
+def build_from_optimized_output_auto(gout: LogSource, template: Optional[GaussianInput], args) -> str:
     """Build a SP input from output, preferring %OldChk when usable."""
     notes: List[str] = []
-    log = output_template_from_log(gout)
+    log = log_template(gout)
     effective_template = template or log
 
     oldchk_text: Optional[str] = None
@@ -862,7 +536,7 @@ def build_auto_from_prepared_input(ginp: GaussianInput, args) -> Tuple[Optional[
 
     if related_output:
         notes.append(f"Related Gaussian output found: {related_output}")
-        gout = read_final_geometry_from_gaussian_output(related_output)
+        gout = log_source(related_output)
         if not gout.optimization_completed:
             notes.append("WARNING: related output does not contain 'Optimization completed'. Be careful using its final geometry for SP.")
         if not gout.normal_termination:
@@ -1013,7 +687,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             return 0
 
         if args.optimized_output:
-            gout = read_final_geometry_from_gaussian_output(Path(args.optimized_output))
+            gout = log_source(Path(args.optimized_output))
             template = read_gaussian_input(Path(args.template_input)) if args.template_input else None
             text = build_from_optimized_output_auto(gout, template, args)
             out = Path(args.output) if args.output else output_path_from_source(Path(args.optimized_output).with_suffix(".com"))

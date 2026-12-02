@@ -29,6 +29,7 @@ import json
 import math
 import re
 import sys
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
@@ -38,7 +39,7 @@ sys.path.insert(0, str(_SKILLS / "gaussian-input-builder" / "scripts"))
 import molio  # noqa: E402
 from molio import elements, fmt_qc, fmt_xyz  # noqa: E402
 from molio.model import Atom as MolioAtom, Structure  # noqa: E402
-from gaussian_input import com_text  # noqa: E402  (gaussian-input-builder's writer)
+from gaussian_input import GaussianInput, com_text, normalize_route_prefix  # noqa: E402  (gaussian-input-builder)
 
 
 HARTREE_TO_EV = 27.211386245988
@@ -246,6 +247,53 @@ def choose_final_geometry(text: str) -> Tuple[Optional[List[Dict[str, Any]]], Op
     geom = [{"center": k, "atomic_number": elements.Z.get(a.el, 0), "atomic_type": 0, "symbol": a.el,
              "x": a.x, "y": a.y, "z": a.z} for k, a in enumerate(m.atoms, 1)]
     return geom, source, counts
+
+
+@dataclass
+class LogSource:
+    """A finished job as the start of the next one: the last geometry as given, its charge and multiplicity,
+    the first route, Link 0 (%chk, %mem, %nprocshared) and whether it optimized and ended normally."""
+    path: Path
+    atoms: List[Tuple[str, float, float, float]]
+    orientation: str
+    charge_mult: Optional[Tuple[int, int]]
+    optimization_completed: bool
+    normal_termination: bool
+    route: Optional[str] = None
+    link0: Dict[str, str] = field(default_factory=dict)
+
+
+def log_source(path: Path) -> LogSource:
+    """The LogSource of a Gaussian log; ValueError when it holds no orientation block."""
+    text = molio.read_text(str(path))
+    lines = text.splitlines()
+    geom, source, _counts = choose_final_geometry(text)
+    if not geom:
+        raise ValueError(
+            f"Could not find a Standard orientation or Input orientation coordinate table in {path}. "
+            "Use --oldchk mode or provide an optimized Gaussian input with coordinates."
+        )
+    charge, mult = parse_charge_multiplicity(text)
+    cards = parse_route_cards(lines)
+    return LogSource(
+        path=path,
+        atoms=[(a["symbol"], a["x"], a["y"], a["z"]) for a in geom],
+        orientation=next(head.rstrip(":") for head, label in ORIENTATIONS if label == source),
+        charge_mult=(charge, mult) if charge is not None and mult is not None else None,
+        optimization_completed=any("Optimization completed" in line for line in lines),
+        normal_termination=any("Normal termination of Gaussian" in line for line in lines),
+        route=normalize_route_prefix(cards[0]) if cards else None,
+        link0={k: v for k, v in parse_link0(text).items() if v},
+    )
+
+
+def log_template(src: LogSource) -> Optional[GaussianInput]:
+    """The log as a template input (route, Link 0, charge and multiplicity, title = the log's stem); None
+    without a route."""
+    if not src.route:
+        return None
+    return GaussianInput(path=src.path, link0=dict(src.link0), route=src.route, title_lines=[src.path.stem],
+                         charge_mult=src.charge_mult, coordinates=[], post_blocks=[], raw_lines=[])
 
 
 def parse_scf_energies(text: str) -> List[Dict[str, Any]]:
