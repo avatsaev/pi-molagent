@@ -1,44 +1,15 @@
 #!/usr/bin/env python3
-"""
-Step 4-2: Analyze, compare, and extract optimized-state energies from Gaussian TDDFT/TDA output files.
+"""tddft_analysis.py -- reads finished Gaussian TDDFT/TDA logs and writes their excited-state tables, UV/Vis spectra
+and plots (single mode), tables and overlays of several logs (--compare LABEL=log), and the energies of optimized
+excited states with adiabatic excitation energies against a ground-state reference (--excited-opt LABEL=log,
+--gs-reference log).
 
-Main single-file tasks
-----------------------
-1. Detect whether the Gaussian output is vertical TDDFT/TDA, TDDFT/TDA Opt,
-   TDDFT/TDA Freq, or TDDFT/TDA Opt Freq.
-2. Parse singlet, triplet, or mixed excited-state outputs.
-3. Save compact state summaries with excitation energies, wavelengths,
-   oscillator strengths, and dominant orbital transitions.
-4. Optionally save transition electric dipole, magnetic dipole, and rotatory
-   strength summaries.
-5. Optionally build UV/Vis stick and broadened spectra from singlet states only,
-   with energy-domain and wavelength-domain data/plots.
-
-Comparison tasks
-----------------
-Use repeated --compare LABEL=logfile arguments to compare functionals, basis sets,
-solvents, or any other user-defined labels, e.g.
-
-    python 4-2_tddft_analysis_v5.py \
-      --compare B3LYP=b3lyp.log \
-      --compare wB97XD=wb97xd.log \
-      --compare M062X=m062x.log \
-      --compare-mode both --uvvis --plot
-
-The labels are general.  They may be functionals (B3LYP, wB97XD), solvents
-(gas, methanol), basis sets, or any user-defined comparison names.
-
-Notes
------
-- Orbital contribution percentages are estimated as coeff^2 * factor * 100.
-  For closed-shell TDDFT/TDA output, factor=2 is the usual practical convention
-  used here by default, because alpha and beta excitations are paired.
-- UV/Vis spectra are generated from singlet states only. Triplet states are
-  summarized but not used for ordinary electric-dipole UV/Vis spectra.
-- The broadened spectrum is a plotting/post-processing model. Gaussian prints
-  discrete excitation energies and oscillator strengths; the smooth spectrum is
-  produced by convolution/broadening.
-"""
+The job type, TD/TDA keyword and manifold come from the last TD/TDA route of the log; the states, their orbital
+transitions and the transition-property tables from its last TD step ('Excitation energies and oscillator
+strengths:'); an excited-state total energy from 'Total Energy, E(TD-HF/TD-DFT)' or 'E(CIS/TDA)'. Orbital
+percentages are coeff^2 * factor * 100 (factor 2: paired alpha and beta excitations of a closed shell). UV/Vis
+spectra are broadened from the singlet states only. The SCF energies and the optimization status are read by
+gaussian-parse-output. It never runs Gaussian."""
 
 from __future__ import annotations
 
@@ -50,12 +21,23 @@ import re
 import sys
 from dataclasses import dataclass, asdict, field
 from pathlib import Path
-from typing import Dict, Iterable, List, Optional, Sequence, Tuple
+from typing import Dict, List, Optional, Sequence, Tuple
+
+_SKILLS = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(_SKILLS / "structure-convert" / "scripts"))
+sys.path.insert(0, str(_SKILLS / "gaussian-input-builder" / "scripts"))
+sys.path.insert(0, str(_SKILLS / "gaussian-parse-output" / "scripts"))
+import parse_output  # noqa: E402  (gaussian-parse-output: SCF energies, optimization status, reading a log)
 
 EV_NM = 1239.8419843320026  # eV*nm
-HARTREE_TO_EV = 27.211386245988
+HARTREE_TO_EV = parse_output.HARTREE_TO_EV
 HARTREE_TO_KCALMOL = 627.5094740631
 FLOAT_RE = r"[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[DEde][-+]?\d+)?"
+TD_STEP = "Excitation energies and oscillator strengths:"
+OPT_NOT_DONE = ("The optimization did not complete (no 'Optimization completed' line): the states are those of its "
+                "last step, not of an optimized geometry.")
+GS_OPT_NOT_DONE = ("The ground-state optimization did not complete (no 'Optimization completed' line): its last SCF "
+                   "energy is not that of an optimized geometry.")
 ALLOW_OVERWRITE = False
 
 
@@ -135,47 +117,37 @@ def strip_route_prefix(route: str) -> str:
     return re.sub(r"^\s*#\s*[PNTHpnth]*\b\s*", "", route.strip()).strip()
 
 
-def split_route_tokens(route_body: str) -> List[str]:
-    text = strip_route_prefix(route_body)
-    tokens: List[str] = []
-    cur: List[str] = []
-    depth = 0
-    for ch in text:
-        if ch == "(":
-            depth += 1
-            cur.append(ch)
-        elif ch == ")":
-            depth = max(0, depth - 1)
-            cur.append(ch)
-        elif ch.isspace() and depth == 0:
-            if cur:
-                tokens.append("".join(cur))
-                cur = []
+def join_route_echo(raw_lines: Sequence[str]) -> str:
+    """The route of an echo block: Gaussian prints it after a one-column margin in lines of 70 characters cut
+    anywhere, so a 70-character line goes on in the next line without a space; other line ends are a space. An
+    archive line that starts with the route ends at the archive separator, a backslash."""
+    text, prev = "", None
+    for raw in raw_lines:
+        body = raw[1:] if raw.startswith(" ") else raw
+        if prev is None:
+            text = body
+        elif len(prev) == 70:
+            text += body
         else:
-            cur.append(ch)
-    if cur:
-        tokens.append("".join(cur))
-    return tokens
+            text = text.rstrip() + " " + body.strip()
+        prev = body
+    return text.split("\\", 1)[0].strip()
 
 
 def extract_route(text: str) -> Optional[str]:
-    """Extract the most relevant Gaussian route from a log.
-
-    In multi-job logs (for example GS Opt followed by TDDFT), prefer the last
-    route containing TD/TDA.  This avoids labeling a TDDFT output as a plain Opt
-    job just because the optimization route appeared first.
-    """
+    """The route of the log, written '# <body>': in a log of several jobs (a GS Opt, then a TD job) the last route
+    with a TD/TDA option, else the last route."""
     lines = text.splitlines()
     candidates: List[str] = []
     td_candidates: List[str] = []
     for i, line in enumerate(lines):
         if not line.lstrip().startswith("#"):
             continue
-        block = [line.strip()]
+        block = [line]
         depth = line.count("(") - line.count(")")
         j = i + 1
         while j < len(lines):
-            nxt = lines[j].rstrip()
+            nxt = lines[j]
             if not nxt.strip():
                 break
             if nxt.lstrip().startswith("#"):
@@ -184,10 +156,10 @@ def extract_route(text: str) -> Optional[str]:
                 break
             if depth <= 0 and re.match(r"\s*-{5,}\s*$", nxt):
                 break
-            block.append(nxt.strip())
+            block.append(nxt)
             depth += nxt.count("(") - nxt.count(")")
             j += 1
-        route = " ".join(block)
+        route = join_route_echo(block)
         body = strip_route_prefix(route)
         if re.match(r"^\d+/", body):
             continue
@@ -270,13 +242,23 @@ def parse_float(text: str) -> float:
     return float(text.replace("D", "E").replace("d", "E"))
 
 
+def td_step_starts(lines: Sequence[str]) -> List[int]:
+    """The line numbers of the 'Excitation energies and oscillator strengths:' headers, one per TD step."""
+    return [i for i, line in enumerate(lines) if TD_STEP in line]
+
+
 def parse_excited_states(
     text: str,
     homo_index: Optional[int],
     lumo_index: Optional[int],
     transition_factor: float,
 ) -> List[ExcitedState]:
+    """The states of the last TD step (from its header on); a log without the header: every Excited State block,
+    the last one of each state number."""
     lines = text.splitlines()
+    starts = td_step_starts(lines)
+    if starts:
+        lines = lines[starts[-1]:]
     all_states: List[ExcitedState] = []
     family_counts = {"Singlet": 0, "Triplet": 0, "Unknown": 0}
     flt = FLOAT_RE
@@ -289,7 +271,7 @@ def parse_excited_states(
         flags=re.IGNORECASE,
     )
     trans_re = re.compile(rf"^\s*(\d+)\s*(->|<-)\s*(\d+)\s+({flt})")
-    total_energy_re = re.compile(rf"Total\s+Energy,\s+E\(TD[-A-Z/]*\)\s*=\s*({flt})", flags=re.IGNORECASE)
+    total_energy_re = re.compile(rf"Total\s+Energy,\s+E\((?:TD|CIS)[-A-Z/]*\)\s*=\s*({flt})", flags=re.IGNORECASE)
 
     i = 0
     while i < len(lines):
@@ -341,9 +323,7 @@ def parse_excited_states(
             i += 1
         all_states.append(st)
 
-    # For TD optimizations, Gaussian may print repeated blocks during the run.
-    # Prefer the final complete block by Gaussian state number when duplicates exist.
-    # This keeps vertical outputs unchanged.
+    # Repeated blocks (only in a log without the TD-step header): the last block of each state number.
     latest_by_number: Dict[int, ExcitedState] = {}
     for st in all_states:
         latest_by_number[st.gaussian_state] = st
@@ -413,7 +393,12 @@ def parse_numeric_table(lines: Sequence[str], start_idx: int, kind: str) -> Dict
 
 
 def parse_transition_property_blocks(text: str) -> Tuple[Dict[int, Dict[str, float]], Dict[int, Dict[str, float]], Dict[int, Dict[str, float]], Dict[int, Dict[str, float]]]:
+    """The transition dipole and rotatory-strength tables of the last TD step: Gaussian prints them before that
+    step's header, after the header of the step before."""
     lines = text.splitlines()
+    starts = td_step_starts(lines)
+    if len(starts) > 1:
+        lines = lines[starts[-2] + 1:]
     electric: Dict[int, Dict[str, float]] = {}
     magnetic: Dict[int, Dict[str, float]] = {}
     rot_v: Dict[int, Dict[str, float]] = {}
@@ -433,13 +418,14 @@ def parse_transition_property_blocks(text: str) -> Tuple[Dict[int, Dict[str, flo
     return electric, magnetic, rot_v, rot_l
 
 
-def parse_last_scf_energy_hartree(path_or_text: str) -> Optional[float]:
-    """Return the last SCF Done energy from a Gaussian output/text."""
-    text = Path(path_or_text).read_text(encoding="utf-8", errors="replace") if Path(str(path_or_text)).exists() else str(path_or_text)
-    matches = re.findall(rf"SCF\s+Done:\s+E\([^)]*\)\s*=\s*({FLOAT_RE})", text, flags=re.IGNORECASE)
-    if not matches:
-        return None
-    return parse_float(matches[-1])
+def gs_reference_energy(text: str) -> Tuple[Optional[float], List[str]]:
+    """The last SCF Done energy of a ground-state reference log (gaussian-parse-output), and its warning: an Opt
+    route without 'Optimization completed'."""
+    scf = parse_output.parse_scf_energies(text)
+    route = extract_route(text)
+    has_opt = bool(route and re.search(r"\bopt\b|\boptfreq\b", strip_route_prefix(route).lower()))
+    unfinished = has_opt and not parse_output.parse_optimization(text)["optimization_completed"]
+    return (scf[-1]["energy_hartree"] if scf else None), ([GS_OPT_NOT_DONE] if unfinished else [])
 
 
 def parse_td_root_from_route(route: Optional[str]) -> Tuple[Optional[str], Optional[int]]:
@@ -504,13 +490,13 @@ def parse_excited_opt_items(items: Optional[Sequence[str]]) -> Dict[str, Path]:
         if label in out:
             raise ValueError(f"Duplicate excited-opt label: {label}")
         if not path.exists():
-            raise FileNotFoundError(path)
+            raise FileNotFoundError(f"file not found: {path}")
         out[label] = path
     return out
 
 
 def analyze_tddft_output(path: Path, transition_factor: float, min_percent: float, include_all: bool) -> TDDFTAnalysis:
-    text = path.read_text(encoding="utf-8", errors="replace")
+    text = parse_output.read_text(path)
     route = extract_route(text)
     job_type, td_keyword, manifold = detect_job_type(route)
     alpha, beta = parse_electron_counts(text)
@@ -529,6 +515,8 @@ def analyze_tddft_output(path: Path, transition_factor: float, min_percent: floa
         warnings.append("Open-shell output detected (alpha electrons != beta electrons); HOMO/LUMO labels use alpha-electron indexing and should be checked manually.")
     if any(st.family == "Triplet" for st in states) and not any(st.family == "Singlet" for st in states):
         warnings.append("Triplet-only output detected; ordinary UV/Vis spectrum will not be generated unless singlet states are present.")
+    if job_type in ("td_opt", "td_optfreq") and not parse_output.parse_optimization(text)["optimization_completed"]:
+        warnings.append(OPT_NOT_DONE)
     return TDDFTAnalysis(
         file=str(path),
         route=route,
@@ -587,6 +575,8 @@ def build_uvvis_spectrum(
         raise ValueError("Energy grid maximum must be larger than minimum.")
     if step <= 0:
         raise ValueError("Energy grid step must be positive.")
+    if hwhm <= 0:
+        raise ValueError("Peak half-width --hwhm-ev must be positive.")
     n = int(math.floor((e_max - e_min) / step)) + 1
     profile = gaussian_profile if line_shape.lower() == "gaussian" else lorentzian_profile
     spectrum = []
@@ -800,7 +790,7 @@ def parse_compare_items(items: Optional[Sequence[str]]) -> Dict[str, Path]:
             raise ValueError(f"Empty comparison label in: {item}")
         p = Path(path.strip())
         if not p.exists():
-            raise FileNotFoundError(p)
+            raise FileNotFoundError(f"file not found: {p}")
         if label in out:
             raise ValueError(f"Duplicate comparison label: {label}")
         out[label] = p
@@ -1216,6 +1206,7 @@ def write_excited_opt_summaries(
     prefix: str,
     opt_analyses: Dict[str, TDDFTAnalysis],
     gs_reference: Optional[Path],
+    gs_energy: Optional[float],
     min_percent: float,
     include_all: bool,
 ) -> List[str]:
@@ -1236,6 +1227,8 @@ def write_excited_opt_summaries(
             continue
         if st.total_td_energy_hartree is None:
             warning = "missing_TD_total_energy"
+        elif OPT_NOT_DONE in analysis.warnings:
+            warning = "optimization_not_completed"
         orb = dominant_orbital_plain(st, min_percent, include_all) or "NA"
         e_td = f"{st.total_td_energy_hartree:.10f}" if st.total_td_energy_hartree is not None else "NA"
         lines.append(
@@ -1245,7 +1238,6 @@ def write_excited_opt_summaries(
     write_text_file(p, "\n".join(lines) + "\n")
     written.append(str(p))
 
-    gs_energy = parse_last_scf_energy_hartree(str(gs_reference)) if gs_reference else None
     if gs_reference:
         p = Path(f"{prefix}_adiabatic_energy_summary.dat")
         lines = ["# label optimized_state E_ES_opt_Ha E_GS_opt_Ha E_ad_Ha E_ad_eV E_ad_kcalmol source_file gs_reference"]
@@ -1281,11 +1273,11 @@ def run_excited_opt(args: argparse.Namespace) -> int:
     if args.adiabatic and not args.gs_reference:
         raise ValueError("--adiabatic requires --gs-reference.")
     items = parse_excited_opt_items(args.excited_opt)
-    # Allow a normal positional TD-Opt logfile to be included as one optimized-state file.
+    # A positional TD-Opt logfile is the one optimized-state file.
     if args.logfile and not items:
         path = Path(args.logfile)
         if not path.exists():
-            raise FileNotFoundError(path)
+            raise FileNotFoundError(f"file not found: {path}")
         label = args.opt_label or "optimized_state"
         items[label] = path
     if not items:
@@ -1294,14 +1286,15 @@ def run_excited_opt(args: argparse.Namespace) -> int:
     prefix = args.output_prefix or "excited_opt"
     gs = Path(args.gs_reference) if args.gs_reference else None
     if gs and not gs.exists():
-        raise FileNotFoundError(gs)
-    written = write_excited_opt_summaries(prefix, analyses, gs, args.min_contribution_percent, args.include_all_transitions)
+        raise FileNotFoundError(f"file not found: {gs}")
+    gs_energy, gs_warnings = gs_reference_energy(parse_output.read_text(gs)) if gs else (None, [])
+    written = write_excited_opt_summaries(prefix, analyses, gs, gs_energy, args.min_contribution_percent, args.include_all_transitions)
     summary = Path(f"{prefix}_excited_opt_summary.txt")
     lines = ["TDDFT/TDA Optimized Excited-State Energy Summary", "=" * 72]
     if gs:
-        gs_energy = parse_last_scf_energy_hartree(str(gs))
         lines.append(f"GS reference: {gs}")
         lines.append(f"GS last SCF energy (Ha): {gs_energy if gs_energy is not None else 'not found'}")
+        lines.extend(f"  warning: {w}" for w in gs_warnings)
     lines.append("")
     lines.append("Optimized excited-state outputs")
     lines.append("-" * 72)
