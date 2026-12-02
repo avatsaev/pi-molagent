@@ -37,13 +37,26 @@ const deferredPlan = (extra) => {   // the plan.json a chain that must be relaxe
   return pj;
 };
 const tail = (r) => `exit ${r.code}, route ${r.plan && r.plan.route}\n${r.text.slice(-300)}`;
+const reportMd = (name, extra) => {   // details/REPORT.md of a finished, tidied run with a made-up plan
+  const dir = join(tmp, name);
+  for (const d of [".job", "details/logs"]) mkdirSync(join(dir, d), { recursive: true });
+  for (const f of ["final.lmp", "details/final.mol2", "details/final.FF.txt"]) writeFileSync(join(dir, f), "x\n");
+  writeFileSync(join(dir, ".job/STATE"), "DONE\n");
+  writeFileSync(join(dir, ".job/plan.json"), JSON.stringify({ molname: "m", mode: "as-is", route: "whole",
+    route_reason: "r", charge_model: "CM1A-LBCC", improper_style: "harmonic", opt: 0, tidied: true,
+    input: { path: "m.mol2", atoms: 3, heavy: 1, formula: "H2O", sha256: "0".repeat(64) }, ...extra }));
+  const r = run("python3", [join(SCRIPTS, "finish.py"), "report", dir], env);
+  const p = join(dir, "details/REPORT.md");
+  return existsSync(p) ? readFileSync(p, "utf8") : `no REPORT.md: ${r.err.slice(-300)}`;
+};
+const part = (md, from, to) => md.slice(Math.max(0, md.indexOf(from)), md.indexOf(to) > 0 ? md.indexOf(to) : undefined);
 
 try {
   check("forcefield-opls-1", "62c6: a fragment option that cannot be met stops with NEEDS_INPUT, not a stand-in plan", () => {
     for (const [input, extra, want] of [
       ["pm6.mol2", ["--force-fragment"], /nothing to cut/],
       ["bo.mol2", ["--bridge-radius", "6"], /--bridge-radius 6 does not produce a usable design/],
-      ["pm6.mol2", ["--force-fragment", "--max-fragment-atoms", "40"], /cannot be fragmented within the size limits/],
+      ["pm6.mol2", ["--force-fragment", "--max-fragment-atoms", "40"], /--max-fragment-atoms 40 does not produce a usable design/],
     ]) {
       const r = plan(input, ...extra);
       assert(r.code === 10 && want.test(r.text), `${input} ${extra.join(" ")}: ${tail(r)}`);
@@ -136,6 +149,75 @@ try {
     const r2 = stage("v_cut", cut);
     assert(r2.code !== 0 && /final\.lmp reads as atom_style full\s+FAIL\s+Atoms line with 5 values/.test(r2.out),
            `cut file: exit ${r2.code}\n${r2.out}${r2.err}`);
+  });
+  check("forcefield-opls-6", "dbd2: a --max-fragment-atoms that no design meets names the flag and offers dropping or raising it, in plan and in the job's redesign of a chain", () => {
+    const want = /--max-fragment-atoms 40 does not produce a usable design:[\s\S]*Drop the flag to let the plan choose, or give a larger value/;
+    const r = plan("pm6.mol2", "--force-fragment", "--max-fragment-atoms", "40");
+    assert(r.code === 10 && want.test(r.text) && !/Do not raise the cap|supply the monomer/.test(r.text), tail(r));
+    const c = redesign(deferredPlan({ mode: "polymer", max_fragment_atoms: 40, bridge_radius_pinned: false }));
+    assert(c.code === 3 && want.test(c.text) && !/Do not raise the cap|supply the monomer/.test(c.text), tail(c));
+  });
+  check("forcefield-opls-7", "a260: REPORT.md names the charge model of the run", () => {
+    const md = reportMd("a260", { charge_model: "CM1A" });
+    assert(/The charges are CM1A\. DFT/.test(md), part(md, "### Using it", "## Logs"));
+  });
+  check("forcefield-opls-8", "4ac9: REPORT.md names the styles final.lmp is written for, with the run's improper style", () => {
+    const styles = "Its coefficients are for pair_style lj/cut/coul/long, bond_style harmonic, angle_style harmonic, dihedral_style nharmonic and ";
+    for (const [imp, end] of [["cvff", "improper_style cvff. "], ["harmonic", "improper_style harmonic. "], ["none", "no impropers. "]]) {
+      const md = reportMd(`4ac9_${imp}`, { improper_style: imp });
+      assert(md.includes(styles + end) && !/lammps_defaults/.test(md), `${imp}: ${part(md, "### Using it", "## Logs")}`);
+    }
+  });
+  check("forcefield-opls-9", "0bae: REPORT.md of a molecule without impropers says so in its improper style row", () => {
+    const md = reportMd("0bae", { improper_style: "none" });
+    assert(md.includes("| improper style | none — no atom in this molecule has exactly three neighbours, so there is no improper to define |")
+           && !/none — OPLS override/.test(md), part(md, "| charge model", "| BOSS"));
+  });
+  check("forcefield-opls-10", "94fc: the charge-leftover NEED of a chain built from a stored basis names the basis as its source", () => {
+    const ex = join(PKG, "skills", "forcefield-opls", "examples", "outputs", "whole_vs_fragmented", "whole", "final.lmp");
+    const good = readFileSync(ex, "utf8");
+    const plus = good.replace(/^ 1 1 19 0\.184315 /m, " 1 1 19 0.284315 ");   // atom 1 +0.1 e: a leftover of +0.1 e
+    assert(plus !== good, "the example's first Atoms line changed; update this check");
+    const dir = join(tmp, "v94fc");
+    for (const d of [".job", "work"]) mkdirSync(join(dir, d), { recursive: true });
+    writeFileSync(join(dir, "work", "final.lmp"), plus);
+    writeFileSync(join(dir, ".job", "net_charge"), "0\n");
+    writeFileSync(join(dir, ".job", "plan.json"), JSON.stringify({ route: "whole", from_bundle: true, improper_style: "harmonic",
+      structure: { atoms: 158 } }));
+    const r = run("python3", [join(SCRIPTS, "finish.py"), "verify", dir], env);
+    assert(r.code === 10 && /a leftover of \+0\.1000 e from the stored basis of this polymer\./.test(r.out), `exit ${r.code}\n${r.out.slice(-600)}${r.err}`);
+  });
+  check("forcefield-opls-11", "2846: the stand-in search of a 782-atom chain read as one molecule ends in seconds", () => {
+    const prefix = join(tmp, "pm6_5mer");   // the chain as opls_plan.py builds it
+    let r = run("python3", [join(PKG, "skills", "polymer-builder", "scripts", "build_polymer.py"), join(IN, "pm6.mol2"),
+      "--head", "106", "--tail", "1", "--n-monomers", "5", "--regio", "ht", "--tacticity", "iso",
+      "--junction-dihedral", "180", "--seed", "42", "--output-prefix", prefix], env);
+    assert(r.code === 0, `polymer-builder exit ${r.code}: ${(r.out + r.err).slice(-300)}`);
+    const t0 = Date.now();
+    r = run("python3", [join(SCRIPTS, "polymer.py"), "design", `${prefix}.mol2`, join(tmp, "standin_5mer.json")], env);
+    const s = (Date.now() - t0) / 1000;
+    assert(r.code === 0 && /^STANDINS=/m.test(r.out) && s < 60, `exit ${r.code} after ${s.toFixed(0)} s: ${(r.out + r.err).slice(-300)}`);
+  });
+  check("forcefield-opls-12", "25b8: IEICO-4F, which no single bridge radius covers, plans a multi-bridge design, and its plan says so", () => {
+    const r = plan("IEICO-4F.mol2");
+    const p = r.plan || {};
+    const win = p.bridge_window || [];
+    assert(r.code === 0 && p.route === "fragmented" && p.bridge_radius === "multi", tail(r));
+    assert(win.length === 7 && win.slice(0, 6).every((w) => !w.ok) && win[6].radius === 0 && win[6].ok
+           && win[6].verdict === "multi-bridge", JSON.stringify(win));
+    const t = run("python3", [join(SCRIPTS, "opls_plan.py"), "render", join(r.dir, ".job", "plan.json")], env);
+    assert(/bridge radius  n\/a — multi-bridge cover/.test(t.out), t.out.slice(-600));
+  });
+  check("forcefield-opls-13", "f2ac: prep of a SMILES file stops with the reason, no 3D coordinates and no hydrogens, before converting it", () => {
+    const dir = join(tmp, "f2ac");
+    mkdirSync(join(dir, "out", ".job"), { recursive: true });
+    const smi = join(dir, "toluene.smi");
+    writeFileSync(smi, "Cc1ccccc1 toluene\n");
+    const r = run("bash", [join(SCRIPTS, "opls_prep.sh"), smi, join(dir, "out")], env);
+    const sd = join(dir, "out", ".job", "STATE.detail");
+    const detail = existsSync(sd) ? readFileSync(sd, "utf8") : "";
+    assert(r.code === 1 && /a 'smi' file has no 3D coordinates and no hydrogens/.test(detail)
+           && !existsSync(join(dir, "out", "prepared", "input.converted.mol2")), `exit ${r.code}: ${detail}${r.out.slice(-300)}`);
   });
 } finally {
   rmSync(tmp, { recursive: true, force: true });

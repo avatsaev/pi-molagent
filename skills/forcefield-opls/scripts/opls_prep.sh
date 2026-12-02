@@ -77,6 +77,20 @@ case "$EXT" in
 esac
 echo "format: $EXT   bond orders: $ORDERS"
 
+# A format without positions (structure-convert's list: SMILES, InChI, ...) has no 3D coordinates
+# and no hydrogens; every later step works on the 3D structure with all its hydrogens.
+NOPOS=$(python3 - "$SKILLS_ROOT/structure-convert/scripts" <<'PY'
+import sys
+sys.path.insert(0, sys.argv[1])
+import convert
+print(" ".join(sorted(convert.NO_POSITIONS)))
+PY
+)
+case " $NOPOS " in
+    *" $EXT "*) fail "a '$EXT' file has no 3D coordinates and no hydrogens; this skill needs both.
+   Ask the user for the molecule as a 3D structure with its hydrogens (mol2, sdf or mol)." ;;
+esac
+
 # ── RDKit, for the identity check ───────────────────────────────────────────
 . "$SCRIPTS/rdkit_env.sh"
 rdkit_env 2> "$LOGS/rdkit_env.log" || fail "$(cat "$LOGS/rdkit_env.log")

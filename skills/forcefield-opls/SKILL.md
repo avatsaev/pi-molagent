@@ -1,6 +1,6 @@
 ---
 name: forcefield-opls
-description: OPLS-AA force field for one organic molecule or one polymer chain, delivered as a LAMMPS data file (final.lmp) with CM1A-LBCC charges. Any size, any format structure-convert reads; builds the N-mer itself from user-given HEAD/TAIL and chain length. Water is `opls.sh water <outdir>`. Use when the user says OPLS, OPLS-AA, LigParGen, parameterize this molecule or polymer, force field for my molecule, or asks for a LAMMPS data file of a molecule. Not for a polymer structure without a force field (use polymer-builder) or DFT charges (use dft-charges-v2).
+description: OPLS-AA force field for one organic molecule or one polymer chain, delivered as a LAMMPS data file (final.lmp) with CM1A-LBCC charges. Any size, any 3D structure format structure-convert reads; builds the N-mer itself from user-given HEAD/TAIL and chain length. Water is `opls.sh water <outdir>`. Use when the user says OPLS, OPLS-AA, LigParGen, parameterize this molecule or polymer, force field for my molecule, or asks for a LAMMPS data file of a molecule. Not for a polymer structure without a force field (use polymer-builder) or DFT charges (use dft-charges-v2).
 ---
 
 # forcefield-opls
@@ -11,7 +11,7 @@ Turns one molecule, or one polymer chain it builds from a monomer, into an OPLS-
 
 | input | from | default |
 |---|---|---|
-| `<input>`: one molecule, or the monomer of a polymer, as `.mol2` or any format structure-convert reads | file | — |
+| `<input>`: one molecule, or the monomer of a polymer, as a 3D structure with its hydrogens: `.mol2` or another format structure-convert reads | file | — |
 | `<outdir>`: a new folder inside the input's folder, on shared storage | default | `<input_folder>/<input_name>_opls/`: `pentamer/pentamer.mol2` → `pentamer/pentamer_opls/` |
 | HEAD and TAIL of a polymer: two 1-based atom ids of the monomer | user | — |
 | chain length of a polymer | user | — |
@@ -19,7 +19,6 @@ Turns one molecule, or one polymer chain it builds from a monomer, into an OPLS-
 | charge model | config | `ligpargen.charge_model`, else CM1A-LBCC |
 | scheduler and submission mode | config | `runner.mode`, `runner.slurm.default_partition`, `runner.slurm.account`, `runner.slurm.qos`, `runner.slurm.submitter` |
 | LigParGen, BOSS and VMD | config | `ligpargen.*`, `binaries.vmd` |
-| LAMMPS styles of `final.lmp` | config | `lammps_defaults` |
 | package root and effective config | run | `$MOLAGENT_PKG_ROOT`, `$MOLAGENT_EFFECTIVE_CONFIG`, set by pi |
 
 ## Steps
@@ -30,13 +29,19 @@ Turns one molecule, or one polymer chain it builds from a monomer, into an OPLS-
    S=$MOLAGENT_PKG_ROOT/skills/forcefield-opls/scripts/opls.sh; bash $S water <outdir>
    ```
 
-2. An input that is not `.mol2`: convert it with structure-convert and check that LigParGen reads it as the input molecule, in a short job; wait for the job, and check that `status` prints `STATE=PREPARED`.
+2. An input that is not `.mol2`: convert it with structure-convert and check that LigParGen reads it as the input molecule, in a short job. It prints `STATE=PREPARING` and `JOB=<job_id>`.
 
    ```bash
    S=$MOLAGENT_PKG_ROOT/skills/forcefield-opls/scripts/opls.sh; bash $S prep <input> <outdir>
    ```
 
-3. Plan. It runs here in seconds, decides the route and every value, and submits nothing. Pass the original input, also after `prep`. A polymer adds `--head <head> --tail <tail> --n-monomers <n>`; ask for HEAD and TAIL as: "Give HEAD and TAIL as two 1-based atom ids of this monomer: the terminal H at each polymerization site, or the atom it is bonded to."
+   Wait for the job, then check that `status` prints `STATE=PREPARED`.
+
+   ```bash
+   S=$MOLAGENT_PKG_ROOT/skills/forcefield-opls/scripts/opls.sh; while squeue -h -j <job_id> | grep -q .; do sleep 30; done; bash $S status <outdir>
+   ```
+
+3. Plan. It runs here in seconds, decides the route and every value, and submits nothing. Pass the original input, also after `prep`. Ask for the improper style as: "Which improper style should the force field use: cvff, as LigParGen gives it, or harmonic, with K = 86.6 (136.4 when one of the four atoms is O) and χ0 = 0?" and wait for the answer. A polymer adds `--head <head> --tail <tail> --n-monomers <n>`; ask for HEAD and TAIL as: "Give HEAD and TAIL as two 1-based atom ids of this monomer: the terminal H at each polymerization site, or the atom it is bonded to.", and for the chain length as: "How many repeat units should the chain have?", and wait for the answers.
 
    ```bash
    S=$MOLAGENT_PKG_ROOT/skills/forcefield-opls/scripts/opls.sh; bash $S plan <input> <outdir> --improper-style <improper_style>
@@ -68,25 +73,27 @@ The plan prints its route and the reason: WHOLE, STANDIN, FRAGMENTED, REUSE, or 
 
 | printed | next action |
 |---|---|
-| `plan`: `STATE=PLANNED`, exit 0 | step 4 |
+| `plan`: `STATE=PLANNED` and `NEED: nothing`, exit 0 | step 4 |
 | `plan`: `STATE=NEEDS_INPUT` and `NEED:` lines, exit 10 | ask each NEED with ask_user_question, options as listed; run `plan` again with the answers as options |
-| `plan` exit 2 | fix the path, or ask the user for a readable input |
+| exit 2 and an `ERROR:` line or the usage text, from any command | fix the path or the command as it says, or ask the user for a readable input |
 | exit 3 | report the message and the log it names |
 | exit 4 | report the missing molagent.json key; the user sets it, then runs `/molagent:doctor` |
 | exit 5 | report the missing sibling skill |
-| `run` exit 6 | the submitter returned no job id: check `squeue -u $USER` before running `run` again |
+| `prep` or `run` exit 6 | the submitter returned no job id: check `squeue -u $USER` before running the command again |
 | `run` exit 11 | the input changed or is gone since the plan: run `plan` again |
 | exit 12 | no such folder, or no plan in it: run `plan` |
 | `run` exit 13 | the plan waits on a NEED: ask it, run `plan` again |
 | `neutralize` exit 13 | the run is not waiting on a charge decision: run `status` |
 | `STATE=DRY_RUN` | nothing was submitted, `runner.mode` is dry-run: report it |
-| `STATE=PREPARING`, `STATE=SUBMITTED`, `STATE=RUNNING` | step 5 |
+| `RUN_MODE=local` (`prep`, `run`) | the job ran here, in the foreground, and printed its log: run `status` |
+| `STATE=PREPARING` | the wait of step 2 |
+| `STATE=SUBMITTED`, `STATE=RUNNING` | step 5 |
 | `STATE=PREPARED` | step 3 |
 | `STATE=NO_PLAN` | step 2 or 3 |
 | `STATE=NO_SUCH_DIR` | check the path |
-| `STATE=NEEDS_DECISION` | step 6 |
-| `STATE=DONE`, `VERDICT: PASS` | step 7; for water, report the two files |
-| `STATE=FAILED`, `VERDICT: FAIL` | report the failed check and the log named in `details/REPORT.md`, or `logs/prep.log` after `prep`; the outputs are quarantined |
+| `STATE=NEEDS_DECISION`, `VERDICT: NEEDS_DECISION` | step 6 |
+| `STATE=DONE`, `VERDICT: PASS` (`neutralize` exit 0) | step 7; for water, report the two files |
+| `STATE=FAILED`, `VERDICT: FAIL` (`neutralize` exit 1) | report the failed check and the log named in `details/REPORT.md`, or `logs/prep.log` after `prep`; the outputs are quarantined |
 | `STATE=VANISHED` | report the log named by `NEXT=`; submit nothing again |
 
 ## Options
@@ -112,7 +119,7 @@ The plan prints its route and the reason: WHOLE, STANDIN, FRAGMENTED, REUSE, or 
 
 | file | content |
 |---|---|
-| `<outdir>/final.lmp` | the force field, LAMMPS `atom_style full`, styles from `lammps_defaults` |
+| `<outdir>/final.lmp` | the force field, LAMMPS `atom_style full`, with coefficients for `pair_style lj/cut/coul/long`, `bond_style harmonic`, `angle_style harmonic`, `dihedral_style nharmonic` and the `improper_style` of `--improper-style` |
 | `<outdir>/details/final.mol2` | the same atoms with chem-env atom names and the charges |
 | `<outdir>/details/final.FF.txt` | every coefficient with its chem-env type name |
 | `<outdir>/details/REPORT.md` | input, route, net formal charge, verification table, files, logs |
@@ -120,7 +127,7 @@ The plan prints its route and the reason: WHOLE, STANDIN, FRAGMENTED, REUSE, or 
 | `<outdir>/details/ligpargen/` | WHOLE route: LigParGen's own output in its ten formats |
 | `<outdir>/.job/` | `plan.json`, `PLAN.txt`, `STATE`, the job script and its log |
 | `<input_folder>/<monomer_name>.oplsff/` | a polymer's basis force field, reused for any chain length of the same HEAD, TAIL, regio and styles |
-| `<outdir>/tip4p.data`, `<outdir>/settings.lammps` | water |
+| `<outdir>/tip4p.data` or `<outdir>/tip4p-2005.data`, `<outdir>/settings.lammps` | water |
 
 ## Limits
 
@@ -131,3 +138,4 @@ The plan prints its route and the reason: WHOLE, STANDIN, FRAGMENTED, REUSE, or 
 | a polymer structure without a force field | polymer-builder |
 | torsion parameters fitted to DFT scans | dihedral-fit-pipeline |
 | an `<outdir>` on node-local storage or with a space in its path | a folder on shared storage |
+| a molecule of at most 170 atoms whose whole LigParGen run produces nothing: the run ends `STATE=FAILED` | `plan` again with `--force-fragment --max-fragment-atoms <n>`, `<n>` below its atom count |

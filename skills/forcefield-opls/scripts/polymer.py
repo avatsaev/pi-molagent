@@ -418,6 +418,9 @@ def design(target, out, ends, use_units):
     def pieces(regions):
         out = []
         for inside in dict.fromkeys(regions):
+            # no piece of a region has fewer heavy atoms than its piece with every side chain cut
+            if Candidate(m, inside, set(), chains, lab, nb).heavy > HEAVY:
+                continue
             mine = [ch for ch in chains if ch["core"] in inside]
             limit = len(mine) if len({m.res[x] for x in inside}) == 1 else min(len(mine), MAX_REAL_IN_PAIR)
             for r in range(limit + 1):

@@ -569,12 +569,9 @@ def step_sanitize(paths, src, work, logs):
 def step_polymer(paths, monomer, poly, work, logs, n_units, suffix=None):
     """Build the N-mer once, with the parameters shown in the plan.
 
-    Deliberately ONE build, not a search. The old driver cycled six
-    tacticity/dihedral/seed combinations until the overlap count hit zero,
-    which changes the chemistry being parameterized based on a geometric
-    construction artefact. Overlaps at a junction are relaxed by MD; silently
-    swapping to a different conformer is not something to do behind the user.
-    The count is reported in the plan so the user decides.
+    One build, not a search over tacticity, dihedral or seed. Overlaps at a
+    junction are relaxed by MD; their count is reported in the plan so the user
+    decides.
     """
     tag = suffix or f"{n_units}mer"
     prefix = work / f"{Path(monomer).stem}_{tag}"
@@ -813,6 +810,13 @@ def step_design(paths, src, work, logs, force_fragment, max_fragment_atoms=None,
             if rings:
                 return step_design_rings(paths, src, work, logs, force_fragment,
                                          max_fragment_atoms, pinned_radius, allow_ring_cuts, first)
+            raise first
+        if max_fragment_atoms:
+            first = Need(f"--max-fragment-atoms {max_fragment_atoms} does not produce a usable design:",
+                         tried, "", "Drop the flag to let the plan choose, or give a larger value.")
+            if rings:
+                return step_design_rings(paths, src, work, logs, force_fragment,
+                                         max_fragment_atoms, None, allow_ring_cuts, first)
             raise first
         first = Need(
             "This molecule cannot be fragmented within the size limits.",

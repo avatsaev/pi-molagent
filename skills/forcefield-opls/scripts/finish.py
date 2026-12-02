@@ -309,9 +309,13 @@ def verify_main():
         n_atoms = len(lammps_full.read(Path(outdir, "work", "final.lmp")).atoms)
         (Path(outdir) / ".job" / "charge_leftover").write_text(f"{q:+.4f} {n} {n_atoms}\n")
         print("")
-        route = json.loads((Path(outdir) / ".job" / "plan.json").read_text()).get("route")
+        plan = json.loads((Path(outdir) / ".job" / "plan.json").read_text())
+        route = plan.get("route")
+        source = ("the stored basis of this polymer" if plan.get("from_bundle") else
+                  {"standin": "the stand-ins", "fragmented": "the fragmented route",
+                   "whole": "the whole-molecule run"}.get(route, f"the {route} route"))
         print(f"NEED: final.lmp adds up to {q:+.4f} e, but the molecule's net formal charge is {n} e: a leftover of "
-              f"{q - n:+.4f} e from the {'stand-ins' if route == 'standin' else 'fragmented route'}.")
+              f"{q - n:+.4f} e from {source}.")
         print(f"NEED: Spread it evenly over all {n_atoms} atoms ({(n - q) / n_atoms:+.6f} e each) so the molecule "
               f"adds up to exactly {n} e? (yes = spread it / no = keep it; the outputs are then not usable as "
               f"they are)")
@@ -425,8 +429,7 @@ def tidy_main():
                     dest = logs / f"run_{src.name}"
                 shutil.move(str(src), str(dest))
 
-    # "*.log" already matches "*.vmd.log"; globbing both listed those twice and
-    # the second move failed on a file that had already been moved.
+    # every log of work/ but parameterized.log ("*.log" includes "*.vmd.log")
     for src in sorted(set(work.glob("*.log"))):
         if src.name == "parameterized.log":
             continue
@@ -546,6 +549,8 @@ def report_main():
     _imp = plan.get("improper_style")
     A(f"| improper style | {_imp} — "
       + ("as LigParGen produces them (K, d, n)" if _imp == "cvff"
+         else "no atom in this molecule has exactly three neighbours, so there is no improper to define"
+         if _imp == "none"
          else "OPLS override, K=86.6 or 136.4 when any of the four atoms is O, chi0=0")
       + " |")
     A(f"| BOSS opt level | {plan['opt']} |")
@@ -636,8 +641,10 @@ def report_main():
         A(f"read_data {where('final.lmp')}")
         A("```")
         A("")
-        A("Pair/bond/angle/dihedral/improper styles come from `lammps_defaults` "
-          "in molagent.json. The charges are CM1A-LBCC"
+        A("Its coefficients are for pair_style lj/cut/coul/long, bond_style harmonic, "
+          "angle_style harmonic, dihedral_style nharmonic and "
+          + (f"improper_style {_imp}" if _imp in ("cvff", "harmonic") else "no impropers")
+          + f". The charges are {plan['charge_model']}"
           + (" computed per fragment" if plan["route"] == "fragmented" else
              " from the stand-ins" if plan["route"] == "standin" else "")
           + (", with the leftover spread evenly on the user's request"

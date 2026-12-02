@@ -12,7 +12,7 @@
 | REUSE | a polymer stored in `<monomer>.oplsff/` with the same HEAD, TAIL, regio and styles | no LigParGen |
 | DEFERRED | a chain built with overlapping atoms | the job relaxes it, then decides the route on the relaxed chain with the plan's fragment options |
 
-A fragment option that cannot be met stops `plan` with `NEEDS_INPUT` and the reason for every radius tried.
+A fragment option that cannot be met stops `plan` with `NEEDS_INPUT` and the reason for every radius tried. On the DEFERRED route `plan` exits 0 and the job checks the options on the relaxed chain: one that cannot be met ends the run `FAILED`, with the reason for every radius tried in `logs/redesign.log` (`test/skills/forcefield-opls/check.mjs`, forcefield-opls-2 and -3).
 
 Fragments keep every ring whole. A molecule no ring-free design or stand-in covers stops `plan` with `NEEDS_INPUT`, naming each ring bond the covering design cuts; on the user's yes, `plan` with `--allow-ring-cuts` uses that design, each cut ring opened and capped with H in its fragment, the terms near each cut taken from a fragment in which the ring is whole (`test/skills/forcefield-opls/check.mjs`, forcefield-opls-ring-1 and -2, on `test/skills/fixtures/tri_cyclo_C40.mol2`).
 

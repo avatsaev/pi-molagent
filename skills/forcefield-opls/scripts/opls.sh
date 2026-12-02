@@ -50,8 +50,7 @@ need_env() {
 }
 
 # ── config ───────────────────────────────────────────────────────────────────
-# Read once, here, and say precisely what is wrong. Four different problems used
-# to arrive as one message that named only the least likely of them.
+# Read once, here, and say precisely what is wrong: missing, unreadable or not JSON.
 check_config() {
     local p=$MOLAGENT_EFFECTIVE_CONFIG
     if [ ! -e "$p" ]; then
