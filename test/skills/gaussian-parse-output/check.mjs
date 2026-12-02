@@ -1,0 +1,61 @@
+// gaussian-parse-output: one check per fixed problem of its script (the problem id is in each description).
+// A made-up log of methanol is written here: two optimization steps, each with a full Hirshfeld/CM5 block and a
+// 'summed into heavy atoms' block; no Charge/Multiplicity line.
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { PKG, check, assert, run, tempDir, report } from "../lib.mjs";
+
+const S = join(PKG, "skills", "gaussian-parse-output", "scripts", "parse_output.py");
+const tmp = tempDir("gaussian-parse-output");
+const atoms = [["C", 6, 0, 0, 0], ["O", 8, 1.43, 0, 0], ["H", 1, -0.36, 1.03, 0], ["H", 1, -0.36, -0.51, 0.89], ["H", 1, -0.36, -0.51, -0.89], ["H", 1, 1.75, 0.8, 0.4]];
+const orient = ["                          Input orientation:", " ---------------------------------------------------------------------",
+  " Center     Atomic      Atomic             Coordinates (Angstroms)", " Number     Number       Type             X           Y           Z",
+  " ---------------------------------------------------------------------",
+  ...atoms.map(([, z, x, y, w], k) => `      ${k + 1}          ${z}           0        ${x.toFixed(6)}    ${y.toFixed(6)}    ${w.toFixed(6)}`),
+  " ---------------------------------------------------------------------"];
+const hirsh = (q) => [" Hirshfeld charges, spin densities, dipoles, and CM5 charges using IRadAn=      4:",
+  "              Q-H        S-H        Dx         Dy         Dz        Q-CM5",
+  ...atoms.map(([el], k) => `     ${k + 1}  ${el.padEnd(2)}  ${(q[k] / 2).toFixed(6).padStart(10)}   0.000000   0.000000   0.000000   0.000000  ${q[k].toFixed(6).padStart(10)}`),
+  "       Tot   0.000000   0.000000   0.000000   0.000000   0.000000   0.000000",
+  " Hirshfeld charges with hydrogens summed into heavy atoms:", "              Q-H       Q-CM5", "     1  C    0.050000   0.100000", "     2  O   -0.100000  -0.100000", ""];
+const q1 = [0.1, -0.5, 0.1, 0.1, 0.1, 0.1], q2 = [-0.05, -0.40, 0.03, 0.04, 0.05, 0.33];
+const log = [" Entering Gaussian System", " #P B3LYP/6-31G(d) Opt pop=Hirshfeld", "", ...orient, " SCF Done:  E(RB3LYP) =  -115.700000000     A.U. after   10 cycles",
+  ...hirsh(q1), ...orient, " SCF Done:  E(RB3LYP) =  -115.710000000     A.U. after   10 cycles", "    Optimization completed.", ...hirsh(q2),
+  " Normal termination of Gaussian 16 at Mon Dec  1 00:00:00 2026.", ""].join("\n");
+writeFileSync(join(tmp, "meoh.log"), log);
+const parse = (args) => run("bash", ["-c", `cd "${tmp}" && python3 -B "${S}" meoh.log "$@"`, "x", ...args]);
+
+try {
+  check("gaussian-parse-output-1", "12d8: the Hirshfeld and CM5 charges are the rows of the last full block only, one per atom (not the summed-into-heavy-atoms block, not earlier steps)", () => {
+    const r = parse(["--json-output", "a.json", "--write-charges", "--no-summary-file", "--quiet"]);
+    assert(r.code === 0, `exit ${r.code} ${r.err.trim()}`);
+    const rows = JSON.parse(readFileSync(join(tmp, "a.json"), "utf8")).charges.hirshfeld_cm5_rows_guess;
+    assert(rows.length === 6, `${rows.length} rows for 6 atoms`);
+    assert(rows.every((row, k) => row.cm5_charge_guess === q2[k] && row.hirshfeld_charge_guess === q2[k] / 2), `CM5 ${rows.map((x) => x.cm5_charge_guess)}`);
+    const cm5 = readFileSync(join(tmp, "meoh_Charges.txt"), "utf8").split("[CM5 charges]")[1].split("[Mulliken")[0];
+    assert(cm5.split("\n").filter((l) => /^\s*\d+\s/.test(l)).length === 6, "the charges file's CM5 section has not 6 rows");
+  });
+  check("gaussian-parse-output-2", "0bde: when the .com cannot be written (no charge/multiplicity line), the summary's Saved Files lists only the files written", () => {
+    const r = parse(["--write-geometry", "--write-scf-energies", "--summary-output", "s.txt", "--quiet"]);
+    assert(r.code === 1 && /Charge\/multiplicity was not found/.test(r.err), `exit ${r.code} ${r.err.trim()}`);
+    const saved = readFileSync(join(tmp, "s.txt"), "utf8").split("Saved Files")[1] || "";
+    assert(/summary: s\.txt/.test(saved), "the summary is not listed");
+    assert(!/final geometry|SCF\/optimization energies/.test(saved) && !existsSync(join(tmp, "meoh_final_geometry.com")), `listed: ${saved.trim()}`);
+  });
+  check("gaussian-parse-output-3", "40d7: a Hirshfeld/CM5 block of more than 118 atoms is read to its Tot row (a 130-atom log gives 130 rows)", () => {
+    const n = 130, q = (k) => ((k % 7) - 3) / 100;
+    const block = [" Entering Gaussian System", " #P B3LYP/6-31G(d) pop=Hirshfeld", "", " Hirshfeld charges, spin densities, dipoles, and CM5 charges using IRadAn=      4:",
+      "              Q-H        S-H        Dx         Dy         Dz        Q-CM5",
+      ...Array.from({ length: n }, (_, k) => `   ${String(k + 1).padStart(3)}  C   ${q(k).toFixed(6).padStart(10)}   0.000000   0.000000   0.000000   0.000000  ${(2 * q(k)).toFixed(6).padStart(10)}`),
+      "       Tot   0.000000   0.000000   0.000000   0.000000   0.000000   0.000000", "",
+      " Normal termination of Gaussian 16 at Mon Dec  1 00:00:00 2026.", ""].join("\n");
+    writeFileSync(join(tmp, "big.log"), block);
+    const r = run("bash", ["-c", `cd "${tmp}" && python3 -B "${S}" big.log --json-output big.json --no-summary-file --quiet`]);
+    assert(r.code === 0, `exit ${r.code} ${r.err.trim()}`);
+    const rows = JSON.parse(readFileSync(join(tmp, "big.json"), "utf8")).charges.hirshfeld_cm5_rows_guess;
+    assert(rows.length === n && rows[n - 1].atom_index === n, `${rows.length} rows for ${n} atoms`);
+    assert(rows.every((row, k) => row.cm5_charge_guess === 2 * q(k)), "CM5 values differ from the log");
+  });
+} finally {
+  report();
+}

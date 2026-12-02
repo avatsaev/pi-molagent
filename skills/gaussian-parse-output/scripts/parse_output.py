@@ -32,30 +32,20 @@ import sys
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
+_SKILLS = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(_SKILLS / "structure-convert" / "scripts"))
+sys.path.insert(0, str(_SKILLS / "gaussian-input-builder" / "scripts"))
+import molio  # noqa: E402
+from molio import elements, fmt_qc, fmt_xyz  # noqa: E402
+from molio.model import Atom as MolioAtom, Structure  # noqa: E402
+from gaussian_input import com_text  # noqa: E402  (gaussian-input-builder's writer)
+
 
 HARTREE_TO_EV = 27.211386245988
 
 
-ELEMENT_SYMBOLS = [
-    "", "H", "He", "Li", "Be", "B", "C", "N", "O", "F", "Ne",
-    "Na", "Mg", "Al", "Si", "P", "S", "Cl", "Ar", "K", "Ca",
-    "Sc", "Ti", "V", "Cr", "Mn", "Fe", "Co", "Ni", "Cu", "Zn",
-    "Ga", "Ge", "As", "Se", "Br", "Kr", "Rb", "Sr", "Y", "Zr",
-    "Nb", "Mo", "Tc", "Ru", "Rh", "Pd", "Ag", "Cd", "In", "Sn",
-    "Sb", "Te", "I", "Xe", "Cs", "Ba", "La", "Ce", "Pr", "Nd",
-    "Pm", "Sm", "Eu", "Gd", "Tb", "Dy", "Ho", "Er", "Tm", "Yb",
-    "Lu", "Hf", "Ta", "W", "Re", "Os", "Ir", "Pt", "Au", "Hg",
-    "Tl", "Pb", "Bi", "Po", "At", "Rn", "Fr", "Ra", "Ac", "Th",
-    "Pa", "U", "Np", "Pu", "Am", "Cm", "Bk", "Cf", "Es", "Fm",
-    "Md", "No", "Lr", "Rf", "Db", "Sg", "Bh", "Hs", "Mt", "Ds",
-    "Rg", "Cn", "Nh", "Fl", "Mc", "Lv", "Ts", "Og",
-]
-
-
 def atomic_number_to_symbol(z: int) -> str:
-    if 0 < z < len(ELEMENT_SYMBOLS):
-        return ELEMENT_SYMBOLS[z]
-    return f"X{z}"
+    return elements.SYMBOLS[z] if 0 < z < len(elements.SYMBOLS) else "X"
 
 
 def spin_label(multiplicity: Optional[int]) -> Optional[str]:
@@ -239,64 +229,23 @@ def parse_charge_multiplicity(text: str) -> Tuple[Optional[int], Optional[int]]:
     return None, None
 
 
-def parse_orientation_blocks(lines: Sequence[str], label: str) -> List[List[Dict[str, Any]]]:
-    blocks: List[List[Dict[str, Any]]] = []
-    i = 0
-    label_lower = label.lower()
-    while i < len(lines):
-        if label_lower in lines[i].lower():
-            j = i + 1
-            dash_count = 0
-            while j < len(lines):
-                if lines[j].strip().startswith("---"):
-                    dash_count += 1
-                    if dash_count == 2:
-                        j += 1
-                        break
-                j += 1
-            atoms: List[Dict[str, Any]] = []
-            while j < len(lines):
-                line = lines[j]
-                if line.strip().startswith("---"):
-                    break
-                parts = line.split()
-                if len(parts) >= 6:
-                    try:
-                        center = int(parts[0])
-                        atomic_num = int(parts[1])
-                        atomic_type = int(parts[2])
-                        x = float(parts[3])
-                        y = float(parts[4])
-                        z = float(parts[5])
-                    except ValueError:
-                        j += 1
-                        continue
-                    atoms.append({
-                        "center": center,
-                        "atomic_number": atomic_num,
-                        "atomic_type": atomic_type,
-                        "symbol": atomic_number_to_symbol(atomic_num),
-                        "x": x,
-                        "y": y,
-                        "z": z,
-                    })
-                j += 1
-            if atoms:
-                blocks.append(atoms)
-            i = j
-        i += 1
-    return blocks
+ORIENTATIONS = (("Input orientation:", "last_input_orientation"), ("Z-Matrix orientation:", "last_z_matrix_orientation"),
+                ("Standard orientation:", "last_standard_orientation"))
 
 
-def choose_final_geometry(lines: Sequence[str]) -> Tuple[Optional[List[Dict[str, Any]]], Optional[str], Dict[str, int]]:
-    std_blocks = parse_orientation_blocks(lines, "Standard orientation:")
-    inp_blocks = parse_orientation_blocks(lines, "Input orientation:")
-    counts = {"standard_orientation_blocks": len(std_blocks), "input_orientation_blocks": len(inp_blocks)}
-    if std_blocks:
-        return std_blocks[-1], "last_standard_orientation", counts
-    if inp_blocks:
-        return inp_blocks[-1], "last_input_orientation", counts
-    return None, None, counts
+def choose_final_geometry(text: str) -> Tuple[Optional[List[Dict[str, Any]]], Optional[str], Dict[str, int]]:
+    """The last geometry of the log as molio reads it (as given: Input orientation, else Z-Matrix, else Standard),
+    its source and the number of orientation blocks."""
+    heads = [ln.strip() for ln in text.split("\n")]
+    counts = {"standard_orientation_blocks": heads.count("Standard orientation:"),
+              "input_orientation_blocks": heads.count("Input orientation:")}
+    source = next((label for head, label in ORIENTATIONS if head in heads), None)
+    if source is None:
+        return None, None, counts
+    m = fmt_qc.read_gaussian_output(text, -1)
+    geom = [{"center": k, "atomic_number": elements.Z.get(a.el, 0), "atomic_type": 0, "symbol": a.el,
+             "x": a.x, "y": a.y, "z": a.z} for k, a in enumerate(m.atoms, 1)]
+    return geom, source, counts
 
 
 def parse_scf_energies(text: str) -> List[Dict[str, Any]]:
@@ -680,34 +629,28 @@ def parse_charges(text: str) -> Dict[str, Any]:
     if mulliken_blocks:
         charges["mulliken"] = mulliken_blocks[-1]
 
-    # Hirshfeld/CM5 blocks vary by Gaussian version. Store raw block and extract simple rows when possible.
-    hirshfeld_raw_blocks: List[List[str]] = []
-    parsed_hirshfeld_rows: List[Dict[str, Any]] = []
-    for i, line in enumerate(lines):
-        if "Hirshfeld" in line and "charge" in line:
-            raw: List[str] = []
-            for j in range(i, min(i + 120, len(lines))):
-                row = lines[j]
-                if j > i and (not row.strip() or "Tot" in row or "Dipole moment" in row or "Mulliken" in row):
-                    raw.append(row.rstrip())
-                    break
-                raw.append(row.rstrip())
-                m = re.match(r"^\s*(\d+)\s+([A-Za-z]{1,3})\s+([-+]?\d*\.\d+)(?:\s+[-+]?\d*\.\d+){0,6}\s*$", row)
-                if m:
-                    nums = [float(x) for x in re.findall(r"[-+]?\d*\.\d+", row)]
-                    entry: Dict[str, Any] = {"atom_index": int(m.group(1)), "symbol": m.group(2), "numeric_columns": nums}
-                    # In many Gaussian Pop=Hirshfeld outputs, first numeric column is Hirshfeld charge;
-                    # if a CM5 column exists, it is typically the last numeric column.
-                    if nums:
-                        entry["hirshfeld_charge_guess"] = nums[0]
-                        entry["cm5_charge_guess"] = nums[-1]
-                    parsed_hirshfeld_rows.append(entry)
-            if raw:
-                hirshfeld_raw_blocks.append(raw)
-    if hirshfeld_raw_blocks:
-        charges["hirshfeld_cm5_raw_block"] = hirshfeld_raw_blocks[-1]
-    if parsed_hirshfeld_rows:
-        charges["hirshfeld_cm5_rows_guess"] = parsed_hirshfeld_rows
+    # The last full Hirshfeld block (every atom; with a CM5 column in Gaussian 16): its raw text and its rows.
+    # The 'hydrogens summed into heavy atoms' block and the blocks of earlier steps are not taken.
+    full = [i for i, line in enumerate(lines)
+            if "Hirshfeld" in line and "charge" in line and "summed into heavy atoms" not in line]
+    if full:
+        i = full[-1]
+        has_cm5 = "CM5" in lines[i] or (i + 1 < len(lines) and "CM5" in lines[i + 1])
+        raw: List[str] = []
+        rows: List[Dict[str, Any]] = []
+        for j in range(i, min(i + 100000, len(lines))):
+            row = lines[j]
+            raw.append(row.rstrip())
+            if j > i and (not row.strip() or "Tot" in row or "Dipole moment" in row or "Mulliken" in row):
+                break
+            m = re.match(r"^\s*(\d+)\s+([A-Za-z]{1,3})\s+([-+]?\d*\.\d+)(?:\s+[-+]?\d*\.\d+){0,6}\s*$", row)
+            if m:
+                nums = [float(x) for x in re.findall(r"[-+]?\d*\.\d+", row)]
+                rows.append({"atom_index": int(m.group(1)), "symbol": m.group(2), "numeric_columns": nums,
+                             "hirshfeld_charge_guess": nums[0], "cm5_charge_guess": nums[-1] if has_cm5 else None})
+        charges["hirshfeld_cm5_raw_block"] = raw
+        if rows:
+            charges["hirshfeld_cm5_rows_guess"] = rows
 
     return charges
 
@@ -794,7 +737,7 @@ def parse_gaussian_output(
     route = route_cards[0] if route_cards else None
     method, basis, scf_method_label = parse_method_basis(route, text)
     charge, multiplicity = parse_charge_multiplicity(text)
-    geom, geom_source, geom_counts = choose_final_geometry(lines)
+    geom, geom_source, geom_counts = choose_final_geometry(text)
     scf_energies = parse_scf_energies(text)
     final_scf = scf_energies[-1] if scf_energies else None
     frequencies = parse_frequencies(text, scale=frequency_scale)
@@ -1026,10 +969,10 @@ def write_geometry_xyz(data: Dict[str, Any], output: Path) -> None:
     geom = data.get("final_geometry") or []
     if not geom:
         raise SystemExit("No final geometry was found; cannot write XYZ file.")
-    lines = [str(len(geom)), f"Extracted from {data.get('file')} using {data.get('final_geometry_source')}"]
-    for a in geom:
-        lines.append(f"{a['symbol']:<3} {a['x']:>16.8f} {a['y']:>16.8f} {a['z']:>16.8f}")
-    output.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    st = Structure()
+    st.title = f"Extracted from {data.get('file')} using {data.get('final_geometry_source')}"
+    st.atoms = [MolioAtom(a["symbol"], a["x"], a["y"], a["z"]) for a in geom]
+    molio.write_text(str(output), fmt_xyz.write(st)[0])
 
 
 def route_for_com(data: Dict[str, Any]) -> str:
@@ -1056,22 +999,11 @@ def write_geometry_com(data: Dict[str, Any], output: Path) -> None:
     if charge is None or multiplicity is None:
         raise SystemExit("Charge/multiplicity was not found; cannot write Gaussian .com safely.")
 
-    lines: List[str] = []
-    lines.append(f"%chk={output.with_suffix('.chk').name}")
-    if link0.get("mem"):
-        lines.append(f"%mem={link0.get('mem')}")
-    if link0.get("nprocshared"):
-        lines.append(f"%nprocshared={link0.get('nprocshared')}")
-    lines.append(route_for_com(data))
-    lines.append("")
-    lines.append(f"{Path(str(data.get('file', output.stem))).stem} final geometry from Gaussian output")
-    lines.append("")
-    lines.append(f"{charge} {multiplicity}")
-    for a in geom:
-        lines.append(f"{a['symbol']:<3} {a['x']:>16.8f} {a['y']:>16.8f} {a['z']:>16.8f}")
-    lines.append("")
-    # Gaussian needs a real final blank line; this produces a file ending in \n\n.
-    output.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    link = [("chk", output.with_suffix(".chk").name)]
+    link += [(k, link0[k]) for k in ("mem", "nprocshared") if link0.get(k)]
+    title = f"{Path(str(data.get('file', output.stem))).stem} final geometry from Gaussian output"
+    atoms = [(a["symbol"], a["x"], a["y"], a["z"]) for a in geom]
+    output.write_text(com_text(link, route_for_com(data), title, charge, multiplicity, atoms), encoding="utf-8")
 
 
 def write_geometry(data: Dict[str, Any], output: Path, geometry_format: str) -> None:
@@ -1226,7 +1158,23 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         charges_path = Path(args.charges_output) if args.charges_output else path.with_name(path.stem + "_Charges.txt")
         saved_files.append({"label": "charges", "path": str(charges_path)})
 
-    data["saved_files"] = saved_files
+    # The files of their own first; the summary and the JSON list only the files that were written.
+    failed: Optional[str] = None
+    later: List[str] = []  # the "Wrote" lines of these files, printed after the summary's and the JSON's
+    written: List[Dict[str, str]] = [e for e in saved_files if e["label"] in ("summary", "json")]
+    for label, p, write in (("final geometry", geometry_path, lambda q: write_geometry(data, q, args.geometry_format)),
+                            ("SCF/optimization energies", energy_path, lambda q: write_scf_energy_trajectory(data, q)),
+                            ("charges", charges_path, lambda q: write_charges_report(data, q))):
+        if p is None or failed:
+            continue
+        try:
+            write(p)
+        except SystemExit as exc:
+            failed = str(exc.code or exc)
+            continue
+        written.append({"label": label, "path": str(p)})
+        later.append(f"Wrote {label}: {p}")
+    data["saved_files"] = [e for e in saved_files if e in written]
     text_summary = "\n".join(summary_lines(data))
 
     if summary_path is not None:
@@ -1239,20 +1187,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         if not args.quiet:
             print(f"Wrote JSON: {json_path}")
 
-    if geometry_path is not None:
-        write_geometry(data, geometry_path, args.geometry_format)
-        if not args.quiet:
-            print(f"Wrote final geometry: {geometry_path}")
-
-    if energy_path is not None:
-        write_scf_energy_trajectory(data, energy_path)
-        if not args.quiet:
-            print(f"Wrote SCF/optimization energies: {energy_path}")
-
-    if charges_path is not None:
-        write_charges_report(data, charges_path)
-        if not args.quiet:
-            print(f"Wrote charges: {charges_path}")
+    if not args.quiet:
+        for line in later:
+            print(line)
+    if failed:
+        raise SystemExit(failed)
 
     if args.json:
         print(json.dumps(data, indent=2))
