@@ -77,7 +77,7 @@ def read_gaussian_input(text, frame=-1, path=None):
     cell = []
     mm_charges = []
     while i < len(job) and job[i].strip():
-        p = job[i].replace(",", " ").split()
+        p = re.sub(r",(?![^()]*\))", " ", job[i]).split()  # a comma between atom options, H(Iso=2,Fragment=1), stays
         i += 1
         while len(p) > 1 and p[1].startswith("(") and ")" not in p[0]:
             p[0:2] = [p[0] + p[1]]

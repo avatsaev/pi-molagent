@@ -363,6 +363,13 @@ print("OK")`;
     assert(a.code === 0 && a.out.trim() === "O H H None None", `no charge line: ${a.out}${a.err}`);
     assert(b.code === 0 && b.out.trim() === "O H H 0 1", `with the line: ${b.out}${b.err}`);
   });
+  check("structure-convert-16", "67c5: a Gaussian input atom with two options, H(Iso=2,Fragment=1), is read with its label as written; commas between coordinates still separate them", () => {
+    const com = put("isocp.com", "#p sp b3lyp/6-31g(d) counterpoise=2\n\nwater dimer\n\n0 1 0 1 0 1\nO(Fragment=1) 0.0 0.0 0.1173\nH(Iso=2,Fragment=1) 0.0, 0.7572, -0.4692\nH(Fragment=1) 0.0 -0.7572 -0.4692\n\n");
+    const code = "import sys; sys.path.insert(0, sys.argv[1]); import molio; from molio import fmt_qc; "
+      + "s = fmt_qc.read_gaussian_input(molio.read_text(sys.argv[2]), 1, sys.argv[2]); print(len(s.atoms), s.atoms[1].name, s.atoms[1].y, s.atoms[1].z)";
+    const r = run("python3", ["-B", "-c", code, SCRIPTS, com]);
+    assert(r.code === 0 && r.out.trim() === "3 H(Iso=2,Fragment=1) 0.7572 -0.4692", `read: ${r.out}${r.err}`);
+  });
 } finally {
   rmSync(tmp, { recursive: true, force: true });
 }
