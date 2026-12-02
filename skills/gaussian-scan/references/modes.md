@@ -67,10 +67,10 @@ lines. A line to keep: give it again with `--scan-line` or `--constraint-line`.
 
 Counterpoise: a `.com` source with `Counterpoise=N` (or `Counter=N`) in the job's route and a charge line of the
 system and each fragment (`0 1 0 1 0 1`): every input keeps `Counterpoise=N`, the whole charge line and the atom
-labels (`C(Fragment=1)`); the same with `--extra-keyword Counterpoise=N`. It stops on `--charge`/`--multiplicity`
-other than the system's pair (change the source's charge line instead) and on fragment numbers after the coordinates
-(`C 0.0 0.0 0.0 1`: write `C(Fragment=1) 0.0 0.0 0.0`). A source with one charge pair keeps it; with a template
-without Counterpoise the job has none: one pair.
+labels (`C(Fragment=1)`); the same with `--extra-keyword Counterpoise=N`; `--charge`/`--multiplicity` other than the
+system's pair stop (change the source's charge line instead). Every counterpoise job stops on fragment numbers after
+the coordinates (`C 0.0 0.0 0.0 1`: write `C(Fragment=1) 0.0 0.0 0.0`). A source with one charge pair keeps it; with
+a template without Counterpoise the job has none: one pair.
 
 Solvent: gas phase by default; `--solvent toluene --scrf-model IEFPCM`; a dielectric `--scrf-model IEFPCM
 --eps 3.0` writes `SCRF=(model,Read)` and an `Eps=` line after the scan, GIC and constraint lines.
