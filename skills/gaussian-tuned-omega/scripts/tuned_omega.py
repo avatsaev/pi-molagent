@@ -1,94 +1,57 @@
 #!/usr/bin/env python3
-"""
-Step 2-3: tuned-omega workflow controller for Gaussian calculations.
+"""tuned_omega.py -- the Gaussian inputs of an optimally-tuned-omega workflow, one stage per run. It never runs
+Gaussian or xtune, never submits a job and never writes an omega of its own: IOP(3/107=...) and IOP(3/108=...) are
+copied from xtune's *-tuned.gjf or a tuned template.
 
-This script does NOT submit Gaussian jobs. It prepares the correct Gaussian input
-files around an existing omega-tuning program such as xtune_g16_python3.py.
+Stages: prepare-tuning-input (the single point xtune tunes, and the xtune command), prepare-tuned-opt (the tuned
+ground-state Opt from the *-tuned.gjf), prepare-tuned-freq (a separate tuned Freq from the finished tuned Opt),
+fix-imag (a displaced tuned Opt when the tuned Freq has an imaginary mode), tddft-command (the gaussian-tddft
+command that keeps the tuned IOPs), auto (chosen by the flags given).
 
-Main workflow
--------------
-Normal/tuned TDDFT workflow:
-
-    normal GS Opt
-    -> prepare omega-tuning input (*_wt.com)
-    -> run xtune externally
-    -> read *-tuned.gjf from xtune
-    -> prepare tuned GS Opt input with exact IOP(3/107=...) and IOP(3/108=...)
-    -> prepare separate tuned GS Freq input with the same IOPs
-    -> if imaginary frequency: make displaced tuned GS Opt input only
-       then run tuned GS Freq again
-    -> call 2-4_excited_state_calculation_v3.py using the tuned template/output
-
-Important policy
-----------------
-- This script never invents tuned omega IOP values.
-- It only extracts existing IOP(3/107=...) and IOP(3/108=...) from xtune output
-  or a tuned template input.
-- After tuned GS Opt, frequency is a separate job; this script does not create
-  tuned Opt Freq together.
-- This script does not force NoSymm for ground-state tuned-omega jobs.
-  By default it removes explicit NoSymm/Symmetry keywords for GS tuned inputs,
-  so Gaussian can use its default symmetry behavior. Use --symmetry preserve,
-  --symmetry nosymm, --symmetry follow/loose, or --symmetry-keyword to override.
-- Imaginary-frequency fixing under tuned omega creates a displaced tuned Opt
-  input, not Opt Freq.
-- If xtune writes Guess=Read but no checkpoint is available, this script removes
-  Guess=Read for the tuned GS Opt input.
-"""
+Logs are read by gaussian-parse-output (the last geometry as given; fix-imag the Standard orientation, the frame of
+the normal modes, with gaussian-fix-imag's mode reader, mode choice and displacement), inputs by
+gaussian-input-builder's gaussian_input (their atoms by molio), every input is written by its com_text. %mem and
+%nprocshared: the user's, else the starting files'; none: --write stops."""
 
 from __future__ import annotations
 
 import argparse
 import json
+import math
 import re
 import shlex
 import sys
 import traceback
-from dataclasses import asdict, dataclass, field
+from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Dict, Iterable, List, Optional, Sequence, Tuple
+from typing import Dict, List, Optional, Sequence, Tuple
 
+_SKILLS = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(_SKILLS / "structure-convert" / "scripts"))
+sys.path.insert(0, str(_SKILLS / "gaussian-input-builder" / "scripts"))
+sys.path.insert(0, str(_SKILLS / "gaussian-parse-output" / "scripts"))
+sys.path.insert(0, str(_SKILLS / "gaussian-fix-imag" / "scripts"))
+import molio  # noqa: E402
+from gaussian_input import (com_text, input_atoms, is_gaussian_input_path, link0_lines,  # noqa: E402  (gaussian-input-builder)
+                            read_gaussian_input, remove_job_tokens, resources, split_route_tokens)
+import parse_output  # noqa: E402  (gaussian-parse-output: logs)
+import fix_imaginary  # noqa: E402  (gaussian-fix-imag: normal modes, the chosen mode, the displacement)
 
-Z_TO_SYMBOL = {
-    1: "H", 2: "He", 3: "Li", 4: "Be", 5: "B", 6: "C", 7: "N", 8: "O", 9: "F", 10: "Ne",
-    11: "Na", 12: "Mg", 13: "Al", 14: "Si", 15: "P", 16: "S", 17: "Cl", 18: "Ar",
-    19: "K", 20: "Ca", 21: "Sc", 22: "Ti", 23: "V", 24: "Cr", 25: "Mn", 26: "Fe", 27: "Co", 28: "Ni", 29: "Cu", 30: "Zn",
-    31: "Ga", 32: "Ge", 33: "As", 34: "Se", 35: "Br", 36: "Kr", 37: "Rb", 38: "Sr", 39: "Y", 40: "Zr", 41: "Nb", 42: "Mo", 43: "Tc", 44: "Ru", 45: "Rh", 46: "Pd", 47: "Ag", 48: "Cd", 49: "In", 50: "Sn", 51: "Sb", 52: "Te", 53: "I", 54: "Xe",
-    55: "Cs", 56: "Ba", 57: "La", 58: "Ce", 59: "Pr", 60: "Nd", 61: "Pm", 62: "Sm", 63: "Eu", 64: "Gd", 65: "Tb", 66: "Dy", 67: "Ho", 68: "Er", 69: "Tm", 70: "Yb", 71: "Lu",
-    72: "Hf", 73: "Ta", 74: "W", 75: "Re", 76: "Os", 77: "Ir", 78: "Pt", 79: "Au", 80: "Hg", 81: "Tl", 82: "Pb", 83: "Bi", 84: "Po", 85: "At", 86: "Rn",
-    87: "Fr", 88: "Ra", 89: "Ac", 90: "Th", 91: "Pa", 92: "U", 93: "Np", 94: "Pu", 95: "Am", 96: "Cm", 97: "Bk", 98: "Cf", 99: "Es", 100: "Fm", 101: "Md", 102: "No", 103: "Lr",
-    104: "Rf", 105: "Db", 106: "Sg", 107: "Bh", 108: "Hs", 109: "Mt", 110: "Ds", 111: "Rg", 112: "Cn", 113: "Nh", 114: "Fl", 115: "Mc", 116: "Lv", 117: "Ts", 118: "Og",
-}
-
-
-@dataclass
-class Atom:
-    symbol: str
-    x: float
-    y: float
-    z: float
+EXCITED_SCRIPT = _SKILLS / "gaussian-tddft" / "scripts" / "excited_state.py"
 
 
 @dataclass
-class Mode:
-    index: int
-    frequency: float
-    vectors: List[Tuple[float, float, float]]
-
-
-@dataclass
-class GaussianData:
-    path: Optional[str] = None
+class Source:
+    """A starting file: Link 0 (keys lower case, without %), route, charge, multiplicity, atoms [(symbol, x, y, z)],
+    the blocks after the coordinates, and a log's text."""
+    path: Path
     link0: Dict[str, str] = field(default_factory=dict)
     route: str = ""
-    title: str = "Gaussian job"
     charge: Optional[int] = None
     multiplicity: Optional[int] = None
-    atoms: List[Atom] = field(default_factory=list)
+    atoms: List[Tuple[str, float, float, float]] = field(default_factory=list)
     post_blocks: List[str] = field(default_factory=list)
-    normal_termination: Optional[bool] = None
-    frequencies: List[float] = field(default_factory=list)
-    imaginary_frequencies: List[float] = field(default_factory=list)
+    text: str = ""
 
 
 @dataclass
@@ -101,11 +64,7 @@ class WorkflowResult:
     manifest: Dict[str, object] = field(default_factory=dict)
 
 
-# ----------------------------- small utilities -----------------------------
-
-
-def symbol_from_z(z: int) -> str:
-    return Z_TO_SYMBOL.get(int(z), f"X{z}")
+# ----------------------------- route words -----------------------------
 
 
 def sanitize_name(text: str) -> str:
@@ -114,64 +73,29 @@ def sanitize_name(text: str) -> str:
 
 
 def strip_route_prefix(route: str) -> str:
-    """Remove only the Gaussian route marker (#, #P, #N, #T, #HP, etc.).
-
-    Do not strip the method name. For example,
-    "# B3LYP/6-31G(d,p) Opt" must become
-    "B3LYP/6-31G(d,p) Opt", not "/6-31G(d,p) Opt".
-    """
-    text = route.strip()
-    # Gaussian allows print/modifier letters after #, commonly P/N/T/H.
-    # The optional word boundary prevents consuming a functional name like B3LYP.
-    return re.sub(r"^\s*#\s*[PNTHpnth]*\b\s*", "", text).strip()
+    """The route without its marker (#, #P, #N, #T): a method that starts with one of these letters, as PBE0 in
+    '# PBE0/6-31G(d)', keeps it."""
+    return re.sub(r"^\s*#\s*[PNTHpnth]*\b\s*", "", route.strip()).strip()
 
 
 def ensure_route_prefix(route_body: str) -> str:
     return "#P " + strip_route_prefix(route_body)
 
 
-def split_route_tokens(route_body: str) -> List[str]:
-    """Split Gaussian route body on whitespace, preserving parentheses groups."""
-    text = strip_route_prefix(route_body)
-    tokens: List[str] = []
-    cur: List[str] = []
-    depth = 0
-    for ch in text:
-        if ch == "(":
-            depth += 1
-            cur.append(ch)
-        elif ch == ")":
-            depth = max(0, depth - 1)
-            cur.append(ch)
-        elif ch.isspace() and depth == 0:
-            if cur:
-                tokens.append("".join(cur).strip())
-                cur = []
-        else:
-            cur.append(ch)
-    if cur:
-        tokens.append("".join(cur).strip())
-    return [t for t in tokens if t]
-
-
-def route_has(route_body: str, pattern: str) -> bool:
-    return any(re.search(pattern, tok, flags=re.IGNORECASE) for tok in split_route_tokens(route_body))
+def route_words(route: str) -> List[str]:
+    """The words of a route (gaussian-input-builder's splitter: a parenthesized group stays one word)."""
+    return split_route_tokens(strip_route_prefix(route))
 
 
 def append_unique(route_body: str, keyword: str, pattern: str) -> str:
-    tokens = split_route_tokens(route_body)
+    tokens = route_words(route_body)
     if not any(re.search(pattern, tok, flags=re.IGNORECASE) for tok in tokens):
         tokens.append(keyword)
     return " ".join(tokens)
 
 
 def remove_keywords(route_body: str, patterns: Sequence[str]) -> str:
-    out: List[str] = []
-    for tok in split_route_tokens(route_body):
-        if any(re.fullmatch(p, tok, flags=re.IGNORECASE) for p in patterns):
-            continue
-        out.append(tok)
-    return " ".join(out)
+    return " ".join(remove_job_tokens(route_words(route_body), patterns))
 
 
 SYMMETRY_PATTERNS = [
@@ -181,12 +105,8 @@ SYMMETRY_PATTERNS = [
 
 
 def apply_symmetry_policy(route_body: str, args: argparse.Namespace) -> str:
-    """Apply the user-requested GS symmetry policy.
-
-    Default behavior is controlled by --symmetry. In v5 the CLI default is none,
-    which removes explicit NoSymm/Symmetry keywords from GS tuned inputs.
-    Use --symmetry preserve to keep the original/template choice.
-    """
+    """--symmetry-keyword, else --symmetry: none removes NoSymm/Symmetry words, preserve keeps them, nosymm,
+    follow and loose put that one word in their place."""
     exact = getattr(args, "symmetry_keyword", None)
     policy = getattr(args, "symmetry", "preserve")
 
@@ -214,354 +134,73 @@ def remove_guess_read_without_checkpoint(route_body: str, keep_guess: bool) -> T
         return route_body, False
     removed = False
     out: List[str] = []
-    for tok in split_route_tokens(route_body):
+    for tok in route_words(route_body):
         low = tok.lower().replace(" ", "")
         if low == "guess=read" or low == "guess(read)" or low == "guess=(read)":
             removed = True
             continue
         if low.startswith("guess=(") and "read" in low:
-            # Do not try to edit mixed Guess=(Read,...) safely; remove it.
+            # A mixed Guess=(Read,...) is removed whole.
             removed = True
             continue
         out.append(tok)
     return " ".join(out), removed
 
 
-def replace_or_set_link0(link0: Dict[str, str], key: str, value: Optional[str]) -> Dict[str, str]:
-    """Return a copy of link0 with one Link0 key updated.
-
-    Kept as a small utility for future stages. Keys are normalized to the
-    internal %lowercase form used by parse_link0_lines().
-    """
-    new = dict(link0)
-    k = f"%{key.lower().lstrip('%')}"
-    if value is None:
-        new.pop(k, None)
-    else:
-        new[k] = value
-    return new
-
-
-def read_text(path: Path) -> str:
-    return path.read_text(errors="replace")
-
-
-def default_chk_name(path: Path, suffix: str) -> str:
-    return f"{sanitize_name(path.stem)}{suffix}.chk"
+# ----------------------------- checkpoints -----------------------------
 
 
 def matching_chk_for_input(path: Path) -> Optional[Path]:
-    """Find a checkpoint matching an input file.
-
-    Check beside the input first, then the current working directory.
-    """
-    candidates = [path.with_suffix(".chk"), Path.cwd() / f"{path.stem}.chk"]
-    seen = set()
-    for p in candidates:
-        key = str(p.resolve()) if p.exists() else str(p)
-        if key in seen:
-            continue
-        seen.add(key)
+    """<input stem>.chk beside the input, else in the working folder."""
+    for p in (path.with_suffix(".chk"), Path.cwd() / f"{path.stem}.chk"):
         if p.exists():
             return p
     return None
 
 
 def detect_chk_from_log_or_input(path: Path, link0: Dict[str, str]) -> Optional[Path]:
-    for key in ("%chk", "%oldchk"):
+    """The file's %chk (else %OldChk), in the working folder or beside the file; else <stem>.chk beside it."""
+    for key in ("chk", "oldchk"):
         if key in link0:
             chk = Path(link0[key])
-            candidates = [chk]
-            if not chk.is_absolute():
-                candidates.append(path.parent / chk)
+            candidates = [chk] if chk.is_absolute() else [chk, path.parent / chk]
             for c in candidates:
                 if c.exists():
                     return c
-    candidates = [path.with_suffix(".chk"), path.parent / f"{path.stem}.chk"]
-    for c in candidates:
-        if c.exists():
-            return c
-    return None
+    c = path.with_suffix(".chk")
+    return c if c.exists() else None
 
 
-# ----------------------------- Gaussian parsers -----------------------------
+# ----------------------------- reading -----------------------------
 
 
-def parse_link0_lines(lines: Sequence[str]) -> Dict[str, str]:
-    link0: Dict[str, str] = {}
-    for line in lines:
-        s = line.strip()
-        if not s.startswith("%"):
-            continue
-        m = re.match(r"^(%[A-Za-z][A-Za-z0-9_]*)\s*=\s*(.+)$", s)
-        if m:
-            link0[m.group(1).lower()] = m.group(2).strip()
-    return link0
+def read_input(path: Path, with_atoms: bool = True) -> Source:
+    """A .com/.gjf by gaussian-input-builder; with_atoms: its atoms by molio (labels as written, freeze flags
+    understood, a Z-matrix stops), none when it has no charge and multiplicity line. A template gives only its
+    Link 0, route, charge, multiplicity and blocks (with_atoms False)."""
+    ginp = read_gaussian_input(path)
+    charge, mult = ginp.charge_mult or (None, None)
+    atoms = input_atoms(ginp) if with_atoms and ginp.coordinates and ginp.charge_mult else []
+    return Source(path, dict(ginp.link0), ginp.route, charge, mult, atoms, list(ginp.post_blocks))
 
 
-def parse_gaussian_input(path: Path) -> GaussianData:
-    lines = read_text(path).splitlines()
-    data = GaussianData(path=str(path), title=path.stem)
-
-    i = 0
-    link0_lines: List[str] = []
-    while i < len(lines) and lines[i].lstrip().startswith("%"):
-        link0_lines.append(lines[i])
-        i += 1
-    data.link0 = parse_link0_lines(link0_lines)
-
-    route_lines: List[str] = []
-    while i < len(lines) and not lines[i].lstrip().startswith("#"):
-        i += 1
-    if i >= len(lines):
-        raise ValueError(f"No Gaussian route section found in {path}")
-    while i < len(lines):
-        s = lines[i].rstrip()
-        if route_lines and s.lstrip().startswith("#"):
-            break
-        if s.strip() == "" and route_lines:
-            i += 1
-            break
-        if s.strip():
-            route_lines.append(s.strip())
-        i += 1
-    data.route = " ".join(route_lines)
-
-    # Title block until blank.
-    title_lines: List[str] = []
-    while i < len(lines) and lines[i].strip() == "":
-        i += 1
-    while i < len(lines) and lines[i].strip() != "":
-        title_lines.append(lines[i].rstrip())
-        i += 1
-    data.title = " ".join(title_lines).strip() or path.stem
-
-    while i < len(lines) and lines[i].strip() == "":
-        i += 1
-    if i >= len(lines):
-        return data
-    m = re.match(r"^\s*([+-]?\d+)\s+(\d+)\s*$", lines[i])
-    if not m:
-        return data
-    data.charge = int(m.group(1))
-    data.multiplicity = int(m.group(2))
-    i += 1
-
-    atoms: List[Atom] = []
-    coord_lines: List[str] = []
-    while i < len(lines):
-        if lines[i].strip() == "":
-            i += 1
-            break
-        coord_lines.append(lines[i])
-        i += 1
-    for line in coord_lines:
-        parts = line.split()
-        if len(parts) < 4:
-            continue
-        try:
-            x, y, z = float(parts[-3]), float(parts[-2]), float(parts[-1])
-        except ValueError:
-            continue
-        atoms.append(Atom(parts[0], x, y, z))
-    data.atoms = atoms
-
-    post = "\n".join(lines[i:]).strip("\n")
-    if post.strip():
-        # Keep the post-molecule section opaque. Splitting on blank lines can
-        # corrupt Gen/GenECP basis/ECP blocks or SCRF=Read blocks.
-        data.post_blocks = [post]
-    return data
+def read_log(path: Path, orientation: str = "as given") -> Source:
+    """A log by gaussian-parse-output: the last geometry (as given: Input, else Z-Matrix, else Standard orientation;
+    orientation="standard": Standard first), the first route as printed, the last charge and multiplicity line,
+    %chk, %mem and %nprocshared (%nproc, else the processors the job used)."""
+    text = molio.read_text(str(path))
+    try:
+        atoms = parse_output.log_source(path, orientation).atoms
+    except ValueError:  # the job printed no geometry
+        atoms = []
+    charge, mult = parse_output.parse_charge_multiplicity(text)
+    cards = parse_output.parse_route_cards(text.splitlines())
+    link0 = {k: v for k, v in parse_output.parse_link0(text).items() if v}
+    return Source(path, link0, cards[0] if cards else "", charge, mult, atoms, [], text)
 
 
-def parse_route_from_output(text: str) -> str:
-    lines = text.splitlines()
-    # First try Gaussian's dashed route echo block.
-    for i, line in enumerate(lines):
-        if not re.match(r"\s*-{5,}\s*$", line):
-            continue
-        block: List[str] = []
-        j = i + 1
-        while j < len(lines) and not re.match(r"\s*-{5,}\s*$", lines[j]):
-            s = lines[j].strip()
-            if s:
-                if block and s.startswith("#"):
-                    break
-                block.append(s)
-            j += 1
-        if block and block[0].startswith("#") and not re.match(r"^#?\s*\d+/", block[0]):
-            return " ".join(block)
-    # Fallback direct # route line.
-    for i, line in enumerate(lines):
-        if not line.lstrip().startswith("#"):
-            continue
-        if re.match(r"^\s*#?\s*\d+/", line.strip()):
-            continue
-        block = [line.strip()]
-        j = i + 1
-        while j < len(lines):
-            s = lines[j].strip()
-            if not s or re.match(r"-+$", s):
-                break
-            if s.startswith("#"):
-                break
-            block.append(s)
-            j += 1
-        return " ".join(block)
-    return ""
-
-
-def parse_charge_multiplicity_from_output(text: str) -> Tuple[Optional[int], Optional[int]]:
-    m = re.search(r"Charge\s*=\s*([+-]?\d+)\s+Multiplicity\s*=\s*(\d+)", text)
-    if m:
-        return int(m.group(1)), int(m.group(2))
-    return None, None
-
-
-def parse_orientation_blocks(text: str, marker: str) -> List[List[Atom]]:
-    lines = text.splitlines()
-    blocks: List[List[Atom]] = []
-    starts = [i for i, line in enumerate(lines) if marker in line]
-    for start in starts:
-        dash_count = 0
-        data_start = None
-        for i in range(start + 1, min(start + 25, len(lines))):
-            if re.match(r"\s*-{5,}\s*$", lines[i]):
-                dash_count += 1
-                if dash_count == 2:
-                    data_start = i + 1
-                    break
-        if data_start is None:
-            continue
-        atoms: List[Atom] = []
-        for line in lines[data_start:]:
-            if re.match(r"\s*-{5,}\s*$", line):
-                break
-            parts = line.split()
-            if len(parts) < 6:
-                # Do not discard the whole block because of one short line.
-                # The dashed terminator above is the reliable end marker.
-                continue
-            try:
-                z = int(parts[1])
-                x, y, zz = float(parts[-3]), float(parts[-2]), float(parts[-1])
-            except ValueError:
-                continue
-            atoms.append(Atom(symbol_from_z(z), x, y, zz))
-        if atoms:
-            blocks.append(atoms)
-    return blocks
-
-
-def parse_frequencies(text: str) -> List[float]:
-    freqs: List[float] = []
-    for line in text.splitlines():
-        m = re.match(r"^\s*Frequencies\s+--\s+(.+)$", line)
-        if m:
-            for item in m.group(1).split():
-                try:
-                    freqs.append(float(item.replace("D", "E").replace("d", "e")))
-                except ValueError:
-                    pass
-    return freqs
-
-
-def parse_gaussian_output(path: Path) -> GaussianData:
-    text = read_text(path)
-    data = GaussianData(path=str(path), title=path.stem)
-    data.normal_termination = "Normal termination" in text
-    data.link0 = parse_link0_lines(text.splitlines())
-    data.route = parse_route_from_output(text)
-    data.charge, data.multiplicity = parse_charge_multiplicity_from_output(text)
-
-    for marker in ("Standard orientation:", "Input orientation:", "Z-Matrix orientation:"):
-        blocks = parse_orientation_blocks(text, marker)
-        if blocks:
-            data.atoms = blocks[-1]
-            break
-    data.frequencies = parse_frequencies(text)
-    data.imaginary_frequencies = [f for f in data.frequencies if f < 0]
-    return data
-
-
-def read_gaussian_file(path: Path) -> GaussianData:
-    suffix = path.suffix.lower()
-    if suffix in {".com", ".gjf", ".gau", ".inp"}:
-        return parse_gaussian_input(path)
-    return parse_gaussian_output(path)
-
-
-# ----------------------------- mode parsing/fix -----------------------------
-
-
-def parse_frequencies_and_modes(text: str, natoms: int) -> List[Mode]:
-    lines = text.splitlines()
-    modes: List[Mode] = []
-    mode_counter = 0
-    i = 0
-    while i < len(lines):
-        m = re.match(r"^\s*Frequencies\s+--\s+(.+)$", lines[i])
-        if not m:
-            i += 1
-            continue
-        try:
-            freqs = [float(x.replace("D", "E").replace("d", "e")) for x in m.group(1).split()]
-        except ValueError:
-            i += 1
-            continue
-        ncols = len(freqs)
-        header = None
-        for j in range(i + 1, min(i + 30, len(lines))):
-            if re.search(r"\bAtom\b", lines[j]) and re.search(r"\bAN\b", lines[j]):
-                header = j
-                break
-        if header is None:
-            i += 1
-            continue
-        vectors_by_mode: List[List[Tuple[float, float, float]]] = [[] for _ in range(ncols)]
-        row = 0
-        j = header + 1
-        while j < len(lines) and row < natoms:
-            parts = lines[j].split()
-            if len(parts) < 2 + 3 * ncols:
-                break
-            try:
-                int(parts[0]); int(parts[1])
-                vals = [float(x.replace("D", "E").replace("d", "e")) for x in parts[2:2 + 3 * ncols]]
-            except ValueError:
-                break
-            for col in range(ncols):
-                vectors_by_mode[col].append((vals[3*col], vals[3*col+1], vals[3*col+2]))
-            row += 1
-            j += 1
-        if row == natoms:
-            for col, freq in enumerate(freqs):
-                mode_counter += 1
-                modes.append(Mode(mode_counter, freq, vectors_by_mode[col]))
-            i = j
-        else:
-            i += 1
-    return modes
-
-
-def choose_imaginary_mode(modes: List[Mode], threshold: float, imag_index: int) -> Optional[Mode]:
-    imag = [m for m in modes if m.frequency < threshold]
-    imag.sort(key=lambda m: m.frequency)  # most negative first
-    if not imag:
-        return None
-    if imag_index < 1 or imag_index > len(imag):
-        raise ValueError(f"Requested imaginary mode index {imag_index}, but only {len(imag)} significant imaginary mode(s) found.")
-    return imag[imag_index - 1]
-
-
-def displace_atoms(atoms: Sequence[Atom], mode: Mode, direction: float, scale: float) -> List[Atom]:
-    if len(atoms) != len(mode.vectors):
-        raise ValueError("Number of atoms does not match number of normal-mode vectors.")
-    displaced: List[Atom] = []
-    for atom, vec in zip(atoms, mode.vectors):
-        dx, dy, dz = vec
-        displaced.append(Atom(atom.symbol, atom.x + direction * scale * dx, atom.y + direction * scale * dy, atom.z + direction * scale * dz))
-    return displaced
+def read_gaussian_file(path: Path) -> Source:
+    return read_input(path) if is_gaussian_input_path(path) else read_log(path)
 
 
 # ----------------------------- route builders -----------------------------
@@ -577,32 +216,30 @@ JOB_PATTERNS = [
     r"irc(?:\s*=\s*\([^)]*\)|\([^)]*\))?",
     r"nmr(?:\s*=\s*\([^)]*\)|\([^)]*\))?",
 ]
+GEOM_PATTERN = r"geom(?:\s*=\s*[^\s]+|\s*=\s*\([^)]*\)|\([^)]*\))?"
+GUESS_PATTERN = r"guess(?:\s*=\s*[^\s]+|\s*=\s*\([^)]*\)|\([^)]*\))?"
 
 
 def clean_route_for_tuning(route: str) -> str:
+    """The source route with its job words replaced by SP; the symmetry words as --symmetry says."""
     body = strip_route_prefix(route)
     body = remove_keywords(body, JOB_PATTERNS)
-    body = append_unique(body, "SP", r"\bsp\b")
-    # Do not force NoSymm here. Preserve whatever symmetry choice is in the
-    # source/template route unless the user explicitly overrides it.
-    return body
+    return append_unique(body, "SP", r"\bsp\b")
 
 
 def clean_route_for_tuned_opt(route: str, keep_guess: bool) -> Tuple[str, bool]:
+    """Job and Geom words replaced by Opt; IOPs, SCRF, method/basis kept; Guess=Read kept only with a checkpoint."""
     body = strip_route_prefix(route)
-    body = remove_keywords(body, JOB_PATTERNS + [r"geom(?:\s*=\s*[^\s]+|\s*=\s*\([^)]*\)|\([^)]*\))?"])
-    # Preserve IOPs, SCRF, method/basis, Gen/GenECP, and Guess=Read when a checkpoint is available.
+    body = remove_keywords(body, JOB_PATTERNS + [GEOM_PATTERN])
     body = append_unique(body, "Opt", r"\bopt\b")
-    # Do not force NoSymm for GS tuned optimization.
-    body, removed_guess = remove_guess_read_without_checkpoint(body, keep_guess=keep_guess)
-    return body, removed_guess
+    return remove_guess_read_without_checkpoint(body, keep_guess=keep_guess)
 
 
 def clean_route_for_tuned_freq(route: str, checkpoint_mode: bool) -> str:
+    """Job, Geom and Guess words replaced by Freq; with a checkpoint Geom=Check Guess=Read."""
     body = strip_route_prefix(route)
-    body = remove_keywords(body, JOB_PATTERNS + [r"geom(?:\s*=\s*[^\s]+|\s*=\s*\([^)]*\)|\([^)]*\))?", r"guess(?:\s*=\s*[^\s]+|\s*=\s*\([^)]*\)|\([^)]*\))?"])
+    body = remove_keywords(body, JOB_PATTERNS + [GEOM_PATTERN, GUESS_PATTERN])
     body = append_unique(body, "Freq", r"\bfreq\b")
-    # Do not force NoSymm for GS tuned frequency.
     if checkpoint_mode:
         body = append_unique(body, "Geom=Check", r"\bgeom\s*(?:=|\()")
         body = append_unique(body, "Guess=Read", r"\bguess\s*(?:=|\()")
@@ -610,18 +247,12 @@ def clean_route_for_tuned_freq(route: str, checkpoint_mode: bool) -> str:
 
 
 def extract_tuned_iops(route: str) -> List[str]:
-    """Extract tuned omega IOP token(s) containing both 3/107 and 3/108.
-
-    Supports both common xtune output:
-        IOP(3/107=0100600000) IOP(3/108=0100600000)
-    and combined forms such as:
-        IOP(3/107=0100600000,3/108=0100600000)
-    """
-    body = strip_route_prefix(route)
+    """The tuned-omega IOP word(s) of a route when both 3/107 and 3/108 are set: IOP(3/107=a) IOP(3/108=b), or
+    IOP(3/107=a,3/108=b); none: []."""
     found_tokens: List[str] = []
     found_vals: Dict[int, str] = {}
 
-    for tok in split_route_tokens(body):
+    for tok in route_words(route):
         if not re.fullmatch(r"IOP\(.+\)", tok, flags=re.IGNORECASE):
             continue
         if not re.search(r"3\s*/\s*10[78]", tok, flags=re.IGNORECASE):
@@ -647,6 +278,7 @@ def extract_tuned_iops(route: str) -> List[str]:
             unique.append(item)
     return unique
 
+
 def ensure_tuned_iops_present(route: str) -> List[str]:
     iops = extract_tuned_iops(route)
     if not iops:
@@ -657,50 +289,18 @@ def ensure_tuned_iops_present(route: str) -> List[str]:
 # ----------------------------- writing -----------------------------
 
 
-def write_gaussian_input(
-    output: Path,
-    link0: Dict[str, str],
-    route_body: str,
-    title: str,
-    charge: int,
-    multiplicity: int,
-    atoms: Sequence[Atom],
-    post_blocks: Optional[Sequence[str]] = None,
-    checkpoint_mode: bool = False,
-) -> None:
-    lines: List[str] = []
-    order = ["%oldchk", "%chk", "%nprocshared", "%nproc", "%mem"]
-    used = set()
-    for key in order:
-        if key in link0 and link0[key]:
-            lines.append(f"{key}={link0[key]}")
-            used.add(key)
-    for key, value in link0.items():
-        if key not in used and value:
-            lines.append(f"{key}={value}")
-    lines.append(ensure_route_prefix(route_body))
-    lines.append("")
-    lines.append(title.strip() or output.stem)
-    lines.append("")
-    lines.append(f"{charge} {multiplicity}")
-    if not checkpoint_mode:
-        if not atoms:
-            raise ValueError("No coordinates available for explicit-coordinate Gaussian input.")
-        for atom in atoms:
-            lines.append(f"{atom.symbol:<3s} {atom.x:16.8f} {atom.y:16.8f} {atom.z:16.8f}")
-    lines.append("")
-    for block in post_blocks or []:
-        cleaned = block.strip("\n")
-        if cleaned.strip():
-            lines.extend(cleaned.splitlines())
-            lines.append("")
-    # Normalize to exactly one final blank line after content.
-    while len(lines) >= 2 and lines[-1] == "" and lines[-2] == "":
-        lines.pop()
-    if not lines or lines[-1] != "":
-        lines.append("")
-    text = "\n".join(lines) + "\n"
-    output.write_text(text)
+def link0_pairs(primary: Source, args: argparse.Namespace, chk: str, oldchk: Optional[str], *sources: Source) -> List[Tuple[str, str]]:
+    """%OldChk, %chk, then %mem and %nprocshared (the user's, else the first source that has them; none: stop),
+    then the primary file's other Link 0 lines."""
+    mem, nproc = resources(args.mem, str(args.nprocshared) if args.nprocshared else None, True, *sources)
+    other = [(k, v) for k, v in primary.link0.items() if v and k not in ("chk", "oldchk", "mem", "nprocshared", "nproc")]
+    return link0_lines(oldchk, chk, mem, nproc) + other
+
+
+def write_input(out_file: Path, link0: List[Tuple[str, str]], route_body: str, title: str, charge: int, multiplicity: int,
+                atoms: Sequence[Tuple[str, float, float, float]], post_blocks: Sequence[str]) -> None:
+    out_file.write_text(com_text(link0, ensure_route_prefix(route_body), title.strip() or out_file.stem, charge, multiplicity,
+                                 atoms, post_blocks), encoding="utf-8")
 
 
 def write_summary(path: Path, result: WorkflowResult) -> None:
@@ -742,26 +342,12 @@ def write_summary(path: Path, result: WorkflowResult) -> None:
 # ----------------------------- stage handlers -----------------------------
 
 
-def get_charge_mult(data: GaussianData, args: argparse.Namespace) -> Tuple[int, int]:
+def get_charge_mult(data: Source, args: argparse.Namespace) -> Tuple[int, int]:
     charge = args.charge if args.charge is not None else data.charge
     mult = args.multiplicity if args.multiplicity is not None else data.multiplicity
     if charge is None or mult is None:
         raise ValueError("Charge/multiplicity could not be read. Provide --charge and --multiplicity.")
     return int(charge), int(mult)
-
-
-def apply_resource_overrides(link0: Dict[str, str], args: argparse.Namespace, chk_value: Optional[str] = None, oldchk_value: Optional[str] = None) -> Dict[str, str]:
-    out = dict(link0)
-    if args.mem:
-        out["%mem"] = args.mem
-    if args.nprocshared:
-        out["%nprocshared"] = str(args.nprocshared)
-        out.pop("%nproc", None)
-    if oldchk_value is not None:
-        out["%oldchk"] = oldchk_value
-    if chk_value is not None:
-        out["%chk"] = chk_value
-    return out
 
 
 def stage_prepare_tuning_input(args: argparse.Namespace) -> WorkflowResult:
@@ -782,9 +368,9 @@ def stage_prepare_tuning_input(args: argparse.Namespace) -> WorkflowResult:
 
     route = clean_route_for_tuning(base_route)
     route = apply_symmetry_policy(route, args)
-    # If method/basis explicitly provided, place it first but avoid changing solvent/post blocks.
+    # --method and --basis together replace the first method/basis word (not an SCRF word).
     if args.method and args.basis:
-        tokens = split_route_tokens(route)
+        tokens = route_words(route)
         replaced = False
         for i, tok in enumerate(tokens):
             if "/" in tok and not tok.lower().startswith("scrf"):
@@ -798,10 +384,10 @@ def stage_prepare_tuning_input(args: argparse.Namespace) -> WorkflowResult:
 
     prefix = args.output_prefix or f"{sanitize_name(source_path.stem)}_wt"
     out_file = Path(args.output or f"{prefix}.com")
-    link0 = apply_resource_overrides(src.link0, args, chk_value=f"{out_file.stem}.chk")
     title = args.title or f"Omega tuning input from {source_path.name}"
     if args.write:
-        write_gaussian_input(out_file, link0, route, title, charge, mult, src.atoms, src.post_blocks)
+        link0 = link0_pairs(src, args, f"{out_file.stem}.chk", src.link0.get("oldchk"), src)
+        write_input(out_file, link0, route, title, charge, mult, src.atoms, src.post_blocks)
     xtune_cmd = " ".join([
         "python",
         shlex.quote(str(args.xtune_script)),
@@ -828,19 +414,22 @@ def stage_prepare_tuned_opt(args: argparse.Namespace) -> WorkflowResult:
     if not args.tuned_gjf:
         raise ValueError("--tuned-gjf is required for stage prepare-tuned-opt.")
     tuned_path = Path(args.tuned_gjf)
-    tuned = parse_gaussian_input(tuned_path)
+    tuned = read_input(tuned_path, with_atoms=False)
     charge, mult = get_charge_mult(tuned, args)
     iops = ensure_tuned_iops_present(tuned.route)
 
-    # Prefer coordinates from --source if explicitly supplied; otherwise use tuned gjf coordinates.
-    atoms = tuned.atoms
+    # The coordinates of --source when given, else those of the *-tuned.gjf.
+    atoms: List[Tuple[str, float, float, float]] = []
     post_blocks = tuned.post_blocks
+    sources = [tuned]
     if args.source:
         src = read_gaussian_file(Path(args.source))
-        if src.atoms:
-            atoms = src.atoms
+        sources.append(src)
+        atoms = src.atoms
         if src.post_blocks and not post_blocks:
             post_blocks = src.post_blocks
+    if not atoms:
+        atoms = read_input(tuned_path).atoms
 
     if not atoms:
         raise ValueError("No coordinates available for tuned GS Opt input.")
@@ -858,12 +447,10 @@ def stage_prepare_tuned_opt(args: argparse.Namespace) -> WorkflowResult:
 
     prefix = args.output_prefix or f"{sanitize_name(tuned_path.stem)}_tuned_opt"
     out_file = Path(args.output or f"{prefix}.com")
-    link0 = apply_resource_overrides(tuned.link0, args, chk_value=f"{out_file.stem}.chk", oldchk_value=oldchk)
-    if oldchk is None:
-        link0.pop("%oldchk", None)
     title = args.title or f"Tuned-omega GS optimization from {tuned_path.name}"
     if args.write:
-        write_gaussian_input(out_file, link0, route, title, charge, mult, atoms, post_blocks)
+        link0 = link0_pairs(tuned, args, f"{out_file.stem}.chk", oldchk, *sources)
+        write_input(out_file, link0, route, title, charge, mult, atoms, post_blocks)
 
     result = WorkflowResult(stage="prepare-tuned-opt")
     if args.write:
@@ -888,8 +475,8 @@ def stage_prepare_tuned_freq(args: argparse.Namespace) -> WorkflowResult:
         raise ValueError("--template-input is required so tuned IOPs/solvent/basis are preserved.")
     opt_path = Path(args.tuned_opt_output)
     template_path = Path(args.template_input)
-    opt = parse_gaussian_output(opt_path)
-    tmpl = parse_gaussian_input(template_path)
+    opt = read_log(opt_path)
+    tmpl = read_input(template_path, with_atoms=False)
     charge = args.charge if args.charge is not None else (opt.charge if opt.charge is not None else tmpl.charge)
     mult = args.multiplicity if args.multiplicity is not None else (opt.multiplicity if opt.multiplicity is not None else tmpl.multiplicity)
     if charge is None or mult is None:
@@ -909,12 +496,10 @@ def stage_prepare_tuned_freq(args: argparse.Namespace) -> WorkflowResult:
     route = apply_symmetry_policy(route, args)
     prefix = args.output_prefix or f"{sanitize_name(opt_path.stem)}_tuned_freq"
     out_file = Path(args.output or f"{prefix}.com")
-    link0 = apply_resource_overrides(tmpl.link0, args, chk_value=f"{out_file.stem}.chk", oldchk_value=chk if checkpoint_mode else None)
-    if not checkpoint_mode:
-        link0.pop("%oldchk", None)
     title = args.title or f"Tuned-omega GS frequency from {opt_path.name}"
     if args.write:
-        write_gaussian_input(out_file, link0, route, title, int(charge), int(mult), atoms, tmpl.post_blocks, checkpoint_mode=checkpoint_mode)
+        link0 = link0_pairs(tmpl, args, f"{out_file.stem}.chk", chk if checkpoint_mode else None, tmpl, opt)
+        write_input(out_file, link0, route, title, int(charge), int(mult), atoms, tmpl.post_blocks)
 
     result = WorkflowResult(stage="prepare-tuned-freq")
     if args.write:
@@ -934,6 +519,15 @@ def stage_prepare_tuned_freq(args: argparse.Namespace) -> WorkflowResult:
     return result
 
 
+def choose_mode(modes: List["fix_imaginary.Mode"], threshold: float, imag_index: int) -> Optional["fix_imaginary.Mode"]:
+    """The imag_index-th imaginary mode below threshold, the most negative first, by gaussian-fix-imag's
+    choose_imaginary_mode (modes in the order given, a threshold it includes): the modes sorted by frequency and the
+    threshold moved to the next float below it."""
+    ordered = sorted(modes, key=lambda m: m.frequency)
+    _, selected, _ = fix_imaginary.choose_imaginary_mode(ordered, math.nextafter(threshold, -math.inf), imag_index)
+    return selected
+
+
 def stage_fix_imag(args: argparse.Namespace) -> WorkflowResult:
     if not args.tuned_freq_output:
         raise ValueError("--tuned-freq-output is required for stage fix-imag.")
@@ -941,9 +535,8 @@ def stage_fix_imag(args: argparse.Namespace) -> WorkflowResult:
         raise ValueError("--template-input is required so tuned IOPs/solvent/basis are preserved.")
     freq_path = Path(args.tuned_freq_output)
     template_path = Path(args.template_input)
-    text = read_text(freq_path)
-    freq = parse_gaussian_output(freq_path)
-    tmpl = parse_gaussian_input(template_path)
+    freq = read_log(freq_path, orientation="standard")
+    tmpl = read_input(template_path, with_atoms=False)
     charge = args.charge if args.charge is not None else (freq.charge if freq.charge is not None else tmpl.charge)
     mult = args.multiplicity if args.multiplicity is not None else (freq.multiplicity if freq.multiplicity is not None else tmpl.multiplicity)
     if charge is None or mult is None:
@@ -951,8 +544,8 @@ def stage_fix_imag(args: argparse.Namespace) -> WorkflowResult:
     if not freq.atoms:
         raise ValueError("Could not read final geometry from tuned frequency output.")
     iops = ensure_tuned_iops_present(tmpl.route)
-    modes = parse_frequencies_and_modes(text, len(freq.atoms))
-    selected = choose_imaginary_mode(modes, threshold=args.imag_threshold, imag_index=args.imag_index)
+    modes = fix_imaginary.parse_frequencies_and_modes(freq.text, len(freq.atoms))
+    selected = choose_mode(modes, threshold=args.imag_threshold, imag_index=args.imag_index)
     result = WorkflowResult(stage="fix-imag")
     result.manifest = {
         "tuned_freq_output": str(freq_path),
@@ -967,19 +560,19 @@ def stage_fix_imag(args: argparse.Namespace) -> WorkflowResult:
 
     route, _ = clean_route_for_tuned_opt(tmpl.route, keep_guess=False)
     route = apply_symmetry_policy(route, args)
-    # The displaced geometry is explicit, so do not use OldChk/Guess/Geom.
-    route = remove_keywords(route, [r"geom(?:\s*=\s*[^\s]+|\s*=\s*\([^)]*\)|\([^)]*\))?", r"guess(?:\s*=\s*[^\s]+|\s*=\s*\([^)]*\)|\([^)]*\))?"])
-    directions = [1.0, -1.0] if args.direction == "both" else ([1.0] if args.direction == "+1" else [-1.0])
+    # The displaced geometry is explicit: no OldChk, Geom or Guess.
+    route = remove_keywords(route, [GEOM_PATTERN, GUESS_PATTERN])
+    directions = [1, -1] if args.direction == "both" else ([1] if args.direction == "+1" else [-1])
     prefix = args.output_prefix or sanitize_name(freq_path.stem)
-    for direction in directions:
-        label = "plus" if direction > 0 else "minus"
+    start = [fix_imaginary.Atom(*a) for a in freq.atoms]
+    for sign in directions:
+        label = "plus" if sign > 0 else "minus"
         out_file = Path(f"{prefix}_imag{abs(selected.frequency):.1f}_{label}_tuned_opt.com")
-        atoms = displace_atoms(freq.atoms, selected, direction=direction, scale=args.scale)
-        link0 = apply_resource_overrides(tmpl.link0, args, chk_value=f"{out_file.stem}.chk", oldchk_value=None)
-        link0.pop("%oldchk", None)
+        moved = fix_imaginary.displace_atoms(start, selected, amplitude=args.scale, sign=sign)
         title = args.title or f"Tuned omega imag-mode fix from {freq_path.name}; mode {selected.index}, {selected.frequency:.4f} cm-1, direction {label}"
         if args.write:
-            write_gaussian_input(out_file, link0, route, title, int(charge), int(mult), atoms, tmpl.post_blocks)
+            link0 = link0_pairs(tmpl, args, f"{out_file.stem}.chk", None, tmpl, freq)
+            write_input(out_file, link0, route, title, int(charge), int(mult), [(a.symbol, a.x, a.y, a.z) for a in moved], tmpl.post_blocks)
             result.written_files.append(str(out_file))
     result.warnings.append("For tuned omega, the imaginary-frequency fix generated tuned Opt input only. After running it, prepare a separate tuned Freq input again.")
     result.manifest["selected_mode_index"] = selected.index
@@ -990,18 +583,18 @@ def stage_fix_imag(args: argparse.Namespace) -> WorkflowResult:
 
 def stage_tddft_command(args: argparse.Namespace) -> WorkflowResult:
     if not args.template_input:
-        raise ValueError("--template-input is required so 2-4 can preserve tuned IOPs.")
+        raise ValueError("--template-input is required so gaussian-tddft can preserve tuned IOPs.")
     source_output = args.tuned_freq_output or args.tuned_opt_output or args.source
     if not source_output:
         raise ValueError("Provide --tuned-freq-output, --tuned-opt-output, or --source for the optimized/frequency-checked tuned geometry.")
-    tmpl = parse_gaussian_input(Path(args.template_input))
+    tmpl = read_input(Path(args.template_input), with_atoms=False)
     iops = ensure_tuned_iops_present(tmpl.route)
     request = args.tddft_request or "UV spectrum"
     cmd_parts = [
-        "python",
+        "python3",
         str(args.excited_script),
-        "--optimized-output", str(Path(source_output).name),
-        "--template-input", str(Path(args.template_input).name),
+        "--optimized-output", str(source_output),
+        "--template-input", str(args.template_input),
         "--request", request,
         "--tuned-omega",
         "--write",
@@ -1011,7 +604,7 @@ def stage_tddft_command(args: argparse.Namespace) -> WorkflowResult:
     cmd = " ".join(shlex.quote(part) for part in cmd_parts)
     result = WorkflowResult(stage="tddft-command")
     result.commands.append(cmd)
-    result.notes.append("2-4 does not tune omega; it preserves the tuned IOPs from --template-input.")
+    result.notes.append("gaussian-tddft does not tune omega; it preserves the tuned IOPs from --template-input.")
     result.manifest = {
         "tuned_template_input": args.template_input,
         "tuned_geometry_source": source_output,
@@ -1070,8 +663,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--multiplicity", type=int, help="Override multiplicity.")
     p.add_argument("--title", help="Override Gaussian title.")
     p.add_argument("--oldchk", help="Explicit old checkpoint to use when preparing checkpoint-based inputs.")
-    p.add_argument("--mem", help="Override %%mem, e.g. 64GB.")
-    p.add_argument("--nprocshared", type=int, help="Override %%nprocshared.")
+    p.add_argument("--mem", help="%%mem, e.g. 64GB. Default: the starting files' %%mem; none: required with --write.")
+    p.add_argument("--nprocshared", type=int, help="%%nprocshared. Default: the starting files'; none: required with --write.")
 
     p.add_argument("--xtune-script", default="xtune_g16_python3.py", help="Path/name of xtune script used in printed command.")
     p.add_argument("--criterion", default="Jn2", help="xtune criterion, default Jn2.")
@@ -1083,8 +676,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--scale", type=float, default=1.0, help="Scale factor for Gaussian normal-mode vector displacement; default 1.0.")
     p.add_argument("--fix-imag", action="store_true", help="In --stage auto with --tuned-freq-output, generate displaced tuned Opt input if needed.")
 
-    p.add_argument("--excited-script", default="2-4_excited_state_calculation_v3.py", help="Path/name of Step 2-4 script used in printed TDDFT command.")
-    p.add_argument("--tddft-request", help="Request string for 2-4, e.g. 'UV spectrum' or 'optimize S1'.")
+    p.add_argument("--excited-script", default=str(EXCITED_SCRIPT),
+                   help="gaussian-tddft script used in the printed TDDFT command. Default: skills/gaussian-tddft/scripts/excited_state.py of this package.")
+    p.add_argument("--tddft-request", help="Request string for gaussian-tddft, e.g. 'UV spectrum' or 'optimize S1'.")
 
     p.add_argument("--output", help="Output .com for single-output stages.")
     p.add_argument("--output-prefix", help="Prefix for generated files.")
