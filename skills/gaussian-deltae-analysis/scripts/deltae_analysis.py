@@ -1,16 +1,11 @@
 #!/usr/bin/env python3
-"""
-Step 4-3 v2: Analyze Gaussian complex/fragment DeltaE workflows.
+"""deltae_analysis.py -- DeltaE = E(complex) - sum_i factor_i * E(fragment_i) from the manifest gaussian-deltae writes
+and the finished Gaussian logs of its jobs (electronic energy, ZPE, H, G), or the counterpoise-corrected interaction
+energy of a Counterpoise=N log; summary, component, result and JSON tables. It never runs Gaussian.
 
-Reads the JSON manifest written by 2-5_deltaE_workflow_v6.py and computes:
-
-    DeltaE = E(complex) - sum_i factor_i * E(fragment_i)
-
-It also supports counterpoise/BSSE outputs when the manifest was produced with
---mode counterpoise / --bsse.
-
-This script does not run Gaussian.
-"""
+The route card, the thermochemistry and the frequencies of a log are read by gaussian-parse-output; the SCF Done
+lines (also the 'a.u. after' form of a quadratically convergent SCF), the MP2/MP3/CCSD/CCSD(T) energies, the
+termination and the counterpoise lines by this script."""
 
 from __future__ import annotations
 
@@ -22,12 +17,27 @@ import sys
 import traceback
 from dataclasses import dataclass, asdict, field
 from pathlib import Path
-from typing import Dict, Iterable, List, Optional, Sequence, Tuple
+from typing import Dict, List, Optional, Sequence, Tuple
+
+_SKILLS = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(_SKILLS / "structure-convert" / "scripts"))
+sys.path.insert(0, str(_SKILLS / "gaussian-input-builder" / "scripts"))
+sys.path.insert(0, str(_SKILLS / "gaussian-parse-output" / "scripts"))
+from parse_output import parse_frequencies, parse_route_cards, parse_thermochemistry, read_text  # noqa: E402  (gaussian-parse-output)
 
 HARTREE_TO_EV = 27.211386245988
 HARTREE_TO_KCAL = 627.5094740631
 HARTREE_TO_KJ = 2625.4996394799
 _DEBUG_REQUESTED = False
+# GaussianEnergyData field <- gaussian-parse-output's parse_thermochemistry key
+THERMO = {"zero_point_correction_hartree": "zero_point_correction_hartree",
+          "thermal_correction_energy_hartree": "thermal_correction_to_energy_hartree",
+          "thermal_correction_enthalpy_hartree": "thermal_correction_to_enthalpy_hartree",
+          "thermal_correction_gibbs_hartree": "thermal_correction_to_gibbs_free_energy_hartree",
+          "sum_electronic_zpe_hartree": "sum_electronic_zero_point_hartree",
+          "sum_electronic_thermal_energy_hartree": "sum_electronic_thermal_energy_hartree",
+          "sum_electronic_enthalpy_hartree": "sum_electronic_thermal_enthalpy_hartree",
+          "sum_electronic_gibbs_hartree": "sum_electronic_thermal_free_energy_hartree"}
 
 
 @dataclass
@@ -135,6 +145,7 @@ def parse_float(text: str) -> float:
 
 
 def strip_route_prefix(route: str) -> str:
+    """The route without '#', '#P', '#N' or '#T' (a first word such as pop= keeps its letters)."""
     return re.sub(r"^\s*#\s*[PNTHpnth]*\b\s*", "", str(route).strip()).strip()
 
 
@@ -162,21 +173,10 @@ def split_route_tokens(route_body: str) -> List[str]:
 
 
 def extract_route(text: str) -> Optional[str]:
-    lines = text.splitlines()
-    routes: List[str] = []
-    for i, line in enumerate(lines):
-        if not line.lstrip().startswith("#"):
-            continue
-        block = [line.strip()]
-        for j in range(i + 1, min(len(lines), i + 20)):
-            nxt = lines[j].rstrip()
-            if not nxt.strip() or nxt.lstrip().startswith("#") or re.match(r"\s*\d+/", nxt):
-                break
-            block.append(nxt.strip())
-        body = strip_route_prefix(" ".join(block))
-        if body and not re.match(r"^\d+/", body):
-            routes.append("#P " + body)
-    return routes[-1] if routes else None
+    """The log's first route card (gaussian-parse-output), the route as the input gave it."""
+    bodies = [strip_route_prefix(card) for card in parse_route_cards(text.splitlines())]
+    bodies = [b for b in bodies if b and not re.match(r"^\d+/", b)]
+    return "#P " + bodies[0] if bodies else None
 
 
 def method_basis_from_route(route: Optional[str]) -> Optional[str]:
@@ -193,6 +193,7 @@ def method_basis_from_route(route: Optional[str]) -> Optional[str]:
 
 
 def parse_scf_energies(text: str) -> List[float]:
+    """Every SCF Done value, also the 'a.u. after N cycles' form of a quadratically convergent SCF."""
     vals = []
     for m in re.finditer(r"SCF Done:\s+E\([^)]+\)\s*=\s*([-+]?\d+\.\d+(?:[DEde][-+]?\d+)?)", text):
         vals.append(parse_float(m.group(1)))
@@ -217,42 +218,8 @@ def parse_correlated_energies(text: str) -> List[Tuple[str, float]]:
     return out
 
 
-def parse_thermochemistry(text: str, data: GaussianEnergyData) -> None:
-    patterns = [
-        ("zero_point_correction_hartree", r"Zero-point correction=\s*([-+]?\d+\.\d+(?:[DEde][-+]?\d+)?)"),
-        ("thermal_correction_energy_hartree", r"Thermal correction to Energy=\s*([-+]?\d+\.\d+(?:[DEde][-+]?\d+)?)"),
-        ("thermal_correction_enthalpy_hartree", r"Thermal correction to Enthalpy=\s*([-+]?\d+\.\d+(?:[DEde][-+]?\d+)?)"),
-        ("thermal_correction_gibbs_hartree", r"Thermal correction to Gibbs Free Energy=\s*([-+]?\d+\.\d+(?:[DEde][-+]?\d+)?)"),
-        ("sum_electronic_zpe_hartree", r"Sum of electronic and zero-point Energies=\s*([-+]?\d+\.\d+(?:[DEde][-+]?\d+)?)"),
-        ("sum_electronic_thermal_energy_hartree", r"Sum of electronic and thermal Energies=\s*([-+]?\d+\.\d+(?:[DEde][-+]?\d+)?)"),
-        ("sum_electronic_enthalpy_hartree", r"Sum of electronic and thermal Enthalpies=\s*([-+]?\d+\.\d+(?:[DEde][-+]?\d+)?)"),
-        ("sum_electronic_gibbs_hartree", r"Sum of electronic and thermal Free Energies=\s*([-+]?\d+\.\d+(?:[DEde][-+]?\d+)?)"),
-    ]
-    for attr, pat in patterns:
-        matches = re.findall(pat, text, flags=re.IGNORECASE)
-        if matches:
-            setattr(data, attr, parse_float(matches[-1]))
-
-
-def parse_frequencies(text: str, data: GaussianEnergyData) -> None:
-    freqs: List[float] = []
-    for line in text.splitlines():
-        if "Frequencies --" not in line:
-            continue
-        vals = re.findall(r"[-+]?\d+(?:\.\d+)?(?:[DEde][-+]?\d+)?", line.split("Frequencies --", 1)[1])
-        for v in vals:
-            try:
-                freqs.append(parse_float(v))
-            except Exception:
-                pass
-    if freqs:
-        data.frequencies_found = True
-        data.lowest_frequency_cm1 = min(freqs)
-        data.n_imaginary = sum(1 for x in freqs if x < 0.0)
-
-
 def parse_gaussian_output(path: Path, prefer_correlated: bool = False) -> GaussianEnergyData:
-    text = path.read_text(encoding="utf-8", errors="replace")
+    text = read_text(path)
     data = GaussianEnergyData(source=str(path))
     data.normal_termination = bool(re.search(r"Normal termination of Gaussian", text, flags=re.IGNORECASE))
     data.route = extract_route(text)
@@ -272,8 +239,14 @@ def parse_gaussian_output(path: Path, prefer_correlated: bool = False) -> Gaussi
         data.best_electronic_energy_hartree = data.scf_energy_hartree
         data.best_energy_label = "SCF"
 
-    parse_thermochemistry(text, data)
-    parse_frequencies(text, data)
+    thermo = parse_thermochemistry(text)
+    for attr, key in THERMO.items():
+        setattr(data, attr, thermo.get(key))
+    freq = parse_frequencies(text)
+    if freq["frequencies_cm-1"]:
+        data.frequencies_found = True
+        data.lowest_frequency_cm1 = min(freq["frequencies_cm-1"])
+        data.n_imaginary = freq["number_of_imaginary_frequencies"]
 
     if data.best_electronic_energy_hartree is None:
         data.warnings.append("No electronic energy was found.")
@@ -285,7 +258,7 @@ def parse_gaussian_output(path: Path, prefer_correlated: bool = False) -> Gaussi
 
 
 def parse_counterpoise_output(path: Path) -> CounterpoiseData:
-    text = path.read_text(encoding="utf-8", errors="replace")
+    text = read_text(path)
     cp = CounterpoiseData(source=str(path), normal_termination=bool(re.search(r"Normal termination of Gaussian", text, flags=re.IGNORECASE)))
 
     for line in text.splitlines():
@@ -620,7 +593,7 @@ def recommendation_lines(manifest: Dict[str, object], components: Sequence[Compo
             imag.append(f"{c.role}:{c.label} ({d.n_imaginary}, lowest {fmt_small(d.lowest_frequency_cm1,3)} cm^-1)")
     if imag:
         lines.append("Imaginary frequencies were found: " + "; ".join(imag) + ". Do not use these as confirmed minima for thermochemistry unless intended.")
-        lines.append("If these should be minima, route the affected output(s) through the imaginary-frequency-fixing workflow, currently 2-2_fix_imaginary_frequency_v4.py, and rerun frequency checks.")
+        lines.append("If these should be minima, route the affected output(s) through the imaginary-frequency-fixing skill gaussian-fix-imag, and rerun frequency checks.")
     if str(manifest.get("thermo", "none")).lower() != "none":
         lines.append("Thermochemistry was requested; ensure all stationary species in the thermochemical cycle have valid frequency outputs.")
     return lines
@@ -696,8 +669,8 @@ def write_summary(path: Path, manifest: Dict[str, object], components: Sequence[
 
 
 def build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(description="Analyze Gaussian complex/fragment DeltaE outputs from 2-5_deltaE_workflow_v6.py manifest. Version v2.", formatter_class=argparse.ArgumentDefaultsHelpFormatter)
-    p.add_argument("--manifest", required=True, help="DeltaE workflow manifest JSON from 2-5_deltaE_workflow_v6.py")
+    p = argparse.ArgumentParser(description="Analyze Gaussian complex/fragment DeltaE outputs from the manifest of gaussian-deltae (deltae_workflow.py).", formatter_class=argparse.ArgumentDefaultsHelpFormatter)
+    p.add_argument("--manifest", required=True, help="DeltaE workflow manifest JSON from gaussian-deltae (deltae_workflow.py)")
     p.add_argument("--output-dir", help="Directory containing Gaussian .log/.out files; default searches manifest directory and current directory")
     p.add_argument("--output", action="append", help="Override output file mapping, e.g. complex=complex.log, A=fragA.log, fragment:A=fragA.log")
     p.add_argument("--output-prefix", help="Prefix for analysis outputs")

@@ -1,0 +1,59 @@
+# gaussian-deltae-analysis — what is read from a log, and the messages
+
+Source: `scripts/deltae_analysis.py`; every row ran in `test_folder/gaussian-deltae-analysis` (99 cases on made-up
+Gaussian 16 logs of every kind below and 14 of the user's logs), and its readers were compared on the user's 400 logs.
+
+## The values of a log
+
+| value | read from | by |
+|---|---|---|
+| route, method/basis word | the first route card (the route as the input gave it); the first word with a slash that is no `IOp(` or `SCRF`, else `Gen`, `GenECP`, `ChkBasis`, `ExtraBasis`; none: `UNPARSED` | gaussian-parse-output `parse_route_cards` |
+| electronic energy (`SCF`) | the last `SCF Done:  E(…) = …` (also the `a.u. after` form of a quadratically convergent SCF) | this script |
+| correlated energy (`--prefer-correlated`) | `EUMP2 =` (MP2), `EUMP3=` (MP3), `E(CORR)=` after `DE(Corr)=` (CCSD), `CCSD(T)=`: the last line of the highest of these that the log has | this script |
+| ZPE, E, H, G sums and corrections | the last `Zero-point correction=`, `Thermal correction to …`, `Sum of electronic and … =` | gaussian-parse-output `parse_thermochemistry` |
+| frequencies, `n_imaginary`, lowest | every `Frequencies --` line (the `Frequencies ---` lines of HPModes left out) | gaussian-parse-output `parse_frequencies` |
+| `normal_termination` | any `Normal termination of Gaussian` line (an `Opt Freq` whose Freq step ended in an error still counts) | this script |
+| counterpoise | `Counterpoise corrected energy =`, `BSSE energy =`, `complexation energy = … kcal/mole` with `(raw)` or `(corrected)`, and `… interaction energy = … kcal` lines | this script |
+
+The CP-corrected interaction energy in Ha is its kcal/mol line (two decimals) divided by 627.5094740631; the
+CP-corrected total is printed to 12 decimals. Units: 1 Ha = 27.211386245988 eV = 627.5094740631 kcal/mol =
+2625.4996394799 kJ/mol.
+
+## Finding the logs
+
+Per job, the first that exists: `--output` by `role:label`, `role_label`, `role`, `label`; then
+`<stem>.log`, `<stem>.out` (the stem of the job's `file`, then the file name itself) in `--output-dir`, in the
+manifest's folder joined with the job file's folder, in the manifest's folder, in the working folder. A
+`counterpoise_complex` job is read only by the counterpoise reader.
+
+## The sums
+
+ΔE(q) = complex(q) − Σ factor × fragment(q) over the `fragment` rows; `fragment_duplicate` rows are left out (their
+fragment's `factor` carries them). A missing value of any component gives `NA` and a note. `--thermo`: `none` →
+electronic; `zpe`, `enthalpy`, `gibbs` → electronic and that sum; `all` → electronic, zpe, enthalpy, gibbs;
+`thermal` only through `--quantity`.
+
+## Notes and warnings
+
+| note | meaning |
+|---|---|
+| `<role> <label>: No electronic energy was found.` | no `SCF Done` line: `status` `no_energy` |
+| `<role> <label>: Gaussian normal termination was not found.` | crashed or still running |
+| `<role> <label>: Imaginary frequencies found: <n>; lowest = <f> cm^-1.` | not a minimum |
+| `Missing output for <role> <label>; expected from input <file>.` | no log found: `status` `missing_output` |
+| `Could not parse output for <role> <label>: <error>` | `status` `parse_error` (e.g. the path is a folder) |
+| `Method/basis tokens differ or could not be parsed among outputs: <token> -> <role:label>,…; …` | two method/basis words among the logs |
+| `One or more representative fragment energies use factor > 1 …` | a fragment stands for several |
+| `Could not compute <q>: missing value for fragment(s) <labels>.`, `Could not compute <q>: missing complex value.` | an `NA` in the results |
+| `Counterpoise manifest detected, but no counterpoise output file was found.` | the counterpoise log is missing |
+
+## Errors (exit 2, `ERROR: <text>`)
+
+| text | fix |
+|---|---|
+| `[Errno 2] No such file or directory: '<manifest>'`, `Expecting value: line … (char …)` | the manifest path; a broken JSON file |
+| `Manifest is not a JSON object: <path>`, `Manifest does not contain a jobs list.` | not a gaussian-deltae manifest |
+| `Output override must look like key=path. Got: …`, `Empty output override key in …`, `Duplicate output override key: <key>` | the `--output` form |
+| `Output paths collide. Use a different --output-prefix or --json-output.` | other names |
+| `Refusing to overwrite existing file <path>. Use --force to overwrite.` | `--force` or another prefix |
+| `invalid literal for int() with base 10: '<x>'` | a manifest job's `factor` is no integer |
