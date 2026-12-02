@@ -1,24 +1,14 @@
 #!/usr/bin/env python3
-"""
-4-1: Build an IR stick spectrum and broadened IR spectrum from a Gaussian .log/.out file.
+"""IR stick data, a broadened IR spectrum and, on request, an IR/Raman activity table and a PNG plot from one
+Gaussian frequency log (.log/.out).
 
-This script reads harmonic frequencies and IR intensities from Gaussian frequency output:
-    Frequencies -- ...
-    IR Inten    -- ...
-
-It writes files named from the input log basename by default:
-    <base>_ir_sticks.dat
-    <base>_ir_spectrum.dat
-    <base>_ir_summary.txt
-
-If requested, it also writes a mode-by-mode IR/Raman activity table:
-    <base>_ir_raman_activity.txt
-
-Raman activity classification requires Raman data in the Gaussian output.
-For Gaussian, that normally means the frequency input should include Freq=Raman.
-
-It can optionally apply a vibrational scaling factor from a local database
-(vibrational_scaling_factors.txt) or from a user-supplied --scale-factor.
+The log is read with gaussian-parse-output's read_text. Each frequency block gives per mode its 'Frequencies --',
+'Red. masses --', 'Frc consts --', 'IR Inten --' and 'Raman Activ --' values; a field that Gaussian printed as
+asterisks (the value does not fit its F12.4 field) stays in its column as an overflow of its own mode. Frequencies
+are scaled by --scale-factor, or with --use-scaling-factor by the factor of the route's method/basis in the scaling
+database (--scaling-db, else $GAUSSIAN_SCALING_DB, else data/vibrational_scaling.txt). Written into the working
+folder: <prefix>_ir_sticks.dat, <prefix>_ir_spectrum.dat, <prefix>_ir_summary.txt, and on request
+<prefix>_ir_raman_activity.txt and <prefix>_ir_spectrum.png. A user mistake: one 'ERROR: <message>' line, exit 1.
 """
 
 from __future__ import annotations
@@ -28,18 +18,25 @@ import math
 import os
 import re
 import sys
-from dataclasses import dataclass, asdict
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Tuple
 
-# Skill-folder layout (set during pi-molagent integration):
-#   skills/gaussian-ir-raman/scripts/ir_spectrum.py   <- this file
-#   skills/gaussian-ir-raman/data/vibrational_scaling.txt
-# Override via $GAUSSIAN_SCALING_DB or --scaling-db.
+_SKILLS = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(_SKILLS / "gaussian-parse-output" / "scripts"))
+from parse_output import read_text  # noqa: E402  (gaussian-parse-output)
+
 DEFAULT_SCALING_DB = os.environ.get(
     "GAUSSIAN_SCALING_DB",
     str(Path(__file__).resolve().parent.parent / "data" / "vibrational_scaling.txt"),
 )
+# Gaussian SCF labels prepend R/U/RO (RB3LYP, UB3LYP, RHF); the lookup uses the method without it.
+SCF_METHODS = {"b3lyp", "b3pw91", "blyp", "b1b95", "pbe1pbe", "pbepbe", "m062x", "wb97xd", "mp2", "hf"}
+OVERFLOW_TEXT = "************"  # Gaussian's F12.4 field of a value that does not fit (9999999.9999 at most)
+
+
+class UserError(Exception):
+    """A mistake in the user's input or log: printed as one ERROR line."""
 
 
 @dataclass
@@ -74,19 +71,17 @@ class IRResult:
     ir_activity_threshold: float
     raman_activity_threshold: float
     output_files: Dict[str, str]
+    n_raman_overflow: int = 0
 
 
 def normalize_key(text: str) -> str:
     text = str(text or "").strip().lower()
     text = text.replace("ω", "w")
     text = re.sub(r"[\s_\-/]+", "", text)
-    # Gaussian SCF labels often prepend R/U/RO, e.g. RB3LYP or UB3LYP.
-    # For scaling-factor lookup, these should map to the underlying method.
     for prefix in ("ro", "r", "u"):
-        if text.startswith(prefix) and len(text) > len(prefix) + 2:
+        if text.startswith(prefix) and len(text) > len(prefix) + 1:
             stripped = text[len(prefix):]
-            known = {"b3lyp", "b3pw91", "blyp", "b1b95", "pbe1pbe", "pbepbe", "m062x", "wb97xd", "wb97xd", "mp2", "hf"}
-            if stripped in known or any(stripped.startswith(k) for k in known):
+            if stripped in SCF_METHODS or any(stripped.startswith(k) for k in SCF_METHODS):
                 text = stripped
                 break
     return text
@@ -114,18 +109,12 @@ def split_aliases_respecting_parentheses(text: str) -> List[str]:
     return aliases
 
 
-def read_text(path: Path) -> str:
-    return path.read_text(encoding="utf-8", errors="replace")
-
-
 def extract_route(text: str) -> Optional[str]:
-    # Gaussian printed route often appears as a line beginning with # inside a dashed block.
+    """The last line of the log that starts with '#' (spaces normalised); else the last dashed block that looks
+    like a route."""
     matches = re.findall(r"(?im)^\s*(#\S*\s+.+?)\s*$", text)
     if matches:
-        # Last printed route is usually most useful for linked jobs.
         return " ".join(matches[-1].split())
-
-    # Fallback: route can be split across lines between dashed separators.
     blocks = re.findall(r"-{5,}\s*\n(.*?)\n\s*-{5,}", text, flags=re.DOTALL)
     route_like = []
     for block in blocks:
@@ -136,10 +125,10 @@ def extract_route(text: str) -> Optional[str]:
 
 
 def parse_method_basis(route: Optional[str]) -> Tuple[Optional[str], Optional[str]]:
+    """The first 'method/basis' word of the route (not SCRF=...)."""
     if not route:
         return None, None
     clean = route.replace("#P", "#").replace("#p", "#").strip()
-    # Method/basis usually first token containing slash.
     for token in clean.split():
         if "/" in token and not token.upper().startswith("SCRF"):
             method, basis = token.split("/", 1)
@@ -151,6 +140,8 @@ def parse_method_basis(route: Optional[str]) -> Tuple[Optional[str], Optional[st
 
 
 def parse_float_line(line: str, label_pattern: str) -> Optional[List[float]]:
+    """The numbers after '--' of a line with the label; an all-asterisk field is math.inf (an overflow), so every
+    later value keeps its column."""
     if not re.search(label_pattern, line, flags=re.I):
         return None
     if "--" not in line:
@@ -158,6 +149,9 @@ def parse_float_line(line: str, label_pattern: str) -> Optional[List[float]]:
     right = line.split("--", 1)[1]
     vals = []
     for tok in right.split():
+        if set(tok) == {"*"}:
+            vals.append(math.inf)
+            continue
         try:
             vals.append(float(tok.replace("D", "E")))
         except ValueError:
@@ -166,19 +160,8 @@ def parse_float_line(line: str, label_pattern: str) -> Optional[List[float]]:
 
 
 def extract_ir_modes(text: str, scale_factor: float = 1.0) -> List[VibrationalMode]:
-    """Extract Gaussian frequency blocks.
-
-    Gaussian normally prints one block for up to three modes:
-        Frequencies --
-        Red. masses --
-        Frc consts  --
-        IR Inten    --
-        Raman Activ --        # only for Raman jobs; order can vary by version/options
-
-    The parser stores one block at a time and flushes it when the next
-    ``Frequencies --`` line is encountered. This avoids missing Raman activity
-    when Gaussian prints ``Raman Activ --`` after ``IR Inten --``.
-    """
+    """Every mode of the log's frequency blocks (Frequencies, Red. masses, Frc consts, IR Inten, Raman Activ, three
+    modes per block); a block is kept when it has its IR Inten line."""
     lines = text.splitlines()
     modes: List[VibrationalMode] = []
     pending_freqs: Optional[List[float]] = None
@@ -257,11 +240,11 @@ def extract_ir_modes(text: str, scale_factor: float = 1.0) -> List[VibrationalMo
 
 
 def resolve_db_path(path_text: Optional[str]) -> Optional[Path]:
-    candidates = []
+    """--scaling-db as given; without it $GAUSSIAN_SCALING_DB or the bundled file. None when it does not exist."""
     if path_text:
-        candidates.append(Path(path_text))
-    candidates.append(Path(DEFAULT_SCALING_DB))
-    candidates.append(Path(__file__).resolve().parent / DEFAULT_SCALING_DB)
+        candidates = [Path(path_text)]
+    else:
+        candidates = [Path(DEFAULT_SCALING_DB), Path(__file__).resolve().parent / DEFAULT_SCALING_DB]
     for p in candidates:
         if p.exists():
             return p
@@ -312,8 +295,10 @@ def lookup_scale_factor(method: Optional[str], basis: Optional[str], db_path: Op
     if not method or not basis:
         return None, "method/basis not detected from route"
     table, path = load_scaling_db(db_path)
-    if not table:
+    if path is None:
         return None, f"scaling database not found ({db_path or DEFAULT_SCALING_DB})"
+    if not table:
+        return None, f"scaling database has no entries ({path})"
     key = (normalize_key(method), normalize_key(basis))
     if key in table:
         scale, source = table[key]
@@ -346,12 +331,16 @@ def build_spectrum(
     include_imaginary: bool,
     intensity_mode: str,
 ) -> List[Tuple[float, float]]:
+    """The grid x_min + j*step, j = 0 .. round((x_max - x_min)/step), each point the sum of every used mode's profile."""
+    for name, value in (("x-min", x_min), ("x-max", x_max), ("step", step), ("HWHM", hwhm)):
+        if not math.isfinite(value):
+            raise UserError(f"{name} must be a finite number")
     if step <= 0:
-        raise ValueError("step must be positive")
+        raise UserError("step must be positive")
     if x_max <= x_min:
-        raise ValueError("x-max must be larger than x-min")
+        raise UserError("x-max must be larger than x-min")
     if hwhm <= 0:
-        raise ValueError("HWHM must be positive")
+        raise UserError("HWHM must be positive")
 
     used = [m for m in modes if include_imaginary or m.scaled_frequency_cm1 > 0]
     npoints = int(round((x_max - x_min) / step)) + 1
@@ -366,6 +355,13 @@ def build_spectrum(
     return out
 
 
+def value_text(value: Optional[float]) -> str:
+    """'' for a value the log does not print, the asterisks for an overflow, else 8 decimals."""
+    if value is None:
+        return ""
+    return OVERFLOW_TEXT if math.isinf(value) else f"{value:.8f}"
+
+
 def write_sticks(path: Path, modes: Sequence[VibrationalMode], result: IRResult) -> None:
     with path.open("w", encoding="utf-8") as f:
         f.write(f"# source_log = {result.input_file}\n")
@@ -378,9 +374,9 @@ def write_sticks(path: Path, modes: Sequence[VibrationalMode], result: IRResult)
         for m in modes:
             f.write(
                 f"{m.mode:6d} {m.frequency_cm1:16.8f} {m.scaled_frequency_cm1:20.8f} {m.ir_intensity_km_mol:20.8f} "
-                f"{'' if m.reduced_mass_amu is None else f'{m.reduced_mass_amu:.8f}':>16} "
-                f"{'' if m.force_constant_mdyne_a is None else f'{m.force_constant_mdyne_a:.8f}':>20} "
-                f"{'' if m.raman_activity_a4_amu is None else f'{m.raman_activity_a4_amu:.8f}':>20}\n"
+                f"{value_text(m.reduced_mass_amu):>16} "
+                f"{value_text(m.force_constant_mdyne_a):>20} "
+                f"{value_text(m.raman_activity_a4_amu):>20}\n"
             )
 
 
@@ -402,7 +398,7 @@ def classify_mode_activity(
     raman_threshold: float,
     raman_available: bool,
 ) -> Tuple[bool, Optional[bool], str]:
-    """Classify one normal mode as IR/Raman active using simple thresholds."""
+    """IR/Raman active by thresholds (strictly greater); an overflowed Raman activity is above every threshold."""
     ir_active = mode.ir_intensity_km_mol > ir_threshold
     if raman_available:
         raman_value = mode.raman_activity_a4_amu if mode.raman_activity_a4_amu is not None else 0.0
@@ -427,7 +423,6 @@ def write_activity_table(
     modes: Sequence[VibrationalMode],
     result: IRResult,
 ) -> None:
-    """Write a mode-by-mode IR/Raman activity classification table."""
     with path.open("w", encoding="utf-8") as f:
         f.write("Gaussian vibrational activity table\n")
         f.write("# " + "=" * 70 + "\n")
@@ -459,7 +454,7 @@ def write_activity_table(
                 raman_threshold=result.raman_activity_threshold,
                 raman_available=result.raman_activity_available,
             )
-            raman_text = "NA" if m.raman_activity_a4_amu is None else f"{m.raman_activity_a4_amu:.8f}"
+            raman_text = "NA" if m.raman_activity_a4_amu is None else value_text(m.raman_activity_a4_amu)
             raman_active_text = "NA" if raman_active is None else ("yes" if raman_active else "no")
             f.write(
                 f"{m.mode:6d} {m.frequency_cm1:16.8f} {m.scaled_frequency_cm1:20.8f} "
@@ -501,6 +496,9 @@ def write_summary(path: Path, result: IRResult, modes: Sequence[VibrationalMode]
         f.write("- Raman activities are read from Gaussian 'Raman Activ --' lines when present.\n")
         if not result.raman_activity_available:
             f.write("- Raman activities were not found. For Raman-active mode classification, prepare/run the frequency job with Freq=Raman.\n")
+        if result.n_raman_overflow:
+            f.write(f"- {result.n_raman_overflow} Raman activities are printed by Gaussian as {OVERFLOW_TEXT} (above 9999999.9999 A^4/amu): "
+                    f"written as {OVERFLOW_TEXT}, counted as Raman active.\n")
         f.write("- The broadened spectrum is a plotting reconstruction from discrete stick data.\n")
         if result.scale_factor == 1.0:
             f.write("- No vibrational scaling factor was applied.\n")
@@ -511,6 +509,7 @@ def write_summary(path: Path, result: IRResult, modes: Sequence[VibrationalMode]
 
 
 def maybe_plot(path: Path, spectrum: Sequence[Tuple[float, float]]) -> Optional[str]:
+    """The PNG of the spectrum; None (no file) when matplotlib does not import."""
     try:
         import matplotlib.pyplot as plt  # type: ignore
     except Exception:
@@ -527,12 +526,13 @@ def maybe_plot(path: Path, spectrum: Sequence[Tuple[float, float]]) -> Optional[
     return str(path)
 
 
-def main(argv: Optional[Sequence[str]] = None) -> int:
+def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Generate IR stick and broadened spectrum data from Gaussian frequency output.")
     parser.add_argument("logfile", help="Gaussian .log/.out file containing a frequency calculation")
     parser.add_argument("--output-prefix", default=None, help="Output prefix. Default: input basename without extension")
-    parser.add_argument("--scaling-db", default=DEFAULT_SCALING_DB, help="Local vibrational scaling-factor database")
-    parser.add_argument("--use-scaling-factor", action="store_true", help="Look up scale factor from vibrational_scaling_factors.txt using method/basis")
+    parser.add_argument("--scaling-db", default=None,
+                        help="Vibrational scaling-factor database. Default: $GAUSSIAN_SCALING_DB, else data/vibrational_scaling.txt of this skill")
+    parser.add_argument("--use-scaling-factor", action="store_true", help="Look up the scale factor of the route's method/basis in the scaling database")
     parser.add_argument("--scale-factor", type=float, default=None, help="Explicit frequency scale factor, overrides database lookup")
     parser.add_argument("--line-shape", choices=["gaussian", "lorentzian"], default="gaussian", help="Broadening line shape")
     parser.add_argument("--hwhm", type=float, default=4.0, help="Half width at half height in cm^-1; default 4.0")
@@ -546,11 +546,16 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument("--ir-threshold", type=float, default=1.0, help="IR active threshold in km/mol; active if IR intensity is greater than this value")
     parser.add_argument("--raman-threshold", type=float, default=1.0, help="Raman active threshold in A^4/amu; active if Raman activity is greater than this value")
     parser.add_argument("--plot", action="store_true", help="Also write a PNG plot if matplotlib is available")
-    args = parser.parse_args(argv)
+    return parser
 
+
+def run(args: argparse.Namespace) -> int:
     log_path = Path(args.logfile)
     if not log_path.exists():
-        raise SystemExit(f"Input file not found: {log_path}")
+        raise UserError(f"Input file not found: {log_path}")
+    for name, value in (("scale factor", args.scale_factor), ("IR threshold", args.ir_threshold), ("Raman threshold", args.raman_threshold)):
+        if value is not None and not math.isfinite(value):
+            raise UserError(f"{name} must be a finite number")
     text = read_text(log_path)
     route = extract_route(text)
     method, basis = parse_method_basis(route)
@@ -572,7 +577,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
     modes = extract_ir_modes(text, scale_factor=scale)
     if not modes:
-        raise SystemExit("No frequency/IR intensity blocks were found. Make sure this is a Gaussian Freq output with IR intensities.")
+        raise UserError("No frequency/IR intensity blocks were found. Make sure this is a Gaussian Freq output with IR intensities.")
+    unreadable = [str(m.mode) for m in modes if math.isinf(m.frequency_cm1) or math.isinf(m.ir_intensity_km_mol)]
+    if unreadable:
+        raise UserError(f"Gaussian printed {OVERFLOW_TEXT} for the frequency or IR intensity of mode {', '.join(unreadable)}: "
+                        "the value does not fit its field, so no IR spectrum can be built from this log.")
 
     hwhm = args.fwhm / 2.0 if args.fwhm is not None else args.hwhm
     used_modes = [m for m in modes if args.include_imaginary or m.scaled_frequency_cm1 > 0]
@@ -627,6 +636,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         ir_activity_threshold=float(args.ir_threshold),
         raman_activity_threshold=float(args.raman_threshold),
         output_files=output_files,
+        n_raman_overflow=sum(1 for m in modes if m.raman_activity_a4_amu is not None and math.isinf(m.raman_activity_a4_amu)),
     )
 
     write_sticks(sticks_path, modes, result)
@@ -642,10 +652,21 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     print(f"Scale factor : {scale} ({scale_source})")
     print(f"Modes parsed : {len(modes)}")
     print(f"Imaginary    : {result.n_imaginary_modes}")
+    if result.n_raman_overflow:
+        print(f"Overflow     : {result.n_raman_overflow} Raman activities printed as {OVERFLOW_TEXT} by Gaussian (above 9999999.9999 A^4/amu)")
     print("Saved files:")
     for label, fname in output_files.items():
         print(f"- {label}: {fname}")
     return 0
+
+
+def main(argv: Optional[Sequence[str]] = None) -> int:
+    args = build_parser().parse_args(argv)
+    try:
+        return run(args)
+    except (UserError, OSError, OverflowError) as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 1
 
 
 if __name__ == "__main__":

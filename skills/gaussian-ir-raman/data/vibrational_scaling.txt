@@ -1,4 +1,4 @@
-# vibrational_scaling_factors.txt
+# vibrational_scaling.txt
 # Local vibrational-frequency scaling-factor database for Gaussian-agent workflow.
 # Source: NIST CCCBDB precomputed vibrational scaling factors page:
 # https://cccbdb.nist.gov/vibscalejustx.asp

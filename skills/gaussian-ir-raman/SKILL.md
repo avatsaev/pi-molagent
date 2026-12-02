@@ -1,297 +1,93 @@
 ---
 name: gaussian-ir-raman
-description: Build IR / Raman stick data, a broadened IR spectrum, and a mode-by-mode IR/Raman activity table from a finished Gaussian frequency .log/.out. Use when the user says IR spectrum, infrared spectrum, Raman spectrum, vibrational spectrum, vibrational modes, "which modes are IR active", "which modes are Raman active", stick spectrum, broadened spectrum, peak width, HWHM, FWHM, Lorentzian or Gaussian broadening, frequency scaling factor, scaled frequencies, or "plot the IR from this Gaussian log". Reads an existing log only; it never runs Gaussian and never submits a job.
+description: Build IR and Raman stick data, a broadened IR spectrum, a mode-by-mode IR/Raman activity table and a PNG plot from a finished Gaussian frequency log, with an optional frequency scaling factor. Use when the user says IR spectrum, infrared spectrum, Raman spectrum, Raman activities, vibrational modes, which modes are IR active, which modes are Raman active, stick spectrum, broadened spectrum, peak width, HWHM, FWHM, Lorentzian or Gaussian broadening, frequency scaling factor, scaled frequencies, or plot the IR from this Gaussian log.
 ---
 
 # gaussian-ir-raman
 
-Produces, from one Gaussian `Freq` output: `<prefix>_ir_sticks.dat` (per-mode
-frequencies, scaled frequencies, IR intensities, Raman activities),
-`<prefix>_ir_spectrum.dat` (broadened spectrum on a wavenumber grid),
-`<prefix>_ir_summary.txt`, and on request `<prefix>_ir_raman_activity.txt` and
-`<prefix>_ir_spectrum.png`.
+Writes `<prefix>_ir_sticks.dat`, `<prefix>_ir_spectrum.dat` and `<prefix>_ir_summary.txt`, on request `<prefix>_ir_raman_activity.txt` and `<prefix>_ir_spectrum.png`, into the working folder from one Gaussian frequency log; it never runs Gaussian and never changes the log. The log is read with gaussian-parse-output's reader; the values, the scaling lookup and the line shapes are in `references/spectrum.md`.
 
-## When to use
+## Inputs
 
-- The user has a completed Gaussian frequency `.log`/`.out` and asks for an IR
-  spectrum, a Raman spectrum, scaled frequencies, a broadened/plotted spectrum,
-  or a list of IR-active / Raman-active modes.
-- The user asks to apply a vibrational frequency scaling factor to Gaussian
-  frequencies.
-
-Do NOT use when:
-- No frequency job has been run yet, or a `Freq` input must be written → use
-  `gaussian-freq` (and `gaussian-input-builder` before it if no input exists).
-- The log contains imaginary frequencies and the user wants the geometry
-  repaired → use `gaussian-fix-imag`, then come back here.
-- The user wants status, SCF energy, thermochemistry, ZPE, HOMO/LUMO, charges,
-  or the final geometry → use `gaussian-parse-output`.
-- The log is a TDDFT job and the user wants UV-vis → use
-  `gaussian-tddft-analysis`.
-
-## Dependencies
-
-| need | molagent.json key | resolved via |
+| input | from | default |
 |---|---|---|
-| Python 3 (stdlib only) | `binaries.python` | `"$MOLAGENT_PKG_ROOT/lib/resolve_binary.sh" python` |
-| matplotlib (ONLY for `--plot`) | `binaries.python` (the interpreter must provide it) | imported inside the script at plot time; absent → no PNG, no error |
-| scaling-factor database | none — bundled at `data/vibrational_scaling.txt` | script default, or `$GAUSSIAN_SCALING_DB`, or `--scaling-db <path>` |
+| `<log>`: a Gaussian `.log`/`.out` of a `Freq` or `Opt Freq` job with `Frequencies --` and `IR Inten --` lines; Raman activities only from `Freq=Raman` | file | — |
+| the scale factor: a number, the database's for the log's method/basis, or none | user | none (1.0) |
+| the peak width (HWHM or FWHM, cm^-1), the line shape, the grid | user | HWHM 4.0, gaussian, 0 to 4000 step 1 |
+| the activity table and its thresholds; a PNG | user | none; 1.0 km/mol, 1.0 A^4/amu; none |
+| the scaling database | default | `$GAUSSIAN_SCALING_DB`, else `data/vibrational_scaling.txt` of this skill |
 
-The script reads no config file. Everything except the interpreter is either a
-CLI flag or the bundled data file. This skill never runs Gaussian and never
-submits a job, so scheduler and Gaussian-binary keys in `molagent.json` are
-irrelevant here.
+## Steps
 
-## Inputs / outputs
+1. Check the log: `grep -c "Frequencies --" <log>` and `grep -c "IR Inten" <log>` both print 1 or more; else STOP and tell the user the file is not a Gaussian frequency output with IR intensities: a `Freq` job is built with gaussian-freq and run first.
+2. `grep -c "Raman Activ --" <log>`: 1 or more → Raman activities are there. 0 and the user asked which modes are Raman active → ask "This log has no Raman activities. Raman classification needs a Gaussian job run with `Freq=Raman`. Build that input now?" and wait; yes → gaussian-freq with `--raman`, then STOP until the new log exists; no → go on (the Raman columns stay empty, `NA` in the table). 0 and no Raman question → go on.
+3. The scale factor, the first rule that fits: the user gave a number → `--scale-factor <s>`; the user said "apply the scaling factor" or "scaled frequencies" without a number → `--use-scaling-factor`; neither → no scaling flag (1.0). A scale factor comes only from the user or the database.
+4. The user's wording as flags: HWHM, half width at half height, "width 4" → `--hwhm <w>`; FWHM, full width at half maximum → `--fwhm <w>`; Lorentzian → `--line-shape lorentzian`; "intensities are areas", "normalized peaks" → `--intensity-mode area`; a range or a step → `--x-min`, `--x-max`, `--step`; "which modes are IR or Raman active" → `--write-activity-table` (weak or all modes: `--ir-threshold 0.01 --raman-threshold 0.01`; only strong: the user's numbers); a figure → `--plot`. A width without HWHM or FWHM: ask "Is that number HWHM or FWHM, in cm^-1?" and wait.
+5. Run once, in the folder where the files go (or `--output-prefix <path>/<name>`):
 
-Input: exactly one Gaussian `.log` / `.out` from a `Freq` (or `Opt Freq`) job
-that printed `Frequencies --` and `IR Inten --` lines. Raman columns exist only
-if the job used `Freq=Raman` (or `ROA`).
+   ```bash
+   python3 $MOLAGENT_PKG_ROOT/skills/gaussian-ir-raman/scripts/ir_spectrum.py <log> <flags of steps 3-4>
+   ```
 
-Outputs are written to the **current working directory**, named from
-`--output-prefix`; the default prefix is the log's basename without its
-extension, so the log's own directory is NOT used. `cd` to the desired output
-directory first, or pass a path in `--output-prefix`.
+   Check `Gaussian IR spectrum files written` and the files under `Saved files:`; with `--write-activity-table`, `grep "^# IR active threshold" <prefix>_ir_raman_activity.txt` shows the threshold asked for.
+6. With `--use-scaling-factor`, by the `Scale factor :` line: a factor with `(<database file>: <source>)` → step 7. `scaling database not found (<path>)` or `scaling database has no entries (<path>)` → tell the user; step 5 with `--scaling-db <the file the user names>`, else `--scaling-db $MOLAGENT_PKG_ROOT/skills/gaussian-ir-raman/data/vibrational_scaling.txt`. `method/basis not detected from route` → ask "No method/basis could be read from the log route. Give an explicit scale factor, or proceed unscaled?" and wait; `no exact scaling-factor match for <method>/<basis>` (the lookup is exact, `references/spectrum.md`) → ask "The scaling database has no factor for <method>/<basis>. Give an explicit scale factor, or proceed unscaled?" and wait. A number → step 5 with `--scale-factor <number>` in place of `--use-scaling-factor`; unscaled → step 7.
+7. `Imaginary    :` above 0: the geometry is not a minimum; the imaginary modes are in the sticks and the table, not in the spectrum; offer gaussian-fix-imag and a new frequency job before the spectrum is used. `--include-imaginary` only when the user asks for it.
+8. An `Overflow     :` line: Gaussian printed those Raman activities as `************` (above 9999999.9999 A^4/amu, too wide for its field); tell the user their values are not in the log and the files show `************`.
+9. With `--plot`: `- IR plot: <prefix>_ir_spectrum.png` under `Saved files:` → the figure; no such line → matplotlib does not import in this Python: tell the user no PNG was made and `<prefix>_ir_spectrum.dat` (`wavenumber_cm-1`, `broadened_IR_intensity`) plots with any tool.
+10. Report in one message: the log; `Method/basis`; the scale factor and its source as printed; line shape, HWHM, grid; modes parsed, imaginary modes; Raman available or not; the thresholds; every file under `Saved files:`. Say that the broadened spectrum is a reconstruction from the sticks, the frequencies harmonic (unless the job was anharmonic), and the activities set by thresholds, not by symmetry.
 
-| artifact | written |
+## Results
+
+| printed | next action |
 |---|---|
-| `<prefix>_ir_sticks.dat` | always |
-| `<prefix>_ir_spectrum.dat` | always |
-| `<prefix>_ir_summary.txt` | always |
-| `<prefix>_ir_raman_activity.txt` | only with `--write-activity-table` |
-| `<prefix>_ir_spectrum.png` | only with `--plot` AND matplotlib importable |
+| `Gaussian IR spectrum files written` (exit 0) | step 6 |
+| `Scale factor : <s> (vibrational_scaling.txt: <source>)`, `(user-provided --scale-factor)`, `(no scaling requested)` | report it |
+| `Scale factor : 1.0 (method/basis not detected from route; no scaling applied)` or `(no exact scaling-factor match for <method>/<basis> in <db>; no scaling applied)` | step 6, the question |
+| `Scale factor : 1.0 (scaling database not found (<path>); …)` or `(scaling database has no entries (<path>); …)` | step 6 |
+| `Imaginary    : <n>`, n above 0 | step 7 |
+| `Overflow     : <n> Raman activities printed as ************ by Gaussian …` | step 8 |
+| `ERROR: Input file not found: <path>` (exit 1) | ask the user for the path of the log and wait |
+| `ERROR: No frequency/IR intensity blocks were found. …` (exit 1) | STOP: not a frequency log, or the job died before its frequencies; gaussian-freq |
+| `ERROR: Gaussian printed ************ for the frequency or IR intensity of mode <n>: …` (exit 1) | STOP: report it; no IR spectrum from this log |
+| `ERROR: step must be positive`, `ERROR: x-max must be larger than x-min`, `ERROR: HWHM must be positive`, `ERROR: <name> must be a finite number` (x-min, x-max, step, HWHM, scale factor, IR threshold or Raman threshold; exit 1) | correct that flag, step 5 |
+| `ERROR: [Errno …] …` (exit 1) | the log is a folder, or the folder of `--output-prefix` does not exist: correct the path, step 5 |
+| exit 2 and `usage: ir_spectrum.py …` | an option or value the script does not take (line shape, intensity mode, a number): correct it |
 
-Column order in `<prefix>_ir_sticks.dat`:
-`mode frequency_cm-1 scaled_frequency_cm-1 IR_intensity_km_mol reduced_mass_amu force_constant_mDyne_per_A raman_activity_A4_per_amu`
+## Options
 
-Column order in `<prefix>_ir_raman_activity.txt`:
-`mode frequency_cm-1 scaled_frequency_cm-1 IR_intensity_km_mol Raman_activity_A4_per_amu IR_active Raman_active activity_label`
-
-`activity_label` is exactly one of: `IR + Raman active`, `IR active only`,
-`Raman active only`, `inactive by thresholds`, `IR active; Raman not available`,
-`IR inactive by threshold; Raman not available`.
-
-## Procedure
-
-Run every command below from any working directory; outputs land in the
-current working directory (`cd` there first if a specific output location is
-wanted). The script itself is always invoked by its full package path, so cwd
-never affects whether the script is found.
-
-### 0. Set the working variables
-
-```bash
-LOG="/absolute/path/to/the/gaussian_freq.log"
-PREFIX="$(basename "$LOG")"
-PREFIX="${PREFIX%.*}"
-SCRIPT="$MOLAGENT_PKG_ROOT/skills/gaussian-ir-raman/scripts/ir_spectrum.py"
-```
-
-CHECK: `test -f "$LOG"` exits `0`, `test -f "$SCRIPT"` exits `0`, and `$PREFIX`
-is non-empty.
-ON FAIL: fix the path in `LOG` (it must be absolute) or confirm
-`$MOLAGENT_PKG_ROOT` is set in the environment; do not proceed to step 1 until
-both files resolve.
-
-If the user requests a different output prefix, overwrite `PREFIX` with that
-exact string now — every later step uses `$PREFIX`, and step 5 must pass it
-via `--output-prefix "$PREFIX"`.
-
-### 1. Confirm the log really contains frequency data
-
-```bash
-grep -c "Frequencies --" "$LOG"
-grep -c "IR Inten" "$LOG"
-```
-
-CHECK: both counts are `>= 1`.
-ON FAIL: STOP. Tell the user the file is not a Gaussian frequency output with IR
-intensities and that a `Freq` job must be built with `gaussian-freq` and run
-first. Do not run the script.
-
-### 2. Decide whether Raman data are present
-
-```bash
-grep -c "Raman Activ --" "$LOG"
-```
-
-- count `>= 1` → Raman activities are available; continue.
-- count `== 0` AND the user did not ask about Raman → continue; report later that
-  Raman is not available.
-- count `== 0` AND the user asked which modes are Raman active → tell the user
-  verbatim: "This log has no Raman activities. Raman classification needs a
-  Gaussian job run with `Freq=Raman`. Build that input now?" Allowed answers:
-  `yes` → hand off to `gaussian-freq` with `--raman` (that skill writes the
-  input; it does not run Gaussian), then stop here until the new log exists;
-  `no` → continue and mark every Raman column `NA`.
-
-### 3. Choose the scale-factor mode (exactly one)
-
-Apply the first matching rule:
-
-1. The user gave a numeric scale factor → `--scale-factor <value>`.
-2. The user said "apply the scaling factor" / "scaled frequencies" without a
-   number → `--use-scaling-factor`.
-3. Neither → pass no scaling flag; scale factor stays `1.0`.
-
-`--scale-factor` always wins if both are passed. Never invent a scale factor.
-
-CHECK: at most one of the two flags is in the command being built.
-ON FAIL: drop `--use-scaling-factor` and keep the user's explicit number.
-
-### 4. Convert the user's peak-width wording to a flag
-
-| user wording | flag |
-|---|---|
-| half width at half height / half maximum, HWHM, "width 4" | `--hwhm <value>` |
-| full width at half maximum, FWHM | `--fwhm <value>` (script sets `hwhm = fwhm / 2`) |
-| nothing said | omit both → `--hwhm 4.0` |
-| "Lorentzian" | `--line-shape lorentzian` |
-| "Gaussian line shape" / nothing said | `--line-shape gaussian` |
-| "intensities are areas" / "normalized peaks" | `--intensity-mode area` |
-
-CHECK: `--hwhm` and `--fwhm` are not both present, and the numeric value is
-`> 0`.
-ON FAIL: ask the user: "Is that number HWHM or FWHM, in cm^-1?" Allowed answers:
-`HWHM` or `FWHM`.
-
-### 5. Run the extraction
-
-```bash
-python3 "$SCRIPT" "$LOG" [scale flag] [width flags] \
-  [--x-min 0] [--x-max 4000] [--step 1] --output-prefix "$PREFIX"
-```
-
-Add `--write-activity-table` in this same call whenever the user asked which
-modes are IR or Raman active. Add `--plot` in this same call whenever the user
-asked for a figure. Do not run the script twice for the same log.
-
-CHECK: exit code `0`, stdout contains `Gaussian IR spectrum files written`, and
-`${PREFIX}_ir_sticks.dat`, `${PREFIX}_ir_spectrum.dat`, `${PREFIX}_ir_summary.txt`
-all exist.
-ON FAIL:
-- `Input file not found: <path>` → re-check `$LOG`; ask the user for the absolute
-  path.
-- `No frequency/IR intensity blocks were found. Make sure this is a Gaussian Freq
-  output with IR intensities.` → step 1 was skipped or the job did not finish the
-  frequency stage. STOP; do not retry with other flags.
-- `ValueError: step must be positive` / `x-max must be larger than x-min` /
-  `HWHM must be positive` → fix the offending numeric flag and re-run.
-
-### 6. Verify the scale factor that was actually applied
-
-Only if step 3 chose `--use-scaling-factor`.
-
-```bash
-grep -E "^(Method|Basis|Scale factor|Scale source)" "${PREFIX}_ir_summary.txt"
-```
-
-CHECK: `Scale factor` is not `1.0` and `Scale source` does NOT contain
-`no scaling applied`.
-ON FAIL, match the `Scale source` text:
-- `method/basis not detected from route` → the route in the log has no
-  `method/basis` token (e.g. `Gen`/`GenECP`, or a split route). Report it and ask
-  the user: "No method/basis could be read from the log route. Give an explicit
-  scale factor, or proceed unscaled?" Allowed answers: a number → re-run step 5
-  with `--scale-factor <number>`; `unscaled` → re-run step 5 with no scale flag.
-- `no exact scaling-factor match for <method>/<basis>` → lookup is exact-match
-  only (Gaussian `R`/`U`/`RO` SCF prefixes are stripped from `<method>` before
-  matching, and aliases such as `6-31G(d,p)` → `6-31G**` are handled inside the
-  database, but there is no fuzzy matching beyond that). Do NOT guess a value.
-  Ask the same question as above.
-- `scaling database not found (<path>)` → re-run step 5 adding
-  `--scaling-db "$MOLAGENT_PKG_ROOT/skills/gaussian-ir-raman/data/vibrational_scaling.txt"`.
-
-### 7. Check for imaginary modes before presenting the spectrum
-
-```bash
-grep -E "^(Total modes parsed|Modes used for spectrum|Imaginary modes|Raman activity available)" "${PREFIX}_ir_summary.txt"
-```
-
-CHECK: `Imaginary modes` is `0`.
-ON FAIL (`Imaginary modes` `> 0`): the geometry is not a minimum. Report the
-count to the user and state that the imaginary modes are excluded from the
-broadened spectrum (they are still listed in the stick file and activity table).
-Recommend `gaussian-fix-imag` to repair the geometry and re-run the frequency
-job before the spectrum is used as a result. Include imaginary modes in the
-broadened spectrum only if the user explicitly asks — re-run step 5 with
-`--include-imaginary`.
-
-### 8. Activity thresholds — only if an activity table was requested
-
-Defaults are `--ir-threshold 1.0` (km/mol) and `--raman-threshold 1.0`
-(A^4/amu). A mode is active when its intensity is strictly greater than the
-threshold.
-
-- The user asks for weak/all modes → re-run step 5 with
-  `--write-activity-table --ir-threshold 0.01 --raman-threshold 0.01`.
-- The user asks for only strong modes → re-run step 5 with the user's numbers.
-
-CHECK: `${PREFIX}_ir_raman_activity.txt` exists and its header line
-`# IR active threshold = IR_intensity_km_mol > <value>` shows the intended value.
-ON FAIL: re-run step 5 with `--write-activity-table` and the threshold flags.
-
-### 9. Confirm the plot — only if `--plot` was used
-
-```bash
-ls -l "${PREFIX}_ir_spectrum.png"
-```
-
-CHECK: the file exists.
-ON FAIL: matplotlib is not importable by this interpreter — the script skips the
-figure silently and still exits `0`. Tell the user no PNG was produced and that
-`<prefix>_ir_spectrum.dat` (two columns: `wavenumber_cm-1`,
-`broadened_IR_intensity`) can be plotted with any tool. Never claim a plot was
-made without this check passing.
-
-### 10. Report
-
-State: the input log; `Method`/`Basis` as parsed from the route; the scale factor
-and its `Scale source` verbatim; line shape, HWHM, grid range and step; total
-modes, modes used for the spectrum, imaginary modes; whether Raman activity was
-available; the thresholds used; and the full list of files written.
-
-## Defaults
-
-| item | default | override |
+| option | default | meaning |
 |---|---|---|
-| output prefix | log basename without extension, written into the CWD | `--output-prefix` |
-| scale factor | `1.0`, source `no scaling requested` | `--use-scaling-factor` or `--scale-factor` |
-| scaling database | `data/vibrational_scaling.txt` inside this skill | `$GAUSSIAN_SCALING_DB`, or `--scaling-db` |
-| line shape | `gaussian` | `--line-shape lorentzian` |
-| HWHM | `4.0` cm^-1 | `--hwhm`, or `--fwhm` (sets `hwhm = fwhm/2`) |
-| grid minimum | `0.0` cm^-1 | `--x-min` |
-| grid maximum | `4000.0` cm^-1 | `--x-max` |
-| grid step | `1.0` cm^-1 | `--step` |
-| imaginary modes in broadened spectrum | excluded | `--include-imaginary` |
-| intensity treatment | `height` | `--intensity-mode area` |
-| activity table | not written | `--write-activity-table` |
-| IR active threshold | `1.0` km/mol | `--ir-threshold` |
-| Raman active threshold | `1.0` A^4/amu | `--raman-threshold` |
-| PNG plot | not written | `--plot` |
+| `<log>` | — | the frequency log |
+| `--output-prefix <p>` | the log's name without extension, in the working folder | the files `<p>_ir_*`; a path puts them there |
+| `--scale-factor <s>` | — | every frequency times `<s>`; wins over `--use-scaling-factor` |
+| `--use-scaling-factor` | off | the factor of the route's method/basis in the database |
+| `--scaling-db <file>` | `$GAUSSIAN_SCALING_DB`, else `data/vibrational_scaling.txt` | the database; a given file is the only one tried |
+| `--line-shape gaussian` or `lorentzian` | `gaussian` | the peak shape |
+| `--hwhm <w>`, `--fwhm <w>` | `4.0` cm^-1, — | the half width; `--fwhm` wins: hwhm = fwhm/2 |
+| `--x-min`, `--x-max`, `--step` | `0.0`, `4000.0`, `1.0` cm^-1 | the grid |
+| `--include-imaginary` | off | imaginary modes in the spectrum too |
+| `--intensity-mode height` or `area` | `height` | the IR intensity as peak height or peak area |
+| `--write-activity-table` | off | write `<prefix>_ir_raman_activity.txt` |
+| `--ir-threshold`, `--raman-threshold` | `1.0` km/mol, `1.0` A^4/amu | active: strictly greater |
+| `--plot` | off | write the PNG when matplotlib imports |
+
+## Outputs
+
+| file | content |
+|---|---|
+| `<prefix>_ir_sticks.dat` | `# source_log`, `route`, `method`, `basis`, `scale_factor`, `scale_source`; one row per mode: `mode frequency_cm-1 scaled_frequency_cm-1 IR_intensity_km_mol reduced_mass_amu force_constant_mDyne_per_A raman_activity_A4_per_amu` (empty: not in the log) |
+| `<prefix>_ir_spectrum.dat` | `wavenumber_cm-1 broadened_IR_intensity` on the grid |
+| `<prefix>_ir_summary.txt` | route, method, basis, scale factor and source, line shape, width, grid, mode counts, Raman available, thresholds, `Saved files`, notes |
+| `<prefix>_ir_raman_activity.txt` | `mode frequency_cm-1 scaled_frequency_cm-1 IR_intensity_km_mol Raman_activity_A4_per_amu IR_active Raman_active activity_label` (`references/spectrum.md`, Activity) |
+| `<prefix>_ir_spectrum.png` | the broadened IR spectrum, 1600x1000 pixels |
 
 ## Limits
 
-- The broadened spectrum is a plotting reconstruction from discrete Gaussian
-  stick data; Gaussian stores no continuous spectrum. Never present it as raw
-  Gaussian output.
-- Frequencies are harmonic unless the job itself was anharmonic. Do not describe
-  them as experimental or anharmonic.
-- Activity classification is threshold-based only. Never state that a mode is
-  symmetry-forbidden. Mention the mutual-exclusion rule only for a
-  centrosymmetric molecule, and only when the user asks about it.
-
-## Failure modes
-
-| symptom | cause | action |
-|---|---|---|
-| `Input file not found: <path>` | wrong/relative log path | ask the user for the absolute `.log` path |
-| `No frequency/IR intensity blocks were found...` | log is not a `Freq` job, or the job died before the frequency stage | STOP; build/run a frequency job via `gaussian-freq`; do not retry with flags |
-| `Scale source` contains `no scaling applied` | method/basis not in the database, or not parsable from the route | step 6: ask for an explicit `--scale-factor` or proceed unscaled |
-| `Scale source` contains `scaling database not found` | `$GAUSSIAN_SCALING_DB` points at a missing file | re-run with `--scaling-db "$MOLAGENT_PKG_ROOT/skills/gaussian-ir-raman/data/vibrational_scaling.txt"` |
-| `Method : not found` / `Basis : not found` in the summary | route uses `Gen`/`GenECP` or has no `method/basis` token | scaling lookup is impossible; use `--scale-factor` or run unscaled |
-| Raman columns are `NA` | job had no `Freq=Raman` | rebuild the input with `gaussian-freq --raman` and re-run Gaussian |
-| `Imaginary modes` `> 0` | geometry is a saddle point | `gaussian-fix-imag`, re-run the frequency job, then repeat this skill |
-| no PNG after `--plot`, exit code still `0` | matplotlib not importable | report it; give the user `<prefix>_ir_spectrum.dat` to plot elsewhere |
-| `ValueError: step must be positive` / `x-max must be larger than x-min` / `HWHM must be positive` | bad numeric flag | correct the flag and re-run step 5 |
-| output files appear in an unexpected directory | prefix defaults to the log basename, written into the CWD | `cd` to the target directory, or pass a path in `--output-prefix` |
+| cannot do | use instead |
+|---|---|
+| run or submit Gaussian; a `Freq` or `Freq=Raman` input | the user's batch job; gaussian-freq |
+| repair imaginary modes | gaussian-fix-imag |
+| a broadened Raman spectrum (Raman activities are sticks and table only) | — |
+| energies, thermochemistry, ZPE, HOMO/LUMO, charges, the final geometry; UV-vis | gaussian-parse-output; gaussian-tddft-analysis |
+| several frequency jobs in one log (their modes are read one after another) | one job per log |
+| a mode called symmetry-forbidden; the mutual-exclusion rule (only for a centrosymmetric molecule, when the user asks) | — |
