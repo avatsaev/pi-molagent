@@ -2,7 +2,8 @@
 // The skill's code is text: the plot-script template and the rebuild_all.py pattern, taken from the code blocks
 // of SKILL.md and references/*.md and filled in the way the text says. They run in python3 with numpy, pandas and
 // matplotlib; where python3 lacks them, each check passes as SKIPPED and its line says so.
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { PKG, check, assert, run, tempDir, report } from "../lib.mjs";
 
@@ -135,6 +136,22 @@ try {
     const m = run("python3", [join(moved, "demo.py")], ENV);
     assert(m.code === 0 && readFileSync(join(moved, "demo.png")).equals(readFileSync(join(fs, "demo", "demo.png"))),
       `the moved subfolder: exit ${m.code}, PNG ${existsSync(join(moved, "demo.png")) ? "differs" : "missing"}`);
+  });
+  check("plot-standards-3", SKIP + "f5f4: step 1 resolves binaries.python given as a command name ('python3') where no 'python' command is on PATH", () => {
+    if (!HAVE) return "skipped";
+    const bin = join(tmp, "f5f4_bin");
+    mkdirSync(bin, { recursive: true });
+    const py3 = run("python3", ["-c", "import sys; print(sys.executable)"]).out.trim();
+    const bash = run("/bin/sh", ["-c", "command -v bash"]).out.trim();
+    symlinkSync(py3, join(bin, "python3"));
+    symlinkSync(bash, join(bin, "bash"));
+    const cfg = join(tmp, "f5f4.json");
+    writeFileSync(cfg, JSON.stringify({ binaries: { python: "python3" } }));
+    // stdin from /dev/null: a top-level bash whose stdin is a socket (node's pipes) reads ~/.bashrc, which changes PATH
+    const r = spawnSync("/bin/bash", ["-c", block('PY="$(')], { encoding: "utf8", timeout: 120000, stdio: ["ignore", "pipe", "pipe"],
+      env: { PATH: bin, HOME: process.env.HOME, MOLAGENT_PKG_ROOT: PKG, MOLAGENT_EFFECTIVE_CONFIG: cfg, ...ENV } });
+    assert(r.status === 0 && r.stdout.includes(`PY=${join(bin, "python3")}\n`) && r.stdout.includes("deps-ok"),
+      `exit ${r.status}: ${r.stdout}${r.stderr}`);
   });
 } finally {
   rmSync(tmp, { recursive: true, force: true });
