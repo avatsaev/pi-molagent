@@ -151,7 +151,7 @@ def parse_frequencies_and_modes(text: str, natoms: int) -> List[Mode]:
 
 
 def route_without_hash(route: str) -> str:
-    return re.sub(r"^\s*#\s*[pPnNtT]?\s*", "", route.strip())
+    return re.sub(r"^\s*#(?:\s*[PNTpnt]\b)?\s*", "", route.strip())
 
 
 def normalize_route_to_optfreq(route: str) -> str:

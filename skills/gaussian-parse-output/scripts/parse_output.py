@@ -134,7 +134,7 @@ def parse_route_cards(lines: Sequence[str]) -> List[str]:
 def clean_route_marker(route: Optional[str]) -> str:
     if not route:
         return ""
-    return re.sub(r"^\s*#\s*[pPnNtT]?\s*", "", route).strip()
+    return re.sub(r"^\s*#(?:\s*[PNTpnt]\b)?\s*", "", route).strip()
 
 
 def parse_method_basis(route: Optional[str], text: str) -> Tuple[Optional[str], Optional[str], Optional[str]]:

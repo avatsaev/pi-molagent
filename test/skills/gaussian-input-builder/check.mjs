@@ -37,6 +37,14 @@ try {
     assert(/^%mem=16GB$/m.test(text) && /^%nprocshared=8$/m.test(text), text.split("\n").slice(0, 3).join(" | "));
     assert(text.endsWith("\n\n") && !text.endsWith("\n\n\n"), "the input does not end in exactly one empty line");
   });
+  check("gaussian-input-builder-4", "a766: P, N or T after '#' is the print flag only as a word of its own: '# PBE1PBE/...', '#PBE1PBE/...', '# pop=...' keep their first word (was 'BE1PBE', 'op=')", () => {
+    const code = ["import sys", `sys.path.insert(0, ${JSON.stringify(join(PKG, "skills", "gaussian-input-builder", "scripts"))})`,
+      "from gaussian_input import normalize_route_prefix as n",
+      "print('|'.join(n(r) for r in ['# PBE1PBE/6-31G(d) Opt', '# TPSSh/def2SVP', '# N12SX/6-31G', '#p M062X/6-31G**', '#T B3LYP/STO-3G', '# B3LYP/6-31G', '#PBE1PBE/6-31G(d)', '# pop=Hirshfeld M062X/6-31g**', '#TD=(NStates=10) B3LYP/6-31G', '#']))"].join("\n");
+    const r = run("python3", ["-c", code]);
+    assert(r.code === 0, `exit ${r.code} ${r.err.trim()}`);
+    assert(r.out.trim() === "#P PBE1PBE/6-31G(d) Opt|#P TPSSh/def2SVP|#P N12SX/6-31G|#P M062X/6-31G**|#P B3LYP/STO-3G|#P B3LYP/6-31G|#P PBE1PBE/6-31G(d)|#P pop=Hirshfeld M062X/6-31g**|#P TD=(NStates=10) B3LYP/6-31G|#P", r.out.trim());
+  });
 } finally {
   report();
 }

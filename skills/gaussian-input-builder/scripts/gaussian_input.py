@@ -131,7 +131,9 @@ def input_atoms(ginp: GaussianInput) -> List[Tuple[str, float, float, float]]:
 # ----------------------------- the route -----------------------------
 
 def strip_route_hash(route: str) -> str:
-    return re.sub(r"^#\s*[PNpnTt]*\s*", "", route.strip()).strip()
+    """The route without its '#', '#P', '#N' or '#T': P, N or T is the print flag only as a word of its own, so
+    '# PBE1PBE/...', '#PBE1PBE/...' and '# pop=...' keep their first word (the rule of the other skills' readers)."""
+    return re.sub(r"^\s*#(?:\s*[PNTpnt]\b)?\s*", "", route.strip()).strip()
 
 
 def normalize_route_prefix(route: str, prefix: str = "#P") -> str:

@@ -56,6 +56,14 @@ try {
     assert(rows.length === n && rows[n - 1].atom_index === n, `${rows.length} rows for ${n} atoms`);
     assert(rows.every((row, k) => row.cm5_charge_guess === 2 * q(k)), "CM5 values differ from the log");
   });
+  check("gaussian-parse-output-4", "9c91: the method of a route '# PBE1PBE/6-31G(d) SP' is PBE1PBE (P/N/T is the print flag only as a word of its own; was 'BE1PBE')", () => {
+    writeFileSync(join(tmp, "pbe.log"), [" Entering Gaussian System", " ----------------------------", " # PBE1PBE/6-31G(d) SP", " ----------------------------",
+      " Charge =  0 Multiplicity = 1", " Normal termination of Gaussian 16 at Mon Dec  1 00:00:00 2026.", ""].join("\n"));
+    const r = run("bash", ["-c", `cd "${tmp}" && python3 -B "${S}" pbe.log --json-output pbe.json --no-summary-file --quiet`]);
+    assert(r.code === 0, `exit ${r.code} ${r.err.trim()}`);
+    const d = JSON.parse(readFileSync(join(tmp, "pbe.json"), "utf8"));
+    assert(d.method === "PBE1PBE" && d.basis === "6-31G(d)", `method ${d.method} basis ${d.basis}`);
+  });
 } finally {
   report();
 }

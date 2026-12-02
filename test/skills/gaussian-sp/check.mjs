@@ -44,6 +44,14 @@ try {
       assert(Math.abs(x - given[k][1]) < 1e-6 && Math.abs(y - given[k][2]) < 1e-6 && Math.abs(z - given[k][3]) < 1e-6, `atom ${k + 1}: ${l.trim()}`);
     });
   });
+  check("gaussian-sp-4", "a766 (gaussian-input-builder's route prefix): a template route '# PBE1PBE/6-31G(d) Opt' gives the SP route '#P PBE1PBE/6-31G(d) SP' (was '#P BE1PBE')", () => {
+    writeFileSync(join(tmp, "pbe_opt.com"), ["%chk=pbe_opt.chk", "%mem=8GB", "%nprocshared=4", "# PBE1PBE/6-31G(d) Opt", "", "water", "", "0 1",
+      "O 0.0 0.0 0.1173", "H 0.0 0.7572 -0.4692", "H 0.0 -0.7572 -0.4692", "", ""].join("\n"));
+    const r = sp(["--optimized-input", "pbe_opt.com", "--output", "pbe_sp.com", "--write"]);
+    assert(r.code === 0, `exit ${r.code} ${r.err.trim()}`);
+    const route = readFileSync(join(tmp, "pbe_sp.com"), "utf8").split("\n").find((l) => l.startsWith("#"));
+    assert(route === "#P PBE1PBE/6-31G(d) SP", `route: ${route}`);
+  });
 } finally {
   report();
 }

@@ -52,6 +52,13 @@ try {
     const want = turned.map(([, x, y, z], a) => [x - mode[a][0], y - mode[a][1], z - mode[a][2]]);
     assert(got.length === 3 && got.every((p, a) => p.every((v, k) => Math.abs(v - want[a][k]) < 1e-6)), `rows: ${JSON.stringify(got)}`);
   });
+  check("gaussian-fix-imag-5", "745d: a log route '# PBE1PBE/6-31G(d) Opt Freq' gives a displaced input '#P PBE1PBE/6-31G(d) Opt Freq' (was '#P BE1PBE')", () => {
+    writeFileSync(join(tmp, "wpbe.log"), log("# PBE1PBE/6-31G(d) Opt Freq", true));
+    const r = fix(["--freq-output", "wpbe.log", "--write"]);
+    assert(r.code === 0, `exit ${r.code} ${r.err.trim()}`);
+    const route = readFileSync(join(tmp, "wpbe_imag150p0_plus_optfreq.com"), "utf8").split("\n").find((l) => l.startsWith("#"));
+    assert(route === "#P PBE1PBE/6-31G(d) Opt Freq", `route: ${route}`);
+  });
 } finally {
   report();
 }
