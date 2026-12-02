@@ -28,6 +28,14 @@ def element_of(atype, name):
     return (el, "type") if el else (None, "none")
 
 
+def _is_int(t):
+    try:
+        int(t)
+        return True
+    except ValueError:
+        return False
+
+
 def _records(text):
     out, cur = [], None
     for raw in text.split("\n"):
@@ -85,7 +93,7 @@ def read(text, frame=-1, path=None, dangling="error"):
     rows = [ln.split() for ln in sec.get("ATOM", [])]
     if not rows:
         raise ValueError("no atoms in the @<TRIPOS>ATOM section")
-    by_name = 0
+    by_name = no_subst = 0
     for r in rows:
         if len(r) < 6:
             raise ValueError("atom line with fewer than 6 fields: %s" % " ".join(r))
@@ -95,12 +103,15 @@ def read(text, frame=-1, path=None, dangling="error"):
         by_name += how == "name"
         a = Atom(el, r[2], r[3], r[4])
         a.id, a.name, a.type = int(r[0]), r[1], r[5]
-        if len(r) > 7:
-            a.resid, a.resname = int(r[6]), r[7]
-        elif len(r) > 6:
-            a.resid = int(r[6])
-        if len(r) > 8:
-            a.q = float(r[8])
+        if len(r) > 6 and not _is_int(r[6]):
+            no_subst += 1
+        else:
+            if len(r) > 7:
+                a.resid, a.resname = int(r[6]), r[7]
+            elif len(r) > 6:
+                a.resid = int(r[6])
+            if len(r) > 8:
+                a.q = float(r[8])
         s.atoms.append(a)
     s.carries |= {"ids", "names", "types"}
     placeholder = lambda r: r is None or r in ("****", "<0>", "<1>", "UNK0")
@@ -113,6 +124,9 @@ def read(text, frame=-1, path=None, dangling="error"):
         s.carries.add("charges")
     if by_name:
         s.notes.append("elements of %d atoms read from their names: their types are not SYBYL types" % by_name)
+    if no_subst:
+        s.notes.append("%d atom lines have a substructure id that is not a number (column 7); their substructure "
+                       "and charge columns are not read" % no_subst)
     index = {}
     for i, a in enumerate(s.atoms):
         if a.id in index:

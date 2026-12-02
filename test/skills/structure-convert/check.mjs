@@ -370,6 +370,22 @@ print("OK")`;
     const r = run("python3", ["-B", "-c", code, SCRIPTS, com]);
     assert(r.code === 0 && r.out.trim() === "3 H(Iso=2,Fragment=1) 0.7572 -0.4692", `read: ${r.out}${r.err}`);
   });
+  check("structure-convert-17", "44ae: a mol2 with a word in the substructure id column (RES) is read, its substructure and charge columns left out, with a note; a number there is read as before", () => {
+    const head = "@<TRIPOS>MOLECULE\nchloroform\n5 4 0 0 0\nSMALL\nUSER_CHARGES\n\n@<TRIPOS>ATOM\n";
+    const rows = [["C", "1.0000", "1.0000", "0.0000", "0.2599"], ["Cl", "-0.1400", "1.0000", "0.0000", "-0.0594"],
+      ["Cl", "1.3790", "1.0000", "-1.0753", "-0.0594"], ["H", "1.3790", "1.9316", "0.5368", "-0.0817"],
+      ["Cl", "1.3790", "0.0684", "0.5368", "-0.0594"]];
+    const bonds = "@<TRIPOS>BOND\n1 2 1 1\n2 3 1 1\n3 4 1 1\n4 5 1 1\n";
+    const word = put("res.mol2", head + rows.map((r, i) => `${i + 1} ${r[0]} ${r[1]} ${r[2]} ${r[3]} CHL2_${r[0]}11 RES ${r[4]}`).join("\n") + "\n" + bonds);
+    const num = put("num.mol2", head + rows.map((r, i) => `${i + 1} ${r[0]} ${r[1]} ${r[2]} ${r[3]} ${r[0]} 1 RES ${r[4]}`).join("\n") + "\n" + bonds);
+    const code = "import sys; sys.path.insert(0, sys.argv[1]); import molio; from molio import fmt_mol2; "
+      + "s = molio.read(sys.argv[2], fmt_mol2); a = s.atoms[0]; "
+      + "print(' '.join(x.el for x in s.atoms), len(s.bonds), a.resid, a.resname, a.q, 'charges' in s.carries, '|', '; '.join(s.notes))";
+    const a = run("python3", ["-B", "-c", code, SCRIPTS, word]), b = run("python3", ["-B", "-c", code, SCRIPTS, num]);
+    assert(a.code === 0 && a.out.startsWith("C Cl Cl H Cl 4 None None None False |")
+      && a.out.includes("5 atom lines have a substructure id that is not a number"), `RES: exit ${a.code} ${a.out}${a.err}`);
+    assert(b.code === 0 && b.out.trim() === "C Cl Cl H Cl 4 1 RES 0.2599 True |", `number: ${b.out}${b.err}`);
+  });
 } finally {
   rmSync(tmp, { recursive: true, force: true });
 }
