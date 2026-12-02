@@ -1,6 +1,6 @@
 // gaussian-input-builder: one check per fixed problem of its script (the problem id is in each description).
 // Fixture: test/skills/fixtures/dihedral-fit-pipeline/dme.mol2 (DME).
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { PKG, check, assert, run, tempDir, report, fixture } from "../lib.mjs";
 
@@ -44,6 +44,15 @@ try {
     const r = run("python3", ["-c", code]);
     assert(r.code === 0, `exit ${r.code} ${r.err.trim()}`);
     assert(r.out.trim() === "#P PBE1PBE/6-31G(d) Opt|#P TPSSh/def2SVP|#P N12SX/6-31G|#P M062X/6-31G**|#P B3LYP/STO-3G|#P B3LYP/6-31G|#P PBE1PBE/6-31G(d)|#P pop=Hirshfeld M062X/6-31g**|#P TD=(NStates=10) B3LYP/6-31G|#P", r.out.trim());
+  });
+  check("gaussian-input-builder-5", "8475: read_gaussian_input skips '!' comment lines before the route; the Link 0 lines around them are read", () => {
+    const com = join(tmp, "comment.com");
+    writeFileSync(com, "! a comment line first\n%chk=w.chk\n! between Link 0 lines\n%mem=8GB\n#p opt b3lyp/6-31g(d)\n\nwater\n\n0 1\nO 0.0 0.0 0.1173\nH 0.0 0.7572 -0.4692\nH 0.0 -0.7572 -0.4692\n\n");
+    const code = ["import sys", `sys.path.insert(0, ${JSON.stringify(join(PKG, "skills", "gaussian-input-builder", "scripts"))})`,
+      "from gaussian_input import read_gaussian_input as r", "g = r(sys.argv[1])",
+      "print(g.link0, '|', g.route, '|', g.title_lines, '|', g.charge_mult, '|', len(g.coordinates))"].join("\n");
+    const r = run("python3", ["-B", "-c", code, com]);
+    assert(r.code === 0 && r.out.trim() === "{'chk': 'w.chk', 'mem': '8GB'} | #p opt b3lyp/6-31g(d) | ['water'] | (0, 1) | 3", `exit ${r.code} ${r.out}${r.err}`);
   });
 } finally {
   report();

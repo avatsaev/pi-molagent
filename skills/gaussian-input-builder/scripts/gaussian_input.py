@@ -76,18 +76,21 @@ def split_post_blocks(text: str) -> List[str]:
 
 def read_gaussian_input(path: Path) -> GaussianInput:
     """The parts of a Gaussian input: Link 0 (keys lower case), route, title, charge and multiplicity, the
-    coordinate lines as written and the blocks after them; Geom=AllCheck: no title, charge or coordinates."""
+    coordinate lines as written and the blocks after them; Geom=AllCheck: no title, charge or coordinates.
+    Comment lines ('!') before the route are skipped."""
     lines = molio.read_text(str(path)).splitlines()
     i = 0
     link0: Dict[str, str] = {}
-    while i < len(lines) and lines[i].strip().startswith("%"):
+    while i < len(lines) and lines[i].strip().startswith(("%", "!")):
         line = lines[i].strip()
+        i += 1
+        if line.startswith("!"):
+            continue
         if "=" in line:
             k, v = line[1:].split("=", 1)
             link0[k.strip().lower()] = v.strip()
         else:
             link0[line[1:].strip().lower()] = ""
-        i += 1
     while i < len(lines) and not lines[i].strip():
         i += 1
     if i >= len(lines) or not lines[i].lstrip().startswith("#"):
