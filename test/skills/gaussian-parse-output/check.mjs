@@ -86,6 +86,15 @@ try {
     const d = JSON.parse(readFileSync(join(tmp, "ua.json"), "utf8"));
     assert(d.scf_energies.length === 3 && d.final_scf_energy_hartree === -76.03, `SCF energies ${d.scf_energies.length}, final ${d.final_scf_energy_hartree}`);
   });
+  check("gaussian-parse-output-7", "326a: a route without a method/basis word takes the basis from 'Standard basis: 6-31G(d,p) (6D, 7F)' as 6-31G(d,p) (was '6-31G')", () => {
+    writeFileSync(join(tmp, "nb.log"), [" Entering Gaussian System", " " + "-".repeat(30), " #P B3LYP Opt", " " + "-".repeat(30),
+      " Charge =  0 Multiplicity = 1", " Standard basis: 6-31G(d,p) (6D, 7F)", " SCF Done:  E(RB3LYP) =  -76.4000000000     A.U. after   10 cycles",
+      " Normal termination of Gaussian 16 at Mon Dec  1 00:00:00 2026.", ""].join("\n"));
+    const r = run("bash", ["-c", `cd "${tmp}" && python3 -B "${S}" nb.log --json-output nb.json --no-summary-file --quiet`]);
+    assert(r.code === 0, `exit ${r.code} ${r.err.trim()}`);
+    const d = JSON.parse(readFileSync(join(tmp, "nb.json"), "utf8"));
+    assert(d.basis === "6-31G(d,p)", `basis ${d.basis}`);
+  });
 } finally {
   report();
 }

@@ -169,8 +169,8 @@ def parse_method_basis(route: Optional[str], text: str) -> Tuple[Optional[str], 
 
     standard_basis = last_group(r"Standard basis:\s+([^\n]+)", text, flags=re.IGNORECASE)
     if standard_basis:
-        # Example: "6-31G(d,p) (6D, 7F)" -> "6-31G(d,p)"
-        std = standard_basis.split("(")[0].strip()
+        # Example: "6-31G(d,p) (6D, 7F)" -> "6-31G(d,p)": only the trailing (nD, nF) group goes
+        std = re.sub(r"\s*\(\s*\d+D\s*,\s*\d+F\s*\)\s*$", "", standard_basis, flags=re.IGNORECASE).strip()
         if std:
             basis = basis or std
 
