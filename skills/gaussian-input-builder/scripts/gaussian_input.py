@@ -10,11 +10,14 @@ def route_line(chunks):
 
 def com_text(link0, route, title, charge, multiplicity, atoms, blocks=()):
     """link0 [(key, value)] written %key=value; route a whole '#' line; atoms [(symbol, x, y, z)], positions at 8
-    decimals; blocks [text], each followed by one blank line. The text ends with an empty line."""
+    decimals; blocks [text], each followed by one blank line. The text ends with an empty line. title None: no
+    title, charge, multiplicity or atoms (Geom=AllCheck reads them from the checkpoint)."""
     lines = [f"%{k}={v}" for k, v in link0]
-    lines += [route, "", title, "", f"{charge} {multiplicity}"]
-    lines += [f"{el:<3} {x:>16.8f} {y:>16.8f} {z:>16.8f}" for el, x, y, z in atoms]
-    lines.append("")
+    lines += [route, ""]
+    if title is not None:
+        lines += [title, "", f"{charge} {multiplicity}"]
+        lines += [f"{el:<3} {x:>16.8f} {y:>16.8f} {z:>16.8f}" for el, x, y, z in atoms]
+        lines.append("")
     for block in blocks:
         clean = str(block).strip()
         if clean:

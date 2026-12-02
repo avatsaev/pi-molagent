@@ -1,63 +1,31 @@
 #!/usr/bin/env python3
-"""
-Step 2-0 for the Gaussian-agent project:
-single-point workflow verifier and single-point input helper.
+"""sp_workflow.py -- checks a Gaussian single-point (SP) input and writes one from a finished optimization: its log
+(--optimized-output), its checkpoint (--oldchk, Geom=Check/AllCheck + Guess=Read), a .com holding the optimized
+coordinates (--optimized-input), or a prepared input whose related log or checkpoint is found (--input-com --write).
 
-Purpose
--------
-This script does NOT replace 2_prepare_gaussian_input_v10.py.  It sits after
-that general Gaussian input builder and performs a second check for single-point
-(SP) jobs.  It can also create a proper SP input using the final optimized
-geometry from a related Gaussian optimization / opt+freq output, or by reading
-geometry from an old checkpoint file.
-
-Main workflows
---------------
-1. Double-check an existing Gaussian input prepared by 2_prepare_gaussian_input_v10.py.
-   It checks whether the route is a single-point job and whether the molecule
-   specification/checkpoint setup is consistent.
-
-2. With --input-com and --write, automatically look for related optimization
-   outputs/checkpoints.  If a related .log/.out exists, prefer the final
-   optimized geometry from that output.  If a usable checkpoint exists, build a
-   checkpoint-based SP job with %OldChk, Geom=Check, and Guess=Read.  If no
-   checkpoint exists, write explicit final coordinates from the last Standard
-   orientation block in the output.
-
-3. Directly build a SP input from an optimization or opt+freq .log/.out file:
-       --optimized-output molecule_opt.log --write
-
-4. Directly build a SP input from an old checkpoint:
-       --oldchk molecule_opt.chk --template-input molecule_opt.com --write
-
-5. Directly build a SP input from a Gaussian input that already contains the
-   optimized coordinates:
-       --optimized-input molecule_opt_done.com --write
-
-Important behavior
-------------------
-- Gaussian SP jobs do not strictly need an explicit SP keyword, but this script
-  writes SP explicitly in generated inputs for clarity.
-- Generated route sections use #P by default.
-- Generated Gaussian input files always end with a real final blank line.
-- If a template or previous route used Gen/GenECP and checkpoint mode is used,
-  the script switches to ChkBasis unless the user explicitly overrides method/basis.
-- The SP job may intentionally change the level of theory, solvent model, or
-  population/charge analysis relative to the optimization job.
-- For CM5 or Hirshfeld charge requests, the generated route uses Pop=Hirshfeld.
-- If no related optimized output/checkpoint exists, --input-com only performs a
-  double-check and does not pretend that starting coordinates are optimized.
-"""
+The log is read by gaussian-parse-output (route, Link 0, charge and multiplicity, the last geometry as given), the
+atoms of a .com by molio, and the input is written by gaussian-input-builder's gaussian_input.com_text. The route
+keeps the method, basis, solvent and population keywords of the source, drops Opt/Freq/TD/NMR/IRC/Force and adds SP;
+a Gen/GenECP basis becomes ChkBasis in checkpoint mode unless the level is changed. %mem and %nprocshared: the
+user's, else the source's; none: give them. It never runs Gaussian."""
 
 from __future__ import annotations
 
 import argparse
-import os
 import re
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Dict, Iterable, List, Optional, Sequence, Tuple
+from typing import Dict, List, Optional, Sequence, Tuple
+
+_SKILLS = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(_SKILLS / "structure-convert" / "scripts"))
+sys.path.insert(0, str(_SKILLS / "gaussian-input-builder" / "scripts"))
+sys.path.insert(0, str(_SKILLS / "gaussian-parse-output" / "scripts"))
+import molio  # noqa: E402
+from molio import fmt_qc  # noqa: E402
+from gaussian_input import com_text  # noqa: E402  (gaussian-input-builder's writer)
+import parse_output  # noqa: E402  (gaussian-parse-output's log reader)
 
 # Route job keywords that should not survive when converting a previous route
 # into a single-point route.
@@ -72,24 +40,6 @@ JOB_KEYWORD_PATTERNS = [
 ]
 
 SCRF_READ_RE = re.compile(r"scrf\s*=\s*\(([^)]*\bread\b[^)]*)\)", re.IGNORECASE)
-
-PERIODIC_TABLE = [
-    "",
-    "H", "He",
-    "Li", "Be", "B", "C", "N", "O", "F", "Ne",
-    "Na", "Mg", "Al", "Si", "P", "S", "Cl", "Ar",
-    "K", "Ca", "Sc", "Ti", "V", "Cr", "Mn", "Fe", "Co", "Ni", "Cu", "Zn",
-    "Ga", "Ge", "As", "Se", "Br", "Kr",
-    "Rb", "Sr", "Y", "Zr", "Nb", "Mo", "Tc", "Ru", "Rh", "Pd", "Ag", "Cd",
-    "In", "Sn", "Sb", "Te", "I", "Xe",
-    "Cs", "Ba", "La", "Ce", "Pr", "Nd", "Pm", "Sm", "Eu", "Gd", "Tb", "Dy", "Ho", "Er", "Tm", "Yb", "Lu",
-    "Hf", "Ta", "W", "Re", "Os", "Ir", "Pt", "Au", "Hg",
-    "Tl", "Pb", "Bi", "Po", "At", "Rn",
-    "Fr", "Ra", "Ac", "Th", "Pa", "U", "Np", "Pu", "Am", "Cm", "Bk", "Cf", "Es", "Fm", "Md", "No", "Lr",
-    "Rf", "Db", "Sg", "Bh", "Hs", "Mt", "Ds", "Rg", "Cn",
-    "Nh", "Fl", "Mc", "Lv", "Ts", "Og",
-]
-
 
 @dataclass
 class GaussianInput:
@@ -106,9 +56,8 @@ class GaussianInput:
 @dataclass
 class GaussianOutputGeometry:
     path: Path
-    coordinates: List[str]
+    atoms: List[Tuple[str, float, float, float]]
     charge_mult: Optional[Tuple[int, int]]
-    orientation_label: str
     optimization_completed: bool
     normal_termination: bool
     route: Optional[str] = None
@@ -125,10 +74,6 @@ class SPCheckResult:
 
 
 # ----------------------------- basic parsing -----------------------------
-
-def normalize_space(text: str) -> str:
-    return re.sub(r"\s+", " ", str(text).strip())
-
 
 def strip_route_hash(route: str) -> str:
     route = route.strip()
@@ -168,10 +113,6 @@ def is_gaussian_input_path(path: Path) -> bool:
     return path.suffix.lower() in {".com", ".gjf", ".gau", ".inp"}
 
 
-def is_gaussian_output_path(path: Path) -> bool:
-    return path.suffix.lower() in {".log", ".out"}
-
-
 def split_post_blocks(text: str) -> List[str]:
     if not text.strip():
         return []
@@ -179,7 +120,9 @@ def split_post_blocks(text: str) -> List[str]:
 
 
 def read_gaussian_input(path: Path) -> GaussianInput:
-    lines = path.read_text(errors="replace").splitlines()
+    """The sections of a Gaussian input: Link 0, route, title, charge and multiplicity, the coordinate lines as
+    written and the blocks after them; its atoms are read by molio when written (input_atoms)."""
+    lines = molio.read_text(str(path)).splitlines()
     i = 0
     link0: Dict[str, str] = {}
 
@@ -239,120 +182,27 @@ def read_gaussian_input(path: Path) -> GaussianInput:
 
 # --------------------------- Gaussian output parsing ------------------------
 
-def atomic_symbol_from_number(atomic_number: int) -> str:
-    if 0 < atomic_number < len(PERIODIC_TABLE):
-        return PERIODIC_TABLE[atomic_number]
-    raise ValueError(f"Atomic number {atomic_number} from Gaussian output is not recognized.")
-
-
-def parse_charge_multiplicity_from_output(lines: Sequence[str]) -> Optional[Tuple[int, int]]:
-    for line in lines:
-        m = re.search(r"Charge\s*=\s*([+-]?\d+)\s+Multiplicity\s*=\s*(\d+)", line, re.IGNORECASE)
-        if m:
-            return (int(m.group(1)), int(m.group(2)))
-    return None
-
-
-def parse_link0_from_output(lines: Sequence[str]) -> Dict[str, str]:
-    link0: Dict[str, str] = {}
-    for line in lines:
-        m = re.match(r"\s*%\s*([A-Za-z][A-Za-z0-9_]*)\s*=\s*(\S+)\s*$", line)
-        if m:
-            link0[m.group(1).strip().lower()] = m.group(2).strip()
-    return link0
-
-
-def parse_route_from_output(lines: Sequence[str]) -> Optional[str]:
-    for i, line in enumerate(lines):
-        if not line.lstrip().startswith("#"):
-            continue
-        route_lines = [line.strip()]
-        j = i + 1
-        while j < len(lines):
-            stripped = lines[j].strip()
-            if not stripped or re.fullmatch(r"-+", stripped):
-                break
-            if re.match(r"\d+/", stripped):
-                break
-            route_lines.append(stripped)
-            j += 1
-        return normalize_route_prefix(" ".join(route_lines))
-    return None
-
-
-def parse_orientation_blocks(lines: Sequence[str], label: str) -> List[List[str]]:
-    blocks: List[List[str]] = []
-    i = 0
-    while i < len(lines):
-        if label in lines[i]:
-            j = i + 1
-            dash_count = 0
-            while j < len(lines):
-                if re.match(r"\s*-{10,}\s*$", lines[j]):
-                    dash_count += 1
-                    if dash_count == 2:
-                        j += 1
-                        break
-                j += 1
-            coords: List[str] = []
-            while j < len(lines) and not re.match(r"\s*-{10,}\s*$", lines[j]):
-                parts = lines[j].split()
-                if len(parts) >= 6:
-                    try:
-                        atomic_number = int(parts[1])
-                        x = float(parts[3])
-                        y = float(parts[4])
-                        z = float(parts[5])
-                        sym = atomic_symbol_from_number(atomic_number)
-                        coords.append(f"{sym:<2s} {x:>16.8f} {y:>16.8f} {z:>16.8f}")
-                    except Exception:
-                        pass
-                j += 1
-            if coords:
-                blocks.append(coords)
-            i = j
-        else:
-            i += 1
-    return blocks
-
-
 def read_final_geometry_from_gaussian_output(path: Path) -> GaussianOutputGeometry:
-    lines = path.read_text(errors="replace").splitlines()
-    charge_mult = parse_charge_multiplicity_from_output(lines)
-    output_route = parse_route_from_output(lines)
-    output_link0 = parse_link0_from_output(lines)
-    optimization_completed = any("Optimization completed" in line for line in lines)
-    normal_termination = any("Normal termination of Gaussian" in line for line in lines)
-
-    std_blocks = parse_orientation_blocks(lines, "Standard orientation:")
-    if std_blocks:
-        return GaussianOutputGeometry(
-            path=path,
-            coordinates=std_blocks[-1],
-            charge_mult=charge_mult,
-            orientation_label="Standard orientation",
-            optimization_completed=optimization_completed,
-            normal_termination=normal_termination,
-            route=output_route,
-            link0=output_link0,
+    """The last geometry of a log as given (Input, else Z-Matrix, else Standard orientation), its charge and
+    multiplicity, first route and Link 0 (%chk, %mem, %nprocshared), read by gaussian-parse-output."""
+    text = molio.read_text(str(path))
+    lines = text.splitlines()
+    geom, _source, _counts = parse_output.choose_final_geometry(text)
+    if not geom:
+        raise ValueError(
+            f"Could not find a Standard orientation or Input orientation coordinate table in {path}. "
+            "Use --oldchk mode or provide an optimized Gaussian input with coordinates."
         )
-
-    inp_blocks = parse_orientation_blocks(lines, "Input orientation:")
-    if inp_blocks:
-        return GaussianOutputGeometry(
-            path=path,
-            coordinates=inp_blocks[-1],
-            charge_mult=charge_mult,
-            orientation_label="Input orientation",
-            optimization_completed=optimization_completed,
-            normal_termination=normal_termination,
-            route=output_route,
-            link0=output_link0,
-        )
-
-    raise ValueError(
-        f"Could not find a Standard orientation or Input orientation coordinate table in {path}. "
-        "Use --oldchk mode or provide an optimized Gaussian input with coordinates."
+    charge, mult = parse_output.parse_charge_multiplicity(text)
+    cards = parse_output.parse_route_cards(lines)
+    return GaussianOutputGeometry(
+        path=path,
+        atoms=[(a["symbol"], a["x"], a["y"], a["z"]) for a in geom],
+        charge_mult=(charge, mult) if charge is not None and mult is not None else None,
+        optimization_completed=any("Optimization completed" in line for line in lines),
+        normal_termination=any("Normal termination of Gaussian" in line for line in lines),
+        route=normalize_route_prefix(cards[0]) if cards else None,
+        link0={k: v for k, v in parse_output.parse_link0(text).items() if v},
     )
 
 
@@ -419,10 +269,6 @@ def has_guess_read(route: str) -> bool:
     return "guess=read" in r or "guess=(read" in r
 
 
-def has_chkbasis(route: str) -> bool:
-    return "/chkbasis" in route_lower(route)
-
-
 def has_gen_basis(route: str) -> bool:
     r = route_lower(route)
     return "/gen" in r or "/genecp" in r
@@ -432,7 +278,7 @@ def has_scrf_read(route: str) -> bool:
     return SCRF_READ_RE.search(route) is not None
 
 
-def contains_scrf_read_data(blocks: Sequence[str]) -> bool:
+def has_scrf_read_lines(blocks: Sequence[str]) -> bool:
     for block in blocks:
         if re.search(r"\bEps\s*=", block, re.IGNORECASE):
             return True
@@ -535,7 +381,7 @@ def check_sp_input(ginp: GaussianInput, request: Optional[str] = None) -> SPChec
             warnings.append("Checkpoint-based SP jobs commonly include Guess=Read when continuing at the same level.")
 
     if has_scrf_read(ginp.route):
-        if not contains_scrf_read_data(ginp.post_blocks):
+        if not has_scrf_read_lines(ginp.post_blocks):
             warnings.append("Route has SCRF=(...,Read), but no SCRF Read data such as Eps=... was found after the molecule/basis sections.")
         else:
             messages.append("SCRF Read data found after the molecule/basis sections.")
@@ -590,7 +436,6 @@ def replace_basis_with_chkbasis(tokens: Sequence[str]) -> List[str]:
         else:
             out.append(tok)
     return out
-
 
 
 def is_scrf_token(tok: str) -> bool:
@@ -750,19 +595,22 @@ def build_sp_route_from_args(args, checkpoint_mode: bool = False) -> str:
 
 # ---------------------------- output builders -----------------------------
 
-def suggest_nproc() -> int:
-    for key in ("SLURM_CPUS_PER_TASK", "SLURM_CPUS_ON_NODE", "NSLOTS"):
-        val = os.environ.get(key)
-        if val and val.isdigit():
-            return max(1, int(val))
-    cpu = os.cpu_count() or 4
-    return max(1, min(cpu, 64))
-
-
 def link0_value(ginp: Optional[GaussianInput], key: str, default: Optional[str] = None) -> Optional[str]:
     if ginp and key.lower() in ginp.link0:
         return ginp.link0[key.lower()]
     return default
+
+
+def resources(args, *sources: Optional[GaussianInput]) -> Tuple[str, str]:
+    """%mem and %nprocshared: the user's (--mem, --nprocshared), else the first source (.com, log) that has them
+    (%nproc counts as %nprocshared). Missing: with --write a ValueError; a preview shows the option to give."""
+    mem = args.mem or next((v for g in sources if (v := link0_value(g, "mem"))), None)
+    nproc = args.nprocshared or next(
+        (v for g in sources if (v := link0_value(g, "nprocshared") or link0_value(g, "nproc"))), None)
+    missing = [opt for opt, v in (("--mem", mem), ("--nprocshared", nproc)) if not v]
+    if missing and args.write:
+        raise ValueError(f"%mem/%nprocshared: give {' and '.join(missing)} (not given, and the starting file has none).")
+    return str(mem or "(give --mem)"), str(nproc or "(give --nprocshared)")
 
 
 def default_sp_chk(old_or_input: Path) -> str:
@@ -777,7 +625,7 @@ def output_path_from_source(src: Path, suffix: str = "_sp.com") -> Path:
 
 
 def extract_scrf_read_blocks(blocks: Sequence[str]) -> List[str]:
-    return [b for b in blocks if contains_scrf_read_data([b])]
+    return [b for b in blocks if has_scrf_read_lines([b])]
 
 
 def build_extra_read_blocks(args) -> List[str]:
@@ -793,73 +641,29 @@ def build_extra_read_blocks(args) -> List[str]:
     return blocks
 
 
-def assemble_coordinate_input(
-    chk: str,
-    mem: str,
-    nproc: str,
-    route: str,
-    title: str,
-    charge_mult: Tuple[int, int],
-    coordinates: Sequence[str],
-    post_blocks: Sequence[str],
-) -> str:
-    lines: List[str] = []
-    if chk:
-        lines.append(f"%chk={chk}")
-    if mem:
-        lines.append(f"%mem={mem}")
-    if nproc:
-        lines.append(f"%nprocshared={nproc}")
-    lines.append(normalize_route_prefix(route))
-    lines.append("")
-    lines.append(title or "single point")
-    lines.append("")
-    lines.append(f"{charge_mult[0]} {charge_mult[1]}")
-    lines.extend(coordinates)
-    lines.append("")
-    for block in post_blocks:
-        if block and block.strip():
-            lines.extend(block.strip().splitlines())
-            lines.append("")
-    text = "\n".join(lines).rstrip("\n") + "\n\n"
-    return text
+def input_atoms(ginp: GaussianInput) -> List[Tuple[str, float, float, float]]:
+    """The atoms of a .com as molio reads them, each with its label as written (Bq, O1, C(Fragment=1), 6)."""
+    mol = fmt_qc.read_gaussian_input("\n".join(ginp.raw_lines), 1, str(ginp.path))
+    return [(a.name or a.el, a.x, a.y, a.z) for a in mol.atoms]
 
 
-def assemble_checkpoint_input(
-    oldchk: str,
-    chk: str,
-    mem: str,
-    nproc: str,
-    route: str,
-    title: str,
-    charge_mult: Optional[Tuple[int, int]],
-    post_blocks: Sequence[str],
-    geom_mode: str,
-) -> str:
-    lines: List[str] = []
-    if oldchk:
-        lines.append(f"%OldChk={oldchk}")
-    if chk:
-        lines.append(f"%chk={chk}")
-    if mem:
-        lines.append(f"%mem={mem}")
-    if nproc:
-        lines.append(f"%nprocshared={nproc}")
-    lines.append(normalize_route_prefix(route))
-    lines.append("")
-    if str(geom_mode).lower() != "allcheck":
-        lines.append(title or "single point from checkpoint")
-        lines.append("")
-        if charge_mult is None:
-            raise ValueError("Geom=Check checkpoint input needs charge/multiplicity. Provide --charge and --multiplicity or a template/log containing them.")
-        lines.append(f"{charge_mult[0]} {charge_mult[1]}")
-        lines.append("")
-    for block in post_blocks:
-        if block and block.strip():
-            lines.extend(block.strip().splitlines())
-            lines.append("")
-    text = "\n".join(lines).rstrip("\n") + "\n\n"
-    return text
+def link0_lines(oldchk: Optional[str], chk: str, mem: str, nproc: str) -> List[Tuple[str, str]]:
+    pairs = [("OldChk", oldchk), ("chk", chk), ("mem", mem), ("nprocshared", nproc)]
+    return [(k, v) for k, v in pairs if v]
+
+
+def assemble_coordinate_input(chk, mem, nproc, route, title, charge_mult, atoms, post_blocks) -> str:
+    return com_text(link0_lines(None, chk, mem, nproc), normalize_route_prefix(route), title or "single point",
+                    charge_mult[0], charge_mult[1], atoms, post_blocks)
+
+
+def assemble_checkpoint_input(oldchk, chk, mem, nproc, route, title, charge_mult, post_blocks, geom_mode) -> str:
+    if str(geom_mode).lower() == "allcheck":
+        return com_text(link0_lines(oldchk, chk, mem, nproc), normalize_route_prefix(route), None, 0, 0, [], post_blocks)
+    if charge_mult is None:
+        raise ValueError("Geom=Check checkpoint input needs charge/multiplicity. Provide --charge and --multiplicity or a template/log containing them.")
+    return com_text(link0_lines(oldchk, chk, mem, nproc), normalize_route_prefix(route),
+                    title or "single point from checkpoint", charge_mult[0], charge_mult[1], [], post_blocks)
 
 
 def build_from_optimized_input(ginp: GaussianInput, args) -> str:
@@ -876,8 +680,7 @@ def build_from_optimized_input(ginp: GaussianInput, args) -> str:
         args=args,
     )
     chk = args.chk or default_sp_chk(ginp.path)
-    mem = args.mem or link0_value(ginp, "mem", "24GB")
-    nproc = args.nprocshared or link0_value(ginp, "nprocshared", str(suggest_nproc()))
+    mem, nproc = resources(args, ginp)
     title = args.title or ((ginp.title_lines[0] + " single point") if ginp.title_lines else f"{ginp.path.stem}_sp")
     charge_mult = args.charge_mult or ginp.charge_mult
     if charge_mult is None:
@@ -886,7 +689,7 @@ def build_from_optimized_input(ginp: GaussianInput, args) -> str:
     post_blocks = list(ginp.post_blocks)
     if has_scrf_read(route):
         post_blocks.extend(build_extra_read_blocks(args))
-    return assemble_coordinate_input(chk, str(mem), str(nproc), route, title, charge_mult, ginp.coordinates, post_blocks)
+    return assemble_coordinate_input(chk, mem, nproc, route, title, charge_mult, input_atoms(ginp), post_blocks)
 
 
 def checkpoint_reference_status(chk_text: str, base_dir: Path) -> Tuple[str, Path, bool]:
@@ -904,7 +707,7 @@ def checkpoint_reference_status(chk_text: str, base_dir: Path) -> Tuple[str, Pat
     return chk_ref, chk_path, chk_path.exists()
 
 
-def build_from_oldchk(oldchk: Path, template: Optional[GaussianInput], args) -> str:
+def build_from_oldchk(oldchk: Path, template: Optional[GaussianInput], args, log: Optional[GaussianInput] = None) -> str:
     route_source = template.route if template else None
     if route_source:
         route = build_sp_route_from_template(
@@ -918,15 +721,11 @@ def build_from_oldchk(oldchk: Path, template: Optional[GaussianInput], args) -> 
             extra_keywords=args.extra_keyword,
             args=args,
         )
-        mem = args.mem or link0_value(template, "mem", "24GB")
-        nproc = args.nprocshared or link0_value(template, "nprocshared", str(suggest_nproc()))
         charge_mult = args.charge_mult or template.charge_mult
         title = args.title or ((template.title_lines[0] + " single point") if template.title_lines else f"{oldchk.stem}_sp")
         post_blocks = extract_scrf_read_blocks(template.post_blocks) if has_scrf_read(route) else []
     else:
         route = build_sp_route_from_args(args, checkpoint_mode=True)
-        mem = args.mem or "24GB"
-        nproc = args.nprocshared or str(suggest_nproc())
         charge_mult = args.charge_mult
         title = args.title or f"{oldchk.stem} single point"
         post_blocks = []
@@ -935,11 +734,12 @@ def build_from_oldchk(oldchk: Path, template: Optional[GaussianInput], args) -> 
         post_blocks.extend(build_extra_read_blocks(args))
 
     new_chk = args.chk or default_sp_chk(oldchk)
+    mem, nproc = resources(args, template, log)
     return assemble_checkpoint_input(
         oldchk=str(oldchk),
         chk=new_chk,
-        mem=str(mem),
-        nproc=str(nproc),
+        mem=mem,
+        nproc=nproc,
         route=route,
         title=title,
         charge_mult=charge_mult,
@@ -949,7 +749,8 @@ def build_from_oldchk(oldchk: Path, template: Optional[GaussianInput], args) -> 
 
 
 def build_from_optimized_output(gout: GaussianOutputGeometry, template: Optional[GaussianInput], args) -> str:
-    effective_template = template or output_template_from_log(gout)
+    log = output_template_from_log(gout)
+    effective_template = template or log
     if effective_template:
         route = build_sp_route_from_template(
             effective_template.route,
@@ -961,14 +762,10 @@ def build_from_optimized_output(gout: GaussianOutputGeometry, template: Optional
             args=args,
         )
         post_blocks = list(effective_template.post_blocks)
-        mem = args.mem or link0_value(effective_template, "mem", "24GB")
-        nproc = args.nprocshared or link0_value(effective_template, "nprocshared", str(suggest_nproc()))
         charge_mult = args.charge_mult or gout.charge_mult or effective_template.charge_mult
     else:
         route = build_sp_route_from_args(args, checkpoint_mode=False)
         post_blocks = []
-        mem = args.mem or "24GB"
-        nproc = args.nprocshared or str(suggest_nproc())
         charge_mult = args.charge_mult or gout.charge_mult
 
     if charge_mult is None:
@@ -979,22 +776,15 @@ def build_from_optimized_output(gout: GaussianOutputGeometry, template: Optional
 
     chk = args.chk or default_sp_chk(gout.path)
     title = args.title or f"{gout.path.stem} single point from final optimized geometry"
-    return assemble_coordinate_input(
-        chk=chk,
-        mem=str(mem),
-        nproc=str(nproc),
-        route=route,
-        title=title,
-        charge_mult=charge_mult,
-        coordinates=gout.coordinates,
-        post_blocks=post_blocks,
-    )
+    mem, nproc = resources(args, template, log)
+    return assemble_coordinate_input(chk, mem, nproc, route, title, charge_mult, gout.atoms, post_blocks)
 
 
 def build_from_optimized_output_auto(gout: GaussianOutputGeometry, template: Optional[GaussianInput], args) -> str:
     """Build a SP input from output, preferring %OldChk when usable."""
     notes: List[str] = []
-    effective_template = template or output_template_from_log(gout)
+    log = output_template_from_log(gout)
+    effective_template = template or log
 
     oldchk_text: Optional[str] = None
     if args.oldchk:
@@ -1009,7 +799,7 @@ def build_from_optimized_output_auto(gout: GaussianOutputGeometry, template: Opt
                 notes.append(f"WARNING: using %OldChk={chk_ref}, but the checkpoint file was not found at {chk_path}. Gaussian will fail unless it exists where the job runs.")
             else:
                 notes.append(f"Using checkpoint mode with %OldChk={chk_ref}.")
-            text = build_from_oldchk(Path(chk_ref), effective_template, args)
+            text = build_from_oldchk(Path(chk_ref), effective_template, args, log)
             args._optimized_output_notes = notes
             return text
         notes.append(f"Checkpoint name was found ({chk_ref}), but the file was not found next to the log/current directory. Falling back to final coordinates from the log.")
@@ -1055,7 +845,7 @@ def find_related_output(input_path: Path) -> Optional[Path]:
         return None
     for p in existing:
         try:
-            txt = p.read_text(errors="replace")
+            txt = molio.read_text(str(p))
             if "Optimization completed" in txt:
                 return p
         except Exception:
@@ -1143,18 +933,18 @@ def build_arg_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         description="Step 2-0: double-check prepared Gaussian single-point inputs and build SP inputs from optimized outputs/checkpoints."
     )
-    p.add_argument("--input-com", "--prepared-input", help="Existing Gaussian input generated by 2_prepare_gaussian_input_v10.py to validate for SP workflow.")
+    p.add_argument("--input-com", "--prepared-input", help="A prepared Gaussian input (e.g. from gaussian-input-builder) to check as a single point; with --write, build the SP from its related log or checkpoint.")
     p.add_argument("--request", help="User request text, e.g. 'single point', 'SP energy', 'do single-point from optimized geometry'.")
     p.add_argument("--no-related-output", action="store_true", help="With --input-com, do not auto-search for a related .log/.out file.")
-    p.add_argument("--force-oldchk-from-input", action="store_true", help="With --input-com, use the input %Chk as %OldChk even if no related output is found. Use only if it will exist where Gaussian runs.")
+    p.add_argument("--force-oldchk-from-input", action="store_true", help="With --input-com, use the input %%Chk as %%OldChk even if no related output is found. Use only if it will exist where Gaussian runs.")
     p.add_argument("--allow-input-coordinates", action="store_true", help="With --input-com and no related output/checkpoint, allow building from the input coordinates. Usually only for testing because they may not be optimized.")
 
     p.add_argument("--optimized-input", help="Gaussian input containing already optimized coordinates. Build SP input from its coordinates.")
     p.add_argument("--optimized-output", "--optimized-log", help="Gaussian .log/.out from a completed Opt or Opt Freq job. Read final geometry and build SP input.")
     p.add_argument("--oldchk", help="Old checkpoint from a completed optimization/optfreq job. Build SP input using checkpoint geometry.")
     p.add_argument("--template-input", help="Gaussian input template used to copy method/basis/SCRF/settings for --oldchk or --optimized-output mode.")
-    p.add_argument("--no-auto-oldchk", action="store_true", help="With --optimized-output, do not infer %OldChk from the log/template; always use final coordinates from the log/output.")
-    p.add_argument("--force-oldchk-from-output", action="store_true", help="With --optimized-output, use inferred %OldChk even if the checkpoint file is not found locally. Use only if the checkpoint will exist where Gaussian runs.")
+    p.add_argument("--no-auto-oldchk", action="store_true", help="With --optimized-output, do not infer %%OldChk from the log/template; always use final coordinates from the log/output.")
+    p.add_argument("--force-oldchk-from-output", action="store_true", help="With --optimized-output, use inferred %%OldChk even if the checkpoint file is not found locally. Use only if the checkpoint will exist where Gaussian runs.")
     p.add_argument("--geom-mode", choices=["check", "allcheck"], default="check", help="For checkpoint mode: 'check' writes title and charge/multiplicity; 'allcheck' reads title/charge/multiplicity/geometry from checkpoint. Default: check.")
 
     p.add_argument("--method", help="Override or provide method/functional for the SP job, e.g. M062X, wb97xd, PBE1PBE.")
@@ -1172,8 +962,8 @@ def build_arg_parser() -> argparse.ArgumentParser:
     p.add_argument("--no-guess-read", action="store_true", help="For checkpoint mode, do not add Guess=Read. Useful if method/basis changed and reading old orbitals is not desired.")
 
     p.add_argument("--chk", help="New checkpoint file for SP job. Default: <old/input>_sp.chk")
-    p.add_argument("--mem", help="Memory for SP job, e.g. 32GB. Default copied from template/input or 24GB.")
-    p.add_argument("--nprocshared", help="Number of shared processors. Default copied from template/input or auto-detected.")
+    p.add_argument("--mem", help="Memory for the SP job, e.g. 32GB. Default: the starting .com's or log's %%mem; none: required with --write.")
+    p.add_argument("--nprocshared", help="Cores for the SP job. Default: the starting .com's or log's %%nprocshared; none: required with --write.")
     p.add_argument("--title", help="Title for generated SP input.")
     p.add_argument("--charge", type=int, help="Charge if it cannot be parsed.")
     p.add_argument("--multiplicity", type=int, help="Multiplicity if it cannot be parsed.")
