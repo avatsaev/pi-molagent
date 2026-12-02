@@ -28,6 +28,7 @@ writeFileSync(join(tmp, "trunc.xyz"), ["6", "water dimer", ...atoms(given).slice
 writeFileSync(join(tmp, "freeze.com"), com("#P B3LYP/6-31G(d) Opt", given.map(([e, , x, y, w], k) => `${e}  ${k < 3 ? "-1" : "0"}  ${x}  ${y}  ${w}`)));
 writeFileSync(join(tmp, "mixed.com"), com("#P B3LYP/6-31G(d) Opt", [atoms(given)[0], "H 1 0.96", "H 1 0.96 2 104.5"]));
 writeFileSync(join(tmp, "iop.com"), com("#p wb97xd/6-31g(d,p) IOP(3/107=0114400000) IOP (3/108=0114400000)", atoms(given)));
+writeFileSync(join(tmp, "iso.com"), com("#P B3LYP/6-31G(d) Opt", given.map(([e, , x, y, w], k) => `${e === "H" && k < 3 ? "H(Iso=2)" : e}  ${x}  ${y}  ${w}`)));
 const F = ["--fragment", "A:1-3", "--fragment", "B:4-6"];
 const de = (args) => run("bash", ["-c", `cd "${tmp}" && python3 -B "${S}" "$@"`, "x", ...args]);
 const text = (f) => readFileSync(join(tmp, f), "utf8");
@@ -82,6 +83,20 @@ try {
     assert(r.code === 0, `exit ${r.code} ${r.err.trim()}`);
     const rt = route("rf4_deltaE_complex_sp.com");
     assert(rt === "#P wB97XD/6-31G(d,p) IOP(3/107=0114400000) IOP (3/108=0114400000) SP", `route: ${rt}`);
+  });
+  check("gaussian-deltae-8", "the user's decision of 2026-12-02 (atom options): the options of a .com atom (H(Iso=2)) are written back, Fragment=n after them in a counterpoise input, and optimized fragments that differ in them are no longer one job", () => {
+    const labels = (f) => text(f).split("\n").filter((l) => /^\S+\s+-?\d+\.\d+\s+-?\d+\.\d+\s+-?\d+\.\d+$/.test(l.trim())).map((l) => l.trim().split(/\s+/)[0]);
+    const r = de(["--complex-input", "iso.com", ...F, "--output-prefix", "ri1", "--confirm-fragments", "--write"]);
+    assert(r.code === 0, `exit ${r.code} ${r.err.trim()}`);
+    assert(labels("ri1_deltaE_complex_sp.com").join(" ") === "O H(Iso=2) H(Iso=2) O H H", `complex: ${labels("ri1_deltaE_complex_sp.com").join(" ")}`);
+    assert(labels("ri1_deltaE_A_sp.com").join(" ") === "O H(Iso=2) H(Iso=2)", `fragment A: ${labels("ri1_deltaE_A_sp.com").join(" ")}`);
+    const c = de(["--complex-input", "iso.com", ...F, "--mode", "counterpoise", "--output-prefix", "ri2", "--confirm-fragments", "--write"]);
+    assert(c.code === 0, `counterpoise: exit ${c.code} ${c.err.trim()}`);
+    const cl = labels("ri2_counterpoise.com").join(" ");
+    assert(cl === "O(Fragment=1) H(Iso=2,Fragment=1) H(Iso=2,Fragment=1) O(Fragment=2) H(Fragment=2) H(Fragment=2)", `counterpoise: ${cl}`);
+    const o = de(["--complex-input", "iso.com", ...F, "--mode", "optimized-fragments", "--output-prefix", "ri3", "--confirm-fragments", "--write"]);
+    assert(o.code === 0 && existsSync(join(tmp, "ri3_deltaE_A_opt.com")) && existsSync(join(tmp, "ri3_deltaE_B_opt.com")),
+      `optimized fragments: exit ${o.code}, files ${readdirSync(tmp).filter((f) => f.startsWith("ri3_")).join(" ")}`);
   });
 } finally {
   report();

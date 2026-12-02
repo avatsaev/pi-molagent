@@ -3,9 +3,9 @@
 and the finished Gaussian logs of its jobs (electronic energy, ZPE, H, G), or the counterpoise-corrected interaction
 energy of a Counterpoise=N log; summary, component, result and JSON tables. It never runs Gaussian.
 
-The route card, the thermochemistry and the frequencies of a log are read by gaussian-parse-output; the SCF Done
-lines (also the 'a.u. after' form of a quadratically convergent SCF), the MP2/MP3/CCSD/CCSD(T) energies, the
-termination and the counterpoise lines by this script."""
+The route card, the SCF Done energies, the termination (the last termination line decides), the thermochemistry
+and the frequencies of a log are read by gaussian-parse-output, the route words by gaussian-input-builder; the
+MP2/MP3/CCSD/CCSD(T) energies and the counterpoise lines by this script."""
 
 from __future__ import annotations
 
@@ -23,7 +23,9 @@ _SKILLS = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_SKILLS / "structure-convert" / "scripts"))
 sys.path.insert(0, str(_SKILLS / "gaussian-input-builder" / "scripts"))
 sys.path.insert(0, str(_SKILLS / "gaussian-parse-output" / "scripts"))
-from parse_output import parse_frequencies, parse_route_cards, parse_thermochemistry, read_text  # noqa: E402  (gaussian-parse-output)
+from gaussian_input import normalize_route_prefix, split_route_tokens, strip_route_hash  # noqa: E402  (gaussian-input-builder)
+from parse_output import (  # noqa: E402  (gaussian-parse-output)
+    parse_frequencies, parse_route_cards, parse_scf_energies, parse_termination, parse_thermochemistry, read_text)
 
 HARTREE_TO_EV = 27.211386245988
 HARTREE_TO_KCAL = 627.5094740631
@@ -144,39 +146,13 @@ def parse_float(text: str) -> float:
     return float(text.replace("D", "E").replace("d", "E"))
 
 
-def strip_route_prefix(route: str) -> str:
-    """The route without '#', '#P', '#N' or '#T' (a first word such as pop= keeps its letters)."""
-    return re.sub(r"^\s*#\s*[PNTHpnth]*\b\s*", "", str(route).strip()).strip()
-
-
-def split_route_tokens(route_body: str) -> List[str]:
-    text = strip_route_prefix(route_body)
-    tokens: List[str] = []
-    cur: List[str] = []
-    depth = 0
-    for ch in text:
-        if ch == "(":
-            depth += 1
-            cur.append(ch)
-        elif ch == ")":
-            depth = max(0, depth - 1)
-            cur.append(ch)
-        elif ch.isspace() and depth == 0:
-            if cur:
-                tokens.append("".join(cur))
-                cur = []
-        else:
-            cur.append(ch)
-    if cur:
-        tokens.append("".join(cur))
-    return tokens
-
-
 def extract_route(text: str) -> Optional[str]:
     """The log's first route card (gaussian-parse-output), the route as the input gave it."""
-    bodies = [strip_route_prefix(card) for card in parse_route_cards(text.splitlines())]
-    bodies = [b for b in bodies if b and not re.match(r"^\d+/", b)]
-    return "#P " + bodies[0] if bodies else None
+    for card in parse_route_cards(text.splitlines()):
+        body = strip_route_hash(card)
+        if body and not re.match(r"^\d+/", body):
+            return normalize_route_prefix(card)
+    return None
 
 
 def method_basis_from_route(route: Optional[str]) -> Optional[str]:
@@ -190,14 +166,6 @@ def method_basis_from_route(route: Optional[str]) -> Optional[str]:
         if tok.lower() in {"gen", "genecp", "chkbasis", "extrabasis"}:
             return tok
     return None
-
-
-def parse_scf_energies(text: str) -> List[float]:
-    """Every SCF Done value, also the 'a.u. after N cycles' form of a quadratically convergent SCF."""
-    vals = []
-    for m in re.finditer(r"SCF Done:\s+E\([^)]+\)\s*=\s*([-+]?\d+\.\d+(?:[DEde][-+]?\d+)?)", text):
-        vals.append(parse_float(m.group(1)))
-    return vals
 
 
 def parse_correlated_energies(text: str) -> List[Tuple[str, float]]:
@@ -221,13 +189,13 @@ def parse_correlated_energies(text: str) -> List[Tuple[str, float]]:
 def parse_gaussian_output(path: Path, prefer_correlated: bool = False) -> GaussianEnergyData:
     text = read_text(path)
     data = GaussianEnergyData(source=str(path))
-    data.normal_termination = bool(re.search(r"Normal termination of Gaussian", text, flags=re.IGNORECASE))
+    data.normal_termination = parse_termination(text) == "normal_termination"
     data.route = extract_route(text)
     data.method_basis_token = method_basis_from_route(data.route)
 
     scfs = parse_scf_energies(text)
     if scfs:
-        data.scf_energy_hartree = scfs[-1]
+        data.scf_energy_hartree = scfs[-1]["energy_hartree"]
     corr = parse_correlated_energies(text)
     if corr:
         label, val = corr[-1]
@@ -259,7 +227,7 @@ def parse_gaussian_output(path: Path, prefer_correlated: bool = False) -> Gaussi
 
 def parse_counterpoise_output(path: Path) -> CounterpoiseData:
     text = read_text(path)
-    cp = CounterpoiseData(source=str(path), normal_termination=bool(re.search(r"Normal termination of Gaussian", text, flags=re.IGNORECASE)))
+    cp = CounterpoiseData(source=str(path), normal_termination=parse_termination(text) == "normal_termination")
 
     for line in text.splitlines():
         low = line.lower()

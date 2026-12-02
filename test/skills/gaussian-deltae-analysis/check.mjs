@@ -33,6 +33,10 @@ writeFileSync(join(tmp, "h_deltaE_complex_opt.log"), optfreq(-152.889120934, tru
 writeFileSync(join(tmp, "h_deltaE_A_opt.log"), optfreq(-76.408953412, false).replace(/-35\.1234/g, "42.1234"));
 manifest("hp.json", "optimized-fragments", [job("complex", "complex", "h_deltaE_complex_opt.com", "Opt Freq"),
   job("fragment", "A", "h_deltaE_A_opt.com", "Opt Freq", 2)]);
+writeFileSync(join(tmp, "e_deltaE_complex_opt.log"), optfreq(-152.889120934, false) + " Error termination via Lnk1e in /opt/g16/l9999.exe at Mon Dec  1 00:00:01 2026.\n");
+writeFileSync(join(tmp, "e_deltaE_A_opt.log"), optfreq(-76.408953412, false).replace(/-35\.1234/g, "42.1234"));
+manifest("err.json", "optimized-fragments", [job("complex", "complex", "e_deltaE_complex_opt.com", "Opt Freq"),
+  job("fragment", "A", "e_deltaE_A_opt.com", "Opt Freq", 2)]);
 const an = (args) => run("bash", ["-c", `cd "${tmp}" && python3 -B "${S}" "$@"`, "x", ...args]);
 const text = (f) => readFileSync(join(tmp, f), "utf8");
 
@@ -57,6 +61,15 @@ try {
     const r = an(["--manifest", "hp.json", "--output-prefix", "a8c"]);
     const s = text("a8c_deltaE_summary.txt");
     assert(r.code === 0 && /gaussian-fix-imag/.test(s) && !/2-2_fix_imaginary/.test(s), `summary: ${s.split("\n").filter((l) => /imaginary/.test(l)).join(" | ")}`);
+  });
+  check("gaussian-deltae-analysis-4", "the user's decision of 2026-12-02 (termination): the last termination line decides (parse_termination): an Opt Freq log whose last step ended in an Error termination after a Normal one reads normal_termination False", () => {
+    const r = an(["--manifest", "err.json", "--output-prefix", "t04"]);
+    assert(r.code === 0, `exit ${r.code} ${r.err.trim()}`);
+    const lines = text("t04_deltaE_components.dat").split("\n");
+    const col = lines[0].split("\t").indexOf("normal_termination") - 1;
+    const row = (role) => lines.find((l) => l.startsWith(role + "\t")).split("\t")[col];
+    assert(row("complex") === "False" && row("fragment") === "True", `normal_termination: complex ${row("complex")}, fragment ${row("fragment")}`);
+    assert(/complex complex: Gaussian normal termination was not found\./.test(text("t04_deltaE_warnings.txt")), "no note for the complex");
   });
 } finally {
   report();

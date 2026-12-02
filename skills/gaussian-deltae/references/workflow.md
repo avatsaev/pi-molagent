@@ -1,6 +1,6 @@
 # gaussian-deltae — the jobs, the route, the sources and the messages
 
-Source: `scripts/deltae_workflow.py`; every row ran in `test_folder/gaussian-deltae` (242 cases on 14 of the user's
+Source: `scripts/deltae_workflow.py`; every row ran in `test_folder/gaussian-deltae` (255 cases on 14 of the user's
 logs and 12 of their `.com` files, a complex of two of their molecules and small test inputs).
 
 ## Modes and jobs
@@ -14,7 +14,7 @@ logs and 12 of their `.com` files, a complex of two of their molecules and small
 | `optimized-fragments` | `Opt`; `Opt Freq` with `--thermo` | `Opt`; `Opt Freq` with `--thermo` or `--freq-fragments-only` |
 | `counterpoise` (`--bsse`, `--counterpoise`) | one `SP Counterpoise=N` job | none |
 
-- Identical optimized fragments (charge, multiplicity, formula and the bond graph of the distance rule) share one job
+- Identical optimized fragments (charge, multiplicity, formula, atom options and the bond graph of the distance rule) share one job
   with `factor` n; `--no-deduplicate-identical-fragments`: one job each. Single points: one job each;
   `--deduplicate-sp-exact`: fragments of equal geometry (to 1e-8 Å) share one.
 - `--thermo` with `same-geometry` makes only the complex `Opt Freq`, with `complex-opt-fragment-sp` the fragments stay
@@ -49,7 +49,10 @@ logs and 12 of their `.com` files, a complex of two of their molecules and small
 | `.com`, `.gjf` | molio: Cartesian lines (freeze flags read; a Z-matrix stops) | its charge line (a counterpoise line: the first pair) | its Link 0 (`%nproc` counts) |
 | `.xyz` | molio: the first frame | `0 1` | none |
 
-- Atom labels: element symbols in any case, `X` or `Bq`; options in parentheses (`Fragment=1`, `Iso=2`) are dropped.
+- Atom labels: element symbols in any case, `X` or `Bq`. A `.com` atom's options in parentheses (`Iso=2`, `Spin=…`) are
+  written back as given, its `Fragment=n` left out; a counterpoise input adds `Fragment=n` after them (`H(Iso=2,Fragment=1)`).
+  An `.xyz` label keeps only its element. A label with two options separated by a comma stops (molio reads the comma
+  as a separator): give each atom one option, the skill writes the fragment tags.
 - `--complex-charge`, `--complex-multiplicity` override the source's.
 - `%mem`, `%nprocshared`: `--mem`, `--nprocshared`; else the template's, then the complex source's; none: `--write` stops.
 - Names: `<prefix>` is `--output-prefix`, else the complex file's stem (characters other than letters, digits, `_ . -`

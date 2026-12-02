@@ -120,5 +120,6 @@ Writes the inputs of ΔE = E(complex) − Σ factor × E(fragment) and the manif
 | one molecule without fragments; an optimization or frequency job alone; a scan | gaussian-sp; gaussian-freq; gaussian-scan |
 | a complex of unknown charge or connectivity | gaussian-structure-check first |
 | another structure format; a Z-matrix | structure-convert to `.xyz` first |
+| read a `.com` atom with two options separated by a comma (`H(Iso=2,Fragment=1)`) | one option per atom (`H(Iso=2)`); the skill writes the `Fragment=n` tags |
 | read the fragment pairs of a counterpoise charge line (only the complex's pair is read) | `--fragment-charge`, `--fragment-multiplicity` |
 | a fragment frequency at the complex geometry (`same-geometry` gives only the complex `Opt Freq`) | `--mode optimized-fragments --thermo <set>` |

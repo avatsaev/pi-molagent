@@ -3,10 +3,11 @@
 DeltaE = E(complex) - sum_i factor_i * E(fragment_i): the complex job and one job per fragment (or one
 Counterpoise=N job), a summary and the manifest gaussian-deltae-analysis reads. It never runs Gaussian.
 
-The complex comes from an .xyz (molio), a .com (gaussian-input-builder's read_gaussian_input, its atoms by molio) or a
-log (gaussian-parse-output: the last geometry as given, its route card, Link 0, charge and multiplicity); every input is
-written by gaussian_input.com_text. One route serves every job; only the job word differs. %mem and %nprocshared: the
-user's, else the template's, then the complex source's (%nproc counts); none: --write stops."""
+The complex comes from an .xyz (molio), a .com (gaussian-input-builder's read_gaussian_input, its atoms by molio, the
+options of each atom such as Iso=2 kept) or a log (gaussian-parse-output: the last geometry as given, its route, Link
+0, charge and multiplicity); every input is written by gaussian_input.com_text. One route serves every job; only the
+job word differs. %mem and %nprocshared: the user's, else the template's, then the complex source's (%nproc counts);
+none: --write stops."""
 
 from __future__ import annotations
 
@@ -27,8 +28,10 @@ sys.path.insert(0, str(_SKILLS / "gaussian-input-builder" / "scripts"))
 sys.path.insert(0, str(_SKILLS / "gaussian-parse-output" / "scripts"))
 import molio  # noqa: E402
 from molio import elements, fmt_xyz  # noqa: E402
-from gaussian_input import com_text, input_atoms, link0_lines, read_gaussian_input, remove_job_tokens, replace_method_basis, resources  # noqa: E402  (gaussian-input-builder)
-from parse_output import log_source, parse_route_cards  # noqa: E402  (gaussian-parse-output)
+from gaussian_input import (  # noqa: E402  (gaussian-input-builder: the text of a Gaussian input)
+    com_text, input_atoms, link0_lines, normalize_route_prefix, read_gaussian_input, remove_job_tokens, replace_method_basis, resources,
+    split_route_tokens, strip_route_hash)
+from parse_output import log_source  # noqa: E402  (gaussian-parse-output)
 
 # Covalent radii of the distance rule that finds the fragments and compares them; other elements 0.85 A.
 RADII = {"H": 0.31, "C": 0.76, "N": 0.71, "O": 0.66, "F": 0.57, "P": 1.07, "S": 1.05, "Cl": 1.02, "Br": 1.20, "I": 1.39, "Si": 1.11}
@@ -43,6 +46,7 @@ class Atom:
     y: float
     z: float
     index: int = 0
+    options: str = ""  # the atom's options of a .com as written (Iso=2, ...), Fragment= left out
 
 
 @dataclass
@@ -98,38 +102,6 @@ def sanitize_name(name: str) -> str:
 
 # ----------------------------- the route -----------------------------
 
-def strip_route_prefix(route: str) -> str:
-    """The route without '#', '#P', '#N' or '#T' (a first word such as pop= or td= keeps its letters)."""
-    return re.sub(r"^\s*#\s*[PNTHpnth]*\b\s*", "", str(route).strip()).strip()
-
-
-def route_with_hash(route_body: str) -> str:
-    return "#P " + strip_route_prefix(route_body)
-
-
-def split_route_tokens(route_body: str) -> List[str]:
-    """The words of a route; a parenthesized group stays one word."""
-    tokens: List[str] = []
-    cur: List[str] = []
-    depth = 0
-    for ch in strip_route_prefix(route_body):
-        if ch == "(":
-            depth += 1
-            cur.append(ch)
-        elif ch == ")":
-            depth = max(0, depth - 1)
-            cur.append(ch)
-        elif ch.isspace() and depth == 0:
-            if cur:
-                tokens.append("".join(cur))
-                cur = []
-        else:
-            cur.append(ch)
-    if cur:
-        tokens.append("".join(cur))
-    return tokens
-
-
 def _route_keyword_name(token: str) -> str:
     m = re.match(r"^([A-Za-z][A-Za-z0-9_-]*)", token.strip())
     return m.group(1).lower() if m else ""
@@ -144,11 +116,11 @@ def route_has_geom_connectivity(route_body: str) -> bool:
 
 
 def remove_geom_connectivity(route_body: str) -> str:
-    return route_with_hash(" ".join(tok for tok in split_route_tokens(route_body) if not _is_geom_connectivity(tok)))
+    return normalize_route_prefix(" ".join(tok for tok in split_route_tokens(route_body) if not _is_geom_connectivity(tok)))
 
 
 def append_unique(route_body: str, keyword: str, pattern: str) -> str:
-    body = strip_route_prefix(route_body)
+    body = strip_route_hash(route_body)
     if re.search(pattern, body, flags=re.IGNORECASE):
         return body
     return (body + " " + keyword).strip()
@@ -156,20 +128,31 @@ def append_unique(route_body: str, keyword: str, pattern: str) -> str:
 
 # ----------------------------- reading the structures -----------------------------
 
-def element_label(label: str, path: Path, what: str) -> str:
-    """The label of an atom as written: the element symbol (any case, options in parentheses such as Fragment=1
-    dropped), X or Bq; anything else stops with `what`."""
-    sym = re.sub(r"\(.*\)", "", label.strip())
+def atom_label(label: str, path: Path, what: str) -> Tuple[str, str]:
+    """(element, options) of an atom label as written: the element symbol (any case), X or Bq, and the options in
+    its parentheses (Iso=2, Spin=...) without Fragment=n, which the skill writes itself; anything else stops with
+    `what`."""
+    text = label.strip()
+    m = re.match(r"^([^()]*)\((.*)\)$", text)
+    sym, inner = (m.group(1), m.group(2)) if m else (re.sub(r"\(.*\)", "", text), "")
     if sym.lower() == "bq":
-        return "Bq"
-    sym = sym[:1].upper() + sym[1:].lower()
-    if sym not in elements.SYMBOLS:
-        raise ValueError(f"{what} '{label}' in {path}.")
-    return sym
+        sym = "Bq"
+    else:
+        sym = sym[:1].upper() + sym[1:].lower()
+        if sym not in elements.SYMBOLS:
+            raise ValueError(f"{what} '{label}' in {path}.")
+    options = [o.strip() for o in inner.split(",") if o.strip() and not re.match(r"fragment\s*=", o.strip(), flags=re.IGNORECASE)]
+    return sym, ",".join(options)
+
+
+def written_label(atom: Atom, fragment: Optional[int] = None) -> str:
+    """The label an input gets: the element and its options, with Fragment=n in a counterpoise input."""
+    options = [o for o in atom.options.split(",") if o] + ([f"Fragment={fragment}"] if fragment is not None else [])
+    return atom.symbol + (f"({','.join(options)})" if options else "")
 
 
 def read_xyz(path: Path) -> MoleculeData:
-    """The first frame of an .xyz: positions by molio, each label an element symbol."""
+    """The first frame of an .xyz: positions by molio, each label an element symbol (options in parentheses dropped)."""
     lines = molio.read_text(str(path)).splitlines()
     if len(lines) < 2:
         raise ValueError(f"XYZ file too short: {path}")
@@ -182,7 +165,7 @@ def read_xyz(path: Path) -> MoleculeData:
         parts = line.split()
         if len(parts) < 4:
             raise ValueError(f"Bad XYZ coordinate line: {line}")
-        labels.append(element_label(parts[0], path, "Unsupported atom symbol"))
+        labels.append(atom_label(parts[0], path, "Unsupported atom symbol")[0])
     frame = fmt_xyz.read("\n".join(lines), 1, str(path))
     atoms = [Atom(lab, a.x, a.y, a.z, k) for k, (lab, a) in enumerate(zip(labels, frame.atoms), 1)]
     return MoleculeData(name=sanitize_name(path.stem), atoms=atoms)
@@ -209,8 +192,11 @@ def read_com(path: Path) -> MoleculeData:
         raise ValueError(f"No Cartesian coordinates were found in Gaussian input {path}.")
     what = "Unsupported or malformed atom symbol"
     for line in coords:
-        element_label(line.split()[0], path, what)
-    atoms = [Atom(element_label(lab, path, what), x, y, z, k) for k, (lab, x, y, z) in enumerate(input_atoms(ginp), 1)]
+        atom_label(line.split()[0], path, what)
+    atoms = []
+    for k, (lab, x, y, z) in enumerate(input_atoms(ginp), 1):
+        sym, options = atom_label(lab, path, what)
+        atoms.append(Atom(sym, x, y, z, k, options))
     return MoleculeData(name=sanitize_name(path.stem), atoms=atoms, charge=cm[0], multiplicity=cm[1], route=ginp.route,
                         link0=dict(ginp.link0), post_text="\n\n".join(ginp.post_blocks))
 
@@ -226,17 +212,15 @@ def log_charge_mult(text: str, last: Optional[Tuple[int, int]]) -> Tuple[int, in
 
 
 def read_log(path: Path) -> MoleculeData:
-    """A finished Gaussian job: the last geometry as given, Link 0 and charge by gaussian-parse-output; the route is
-    its first route card."""
+    """A finished Gaussian job by gaussian-parse-output: the last geometry as given, the route (its first route
+    card), Link 0 and charge."""
     try:
         src = log_source(path)
     except ValueError as exc:
         raise ValueError(f"No usable geometry found in Gaussian output {path}.") from exc
-    text = molio.read_text(str(path))
-    cards = parse_route_cards(text.splitlines())
-    charge, mult = log_charge_mult(text, src.charge_mult)
+    charge, mult = log_charge_mult(molio.read_text(str(path)), src.charge_mult)
     return MoleculeData(name=sanitize_name(path.stem), atoms=[Atom(s, x, y, z, k) for k, (s, x, y, z) in enumerate(src.atoms, 1)],
-                        charge=charge, multiplicity=mult, route=route_with_hash(cards[0]) if cards else "", link0=dict(src.link0))
+                        charge=charge, multiplicity=mult, route=src.route or "", link0=dict(src.link0))
 
 
 def read_molecule(path_text: str) -> MoleculeData:
@@ -377,13 +361,14 @@ def infer_fragments_by_distance(mol: MoleculeData) -> List[List[int]]:
 def fragment_formula(atoms: Sequence[Atom]) -> str:
     counts: Dict[str, int] = {}
     for a in atoms:
-        counts[a.symbol] = counts.get(a.symbol, 0) + 1
+        counts[written_label(a)] = counts.get(written_label(a), 0) + 1
     return "".join(f"{k}{counts[k]}" for k in sorted(counts))
 
 
 def connectivity_signature(mol: MoleculeData) -> Tuple:
     """Charge, multiplicity, formula and an approximate bond graph (the distance rule, four rounds of
-    Weisfeiler-Lehman neighbourhood labels): equal for identical molecules, not a full graph-isomorphism check."""
+    Weisfeiler-Lehman neighbourhood labels, each atom with its options): equal for identical molecules, not a full
+    graph-isomorphism check."""
     atoms = mol.atoms
     neigh: List[List[int]] = [[] for _ in atoms]
     for i in range(len(atoms)):
@@ -392,7 +377,7 @@ def connectivity_signature(mol: MoleculeData) -> Tuple:
                 neigh[i].append(j)
                 neigh[j].append(i)
 
-    labels = [a.symbol for a in atoms]
+    labels = [written_label(a) for a in atoms]
     for _ in range(4):
         labels = [f"{lab}({','.join(sorted(labels[j] for j in neigh[i]))})" for i, lab in enumerate(labels)]
 
@@ -410,7 +395,7 @@ def atoms_from_indices(mol: MoleculeData, indices: Sequence[int]) -> List[Atom]:
         if old_idx < 1 or old_idx > n:
             raise ValueError(f"Atom index {old_idx} is outside 1..{n}.")
         a = mol.atoms[old_idx - 1]
-        atoms.append(Atom(a.symbol, a.x, a.y, a.z, new_idx))
+        atoms.append(Atom(a.symbol, a.x, a.y, a.z, new_idx, a.options))
     return atoms
 
 
@@ -483,7 +468,7 @@ def join_post_sections(*sections: str) -> str:
 def finalize_route_and_post(route: str, mol: MoleculeData, extra_post: str, notes: List[str], context: str) -> Tuple[str, str]:
     """geom=connectivity only with a connectivity block that fits the molecule (from the molecule's file or the
     template); without the keyword a leading connectivity block is taken off."""
-    route_clean = route_with_hash(route)
+    route_clean = normalize_route_prefix(route)
     combined_post = join_post_sections(mol.post_text or "", extra_post or "")
     has_geom_conn = route_has_geom_connectivity(route_clean)
     valid_conn, _conn, _remaining = extract_valid_connectivity_block(combined_post, len(mol.atoms))
@@ -553,7 +538,7 @@ def make_route(
         kw = str(kw).strip()
         if kw:
             body = append_unique(body, kw, re.escape(kw))
-    return route_with_hash(body), scrf_post
+    return normalize_route_prefix(body), scrf_post
 
 
 def ensure_can_write(path: Path, force: bool) -> None:
@@ -583,16 +568,16 @@ def validate_fragment_coverage_for_counterpoise(mol: MoleculeData, fragments: Se
 
 def write_input(path: Path, mol: MoleculeData, route: str, title: str, chk: str, mem: str, nproc: str, post_text: str,
                 overwrite: bool, fragments: Optional[Sequence[FragmentSpec]] = None) -> None:
-    """One input by com_text; with fragments the counterpoise form: every atom tagged (Fragment=n), the charge line
-    the complex's pair and then one pair per fragment."""
+    """One input by com_text, each atom with its options; with fragments the counterpoise form: every atom tagged
+    (Fragment=n), the charge line the complex's pair and then one pair per fragment."""
     if fragments is None:
-        atoms = [(a.symbol, a.x, a.y, a.z) for a in mol.atoms]
+        atoms = [(written_label(a), a.x, a.y, a.z) for a in mol.atoms]
         mult = str(mol.multiplicity)
     else:
         atom_to_frag = validate_fragment_coverage_for_counterpoise(mol, fragments)
-        atoms = [(f"{a.symbol}(Fragment={atom_to_frag[k]})", a.x, a.y, a.z) for k, a in enumerate(mol.atoms, 1)]
+        atoms = [(written_label(a, atom_to_frag[k]), a.x, a.y, a.z) for k, a in enumerate(mol.atoms, 1)]
         mult = " ".join([str(mol.multiplicity)] + [f"{f.charge} {f.multiplicity}" for f in fragments])
-    text = com_text(link0_lines(None, chk, mem, nproc), route_with_hash(route), title, mol.charge, mult, atoms,
+    text = com_text(link0_lines(None, chk, mem, nproc), normalize_route_prefix(route), title, mol.charge, mult, atoms,
                     [post_text] if post_text.strip() else [])
     ensure_can_write(path, overwrite)
     path.write_text(text, encoding="utf-8")
@@ -613,7 +598,7 @@ def job_from_mode(mode: str, thermo: str, freq_fragments_only: bool, role: str) 
 
 
 def exact_geometry_key(mol: MoleculeData) -> Tuple:
-    return (mol.charge, mol.multiplicity, tuple((a.symbol, round(a.x, 8), round(a.y, 8), round(a.z, 8)) for a in mol.atoms))
+    return (mol.charge, mol.multiplicity, tuple((written_label(a), round(a.x, 8), round(a.y, 8), round(a.z, 8)) for a in mol.atoms))
 
 
 def write_summary(path: Path, manifest: WorkflowManifest, fragments: Sequence[FragmentSpec], dry_run: bool, force: bool) -> str:
