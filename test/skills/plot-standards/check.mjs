@@ -1,7 +1,8 @@
 // plot-standards: one check per fixed problem of its code (the problem id is in each description).
-// The skill's code is text: the plot-script template and the rebuild_all.py pattern, taken from the code blocks
-// of SKILL.md and references/*.md and filled in the way the text says. They run in python3 with numpy, pandas and
-// matplotlib; where python3 lacks them, each check passes as SKIPPED and its line says so.
+// The plot-script template and the rebuild_all.py pattern are the files scripts/plot_template.py and
+// scripts/rebuild_all_template.py, filled in the way references/*.md says; the info.txt layout and step 1's commands
+// are code blocks of SKILL.md and references/*.md. They run in python3 with numpy, pandas and matplotlib; where
+// python3 lacks them, each check passes with the reason as its detail and one SKIPPED line says so.
 import { spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -9,7 +10,8 @@ import { PKG, check, assert, run, tempDir, report } from "../lib.mjs";
 
 const SK = join(PKG, "skills", "plot-standards");
 const HAVE = run("python3", ["-c", "import numpy, pandas, matplotlib"]).code === 0;
-const SKIP = HAVE ? "" : "SKIPPED (python3 has no numpy, pandas or matplotlib): ";
+const NO_PY = "python3 has no numpy, pandas or matplotlib";
+const SKIPPED = `skipped: ${NO_PY}`;
 const tmp = tempDir("plot-standards");
 const ENV = { MPLBACKEND: "Agg", PYTHONDONTWRITEBYTECODE: "1" };
 
@@ -46,7 +48,7 @@ const DATA = "label,a,b\nP-C10,2.0,2.8\nP-C10/C6,3.6,3.8\nP-est-C11,4.9,4.4\nP-O
 
 /** The template filled as a two-series bar chart named `name`, with knob values, and a line that prints the boxes. */
 function barScript(name, knobs = {}) {
-  let t = block('"""\nFigure: <name>\n');
+  let t = readFileSync(join(SK, "scripts", "plot_template.py"), "utf8");
   t = once(t, "# ... plot-specific code here (bars / lines / scatter / heatmap / etc.) ...",
     'x = np.arange(len(d))\nax.bar(x - 0.2, d["a"], 0.4, color=COLOR_1, edgecolor=EDGE_COLOR, label=LEGEND_LABELS[0])\n' +
     'ax.bar(x + 0.2, d["b"], 0.4, color=COLOR_2, edgecolor=EDGE_COLOR, label=LEGEND_LABELS[1])');
@@ -87,8 +89,8 @@ function pngDpi(path) {
 }
 
 try {
-  check("plot-standards-1", SKIP + "45b3: XLABEL_X or YLABEL_Y alone moves the label along its axis and keeps it at its default distance, off the tick labels", () => {
-    if (!HAVE) return "skipped";
+  check("plot-standards-1", "45b3: XLABEL_X or YLABEL_Y alone moves the label along its axis and keeps it at its default distance, off the tick labels", () => {
+    if (!HAVE) return SKIPPED;
     const base = { XLABEL: '"Polymer"' };
     const m0 = measure("p1_default", base);
     const mx = measure("p1_xlabel_x", { ...base, XLABEL_X: "0.3" });
@@ -101,15 +103,15 @@ try {
     assert(mx.xlabel[0] < m0.xlabel[0] && my.ylabel[1] < m0.ylabel[1], "the given coordinate did not move the label");
   });
 
-  check("plot-standards-2", SKIP + "the template and the rebuild_all.py pattern, filled in, build a figure folder: data.csv, info.txt in the layout of the text, a 300 DPI PNG, its all_plots copy and README.md; the subfolder runs again after a move", () => {
-    if (!HAVE) return "skipped";
+  check("plot-standards-2", "scripts/plot_template.py and scripts/rebuild_all_template.py, filled in, build a figure folder: data.csv, info.txt in the layout of the text, a 300 DPI PNG, its all_plots copy and README.md; the subfolder runs again after a move", () => {
+    if (!HAVE) return SKIPPED;
     const proj = join(tmp, "proj"), fs = join(proj, "figures_standard");
     mkdirSync(join(fs, "_templates"), { recursive: true });
     mkdirSync(join(fs, "all_plots"), { recursive: true });
     const raw = join(proj, "raw.csv");
     // the raw table has one column more than the slice the builder keeps
     writeFileSync(raw, DATA.split("\n").map((l, i) => l && (i ? `${l},x` : `${l},extra`)).join("\n"));
-    let r = block('#!/usr/bin/env python3\n"""rebuild_all.py');
+    let r = readFileSync(join(SK, "scripts", "rebuild_all_template.py"), "utf8");
     r = once(r, 'SRC          = "/abs/path/to/raw.csv"', `SRC          = ${JSON.stringify(raw)}`);
     r = once(r, 'PROJECT      = "<fill in: project name>"', 'PROJECT      = "Check project"');
     r = once(r, "DESCRIPTIONS = {}", 'DESCRIPTIONS = {"demo": "Two made-up series per label."}');
@@ -137,8 +139,8 @@ try {
     assert(m.code === 0 && readFileSync(join(moved, "demo.png")).equals(readFileSync(join(fs, "demo", "demo.png"))),
       `the moved subfolder: exit ${m.code}, PNG ${existsSync(join(moved, "demo.png")) ? "differs" : "missing"}`);
   });
-  check("plot-standards-3", SKIP + "f5f4: step 1 resolves binaries.python given as a command name ('python3') where no 'python' command is on PATH", () => {
-    if (!HAVE) return "skipped";
+  check("plot-standards-3", "f5f4: step 1 resolves binaries.python given as a command name ('python3') where no 'python' command is on PATH", () => {
+    if (!HAVE) return SKIPPED;
     const bin = join(tmp, "f5f4_bin");
     mkdirSync(bin, { recursive: true });
     const py3 = run("python3", ["-c", "import sys; print(sys.executable)"]).out.trim();
@@ -156,4 +158,5 @@ try {
 } finally {
   rmSync(tmp, { recursive: true, force: true });
 }
+if (!HAVE) console.log(`  SKIPPED  every check of plot-standards: ${NO_PY}`);
 report();

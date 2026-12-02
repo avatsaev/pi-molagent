@@ -55,7 +55,7 @@ Builds `figures_standard/<plot_name>/` (`<plot_name>.py`, `data.csv`, `info.txt`
    mkdir -p figures_standard/_templates figures_standard/all_plots
    ```
 
-   4.2 Write `figures_standard/rebuild_all.py` as `references/rebuild_all.md` gives it; `<python> -m py_compile figures_standard/rebuild_all.py` exits 0 before the file runs. 4.3 For each figure write `figures_standard/_templates/<plot_name>.py` from `references/template.md`, by the rules of `references/figure_rules.md`. 4.4 Render everything:
+   4.2 Copy the `rebuild_all.py` pattern, `cp "$MOLAGENT_PKG_ROOT/skills/plot-standards/scripts/rebuild_all_template.py" figures_standard/rebuild_all.py`, and fill the lines `references/rebuild_all.md` names; `<python> -m py_compile figures_standard/rebuild_all.py` exits 0 before the file runs. 4.3 For each figure copy the template, `cp "$MOLAGENT_PKG_ROOT/skills/plot-standards/scripts/plot_template.py" figures_standard/_templates/<plot_name>.py`, and fill the lines `references/template.md` names, by the rules of `references/figure_rules.md`. 4.4 Render everything:
 
    ```bash
    <python> figures_standard/rebuild_all.py
@@ -66,7 +66,7 @@ Builds `figures_standard/<plot_name>/` (`<plot_name>.py`, `data.csv`, `info.txt`
    ```bash
    for f in figures_standard/*/data.csv; do echo "$(wc -l < "$f") $f"; done
    ```
-5. Add one plot: 5.1 write `figures_standard/_templates/<name>.py` (step 4.3); 5.2 add `build_<name>()` to `rebuild_all.py`, register it in `BUILDERS` and `DESCRIPTIONS`; then render it. Check: `figures_standard/<name>/<name>.png` and `all_plots/<name>.png` exist, `wc -l < figures_standard/<name>/data.csv` > 1, and `grep -c '"<name>"' figures_standard/rebuild_all.py` ≥ 3 (the `_emit` call, `BUILDERS`, `DESCRIPTIONS`). Then step 9.
+5. Add one plot: 5.1 copy and fill `figures_standard/_templates/<name>.py` (step 4.3); 5.2 add `build_<name>()` to `rebuild_all.py`, register it in `BUILDERS` and `DESCRIPTIONS`; then render it. Check: `figures_standard/<name>/<name>.png` and `all_plots/<name>.png` exist, `wc -l < figures_standard/<name>/data.csv` > 1, and `grep -c '"<name>"' figures_standard/rebuild_all.py` ≥ 3 (the `_emit` call, `BUILDERS`, `DESCRIPTIONS`). Then step 9.
 
    ```bash
    <python> figures_standard/rebuild_all.py <name>
@@ -104,8 +104,8 @@ Builds `figures_standard/<plot_name>/` (`<plot_name>.py`, `data.csv`, `info.txt`
 | `ERROR: Binary 'python' not found. …` (exit 1, step 1) | stop; show it; tell the user to set `binaries.python` in `molagent.json` to the interpreter's absolute path and run `/molagent:doctor` |
 | `ModuleNotFoundError: No module named 'numpy'` (or pandas, matplotlib) | step 1: ask "The interpreter at `<python>` is missing numpy/pandas/matplotlib. Which Python should I use for plotting?" and wait; from a later script: the wrong interpreter, step 1 again; install nothing |
 | `KeyError: 'MOLAGENT_EFFECTIVE_CONFIG'` (step 2), `RuntimeError: MOLAGENT_EFFECTIVE_CONFIG is not set.` | stop: tell the user the molagent extension is not loaded; load it and run `/molagent:doctor` |
-| `KeyError: '<name>'`, `FileNotFoundError: … _templates/<name>.py` from `rebuild_all.py` | the builder is not in `BUILDERS`: add `"<name>": build_<name>` there and an entry to `DESCRIPTIONS`; the template was never written: write it (step 4.3), then `rebuild_all.py <name>` |
-| `SyntaxError` from `py_compile`, any other traceback of `rebuild_all.py` or a plot script | read it; fix `rebuild_all.py` or the template; compile again, rerun |
+| `KeyError: '<name>'`, `FileNotFoundError: … _templates/<name>.py` from `rebuild_all.py` | the builder is not in `BUILDERS`: add `"<name>": build_<name>` there and an entry to `DESCRIPTIONS`; the template was never copied: copy and fill it (step 4.3), then `rebuild_all.py <name>` |
+| `SyntaxError` from `py_compile`, any other traceback of `rebuild_all.py` or a plot script | read it; fix `rebuild_all.py` or the plot script; compile again, rerun |
 | `1 figures_standard/<name>/data.csv` (step 4.5) | the slicing filter matched nothing, usually a renamed label left stale: step 8; ship no blank plot |
 | a PNG path from the `find` of step 7 | stale, its builder did not run: `rebuild_all.py <name>`, then the check again |
 | a line from the `grep -nE` of step 9 | `Project:` unfilled → set `PROJECT`; empty `Description:` → add `DESCRIPTIONS["<name>"]`; a bad path → fix `SRC`; then rerun that builder |
