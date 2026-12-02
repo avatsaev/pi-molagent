@@ -76,6 +76,16 @@ try {
     assert(d.route === route, `route: ${d.route}`);
     assert(d.all_route_cards.every((c) => !c.includes("\\")), `cards: ${JSON.stringify(d.all_route_cards)}`);
   });
+  check("gaussian-parse-output-6", "e7a8: an SCF line printed 'a.u. after' (open-shell UM062X) is read: the final SCF energy is the log's last, not N/A", () => {
+    writeFileSync(join(tmp, "ua.log"), [" Entering Gaussian System", " " + "-".repeat(30), " #P UM062X/6-31G(d) Opt", " " + "-".repeat(30),
+      " Charge =  1 Multiplicity = 2", " SCF Done:  E(UM062X) =  -76.0100000000     A.U. after   12 cycles",
+      " SCF Done:  E(UM062X) =  -76.0200000000     a.u. after    9 cycles", " SCF Done:  E(UM062X) =  -76.0300000000     a.u. after    2 cycles",
+      " Normal termination of Gaussian 16 at Mon Dec  1 00:00:00 2026.", ""].join("\n"));
+    const r = run("bash", ["-c", `cd "${tmp}" && python3 -B "${S}" ua.log --json-output ua.json --no-summary-file --quiet`]);
+    assert(r.code === 0, `exit ${r.code} ${r.err.trim()}`);
+    const d = JSON.parse(readFileSync(join(tmp, "ua.json"), "utf8"));
+    assert(d.scf_energies.length === 3 && d.final_scf_energy_hartree === -76.03, `SCF energies ${d.scf_energies.length}, final ${d.final_scf_energy_hartree}`);
+  });
 } finally {
   report();
 }

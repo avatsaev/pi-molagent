@@ -309,7 +309,7 @@ def log_template(src: LogSource) -> Optional[GaussianInput]:
 def parse_scf_energies(text: str) -> List[Dict[str, Any]]:
     out: List[Dict[str, Any]] = []
     pattern = r"SCF Done:\s+E\(([^)]+)\)\s*=\s*([-+]?\d+\.\d+(?:[DEde][-+]?\d+)?)\s+A\.U\.\s+after\s+(\d+)\s+cycles"
-    for m in re.finditer(pattern, text):
+    for m in re.finditer(pattern, text, flags=re.IGNORECASE):  # Gaussian prints 'A.U. after' and 'a.u. after'
         out.append({
             "method_label": m.group(1).strip(),
             "energy_hartree": float(m.group(2).replace("D", "E").replace("d", "e")),
