@@ -1,6 +1,6 @@
 # gaussian-ir-raman — the values, the scaling lookup, the spectrum and the activity table
 
-Source: `scripts/ir_spectrum.py`; every row ran in `test_folder/gaussian-ir-raman` (196 cases on 21 of the user's IR
+Source: `scripts/ir_spectrum.py`; every row ran in `test_folder/gaussian-ir-raman` (199 cases on 21 of the user's IR
 logs, their 6 `Freq=Raman` logs of 443-atom trimers, and made-up logs), and the sticks, spectra, tables and counts
 were recomputed there without the skill's code (`harness/verify.py`).
 
@@ -12,7 +12,7 @@ were recomputed there without the skill's code (`harness/verify.py`).
 | frequency, reduced mass, force constant, IR intensity, Raman activity | the `Frequencies --`, `Red. masses --`, `Frc consts  --`, `IR Inten    --`, `Raman Activ --` lines (cm^-1, amu, mDyne/A, km/mol, A^4/amu); `Depolar (P)`, `Depolar (U)` are not read |
 | an overflow | a field Gaussian printed as `************` (its F12.4 field holds 9999999.9999 at most; the user's cation and dication trimer logs have 54, 34 and 2 Raman activities so): the value of its own mode, written `************`; as a Raman activity it counts as above every threshold; as a frequency or IR intensity it stops the run |
 | imaginary modes | the frequencies below 0, unscaled |
-| route | the last line of the log that starts with `#`, spaces normalised: after `Opt Freq` the Link1 Freq route (`#N Geom=AllCheck Guess=TCheck SCRF=Check GenChk RM062X/6-31G(d,p) Freq`); in a Freq-only log the archive's line, archive text after the route included; a route Gaussian wrapped at 70 columns ends at the wrap (`… Fre`) |
+| route | the route that starts at the last line of the log beginning with `#`, read by gaussian-parse-output's `parse_route_cards`: a route Gaussian wrapped at 70 columns joined as it cut it (`… Freq`), an archive line ended at its first backslash, spaces normalised. After `Opt Freq` the Link1 Freq route (`#N Geom=AllCheck Guess=TCheck SCRF=Check GenChk RM062X/6-31G(d,p) Freq`); a Freq-only log whose archive line starts with the route: that route, without the archive's title and coordinates |
 | method, basis | the first word of that route with a `/`, not `SCRF=…`: `RM062X/6-31G(d,p)` gives `RM062X` and `6-31G(d,p)`; no such word: `not found` |
 
 Several frequency jobs in one log: their modes follow one another (mode numbers go on) and all enter the spectrum.
@@ -43,7 +43,7 @@ before B3LYP, B3PW91, BLYP, B1B95, PBE1PBE, PBEPBE, M062X, wB97XD, MP2 or HF (`R
 |---|---|
 | `<database file name>: <source column>` | found |
 | `user-provided --scale-factor`; `no scaling requested` | `--scale-factor`; no scaling flag |
-| `method/basis not detected from route; no scaling applied` | no method/basis word in the route (`#P B3LYP Freq`, or the word on the wrapped second line) |
+| `method/basis not detected from route; no scaling applied` | no method/basis word in the route (`#P B3LYP Freq`) |
 | `no exact scaling-factor match for <method>/<basis> in <file>; no scaling applied` | the pair is not in the database |
 | `scaling database not found (<path>); no scaling applied` | the file does not exist |
 | `scaling database has no entries (<path>); no scaling applied` | the file has no `[vibrational_scaling_factors]` lines |

@@ -2,13 +2,14 @@
 """IR stick data, a broadened IR spectrum and, on request, an IR/Raman activity table and a PNG plot from one
 Gaussian frequency log (.log/.out).
 
-The log is read with gaussian-parse-output's read_text. Each frequency block gives per mode its 'Frequencies --',
-'Red. masses --', 'Frc consts --', 'IR Inten --' and 'Raman Activ --' values; a field that Gaussian printed as
-asterisks (the value does not fit its F12.4 field) stays in its column as an overflow of its own mode. Frequencies
-are scaled by --scale-factor, or with --use-scaling-factor by the factor of the route's method/basis in the scaling
-database (--scaling-db, else $GAUSSIAN_SCALING_DB, else data/vibrational_scaling.txt). Written into the working
-folder: <prefix>_ir_sticks.dat, <prefix>_ir_spectrum.dat, <prefix>_ir_summary.txt, and on request
-<prefix>_ir_raman_activity.txt and <prefix>_ir_spectrum.png. A user mistake: one 'ERROR: <message>' line, exit 1.
+The log is read with gaussian-parse-output's read_text, its route with parse_route_cards. Each frequency block
+gives per mode its 'Frequencies --', 'Red. masses --', 'Frc consts --', 'IR Inten --' and 'Raman Activ --' values; a
+field that Gaussian printed as asterisks (the value does not fit its F12.4 field) stays in its column as an overflow
+of its own mode. Frequencies are scaled by --scale-factor, or with --use-scaling-factor by the factor of the route's
+method/basis in the scaling database (--scaling-db, else $GAUSSIAN_SCALING_DB, else data/vibrational_scaling.txt).
+Written into the working folder: <prefix>_ir_sticks.dat, <prefix>_ir_spectrum.dat, <prefix>_ir_summary.txt, and on
+request <prefix>_ir_raman_activity.txt and <prefix>_ir_spectrum.png. A user mistake: one 'ERROR: <message>' line,
+exit 1.
 """
 
 from __future__ import annotations
@@ -24,7 +25,7 @@ from typing import Dict, List, Optional, Sequence, Tuple
 
 _SKILLS = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_SKILLS / "gaussian-parse-output" / "scripts"))
-from parse_output import read_text  # noqa: E402  (gaussian-parse-output)
+from parse_output import parse_route_cards, read_text  # noqa: E402  (gaussian-parse-output)
 
 DEFAULT_SCALING_DB = os.environ.get(
     "GAUSSIAN_SCALING_DB",
@@ -110,11 +111,14 @@ def split_aliases_respecting_parentheses(text: str) -> List[str]:
 
 
 def extract_route(text: str) -> Optional[str]:
-    """The last line of the log that starts with '#' (spaces normalised); else the last dashed block that looks
-    like a route."""
-    matches = re.findall(r"(?im)^\s*(#\S*\s+.+?)\s*$", text)
-    if matches:
-        return " ".join(matches[-1].split())
+    """The route of the log's last job: the card that starts at the last line beginning with '#', read by
+    gaussian-parse-output's parse_route_cards (a route Gaussian wrapped at 70 columns joined as it cut it, an archive
+    line ended at its first backslash, spaces normalised); a log without such a line: the last dashed block that
+    looks like a route."""
+    lines = text.splitlines()
+    last = next((i for i in range(len(lines) - 1, -1, -1) if lines[i].lstrip().startswith("#")), None)
+    if last is not None:
+        return parse_route_cards(lines[last:])[0]
     blocks = re.findall(r"-{5,}\s*\n(.*?)\n\s*-{5,}", text, flags=re.DOTALL)
     route_like = []
     for block in blocks:
