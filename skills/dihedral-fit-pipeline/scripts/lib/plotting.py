@@ -1,6 +1,6 @@
 """plotting.py — uniform style + plot helpers (matplotlib).
 
-Follows the plot-standards skill: knobs at top, one-line invocation, save then mirror.
+Style constants at the top; plot_before_after() draws stage 01's outlier-audit plot, saved at 300 DPI.
 """
 import matplotlib
 matplotlib.use("Agg")

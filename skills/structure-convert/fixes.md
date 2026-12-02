@@ -7,3 +7,4 @@
 | F-20261201-63f0 | 2026-12-01 | 20261201-ssaiev-f4b9 |  | molio reads a Gaussian input's unmistakable connectivity table without geom=connectivity, with a note; molio.elements.COVALENT |
 | F-20261202-cceb | 2026-12-02 | 20261202-ssaiev-e5d6 |  | fmt_qc.read_gaussian_input skips the line after the title only when it is a charge and multiplicity line |
 | F-20261202-9b26 | 2026-12-02 | 20261202-ssaiev-67c5 |  | fmt_qc.read_gaussian_input reads a Gaussian atom with two options, H(Iso=2,Fragment=1): only commas outside parentheses separate its fields |
+| F-20261202-7842 | 2026-12-02 | 20261202-ssaiev-a8fb |  | an input format without 3D positions (SMILES, InChI, NO_POSITIONS) gives VERDICT=UNCHECKED and no KEPT positions |

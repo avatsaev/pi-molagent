@@ -311,7 +311,7 @@ export async function runSmokeTest(
   const scriptsDir = join(pkgRoot, "skills", skill, "scripts");
   const hasScripts = existsSync(scriptsDir);
 
-  const noScriptSkills = ["plot-standards"];
+  const noScriptSkills: string[] = [];
   if (!noScriptSkills.includes(skill) && !hasScripts) {
     return { passed: false, message: `❌ scripts/ directory not found at ${scriptsDir}` };
   }
