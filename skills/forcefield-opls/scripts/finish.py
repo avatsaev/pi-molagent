@@ -8,6 +8,9 @@
   finish.py report <outdir>   write details/REPORT.md from what is on disk, on success and failure
   finish.py bench --whole <a.lmp> --fragmented <b.lmp> [--tolerance T] [--detailed]
                               compare two LAMMPS data files instance by instance
+  finish.py charge <file.lmp> <formal charge> <label>
+                              exit 0 when the charges of <file.lmp> add up to the formal charge within
+                              0.001 e, 1 when not (both numbers printed, <label> first), 2 usage
 """
 
 import argparse
@@ -801,7 +804,34 @@ def bench_main():
     sys.exit(0 if total == 0 and counts_ok else 1)
 
 
-COMMANDS = {"verify": verify_main, "tidy": tidy_main, "report": report_main, "bench": bench_main}
+# ============================================================================
+# charge: the charge total of one LigParGen output against its formal charge (each stand-in)
+# ============================================================================
+
+def charge_main():
+    if len(sys.argv) != 4:
+        print(__doc__.strip(), file=sys.stderr)
+        return 2
+    path, formal, label = sys.argv[1:4]
+    try:
+        q = int(formal)
+    except ValueError:
+        print(f"{label}: no formal charge to compare its charges with (identity check: '{formal}')")
+        return 1
+    try:
+        total = sum(a.q for a in lammps_full.read(path).atoms)
+    except (OSError, lammps_full.DataError, ValueError) as e:
+        print(f"{label}: {path} does not read as a LAMMPS data file: {e}")
+        return 1
+    if abs(total - q) <= check_charges.MOL_TOL:
+        print(f"{label}: LigParGen's charges add up to {total:+.4f} e, its formal charge {q} e")
+        return 0
+    print(f"{label}: LigParGen's charges add up to {total:+.4f} e, but its formal charge is {q} e")
+    return 1
+
+
+COMMANDS = {"verify": verify_main, "tidy": tidy_main, "report": report_main, "bench": bench_main,
+            "charge": charge_main}
 
 
 if __name__ == "__main__":

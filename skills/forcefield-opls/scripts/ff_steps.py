@@ -209,6 +209,20 @@ def apply_ff_lookup(ff, kind_section, name_tuple, kind):
             return v, k
     return None, None
 
+apply_ff_KIND = {'Pair Coeffs': 'pair', 'Bond Coeffs': 'bond', 'Angle Coeffs': 'angle',
+                 'Dihedral Coeffs': 'dihedral', 'Improper Coeffs': 'improper'}
+apply_ff_ROWS = {'Bond Coeffs': 'Bonds', 'Angle Coeffs': 'Angles', 'Dihedral Coeffs': 'Dihedrals',
+                 'Improper Coeffs': 'Impropers'}
+
+
+def apply_ff_instances(d, sec, tid):
+    """The atom ids of every atom (Pair Coeffs) or term of type <tid> in the data file <d>, in file order."""
+    if sec == 'Pair Coeffs':
+        return [(a.id,) for a in d.atoms if int(a.type) == int(tid)]
+    rows = apply_ff_ROWS[sec]
+    return [tuple(ids) for _, t, ids, _ in d.rows(rows) if int(t) == int(tid)] if rows in d.sections else []
+
+
 def apply_ff_lookup_improper(ff, name_tuple):
     """Improper lookup: try all 6 permutations of the 3 outer atoms around the center.
     FF.txt stores impropers in LigParGen's order (not always center-first).
@@ -259,17 +273,7 @@ def apply_ff_main():
                 coefs, matched = apply_ff_lookup(ff, sec, names, kind_for[sec])
             if coefs is None:
                 misses[sec].append((tid, names))
-                # Use zero fallback
-                if sec == 'Pair Coeffs':
-                    coefs = ['0.0', '0.0']
-                elif sec == 'Bond Coeffs':
-                    coefs = ['0.0', '1.0']
-                elif sec == 'Angle Coeffs':
-                    coefs = ['0.0', '120.0']
-                elif sec == 'Dihedral Coeffs':
-                    coefs = ['4', '0.0', '0.0', '0.0', '0.0']
-                elif sec == 'Improper Coeffs':
-                    coefs = ['0.0', '-1', '2']
+                continue
             # LAMMPS improper_style cvff requires d and n as integers.
             if sec == 'Improper Coeffs' and args.improper_style == 'cvff' and coefs:
                 try:
@@ -280,17 +284,25 @@ def apply_ff_main():
                     pass
             coefs_blocks[sec].append((tid, names, coefs))
 
-    # Report misses
     total_miss = sum(len(m) for m in misses.values())
     print(f"TOTAL_MISSES={total_miss}")
-    for sec, ms in misses.items():
-        if ms:
-            print(f"MISS {sec}: {len(ms)}")
-            for tid, nms in ms[:5]:
-                print(f"  - type {tid}: {'-'.join(nms)}")
 
     # VMD's file with a real Coeffs section for each of its commented type-name blocks
     d = lammps_full.read(args.input_data)
+    if total_miss:
+        # a type FF.txt has no coefficients for is never written: nothing is written, each such term is named
+        n_inst = sum(len(apply_ff_instances(d, sec, tid)) for sec, ms in misses.items() for tid, _ in ms)
+        print(f"MISSING: {n_inst} terms of {args.input_data} have no coefficients in {args.ff_txt}; "
+              f"{args.output_lmp} was not written")
+        for sec, ms in misses.items():
+            for tid, nms in ms:
+                inst = apply_ff_instances(d, sec, tid)
+                what = "atom" if sec == "Pair Coeffs" else "instance"
+                first = (f", the first {'atom' if sec == 'Pair Coeffs' else 'atoms'} "
+                         f"{'-'.join(str(a) for a in inst[0])}") if inst else ""
+                print(f"MISSING {apply_ff_KIND[sec]} {'-'.join(nms)}: {len(inst)} {what}"
+                      f"{'' if len(inst) == 1 else 's'}{first}")
+        sys.exit(3)
     for sec in apply_ff_SECTIONS:
         if vmd['coeff_names'][sec]:
             d.set_lines(sec, [f"{tid} {' '.join(coefs)}  # {'-'.join(nms)}" for tid, nms, coefs in coefs_blocks[sec]])

@@ -404,12 +404,15 @@ def compress_and_write(reference, assembled, output_path, fragments=None):
             specs[key] = len(specs) + 1
         return specs[key]
 
-    # Reproduce ordered reference instance lists, but using our types
+    # Reproduce ordered reference instance lists, but using our types; a term without coefficients is named,
+    # never written as zero or left out
+    absent = [f"pair of atom {oid}" for oid, (mass, pair) in assembled['atom_instances'].items() if not pair]
     out_bonds, out_angles, out_dih, out_imp = [], [], [], []
     for row in reference['bonds']:
         _, a, b = row
         coef = assembled['bond_instances'].get(canon_bond((a, b)))
         if coef is None:
+            absent.append(f"bond {a}-{b}")
             continue
         tt = tuple(sorted((atom_type_of[a], atom_type_of[b])))
         tid = register_type(bond_type_specs, coef, tt)
@@ -419,6 +422,7 @@ def compress_and_write(reference, assembled, output_path, fragments=None):
         _, a, b, c = row
         coef = assembled['angle_instances'].get(canon_angle((a, b, c)))
         if coef is None:
+            absent.append(f"angle {a}-{b}-{c}")
             continue
         outer = tuple(sorted((atom_type_of[a], atom_type_of[c])))
         tt = (outer[0], atom_type_of[b], outer[1])
@@ -429,6 +433,7 @@ def compress_and_write(reference, assembled, output_path, fragments=None):
         _, a, b, c, d = row
         coef = assembled['dihedral_instances'].get(canon_dih((a, b, c, d)))
         if coef is None:
+            absent.append(f"dihedral {a}-{b}-{c}-{d}")
             continue
         t = (atom_type_of[a], atom_type_of[b], atom_type_of[c], atom_type_of[d])
         r = tuple(reversed(t))
@@ -440,11 +445,15 @@ def compress_and_write(reference, assembled, output_path, fragments=None):
         _, a, b, c, d = row
         coef = assembled['improper_instances'].get(canon_imp((a, b, c, d)))
         if coef is None:
+            absent.append(f"improper {a}-{b}-{c}-{d}")
             continue
         tt = tuple(sorted((atom_type_of[a], atom_type_of[b],
                            atom_type_of[c], atom_type_of[d])))
         tid = register_type(improper_type_specs, coef, tt)
         out_imp.append((tid, a, b, c, d))
+    if absent:
+        sys.exit(f"ERROR: {len(absent)} terms have no coefficients, so {output_path} was not written: "
+                 + ", ".join(absent[:20]) + (f" and {len(absent) - 20} more" if len(absent) > 20 else ""))
 
     # Write
     def fixed6(v):
@@ -475,7 +484,7 @@ def compress_and_write(reference, assembled, output_path, fragments=None):
                  ([a[c] for a in reference['atoms'].values()] for c in 'xyz')]
     out.box = {f"{c}lo {c}hi": [fixed6(lo), fixed6(hi)] for c, (lo, hi) in zip('xyz', lo_hi)}
     out.set_lines("Masses", [f"{tid} {mass}" for (mass, pair), tid in atom_type_specs.items()])
-    out.set_lines("Pair Coeffs", [f"{tid} {' '.join(pair) if pair else '0.0 0.0'}"
+    out.set_lines("Pair Coeffs", [f"{tid} {' '.join(pair)}"
                                   + (f"  # {atom_tid_to_name[tid]}" if atom_tid_to_name.get(tid) else "")
                                   for (mass, pair), tid in atom_type_specs.items()])
     for sec, specs in (("Bond Coeffs", bond_type_specs), ("Angle Coeffs", angle_type_specs),

@@ -11,7 +11,7 @@ Turns one molecule, or one polymer chain it builds from a monomer, into an OPLS-
 
 | input | from | default |
 |---|---|---|
-| `<input>`: one molecule, or the monomer of a polymer, as a 3D structure with its hydrogens: `.mol2` or another format structure-convert reads | file | — |
+| `<input>`: one molecule, or the monomer of a polymer, as a 3D structure with its hydrogens: `.mol2` with SYBYL atom types, or another format structure-convert reads | file | — |
 | `<outdir>`: a new folder inside the input's folder, on shared storage | default | `<input_folder>/<input_name>_opls/`: `pentamer/pentamer.mol2` → `pentamer/pentamer_opls/` |
 | HEAD and TAIL of a polymer: two 1-based atom ids of the monomer | user | — |
 | chain length of a polymer | user | — |
@@ -41,7 +41,7 @@ Turns one molecule, or one polymer chain it builds from a monomer, into an OPLS-
    S=$MOLAGENT_PKG_ROOT/skills/forcefield-opls/scripts/opls.sh; while squeue -h -j <job_id> | grep -q .; do sleep 30; done; bash $S status <outdir>
    ```
 
-3. Plan. It runs here in seconds, decides the route and every value, and submits nothing. Pass the original input, also after `prep`. Ask for the improper style as: "Which improper style should the force field use: cvff, as LigParGen gives it, or harmonic, with K = 86.6 (136.4 when one of the four atoms is O) and χ0 = 0?" and wait for the answer. A polymer adds `--head <head> --tail <tail> --n-monomers <n>`; ask for HEAD and TAIL as: "Give HEAD and TAIL as two 1-based atom ids of this monomer: the terminal H at each polymerization site, or the atom it is bonded to.", and for the chain length as: "How many repeat units should the chain have?", and wait for the answers.
+3. Plan. It runs here in seconds (a long chain longer: 94 s for the 1152-atom PTB7-Th 10-mer on a compute node), decides the route and every value, and submits nothing. Pass the original input, also after `prep`. Ask for the improper style as: "Which improper style should the force field use: cvff, as LigParGen gives it, or harmonic, with K = 86.6 (136.4 when one of the four atoms is O) and χ0 = 0?" and wait for the answer. A polymer adds `--head <head> --tail <tail> --n-monomers <n>`; ask for HEAD and TAIL as: "Give HEAD and TAIL as two 1-based atom ids of this monomer: the terminal H at each polymerization site, or the atom it is bonded to.", and for the chain length as: "How many repeat units should the chain have?", and wait for the answers.
 
    ```bash
    S=$MOLAGENT_PKG_ROOT/skills/forcefield-opls/scripts/opls.sh; bash $S plan <input> <outdir> --improper-style <improper_style>
@@ -139,3 +139,4 @@ The plan prints its route and the reason: WHOLE, STANDIN, FRAGMENTED, REUSE, or 
 | torsion parameters fitted to DFT scans | dihedral-fit-pipeline |
 | an `<outdir>` on node-local storage or with a space in its path | a folder on shared storage |
 | a molecule of at most 170 atoms whose whole LigParGen run produces nothing: the run ends `STATE=FAILED` | `plan` again with `--force-fragment --max-fragment-atoms <n>`, `<n>` below its atom count |
+| a `.mol2` whose atom types are not SYBYL types (such as LigParGen's `CHL2_C11`): `plan` exits 3 | a pdb, xyz or sdf of the molecule, through `prep` (step 2) |

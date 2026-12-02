@@ -234,6 +234,13 @@ PYUP
     printf '%s\n' "${NETQ:-unknown}" > "$JOBD/net_charge"
     echo "      net formal charge: ${NETQ:-unknown}"
     use_local_config
+    # the charges LigParGen gave stand-in <name> add up to its formal charge (its identity check)
+    standin_charge() {   # <name> <dir>
+        local q
+        q=$(awk '/^USE_CHARGE: /{sub(/^USE_CHARGE: /,"");print;exit}' "$LOGS/identity_$1.txt")
+        python3 "$SCRIPTS/finish.py" charge "$2/whole.lammps.lmp" "${q:-none}" "stand-in $1" \
+            > "$LOGS/charge_$1.txt" 2>&1
+    }
     for S in $(jq_get "' '.join(f['name'] for f in d['fragments'])"); do
         RN=$(jq_get "next(f['resname'] for f in d['fragments'] if f['name']=='$S')")
         D="$WORK/$S"
@@ -248,6 +255,7 @@ PYUP
             --charge-model "$CHARGE_MODEL" --opt "$OPT" > "$LOGS/ligpargen_$S.log" 2>&1
         [ -s "$D/whole.lammps.lmp" ] \
             || fail "LigParGen produced nothing for stand-in $S - see logs/ligpargen_$S.log"
+        standin_charge "$S" "$D" || fail "$(cat "$LOGS/charge_$S.txt"). See logs/ligpargen_$S.log."
         # LigParGen's own (cvff) impropers: the assembled file is re-compressed in that
         # form, and the requested style is applied once, to the whole structure.
         python3 "$SCRIPTS/finalize.py" "$D" --R 2 --best-available --improper-style cvff \

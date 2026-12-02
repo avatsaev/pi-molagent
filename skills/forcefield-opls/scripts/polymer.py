@@ -624,6 +624,10 @@ def assemble(design_json, skeleton, root, out):
                 for x in lst[:100]:
                     f.write(f"  {x}\n")
         print(f"ABORT: {n_miss} unmatched instances; see {out}.MISSES.txt", file=sys.stderr)
+        for kind, lst in missing.items():
+            for x in lst[:5]:
+                print(f"  {kind} " + "-".join(f"{T.el[a]}{a}" for a in ((x,) if kind == "atom" else x)),
+                      file=sys.stderr)
         return 2
     st.compress_and_write(ref, asm, str(out), fragments=frags)
     print(f"OUTPUT={out}")
@@ -734,11 +738,13 @@ def find(monomer_path, key):
 
 
 def unit_layout(monomer_atoms, n_units):
-    """Atom layout of a built N-mer.
+    """Atom layout of a built N-mer: (atoms of an interior unit, atoms of the chain).
 
-    build_polymer.py emits N contiguous blocks of (M-2) atoms, then the two
-    surviving terminal atoms. Verified against real builds at N = 1, 2, 3 and 5:
-    (M-2)*N + 2 matched the atom count every time.
+    build_polymer.py writes one block per unit, each in the monomer's atom order. A unit
+    loses the hydrogen of each junction it takes part in; the first unit keeps the
+    terminal H of the chain start and the last unit that of the chain end, each where
+    the monomer has it. So the first and the last block have M-1 atoms and every block
+    between them M-2: (M-2)*N + 2 in all.
     """
     unit = monomer_atoms - 2
     return unit, unit * n_units + 2
@@ -766,23 +772,34 @@ def roles_from_basis(named_mol2, monomer_atoms, n_basis):
     # They are stored per position rather than per name because atoms sharing a
     # chemical environment do not share a charge: one name here covers 29
     # distinct values.
+    # The blocks of unit_layout: the first unit, the second (interior), the last.
+    end, last = unit + 1, (n_basis - 1) * unit + 1
     return {
         "unit_atoms": unit,
         "monomer_atoms": monomer_atoms,
         "n_basis": n_basis,
-        "first": names[:unit],
-        "interior": names[unit:2 * unit],
-        "last": names[(n_basis - 1) * unit:],
-        "q_first": qs[:unit],
-        "q_interior": qs[unit:2 * unit],
-        "q_last": qs[(n_basis - 1) * unit:],
+        "first": names[:end],
+        "interior": names[end:end + unit],
+        "last": names[last:],
+        "q_first": qs[:end],
+        "q_interior": qs[end:end + unit],
+        "q_last": qs[last:],
     }
+
+
+def _blocks_ok(roles, keys):
+    """The role lists have the block sizes of unit_layout: M-1, M-2, M-1."""
+    u = roles["unit_atoms"]
+    return [len(roles[k]) for k in keys] == [u + 1, u, u + 1]
 
 
 def names_for(roles, n_units):
     """Names for every atom of an n_units-mer, in build order."""
     if n_units < 2:
         raise ValueError("chain length must be at least 2 to use a bundle")
+    if not _blocks_ok(roles, ("first", "interior", "last")):
+        raise ValueError("the stored roles do not follow the unit blocks of the chain; parameterize the "
+                         "basis again (plan with --fresh-bundle)")
     return (roles["first"]
             + roles["interior"] * (n_units - 2)
             + roles["last"])
@@ -794,6 +811,9 @@ def charges_for(roles, n_units):
         raise ValueError("this bundle predates charge storage; rebuild it")
     if n_units < 2:
         raise ValueError("chain length must be at least 2 to use a bundle")
+    if not _blocks_ok(roles, ("q_first", "q_interior", "q_last")):
+        raise ValueError("the stored roles do not follow the unit blocks of the chain; parameterize the "
+                         "basis again (plan with --fresh-bundle)")
     return (roles["q_first"]
             + roles["q_interior"] * (n_units - 2)
             + roles["q_last"])
@@ -951,8 +971,12 @@ def cmd_use(argv):
     target = Path(plan["target"]["path"])
     n = plan["target"]["n_monomers"]
 
-    names = names_for(roles, n)
-    charges = charges_for(roles, n)
+    try:
+        names = names_for(roles, n)
+        charges = charges_for(roles, n)
+    except ValueError as e:
+        print(f"ERROR: {e}", file=sys.stderr)
+        return 3
     named = work / "final.mol2"
     apply_names(target, names, named, charges)
     print(f"  named {len(names)} atoms of the {n}-mer from a "
@@ -970,6 +994,9 @@ def cmd_use(argv):
     r = subprocess.run(cmd, capture_output=True, text=True)
     (out / "logs" / "round_trip.log").write_text((r.stdout or "") + (r.stderr or ""))
     if r.returncode != 0 or not (work / "final.lmp").is_file():
+        for ln in (r.stderr or "").splitlines():
+            if ln.startswith(("ERROR", "  ")):
+                print(ln, file=sys.stderr)
         print("applying the stored coefficients failed — see logs/round_trip.log",
               file=sys.stderr)
         return 3

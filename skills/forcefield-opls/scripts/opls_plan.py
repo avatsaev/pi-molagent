@@ -36,8 +36,15 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'structure-convert' / 'scripts'))
 from molio.mol2_rows import rows as mol2_rows  # noqa: E402
+from molio import elements  # noqa: E402
 
 SCHEMA = 1
+
+# The SYBYL atom types of the Tripos list that are no bare element symbol. A bare element symbol in
+# its exact case (C, H, Cl, Na, ...) is a SYBYL type too. LigParGen reads each element from the type.
+SYBYL_TYPES = {"C.3", "C.2", "C.1", "C.ar", "C.cat", "N.3", "N.2", "N.1", "N.ar", "N.am", "N.pl3", "N.4",
+               "O.3", "O.2", "O.co2", "O.spc", "O.t3p", "S.3", "S.2", "S.O", "S.O2", "S.o", "S.o2", "P.3",
+               "H.spc", "H.t3p", "LP", "Du", "Du.C", "Any", "Hal", "Het", "Hev", "Cr.th", "Cr.oh", "Co.oh"}
 
 # The route is decided by 08_auto_design.py and by nothing
 # here: this skill reports that decision rather than predicting it, so there is
@@ -82,6 +89,12 @@ def parse_mol2_atoms(path):
     """Return [(id, name, element)] of the mol2's atoms; the element is the part of the SYBYL type
     before the dot ('C.ar' -> 'C'), not the atom name, which is ambiguous ('CL2')."""
     return [(a["id"], a["name"], a["type"].split(".")[0]) for a in mol2_rows(path)[0]]
+
+
+def non_sybyl(path):
+    """[(atom id, type)] of the atoms of a mol2 whose type is no SYBYL type."""
+    return [(a["id"], a["type"]) for a in mol2_rows(path)[0]
+            if a["type"] not in SYBYL_TYPES and (a["type"] not in elements.Z or a["type"] == elements.DUMMY)]
 
 
 def formula_of(atoms):
@@ -761,8 +774,9 @@ def step_design_rings(paths, src, work, logs, force_fragment, max_fragment_atoms
 
 
 def step_design(paths, src, work, logs, force_fragment, max_fragment_atoms=None,
-                pinned_radius=None, rings=True, allow_ring_cuts=False):
-    """Design the fragmentation and pick the bridge radius.
+                pinned_radius=None, rings=True, allow_ring_cuts=False, chain_forced=False):
+    """Design the fragmentation and pick the bridge radius. <chain_forced>: a chain built from a monomer,
+    with the user's --force-fragment.
 
     Every radius is tried and each candidate design is checked by
     04_preflight_cuts.py, which walks the actual fragment set and confirms that
@@ -814,6 +828,13 @@ def step_design(paths, src, work, logs, force_fragment, max_fragment_atoms=None,
         if max_fragment_atoms:
             first = Need(f"--max-fragment-atoms {max_fragment_atoms} does not produce a usable design:",
                          tried, "", "Drop the flag to let the plan choose, or give a larger value.")
+            if rings:
+                return step_design_rings(paths, src, work, logs, force_fragment,
+                                         max_fragment_atoms, None, allow_ring_cuts, first)
+            raise first
+        if chain_forced:
+            first = Need("--force-fragment does not produce a usable design of this chain:",
+                         tried, "", "Drop the flag to let the plan choose.")
             if rings:
                 return step_design_rings(paths, src, work, logs, force_fragment,
                                          max_fragment_atoms, None, allow_ring_cuts, first)
@@ -928,7 +949,8 @@ def redesign_main(argv):
         (design, design_json, route, dtxt,
          radius, window, coverage) = step_design(
             paths, struct, work, logs, force_fragment=force, max_fragment_atoms=cap,
-            pinned_radius=pin, allow_ring_cuts=bool(plan.get("allow_ring_cuts")))
+            pinned_radius=pin, allow_ring_cuts=bool(plan.get("allow_ring_cuts")),
+            chain_forced=plan.get("mode") == "polymer" and bool(plan.get("force_fragment")))
     except Need as n:
         print("REDESIGN FAILED:", file=sys.stderr)
         for ln in n.lines:
@@ -1208,6 +1230,15 @@ def main():
     if not src.is_file():
         die(2, f"ERROR: input file not found: {src}")
     src = src.resolve()
+    if src.suffix.lower() == ".mol2":
+        bad = non_sybyl(src)
+        if bad:
+            kinds = sorted({str(t) for _, t in bad})
+            die(3, f"ERROR: the atom types of {src} are not SYBYL types ({', '.join(kinds[:4])}"
+                   f"{', ...' if len(kinds) > 4 else ''}: {len(bad)} of {len(mol2_rows(src)[0])} atoms, "
+                   f"the first atom {bad[0][0]}).",
+                   "       LigParGen reads each element from the SYBYL type, so this file cannot be used. Start",
+                   "       from a pdb, xyz or sdf of the molecule: opls.sh prep <that file> <outdir> converts it.")
 
     outdir = Path(args.outdir).expanduser().resolve()
 
@@ -1361,10 +1392,13 @@ def main():
         # oligomer -- short enough to be cheap, long enough that an interior
         # unit's typing is not contaminated by the chain ends.
         nb = basis_units(len(in_atoms))
+        big_basis = (len(in_atoms) - 2) * nb + 2 > STANDIN_ABOVE
+        # a basis above the whole-molecule limit, but the requested chain fits it: LigParGen runs on the chain
+        whole_chain = big_basis and not fragment_options(args) and plan["target"]["atoms"] <= STANDIN_ABOVE
         if fragment_options(args):
             plan.setdefault("alerts", []).append(
                 "fragment options given: the basis is fragmented, stand-ins are not used")
-        elif (len(in_atoms) - 2) * nb + 2 > STANDIN_ABOVE:
+        elif big_basis and not whole_chain:
             design, why = step_standin(paths, target, work, logs, units=True,
                                        ends=chain_ends(target))
             if design is not None:
@@ -1373,15 +1407,18 @@ def main():
                                     sanitized, poly["n_monomers"])
             plan.setdefault("alerts", []).append(
                 "stand-in design failed, using the fragmented basis: " + (why[0] if why else ""))
-        basis = step_polymer(paths, sanitized, dict(poly), work, logs, nb,
-                             suffix="basis")
-        plan["bundle"] = {
-            "route": "build", "basis_n": nb, "key": key,
-            "id": bundlemod.key_id(key),
-            "store": str(bundlemod.store_dir(src)),
-            "differences": diffs,
-        }
-        struct = basis
+        if whole_chain:
+            struct = target
+        else:
+            basis = step_polymer(paths, sanitized, dict(poly), work, logs, nb,
+                                 suffix="basis")
+            plan["bundle"] = {
+                "route": "build", "basis_n": nb, "key": key,
+                "id": bundlemod.key_id(key),
+                "store": str(bundlemod.store_dir(src)),
+                "differences": diffs,
+            }
+            struct = basis
     else:
         struct = sanitized
         # A structure the user supplied is never modified -- report and stop, so
@@ -1456,7 +1493,7 @@ def main():
         (design, design_json, route, design_txt,
          bridge_radius, attempts, coverage) = step_design(
             paths, struct, work, logs, args.force_fragment, args.max_fragment_atoms,
-            args.bridge_radius, rings=False)
+            args.bridge_radius, rings=False, chain_forced=mode == "polymer" and args.force_fragment)
     except Need as n:
         if mode != "polymer" and not fragment_options(args):
             design, why = step_standin(paths, struct, work, logs, units=False)

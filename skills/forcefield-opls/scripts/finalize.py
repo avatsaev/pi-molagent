@@ -24,8 +24,13 @@ and the masses taken from <ref.lmp> (LigParGen's atomic weights) when it is give
 
 export-ff: the name-keyed FF.txt of a final.lmp, as the whole route writes final.FF.txt.
 
+A term without coefficients stops every route, naming its atoms: nothing is written as zero.
+Only --zero-fill-missing, given by the user, lets the stitch write zeros (listed in
+final.lmp.MISSES.txt, which verification fails).
+
 Every step writes its log into <workdir>. Exit 0 when final.lmp is written; the exit code of
-the step that failed otherwise (1 for a failed stitch); 2 on a usage error.
+the step that failed otherwise (1 for a failed stitch, 3 for terms without coefficients);
+2 on a usage error.
 """
 
 import argparse
@@ -49,6 +54,13 @@ class StepFailed(Exception):
     def __init__(self, name, code, log):
         super().__init__(f"{name} exited {code} — see {log}")
         self.code = code or 1
+        self.log = log
+
+
+def missing_lines(log, starts=("MISSING",)):
+    """The lines of a step's log that name terms without coefficients."""
+    p = Path(log)
+    return [ln for ln in p.read_text(errors="replace").splitlines() if ln.startswith(starts)] if p.is_file() else []
 
 
 def run(fname, log, argv, cwd=None, env=None, must=True):
@@ -182,6 +194,8 @@ def fragmented(work, src_mol2, frags, a):
     args += (["--best-available"] if a.best_available else []) + (["--zero-fill-missing"] if a.zero_fill_missing else [])
     if run("12_stitch_v2.py", work / "stitch.log", args, must=False) != 0:
         print(f"  STITCH FAIL — see {work / 'stitch.log'}")
+        for ln in missing_lines(work / "stitch.log", ("MISSES", "  first 5 missing", "ABORT", "ERROR")):
+            print(f"    {ln.strip()}")
         return 1
     recompress(work, src_mol2, a.improper_style)
     return 0
@@ -208,7 +222,14 @@ def chain(argv):
         if ref is not None and ref.is_file() and ref != out:
             replace_if_ok("16_fix_masses.py", tmp / "fix_mass.log", [out, ref, f"{out}.tmp"], out)
     except StepFailed as e:
-        print(f"ERROR: {e}", file=sys.stderr)
+        miss = missing_lines(e.log)
+        if miss:
+            print(f"ERROR: {miss[0].split()[1]} terms of {named} have no coefficients in {a.ff_txt}; "
+                  f"{out} was not written:", file=sys.stderr)
+            for ln in miss[1:]:
+                print(f"  {ln[len('MISSING '):]}", file=sys.stderr)
+        else:
+            print(f"ERROR: {e}", file=sys.stderr)
         return e.code
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
@@ -275,6 +296,8 @@ def main(argv=None):
                 return 1
     except StepFailed as e:
         print(f"  FAILED: {e}")
+        for ln in missing_lines(e.log):
+            print(f"    {ln}")
         return e.code
     except OSError as e:
         print(f"  FAILED: {e}")
