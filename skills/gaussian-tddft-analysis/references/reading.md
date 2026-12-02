@@ -8,7 +8,7 @@ TD logs, 28 made-up G16 logs and 10 of Gaussian's own G16 test outputs) and in t
 
 | value | from the log |
 |---|---|
-| route | the last route echo with a `TD=`, `TD(`, `TDA=` or `TDA(` option, else the last route; a 70-character echo line goes on in the next line without a space; an archive line that starts with the route ends at its first backslash; printed `# <body>` |
+| route | the last route with a `TD=`, `TD(`, `TDA=` or `TDA(` option, else the last route with a `/` or a job word; every line that starts with `#` begins a route, read up to the next such line by gaussian-parse-output's `parse_route_cards`: a 70-character echo line goes on in the next line without a space, an archive line that starts with the route ends at its first backslash, spaces normalised; printed `# <body>` |
 | job type | `vertical_tddft`; `td_opt`, `td_freq`, `td_optfreq` from `Opt`/`Freq` words of that route; `not_tddft` without the TD option (a bare `TD` word is not one); `unknown` without a route. An Opt Freq log shows its last step: `td_freq` |
 | TD keyword, manifold | `TD` or `TDA`; `singlets`, `triplets`, `mixed` (both words), `both/50-50`, else `unknown` |
 | electrons | the last `N alpha electrons M beta electrons`: HOMO = N, LUMO = N + 1; none: orbital numbers |

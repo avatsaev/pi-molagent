@@ -4,12 +4,12 @@ and plots (single mode), tables and overlays of several logs (--compare LABEL=lo
 excited states with adiabatic excitation energies against a ground-state reference (--excited-opt LABEL=log,
 --gs-reference log).
 
-The job type, TD/TDA keyword and manifold come from the last TD/TDA route of the log; the states, their orbital
-transitions and the transition-property tables from its last TD step ('Excitation energies and oscillator
-strengths:'); an excited-state total energy from 'Total Energy, E(TD-HF/TD-DFT)' or 'E(CIS/TDA)'. Orbital
-percentages are coeff^2 * factor * 100 (factor 2: paired alpha and beta excitations of a closed shell). UV/Vis
-spectra are broadened from the singlet states only. The SCF energies and the optimization status are read by
-gaussian-parse-output. It never runs Gaussian."""
+The job type, TD/TDA keyword and manifold come from the last TD/TDA route of the log (each route read by
+gaussian-parse-output's parse_route_cards); the states, their orbital transitions and the transition-property tables
+from its last TD step ('Excitation energies and oscillator strengths:'); an excited-state total energy from 'Total
+Energy, E(TD-HF/TD-DFT)' or 'E(CIS/TDA)'. Orbital percentages are coeff^2 * factor * 100 (factor 2: paired alpha and
+beta excitations of a closed shell). UV/Vis spectra are broadened from the singlet states only. The SCF energies and
+the optimization status are read by gaussian-parse-output. It never runs Gaussian."""
 
 from __future__ import annotations
 
@@ -27,7 +27,8 @@ _SKILLS = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_SKILLS / "structure-convert" / "scripts"))
 sys.path.insert(0, str(_SKILLS / "gaussian-input-builder" / "scripts"))
 sys.path.insert(0, str(_SKILLS / "gaussian-parse-output" / "scripts"))
-import parse_output  # noqa: E402  (gaussian-parse-output: SCF energies, optimization status, reading a log)
+import parse_output  # noqa: E402  (gaussian-parse-output: SCF energies, optimization status, reading a log, the route)
+from gaussian_input import strip_route_hash  # noqa: E402  (gaussian-input-builder: a route's '#' marker)
 
 EV_NM = 1239.8419843320026  # eV*nm
 HARTREE_TO_EV = parse_output.HARTREE_TO_EV
@@ -113,54 +114,17 @@ def sanitize_stem(path: Path) -> str:
     return re.sub(r"[^A-Za-z0-9_.-]+", "_", path.with_suffix("").name) or "gaussian"
 
 
-def strip_route_prefix(route: str) -> str:
-    return re.sub(r"^\s*#\s*[PNTHpnth]*\b\s*", "", route.strip()).strip()
-
-
-def join_route_echo(raw_lines: Sequence[str]) -> str:
-    """The route of an echo block: Gaussian prints it after a one-column margin in lines of 70 characters cut
-    anywhere, so a 70-character line goes on in the next line without a space; other line ends are a space. An
-    archive line that starts with the route ends at the archive separator, a backslash."""
-    text, prev = "", None
-    for raw in raw_lines:
-        body = raw[1:] if raw.startswith(" ") else raw
-        if prev is None:
-            text = body
-        elif len(prev) == 70:
-            text += body
-        else:
-            text = text.rstrip() + " " + body.strip()
-        prev = body
-    return text.split("\\", 1)[0].strip()
-
-
 def extract_route(text: str) -> Optional[str]:
     """The route of the log, written '# <body>': in a log of several jobs (a GS Opt, then a TD job) the last route
-    with a TD/TDA option, else the last route."""
+    with a TD/TDA option, else the last route with a '/' or a job word. Every line that starts with '#' begins a
+    route, read up to the next such line by gaussian-parse-output's parse_route_cards (a 70-character echo line goes
+    on in the next line without a space, an archive line ends at its backslash, spaces normalised)."""
     lines = text.splitlines()
+    starts = [i for i, line in enumerate(lines) if line.lstrip().startswith("#")]
     candidates: List[str] = []
     td_candidates: List[str] = []
-    for i, line in enumerate(lines):
-        if not line.lstrip().startswith("#"):
-            continue
-        block = [line]
-        depth = line.count("(") - line.count(")")
-        j = i + 1
-        while j < len(lines):
-            nxt = lines[j]
-            if not nxt.strip():
-                break
-            if nxt.lstrip().startswith("#"):
-                break
-            if re.match(r"\s*\d+/", nxt):
-                break
-            if depth <= 0 and re.match(r"\s*-{5,}\s*$", nxt):
-                break
-            block.append(nxt)
-            depth += nxt.count("(") - nxt.count(")")
-            j += 1
-        route = join_route_echo(block)
-        body = strip_route_prefix(route)
+    for start, end in zip(starts, starts[1:] + [len(lines)]):
+        body = strip_route_hash(parse_output.parse_route_cards(lines[start:end])[0])
         if re.match(r"^\d+/", body):
             continue
         normalized = "# " + body
@@ -172,10 +136,11 @@ def extract_route(text: str) -> Optional[str]:
         return td_candidates[-1]
     return candidates[-1] if candidates else None
 
+
 def detect_job_type(route: Optional[str]) -> Tuple[str, Optional[str], str]:
     if not route:
         return "unknown", None, "unknown"
-    body = strip_route_prefix(route).lower()
+    body = strip_route_hash(route).lower()
     td_keyword = "TDA" if re.search(r"\btda\s*(=|\()", body) else ("TD" if re.search(r"\btd\s*(=|\()", body) else None)
     has_opt = bool(re.search(r"\bopt\b|\boptfreq\b", body))
     has_freq = bool(re.search(r"\bfreq\b|\boptfreq\b", body))
@@ -423,7 +388,7 @@ def gs_reference_energy(text: str) -> Tuple[Optional[float], List[str]]:
     route without 'Optimization completed'."""
     scf = parse_output.parse_scf_energies(text)
     route = extract_route(text)
-    has_opt = bool(route and re.search(r"\bopt\b|\boptfreq\b", strip_route_prefix(route).lower()))
+    has_opt = bool(route and re.search(r"\bopt\b|\boptfreq\b", strip_route_hash(route).lower()))
     unfinished = has_opt and not parse_output.parse_optimization(text)["optimization_completed"]
     return (scf[-1]["energy_hartree"] if scf else None), ([GS_OPT_NOT_DONE] if unfinished else [])
 
@@ -432,7 +397,7 @@ def parse_td_root_from_route(route: Optional[str]) -> Tuple[Optional[str], Optio
     """Infer requested family and Root=N from a TD/TDA route."""
     if not route:
         return None, None
-    body = strip_route_prefix(route)
+    body = strip_route_hash(route)
     m = re.search(r"\b(?:td|tda)\s*(?:=\s*)?\(([^)]*)\)", body, flags=re.IGNORECASE)
     opts = m.group(1) if m else body
     family: Optional[str] = None
