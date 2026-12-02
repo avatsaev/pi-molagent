@@ -1,8 +1,8 @@
 # gaussian-scan — modes, defaults, messages
 
 Source: `scripts/scan_workflow.py`; every case below ran in `test_folder/gaussian-scan` (DME xyz, its Gaussian
-input and log, a DME dimer; 19 of the user's Gaussian inputs and 20 of their logs; made-up inputs for each block,
-label and Link 0 form).
+input and log, a DME dimer; 34 of the user's Gaussian inputs, the 21 with their own ModRedundant lines among them,
+and 20 of their logs; made-up inputs for each block, label, Link 0 form, second job and counterpoise form).
 
 ## Scan specification per mode
 
@@ -40,7 +40,7 @@ radii (`lib/check_contacts.py`, 0.85 A for an element it does not list) are join
 | source | route | charge, multiplicity | atoms |
 |---|---|---|---|
 | `.xyz` (first frame) | `--method` and `--basis` required | `0 1`, else `--charge`, `--multiplicity` | molio's elements |
-| `.com`, `.gjf`, `.gau`, `.inp` | its route, unless `--method` and `--basis` (both) | the file's charge line; a counterpoise line `0 1 0 1 0 1`: its first pair | each label as written (`C1`, `H(Iso=2)`, `Bq`); masses and radii of its element |
+| `.com`, `.gjf`, `.gau`, `.inp` | its route, unless `--method` and `--basis` (both) | the file's charge line; a counterpoise job: the whole line (Counterpoise below) | each label as written (`C1`, `H(Iso=2)`, `C(Fragment=1)`, `Bq`); masses and radii of its element |
 | `.log`, `.out` (last geometry, as given: Input, else Z-Matrix, else Standard orientation) | its first route card, as Gaussian printed it (lines of 70 characters joined, ended at a backslash) | its first charge line (a counterpoise log: the whole system) | molio's elements |
 
 The method/basis word of a route is the first word `method/basis`, the method with or without options in
@@ -53,8 +53,24 @@ basis, solvent, dielectric, basis/ECP blocks, tuned-omega IOPs.
 
 The text after the coordinates of each input: the source's and the template's blocks in their order, the scan, GIC
 or constraint lines before the first basis/ECP block (a block with `****` or an `El 0` line), the `SCRF=Read`
-blocks last (a block with an `Eps=`, `EpsInf=` or `Solvent...=` line), one blank line between blocks. A source's
-own ModRedundant lines stay before the new scan lines: Gaussian reads those (Limits).
+blocks last (a block with an `Eps=`, `EpsInf=` or `Solvent...=` line), one blank line between blocks. Left out of
+the source and the template, each with a note (Summary notes):
+
+| left out | what counts |
+|---|---|
+| a block made only of ModRedundant lines (Gaussian would read it instead of the scan lines) | every line `[type] atoms [value] [action [numbers]]`: a type `B` `A` `D` `L` `X` with 2, 3, 4, 4 (the last may be `-1`), 1 atoms, or atoms `1`-`4` without a type; atoms are numbers from 1 or `*`; an action `A` `F` `B` `K` `R` `D`, `H` and one number, `S` steps and step; any case; at least one line with a type, an action or a `*` (`B 66 39 S 30 0.2`, `* * * * F`, `d 2 5 6 9 s 36 10.0`, `1 B`) |
+| everything from a `--Link1--` line on (a second job) | the line in any case, with spaces around it |
+
+Every other block stays as it is: connectivity, basis/ECP (shell lines `S 3 1.00`, `D 1 1.00` too), `SCRF=Read`,
+GIC lines (`R1 = B(1,2)`), a block of numbers only (`1 2 1.4714`), a block that mixes ModRedundant lines with other
+lines. A line to keep: give it again with `--scan-line` or `--constraint-line`.
+
+Counterpoise: a `.com` source with `Counterpoise=N` (or `Counter=N`) in the job's route and a charge line of the
+system and each fragment (`0 1 0 1 0 1`): every input keeps `Counterpoise=N`, the whole charge line and the atom
+labels (`C(Fragment=1)`); the same with `--extra-keyword Counterpoise=N`. It stops on `--charge`/`--multiplicity`
+other than the system's pair (change the source's charge line instead) and on fragment numbers after the coordinates
+(`C 0.0 0.0 0.0 1`: write `C(Fragment=1) 0.0 0.0 0.0`). A source with one charge pair keeps it; with a template
+without Counterpoise the job has none: one pair.
 
 Solvent: gas phase by default; `--solvent toluene --scrf-model IEFPCM`; a dielectric `--scrf-model IEFPCM
 --eps 3.0` writes `SCRF=(model,Read)` and an `Eps=` line after the scan, GIC and constraint lines.
@@ -82,6 +98,9 @@ Solvent: gas phase by default; `--solvent toluene --scrf-model IEFPCM`; a dielec
 | `replaced existing job keyword option(s): ...` | `Opt(...)`, `Freq(...)` or `Scan(...)` options of the source were dropped; give one back with `--extra-keyword` |
 | `com-vector requested but atomic masses are missing for ...; using centroid-vector instead.` | a dummy atom has no mass |
 | `Automatic centroid/COM GIC generation is experimental.` | read `BASE_auto_gic_definition.txt` before running |
+| `<file>: left out its own ModRedundant lines (Gaussian would read them, not the scan lines): <lines>` | the source's or template's ModRedundant block is not in the inputs; give a line to keep with `--scan-line` or `--constraint-line` |
+| `<file>: left out everything from line <n> ('--Link1--', a second job) on.` | only the first job's route and blocks are used |
+| `Counterpoise kept: every input has the whole charge line of <file>, '<line>' (the system, then each fragment), and its atom labels as written.` | every point is a counterpoise job (Gaussian runs the system and each fragment) |
 
 ## Errors (`ERROR: <text>`, exit 1)
 
@@ -106,3 +125,5 @@ Solvent: gas phase by default; `--solvent toluene --scrf-model IEFPCM`; a dielec
 | `Missing atomic masses for: …`, `Cannot build mass-center GIC; missing atomic masses for: …` | a dummy atom with `--direction com-vector` or `--gic-center mass` |
 | `%mem/%nprocshared: give --mem and --nprocshared (not given, and the starting file has none).` | no `--mem` / `--nprocshared` and no `%mem` / `%nprocshared` in the template or the input (an `.xyz`) |
 | `Refusing to overwrite existing file <path>. Use --force to overwrite.` | files of an earlier run |
+| `<file> is a counterpoise input (charge line '<line>': the system, then each fragment): --charge/--multiplicity would change the system's pair only; …` | `--charge` or `--multiplicity` with a counterpoise source: change its charge line instead |
+| `<file>: a counterpoise job with the fragment numbers after the coordinates ('<line>'): give each atom its fragment in the label, e.g. C(Fragment=1), and run again.` | the fragment as a number after `x y z`: write it as a label option |

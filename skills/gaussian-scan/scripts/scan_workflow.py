@@ -9,9 +9,11 @@ user are preferred; detected ones are a proposal and need --confirm-fragments; g
 connectivity block of one line per atom.
 
 A .xyz is read by molio; a Gaussian input by gaussian-input-builder's read_gaussian_input (its atoms by molio, each
-label as written, the element for masses and radii); a log by molio (the last geometry as given, its first charge
-line) and gaussian-parse-output (the first route card, Link 0). Every input is written by gaussian_input.com_text.
-%mem and %nprocshared: the user's, else the template's, then the source's; none: --write stops."""
+label as written, the element for masses and radii; the blocks after the coordinates without the text from a
+'--Link1--' line on and without a block of ModRedundant lines only, each named in a note; a counterpoise input's whole
+charge line); a log by molio (the last geometry as given, its first charge line) and gaussian-parse-output (the first
+route card, Link 0). Every input is written by gaussian_input.com_text. %mem and %nprocshared: the user's, else the
+template's, then the source's; none: --write stops."""
 
 from __future__ import annotations
 
@@ -35,8 +37,8 @@ import molio  # noqa: E402
 from molio import elements, fmt_qc, fmt_xyz  # noqa: E402
 from check_contacts import COVALENT  # noqa: E402  (covalent radii, angstrom)
 from gaussian_input import (  # noqa: E402  (gaussian-input-builder: the text of a Gaussian input)
-    com_text, contains_basis_block, extract_scrf_read_blocks, input_atoms, link0_lines, normalize_route_prefix, read_gaussian_input,
-    remove_job_tokens, resources, split_post_blocks, split_route_tokens, strip_route_hash)
+    GaussianInput, com_text, contains_basis_block, extract_scrf_read_blocks, input_atoms, link0_lines, normalize_route_prefix,
+    read_gaussian_input, remove_job_tokens, resources, split_post_blocks, split_route_tokens, strip_route_hash)
 from parse_output import parse_link0, parse_route_cards  # noqa: E402  (gaussian-parse-output: the log)
 
 
@@ -65,6 +67,9 @@ class MoleculeData:
     route: str = ""
     link0: Dict[str, str] = field(default_factory=dict)
     post_text: str = ""
+    fragment_pairs: List[Tuple[int, int]] = field(default_factory=list)  # a counterpoise charge line after its first pair
+    fragment_columns: List[str] = field(default_factory=list)  # atom lines with a number after the coordinates
+    notes: List[str] = field(default_factory=list)  # what reading left out
 
 
 @dataclass
@@ -193,29 +198,138 @@ def remove_geom_connectivity(route_body: str) -> str:
     return normalize_route_prefix(" ".join(kept))
 
 
+def route_has_counterpoise(route: str) -> bool:
+    """True when a route word is Counterpoise=N (Gaussian also reads it shortened down to Counter=N)."""
+    return any(re.fullmatch(r"counter(?:p(?:o(?:i(?:se?)?)?)?)?", _route_keyword_name(t)) for t in split_route_tokens(route))
+
+
 CHARGE_LINE = re.compile(r"^\s*([-+]?\d+)\s+(\d+)(?:\s+.*)?$")  # also a counterpoise line: the whole system first
+PAIRS_LINE = re.compile(r"\s*[-+]?\d+\s+[1-9]\d*(?:\s+[-+]?\d+\s+[1-9]\d*)+\s*")  # the system, then each fragment
+LINK1 = re.compile(r"\s*--link1--\s*", re.IGNORECASE)
+
+# Gaussian's ModRedundant line: [Type] N1 [N2 [N3 [N4]]] [value] [Action [params]] [[min] max]
+MODRED_TYPES = {"X": 1, "B": 2, "A": 3, "D": 4, "L": 4}  # L: the 4th atom may be -1
+MODRED_ACTIONS = {"A": 0, "F": 0, "B": 0, "K": 0, "R": 0, "D": 0, "H": 1, "S": 2}
+_MODRED_ATOM = re.compile(r"[1-9]\d*|\*")
+_MODRED_NUM = re.compile(r"(?:\+=|=)?[-+]?(?:\d+\.?\d*|\.\d+)(?:[EeDd][-+]?\d+)?")
+
+
+def modredundant_line(line: str) -> Optional[bool]:
+    """A ModRedundant line of Gaussian's syntax: True when it names a type, an action or a '*' wildcard; False for
+    atom numbers and a value only (a connectivity or basis line may look the same); None for any other line."""
+    t = line.split()
+    typ = t[0].upper() if t and t[0].upper() in MODRED_TYPES else None
+    if typ:
+        n = MODRED_TYPES[typ]
+        atoms = t[1:1 + n]
+        if len(atoms) != n or not all(_MODRED_ATOM.fullmatch(a) or (typ == "L" and k == 3 and a == "-1")
+                                      for k, a in enumerate(atoms)):
+            return None
+        i = 1 + n
+    else:
+        i = 0
+        while i < len(t) and i < 4 and _MODRED_ATOM.fullmatch(t[i]):
+            i += 1
+        if i == 0:
+            return None
+    explicit = bool(typ) or "*" in t[:i]
+    if i < len(t) and _MODRED_NUM.fullmatch(t[i]):
+        i += 1
+    if i < len(t):
+        act = t[i].upper()
+        if act not in MODRED_ACTIONS:
+            return None
+        params, rest = t[i + 1:i + 1 + MODRED_ACTIONS[act]], t[i + 1 + MODRED_ACTIONS[act]:]
+        if len(params) != MODRED_ACTIONS[act] or len(rest) > 2 or not all(_MODRED_NUM.fullmatch(p) for p in params + rest):
+            return None
+        if act == "S" and not params[0].isdigit():
+            return None
+        explicit = True
+    return explicit
+
+
+def source_blocks(ginp: GaussianInput, path: Path, notes: List[str]) -> List[str]:
+    """The blocks after the coordinates of a Gaussian input for this job: the text from a '--Link1--' line on (a
+    second job) and every block made only of ModRedundant lines (Gaussian would read it instead of the scan lines)
+    left out, each with a note; the other blocks as read_gaussian_input gives them."""
+    blocks = list(ginp.post_blocks)
+    k = next((i for i, ln in enumerate(ginp.raw_lines) if LINK1.fullmatch(ln)), None)
+    if k is not None:
+        notes.append(f"{path}: left out everything from line {k + 1} ('--Link1--', a second job) on.")
+        if any(LINK1.fullmatch(c) for c in ginp.coordinates):
+            blocks = []
+        for b, block in enumerate(blocks):
+            lines = block.splitlines()
+            j = next((i for i, ln in enumerate(lines) if LINK1.fullmatch(ln)), None)
+            if j is not None:
+                blocks = blocks[:b] + (["\n".join(lines[:j]).strip()] if any(ln.strip() for ln in lines[:j]) else [])
+                break
+    kept, dropped = [], []
+    for block in blocks:
+        kinds = [modredundant_line(ln) for ln in block.splitlines() if ln.strip()]
+        if kinds and None not in kinds and any(kinds):
+            dropped += [ln.strip() for ln in block.splitlines() if ln.strip()]
+        else:
+            kept.append(block)
+    if dropped:
+        notes.append(f"{path}: left out its own ModRedundant lines (Gaussian would read them, not the scan lines): "
+                     + "; ".join(dropped))
+    return kept
+
+
+def _is_float(text: str) -> bool:
+    try:
+        float(text)
+        return True
+    except ValueError:
+        return False
+
+
+def fragment_column_lines(atom_lines: Sequence[str]) -> List[str]:
+    """The atom lines with a whole number after their coordinates (a counterpoise input's fragment number), the line
+    split as molio splits it: the label, a freeze flag (0, -1, -2, -3) or none, x y z."""
+    out = []
+    for line in atom_lines:
+        p = re.sub(r",(?![^()]*\))", " ", line).split()
+        while len(p) > 1 and p[1].startswith("(") and ")" not in p[0]:
+            p[0:2] = [p[0] + p[1]]
+        rest = p[1:]
+        flagged = len(rest) >= 4 and rest[0] in ("0", "-1", "-2", "-3") and all(_is_float(v) for v in rest[1:4])
+        tail = rest[4:] if flagged else rest[3:]
+        if tail and re.fullmatch(r"[-+]?\d+", tail[0]):
+            out.append(line.strip())
+    return out
 
 
 def parse_gaussian_input(path: Path) -> MoleculeData:
-    """A Gaussian input (gaussian-input-builder's read_gaussian_input): route, Link 0, charge and multiplicity, the
-    atoms (labels as written; molio's elements) and the blocks after them, one blank line apart."""
+    """A Gaussian input (gaussian-input-builder's read_gaussian_input): route, Link 0, charge and multiplicity (a
+    counterpoise line: the system's pair, then the fragments'), the atoms (labels as written; molio's elements) and
+    the blocks after them that source_blocks keeps, one blank line apart."""
     try:
         ginp = read_gaussian_input(path)
     except ValueError:
         raise ValueError(f"No Gaussian route section found in {path}.")
     cm = ginp.charge_mult
+    pairs: List[Tuple[int, int]] = []
+    atom_lines = ginp.coordinates
     if cm is None and ginp.coordinates:
         m = CHARGE_LINE.match(ginp.coordinates[0])
         if m:
             cm = (int(m.group(1)), int(m.group(2)))
+            atom_lines = ginp.coordinates[1:]
+        if PAIRS_LINE.fullmatch(ginp.coordinates[0]):
+            v = [int(x) for x in ginp.coordinates[0].split()]
+            pairs = [(v[i], v[i + 1]) for i in range(2, len(v), 2)]
     if cm is None:
         raise ValueError(f"Could not find charge/multiplicity line in {path}.")
     labelled = input_atoms(ginp)
     els = [a.el for a in fmt_qc.read_gaussian_input("\n".join(ginp.raw_lines), 1, str(path)).atoms]
     atoms = [Atom(lab, x, y, z, k, el if el != elements.DUMMY else lab)
              for k, ((lab, x, y, z), el) in enumerate(zip(labelled, els), 1)]
-    return MoleculeData(sanitize_name(path.stem), atoms, cm[0], cm[1], ginp.route, dict(ginp.link0),
-                        "\n\n".join(ginp.post_blocks))
+    notes: List[str] = []
+    post = "\n\n".join(source_blocks(ginp, path, notes))
+    return MoleculeData(sanitize_name(path.stem), atoms, cm[0], cm[1], ginp.route, dict(ginp.link0), post, pairs,
+                        fragment_column_lines(atom_lines[:len(atoms)]), notes)
 
 
 def parse_xyz(path: Path) -> MoleculeData:
@@ -561,14 +675,24 @@ def ensure_can_write(path: Path, force: bool) -> None:
         raise FileExistsError(f"Refusing to overwrite existing file {path}. Use --force to overwrite.")
 
 
+def charge_line(mol: MoleculeData, route: str) -> Tuple[object, object]:
+    """Charge and multiplicity as com_text writes them ('<charge> <multiplicity>'): a counterpoise job (Counterpoise in
+    the route) of a source with fragment pairs gets the whole line, the system's pair, then each fragment's."""
+    if mol.fragment_pairs and route_has_counterpoise(route):
+        values = [v for pair in [(mol.charge, mol.multiplicity)] + mol.fragment_pairs for v in pair]
+        return " ".join(str(v) for v in values[:-1]), values[-1]
+    return mol.charge, mol.multiplicity
+
+
 def write_gaussian_input(path: Path, mol: MoleculeData, route: str, title: str, chk_name: Optional[str], mem: str,
                          nproc: str, post_text: str = "", force: bool = False) -> None:
-    """One input by gaussian_input.com_text: %chk, %mem, %nprocshared, the route, title, charge and multiplicity, the
-    atoms, the text after them."""
+    """One input by gaussian_input.com_text: %chk, %mem, %nprocshared, the route, title, charge and multiplicity
+    (charge_line), the atoms, the text after them."""
     ensure_can_write(path, force)
     atoms = [(a.symbol, a.x, a.y, a.z) for a in mol.atoms]
-    path.write_text(com_text(link0_lines(None, chk_name, mem, nproc), normalize_route_prefix(route), title, mol.charge,
-                             mol.multiplicity, atoms, [post_text]), encoding="utf-8")
+    charge, mult = charge_line(mol, route)
+    path.write_text(com_text(link0_lines(None, chk_name, mem, nproc), normalize_route_prefix(route), title, charge,
+                             mult, atoms, [post_text]), encoding="utf-8")
 
 
 def parse_coord_spec(item: str) -> str:
@@ -634,7 +758,7 @@ def displaced_molecule(mol: MoleculeData, moving_indices: Sequence[int], directi
             atoms.append(Atom(a.symbol, a.x + direction[0]*displacement, a.y + direction[1]*displacement, a.z + direction[2]*displacement, a.index, a.element))
         else:
             atoms.append(Atom(a.symbol, a.x, a.y, a.z, a.index, a.element))
-    return MoleculeData(name, atoms, mol.charge, mol.multiplicity, mol.route, mol.link0, mol.post_text)
+    return MoleculeData(name, atoms, mol.charge, mol.multiplicity, mol.route, mol.link0, mol.post_text, mol.fragment_pairs)
 
 
 def build_gic_center_lines(label: str, indices: Sequence[int], mode: str, mol: MoleculeData) -> List[str]:
@@ -820,6 +944,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         raise ValueError("--coord/--scan-line are not used in auto-gic-relaxed. The GIC scan line is generated automatically.")
 
     mol = read_molecule(args.input)
+    source_pair = (mol.charge, mol.multiplicity)
     if args.charge is not None:
         mol.charge = args.charge
     if args.multiplicity is not None:
@@ -840,7 +965,20 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     base = sanitize_name(args.output_prefix or f"{mol.name}_{args.scan_mode}")
     summary_path = Path(args.summary or f"{base}_scan_workflow_summary.txt")
     manifest_path = Path(args.manifest_json or f"{base}_scan_manifest.json")
-    notes: List[str] = []
+    notes: List[str] = list(mol.notes) + (template.notes if template else [])
+    if route_has_counterpoise(base_route) or any(route_has_counterpoise(k) for k in args.extra_keyword):
+        if mol.fragment_columns:
+            raise ValueError(f"{args.input}: a counterpoise job with the fragment numbers after the coordinates "
+                             f"('{mol.fragment_columns[0]}'): give each atom its fragment in the label, e.g. "
+                             f"C(Fragment=1), and run again.")
+        if mol.fragment_pairs:
+            line = " ".join(str(v) for pair in [source_pair] + mol.fragment_pairs for v in pair)
+            if (mol.charge, mol.multiplicity) != source_pair:
+                raise ValueError(f"{args.input} is a counterpoise input (charge line '{line}': the system, then each "
+                                 f"fragment): --charge/--multiplicity would change the system's pair only; change "
+                                 f"the charge line of {args.input} instead.")
+            notes.append(f"Counterpoise kept: every input has the whole charge line of {args.input}, '{line}' (the "
+                         f"system, then each fragment), and its atom labels as written.")
 
     fixed, moving, all_frags = prepare_fragments(args, mol, notes)
 

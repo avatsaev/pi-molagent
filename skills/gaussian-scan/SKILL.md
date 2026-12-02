@@ -63,7 +63,7 @@ Writes one or many Gaussian `.com` scan inputs, `BASE_scan_workflow_summary.txt`
 | `ERROR: external-rigid with a non-SP job is not allowed by default …` (exit 1) | `--job sp`, or `external-relaxed`; `--force` only when the user asks for it |
 | `ERROR: No method/basis found in source route …`, `Both --method and --basis are required …` (exit 1) | step 3 |
 | any other `ERROR: <text>` (exit 1) | `references/modes.md`, Errors: fix the flag or the file it names; a defect of a written `.com` is fixed by running the script again |
-| summary note `removed geom=connectivity`, `removed dangling connectivity block`, `replaced existing job keyword option(s)`, `com-vector requested but atomic masses are missing`, `Automatic centroid/COM GIC generation is experimental.` | tell the user (`references/modes.md`, Summary notes) |
+| summary note `removed geom=connectivity`, `removed dangling connectivity block`, `replaced existing job keyword option(s)`, `com-vector requested but atomic masses are missing`, `Automatic centroid/COM GIC generation is experimental.`, `left out its own ModRedundant lines`, `left out everything from line`, `Counterpoise kept` | tell the user (`references/modes.md`, Summary notes) |
 | a log that is missing or did not end normally (step 11) | STOP; report the failed points and their error; no point is interpolated |
 
 ## Options
@@ -105,8 +105,8 @@ Writes one or many Gaussian `.com` scan inputs, `BASE_scan_workflow_summary.txt`
 |---|---|
 | run or submit Gaussian; read a finished scan | the user's batch job; gaussian-scan-analysis |
 | 4 or more simultaneous `S` coordinates; a Z-matrix input | nested jobs; a Cartesian `.xyz` or `.com` |
-| a source or template with its own ModRedundant lines after the coordinates (Gaussian reads those, not the new scan) | an `.xyz`, a log, or a `.com` without them |
-| a source `.com` holding a second job (a Link1 section); a counterpoise source (`Counterpoise=` in its route) | a `.com` of one job; a source without Counterpoise |
+| a source's or template's block of GIC lines, or of ModRedundant atom numbers and values only (`1 2 1.4714`): it stays, and Gaussian reads it instead of the scan | a `.com` without that block, an `.xyz` or a log |
+| a counterpoise log, or a counterpoise template with another input (one charge pair, no fragments); a `Guess=Fragment` source (its first charge pair only) | a counterpoise `.com` with `(Fragment=k)` labels as `--input` |
 | fragments of close-contact or pi-stacked dimers found automatically | `--fragment-fixed` and `--fragment-moving` from the user |
 | a single point, an optimization, a frequency job; an interaction energy at fixed geometries | gaussian-sp; gaussian-freq; gaussian-deltae |
 | torsion parameters fitted to the scan | dihedral-fit-pipeline |

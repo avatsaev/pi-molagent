@@ -3,7 +3,8 @@
 Source: `scripts/scan_analysis.py`; every case ran in `test_folder/gaussian-scan-analysis` (the user's 22
 relaxed-scan logs and 6 other logs, an external scan whose points are 5 of the user's logs, gaussian-scan's relaxed
 manifest, an external-rigid DME-dimer scan with made-up single-point logs carrying counterpoise, frequency and
-thermochemistry lines, fragment manifests, made-up logs for each termination and optimization case). The SCF
+thermochemistry lines, fragment manifests, made-up logs for each termination and optimization case; counterpoise
+logs: Gaussian's own counterpoise test logs and made-up scans in their layout, in `test_folder/gaussian-scan`). The SCF
 energies, termination, optimization flags, frequencies and thermochemistry are read by gaussian-parse-output, the
 geometries by molio.
 
@@ -11,8 +12,8 @@ geometries by molio.
 
 | source | points |
 |---|---|
-| one log (`--log`, or a manifest of `relaxed`, `rigid-gaussian`, `gic-relaxed`, `auto-gic-relaxed`) | the last SCF energy before each `Optimization completed` / `Stationary point found` (else every SCF energy, with a warning); the geometry is the last orientation block before that marker, as molio reads it: Input orientation, else Z-Matrix, else Standard |
-| a manifest of `external-rigid`, `external-relaxed` | one log per job (`expected_output_file`, found next to the manifest, then in the working directory, then as `input_file` with `.log` / `.out`): its last SCF energy, its last geometry |
+| one log (`--log`, or a manifest of `relaxed`, `rigid-gaussian`, `gic-relaxed`, `auto-gic-relaxed`) | the last SCF energy (a counterpoise job: the full system's, below) before each `Optimization completed` / `Stationary point found` (else every such SCF energy, with a warning); the geometry is the last orientation block before that marker, as molio reads it: Input orientation, else Z-Matrix, else Standard |
+| a manifest of `external-rigid`, `external-relaxed` | one log per job (`expected_output_file`, found next to the manifest, then in the working directory, then as `input_file` with `.log` / `.out`): its last SCF energy (a counterpoise job: the full system's), its last geometry |
 
 The `coordinate` column of a one-log ModRedundant scan is the start value Gaussian prints for the first scanned
 coordinate (Initial Parameters, `Scan`) plus `i` times the step of its `S` line (DME `D 2 5 6 9 S 36 10.0`:
@@ -28,6 +29,12 @@ error or the SCF failed, `NA` when the log holds no optimization.
 
 Frequencies of a one-log scan go to each point when the log has one frequency block per point, else only the last
 point carries them. Thermochemistry needs `Opt Freq` points; counterpoise needs `Counterpoise=` jobs.
+
+A counterpoise job prints, per geometry, the full system's SCF energy (after `Counterpoise: doing full-system
+calculation.`), one per fragment calculation, then `Counterpoise corrected energy` and `BSSE energy`. A point's `E_Ha`
+is the full system's SCF energy (the uncorrected energy); the counterpoise table (`cp_corrected_Ha`, `bsse_Ha`) holds
+the values printed after it, per point of a one-log scan too. `raw_interaction_Ha` stays `NA` for a Gaussian 16 log
+(it prints the raw complexation energy in kcal/mole only).
 
 ## Defaults
 

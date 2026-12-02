@@ -6,7 +6,8 @@ read keeps its row, its missing values NA. It never runs Gaussian.
 
 The SCF energies, termination, optimization flags, frequencies and thermochemistry of a log are read by
 gaussian-parse-output, every geometry by molio (as given: Input, else Z-Matrix, else Standard orientation); the
-scan's own parts (the points of a one-log scan, its scan line, frequency blocks per point, counterpoise lines) here."""
+scan's own parts (the points of a one-log scan, its scan line, frequency blocks per point, counterpoise lines, the
+full system's SCF energy of a counterpoise job, not its fragments') here."""
 
 from __future__ import annotations
 
@@ -171,15 +172,31 @@ def parse_scf_energies(text: str) -> List[float]:
     return [d["energy_hartree"] for d in parse_output.parse_scf_energies(text)]
 
 
-def parse_stationary_point_energies(text: str) -> List[float]:
-    """The last SCF energy before each optimization marker ('Optimization completed', 'Stationary point found') of a
-    one-log scan, an energy used by two markers counted once."""
-    lines = text.splitlines()
-    energies = [(i, e) for i, ln in enumerate(lines) if "SCF Done" in ln for e in parse_scf_energies(ln)]
+def system_scf_energies(lines: Sequence[str]) -> List[Tuple[int, float]]:
+    """(line index, energy) of every SCF energy of the whole system, in order. A counterpoise job prints one SCF
+    energy after 'Counterpoise: doing full-system calculation.', then one per fragment calculation ('Counterpoise:
+    doing calculation for fragment ...'): the fragments' are left out, up to the 'Counterpoise corrected energy' line
+    or the next job step. A log without counterpoise: every SCF energy."""
+    out: List[Tuple[int, float]] = []
+    fragment = False
+    for i, ln in enumerate(lines):
+        if "Counterpoise: doing" in ln:
+            fragment = "doing full-system calculation" not in ln  # a fragment's line names 'the basis set of the full-system'
+        elif "Counterpoise corrected energy" in ln or "Proceeding to internal job step" in ln or "Entering Gaussian System" in ln:
+            fragment = False
+        elif "SCF Done" in ln and not fragment:
+            out.extend((i, e) for e in parse_scf_energies(ln))
+    return out
+
+
+def stationary_point_lines(lines: Sequence[str]) -> List[Tuple[int, float]]:
+    """(line index, energy) of the last system SCF energy before each optimization marker ('Optimization completed',
+    'Stationary point found') of a one-log scan, an energy used by two markers counted once."""
+    energies = system_scf_energies(lines)
     if not energies:
         return []
     starts = [i for i, _ in energies]
-    out: List[float] = []
+    out: List[Tuple[int, float]] = []
     last_line_used: Optional[int] = None
     for si in (i for i, ln in enumerate(lines) if re.search(r"Stationary point found|Optimization completed", ln, re.I)):
         k = bisect.bisect_left(starts, si)
@@ -187,8 +204,25 @@ def parse_stationary_point_energies(text: str) -> List[float]:
             line_no, e = energies[k - 1]
             if last_line_used == line_no:
                 continue
-            out.append(e)
+            out.append((line_no, e))
             last_line_used = line_no
+    return out
+
+
+def parse_stationary_point_energies(text: str) -> List[float]:
+    """The energies of stationary_point_lines."""
+    return [e for _, e in stationary_point_lines(text.splitlines())]
+
+
+def counterpoise_per_point(lines: Sequence[str], energy_lines: Sequence[int]) -> List[Dict[str, Optional[float]]]:
+    """The counterpoise values of each point of a one-log scan (parse_counterpoise): those printed after the point's
+    system SCF energy and before the next one (a counterpoise job prints them after its fragment calculations)."""
+    starts = [i for i, _ in system_scf_energies(lines)]
+    out = []
+    for line_no in energy_lines:
+        k = bisect.bisect_right(starts, line_no)
+        end = starts[k] if k < len(starts) else len(lines)
+        out.append(parse_counterpoise("\n".join(lines[line_no:end])))
     return out
 
 
@@ -295,7 +329,7 @@ def parse_gaussian_point(path: Path, scan_index: int, coordinate_value: Optional
     if not path.exists():
         return PointResult(scan_index, coordinate_value, coordinate_value, None, input_file, str(path), False, False, None, warnings=["Output file not found."])
     text = path.read_text(encoding="utf-8", errors="replace")
-    scfs = parse_scf_energies(text)
+    scfs = [e for _, e in system_scf_energies(text.splitlines())]
     thermo = parse_thermochemistry(text)
     n_imag, lowest_freq = parse_frequencies(text)
     cp = parse_counterpoise(text)
@@ -344,8 +378,14 @@ def parse_single_gaussian_scan_log(log_path: Path, manifest: Dict[str, object], 
     if not log_path.exists():
         return [parse_gaussian_point(log_path, 0, coord_values[0] if coord_values else None, str(log_path.with_suffix(".com")))]
     text = log_path.read_text(encoding="utf-8", errors="replace")
-    stationary = parse_stationary_point_energies(text)
-    energies = stationary or parse_scf_energies(text)
+    lines = text.splitlines()
+    stationary_at = stationary_point_lines(lines)
+    stationary = [e for _, e in stationary_at]
+    energy_at = stationary_at or system_scf_energies(lines)
+    energies = [e for _, e in energy_at]
+    no_cp: Dict[str, Optional[float]] = {"cp_corrected_hartree": None, "bsse_hartree": None, "raw_hartree": None}
+    cps = (counterpoise_per_point(lines, [i for i, _ in energy_at]) if "Counterpoise corrected energy" in text
+           else [no_cp] * len(energies))
     normal = ended_normally(text)
     geom = final_geometry_from_text(text)
     point_geometries = parse_completed_scan_point_geometries(text)
@@ -403,6 +443,9 @@ def parse_single_gaussian_scan_log(log_path: Path, manifest: Dict[str, object], 
             output_found=True,
             normal_termination=normal,
             scf_energy_hartree=e,
+            cp_raw_hartree=cps[idx]["raw_hartree"],
+            cp_corrected_hartree=cps[idx]["cp_corrected_hartree"],
+            bsse_hartree=cps[idx]["bsse_hartree"],
             n_imaginary=n_imag,
             lowest_frequency_cm1=lowest,
             converged_opt=True if stationary else None,
