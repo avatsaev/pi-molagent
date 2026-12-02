@@ -231,7 +231,10 @@ def parse_solvation(route: Optional[str], text: str) -> Dict[str, Optional[str]]
 
 
 def parse_charge_multiplicity(text: str) -> Tuple[Optional[int], Optional[int]]:
-    matches = all_matches(r"Charge\s*=\s*([-+]?\d+)\s+Multiplicity\s*=\s*(\d+)", text, flags=re.IGNORECASE)
+    """The last charge and multiplicity line of the log; in a counterpoise log the whole system's ("in
+    supermolecule"), not a fragment's."""
+    matches = [m for m in all_matches(r"Charge\s*=\s*([-+]?\d+)\s+Multiplicity\s*=\s*(\d+)([^\n]*)", text, flags=re.IGNORECASE)
+               if "in fragment" not in m.group(3).lower()]
     if matches:
         return int(matches[-1].group(1)), int(matches[-1].group(2))
     # Some outputs may print the input charge/multiplicity line as bare integers; do not guess from that here.

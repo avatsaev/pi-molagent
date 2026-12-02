@@ -95,6 +95,16 @@ try {
     const d = JSON.parse(readFileSync(join(tmp, "nb.json"), "utf8"));
     assert(d.basis === "6-31G(d,p)", `basis ${d.basis}`);
   });
+  check("gaussian-parse-output-8", "113d: a counterpoise log gives the whole system's charge and multiplicity ('in supermolecule'), not the last fragment's", () => {
+    writeFileSync(join(tmp, "cp.log"), [" Entering Gaussian System", " " + "-".repeat(30), " #P B3LYP/6-31G(d) Counterpoise=2", " " + "-".repeat(30),
+      " Charge =  0 Multiplicity = 1 in supermolecule", " Charge =  1 Multiplicity = 2 in fragment      1.",
+      " Charge = -1 Multiplicity = 2 in fragment      2.", " SCF Done:  E(RB3LYP) =  -152.8000000000     A.U. after   12 cycles",
+      " Normal termination of Gaussian 16 at Mon Dec  1 00:00:00 2026.", ""].join("\n"));
+    const r = run("bash", ["-c", `cd "${tmp}" && python3 -B "${S}" cp.log --json-output cp.json --no-summary-file --quiet`]);
+    assert(r.code === 0, `exit ${r.code} ${r.err.trim()}`);
+    const d = JSON.parse(readFileSync(join(tmp, "cp.json"), "utf8"));
+    assert(d.charge === 0 && d.multiplicity === 1, `charge ${d.charge}, multiplicity ${d.multiplicity}`);
+  });
 } finally {
   report();
 }
