@@ -10,7 +10,8 @@
 #   1 — binary not found; error message printed to stderr
 #
 # Requires: $MOLAGENT_EFFECTIVE_CONFIG to point to the effective config JSON.
-# Falls back to PATH lookup if the config key is absent or its path is missing.
+# A config value without '/' ("python3", "g16") is a command name, looked up on PATH.
+# Falls back to PATH lookup of <binary-name> if the config key is absent or its value is not found.
 
 set -euo pipefail
 
@@ -30,6 +31,10 @@ PYEOF
 )
     if [[ -n "$CFG_PATH" && -x "$CFG_PATH" ]]; then
         echo "$CFG_PATH"
+        exit 0
+    fi
+    if [[ -n "$CFG_PATH" && "$CFG_PATH" != */* ]] && FOUND=$(type -P "$CFG_PATH") && [[ -x "$FOUND" ]]; then
+        echo "$FOUND"
         exit 0
     fi
 fi
