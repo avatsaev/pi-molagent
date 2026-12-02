@@ -1,45 +1,22 @@
 #!/usr/bin/env python3
 """
-Step 2 for a future Codex-like Gaussian agent:
-prepare a Gaussian input file after Step 1 structure/connectivity validation.
+prepare_input.py -- write one Gaussian input (.com) for a structure file or a SMILES, after gaussian-structure-check.
 
-This script is intentionally designed to sit AFTER:
-    1_check_structure_connectivity_checked_v1.py
-
-Main responsibilities
----------------------
-1. Reuse Step 1 to read and validate the molecular structure.
-2. Stop or warn depending on Step 1 PASS/WARNING/REVIEW_REQUIRED status.
-3. Confirm charge and multiplicity when Step 1 says confirmation is needed.
-4. Interpret user-friendly calculation names into Gaussian route keywords.
-5. Choose or ask for functional, basis set, solvent/SCRF model, and dispersion, validating functionals with Gaussian_Functional.txt when available.
-6. Check basis availability using Gaussian_basisSets.txt, with conservative fallback rules.
-7. Handle heavy/unsupported atoms conservatively using LANL2DZ or Gen/GenECP.
-8. Support normal SCRF solvent names and SCRF=(*,Read) dielectric input.
-9. Estimate mixed-solvent dielectric constants when requested, with warnings.
-10. Add Gaussian symmetry-control keywords when requested; do not symmetrize coordinates.
-11. Choose %chk, %mem, and %nprocshared safely unless the user overrides them.
-12. Write a Gaussian .com/.gjf file with correct blank lines, including final
-   empty lines after coordinates, Gen/GenECP sections, and SCRF Read sections.
+The structure is read and checked by gaussian-structure-check (REVIEW_REQUIRED stops unless --force); the route
+is built from the job, the functional (data/functionals.txt), the basis (coverage from data/basis_sets.txt; GenECP
+with LANL2DZ, or the user's basis/ECP files, for unsupported elements), dispersion, solvent (named, a dielectric
+constant, or a mixture's estimate from data/solvents.txt) and symmetry keywords; %nprocshared and %mem are the
+user's. gaussian_input.com_text writes the text. Without --write the input is previewed only. Stdlib.
 
 Examples
 --------
-    python 2_prepare_gaussian_input.py --input molecule.xyz --interactive --write
-    python 2_prepare_gaussian_input.py --input molecule.xyz --job opt --method B3LYP --write
-    python 2_prepare_gaussian_input.py --input molecule.xyz --job optfreq --solvent chloroform --scrf-model SMD --write
-    python 2_prepare_gaussian_input.py --smiles "c1ccccc1" --name benzene --job opt --write
-    python 2_prepare_gaussian_input.py --input complex.mol --basis "6-31G(d,p)" --element-basis Cm=CM_basis.txt --write
-    python 2_prepare_gaussian_input.py --input molecule.xyz --scrf-model IEFPCM --eps 3.0 --write
-    python 2_prepare_gaussian_input.py --input molecule.xyz --scrf-model IEFPCM --mixed-solvent-volume-component "chloroform:phi=0.30" --mixed-solvent-volume-component "chlorobenzene:phi=0.70" --write
-    python 2_prepare_gaussian_input.py --input pb_complex.mol --basis "6-31G(d,p)" --auto-lanl2dz-for-unsupported --write
-    python 2_prepare_gaussian_input.py --input molecule.mol --method PBE0 --basis SDD --write
-
-Notes
------
-- This script does not run Gaussian.
-- It does not invent basis/ECP data. If an element-specific basis/ECP file is provided,
-  it can automatically build a mixed Gen/GenECP block using a normal basis for the
-  remaining atoms and the supplied basis/ECP for selected elements.
+    prepare_input.py --input molecule.xyz --job opt --method B3LYP --nprocshared 16 --mem-gb 32 --write
+    prepare_input.py --input molecule.xyz --job optfreq --solvent chloroform --scrf-model SMD
+    prepare_input.py --smiles "c1ccccc1" --name benzene --job opt
+    prepare_input.py --input complex.mol --basis "6-31G(d,p)" --element-basis Cm=CM_basis.txt
+    prepare_input.py --input molecule.xyz --scrf-model IEFPCM --mixed-solvent-volume-component "chloroform:phi=0.30" \
+        --mixed-solvent-volume-component "chlorobenzene:phi=0.70"
+    prepare_input.py --input pb_complex.mol --basis "6-31G(d,p)" --auto-lanl2dz-for-unsupported
 """
 
 from __future__ import annotations
@@ -53,6 +30,9 @@ import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Sequence, Set, Tuple
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from gaussian_input import com_text, route_line  # noqa: E402
 
 
 UNCERTAIN_WORDS = {
@@ -143,8 +123,8 @@ class RouteDecision:
 
 @dataclass
 class ResourceDecision:
-    mem_gb: int
-    nprocshared: int
+    mem_gb: Optional[int]
+    nprocshared: Optional[int]
     notes: List[str] = field(default_factory=list)
 
 
@@ -242,23 +222,14 @@ def print_step1_summary(result_dict: Dict[str, object]) -> None:
     print("")
 
 
-def ensure_step1_safe(result_dict: Dict[str, object], force: bool, interactive: bool) -> None:
+def ensure_step1_safe(result_dict: Dict[str, object], force: bool) -> None:
     status = str(result_dict.get("status", "UNKNOWN"))
     if status == "REVIEW_REQUIRED" and not force:
-        if interactive:
-            ans = input("Step 1 returned REVIEW_REQUIRED. Continue anyway? [y/N]: ").strip().lower()
-            if ans not in {"y", "yes"}:
-                raise SystemExit("Stopped because Step 1 requires review.")
-        else:
-            raise SystemExit("Stopped: Step 1 returned REVIEW_REQUIRED. Use --force to continue anyway.")
+        raise SystemExit("Stopped: Step 1 returned REVIEW_REQUIRED. Use --force to continue anyway.")
 
 
-def interpret_job(raw_job: Optional[str], interactive: bool) -> Tuple[List[str], str, List[str]]:
+def interpret_job(raw_job: Optional[str]) -> Tuple[List[str], str, List[str]]:
     notes: List[str] = []
-    if raw_job is None and interactive:
-        raw_job = input(
-            "Calculation type (single point/energy, opt, geometry optimization, freq, opt+freq, TDDFT, NMR, TS, IRC, scan, custom) [opt]: "
-        )
     key = norm(raw_job) or "opt"
 
     if key in {"single point", "single-point", "sp", "energy", "just energy", "single point energy"}:
@@ -280,13 +251,11 @@ def interpret_job(raw_job: Optional[str], interactive: bool) -> Tuple[List[str],
         notes.append("IRC job selected. If no force constants are available from a checkpoint, consider adding IRC=CalcFC or IRC=RCFC manually.")
         return ["IRC"], "irc", notes
     if key in {"scan", "relaxed scan", "modredundant"}:
-        notes.append("Scan jobs usually require a ModRedundant section after coordinates; provide it with --extra-section-file later if needed.")
-        return ["Opt=ModRedundant"], "scan", notes
+        raise SystemExit("A scan input needs its scan line after the coordinates: gaussian-scan writes it. Use gaussian-scan.")
     if key in {"custom", "manual"}:
         return [], "custom", notes
 
-    notes.append(f"Could not confidently interpret calculation type '{raw_job}'. Using Opt as a safe default.")
-    return ["Opt"], "opt", notes
+    raise ValueError(f"Unknown --job '{raw_job}': give one of sp, opt, freq, optfreq, tddft, nmr, ts, irc, custom.")
 
 
 
@@ -494,10 +463,8 @@ def functional_has_builtin_or_named_dispersion(method: str, functional_db: Optio
     return record.get("built_in_dispersion", "").strip().lower() == "yes" or record.get("dispersion_policy", "").strip().lower() == "already_has_dispersion"
 
 
-def choose_method(raw_method: Optional[str], interactive: bool, functional_db: Optional[str] = None) -> Tuple[str, List[str]]:
+def choose_method(raw_method: Optional[str], functional_db: Optional[str] = None) -> Tuple[str, List[str]]:
     notes: List[str] = []
-    if raw_method is None and interactive:
-        raw_method = input("Functional/method (Enter/unknown for B3LYP; e.g., B3LYP, M062X, wB97XD, PBE0): ")
     key = norm(raw_method)
     if key in UNCERTAIN_WORDS:
         return "B3LYP", ["Functional not specified; using B3LYP."]
@@ -515,10 +482,6 @@ def choose_method(raw_method: Optional[str], interactive: bool, functional_db: O
     if key in M062X_ALIASES:
         return "M062X", notes
     if key in WB97XD_ALIASES:
-        if interactive:
-            omega = input("wB97XD selected. Use default omega or tuned omega? (default/tuned) [default]: ").strip().lower()
-            if omega.startswith("tuned"):
-                notes.append("Tuned omega requires a separate multi-calculation workflow; using default wB97XD route for now.")
         return "wB97XD", notes
 
     # Allow expert Gaussian method names, but warn when the local DB cannot verify them.
@@ -545,10 +508,8 @@ def default_basis_for_job(natoms: int, job_kind: str) -> str:
     return "6-31G(d)"
 
 
-def choose_basis(raw_basis: Optional[str], natoms: int, job_kind: str, interactive: bool) -> Tuple[str, List[str]]:
+def choose_basis(raw_basis: Optional[str], natoms: int, job_kind: str) -> Tuple[str, List[str]]:
     notes: List[str] = []
-    if raw_basis is None and interactive:
-        raw_basis = input("Basis set (Enter/unknown for automatic suggestion): ")
     key = norm(raw_basis)
     if key in UNCERTAIN_WORDS:
         basis = default_basis_for_job(natoms, job_kind)
@@ -858,7 +819,6 @@ def choose_basis_mode_after_check(
     method: str,
     structure,
     step1,
-    interactive: bool,
     force_basis: bool,
     basis_block_file: Optional[str],
     ecp_block_file: Optional[str],
@@ -925,65 +885,11 @@ def choose_basis_mode_after_check(
         )
         return "GenECP", "genecp", [basis_block, ecp_block], notes
 
-    if not interactive and not force_basis:
-        raise SystemExit(warning + " Use --force-basis to proceed, or choose LANL2DZ/GenECP options interactively.")
-
-    if force_basis and not interactive:
-        notes.append("--force-basis was used; proceeding with requested basis despite offline warning.")
-        return basis, "builtin", [], notes
-
-    print("\nBasis-set warning")
-    print("-" * 72)
-    print(warning)
-    print("Options:")
-    print("  1. Use LANL2DZ for all atoms")
-    print("  2. Use mixed GenECP: current basis for supported atoms + LANL2DZ for unsupported/heavy atoms")
-    print("  3. Provide basis/ECP block files from Basis Set Exchange")
-    print("  4. Continue anyway with requested basis")
-    print("  5. Stop")
-    ans = input("Choose [2]: ").strip() or "2"
-
-    if ans == "1":
-        notes.append("User chose LANL2DZ for all atoms.")
-        return "LANL2DZ", "builtin", [], notes
-
-    if ans == "2":
-        lanl_ok, lanl_bad = lanl2dz_available_for_z_values(bad_z)
-        if not lanl_ok:
-            bad_lanl_symbols = z_to_symbol_map(step1, lanl_bad)
-            raise SystemExit(
-                "LANL2DZ is not available/recommended by the conservative built-in rule for: "
-                + ", ".join(bad_lanl_symbols)
-                + ". Provide basis/ECP files from Basis Set Exchange instead."
-            )
-        supported = [z for z in zs if z not in bad_z]
-        unsupported = bad_z
-        supported_syms = z_to_symbol_map(step1, supported)
-        unsupported_syms = z_to_symbol_map(step1, unsupported)
-        if not supported_syms:
-            notes.append("No supported light-atom group remained; using LANL2DZ as normal built-in basis.")
-            return "LANL2DZ", "builtin", [], notes
-        basis_block, ecp_block = build_mixed_lanl2dz_blocks(basis, supported_syms, unsupported_syms)
-        notes.append("Using mixed GenECP: selected basis for supported atoms and LANL2DZ for unsupported/heavy atoms.")
-        return "GenECP", "genecp", [basis_block, ecp_block], notes
-
-    if ans == "3":
-        bpath = input("Path to Gaussian-format basis block file: ").strip()
-        epath = input("Path to ECP block file, if any (Enter for none): ").strip()
-        if not bpath:
-            raise SystemExit("No basis block file provided; stopping.")
-        basis_text = Path(bpath).read_text(encoding="utf-8").strip()
-        if epath:
-            ecp_text = Path(epath).read_text(encoding="utf-8").strip()
-            return "GenECP", "genecp", [basis_text, ecp_text], notes + ["Using user-provided basis/ECP text."]
-        return "Gen", "gen", [basis_text], notes + ["Using user-provided Gen basis text."]
-
-    if ans == "4":
-        notes.append("User chose to continue with requested basis despite offline warning.")
-        return basis, "builtin", [], notes
-
-    raise SystemExit("Stopped by user.")
-
+    if not force_basis:
+        raise SystemExit(warning + " Use --auto-lanl2dz-for-unsupported, --element-basis/--element-ecp files, another --basis, "
+                         "or --force-basis.")
+    notes.append("--force-basis was used; proceeding with requested basis despite offline warning.")
+    return basis, "builtin", [], notes
 
 
 def normalize_solvent_key(text: str) -> str:
@@ -1315,7 +1221,6 @@ def format_eps_value(value: float) -> str:
 def choose_solvent(
     raw_solvent: Optional[str],
     raw_scrf_model: Optional[str],
-    interactive: bool,
     eps: Optional[float] = None,
     mixed_solvent_experimental_eps: Optional[float] = None,
     mixed_solvent_components: Optional[Sequence[str]] = None,
@@ -1358,9 +1263,6 @@ def choose_solvent(
         if line:
             read_block_lines.append(line)
 
-    if raw_solvent is None and interactive and not read_block_lines:
-        raw_solvent = input("Solvent (Enter/gas for gas phase; otherwise give actual solvent name): ")
-
     model = str(raw_scrf_model or "IEFPCM").strip() or "IEFPCM"
     model_upper = model.upper()
     valid_known_models = {"IEFPCM", "PCM", "CPCM", "SMD"}
@@ -1392,26 +1294,16 @@ def choose_solvent(
         return None, ["Gas phase selected; no SCRF keyword will be written."], []
 
     if key in GENERIC_SOLVENT_WORDS:
-        if interactive:
-            raw_solvent = input("Which solvent? Example: water, chloroform, acetonitrile. Enter for gas phase: ")
-            key = norm(raw_solvent)
-            if key in GAS_PHASE_WORDS:
-                return None, ["Gas phase selected; no SCRF keyword will be written."], []
-        else:
-            return None, ["Generic solvent request without solvent name; using gas phase to avoid invalid Solvent=solvent."], []
+        raise SystemExit(f"--solvent '{raw_solvent}' names no solvent: ask the user which solvent (e.g. water, chloroform, "
+                         "acetonitrile), or gas.")
 
     solvent = str(raw_solvent).strip()
     if not solvent:
         return None, ["Gas phase selected; no SCRF keyword will be written."], []
 
-    if raw_scrf_model is None and interactive:
-        raw_scrf_model = input("SCRF model (IEFPCM, PCM, CPCM, or SMD) [IEFPCM]: ")
-        model = str(raw_scrf_model or "IEFPCM").strip() or "IEFPCM"
-        model_upper = model.upper()
-        model_used = model_upper if model_upper in valid_known_models else model
     return f"SCRF=({model_used},Solvent={solvent})", notes, []
 
-def choose_dispersion(method: str, raw_dispersion: Optional[str], interactive: bool, functional_db: Optional[str] = None) -> Tuple[Optional[str], List[str]]:
+def choose_dispersion(method: str, raw_dispersion: Optional[str], functional_db: Optional[str] = None) -> Tuple[Optional[str], List[str]]:
     notes: List[str] = []
     key = norm(raw_dispersion)
     method_key = norm(method).replace("-", "")
@@ -1436,21 +1328,11 @@ def choose_dispersion(method: str, raw_dispersion: Optional[str], interactive: b
     return None, notes
 
 
-def maybe_add_td_states(job_keywords: List[str], job_kind: str, td_states: Optional[int], interactive: bool) -> List[str]:
+def maybe_add_td_states(job_keywords: List[str], job_kind: str, td_states: Optional[int]) -> List[str]:
     if job_kind != "td":
         return job_keywords
 
     nstates = td_states
-    if nstates is None and interactive:
-        raw = input("Number of TD excited states [10]: ").strip()
-        if raw:
-            try:
-                nstates = int(raw)
-            except ValueError as exc:
-                raise ValueError("Number of TD excited states must be an integer, e.g. 10.") from exc
-        else:
-            nstates = 10
-
     if nstates is None:
         nstates = 10
     try:
@@ -1568,132 +1450,20 @@ def build_route_line(route: RouteDecision) -> str:
     else:
         chunks = [f"{route.method}/{route.basis}"]
         chunks.extend(route.job_keywords)
-
     if route.dispersion:
         chunks.append(route.dispersion)
     if route.scrf:
         chunks.append(route.scrf)
     chunks.extend(route.extra_keywords)
-    return "# " + " ".join(str(c).strip() for c in chunks if str(c).strip())
+    return route_line(chunks)
 
 
-def parse_memory_to_mb(value: str) -> Optional[int]:
-    """Parse common scheduler memory strings into MB.
-
-    SLURM usually reports memory in MB, but some environments use suffixes such
-    as K, M, G, or T.
-    """
-    if not value:
-        return None
-    m = re.fullmatch(r"\s*(\d+(?:\.\d+)?)([KkMmGgTt]?)\s*", str(value))
-    if not m:
-        return None
-    number = float(m.group(1))
-    unit = m.group(2).upper()
-    if unit == "K":
-        return max(1, int(number / 1024))
-    if unit in {"", "M"}:
-        return max(1, int(number))
-    if unit == "G":
-        return max(1, int(number * 1024))
-    if unit == "T":
-        return max(1, int(number * 1024 * 1024))
-    return None
-
-
-def detect_total_memory_gb() -> Optional[int]:
-    # Scheduler memory variables first.
-    for key in ("SLURM_MEM_PER_NODE", "SLURM_MEM_PER_CPU", "PBS_MEM", "LSB_DJOB_MEMLIMIT"):
-        val = os.environ.get(key)
-        mb = parse_memory_to_mb(val or "")
-        if mb is None:
-            continue
-        if key == "SLURM_MEM_PER_CPU":
-            node_cpus_raw = os.environ.get("SLURM_CPUS_ON_NODE")
-            if node_cpus_raw and node_cpus_raw.isdigit():
-                cpus = max(1, int(node_cpus_raw))
-            else:
-                cpus = detect_allocated_cores() or 1
-            mb *= cpus
-        return max(1, mb // 1024)
-
-    # Local/visible machine memory. This is a fallback for input preparation, not
-    # a guarantee of the resources available in a future batch job.
-    try:
-        import psutil  # type: ignore
-        return int(psutil.virtual_memory().total // (1024 ** 3))
-    except Exception:
-        pass
-
-    try:
-        with open("/proc/meminfo", "r", encoding="utf-8") as handle:
-            for line in handle:
-                if line.startswith("MemTotal:"):
-                    kb = int(line.split()[1])
-                    return max(1, kb // (1024 * 1024))
-    except Exception:
-        return None
-    return None
-
-
-def detect_allocated_cores() -> Optional[int]:
-    for key in ("SLURM_CPUS_PER_TASK", "SLURM_NTASKS", "SLURM_CPUS_ON_NODE", "PBS_NP", "NSLOTS"):
-        val = os.environ.get(key)
-        if val and val.isdigit():
-            return max(1, int(val))
-
-    # SLURM_JOB_CPUS_PER_NODE may look like "64(x2)"; use the leading integer.
-    val = os.environ.get("SLURM_JOB_CPUS_PER_NODE")
-    if val:
-        m = re.match(r"\s*(\d+)", val)
-        if m:
-            return max(1, int(m.group(1)))
-
-    # Fallback: visible CPU count on the current machine. This is not necessarily
-    # the future Gaussian job allocation, so keep the note hidden unless --verbose.
-    return os.cpu_count()
-
-
-def suggest_nproc(override: Optional[int]) -> Tuple[int, List[str]]:
-    if override is not None:
-        nproc = int(override)
-        if nproc < 1:
-            raise ValueError("%nprocshared must be at least 1.")
-        return nproc, ["Using user-provided %nprocshared."]
-
-    cores = detect_allocated_cores() or 1
-    if cores <= 4:
-        nproc = max(1, cores - 1)
-    elif cores <= 64:
-        nproc = max(1, int(0.75 * cores))
-    else:
-        nproc = 64
-    return nproc, [f"Detected {cores} available/allocated CPU cores; using {nproc}."]
-
-
-def suggest_mem_gb(natoms: int, job_kind: str, override: Optional[int]) -> Tuple[int, List[str]]:
-    if override:
-        return int(override), ["Using user-provided %mem."]
-    total = detect_total_memory_gb()
-    if job_kind in {"freq", "optfreq", "td"}:
-        base = 32 if natoms < 80 else 96 if natoms < 200 else 160
-    elif job_kind in {"opt", "ts", "scan"}:
-        base = 24 if natoms < 80 else 64 if natoms < 200 else 128
-    elif job_kind == "sp":
-        base = 8 if natoms < 80 else 32 if natoms < 200 else 64
-    else:
-        base = 16 if natoms < 80 else 48 if natoms < 200 else 96
-    if total is None:
-        return base, [f"Could not detect total RAM; using heuristic %mem={base}GB."]
-    safe_cap = max(4, int(total * 0.70))
-    mem = max(4, min(base, safe_cap))
-    return mem, [f"Detected about {total}GB RAM; using %mem={mem}GB with safety reserve."]
-
-
-def choose_resources(natoms: int, job_kind: str, mem_gb: Optional[int], nprocshared: Optional[int]) -> ResourceDecision:
-    nproc, nproc_notes = suggest_nproc(nprocshared)
-    mem, mem_notes = suggest_mem_gb(natoms, job_kind, mem_gb)
-    return ResourceDecision(mem_gb=mem, nprocshared=nproc, notes=nproc_notes + mem_notes)
+def choose_resources(mem_gb: Optional[int], nprocshared: Optional[int]) -> ResourceDecision:
+    """%mem and %nprocshared as the user gives them; None until given (a preview shows the option to give)."""
+    for name, v in (("--mem-gb", mem_gb), ("--nprocshared", nprocshared)):
+        if v is not None and v <= 0:
+            raise ValueError(f"{name} must be a positive integer.")
+    return ResourceDecision(mem_gb=mem_gb, nprocshared=nprocshared)
 
 
 def unique_file_name(folder: Path, stem: str, suffix: str) -> str:
@@ -1727,7 +1497,6 @@ def validate_charge_multiplicity(step1, structure, charge: int, multiplicity: in
 
 def choose_charge_mult(
     result_dict: Dict[str, object],
-    interactive: bool,
     charge: Optional[int],
     multiplicity: Optional[int],
     step1,
@@ -1745,95 +1514,44 @@ def choose_charge_mult(
         validate_charge_multiplicity(step1, structure, q, m)
         return q, m, ["Using user-provided charge/multiplicity override, validated by electron-count parity."]
 
-    needs = bool(inferred.get("needs_user_confirmation", True))
-    if interactive and needs:
-        print("\nCharge/multiplicity confirmation")
-        print("-" * 72)
-        print(f"Step 1 provisional value: {default_q} {default_m}")
-        print(str(inferred.get("note", "")))
-        raw = input(f"Confirm or override as 'charge multiplicity' [{default_q} {default_m}]: ").strip()
-        if raw:
-            m = re.fullmatch(r"\s*([+-]?\d+)\s+([1-9]\d*)\s*", raw)
-            if not m:
-                raise ValueError("Charge/multiplicity must look like '0 1', '-1 2', or '1 2'.")
-            q_val = int(m.group(1))
-            mult_val = int(m.group(2))
-            validate_charge_multiplicity(step1, structure, q_val, mult_val)
-            return q_val, mult_val, ["Charge/multiplicity confirmed/overridden interactively and parity-validated."]
-
     validate_charge_multiplicity(step1, structure, default_q, default_m)
     return default_q, default_m, ["Using Step-1 inferred/provisional charge/multiplicity, parity-validated."]
 
 
-def coordinate_lines(structure) -> List[str]:
-    lines = []
-    for atom in structure.atoms:
-        lines.append(f"{atom.symbol:<3} {atom.x:>16.8f} {atom.y:>16.8f} {atom.z:>16.8f}")
-    return lines
-
-
-def ensure_gaussian_final_blank(text: str) -> str:
-    """Return Gaussian input text ending with a real empty final line.
-
-    Gaussian needs a blank line after the final coordinate/read-block section.
-    In a text file this means two trailing newline characters, not just one.
-    """
-    return text.rstrip("\n") + "\n\n"
-
-
 def build_gaussian_text(decision: GaussianInputDecision, structure) -> str:
-    lines: List[str] = []
-    lines.append(f"%chk={decision.chk}")
-    lines.append(f"%mem={decision.resources.mem_gb}GB")
-    lines.append(f"%nprocshared={decision.resources.nprocshared}")
-    lines.append(build_route_line(decision.route))
-    lines.append("")
-    lines.append(decision.title)
-    lines.append("")
-    lines.append(f"{decision.charge} {decision.multiplicity}")
-    lines.extend(coordinate_lines(structure))
-    lines.append("")
-
-    for block in decision.route.post_molecule_blocks:
-        clean = str(block).strip()
-        if clean:
-            lines.extend(clean.splitlines())
-            lines.append("")  # one blank line after each Gen/GenECP/SCRF Read block
-
-    # Keep Gaussian input tidy: remove duplicate trailing blank logical lines, then
-    # ensure the actual file ends with a real empty line (two trailing newlines).
-    while len(lines) >= 2 and lines[-1] == "" and lines[-2] == "":
-        lines.pop()
-    return ensure_gaussian_final_blank("\n".join(lines))
+    mem = f"{decision.resources.mem_gb}GB" if decision.resources.mem_gb else "(give --mem-gb)"
+    nproc = decision.resources.nprocshared or "(give --nprocshared)"
+    atoms = [(a.symbol, a.x, a.y, a.z) for a in structure.atoms]
+    return com_text([("chk", decision.chk), ("mem", mem), ("nprocshared", nproc)], build_route_line(decision.route),
+                    decision.title, decision.charge, decision.multiplicity, atoms, decision.route.post_molecule_blocks)
 
 
 def build_decision(args, structure, result_dict, step1) -> GaussianInputDecision:
     natoms = int(result_dict.get("natoms", len(structure.atoms)))
-    job_keywords, job_kind, job_notes = interpret_job(args.job, args.interactive)
+    job_keywords, job_kind, job_notes = interpret_job(args.job)
 
     if job_kind == "custom":
         if args.route:
-            route_line = args.route.strip()
-            if route_line.startswith("#"):
-                route_line = route_line[1:].strip()
+            custom_route = args.route.strip()
+            if custom_route.startswith("#"):
+                custom_route = custom_route[1:].strip()
             # Minimal custom support: keep method/basis fields parse-safe.
             route = RouteDecision(
                 method="CUSTOM",
                 basis="CUSTOM",
-                job_keywords=[route_line],
+                job_keywords=[custom_route],
                 notes=["Custom route mode: no automatic basis availability or route validation performed."],
             )
         else:
             raise SystemExit("Custom job requires --route with the Gaussian route text.")
     else:
-        method, method_notes = choose_method(args.method, args.interactive, args.functional_db)
-        basis, basis_notes = choose_basis(args.basis, natoms, job_kind, args.interactive)
+        method, method_notes = choose_method(args.method, args.functional_db)
+        basis, basis_notes = choose_basis(args.basis, natoms, job_kind)
         route_basis, basis_mode, post_blocks, basis_check_notes = choose_basis_mode_after_check(
             basis=basis,
             method=method,
             structure=structure,
             step1=step1,
-            interactive=args.interactive,
             force_basis=args.force_basis,
             basis_block_file=args.basis_block_file,
             ecp_block_file=args.ecp_block_file,
@@ -1843,11 +1561,10 @@ def build_decision(args, structure, result_dict, step1) -> GaussianInputDecision
             auto_lanl2dz_for_unsupported=args.auto_lanl2dz_for_unsupported,
             basis_db=args.basis_db,
         )
-        job_keywords = maybe_add_td_states(job_keywords, job_kind, args.td_states, args.interactive)
+        job_keywords = maybe_add_td_states(job_keywords, job_kind, args.td_states)
         scrf, solvent_notes, solvent_blocks = choose_solvent(
             args.solvent,
             args.scrf_model,
-            args.interactive,
             eps=args.eps,
             mixed_solvent_experimental_eps=args.mixed_solvent_experimental_eps,
             mixed_solvent_components=args.mixed_solvent_component,
@@ -1856,7 +1573,7 @@ def build_decision(args, structure, result_dict, step1) -> GaussianInputDecision
             solvent_db=args.solvent_db,
             eps_from_solvent_db=args.eps_from_solvent_db,
         )
-        dispersion, dispersion_notes = choose_dispersion(method, args.dispersion, args.interactive, args.functional_db)
+        dispersion, dispersion_notes = choose_dispersion(method, args.dispersion, args.functional_db)
         extra = list(args.extra_route or [])
         symmetry_keywords, symmetry_notes = choose_symmetry_keywords(args.symmetry, args.point_group, args.symmetry_axis)
         extra.extend(symmetry_keywords)
@@ -1872,8 +1589,8 @@ def build_decision(args, structure, result_dict, step1) -> GaussianInputDecision
             notes=job_notes + method_notes + basis_notes + basis_check_notes + solvent_notes + dispersion_notes + symmetry_notes,
         )
 
-    resources = choose_resources(natoms, job_kind, args.mem_gb, args.nprocshared)
-    charge, mult, cm_notes = choose_charge_mult(result_dict, args.interactive, args.charge, args.multiplicity, step1, structure)
+    resources = choose_resources(args.mem_gb, args.nprocshared)
+    charge, mult, cm_notes = choose_charge_mult(result_dict, args.charge, args.multiplicity, step1, structure)
 
     base_name = sanitize_name(args.name or result_dict.get("name") or "structure")
     job_label = job_kind if job_kind != "custom" else "custom"
@@ -1956,8 +1673,8 @@ def print_decision(decision: GaussianInputDecision, structure, result_dict: Dict
     print(f"Elements              : {', '.join(symbols)}")
     print(f"Charge/Multiplicity   : {decision.charge} {decision.multiplicity}")
     print(f"%chk                  : {decision.chk}")
-    print(f"%mem                  : {decision.resources.mem_gb}GB")
-    print(f"%nprocshared          : {decision.resources.nprocshared}")
+    print(f"%mem                  : {str(decision.resources.mem_gb) + 'GB' if decision.resources.mem_gb else '(give --mem-gb)'}")
+    print(f"%nprocshared          : {decision.resources.nprocshared or '(give --nprocshared)'}")
     print(f"Title                 : {decision.title}")
     print(f"Route                 : {build_route_line(decision.route)}")
     print(f"Output                : {decision.output_file}")
@@ -1988,7 +1705,6 @@ def parse_args(argv: Optional[Sequence[str]] = None):
     parser.add_argument("--force-distance", action="store_true", help="Ask Step 1 to rebuild connectivity from distances.")
     parser.add_argument("--force", action="store_true", help="Continue even if Step 1 returns REVIEW_REQUIRED.")
 
-    parser.add_argument("--interactive", action="store_true", help="Ask missing information interactively.")
     parser.add_argument("--job", help="Calculation type: sp, energy, opt, freq, optfreq, tddft, nmr, ts, irc, scan, custom.")
     parser.add_argument("--route", help="Custom route text for --job custom. Do not include Link0 lines.")
     parser.add_argument("--method", help="DFT functional/method, e.g. B3LYP, M062X, wB97XD.")
@@ -2028,7 +1744,7 @@ def parse_args(argv: Optional[Sequence[str]] = None):
     parser.add_argument("--output", help="Output Gaussian input filename. Default: unique name from title.")
     parser.add_argument("--write", action="store_true", help="Write the Gaussian input file.")
     parser.add_argument("--json", action="store_true", help="Also write a JSON decision summary.")
-    parser.add_argument("--verbose", action="store_true", help="Print detailed informational notes, including database matches and resource-detection heuristics.")
+    parser.add_argument("--verbose", action="store_true", help="Print detailed informational notes, including database matches heuristics.")
     return parser.parse_args(argv)
 
 
@@ -2043,7 +1759,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         structure, result = load_and_validate_structure(args, step1)
         result_dict = result_to_dict(result)
         print_step1_summary(result_dict)
-        ensure_step1_safe(result_dict, args.force, args.interactive)
+        ensure_step1_safe(result_dict, args.force)
 
         decision = build_decision(args, structure, result_dict, step1)
         gaussian_text = build_gaussian_text(decision, structure)
@@ -2054,6 +1770,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         print(gaussian_text)
 
         if args.write:
+            if not decision.resources.mem_gb or not decision.resources.nprocshared:
+                raise SystemExit("--write needs --nprocshared and --mem-gb: ask the user how many cores and how much "
+                                 "memory the Gaussian job will request.")
             write_text(decision.output_file, gaussian_text)
             print(f"Gaussian input written to: {decision.output_file}")
             if args.json:

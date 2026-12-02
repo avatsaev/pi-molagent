@@ -1,390 +1,96 @@
 ---
 name: gaussian-input-builder
-description: Generic Gaussian input writer. Turns a structure file (or SMILES) into one `.com` file with Link0 lines, route line, charge/multiplicity, coordinates and any Gen/GenECP or SCRF Read blocks. Validates the functional against `data/functionals.txt`, basis-set element coverage against `data/basis_sets.txt`, and solvent dielectrics against `data/solvents.txt`; runs the `gaussian-structure-check` validator internally before writing anything. Use when the user says "make a Gaussian input", "write a .gjf/.com", "prepare a Gaussian job", "optimize this in Gaussian", "single point in water", "TDDFT input", "use M06-2X / B3LYP / wB97XD", "IEFPCM/SMD/PCM", "custom dielectric", "mixed solvent", "GenECP", "LANL2DZ", or asks for a Gaussian route with a specific functional/basis/solvent. Does not run Gaussian.
+description: Write one Gaussian input (.com) from a structure file or a SMILES - Link 0 lines, the route for the job, functional, basis, dispersion, solvent and symmetry, charge and multiplicity, coordinates, Gen/GenECP or SCRF Read blocks - after checking the structure (gaussian-structure-check) and the basis coverage. Use when the user says make a Gaussian input, write a .gjf/.com, prepare a Gaussian job, optimize this in Gaussian, single point in water, TDDFT input, use M06-2X / B3LYP / wB97XD, IEFPCM/SMD/PCM, custom dielectric, mixed solvent, GenECP or LANL2DZ. Not for scans (use gaussian-scan).
 ---
 
 # gaussian-input-builder
 
-Produces one Gaussian input file `<title>.com` (plus optional
-`<title>.step2_decision.json`) from a structure file or SMILES. Nothing is
-submitted and no Gaussian binary is executed.
+Writes `<title>.com` (and with `--json` `<title>.step2_decision.json`) in `<workdir>`; it never runs Gaussian. Other gaussian skills write their inputs with its `scripts/gaussian_input.py`.
 
-## When to use
+## Inputs
 
-- The user asks for a Gaussian input/`.gjf`/`.com` for a given method, basis,
-  job type or solvent.
-- The user asks for a custom route, Gen/GenECP basis, a custom dielectric
-  constant, or a mixed-solvent dielectric.
-- Do NOT use to validate a structure alone → `gaussian-structure-check`.
-- Do NOT use for these specialised workflows, which own extra logic:
-  single-point conversion from an optimized log → `gaussian-sp`;
-  frequency / thermochemistry → `gaussian-freq`;
-  imaginary-mode repair → `gaussian-fix-imag`;
-  ω-tuning of range-separated functionals → `gaussian-tuned-omega`;
-  excited states beyond a plain `TD(NStates=n)` route → `gaussian-tddft`;
-  ΔE / binding / counterpoise → `gaussian-deltae`;
-  PES scans needing a ModRedundant/GIC section → `gaussian-scan`.
-- Do NOT use to read a Gaussian `.log` → `gaussian-parse-output`.
-
-## Dependencies
-
-| need | molagent.json key | resolved via |
+| input | from | default |
 |---|---|---|
-| python interpreter | `binaries.python` | `"$MOLAGENT_PKG_ROOT/lib/resolve_binary.sh" python` |
-| structure validator (Step 1) | — (sibling skill) | `$MOLAGENT_PKG_ROOT/skills/gaussian-structure-check/scripts/check_structure.py`; auto-resolved relative to `scripts/prepare_input.py`, overridable with `--step1-script` |
-| functional database | — (ships in this skill) | `data/functionals.txt`, overridable with `--functional-db` |
-| basis-set database | — (ships in this skill) | `data/basis_sets.txt`, overridable with `--basis-db` |
-| solvent dielectric database | — (ships in this skill) | `data/solvents.txt`, overridable with `--solvent-db` |
+| `<structure>`: a `.com` `.gjf` `.gau` `.inp` `.xyz` `.pdb` `.mol` `.sdf` `.mol2` file, or a SMILES | user | — |
+| `<job>`: sp, opt, freq, optfreq, tddft, nmr, ts, irc, custom | user | — |
+| `<method>`, `<basis>` | user | B3LYP; 6-31G(d,p) below 100 atoms, 6-31G(d) above |
+| the solvent: gas, a name, a dielectric constant, a mixture | user | gas phase |
+| `<charge>`, `<multiplicity>` | user | gaussian-structure-check's provisional pair |
+| `<cores>`, `<gb>`: `%nprocshared` and `%mem` | user | — |
+| `<workdir>`: where the input is written | user | — |
 
-No scheduler, no account, no partition, no container: this skill writes a file
-and exits. `check_structure.py` imports `numpy` and `networkx` at module load
-(and RDKit/OpenBabel only for SMILES input), so those must be importable by the
-interpreter used.
+## Steps
 
-## Inputs / outputs
+1. Ask only what the user has not said, and wait for each answer:
+   - "Which calculation? Answer exactly one of: sp, opt, freq, optfreq, tddft, nmr, ts, irc, custom." (custom: "Paste the exact Gaussian route text, without Link0 lines."; a scan → gaussian-scan)
+   - "Which functional/method? Reply with a name (e.g. B3LYP, M062X, wB97XD, PBE0) or `unknown`." (`unknown` → no `--method`)
+   - "Which basis set? Reply with a name (e.g. 6-31G(d,p), def2SVP, LANL2DZ) or `unknown`." (`unknown` → no `--basis`)
+   - "Gas phase or a solvent? Reply `gas`, a solvent name, or describe the mixture."
+   - "Charge and multiplicity? Reply as two integers `charge multiplicity`, or the state name." (neutral 0 1, cation 1 1, anion -1 1, radical 0 2, radical cation 1 2, radical anion -1 2, triplet 0 3; nothing said → no flags)
+   - "How many cores and how much memory will the Gaussian job request? Reply as `<cores> <GB>`."
+2. Build the flags: `--job` (tddft: `--td-states <n>`), `--method`, `--basis`, the solvent flags, `--charge` and `--multiplicity`, `--nprocshared <cores> --mem-gb <gb>`; symmetry only when asked. The tables of job keywords, solvent flags and symmetry keywords: `references/route.md`.
+3. Preview, nothing written:
 
-Inputs (one of the first two is mandatory):
-- `--input <file>` — `.com/.gjf/.gau/.inp`, `.xyz`, `.pdb`, `.mol/.sdf/.mol2`,
-  or a generic text-coordinate file.
-- `--smiles "<SMILES>"` — 3D coordinates are generated by Step 1.
-- Optional: element basis/ECP text files for Gen/GenECP (`--element-basis`,
-  `--element-ecp`, `--basis-block-file`, `--ecp-block-file`).
+   ```bash
+   python3 $MOLAGENT_PKG_ROOT/skills/gaussian-input-builder/scripts/prepare_input.py --input <structure> <flags> --out-dir <workdir>
+   ```
 
-Outputs, written into `--out-dir` (default: current directory):
-- `<title>.com` — the Gaussian input (only with `--write`).
-- `<title>.step2_decision.json` — decision summary (only with `--write --json`).
-- `<title>.chk` is named in the file but is created later by Gaussian, not here.
+   SMILES: `--smiles "<smiles>" --name <name>` in place of `--input`. Check `STEP 1 VALIDATION SUMMARY` with `Status : PASS` or `WARNING` and a route line starting with `#` in the preview.
+4. `Status : WARNING`: report the warning lines. `Stopped: Step 1 returned REVIEW_REQUIRED`: STOP; show the Step-1 messages and ask "Step 1 flagged this structure for review (message above). Fix the structure, or reply `force` to build the input anyway." and wait; a new file → step 3 with it; `force` → step 3 with `--force`.
+5. `Requested basis '<b>' may be unavailable or inappropriate for: <elements>`: ask "Basis `<b>` is not available for `<elements>`. Choose: (1) mixed GenECP with LANL2DZ on those atoms, (2) supply Gaussian-format basis/ECP files for those elements, (3) change the basis set, (4) force the requested basis anyway." and wait; then step 3 with that answer's flags (`references/route.md`, basis).
+6. Write: step 3's command with `--write --json`. Check `Gaussian input written to: <path>` and `Step-2 JSON summary written to: <path>`.
+7. Check the file: lines 1-3 `%chk=`, `%mem=`, `%nprocshared=` with the user's values; line 4 the route with the method, basis and job (custom: the given text); a blank line before each Gen/GenECP or `Eps=` block; the file ends in an empty line (`tail -c 2 <path> | od -An -c` prints `\n  \n`). A wrong item: step 3 with corrected flags; the file is never edited by hand.
+8. Report the path, the route line, charge and multiplicity, every warning (basis, mixture approximation, SMD with Eps, symmetry, `--force`, `--force-basis`, custom routes are unchecked), and that the job was not submitted.
 
-`<title>` defaults to `<name>_<jobkind>`; if `<title>.com` already exists the
-script appends `_01`, `_02`, … instead of overwriting.
+## Results
 
-## Procedure
-
-Set these once:
-
-```bash
-SKILL_DIR="$MOLAGENT_PKG_ROOT/skills/gaussian-input-builder"
-PY="$("$MOLAGENT_PKG_ROOT/lib/resolve_binary.sh" python)"
-WORKDIR=<absolute path where the .com must be written>
-STRUCT=<absolute path to the structure file>        # or leave empty and use --smiles
-mkdir -p "$WORKDIR"
-cd "$WORKDIR"
-echo "pwd=$(pwd) py=$PY struct_ok=$([ -z "$STRUCT" ] || test -f "$STRUCT" && echo yes || echo no)"
-```
-
-CHECK: `pwd` equals `$WORKDIR`; `$PY` is a non-empty path; `struct_ok` prints
-`yes`, or prints nothing meaningful because `$STRUCT` is intentionally empty
-(SMILES mode).
-ON FAIL: if `pwd` did not change, `$WORKDIR` could not be created — ask the
-user for a writable directory. If `struct_ok=no`, ask the user for the correct
-structure-file path before continuing. If `$PY` is empty, stop and report that
-`resolve_binary.sh` could not resolve a python interpreter; do not guess a path.
-
-Never pass `--interactive`: it blocks on stdin prompts. Ask the user the
-questions below yourself and pass the answers as flags.
-
-### 1. Collect the required decisions from the user
-
-Ask only for what the user has not already stated. Exact questions and allowed
-answers:
-
-| ask | question to the user | allowed answers | flag |
-|---|---|---|---|
-| job | "Which calculation? Answer exactly one of: sp, opt, freq, optfreq, tddft, nmr, ts, irc, scan, custom." | one of that list | `--job <answer>` |
-| custom route | (only if job = custom) "Paste the exact Gaussian route text, without Link0 lines." | any route text | `--route "<text>"` |
-| method | "Which functional/method? Reply with a name (e.g. B3LYP, M062X, wB97XD, PBE0) or `unknown`." | name, or `unknown` | `--method <name>` (omit for `unknown` → B3LYP) |
-| basis | "Which basis set? Reply with a name (e.g. 6-31G(d,p), def2SVP, LANL2DZ) or `unknown`." | name, or `unknown` | `--basis "<name>"` (omit for `unknown` → automatic) |
-| solvent | "Gas phase or a solvent? Reply `gas`, a solvent name, or describe the mixture." | `gas`, name, mixture | see step 3 |
-| charge/mult | "Charge and multiplicity? Reply as two integers `charge multiplicity`, or the state name." | see table below | `--charge <q> --multiplicity <m>` |
-
-State-name → flags (electron-count parity is enforced by Step 1; a wrong pair
-aborts the run):
-
-| state | flags |
+| printed | next action |
 |---|---|
-| neutral closed shell | `--charge 0 --multiplicity 1` |
-| cation closed shell | `--charge 1 --multiplicity 1` |
-| anion closed shell | `--charge -1 --multiplicity 1` |
-| neutral radical | `--charge 0 --multiplicity 2` |
-| radical cation | `--charge 1 --multiplicity 2` |
-| radical anion | `--charge -1 --multiplicity 2` |
-| neutral triplet | `--charge 0 --multiplicity 3` |
+| `Status : PASS` / `WARNING` and the preview (exit 0) | step 4, then step 6 |
+| `Not written. Add --write to save the Gaussian input file.` (exit 0) | step 6 |
+| `Gaussian input written to: <path>`, `Step-2 JSON summary written to: <path>` (exit 0) | step 7 |
+| `Stopped: Step 1 returned REVIEW_REQUIRED. Use --force to continue anyway.` (exit 2) | step 4 |
+| `Requested basis '<b>' may be unavailable or inappropriate for: <elements>. …` (exit 2) | step 5 |
+| `… LANL2DZ is not available/recommended by the conservative built-in rule for: <El>` (exit 2) | step 5, answers 2 or 3 only |
+| `--write needs --nprocshared and --mem-gb …` (exit 2) | step 1, cores and memory |
+| `--solvent '<word>' names no solvent …` (exit 2) | ask "Which solvent? e.g. water, chloroform, acetonitrile." and wait |
+| `A scan input needs its scan line … Use gaussian-scan.` (exit 2) | gaussian-scan |
+| `Custom job requires --route with the Gaussian route text.` (exit 2) | step 1, the route text |
+| `ERROR: provide --input or --smiles` (exit 1) | step 1, the structure |
+| `Could not find Step-1 script '<path>'` (exit 1) | `--step1-script` with gaussian-structure-check's `check_structure.py` |
+| any other `ERROR: <text>` (exit 1) | `references/route.md`, Errors: fix the value it names |
 
-If the user gives neither charge/multiplicity nor a state, pass nothing: Step 1's
-inferred provisional pair is used and parity-validated.
+## Options
 
-CHECK: you have a value (or a deliberate omission) for job, method, basis,
-solvent and charge/multiplicity.
-ON FAIL: ask the outstanding question verbatim; do not guess a functional,
-a basis, or a solvent name.
-
-### 2. Build the job flag
-
-| user wording | `--job` value | route written by the script |
+| option | default | meaning |
 |---|---|---|
-| single point, energy, SP | `sp` | `SP` |
-| optimize, geometry optimization | `opt` | `Opt` |
-| frequency, vibrational | `freq` | `Freq` |
-| opt+freq, optimization then frequency | `optfreq` | `Opt Freq` |
-| TDDFT, excited states, absorption | `tddft` | `TD(NStates=n)` |
-| NMR | `nmr` | `NMR NoSymm` |
-| transition state, TS | `ts` | `Opt=(TS,CalcFC,NoEigenTest)` |
-| IRC | `irc` | `IRC` |
-| scan, relaxed scan | `scan` | `Opt=ModRedundant` |
-| custom route text | `custom` | the `--route` text verbatim |
+| `--job`, `--route`, `--td-states` | `opt`, —, 10 | the job (`references/route.md`) |
+| `--method`, `--basis`, `--dispersion` | B3LYP; by atom count; GD3BJ for B3LYP | the level of theory |
+| `--solvent`, `--scrf-model`, `--eps`, `--eps-from-solvent-db`, `--mixed-solvent-*`, `--scrf-read-line` | gas phase, IEFPCM | the solvent |
+| `--auto-lanl2dz-for-unsupported`, `--element-basis`, `--element-ecp`, `--basis-block-file`, `--ecp-block-file`, `--save-mixed-basis-file`, `--force-basis` | — | the basis gate (step 5) |
+| `--symmetry`, `--point-group`, `--symmetry-axis` | no keyword | symmetry keywords |
+| `--extra-route <kw>` | — | another route keyword; repeatable |
+| `--charge`, `--multiplicity`, `--state` | Step 1's pair | the state |
+| `--nprocshared`, `--mem-gb` | — | the user's cores and GB; required with `--write` |
+| `--tol`, `--metal-tol`, `--force-distance`, `--force` | 1.20, 1.35 | passed to gaussian-structure-check; continue on REVIEW_REQUIRED |
+| `--title`, `--name`, `--chk`, `--output`, `--out-dir` | `<name>_<job>`, `.` | names and folder |
+| `--write`, `--json`, `--verbose` | preview only | write; the JSON summary; every note |
+| `--functional-db`, `--basis-db`, `--solvent-db`, `--step1-script` | the skill's `data/` files, gaussian-structure-check | other databases or checker |
 
-For `--job tddft` add `--td-states <n>` (positive integer; omitted → 10).
+## Outputs
 
-CHECK: `--job` is exactly one of the ten strings above.
-ON FAIL: an unrecognised string silently falls back to `Opt`; re-ask the user
-instead of sending an unrecognised string.
-
-### 3. Build the solvent flags
-
-Pick exactly ONE row:
-
-| user request | flags |
+| file | content |
 |---|---|
-| gas phase / vacuum / none / no solvent | pass no solvent flag |
-| named solvent, standard continuum | `--solvent <name> --scrf-model IEFPCM` (or `PCM`, `CPCM`, `SMD`) |
-| named solvent, but dielectric-Read wanted | `--solvent <name> --eps-from-solvent-db --scrf-model IEFPCM` |
-| explicit dielectric constant | `--eps <value> --scrf-model IEFPCM` |
-| mixture, experimental mixture dielectric known | `--mixed-solvent-experimental-eps <value> --scrf-model IEFPCM` |
-| mixture given as volume fractions/percent | one `--mixed-solvent-volume-component "<name>:phi=<0-1>"` per component (also accepted: `<name>:percent=30`, `<name>=0.30`, `<name>:30%`), `--scrf-model IEFPCM` |
-| mixture given as moles/amounts | one `--mixed-solvent-component "<name>:amount=<n>,MW=<g/mol>,density=<g/ml>,eps=<value>"` per component, `--scrf-model IEFPCM` |
-| extra SCRF Read lines needed | add `--scrf-read-line "EpsInf=2.0"` (repeatable) |
-
-Precedence inside the script if several are given:
-`--mixed-solvent-experimental-eps` > `--mixed-solvent-volume-component` >
-`--mixed-solvent-component` > `--eps` > `--eps-from-solvent-db`. Pass only one.
-
-Mixture rule actually applied: `eps_mix = Σ φ_i · ε_i`, fractions normalized
-internally if they do not sum to 1.0. Tell the user this is an approximation and
-is unreliable for non-ideal mixtures.
-
-CHECK: if the user said only "solvent", "with solvent", "SCRF" or "PCM" without
-a name, you asked which solvent.
-ON FAIL: ask "Which solvent? e.g. water, chloroform, acetonitrile." A generic
-word without a name is silently downgraded to gas phase by the script.
-
-### 4. Preview run (no file written)
-
-```bash
-"$PY" "$SKILL_DIR/scripts/prepare_input.py" \
-    --input "$STRUCT" \
-    --job <job> [--route "<text>"] \
-    [--method <name>] [--basis "<name>"] \
-    [<solvent flags from step 3>] \
-    [--charge <q> --multiplicity <m>] \
-    --out-dir "$WORKDIR" \
-    --verbose
-echo "exit=$?"
-```
-
-CHECK: `exit=0`, the banner `STEP 1 VALIDATION SUMMARY` shows
-`Status : PASS` or `Status : WARNING`, and the `Gaussian input preview` block
-prints a route line starting with `#`.
-ON FAIL, by exit code:
-- `exit=1` with `ERROR: provide --input or --smiles` → supply one of them.
-- `exit=1` with any other `ERROR:` → read the message; it is a value error
-  (bad charge/multiplicity parity, bad `--symmetry` value, bad `--symmetry-axis`,
-  bad TD state count, malformed mixed-solvent component). Fix the flag and rerun.
-- `exit=2` with `Stopped: Step 1 returned REVIEW_REQUIRED` → go to step 5.
-- `exit=2` with a basis-availability message → go to step 6.
-- `exit=2` with `Custom job requires --route` → add `--route`.
-
-### 5. Step 1 status gate
-
-Read the `Status :` value printed in step 4's output and apply exactly one row:
-
-- `Status : PASS` → continue to step 7.
-- `Status : WARNING` → report the warning lines to the user, then continue to step 7.
-- `Status : REVIEW_REQUIRED` → STOP. Show the Step-1 messages and ask the user
-  verbatim: "Step 1 flagged this structure for review (message above). Fix the
-  structure, or reply `force` to build the input anyway." Allowed answers: a new
-  structure file path, or `force`.
-
-CHECK: you took the action for the exact `Status :` value printed (not a guess).
-ON FAIL: on `REVIEW_REQUIRED` without `force`, do not proceed — rerun step 4 with
-a corrected `$STRUCT` and ask the user again. On `force`, add `--force` and
-rerun step 4.
-
-### 6. Basis-availability gate
-
-Triggered when the run stops with
-`Requested basis '<b>' may be unavailable or inappropriate for: <elements>`.
-Element coverage is checked against `data/basis_sets.txt`; when the basis is
-absent from the database the script applies these fallback ranges:
-`6-31*`/`6-311*` → Z 1–36; `STO-3G` → Z 1–54; `def2*` → Z ≤ 86;
-`cc-pV*`/`aug-cc-pV*` → Z 1–18 and 20–36; `LANL2DZ` → Z 1–57 and 72–83.
-
-Ask the user verbatim: "Basis `<b>` is not available for `<elements>`. Choose:
-(1) mixed GenECP with LANL2DZ on those atoms, (2) supply Gaussian-format
-basis/ECP files for those elements, (3) change the basis set, (4) force the
-requested basis anyway." Allowed answers: 1, 2, 3, 4.
-
-| answer | action |
-|---|---|
-| 1 | rerun step 4 with `--auto-lanl2dz-for-unsupported` |
-| 2 | ask for one file per element, then rerun with `--element-basis <El>=<file>` and, if an ECP is supplied, `--element-ecp <El>=<file>` (this switches the route to `GenECP`); optionally add `--save-mixed-basis-file <path>` to inspect the generated block |
-| 3 | rerun with the new `--basis` |
-| 4 | rerun with `--force-basis` and state in the final report that the basis was not verified |
-
-Option 1 hard-fails for elements outside Z 11–57 and 72–83 (actinides such as
-Cm, Z=96): the script exits with "LANL2DZ is not available/recommended…". In that
-case only options 2 or 3 are valid. Never write basis or ECP numbers yourself —
-they must come from the user's files or from https://www.basissetexchange.org/.
-`--element-basis`/`--element-ecp` require `--basis` to be a normal basis for the
-remaining atoms (not `Gen`/`GenECP`), and every named element must exist in the
-structure.
-
-CHECK: you picked exactly one of answers 1–4 and reran step 4 with the flags for
-that answer.
-ON FAIL: if answer 1 was chosen but the run still exits with `LANL2DZ is not
-available/recommended…`, the element is outside Z 11–57/72–83 — go back and
-force the user to pick 2 or 3 instead.
-
-### 7. Set the resources to the real Gaussian allocation
-
-The script reads CPU/RAM from the machine it runs on (or from `SLURM_*`
-variables if it is inside a job), which is NOT the node the Gaussian job will
-use. Ask the user verbatim: "How many cores and how much memory will the
-Gaussian job request? Reply as `<cores> <GB>`, or `default` to keep the
-auto-detected values." Allowed answers: two positive integers, or `default`.
-
-If two integers were given, add `--nprocshared <cores> --mem-gb <GB>` to the
-final command.
-
-CHECK: the `%nprocshared` and `%mem` lines printed in the preview match what the
-user will actually request.
-ON FAIL: rerun with the two flags set explicitly.
-
-### 8. Write the file
-
-Repeat the exact command from step 4 (with every correction from steps 5–7) and
-append `--write --json`:
-
-```bash
-"$PY" "$SKILL_DIR/scripts/prepare_input.py" \
-    --input "$STRUCT" \
-    --job <job> [--route "<text>"] \
-    [--method <name>] [--basis "<name>"] \
-    [<solvent flags>] [<basis-gate flags>] \
-    [--charge <q> --multiplicity <m>] \
-    [--nprocshared <cores> --mem-gb <GB>] \
-    [--symmetry <mode>] [--point-group <PG>] [--symmetry-axis <X|Y|Z>] \
-    [--extra-route "<keyword>"] \
-    --out-dir "$WORKDIR" --write --json
-echo "exit=$?"
-```
-
-Symmetry flags, only if the user asked for symmetry control:
-
-| user request | flags | route keyword |
-|---|---|---|
-| let Gaussian decide | none | (no keyword) |
-| follow the detected symmetry | `--symmetry follow` | `Symmetry=Follow` |
-| loose / highest symmetry | `--symmetry loose` | `Symmetry=Loose` |
-| turn symmetry off | `--symmetry nosymm` | `NoSymm` |
-| a specific point group | `--point-group D6h` | `Symmetry=(PG=D6h,Follow)` |
-| point group on a given axis | `--point-group C2v --symmetry-axis Z` | `Symmetry=(PG=C2v,Axis=Z,Follow)` |
-| point group, loose | `--point-group Oh --symmetry loose` | `Symmetry=(PG=Oh,Loose,Follow)` |
-
-CHECK: `exit=0` and the last lines print
-`Gaussian input written to: <path>` and `Step-2 JSON summary written to: <path>`.
-ON FAIL: apply the exit-code table of step 4.
-
-### 9. Verify the written file
-
-```bash
-OUT=<path printed in step 8>
-sed -n '1,8p' "$OUT"
-tail -n 15 "$OUT"
-tail -c 2 "$OUT" | od -An -c
-```
-
-CHECK, all four:
-1. lines 1–3 (from `sed`) are `%chk=`, `%mem=`, `%nprocshared=`.
-2. line 4 starts with `#` and contains the method/basis and job keywords you
-   requested (or the verbatim `--route` text in custom mode).
-3. in the `tail -n 15` output, a blank line separates any Gen/GenECP or
-   `Eps=` block from the coordinates above it.
-4. `od` prints `\n  \n` — the file ends with a real empty final line.
-ON FAIL on 1–3: report the mismatch to the user and rerun with corrected flags;
-do not hand-edit the generated file. ON FAIL on 4: stop and report — Gaussian
-will reject the file; do not append the newline manually, rerun the script.
-
-### 10. Report
-
-Report to the user: the output path, the final route line, the charge and
-multiplicity, and every warning printed without `--verbose` (basis warnings,
-mixed-solvent approximation warnings, SMD/Eps warnings, symmetry warnings,
-`--force`/`--force-basis` overrides). Then state that no job was submitted and
-that Gaussian must be run separately.
-
-CHECK: your report names the output path, the route line, and charge/multiplicity.
-ON FAIL: reread step 8's stdout and step 9's `sed`/`tail` output and add the
-missing item before ending the task.
-
-## Defaults
-
-| item | default | override |
-|---|---|---|
-| job type | `Opt` (also used for any unrecognised `--job` string) | `--job` |
-| functional | `B3LYP` when unspecified/`unknown` | `--method` |
-| dispersion | `EmpiricalDispersion=GD3BJ` added for `B3LYP` only; none for functionals flagged as having built-in dispersion (e.g. wB97XD) | `--dispersion GD3BJ|GD3|none` |
-| basis, `< 100` atoms | `6-31G(d,p)` | `--basis` |
-| basis, `>= 100` atoms | `6-31G(d)` | `--basis` |
-| SCRF model | `IEFPCM` whenever a solvent or Eps is given | `--scrf-model PCM|CPCM|SMD` |
-| solvation | gas phase (no `SCRF` keyword) | solvent flags, step 3 |
-| TD states | `10` | `--td-states` |
-| symmetry | no `Symmetry` keyword | `--symmetry` / `--point-group` / `--symmetry-axis` |
-| Step-1 connectivity tolerance | `1.20` | `--tol` |
-| Step-1 metal tolerance | `1.35` | `--metal-tol` |
-| connectivity source | explicit bonds when present | `--force-distance` |
-| `%nprocshared` | `cores-1` if cores ≤ 4; `0.75·cores` if cores ≤ 64; else `64` | `--nprocshared` |
-| `%mem` | sp: 8/32/64 GB · opt,ts,scan: 24/64/128 GB · freq,optfreq,td: 32/96/160 GB · other: 16/48/96 GB, for `<80` / `<200` / `≥200` atoms, capped at `0.70 ×` detected RAM (floor 4 GB) | `--mem-gb` |
-| output dir | current directory | `--out-dir` |
-| checkpoint name | `<title>.chk` | `--chk` |
-| title | `<name>_<jobkind>` | `--title` / `--name` |
-| output filename | `<title>.com`, suffixed `_01`, `_02`… if it exists | `--output` |
-| databases | `data/basis_sets.txt`, `data/functionals.txt`, `data/solvents.txt` | `--basis-db` / `--functional-db` / `--solvent-db` |
-| Step-1 script | sibling `gaussian-structure-check/scripts/check_structure.py` | `--step1-script` |
+| `<workdir>/<title>.com` | the Gaussian input (`_01`, `_02` when the name exists) |
+| `<workdir>/<title>.step2_decision.json` | output file, title, chk, charge, multiplicity, route, mem_gb, nprocshared, notes |
+| `<file>` of `--save-mixed-basis-file` | the mixed Gen/GenECP block |
 
 ## Limits
 
-- Never call `g16` or `sbatch` from this skill.
-- Does NOT symmetrize coordinates. A `Symmetry`/`PG=` keyword on a distorted C1
-  geometry does not create a high-symmetry molecule. If the user wants a real
-  point group, tell them to symmetrize in GaussView (Tools → Point Group →
-  Enable Point Group Symmetry → adjust tolerance → Symmetrize → File → Save
-  under a new name) and to hand back the new file; then restart at step 4 with
-  that file.
-- `--job custom` performs no basis, route or functional validation at all —
-  say so in the final report.
-- SMD with only `Eps` is not a complete custom-solvent definition. If the user
-  wants SMD with a custom dielectric, either supply all SMD descriptors through
-  repeated `--scrf-read-line`, or switch to `--scrf-model IEFPCM`. Mixed solvents
-  must use PCM/IEFPCM/CPCM with an `Eps` value unless the user provides a full
-  SMD descriptor set.
-- `IRC` needs force constants from a prior TS calculation or checkpoint; state
-  this to the user, and add them with `--extra-route "IRC=CalcFC"` or
-  `--extra-route "IRC=RCFC"` if the user asks.
-
-## Failure modes
-
-| symptom | cause | action |
-|---|---|---|
-| `Could not find Step-1 script '<path>'` | sibling skill missing or moved | pass `--step1-script <abs path to gaussian-structure-check/scripts/check_structure.py>` |
-| `ModuleNotFoundError: numpy` / `networkx` on import | interpreter lacks Step-1 dependencies | stop and ask the user which interpreter/environment has numpy + networkx; do not install anything |
-| `Charge/multiplicity <q> <m> is not electron-count consistent` (exit 1) | parity violation | re-ask the user for charge and multiplicity; do not silently change either |
-| `Charge <q> is unreasonably large` (exit 1) | typo in `--charge` | re-ask the user |
-| `LANL2DZ is not available/recommended by the conservative built-in rule for: <El>` (exit 2) | element outside Z 11–57 / 72–83 | supply `--element-basis`/`--element-ecp`, or change the basis |
-| `Could not find solvent '<name>' in <db>` (exit 1) | name/alias not in `data/solvents.txt` | pass `--eps <value>` explicitly, or ask the user for the dielectric constant |
-| `Mixed-solvent component '<n>' is missing MW/density/eps` (exit 1) | mole-mode component incomplete | supply the values on the command line, or switch to `--mixed-solvent-volume-component` |
-| `Mixed-solvent volume component must look like solvent:phi=0.30…` (exit 1) | malformed component string | rewrite using the forms in step 3 |
-| `Unsupported --symmetry value` (exit 1) | value not in auto/follow/loose/highest/nosymm/none | use one of those, or `--point-group` |
-| `--symmetry-axis must be X, Y, or Z` (exit 1) | bad axis | fix the flag |
-| `Element-specific basis/ECP was provided for element(s) not present in the structure` (exit 1) | wrong element symbol | correct the symbol to one present in the structure |
-| output file appears with `_01`/`_02` suffix | a same-named file already existed | expected behaviour; report the actual path, do not delete the old file |
-| `Not written. Add --write to save the Gaussian input file.` | preview run | rerun with `--write` (step 8) |
+| cannot do | use instead |
+|---|---|
+| run or submit Gaussian | the user's batch job |
+| a scan; a single point from an optimized log; frequencies and thermochemistry; imaginary-mode repair; tuned omega; excited-state workflows beyond `TD(NStates=n)`; ΔE and counterpoise | gaussian-scan; gaussian-sp; gaussian-freq; gaussian-fix-imag; gaussian-tuned-omega; gaussian-tddft; gaussian-deltae |
+| symmetrize coordinates | GaussView (`references/route.md`, symmetry) |
+| check a custom route, or basis numbers of its own | the user's route; the user's files or Basis Set Exchange |
+| validate a structure alone; read a Gaussian log | gaussian-structure-check; gaussian-parse-output |
