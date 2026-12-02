@@ -100,24 +100,32 @@ def parse_link0(text: str) -> Dict[str, Optional[str]]:
 
 
 def parse_route_cards(lines: Sequence[str]) -> List[str]:
+    """Every route a log prints (a line starting with '#' and its continuation lines), in order, without repeats.
+    Gaussian prints a route in lines of 70 characters after a one-column margin and cuts words: a line that follows
+    a full 70-character line goes on without a space, any other with one; a card ends at its first backslash (a
+    route found in the archive block). Checked against the archive routes of the user's logs (test_folder/
+    building-blocks/runs/route_probe.tsv)."""
     route_cards: List[str] = []
     i = 0
     while i < len(lines):
         line = lines[i]
         if line.lstrip().startswith("#"):
-            parts = [line.strip()]
+            text = line[1:] if line.startswith(" ") else line
+            full = len(text.rstrip("\n")) >= 70
             j = i + 1
             while j < len(lines):
                 nxt = lines[j].strip()
                 # Stop at Gaussian dashed route footer, Link1 internal route, title separator, or blank line.
                 if not nxt or set(nxt) <= {"-"} or re.match(r"^\d+/", nxt) or re.match(r"^\d+\\", nxt):
                     break
-                # Route continuations are usually short keyword lines. Avoid swallowing title text.
-                if len(parts) > 0 and len(nxt.split()) > 12:
+                # After a short line, a line of many words is title text, not the route.
+                if not full and len(nxt.split()) > 12:
                     break
-                parts.append(nxt)
+                piece = (lines[j][1:] if lines[j].startswith(" ") else lines[j]).rstrip("\n")
+                text = text + piece if full else text.rstrip() + " " + piece.strip()
+                full = len(piece) >= 70
                 j += 1
-            route_cards.append(normalize_spaces(" ".join(parts)))
+            route_cards.append(normalize_spaces(text.split("\\")[0]))
             i = j
         i += 1
     # Remove duplicate internal echoes while preserving order.

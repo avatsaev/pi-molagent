@@ -64,6 +64,18 @@ try {
     const d = JSON.parse(readFileSync(join(tmp, "pbe.json"), "utf8"));
     assert(d.method === "PBE1PBE" && d.basis === "6-31G(d)", `method ${d.method} basis ${d.basis}`);
   });
+  check("gaussian-parse-output-5", "7be8: a route Gaussian wraps at 70 characters, cutting a word, reads back whole (was 'NoSym m'); a route found in the archive block ends at its backslash", () => {
+    const route = "#P wB97XD/6-31G(d,p) IOP(3/107=0149900000) IOP(3/108=0149900000) NoSymm SCF=XQC Integral(Grid=UltraFine) Freq";
+    const wrapped = [" " + route.slice(0, 70), " " + route.slice(70)];
+    writeFileSync(join(tmp, "wrap.log"), [" Entering Gaussian System", " " + "-".repeat(70), ...wrapped, " " + "-".repeat(70),
+      " Charge =  0 Multiplicity = 1", " 1\\1\\GINC-R1\\Freq\\RwB97XD\\6-31G(d,p)\\H2O1\\USER\\02-Dec-2026\\0\\",
+      " #P wB97XD/6-31G(d,p) Freq\\\\title\\\\0,1\\O,0.,0.,0.\\@", " Normal termination of Gaussian 16 at Mon Dec  1 00:00:00 2026.", ""].join("\n"));
+    const r = run("bash", ["-c", `cd "${tmp}" && python3 -B "${S}" wrap.log --json-output wrap.json --no-summary-file --quiet`]);
+    assert(r.code === 0, `exit ${r.code} ${r.err.trim()}`);
+    const d = JSON.parse(readFileSync(join(tmp, "wrap.json"), "utf8"));
+    assert(d.route === route, `route: ${d.route}`);
+    assert(d.all_route_cards.every((c) => !c.includes("\\")), `cards: ${JSON.stringify(d.all_route_cards)}`);
+  });
 } finally {
   report();
 }
