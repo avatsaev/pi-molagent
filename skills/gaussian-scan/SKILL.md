@@ -16,7 +16,7 @@ Writes one or many Gaussian `.com` scan inputs, `BASE_scan_workflow_summary.txt`
 | the scan coordinate(s), or the two fragments and the direction, or the GIC lines | user | — |
 | `<method>`, `<basis>`, solvent | user | the route of the input; gas phase |
 | `<charge>`, `<multiplicity>` | user | the input's; `0 1` for `.xyz` |
-| `<mem>`, `<nprocshared>`: `%mem` and `%nprocshared` of every input | user | — |
+| `<mem>`, `<nprocshared>`: `%mem` and `%nprocshared` of every input | user | the template's, then the input's |
 | `<template>`: a Gaussian input whose route and blocks after the coordinates are reused | file | — |
 
 ## Steps
@@ -57,7 +57,7 @@ Writes one or many Gaussian `.com` scan inputs, `BASE_scan_workflow_summary.txt`
 | a `route:` line that differs from the others | STOP; report it |
 | `ERROR: Refusing to write fragment-scan inputs until fragments are confirmed. Use --confirm-fragments or --force.` (exit 1) | step 8, then `--confirm-fragments` |
 | `ERROR: Refusing to overwrite existing file <path>. Use --force to overwrite.` (exit 1) | ask "Files from a previous run exist (<name>). Overwrite them?"; `yes` → `--force`, `no` → another `--output-prefix` |
-| `ERROR: --write needs --mem and --nprocshared …` (exit 1) | step 5 |
+| `ERROR: %mem/%nprocshared: give --mem and --nprocshared …` (exit 1) | step 5 |
 | `ERROR: Gaussian simultaneous relaxed scans should use at most 3 active S scan coordinates in one job` (exit 1) | ask the user which 3 or fewer to scan together; the rest as separate jobs |
 | `ERROR: Auto-detection found only one fragment …`, `More than two fragments were auto-detected …` (exit 1) | ask the user for `--fragment-fixed` and `--fragment-moving`; `--force` does not help |
 | `ERROR: external-rigid with a non-SP job is not allowed by default …` (exit 1) | `--job sp`, or `external-relaxed`; `--force` only when the user asks for it |
@@ -82,7 +82,7 @@ Writes one or many Gaussian `.com` scan inputs, `BASE_scan_workflow_summary.txt`
 | `--job` | `sp` / `opt` | external-rigid / external-relaxed |
 | `--method`, `--basis`, `--solvent`, `--scrf-model`, `--eps`, `--extra-keyword` | the input's route, `IEFPCM` | the level of theory |
 | `--charge`, `--multiplicity` | the input's, `0 1` | |
-| `--mem`, `--nprocshared` | — | the user's answer of step 5; required with `--write` |
+| `--mem`, `--nprocshared` | the template's, then the input's | the user's answer of step 5; required with `--write` when neither file has them |
 | `--template-input` | — | route and blocks after the coordinates from this input |
 | `--no-nosymm` | NoSymm added | relaxed and GIC scans without NoSymm |
 | `--output-prefix`, `--summary`, `--manifest-json` | `<input stem>_<scan-mode>` | file names, in the working directory |
@@ -105,6 +105,8 @@ Writes one or many Gaussian `.com` scan inputs, `BASE_scan_workflow_summary.txt`
 |---|---|
 | run or submit Gaussian; read a finished scan | the user's batch job; gaussian-scan-analysis |
 | 4 or more simultaneous `S` coordinates; a Z-matrix input | nested jobs; a Cartesian `.xyz` or `.com` |
+| a source or template with its own ModRedundant lines after the coordinates (Gaussian reads those, not the new scan) | an `.xyz`, a log, or a `.com` without them |
+| a source `.com` holding a second job (a Link1 section); a counterpoise source (`Counterpoise=` in its route) | a `.com` of one job; a source without Counterpoise |
 | fragments of close-contact or pi-stacked dimers found automatically | `--fragment-fixed` and `--fragment-moving` from the user |
 | a single point, an optimization, a frequency job; an interaction energy at fixed geometries | gaussian-sp; gaussian-freq; gaussian-deltae |
 | torsion parameters fitted to the scan | dihedral-fit-pipeline |

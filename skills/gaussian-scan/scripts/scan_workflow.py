@@ -1,44 +1,17 @@
 #!/usr/bin/env python3
-"""
-Step 2-6: Gaussian scan workflow builder.
+"""scan_workflow.py -- the Gaussian inputs of a potential-energy-surface scan from one geometry (.xyz, Gaussian input
+or log), a summary and a manifest; it never runs Gaussian.
 
-This script prepares Gaussian input files for several scan workflows.  It does
-not run Gaussian and does not analyze completed scan outputs.
+Modes: relaxed (a ModRedundant scan in one job), rigid-gaussian (the Scan keyword, Geom=ModRedundant),
+external-rigid and external-relaxed (one job per displacement of the moving fragment), gic-relaxed (the user's GIC
+lines), auto-gic-relaxed (the centroid or centre-of-mass distance of two fragments as a GIC). Fragments given by the
+user are preferred; detected ones are a proposal and need --confirm-fragments; geom=connectivity is kept only with a
+connectivity block of one line per atom.
 
-Supported scan modes, in the intended priority/order
----------------------------------------------------
-1. relaxed
-   Gaussian relaxed ModRedundant scan in one Gaussian job:
-       #P method/basis Opt=ModRedundant NoSymm
-       B 1 2 S 10 0.05
-       D 1 2 3 4 S 36 10.0
-
-2. rigid-gaussian
-   Gaussian route-section Scan keyword.  This is legacy/less common and should
-   only be used when the user explicitly requests Gaussian's rigid Scan keyword.
-
-3. external-rigid
-   Generate many Gaussian inputs by rigidly translating one fragment relative to
-   another.  Usually run SP jobs.  Good for interaction-energy/separation scans.
-
-4. external-relaxed
-   Generate many displaced structures and run separate Opt/Opt=ModRedundant jobs.
-   Optional constraint lines can be supplied as pass-through ModRedundant lines.
-
-5. gic-relaxed
-   Pass-through Gaussian GIC scan.  The user supplies exact GIC definitions and
-   scan line(s).  The script places them safely after coordinates.
-
-6. auto-gic-relaxed
-   Experimental automatic centroid/COM-distance GIC generator for two fragments.
-   It writes GIC definitions using X(i), Y(i), Z(i) expressions and a scan command.
-
-Fragment logic is intentionally general and follows the same safety ideas as the
-2-5 DeltaE workflow: explicit fragments are preferred; auto-detected fragments
-are only proposals; one-fragment auto-detection is unsafe; non-contiguous atom
-lists are supported; geom=connectivity is kept only when a compatible block is
-present.
-"""
+A .xyz is read by molio; a Gaussian input by gaussian-input-builder's read_gaussian_input (its atoms by molio, each
+label as written, the element for masses and radii); a log by molio (the last geometry as given, its first charge
+line) and gaussian-parse-output (the first route card, Link 0). Every input is written by gaussian_input.com_text.
+%mem and %nprocshared: the user's, else the template's, then the source's; none: --write stops."""
 
 from __future__ import annotations
 
@@ -50,15 +23,21 @@ import re
 import sys
 from dataclasses import dataclass, asdict, field
 from pathlib import Path
-from typing import Dict, Iterable, List, Optional, Sequence, Tuple
+from typing import Dict, List, Optional, Sequence, Tuple
 
 
 _SKILLS = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_SKILLS / "structure-convert" / "scripts"))
+sys.path.insert(0, str(_SKILLS / "gaussian-input-builder" / "scripts"))
+sys.path.insert(0, str(_SKILLS / "gaussian-parse-output" / "scripts"))
 sys.path.insert(0, str(_SKILLS.parent / "lib"))
 import molio  # noqa: E402
 from molio import elements, fmt_qc, fmt_xyz  # noqa: E402
 from check_contacts import COVALENT  # noqa: E402  (covalent radii, angstrom)
+from gaussian_input import (  # noqa: E402  (gaussian-input-builder: the text of a Gaussian input)
+    com_text, contains_basis_block, extract_scrf_read_blocks, input_atoms, link0_lines, normalize_route_prefix, read_gaussian_input,
+    remove_job_tokens, resources, split_post_blocks, split_route_tokens, strip_route_hash)
+from parse_output import parse_link0, parse_route_cards  # noqa: E402  (gaussian-parse-output: the log)
 
 
 def atomic_mass(symbol: str) -> Optional[float]:
@@ -69,11 +48,12 @@ def atomic_mass(symbol: str) -> Optional[float]:
 
 @dataclass
 class Atom:
-    symbol: str
+    symbol: str  # the label written in the inputs (a .com: as written)
     x: float
     y: float
     z: float
     index: int = 0
+    element: str = ""  # for masses and covalent radii: molio's element, a dummy's label
 
 
 @dataclass
@@ -84,7 +64,6 @@ class MoleculeData:
     multiplicity: int = 1
     route: str = ""
     link0: Dict[str, str] = field(default_factory=dict)
-    title: str = ""
     post_text: str = ""
 
 
@@ -129,35 +108,7 @@ def add_unique_note(notes: List[str], note: str) -> None:
         notes.append(note)
 
 
-def strip_route_prefix(route: str) -> str:
-    return re.sub(r"^\s*#\s*[PNTHpnth]*\b\s*", "", str(route).strip()).strip()
-
-
-def route_with_hash(route_body: str) -> str:
-    return "#P " + strip_route_prefix(route_body)
-
-
-def split_route_tokens(route_body: str) -> List[str]:
-    text = strip_route_prefix(route_body)
-    tokens: List[str] = []
-    cur: List[str] = []
-    depth = 0
-    for ch in text:
-        if ch == "(":
-            depth += 1
-            cur.append(ch)
-        elif ch == ")":
-            depth = max(0, depth - 1)
-            cur.append(ch)
-        elif ch.isspace() and depth == 0:
-            if cur:
-                tokens.append("".join(cur))
-                cur = []
-        else:
-            cur.append(ch)
-    if cur:
-        tokens.append("".join(cur))
-    return tokens
+JOB_NAMES = ("sp", "opt", "optfreq", "freq", "scan", "irc")
 
 
 def _route_keyword_name(token: str) -> str:
@@ -166,21 +117,12 @@ def _route_keyword_name(token: str) -> str:
 
 
 def remove_route_keywords(route_body: str, names: Sequence[str]) -> str:
-    remove = {n.lower() for n in names}
-    kept: List[str] = []
-    for tok in split_route_tokens(route_body):
-        if _route_keyword_name(tok) in remove:
-            continue
-        kept.append(tok)
-    return " ".join(kept)
-
-
-def remove_scan_job_keywords(route_body: str) -> str:
-    return remove_route_keywords(route_body, ["sp", "opt", "optfreq", "freq", "scan", "irc"])
+    """The route words without those named (a name, name=..., name(...)), by gaussian_input.remove_job_tokens."""
+    return " ".join(remove_job_tokens(split_route_tokens(route_body), [rf"{re.escape(n)}(?:[^a-z0-9_\-].*)?" for n in names]))
 
 
 def append_unique(route_body: str, keyword: str, keyword_name: Optional[str] = None) -> str:
-    body = strip_route_prefix(route_body)
+    body = strip_route_hash(route_body)
     name = (keyword_name or _route_keyword_name(keyword) or keyword).lower()
     if any(_route_keyword_name(tok) == name for tok in split_route_tokens(body)):
         return body
@@ -191,13 +133,8 @@ BASIS_ONLY_ROUTE_WORDS = {"gen", "genecp", "chkbas", "chkbasis", "extrabasis", "
 
 
 def looks_like_method_basis_token(token: str) -> bool:
-    """Conservatively identify Gaussian method/basis tokens.
-
-    This avoids replacing standalone/custom-basis tokens such as Gen/GenECP.
-    It is intentionally conservative: if the token is ambiguous, preserve it
-    and add a new method/basis token at the beginning instead of corrupting
-    the existing route/post-basis setup.
-    """
+    """A method/basis route word: method or method(options) before the slash (MP2(Full)/6-31G(d)). Not IOp(...),
+    ONIOM(...) (a slash inside its parentheses), Gen/GenECP-type words or a word starting with a digit."""
     tok = token.strip()
     if "/" not in tok or tok.lower().startswith("iop("):
         return False
@@ -210,11 +147,7 @@ def looks_like_method_basis_token(token: str) -> bool:
         return False
     if left_clean[0].isdigit():
         return False
-    # ONIOM and other composite method expressions may contain slashes inside
-    # parentheses; do not rewrite them here.
-    if "(" in left or ")" in left:
-        return False
-    return bool(re.match(r"^[A-Za-z][A-Za-z0-9_+\-]*$", left))
+    return bool(re.match(r"^[A-Za-z][A-Za-z0-9_+\-]*(?:\([^()]*\))?$", left))
 
 
 def has_method_basis_token(route_body: str) -> bool:
@@ -222,7 +155,7 @@ def has_method_basis_token(route_body: str) -> bool:
 
 
 def replace_or_add_method_basis(route_body: str, method: Optional[str], basis: Optional[str]) -> str:
-    body = strip_route_prefix(route_body)
+    body = strip_route_hash(route_body)
     if not method and not basis:
         if not body or not has_method_basis_token(body):
             raise ValueError("No method/basis found in source route. Provide --method and --basis.")
@@ -257,146 +190,61 @@ def remove_geom_connectivity(route_body: str) -> str:
         if _route_keyword_name(tok) == "geom" and "connectivity" in tok.lower():
             continue
         kept.append(tok)
-    return route_with_hash(" ".join(kept))
+    return normalize_route_prefix(" ".join(kept))
 
 
-def parse_link0(lines: Iterable[str]) -> Dict[str, str]:
-    link0: Dict[str, str] = {}
-    for line in lines:
-        if not line.strip().startswith("%"):
-            continue
-        if "=" in line:
-            key, val = line.strip().split("=", 1)
-            link0[key.lower()] = val.strip()
-    return link0
+CHARGE_LINE = re.compile(r"^\s*([-+]?\d+)\s+(\d+)(?:\s+.*)?$")  # also a counterpoise line: the whole system first
 
 
 def parse_gaussian_input(path: Path) -> MoleculeData:
-    text = path.read_text(encoding="utf-8", errors="replace").replace("\r\n", "\n").replace("\r", "\n")
-    lines = text.splitlines()
-    link0 = parse_link0(lines)
-
-    route_lines: List[str] = []
-    route_start = None
-    for i, line in enumerate(lines):
-        if line.lstrip().startswith("#"):
-            route_start = i
-            route_lines.append(line.strip())
-            for j in range(i + 1, len(lines)):
-                if not lines[j].strip() or lines[j].lstrip().startswith("#"):
-                    break
-                route_lines.append(lines[j].strip())
-            break
-    if route_start is None:
+    """A Gaussian input (gaussian-input-builder's read_gaussian_input): route, Link 0, charge and multiplicity, the
+    atoms (labels as written; molio's elements) and the blocks after them, one blank line apart."""
+    try:
+        ginp = read_gaussian_input(path)
+    except ValueError:
         raise ValueError(f"No Gaussian route section found in {path}.")
-    route = " ".join(route_lines)
-
-    i = route_start + len(route_lines)
-    while i < len(lines) and lines[i].strip():
-        i += 1
-    while i < len(lines) and not lines[i].strip():
-        i += 1
-    title = lines[i].strip() if i < len(lines) else path.stem
-    i += 1
-    while i < len(lines) and lines[i].strip():
-        i += 1
-    while i < len(lines) and not lines[i].strip():
-        i += 1
-
-    if i >= len(lines):
+    cm = ginp.charge_mult
+    if cm is None and ginp.coordinates:
+        m = CHARGE_LINE.match(ginp.coordinates[0])
+        if m:
+            cm = (int(m.group(1)), int(m.group(2)))
+    if cm is None:
         raise ValueError(f"Could not find charge/multiplicity line in {path}.")
-    m = re.match(r"^\s*([-+]?\d+)\s+(\d+)(?:\s+.*)?$", lines[i])
-    if not m:
-        raise ValueError(f"Could not find charge/multiplicity line in {path}.")
-    charge, mult = int(m.group(1)), int(m.group(2))
-    i += 1
-
-    while i < len(lines) and lines[i].strip():  # the coordinate block ends at the first blank line
-        i += 1
-    i += 1
-    post_text = "\n".join(lines[i:]).strip("\n")
-    # a ghost atom (Bq) keeps its label: molio reads it as a dummy (X), which has no basis functions
-    atoms = [Atom(a.name if a.el == elements.DUMMY and a.name else a.el, a.x, a.y, a.z, k)
-             for k, a in enumerate(fmt_qc.read_gaussian_input(text, 1, str(path)).atoms, 1)]
-    return MoleculeData(sanitize_name(path.stem), atoms, charge, mult, route, link0, title, post_text)
+    labelled = input_atoms(ginp)
+    els = [a.el for a in fmt_qc.read_gaussian_input("\n".join(ginp.raw_lines), 1, str(path)).atoms]
+    atoms = [Atom(lab, x, y, z, k, el if el != elements.DUMMY else lab)
+             for k, ((lab, x, y, z), el) in enumerate(zip(labelled, els), 1)]
+    return MoleculeData(sanitize_name(path.stem), atoms, cm[0], cm[1], ginp.route, dict(ginp.link0),
+                        "\n\n".join(ginp.post_blocks))
 
 
 def parse_xyz(path: Path) -> MoleculeData:
     """The first frame of an xyz file (molio)."""
     m = fmt_xyz.read(molio.read_text(str(path)), 1, str(path))
-    atoms = [Atom(a.el, a.x, a.y, a.z, k) for k, a in enumerate(m.atoms, 1)]
-    return MoleculeData(sanitize_name(path.stem), atoms, 0, 1, "", {}, m.title or path.stem, "")
-
-
-def _looks_like_gaussian_output_not_route(line: str) -> bool:
-    """Return True for Gaussian output/archive lines that must not enter a route.
-
-    Gaussian outputs often echo the route and then continue with Link 1 archive
-    records, dashed separators, symbolic Z-matrix text, and coordinate tables
-    without a blank line.  Those lines are output records, not route
-    continuation lines.
-    """
-    s = line.strip()
-    if not s:
-        return True
-    if re.match(r"^-{5,}$", s):
-        return True
-    if re.match(r"^\d+/", s):
-        return True
-    if re.search(r"\b(Leave Link|Enter |Symbolic Z-matrix|Charge\s*=|Multiplicity\s*=|Standard orientation|Input orientation|Z-Matrix orientation)\b", s, re.I):
-        return True
-    if re.match(r"^[A-Z][a-z]?\s+[-+]?\d+(?:\.\d*)?(?:[DEde][-+]?\d+)?\s+[-+]?\d", s):
-        return True
-    return False
-
-
-def _repair_gaussian_route_wraps(route: str) -> str:
-    """Repair common Gaussian output line wraps inside route keywords."""
-    repaired = re.sub(r"\bN\s+oSymm\b", "NoSymm", route, flags=re.I)
-    repaired = re.sub(r"\bN\s+oVarAcc\b", "NoVarAcc", repaired, flags=re.I)
-    repaired = re.sub(r"\bN\s+oGuess\b", "NoGuess", repaired, flags=re.I)
-    return repaired
-
-
-def extract_route_from_output(text: str) -> str:
-    candidates: List[str] = []
-    lines = text.splitlines()
-    for i, line in enumerate(lines):
-        if not line.lstrip().startswith("#"):
-            continue
-        block = [line.strip()]
-        for j in range(i + 1, len(lines)):
-            nxt = lines[j]
-            if not nxt.strip() or nxt.lstrip().startswith("#") or _looks_like_gaussian_output_not_route(nxt):
-                break
-            block.append(nxt.strip())
-        route = _repair_gaussian_route_wraps(" ".join(block))
-        body = strip_route_prefix(route)
-        if re.match(r"^\d+/", body):
-            continue
-        if "/" in body or re.search(r"\b(opt|freq|sp|td|tda|scan)\b", body, re.IGNORECASE):
-            candidates.append(route)
-    return candidates[-1] if candidates else ""
+    atoms = [Atom(a.el, a.x, a.y, a.z, k, a.el) for k, a in enumerate(m.atoms, 1)]
+    return MoleculeData(sanitize_name(path.stem), atoms, 0, 1, "", {}, "")
 
 
 def parse_gaussian_output(path: Path) -> MoleculeData:
-    """The last geometry, charge and multiplicity of a Gaussian output (molio), its route and link0."""
-    text = molio.read_text(str(path)).replace("\r\n", "\n").replace("\r", "\n")
+    """A log: the last geometry as given and the first charge line (molio; a counterpoise log: the whole system),
+    the first route card and Link 0 (gaussian-parse-output)."""
+    text = molio.read_text(str(path))
     try:
         m = fmt_qc.read_gaussian_output(text, -1, str(path))
     except ValueError:
         raise ValueError(f"No usable geometry found in Gaussian output {path}.")
-    atoms = [Atom(a.el, a.x, a.y, a.z, k) for k, a in enumerate(m.atoms, 1)]
+    atoms = [Atom(a.el, a.x, a.y, a.z, k, a.el) for k, a in enumerate(m.atoms, 1)]
     charge = m.charge if m.charge is not None else 0
     mult = m.mult if m.mult is not None else 1
-    return MoleculeData(sanitize_name(path.stem), atoms, charge, mult, extract_route_from_output(text),
-                        parse_link0(text.splitlines()), f"{path.stem} final geometry", "")
+    cards = parse_route_cards(text.splitlines())
+    link0 = {k: v for k, v in parse_link0(text).items() if v}
+    return MoleculeData(sanitize_name(path.stem), atoms, charge, mult, normalize_route_prefix(cards[0]) if cards else "", link0, "")
 
 
 def read_molecule(path_text: str) -> MoleculeData:
     path = Path(path_text)
     if not path.exists():
-        raise FileNotFoundError(path)
+        raise FileNotFoundError(f"input file not found: {path}")
     suffix = path.suffix.lower()
     if suffix == ".xyz":
         return parse_xyz(path)
@@ -470,10 +318,10 @@ def infer_fragments_by_distance(mol: MoleculeData, scale: float = 1.25) -> List[
         if ra != rb:
             parent[rb] = ra
     for i, ai in enumerate(mol.atoms):
-        ri = COVALENT.get(ai.symbol.upper(), 0.85)
+        ri = COVALENT.get(ai.element.upper(), 0.85)
         for j in range(i + 1, n):
             aj = mol.atoms[j]
-            rj = COVALENT.get(aj.symbol.upper(), 0.85)
+            rj = COVALENT.get(aj.element.upper(), 0.85)
             d = math.sqrt((ai.x - aj.x)**2 + (ai.y - aj.y)**2 + (ai.z - aj.z)**2)
             if d <= scale * (ri + rj):
                 union(i, j)
@@ -494,7 +342,7 @@ def atoms_from_indices(mol: MoleculeData, indices: Sequence[int]) -> List[Atom]:
 
 
 def missing_masses(atoms: Sequence[Atom]) -> List[str]:
-    return sorted({a.symbol for a in atoms if atomic_mass(a.symbol) is None})
+    return sorted({a.element for a in atoms if atomic_mass(a.element) is None})
 
 
 def center_of_atoms(atoms: Sequence[Atom], mode: str = "centroid") -> Tuple[float, float, float]:
@@ -507,7 +355,7 @@ def center_of_atoms(atoms: Sequence[Atom], mode: str = "centroid") -> Tuple[floa
         total = 0.0
         sx = sy = sz = 0.0
         for a in atoms:
-            m = atomic_mass(a.symbol)
+            m = atomic_mass(a.element)
             total += m
             sx += m * a.x; sy += m * a.y; sz += m * a.z
         return sx / total, sy / total, sz / total
@@ -534,6 +382,8 @@ def parse_atom_pair(text: str, mol: MoleculeData) -> Tuple[float, float, float]:
     parts = [int(x.strip()) for x in text.replace(":", ",").split(",") if x.strip()]
     if len(parts) != 2:
         raise ValueError("Atom-pair direction must be i,j")
+    if not all(1 <= k <= len(mol.atoms) for k in parts):
+        raise ValueError(f"--direction-atoms {text}: both atoms must be within 1..{len(mol.atoms)}")
     a = mol.atoms[parts[0] - 1]
     b = mol.atoms[parts[1] - 1]
     return norm_vec((b.x - a.x, b.y - a.y, b.z - a.z))
@@ -605,29 +455,17 @@ def join_post_sections(*sections: str) -> str:
     return "\n\n".join(s.strip("\n") for s in sections if s and s.strip()).strip("\n")
 
 
-SCRF_READ_LINE_RE = re.compile(
-    r"^\s*(eps|epsilon|dielectric|rsolv|rs\s*olv|solvent|nonels|dis|rep|cav)\s*=",
-    flags=re.IGNORECASE,
-)
-
-
-def split_scrf_read_lines(post_text: str) -> Tuple[str, str]:
-    """Split common SCRF=Read lines from other post-coordinate text."""
-    core: List[str] = []
-    scrf: List[str] = []
-    for line in (post_text or "").splitlines():
-        if SCRF_READ_LINE_RE.match(line):
-            scrf.append(line)
-        else:
-            core.append(line)
-    return "\n".join(core).strip("\n"), "\n".join(scrf).strip("\n")
-
-
 def prepare_post_sections(base_post: str, scan_or_constraint_post: str, scrf_post: str, override_scrf: bool) -> str:
-    """Place scan/GIC/constraint lines before SCRF=Read data and avoid duplicate SCRF Read blocks."""
-    base_core, base_scrf = split_scrf_read_lines(base_post)
-    trailing_scrf = scrf_post.strip("\n") if override_scrf else join_post_sections(base_scrf, scrf_post)
-    return join_post_sections(base_core, scan_or_constraint_post, trailing_scrf)
+    """The text after the coordinates: the source's and template's blocks in their order, the job's scan, GIC or
+    constraint lines before the first basis/ECP block (Gaussian reads them first), the SCRF=Read blocks last, one
+    copy (--solvent/--eps replace the source's). Blocks by gaussian-input-builder: a basis/ECP block has '****' or
+    an 'El 0' line, an SCRF=Read block an Eps=, EpsInf= or Solvent...= line."""
+    blocks = split_post_blocks(base_post or "")
+    scrf = extract_scrf_read_blocks(blocks)
+    core = [b for b in blocks if b not in scrf]
+    k = next((i for i, b in enumerate(core) if contains_basis_block([b])), len(core))
+    trailing_scrf = scrf_post.strip("\n") if override_scrf else join_post_sections("\n\n".join(scrf), scrf_post)
+    return join_post_sections("\n\n".join(core[:k]), scan_or_constraint_post, "\n\n".join(core[k:]), trailing_scrf)
 
 
 def is_modredundant_scan_command(line: str) -> bool:
@@ -664,9 +502,8 @@ def validate_disjoint_fragments(fixed: FragmentSpec, moving: FragmentSpec, natom
 
 
 def finalize_route_and_post(route: str, mol: MoleculeData, extra_post: str, notes: List[str], context: str) -> Tuple[str, str]:
-    route_clean = route_with_hash(route)
-    # extra_post must already contain any source/template post-coordinate text.
-    # This avoids accidentally placing SCRF=Read data before ModRedundant/GIC scan lines.
+    route_clean = normalize_route_prefix(route)
+    # extra_post already holds the source's and template's text, the scan lines before any SCRF=Read data
     combined_post = (extra_post or "").strip("\n")
     has_geom_conn = route_has_geom_connectivity(route_clean)
     valid_conn, _conn, _remaining = extract_valid_connectivity_block(combined_post, len(mol.atoms))
@@ -698,13 +535,12 @@ def make_route(base_route: str, method: Optional[str], basis: Optional[str], job
                solvent: Optional[str], scrf_model: str, eps: Optional[float],
                extra_keywords: Sequence[str], add_nosymm: bool = False,
                notes: Optional[List[str]] = None, context: str = "route") -> Tuple[str, str]:
-    original_body = strip_route_prefix(base_route or "")
+    original_body = strip_route_hash(base_route or "")
     replaced_job_tokens = [tok for tok in split_route_tokens(original_body)
-                           if _route_keyword_name(tok) in {"sp", "opt", "optfreq", "freq", "scan", "irc"}
-                           and ("(" in tok or "=" in tok)]
+                           if _route_keyword_name(tok) in JOB_NAMES and ("(" in tok or "=" in tok)]
     if replaced_job_tokens and notes is not None:
         add_unique_note(notes, f"{context}: replaced existing job keyword option(s): " + ", ".join(replaced_job_tokens))
-    body = remove_scan_job_keywords(original_body)
+    body = remove_route_keywords(original_body, JOB_NAMES)
     body = replace_or_add_method_basis(body, method, basis)
     body = append_unique(body, job_keyword, _route_keyword_name(job_keyword))
     if add_nosymm:
@@ -717,11 +553,7 @@ def make_route(base_route: str, method: Optional[str], basis: Optional[str], job
         kw = kw.strip()
         if kw:
             body = append_unique(body, kw)
-    return route_with_hash(body), scrf_post
-
-
-def format_atom_line(atom: Atom) -> str:
-    return f"{atom.symbol:<3} {atom.x:>16.8f} {atom.y:>16.8f} {atom.z:>16.8f}"
+    return normalize_route_prefix(body), scrf_post
 
 
 def ensure_can_write(path: Path, force: bool) -> None:
@@ -729,36 +561,14 @@ def ensure_can_write(path: Path, force: bool) -> None:
         raise FileExistsError(f"Refusing to overwrite existing file {path}. Use --force to overwrite.")
 
 
-def _finish_lines(lines: List[str]) -> str:
-    while len(lines) >= 2 and lines[-1] == "" and lines[-2] == "":
-        lines.pop()
-    lines.append("")
-    return "\n".join(lines)
-
-
-def write_gaussian_input(path: Path, mol: MoleculeData, route: str, title: str,
-                         chk_name: Optional[str], mem: str, nproc: int,
-                         post_text: str = "", force: bool = False) -> None:
-    lines: List[str] = []
-    if chk_name:
-        lines.append(f"%chk={chk_name}")
-    if mem:
-        lines.append(f"%mem={mem}")
-    if nproc:
-        lines.append(f"%nprocshared={nproc}")
-    lines.append(route_with_hash(route))
-    lines.append("")
-    lines.append(title)
-    lines.append("")
-    lines.append(f"{mol.charge} {mol.multiplicity}")
-    for atom in mol.atoms:
-        lines.append(format_atom_line(atom))
-    lines.append("")
-    if post_text.strip():
-        lines.append(post_text.strip("\n"))
-        lines.append("")
+def write_gaussian_input(path: Path, mol: MoleculeData, route: str, title: str, chk_name: Optional[str], mem: str,
+                         nproc: str, post_text: str = "", force: bool = False) -> None:
+    """One input by gaussian_input.com_text: %chk, %mem, %nprocshared, the route, title, charge and multiplicity, the
+    atoms, the text after them."""
     ensure_can_write(path, force)
-    path.write_text(_finish_lines(lines), encoding="utf-8")
+    atoms = [(a.symbol, a.x, a.y, a.z) for a in mol.atoms]
+    path.write_text(com_text(link0_lines(None, chk_name, mem, nproc), normalize_route_prefix(route), title, mol.charge,
+                             mol.multiplicity, atoms, [post_text]), encoding="utf-8")
 
 
 def parse_coord_spec(item: str) -> str:
@@ -794,17 +604,8 @@ def parse_coord_spec(item: str) -> str:
 
 
 def _gaussian_real(x: float) -> str:
-    """Format a ModRedundant step size so Gaussian reads it as a real number.
-
-    `:g` drops a trailing `.0`, so 20.0 was written as `20`. Gaussian's
-    ModRedundant parser rejects an integer token where it expects a real and
-    the job dies in link 101 before any SCF:
-        Wanted a floating point number as input.
-        Found an integer as input.
-        D 21 22 23 24 S 18 20
-    Seen on a PM6 relaxed torsion scan. The documented output has always been
-    `D 1 2 3 4 S 36 10.0`; this restores it. Non-integral values are unchanged.
-    """
+    """A ModRedundant step size Gaussian reads as a real number: 20.0 is written 20.0, not 20 (an integer stops
+    Gaussian's ModRedundant reader: 'Wanted a floating point number as input.')."""
     s = f"{x:g}"
     if any(c in s for c in ".eEn"):
         return s
@@ -830,18 +631,18 @@ def displaced_molecule(mol: MoleculeData, moving_indices: Sequence[int], directi
     atoms: List[Atom] = []
     for a in mol.atoms:
         if a.index in moving:
-            atoms.append(Atom(a.symbol, a.x + direction[0]*displacement, a.y + direction[1]*displacement, a.z + direction[2]*displacement, a.index))
+            atoms.append(Atom(a.symbol, a.x + direction[0]*displacement, a.y + direction[1]*displacement, a.z + direction[2]*displacement, a.index, a.element))
         else:
-            atoms.append(Atom(a.symbol, a.x, a.y, a.z, a.index))
-    return MoleculeData(name, atoms, mol.charge, mol.multiplicity, mol.route, mol.link0, mol.title, mol.post_text)
+            atoms.append(Atom(a.symbol, a.x, a.y, a.z, a.index, a.element))
+    return MoleculeData(name, atoms, mol.charge, mol.multiplicity, mol.route, mol.link0, mol.post_text)
 
 
 def build_gic_center_lines(label: str, indices: Sequence[int], mode: str, mol: MoleculeData) -> List[str]:
     if mode == "mass":
-        missing = sorted({mol.atoms[i-1].symbol for i in indices if atomic_mass(mol.atoms[i-1].symbol) is None})
+        missing = sorted({mol.atoms[i-1].element for i in indices if atomic_mass(mol.atoms[i-1].element) is None})
         if missing:
             raise ValueError("Cannot build mass-center GIC; missing atomic masses for: " + ", ".join(missing))
-        weights = [atomic_mass(mol.atoms[i-1].symbol) for i in indices]
+        weights = [atomic_mass(mol.atoms[i-1].element) for i in indices]
         denom = sum(weights)
         x_terms = [f"X({i})*{w:.8g}" for i, w in zip(indices, weights)]
         y_terms = [f"Y({i})*{w:.8g}" for i, w in zip(indices, weights)]
@@ -998,8 +799,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument("--extra-keyword", action="append", default=[])
     parser.add_argument("--charge", type=int)
     parser.add_argument("--multiplicity", type=int)
-    parser.add_argument("--mem", help="%%mem of every input, e.g. 32GB; the user gives it (required with --write)")
-    parser.add_argument("--nprocshared", type=int, help="%%nprocshared of every input; the user gives it (required with --write)")
+    parser.add_argument("--mem", help="%%mem of every input, e.g. 32GB; default: the template's, then the input's (--write stops when none has it)")
+    parser.add_argument("--nprocshared", type=int, help="%%nprocshared of every input; default: the template's, then the input's (%%nproc counts)")
     parser.add_argument("--no-nosymm", action="store_true", help="Do not automatically add NoSymm to relaxed/GIC scans.")
 
     parser.add_argument("--output-prefix")
@@ -1009,8 +810,6 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument("--force", action="store_true")
 
     args = parser.parse_args(argv)
-    if args.write and (not args.mem or not args.nprocshared):
-        raise ValueError("--write needs --mem and --nprocshared: ask the user for the memory and the CPU count of the jobs.")
     if args.steps <= 0:
         raise ValueError("--steps must be positive.")
     if args.scan_mode in {"external-rigid", "external-relaxed", "auto-gic-relaxed"} and abs(args.step_size) <= 1.0e-14:
@@ -1026,15 +825,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     if args.multiplicity is not None:
         mol.multiplicity = args.multiplicity
     template = read_molecule(args.template_input) if args.template_input else None
+    mem, nproc = resources(args.mem, str(args.nprocshared) if args.nprocshared else None, args.write, template, mol)
     base_route = template.route if template and template.route else mol.route
     base_post = template.post_text if template and template.post_text else ""
     solvent_override = bool(args.solvent or args.eps is not None)
 
     if args.output_prefix and ("/" in args.output_prefix or os.sep in args.output_prefix):
-        # sanitize_name() below turns every "/" into "_", so a path such as
-        # /a/b/scans/PM6 became one long file name dropped into the current
-        # directory instead of files inside /a/b/scans. Refuse it rather than
-        # write the outputs somewhere the user did not ask for.
+        # the outputs go to the working directory; sanitize_name would turn the path into one file name
         raise SystemExit(
             f"ERROR: --output-prefix must be a file name, not a path. Got: {args.output_prefix}\n"
             f"Outputs are written to the current directory: cd into the target "
@@ -1073,7 +870,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         route, post = finalize_route_and_post(route, mol, extra_post, notes, "relaxed scan")
         outfile = Path(f"{base}_relaxed_scan.com")
         if args.write:
-            write_gaussian_input(outfile, mol, route, f"{base} relaxed ModRedundant scan", f"{base}_relaxed_scan.chk", args.mem, args.nprocshared, post, args.force)
+            write_gaussian_input(outfile, mol, route, f"{base} relaxed ModRedundant scan", f"{base}_relaxed_scan.chk", mem, nproc, post, args.force)
             written_files.append(str(outfile))
         manifest.scan_lines = scan_lines
         manifest.route_basis = route
@@ -1084,14 +881,14 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         notes.append("Gaussian Scan keyword mode is legacy/rigid. Use only when the user explicitly asks for it; relaxed ModRedundant is usually preferred for internal-coordinate PES scans.")
         route, scrf_post = make_route(base_route, args.method, args.basis, "Scan", args.solvent, args.scrf_model, args.eps, args.extra_keyword, add_nosymm=False, notes=notes, context="rigid Gaussian Scan")
         # Cartesian Scan inputs need Geom=ModRedundant so Gaussian reads post-coordinate scan variables.
-        route_body = strip_route_prefix(route)
-        route = route_with_hash(append_unique(remove_route_keywords(route_body, ["geom"]), "Geom=ModRedundant", "geom"))
+        route_body = strip_route_hash(route)
+        route = normalize_route_prefix(append_unique(remove_route_keywords(route_body, ["geom"]), "Geom=ModRedundant", "geom"))
         add_unique_note(notes, "rigid-gaussian: added Geom=ModRedundant so scan variables after Cartesian coordinates are read correctly.")
         extra_post = prepare_post_sections(join_post_sections(mol.post_text, base_post), "\n".join(scan_lines), scrf_post, solvent_override)
         route, post = finalize_route_and_post(route, mol, extra_post, notes, "rigid Gaussian Scan")
         outfile = Path(f"{base}_rigid_gaussian_scan.com")
         if args.write:
-            write_gaussian_input(outfile, mol, route, f"{base} rigid Gaussian Scan keyword job", f"{base}_rigid_scan.chk", args.mem, args.nprocshared, post, args.force)
+            write_gaussian_input(outfile, mol, route, f"{base} rigid Gaussian Scan keyword job", f"{base}_rigid_scan.chk", mem, nproc, post, args.force)
             written_files.append(str(outfile))
         manifest.scan_lines = scan_lines
         manifest.route_basis = route
@@ -1143,11 +940,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             route, post = finalize_route_and_post(route, point_mol, extra_post, point_notes, f"external scan point {idx}")
             outfile = Path(f"{point_name}.com")
             if args.write:
-                write_gaussian_input(outfile, point_mol, route, f"{point_name} displacement={disp:g} Angstrom", f"{point_name}.chk", args.mem, args.nprocshared, post, args.force)
+                write_gaussian_input(outfile, point_mol, route, f"{point_name} displacement={disp:g} Angstrom", f"{point_name}.chk", mem, nproc, post, args.force)
                 written_files.append(str(outfile))
             manifest.jobs.append(ScanJob(idx, disp, str(outfile), outfile.with_suffix(".log").name, route, notes=point_notes))
         manifest.route_basis = job_kw
-        manifest.next_steps.append("Run the generated scan-point inputs. Later combine energies vs displacement with 4-4_scan_analysis.py.")
+        manifest.next_steps.append("Run the generated scan-point inputs. Later combine energies vs displacement with gaussian-scan-analysis (scan_analysis.py --manifest).")
 
     elif args.scan_mode == "gic-relaxed":
         gic_sections: List[str] = []
@@ -1164,7 +961,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         route, post = finalize_route_and_post(route, mol, extra_post, notes, "GIC relaxed scan")
         outfile = Path(f"{base}_gic_relaxed_scan.com")
         if args.write:
-            write_gaussian_input(outfile, mol, route, f"{base} GIC relaxed scan", f"{base}_gic_scan.chk", args.mem, args.nprocshared, post, args.force)
+            write_gaussian_input(outfile, mol, route, f"{base} GIC relaxed scan", f"{base}_gic_scan.chk", mem, nproc, post, args.force)
             written_files.append(str(outfile))
         manifest.scan_lines = gic_sections
         manifest.route_basis = route
@@ -1183,7 +980,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         outfile = Path(f"{base}_auto_gic_relaxed_scan.com")
         gic_txt = Path(f"{base}_auto_gic_definition.txt")
         if args.write:
-            write_gaussian_input(outfile, mol, route, f"{base} automatic centroid/COM GIC relaxed scan", f"{base}_auto_gic_scan.chk", args.mem, args.nprocshared, post, args.force)
+            write_gaussian_input(outfile, mol, route, f"{base} automatic centroid/COM GIC relaxed scan", f"{base}_auto_gic_scan.chk", mem, nproc, post, args.force)
             ensure_can_write(gic_txt, args.force)
             gic_txt.write_text("\n".join(gic_lines) + "\n", encoding="utf-8")
             written_files.extend([str(outfile), str(gic_txt)])

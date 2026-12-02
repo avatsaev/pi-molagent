@@ -1,8 +1,11 @@
 # gaussian-scan-analysis — what it reads, defaults, notes
 
-Source: `scripts/scan_analysis.py`; every case ran in `test_folder/gaussian-scan-analysis` (4 real DME relaxed-scan
-logs of 37 points, gaussian-scan's relaxed manifest, an external-rigid DME-dimer scan with made-up single-point
-logs carrying counterpoise, frequency and thermochemistry lines, fragment manifests).
+Source: `scripts/scan_analysis.py`; every case ran in `test_folder/gaussian-scan-analysis` (the user's 22
+relaxed-scan logs and 6 other logs, an external scan whose points are 5 of the user's logs, gaussian-scan's relaxed
+manifest, an external-rigid DME-dimer scan with made-up single-point logs carrying counterpoise, frequency and
+thermochemistry lines, fragment manifests, made-up logs for each termination and optimization case). The SCF
+energies, termination, optimization flags, frequencies and thermochemistry are read by gaussian-parse-output, the
+geometries by molio.
 
 ## What a point is
 
@@ -19,7 +22,9 @@ line of the manifest, else the fragment centre distance of `--fragment-fixed` an
 
 Energy-table columns: `scan_index coordinate actual_coordinate E_Ha relE_eV relE_kcalmol relE_kJmol output_found
 normal_termination opt_converged n_imag lowest_freq_cm1 output_file`; missing values are `NA`; a failed point keeps
-its row.
+its row. `normal_termination` is 1 when the log's last job step ended normally (an Opt step that ended normally and a
+Freq step that failed: 0); `opt_converged` is 1 when an optimization completed, 0 when it stopped, the job ended in
+error or the SCF failed, `NA` when the log holds no optimization.
 
 Frequencies of a one-log scan go to each point when the log has one frequency block per point, else only the last
 point carries them. Thermochemistry needs `Opt Freq` points; counterpoise needs `Counterpoise=` jobs.

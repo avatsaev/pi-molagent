@@ -1,7 +1,8 @@
 # gaussian-scan — modes, defaults, messages
 
 Source: `scripts/scan_workflow.py`; every case below ran in `test_folder/gaussian-scan` (DME xyz, its Gaussian
-input and log, a DME dimer).
+input and log, a DME dimer; 19 of the user's Gaussian inputs and 20 of their logs; made-up inputs for each block,
+label and Link 0 form).
 
 ## Scan specification per mode
 
@@ -36,15 +37,24 @@ radii (`lib/check_contacts.py`, 0.85 A for an element it does not list) are join
 
 ## Level of theory and the source file
 
-| source | route | charge, multiplicity |
-|---|---|---|
-| `.xyz` (first frame) | `--method` and `--basis` required | `0 1`, else `--charge`, `--multiplicity` |
-| `.com`, `.gjf`, `.gau`, `.inp` | its route, unless `--method` and `--basis` (both) | the file's |
-| `.log`, `.out` (last geometry, as given: Input orientation) | the last route in it | the log's |
+| source | route | charge, multiplicity | atoms |
+|---|---|---|---|
+| `.xyz` (first frame) | `--method` and `--basis` required | `0 1`, else `--charge`, `--multiplicity` | molio's elements |
+| `.com`, `.gjf`, `.gau`, `.inp` | its route, unless `--method` and `--basis` (both) | the file's charge line; a counterpoise line `0 1 0 1 0 1`: its first pair | each label as written (`C1`, `H(Iso=2)`, `Bq`); masses and radii of its element |
+| `.log`, `.out` (last geometry, as given: Input, else Z-Matrix, else Standard orientation) | its first route card, as Gaussian printed it (lines of 70 characters joined, ended at a backslash) | its first charge line (a counterpoise log: the whole system) | molio's elements |
+
+The method/basis word of a route is the first word `method/basis`, the method with or without options in
+parentheses (`MP2(Full)/6-31G(d)`); `IOp(...)`, `ONIOM(...)`, `Gen/...` and a word starting with a digit are not
+one. A route without one needs `--method` and `--basis`.
 
 `--template-input <file>.com` (a Gaussian input with coordinates) gives its route and the blocks after its
 coordinates (custom basis, ECP, `SCRF=Read` data) instead. Every point of a scan gets the same route: method,
 basis, solvent, dielectric, basis/ECP blocks, tuned-omega IOPs.
+
+The text after the coordinates of each input: the source's and the template's blocks in their order, the scan, GIC
+or constraint lines before the first basis/ECP block (a block with `****` or an `El 0` line), the `SCRF=Read`
+blocks last (a block with an `Eps=`, `EpsInf=` or `Solvent...=` line), one blank line between blocks. A source's
+own ModRedundant lines stay before the new scan lines: Gaussian reads those (Limits).
 
 Solvent: gas phase by default; `--solvent toluene --scrf-model IEFPCM`; a dielectric `--scrf-model IEFPCM
 --eps 3.0` writes `SCRF=(model,Read)` and an `Eps=` line after the scan, GIC and constraint lines.
@@ -60,7 +70,7 @@ Solvent: gas phase by default; `--solvent toluene --scrf-model IEFPCM`; a dielec
 | `NoSymm` | added to `relaxed`, `gic-relaxed`, `auto-gic-relaxed`; `--no-nosymm` leaves it out |
 | `--scrf-model` | `IEFPCM` |
 | `--extra-keyword <kw>` | none; repeatable |
-| `--mem`, `--nprocshared` | none: the user gives them; required with `--write` |
+| `--mem`, `--nprocshared` | the template's, then the input's Link 0 (`%nproc` counts); none: `--write` stops |
 | `--output-prefix` | `<input stem>_<scan-mode>`, sanitized; a name, not a path |
 | `--summary`, `--manifest-json` | `BASE_scan_workflow_summary.txt`, `BASE_scan_manifest.json` |
 
@@ -77,8 +87,9 @@ Solvent: gas phase by default; `--solvent toluene --scrf-model IEFPCM`; a dielec
 
 | text | cause |
 |---|---|
+| `input file not found: <path>` | `--input` or `--template-input` names no file |
 | `Unsupported input file type` | suffix not `.xyz .com .gjf .gau .inp .log .out` |
-| `No Gaussian route section found`, `Could not find charge/multiplicity line` | a Gaussian input without a `#` line or a charge line |
+| `No Gaussian route section found`, `Could not find charge/multiplicity line` | a Gaussian input without a `#` route line right after its Link 0 lines (a `!` comment line before them counts as none), or without a charge line |
 | `no atoms after the charge and multiplicity line`, `a Z-matrix or a line that is no Cartesian atom` | no Cartesian coordinates (a header-only template, a Z-matrix) |
 | `No usable geometry found in Gaussian output` | the log has no orientation block (the job stopped early) |
 | `no element in line: …`, `line 1 should hold the atom count`, `the frame at line … lists … atoms but the file ends first` | a malformed `.xyz` or an unknown element |
@@ -90,8 +101,8 @@ Solvent: gas phase by default; `--solvent toluene --scrf-model IEFPCM`; a dielec
 | `Auto-detection found only one fragment; refusing …`, `More than two fragments were auto-detected …` | close-contact or pi-stacked molecules: give both fragments; `--force` does not override it |
 | `Refusing to write fragment-scan inputs until fragments are confirmed. Use --confirm-fragments or --force.` | `--write` before the user confirmed |
 | `external-rigid with a non-SP job is not allowed by default …`, `--job must be sp, opt, optfreq, or freq` | the job type |
-| `--direction atom-pair requires --direction-atoms i,j`, `Atom-pair direction must be i,j`, `XYZ vector must be like 0,0,1`, `Direction vector has zero length.` | the direction |
+| `--direction atom-pair requires --direction-atoms i,j`, `Atom-pair direction must be i,j`, `--direction-atoms <i,j>: both atoms must be within 1..<N>`, `XYZ vector must be like 0,0,1`, `Direction vector has zero length.` | the direction |
 | `No method/basis found in source route. Provide --method and --basis.`, `Both --method and --basis are required …` | the level of theory |
 | `Missing atomic masses for: …`, `Cannot build mass-center GIC; missing atomic masses for: …` | a dummy atom with `--direction com-vector` or `--gic-center mass` |
-| `--write needs --mem and --nprocshared …` | the user's memory and CPU count are missing |
+| `%mem/%nprocshared: give --mem and --nprocshared (not given, and the starting file has none).` | no `--mem` / `--nprocshared` and no `%mem` / `%nprocshared` in the template or the input (an `.xyz`) |
 | `Refusing to overwrite existing file <path>. Use --force to overwrite.` | files of an earlier run |
