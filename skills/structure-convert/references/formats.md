@@ -80,4 +80,4 @@ An unchanged `DataFile` is written back with the same numbers: on 183 data files
 
 ## OpenBabel
 
-Formats that are not built in go through OpenBabel. Its result is converted back to xyz by OpenBabel and compared with the input (`VERDICT=PASS`); formats OpenBabel cannot read back give `VERDICT=UNCHECKED`. A run that does not finish within 30 s on the login node becomes a batch job (4 GB, 30 min) with the `runner.slurm` account, partition and qos.
+Formats that are not built in go through OpenBabel. Its result is converted back to xyz by OpenBabel and compared with the input (`VERDICT=PASS`); formats OpenBabel cannot read back, and inputs without 3D positions (SMILES, InChI and the other formats of `NO_POSITIONS`), give `VERDICT=UNCHECKED`. A run that does not finish within 30 s on the login node becomes a batch job (4 GB, 30 min) with the `runner.slurm` account, partition and qos.

@@ -386,6 +386,27 @@ print("OK")`;
       && a.out.includes("5 atom lines have a substructure id that is not a number"), `RES: exit ${a.code} ${a.out}${a.err}`);
     assert(b.code === 0 && b.out.trim() === "C Cl Cl H Cl 4 1 RES 0.2599 True |", `number: ${b.out}${b.err}`);
   });
+  check("structure-convert-18", "a8fb: a SMILES input converted by OpenBabel gives VERDICT=UNCHECKED and keeps no positions; an xyz input read back the same still gives PASS", () => {
+    const flat = "7\ntoluene\n" + Array(7).fill("C 0.0 0.0 0.0").join("\n") + "\n";
+    const finished = (input, name) => {
+      const out = join(tmp, name);
+      const jd = join(tmp, `.${name}.convert`);
+      mkdirSync(jd);
+      writeFileSync(join(jd, "job.json"), JSON.stringify({ mode: "convert", input, output: out, frame: -1, padding: 20,
+        fill: false, template: null, bonds: null, from: null, to: null, ext: "cml" }));
+      writeFileSync(join(jd, "exit_code"), "0\n");
+      writeFileSync(join(jd, "job.log"), "1 molecule converted\n");
+      writeFileSync(join(jd, "reference.xyz"), flat);
+      writeFileSync(join(jd, "readback.xyz"), flat);
+      writeFileSync(out, "<molecule/>\n");
+      return run("python3", ["-B", CONVERT, "status", out], NO_JOBS);
+    };
+    const smi = finished(put("toluene.smi", "Cc1ccccc1\n"), "toluene_smi.cml");
+    assert(smi.code === 0 && /^VERDICT=UNCHECKED$/m.test(smi.out) && !/^KEPT=.*positions/m.test(smi.out)
+      && /^ORDER=not checked: the input has no 3D positions$/m.test(smi.out), `smi: exit ${smi.code} ${smi.out}${smi.err}`);
+    const xyz = finished(put("flat.xyz", flat), "flat_xyz.cml");
+    assert(xyz.code === 0 && /^VERDICT=PASS$/m.test(xyz.out) && /^KEPT=elements, positions$/m.test(xyz.out), `xyz: exit ${xyz.code} ${xyz.out}${xyz.err}`);
+  });
 } finally {
   rmSync(tmp, { recursive: true, force: true });
 }

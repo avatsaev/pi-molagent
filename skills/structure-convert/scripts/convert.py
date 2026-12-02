@@ -458,7 +458,8 @@ def finish_other(spec, src, fin, fout, jd, log):
         if os.path.isfile(bp) and os.path.getsize(bp):
             back = molio.read(bp, molio.XYZ)
     verdict = "UNCHECKED"
-    if ref is not None and back is not None and spec["ext"] not in NO_POSITIONS:
+    no_input_positions = molio.ext_of(spec["input"])[0] in NO_POSITIONS
+    if ref is not None and back is not None and spec["ext"] not in NO_POSITIONS and not no_input_positions:
         bad = None
         if len(ref.atoms) != len(back.atoms):
             bad = "%d atoms in, %d out" % (len(ref.atoms), len(back.atoms))
@@ -484,6 +485,7 @@ def finish_other(spec, src, fin, fout, jd, log):
     if shown is not None:
         print("ATOMS=%d" % len(shown.atoms))
     print("ORDER=%s" % ("kept: atom k of the output is atom k of the input" if verdict == "PASS"
+                        else "not checked: the input has no 3D positions" if no_input_positions
                         else "not checked: this format cannot be read back"))
     if verdict == "PASS":
         print("KEPT=elements, positions")

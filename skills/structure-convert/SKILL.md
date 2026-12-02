@@ -48,7 +48,7 @@ Writes `<output>` from `<input>` in the format its file name names, with the sam
 | printed | next action |
 |---|---|
 | `STATE=DONE`, `VERDICT=PASS`, `OUT=…` | report the path and the `KEPT`, `LOST`, `CHANGED` and `NOTE` lines: the file was read back and matches |
-| `VERDICT=UNCHECKED` | report the path, and that OpenBabel's file cannot be read back for a check |
+| `VERDICT=UNCHECKED` | report the path, and that OpenBabel's file cannot be read back for a check, or, with `ORDER=not checked: the input has no 3D positions` (a SMILES or InChI input), that the file has no real 3D positions |
 | `ORDER=…` | part of the report: atom order kept, or put in atom-id order for a LAMMPS file listed out of order |
 | `FRAME=<k> of <n>` | tell the user which frame was written; another one: step 3 with `--frame <n>` |
 | `BONDS=0` | tell the user the file has no bonds; for bonds: step 3 with `--template <template>`, or with `--bonds guess` |
