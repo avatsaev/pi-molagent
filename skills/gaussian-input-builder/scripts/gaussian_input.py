@@ -207,6 +207,11 @@ def remove_job_tokens(tokens: Sequence[str], patterns: Sequence[str]) -> List[st
     return [t for t in tokens if not any(re.fullmatch(p, t.lower()) for p in patterns)]
 
 
+def is_method_basis_word(tok: str) -> bool:
+    """A route word of the form method/basis: it holds a '/', does not start with one, and is no IOp(...) word."""
+    return "/" in tok and not tok.startswith("/") and not re.match(r"iop\s*[(=]", tok, re.IGNORECASE)
+
+
 def replace_method_basis(tokens: Sequence[str], method: Optional[str], basis: Optional[str]) -> List[str]:
     """The first method/basis word with the given method and/or basis; none: <method>/<basis or ChkBasis> first."""
     if not method and not basis:
@@ -214,7 +219,7 @@ def replace_method_basis(tokens: Sequence[str], method: Optional[str], basis: Op
     out: List[str] = []
     replaced = False
     for tok in tokens:
-        if not replaced and "/" in tok and not tok.startswith("/"):
+        if not replaced and is_method_basis_word(tok):
             old_method, old_basis = tok.split("/", 1)
             out.append(f"{method or old_method}/{basis or old_basis}")
             replaced = True
@@ -231,7 +236,7 @@ def replace_basis_with_chkbasis(tokens: Sequence[str]) -> List[str]:
     out: List[str] = []
     replaced = False
     for tok in tokens:
-        if not replaced and "/" in tok and not tok.startswith("/"):
+        if not replaced and is_method_basis_word(tok):
             out.append(f"{tok.split('/', 1)[0]}/ChkBasis")
             replaced = True
         else:

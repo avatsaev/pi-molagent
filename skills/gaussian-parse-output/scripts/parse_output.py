@@ -150,8 +150,8 @@ def parse_method_basis(route: Optional[str], text: str) -> Tuple[Optional[str], 
     basis = None
     route_body = clean_route_marker(route)
     for token in route_body.split():
-        # Skip SCRF=(...), Guess=(...), etc.; find the first method/basis chunk.
-        if "/" in token and not token.lower().startswith(("scrf", "guess", "geom")):
+        # Skip SCRF=(...), Guess=(...), IOp(...), etc.; find the first method/basis chunk.
+        if "/" in token and not token.lower().startswith(("scrf", "guess", "geom", "iop")):
             before, after = token.split("/", 1)
             if before and after:
                 method = before.strip()

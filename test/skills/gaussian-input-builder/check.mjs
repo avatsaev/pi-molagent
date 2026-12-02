@@ -54,6 +54,15 @@ try {
     const r = run("python3", ["-B", "-c", code, com]);
     assert(r.code === 0 && r.out.trim() === "{'chk': 'w.chk', 'mem': '8GB'} | #p opt b3lyp/6-31g(d) | ['water'] | (0, 1) | 3", `exit ${r.code} ${r.out}${r.err}`);
   });
+  check("gaussian-input-builder-6", "4a7f: an IOp word before the method/basis word stays as it is: replace_method_basis and replace_basis_with_chkbasis change the method/basis word", () => {
+    const code = ["import sys", `sys.path.insert(0, ${JSON.stringify(join(PKG, "skills", "gaussian-input-builder", "scripts"))})`,
+      "from gaussian_input import replace_method_basis as r, replace_basis_with_chkbasis as c, split_route_tokens as s, strip_route_hash as h",
+      "t = s(h('#p iop(3/107=0289700000,3/108=0289700000) opt wb97xd/6-31g(d)'))",
+      "print(' '.join(r(t, 'M062X', None)), '|', ' '.join(c(t)))"].join("\n");
+    const r = run("python3", ["-B", "-c", code]);
+    assert(r.code === 0 && r.out.trim() === "iop(3/107=0289700000,3/108=0289700000) opt M062X/6-31g(d) | iop(3/107=0289700000,3/108=0289700000) opt wb97xd/ChkBasis",
+      `exit ${r.code} ${r.out}${r.err}`);
+  });
 } finally {
   report();
 }
