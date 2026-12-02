@@ -48,8 +48,8 @@ prepare-tuned-opt; else prepare-tuning-input.
   last geometry.
 - Title: `--title`, else `Omega tuning input from <file>`, `Tuned-omega GS optimization from <file>`, `Tuned-omega GS
   frequency from <file>`, `Tuned omega imag-mode fix from <file>; mode M, F cm-1, direction <plus or minus>`.
-- A log route of more than 70 characters is wrapped by Gaussian inside a word and read back with a space there
-  (`NoSym m`, gaussian-parse-output 20261202-ssaiev-7be8): check the route of `<source stem>_wt.com` word by word.
+- A log route that Gaussian wrapped at 70 characters, inside a word, is read whole: the lines joined as Gaussian cut
+  them (the user's tuned Freq log gives `NoSymm`, which `--symmetry none` then removes).
 
 ## The imaginary mode (fix-imag)
 

@@ -10,8 +10,9 @@ command that keeps the tuned IOPs), auto (chosen by the flags given).
 
 Logs are read by gaussian-parse-output (the last geometry as given; fix-imag the Standard orientation, the frame of
 the normal modes, with gaussian-fix-imag's mode reader, mode choice and displacement), inputs by
-gaussian-input-builder's gaussian_input (their atoms by molio), every input is written by its com_text. %mem and
-%nprocshared: the user's, else the starting files'; none: --write stops."""
+gaussian-input-builder's gaussian_input (their atoms by molio), a route's '#' marker and words by its strip_route_hash
+and split_route_tokens, every input is written by its com_text. %mem and %nprocshared: the user's, else the starting
+files'; none: --write stops."""
 
 from __future__ import annotations
 
@@ -33,7 +34,8 @@ sys.path.insert(0, str(_SKILLS / "gaussian-parse-output" / "scripts"))
 sys.path.insert(0, str(_SKILLS / "gaussian-fix-imag" / "scripts"))
 import molio  # noqa: E402
 from gaussian_input import (com_text, input_atoms, is_gaussian_input_path, link0_lines,  # noqa: E402  (gaussian-input-builder)
-                            read_gaussian_input, remove_job_tokens, resources, split_route_tokens)
+                            normalize_route_prefix, read_gaussian_input, remove_job_tokens, resources, split_route_tokens,
+                            strip_route_hash)
 import parse_output  # noqa: E402  (gaussian-parse-output: logs)
 import fix_imaginary  # noqa: E402  (gaussian-fix-imag: normal modes, the chosen mode, the displacement)
 
@@ -72,30 +74,15 @@ def sanitize_name(text: str) -> str:
     return out.strip("._") or "job"
 
 
-def strip_route_prefix(route: str) -> str:
-    """The route without its marker (#, #P, #N, #T): a method that starts with one of these letters, as PBE0 in
-    '# PBE0/6-31G(d)', keeps it."""
-    return re.sub(r"^\s*#\s*[PNTHpnth]*\b\s*", "", route.strip()).strip()
-
-
-def ensure_route_prefix(route_body: str) -> str:
-    return "#P " + strip_route_prefix(route_body)
-
-
-def route_words(route: str) -> List[str]:
-    """The words of a route (gaussian-input-builder's splitter: a parenthesized group stays one word)."""
-    return split_route_tokens(strip_route_prefix(route))
-
-
 def append_unique(route_body: str, keyword: str, pattern: str) -> str:
-    tokens = route_words(route_body)
+    tokens = split_route_tokens(route_body)
     if not any(re.search(pattern, tok, flags=re.IGNORECASE) for tok in tokens):
         tokens.append(keyword)
     return " ".join(tokens)
 
 
 def remove_keywords(route_body: str, patterns: Sequence[str]) -> str:
-    return " ".join(remove_job_tokens(route_words(route_body), patterns))
+    return " ".join(remove_job_tokens(split_route_tokens(route_body), patterns))
 
 
 SYMMETRY_PATTERNS = [
@@ -134,7 +121,7 @@ def remove_guess_read_without_checkpoint(route_body: str, keep_guess: bool) -> T
         return route_body, False
     removed = False
     out: List[str] = []
-    for tok in route_words(route_body):
+    for tok in split_route_tokens(route_body):
         low = tok.lower().replace(" ", "")
         if low == "guess=read" or low == "guess(read)" or low == "guess=(read)":
             removed = True
@@ -222,14 +209,14 @@ GUESS_PATTERN = r"guess(?:\s*=\s*[^\s]+|\s*=\s*\([^)]*\)|\([^)]*\))?"
 
 def clean_route_for_tuning(route: str) -> str:
     """The source route with its job words replaced by SP; the symmetry words as --symmetry says."""
-    body = strip_route_prefix(route)
+    body = strip_route_hash(route)
     body = remove_keywords(body, JOB_PATTERNS)
     return append_unique(body, "SP", r"\bsp\b")
 
 
 def clean_route_for_tuned_opt(route: str, keep_guess: bool) -> Tuple[str, bool]:
     """Job and Geom words replaced by Opt; IOPs, SCRF, method/basis kept; Guess=Read kept only with a checkpoint."""
-    body = strip_route_prefix(route)
+    body = strip_route_hash(route)
     body = remove_keywords(body, JOB_PATTERNS + [GEOM_PATTERN])
     body = append_unique(body, "Opt", r"\bopt\b")
     return remove_guess_read_without_checkpoint(body, keep_guess=keep_guess)
@@ -237,7 +224,7 @@ def clean_route_for_tuned_opt(route: str, keep_guess: bool) -> Tuple[str, bool]:
 
 def clean_route_for_tuned_freq(route: str, checkpoint_mode: bool) -> str:
     """Job, Geom and Guess words replaced by Freq; with a checkpoint Geom=Check Guess=Read."""
-    body = strip_route_prefix(route)
+    body = strip_route_hash(route)
     body = remove_keywords(body, JOB_PATTERNS + [GEOM_PATTERN, GUESS_PATTERN])
     body = append_unique(body, "Freq", r"\bfreq\b")
     if checkpoint_mode:
@@ -252,7 +239,7 @@ def extract_tuned_iops(route: str) -> List[str]:
     found_tokens: List[str] = []
     found_vals: Dict[int, str] = {}
 
-    for tok in route_words(route):
+    for tok in split_route_tokens(route):
         if not re.fullmatch(r"IOP\(.+\)", tok, flags=re.IGNORECASE):
             continue
         if not re.search(r"3\s*/\s*10[78]", tok, flags=re.IGNORECASE):
@@ -299,7 +286,7 @@ def link0_pairs(primary: Source, args: argparse.Namespace, chk: str, oldchk: Opt
 
 def write_input(out_file: Path, link0: List[Tuple[str, str]], route_body: str, title: str, charge: int, multiplicity: int,
                 atoms: Sequence[Tuple[str, float, float, float]], post_blocks: Sequence[str]) -> None:
-    out_file.write_text(com_text(link0, ensure_route_prefix(route_body), title.strip() or out_file.stem, charge, multiplicity,
+    out_file.write_text(com_text(link0, normalize_route_prefix(route_body), title.strip() or out_file.stem, charge, multiplicity,
                                  atoms, post_blocks), encoding="utf-8")
 
 
@@ -370,7 +357,7 @@ def stage_prepare_tuning_input(args: argparse.Namespace) -> WorkflowResult:
     route = apply_symmetry_policy(route, args)
     # --method and --basis together replace the first method/basis word (not an SCRF word).
     if args.method and args.basis:
-        tokens = route_words(route)
+        tokens = split_route_tokens(route)
         replaced = False
         for i, tok in enumerate(tokens):
             if "/" in tok and not tok.lower().startswith("scrf"):
