@@ -353,6 +353,16 @@ print("OK")`;
     assert(a.code === 0 && /^4 \| a connectivity table after the coordinates was read/.test(a.out), `table: ${a.out}${a.err}`);
     assert(b.code === 0 && /^0 \| $/m.test(b.out), `ModRedundant line read as bonds: ${b.out}${b.err}`);
   });
+  check("structure-convert-15", "e5d6: a Gaussian input without its charge and multiplicity line keeps its first atom (the charge stays unknown); with the line, charge and multiplicity are read", () => {
+    const atoms = "O 0.0 0.0 0.1173\nH 0.0 0.7572 -0.4692\nH 0.0 -0.7572 -0.4692\n";
+    const nocm = put("nocm.com", "#p sp b3lyp/6-31g(d)\n\nwater\n\n" + atoms + "\n");
+    const withcm = put("withcm.com", "#p sp b3lyp/6-31g(d)\n\nwater\n\n0 1\n" + atoms + "\n");
+    const code = "import sys; sys.path.insert(0, sys.argv[1]); import molio; from molio import fmt_qc; "
+      + "s = fmt_qc.read_gaussian_input(molio.read_text(sys.argv[2]), 1, sys.argv[2]); print(' '.join(a.el for a in s.atoms), s.charge, s.mult)";
+    const a = run("python3", ["-B", "-c", code, SCRIPTS, nocm]), b = run("python3", ["-B", "-c", code, SCRIPTS, withcm]);
+    assert(a.code === 0 && a.out.trim() === "O H H None None", `no charge line: ${a.out}${a.err}`);
+    assert(b.code === 0 && b.out.trim() === "O H H 0 1", `with the line: ${b.out}${b.err}`);
+  });
 } finally {
   rmSync(tmp, { recursive: true, force: true });
 }

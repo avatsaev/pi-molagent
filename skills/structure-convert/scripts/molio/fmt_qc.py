@@ -73,7 +73,7 @@ def read_gaussian_input(text, frame=-1, path=None):
     cm = job[i].replace(",", " ").split() if i < len(job) else []
     if len(cm) >= 2 and all(t.lstrip("+-").isdigit() for t in cm[:2]):
         s.charge, s.mult = int(cm[0]), int(cm[1])
-    i += 1
+        i += 1  # no charge line: the first atom is on this line, the charge stays unknown
     cell = []
     mm_charges = []
     while i < len(job) and job[i].strip():
