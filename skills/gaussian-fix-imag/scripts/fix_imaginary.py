@@ -1,32 +1,12 @@
 #!/usr/bin/env python3
-"""
-Step 2-2: fix a significant imaginary frequency by displacing the geometry
-along the imaginary normal mode and preparing a new Opt Freq Gaussian input.
+"""fix_imaginary.py -- reads a Gaussian frequency log, finds its imaginary normal modes (significant: below
+--threshold, -20 cm^-1), moves the last geometry along the chosen mode (+1, -1 or both; the full printed vector, or
+scaled to --max-displacement) and writes a new Opt Freq input per direction. It never edits the log.
 
-This script does NOT edit a frequency output. It creates a new Gaussian input
-from a displaced geometry.
-
-Default behavior:
-- imaginary-frequency threshold: -20 cm^-1
-- direction: +1
-- displacement amplitude: full +1 along the printed Gaussian normal-mode vector
-- route, charge/multiplicity, %mem, %nprocshared, and %chk are read automatically from the log when possible
-- new Gaussian job: Opt Freq only
-
-Examples
---------
-Check only:
-    python 2-2_fix_imaginary_frequency.py --freq-output job.log
-
-Generate one displaced Opt Freq input in the + direction using information from the log:
-    python 2-2_fix_imaginary_frequency.py --freq-output job.log --write
-
-Generate the - direction:
-    python 2-2_fix_imaginary_frequency.py --freq-output job.log --direction=-1 --write
-
-Generate both directions only if explicitly requested:
-    python 2-2_fix_imaginary_frequency.py --freq-output job.log --direction both --write
-"""
+The geometry is the last Standard orientation (the frame Gaussian prints the normal modes in; the Input orientation
+when the job has none, e.g. NoSymm), read by gaussian-parse-output with molio; route, charge, multiplicity and Link 0
+come from the log or --template-input (read by gaussian-input-builder's gaussian_input), the input is written by its
+com_text. %mem and %nprocshared: the user's, else the template's, then the log's; none: give them."""
 
 from __future__ import annotations
 
@@ -38,19 +18,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Tuple
 
-
-Z_TO_SYMBOL = {
-    1: "H", 2: "He", 3: "Li", 4: "Be", 5: "B", 6: "C", 7: "N", 8: "O", 9: "F", 10: "Ne",
-    11: "Na", 12: "Mg", 13: "Al", 14: "Si", 15: "P", 16: "S", 17: "Cl", 18: "Ar",
-    19: "K", 20: "Ca", 21: "Sc", 22: "Ti", 23: "V", 24: "Cr", 25: "Mn", 26: "Fe", 27: "Co", 28: "Ni", 29: "Cu", 30: "Zn",
-    31: "Ga", 32: "Ge", 33: "As", 34: "Se", 35: "Br", 36: "Kr", 37: "Rb", 38: "Sr", 39: "Y", 40: "Zr", 41: "Nb", 42: "Mo", 43: "Tc", 44: "Ru", 45: "Rh", 46: "Pd", 47: "Ag", 48: "Cd", 49: "In", 50: "Sn", 51: "Sb", 52: "Te", 53: "I", 54: "Xe",
-    55: "Cs", 56: "Ba", 57: "La", 58: "Ce", 59: "Pr", 60: "Nd", 61: "Pm", 62: "Sm", 63: "Eu", 64: "Gd", 65: "Tb", 66: "Dy", 67: "Ho", 68: "Er", 69: "Tm", 70: "Yb", 71: "Lu",
-    72: "Hf", 73: "Ta", 74: "W", 75: "Re", 76: "Os", 77: "Ir", 78: "Pt", 79: "Au", 80: "Hg", 81: "Tl", 82: "Pb", 83: "Bi", 84: "Po", 85: "At", 86: "Rn",
-    87: "Fr", 88: "Ra", 89: "Ac", 90: "Th", 91: "Pa", 92: "U", 93: "Np", 94: "Pu", 95: "Am", 96: "Cm", 97: "Bk", 98: "Cf", 99: "Es", 100: "Fm", 101: "Md", 102: "No", 103: "Lr",
-    104: "Rf", 105: "Db", 106: "Sg", 107: "Bh", 108: "Hs", 109: "Mt", 110: "Ds", 111: "Rg", 112: "Cn", 113: "Nh", 114: "Fl", 115: "Mc", 116: "Lv", 117: "Ts", 118: "Og",
-}
-
-SYMBOL_TO_Z = {v: k for k, v in Z_TO_SYMBOL.items()}
+_SKILLS = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(_SKILLS / "structure-convert" / "scripts"))
+sys.path.insert(0, str(_SKILLS / "gaussian-input-builder" / "scripts"))
+sys.path.insert(0, str(_SKILLS / "gaussian-parse-output" / "scripts"))
+import molio  # noqa: E402
+from gaussian_input import com_text, read_gaussian_input, resources, split_route_tokens  # noqa: E402  (gaussian-input-builder)
+import parse_output  # noqa: E402  (gaussian-parse-output: the log)
 
 
 @dataclass
@@ -70,7 +44,7 @@ class Mode:
 
 @dataclass
 class GaussianInputTemplate:
-    link0: List[str] = field(default_factory=list)
+    link0: Dict[str, str] = field(default_factory=dict)  # key lower case, as gaussian_input reads it
     route: str = ""
     title: str = "imaginary_frequency_fix"
     charge: Optional[int] = None
@@ -78,114 +52,39 @@ class GaussianInputTemplate:
     post_blocks: List[str] = field(default_factory=list)
 
 
-def symbol_from_z(z: int) -> str:
-    return Z_TO_SYMBOL.get(int(z), f"X{z}")
+def read_log(freq_path: Path) -> Tuple[str, List[Atom], "parse_output.LogSource"]:
+    """The log's text, its last geometry in the frame of the normal modes (Standard orientation, else Input) and
+    its LogSource (charge, multiplicity, route, %chk/%mem/%nprocshared), by gaussian-parse-output."""
+    text = molio.read_text(str(freq_path))
+    try:
+        src = parse_output.log_source(freq_path, orientation="standard")
+    except ValueError:
+        raise ValueError("Could not find Standard orientation or Input orientation in Gaussian output.") from None
+    return text, [Atom(*a) for a in src.atoms], src
 
 
-def read_text(path: Path) -> str:
-    return path.read_text(errors="replace")
+def read_template(path: Path) -> GaussianInputTemplate:
+    """A template input: Link 0, route, title, charge and multiplicity, the blocks after the coordinates
+    (Gen/GenECP, SCRF Read), by gaussian-input-builder."""
+    ginp = read_gaussian_input(path)
+    cm = ginp.charge_mult or (None, None)
+    return GaussianInputTemplate(link0=dict(ginp.link0), route=ginp.route,
+                                 title=" ".join(ginp.title_lines).strip() or path.stem,
+                                 charge=cm[0], multiplicity=cm[1], post_blocks=list(ginp.post_blocks))
 
 
-def parse_charge_multiplicity_from_output(text: str) -> Tuple[Optional[int], Optional[int]]:
-    m = re.search(r"Charge\s*=\s*([+-]?\d+)\s+Multiplicity\s*=\s*(\d+)", text)
-    if m:
-        return int(m.group(1)), int(m.group(2))
-    return None, None
-
-
-def parse_link0_from_output(text: str) -> List[str]:
-    """Read Link0 commands printed near the top of a Gaussian output/log file."""
-    link0: List[str] = []
-    seen: set[str] = set()
-    for line in text.splitlines():
-        s = line.strip()
-        m = re.match(r"^(%[A-Za-z][A-Za-z0-9_]*\s*=\s*.+)$", s)
-        if not m:
-            continue
-        item = re.sub(r"\s*=\s*", "=", m.group(1).strip(), count=1)
-        key = item.split("=", 1)[0].lower()
-        if key in {"%chk", "%mem", "%nprocshared", "%nproc", "%oldchk"}:
-            if key not in seen:
-                link0.append(item)
-                seen.add(key)
-    return link0
-
-
-def parse_route_from_output(text: str) -> Optional[str]:
-    """Read the user route section printed in a Gaussian output/log file."""
-    lines = text.splitlines()
-    # Gaussian usually prints the route between dashed separators near the top.
-    for i, line in enumerate(lines):
-        if not re.match(r"\s*-{5,}\s*$", line):
-            continue
-        route_lines: List[str] = []
-        j = i + 1
-        while j < len(lines) and not re.match(r"\s*-{5,}\s*$", lines[j]):
-            s = lines[j].strip()
-            if s:
-                route_lines.append(s)
-            j += 1
-        if route_lines and route_lines[0].startswith("#"):
-            return " ".join(route_lines)
-
-    # Fallback: find a line beginning with # and continue until blank/dash.
-    for i, line in enumerate(lines):
-        if line.lstrip().startswith("#"):
-            route_lines = []
-            j = i
-            while j < len(lines):
-                s = lines[j].strip()
-                if not s or re.match(r"-+$", s):
-                    break
-                route_lines.append(s)
-                j += 1
-            if route_lines:
-                return " ".join(route_lines)
-    return None
+def build_gaussian_input(atoms: List[Atom], tmpl: GaussianInputTemplate, charge: int, multiplicity: int, title: str,
+                         chk: str, mem: str, nproc: str) -> str:
+    """The Opt Freq input by com_text: %chk, the template's other Link 0 lines (not %OldChk), %mem, %nprocshared."""
+    other = [(k, v) for k, v in tmpl.link0.items() if k not in {"chk", "oldchk", "mem", "nprocshared", "nproc"}]
+    link0 = [("chk", chk)] + other + [("mem", mem), ("nprocshared", nproc)]
+    return com_text(link0, normalize_route_to_optfreq(tmpl.route), title, charge, multiplicity,
+                    [(a.symbol, a.x, a.y, a.z) for a in atoms], tmpl.post_blocks)
 
 
 def default_title_from_output(freq_path: Path, text: str) -> str:
     # Keep this conservative; Gaussian title parsing from output is not always clean.
     return f"{freq_path.stem} imaginary-frequency fix"
-
-
-def parse_last_standard_orientation(text: str) -> List[Atom]:
-    """Parse the final Standard/Input orientation block from Gaussian output."""
-    lines = text.splitlines()
-    start_indices = [i for i, line in enumerate(lines) if "Standard orientation:" in line or "Input orientation:" in line]
-    if not start_indices:
-        raise ValueError("Could not find Standard orientation or Input orientation in Gaussian output.")
-
-    for start in reversed(start_indices):
-        # Gaussian orientation table has dashed separators; coordinate data starts after the second dashed line.
-        dash_count = 0
-        data_start = None
-        for i in range(start + 1, min(start + 20, len(lines))):
-            if re.match(r"\s*-{5,}\s*$", lines[i]):
-                dash_count += 1
-                if dash_count == 2:
-                    data_start = i + 1
-                    break
-        if data_start is None:
-            continue
-
-        atoms: List[Atom] = []
-        for line in lines[data_start:]:
-            if re.match(r"\s*-{5,}\s*$", line):
-                break
-            parts = line.split()
-            if len(parts) < 6:
-                break
-            try:
-                atomic_num = int(parts[1])
-                x, y, zc = float(parts[-3]), float(parts[-2]), float(parts[-1])
-            except ValueError:
-                break
-            atoms.append(Atom(symbol_from_z(atomic_num), x, y, zc))
-        if atoms:
-            return atoms
-
-    raise ValueError("Found orientation headers, but could not parse any coordinate table.")
 
 
 def parse_frequencies_and_modes(text: str, natoms: int) -> List[Mode]:
@@ -251,84 +150,8 @@ def parse_frequencies_and_modes(text: str, natoms: int) -> List[Mode]:
     return modes
 
 
-def parse_gaussian_input_template(path: Path) -> GaussianInputTemplate:
-    lines = path.read_text(errors="replace").splitlines()
-    tmpl = GaussianInputTemplate()
-
-    idx = 0
-    while idx < len(lines) and lines[idx].lstrip().startswith("%"):
-        tmpl.link0.append(lines[idx].rstrip())
-        idx += 1
-
-    # Route starts at first line beginning with # and continues until blank.
-    while idx < len(lines) and not lines[idx].lstrip().startswith("#"):
-        idx += 1
-    if idx >= len(lines):
-        raise ValueError(f"No Gaussian route section found in template input {path}")
-
-    route_lines: List[str] = []
-    while idx < len(lines) and lines[idx].strip():
-        route_lines.append(lines[idx].strip())
-        idx += 1
-    tmpl.route = " ".join(route_lines)
-
-    # title block after blank
-    while idx < len(lines) and not lines[idx].strip():
-        idx += 1
-    title_lines: List[str] = []
-    while idx < len(lines) and lines[idx].strip():
-        title_lines.append(lines[idx].rstrip())
-        idx += 1
-    tmpl.title = " ".join(title_lines).strip() or path.stem
-
-    while idx < len(lines) and not lines[idx].strip():
-        idx += 1
-    if idx < len(lines):
-        m = re.match(r"\s*([+-]?\d+)\s+(\d+)\b", lines[idx])
-        if m:
-            tmpl.charge = int(m.group(1))
-            tmpl.multiplicity = int(m.group(2))
-            idx += 1
-
-            # skip coordinates until first blank
-            while idx < len(lines) and lines[idx].strip():
-                idx += 1
-            while idx < len(lines) and not lines[idx].strip():
-                idx += 1
-            if idx < len(lines):
-                remaining = "\n".join(lines[idx:]).strip()
-                if remaining:
-                    # Preserve post-molecule sections as one block. This keeps Gen/GenECP/SCRF Read data.
-                    tmpl.post_blocks = [remaining]
-
-    return tmpl
-
-
 def route_without_hash(route: str) -> str:
     return re.sub(r"^\s*#\s*[pPnNtT]?\s*", "", route.strip())
-
-
-def split_route_tokens(route_body: str) -> List[str]:
-    """Split route on whitespace outside parentheses."""
-    tokens: List[str] = []
-    current: List[str] = []
-    depth = 0
-    for ch in route_body:
-        if ch == "(":
-            depth += 1
-            current.append(ch)
-        elif ch == ")":
-            depth = max(0, depth - 1)
-            current.append(ch)
-        elif ch.isspace() and depth == 0:
-            if current:
-                tokens.append("".join(current))
-                current = []
-        else:
-            current.append(ch)
-    if current:
-        tokens.append("".join(current))
-    return tokens
 
 
 def normalize_route_to_optfreq(route: str) -> str:
@@ -363,25 +186,6 @@ def normalize_route_to_optfreq(route: str) -> str:
         kept.append("Freq")
 
     return "#P " + " ".join(kept)
-
-
-def replace_or_add_link0(link0: List[str], key: str, value: str) -> List[str]:
-    out: List[str] = []
-    found = False
-    pattern = re.compile(rf"^\s*%{re.escape(key)}\s*=", re.IGNORECASE)
-    for line in link0:
-        if pattern.match(line):
-            out.append(f"%{key}={value}")
-            found = True
-        else:
-            out.append(line)
-    if not found:
-        out.append(f"%{key}={value}")
-    return out
-
-
-def remove_oldchk(link0: List[str]) -> List[str]:
-    return [line for line in link0 if not re.match(r"^\s*%oldchk\s*=", line, flags=re.IGNORECASE)]
 
 
 def displacement_sign(direction: str) -> int:
@@ -424,50 +228,6 @@ def displace_atoms(
     for atom, (dx, dy, dz) in zip(atoms, mode.vectors):
         out.append(Atom(atom.symbol, atom.x + factor * dx, atom.y + factor * dy, atom.z + factor * dz))
     return out
-
-
-def coordinate_lines(atoms: List[Atom]) -> List[str]:
-    return [f"{a.symbol:<3} {a.x:16.8f} {a.y:16.8f} {a.z:16.8f}" for a in atoms]
-
-
-def build_gaussian_input(
-    atoms: List[Atom],
-    tmpl: GaussianInputTemplate,
-    charge: int,
-    multiplicity: int,
-    title: str,
-    chk: str,
-    mem: Optional[str] = None,
-    nprocshared: Optional[int] = None,
-) -> str:
-    link0 = remove_oldchk(tmpl.link0)
-    link0 = replace_or_add_link0(link0, "chk", chk)
-    if mem:
-        link0 = replace_or_add_link0(link0, "mem", mem)
-    if nprocshared:
-        link0 = replace_or_add_link0(link0, "nprocshared", str(int(nprocshared)))
-
-    route = normalize_route_to_optfreq(tmpl.route)
-
-    lines: List[str] = []
-    lines.extend(link0)
-    lines.append(route)
-    lines.append("")
-    lines.append(title)
-    lines.append("")
-    lines.append(f"{charge} {multiplicity}")
-    lines.extend(coordinate_lines(atoms))
-    lines.append("")
-    for block in tmpl.post_blocks:
-        clean = block.strip()
-        if clean:
-            lines.extend(clean.splitlines())
-            lines.append("")
-    # Gaussian input files should end with a real blank line.
-    # In text form this means the file must end with two newline characters
-    # after the last coordinate/post-molecule line, not just one newline.
-    body = "\n".join(lines).rstrip("\n")
-    return body + "\n\n"
 
 
 def choose_imaginary_mode(modes: List[Mode], threshold: float, imag_index: int = 1) -> Tuple[List[Mode], Optional[Mode], bool]:
@@ -519,15 +279,22 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument("--imag-index", type=int, default=1, help="Which significant imaginary mode to displace, ordered by appearance. Default: 1")
     parser.add_argument("--output", help="Output .com file name. Only valid for one direction.")
     parser.add_argument("--chk", help="New checkpoint file name. Default derived from output name.")
-    parser.add_argument("--mem", help="Override %%mem, e.g. 24GB.")
-    parser.add_argument("--nprocshared", type=int, help="Override %%nprocshared.")
+    parser.add_argument("--mem", help="%%mem, e.g. 24GB. Default: the template's or the log's; none: required with --write.")
+    parser.add_argument("--nprocshared", type=int, help="%%nprocshared. Default: the template's or the log's; none: required with --write.")
     parser.add_argument("--write", action="store_true", help="Write displaced Opt Freq Gaussian input file(s).")
     parser.add_argument("--details", action="store_true", help="Print additional notes.")
     args = parser.parse_args(argv)
 
+    try:
+        return run(args)
+    except (ValueError, OSError) as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 1
+
+
+def run(args) -> int:
     freq_path = Path(args.freq_output)
-    text = read_text(freq_path)
-    atoms = parse_last_standard_orientation(text)
+    text, atoms, src = read_log(freq_path)
     modes = parse_frequencies_and_modes(text, natoms=len(atoms))
     imag_modes, selected, has_significant = choose_imaginary_mode(modes, threshold=args.threshold, imag_index=args.imag_index)
 
@@ -551,28 +318,24 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         print("Use --write to generate the displaced Opt Freq Gaussian input.")
         return 0
 
-    q_out, m_out = parse_charge_multiplicity_from_output(text)
+    q_out, m_out = src.charge_mult or (None, None)
+    log_tmpl = GaussianInputTemplate(link0=dict(src.link0), route=src.route or "",
+                                     title=default_title_from_output(freq_path, text), charge=q_out, multiplicity=m_out)
     if args.template_input:
-        tmpl = parse_gaussian_input_template(Path(args.template_input))
+        tmpl = read_template(Path(args.template_input))
         if args.route:
             tmpl.route = args.route
     else:
-        route = args.route or parse_route_from_output(text)
-        if not route:
-            raise SystemExit("Could not determine the route section from the output. Provide --route or --template-input.")
-        link0 = parse_link0_from_output(text)
-        tmpl = GaussianInputTemplate(
-            link0=link0,
-            route=route,
-            title=default_title_from_output(freq_path, text),
-            charge=q_out,
-            multiplicity=m_out,
-        )
+        if not (args.route or src.route):
+            raise ValueError("Could not determine the route section from the output. Provide --route or --template-input.")
+        tmpl = log_tmpl
+        if args.route:
+            tmpl.route = args.route
 
     # If the route needs external post-molecule blocks, the output file alone is not enough.
     route_body_low = route_without_hash(tmpl.route).lower()
-    if not args.template_input and re.search(r"(^|\s)(gen|genecp|pseudo=read|extrabasis)($|\s)", route_body_low):
-        raise SystemExit(
+    if not args.template_input and re.search(r"(^|[\s/])(gen|genecp|pseudo=read|extrabasis)($|\s)", route_body_low):
+        raise ValueError(
             "The route appears to use Gen/GenECP/Read-style external data. "
             "Provide --template-input so the basis/ECP/SCRF Read blocks can be copied."
         )
@@ -583,16 +346,17 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         charge = args.charge if args.charge is not None else q_out
         multiplicity = args.multiplicity if args.multiplicity is not None else m_out
     if charge is None or multiplicity is None:
-        raise SystemExit("Could not determine charge/multiplicity. Provide --charge and --multiplicity.")
+        raise ValueError("Could not determine charge/multiplicity. Provide --charge and --multiplicity.")
 
     directions: List[str]
     if str(args.direction).strip().lower() == "both":
         if args.output:
-            raise SystemExit("--output cannot be used with --direction both. Let the script create two names.")
+            raise ValueError("--output cannot be used with --direction both. Let the script create two names.")
         directions = ["+1", "-1"]
     else:
         directions = [args.direction]
 
+    mem, nproc = resources(args.mem, str(args.nprocshared) if args.nprocshared else None, True, tmpl, log_tmpl)
     written: List[str] = []
     for direction in directions:
         sign = displacement_sign(direction)
@@ -616,8 +380,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             int(multiplicity),
             title=title,
             chk=chk,
-            mem=args.mem,
-            nprocshared=args.nprocshared,
+            mem=mem,
+            nproc=nproc,
         )
         out_path.write_text(gaussian_text, encoding="utf-8")
         written.append(str(out_path))

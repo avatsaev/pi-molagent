@@ -175,7 +175,9 @@ def is_gaussian_output(text):
     return "Entering Gaussian System" in head or "Gaussian, Inc." in head
 
 
-def read_gaussian_output(text, frame=-1, path=None):
+def read_gaussian_output(text, frame=-1, path=None, orientation="as given"):
+    """The geometry of a Gaussian log: as given (Input, else Z-Matrix, else Standard orientation), or with
+    orientation="standard" Standard first (then Input, then Z-Matrix) -- the frame of the normal modes."""
     lines = text.split("\n")
     blocks = {"Input orientation:": [], "Z-Matrix orientation:": [], "Standard orientation:": []}
     charge = mult = None
@@ -187,7 +189,12 @@ def read_gaussian_output(text, frame=-1, path=None):
             m = re.search(r"Charge\s*=\s*(-?\d+)\s+Multiplicity\s*=\s*(\d+)", t)
             if m:
                 charge, mult = int(m.group(1)), int(m.group(2))
-    kind = next((k for k in ("Input orientation:", "Z-Matrix orientation:", "Standard orientation:") if blocks[k]), None)
+    order = ("Input orientation:", "Z-Matrix orientation:", "Standard orientation:")
+    if orientation == "standard":
+        order = ("Standard orientation:", "Input orientation:", "Z-Matrix orientation:")
+    elif orientation != "as given":
+        raise ValueError("orientation is 'as given' or 'standard', not %r" % (orientation,))
+    kind = next((k for k in order if blocks[k]), None)
     if kind is None:
         raise ValueError("no orientation block: the job printed no geometry")
     starts = blocks[kind]

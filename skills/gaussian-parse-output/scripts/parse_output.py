@@ -234,16 +234,17 @@ ORIENTATIONS = (("Input orientation:", "last_input_orientation"), ("Z-Matrix ori
                 ("Standard orientation:", "last_standard_orientation"))
 
 
-def choose_final_geometry(text: str) -> Tuple[Optional[List[Dict[str, Any]]], Optional[str], Dict[str, int]]:
-    """The last geometry of the log as molio reads it (as given: Input orientation, else Z-Matrix, else Standard),
-    its source and the number of orientation blocks."""
+def choose_final_geometry(text: str, orientation: str = "as given") -> Tuple[Optional[List[Dict[str, Any]]], Optional[str], Dict[str, int]]:
+    """The last geometry of the log as molio reads it (as given: Input orientation, else Z-Matrix, else Standard;
+    orientation="standard": Standard first, the frame of the normal modes), its source and the block counts."""
     heads = [ln.strip() for ln in text.split("\n")]
     counts = {"standard_orientation_blocks": heads.count("Standard orientation:"),
               "input_orientation_blocks": heads.count("Input orientation:")}
-    source = next((label for head, label in ORIENTATIONS if head in heads), None)
+    order = ORIENTATIONS if orientation == "as given" else (ORIENTATIONS[2], ORIENTATIONS[0], ORIENTATIONS[1])
+    source = next((label for head, label in order if head in heads), None)
     if source is None:
         return None, None, counts
-    m = fmt_qc.read_gaussian_output(text, -1)
+    m = fmt_qc.read_gaussian_output(text, -1, orientation=orientation)
     geom = [{"center": k, "atomic_number": elements.Z.get(a.el, 0), "atomic_type": 0, "symbol": a.el,
              "x": a.x, "y": a.y, "z": a.z} for k, a in enumerate(m.atoms, 1)]
     return geom, source, counts
@@ -263,11 +264,12 @@ class LogSource:
     link0: Dict[str, str] = field(default_factory=dict)
 
 
-def log_source(path: Path) -> LogSource:
-    """The LogSource of a Gaussian log; ValueError when it holds no orientation block."""
+def log_source(path: Path, orientation: str = "as given") -> LogSource:
+    """The LogSource of a Gaussian log (orientation: choose_final_geometry); ValueError when it holds no
+    orientation block."""
     text = molio.read_text(str(path))
     lines = text.splitlines()
-    geom, source, _counts = choose_final_geometry(text)
+    geom, source, _counts = choose_final_geometry(text, orientation)
     if not geom:
         raise ValueError(
             f"Could not find a Standard orientation or Input orientation coordinate table in {path}. "
