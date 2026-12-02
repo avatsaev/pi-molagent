@@ -12,7 +12,7 @@ Writes `<molecule>_cation_opt.com` and `<molecule>_anion_opt.com` from the optim
 | input | from | default |
 |---|---|---|
 | `<neutral_log>`: the finished, unconstrained optimization of the neutral | file | — |
-| `<neutral_com>`: its input, when the route comes from it | file | the log's first route |
+| `<neutral_com>`: its input, when the route or the blocks of `Gen`, `GenECP`, `SCRF=(…,Read)` or `Geom=Connectivity` come from it | file | the log's first route |
 | `<molecule>`: the start of the new file names | default | the stem of `<neutral_log>` |
 | `<cores>`, `<gb>`: `%nprocshared` and `%mem` of the ion jobs | user | the template's, then the log's |
 | the ions' charges and multiplicities | default | the neutral's charge + 1 and − 1 (the log's, else 0), multiplicity 2 |
@@ -46,7 +46,7 @@ Writes `<molecule>_cation_opt.com` and `<molecule>_anion_opt.com` from the optim
    cat <molecule>_adiabatic_ip_ea_prepare_summary.txt
    ```
 
-   `Route:` has the neutral's method/basis, both `IOP(3/107=…)` and `IOP(3/108=…)` when the neutral has them, its SCRF word, `Opt` and no `Freq`. `Neutral charge/mult:` with an even multiplicity (a radical): ask "The neutral has multiplicity <m>. Which multiplicities do the cation and the anion have? Reply as two integers." and wait; then step 3 with `--cation-multiplicity`, `--anion-multiplicity` and `--force`. A route word `Gen`, `GenECP`, `SCRF=(…,Read)`, `Geom=Connectivity`, `Geom=Check`, `Geom=AllCheck` or `Guess=Read`: STOP; tell the user that Gaussian needs the basis, SCRF or connectivity block or the checkpoint it names, which this skill does not write (`references/rules.md`), and wait.
+   `Route:` has the neutral's method/basis, both `IOP(3/107=…)` and `IOP(3/108=…)` when the neutral has them, its SCRF word, `Opt` and no `Freq`. `Neutral charge/mult:` with an even multiplicity (a radical): ask "The neutral has multiplicity <m>. Which multiplicities do the cation and the anion have? Reply as two integers." and wait; then step 3 with `--cation-multiplicity`, `--anion-multiplicity` and `--force`. Each `NOTE:` line names a route word taken out or replaced and why: tell the user.
 4. Give the user the two inputs; the jobs are the user's. Once both ended, their logs are `<cation_log>` and `<anion_log>`.
 5. Compute IP_ad and EA_ad:
 
@@ -54,24 +54,22 @@ Writes `<molecule>_cation_opt.com` and `<molecule>_anion_opt.com` from the optim
    python3 $MOLAGENT_PKG_ROOT/skills/gaussian-adiabatic-ip-ea/scripts/adiabatic_ip_ea.py analyze --neutral-log <neutral_log> --cation-log <cation_log> --anion-log <anion_log> --output-prefix <molecule>
    ```
 
-   Check `IP_ad = <ip> eV`, `EA_ad = <ea> eV` and the two `Wrote:` lines. A `WARNING:` line: STOP; report that job as unfinished and the two numbers as not adiabatic, and wait.
-6. Check that the three jobs share one level of theory:
-
-   ```bash
-   grep -m1 -A1 "^ #" <neutral_log> <cation_log> <anion_log>
-   ```
-
-   The same method/basis word, IOP values and SCRF word in all three (an `R` or `U` before the method aside) → step 7. They differ: STOP; report that an IP/EA across levels of theory is invalid.
-7. Report IP_ad and EA_ad in eV, the three energies in Ha from `<molecule>_adiabatic_ip_ea_summary.md`, the level of theory and the three logs; that no job ran.
+   Check `IP_ad = <ip> eV`, `EA_ad = <ea> eV` and the two `Wrote:` lines. A `WARNING: the <role> log …` line: STOP; report that job as unfinished and the two numbers as not adiabatic, and wait. A `WARNING: the logs differ in …` line (method/basis, IOp values or solvent, an `R`, `U` or `RO` before the method aside): STOP; report that an IP/EA across levels of theory is invalid, and wait.
+6. Report IP_ad and EA_ad in eV, the three energies in Ha from `<molecule>_adiabatic_ip_ea_summary.md`, the level of theory and the three logs; that no job ran.
 
 ## Results
 
 | printed | next action |
 |---|---|
 | `Wrote: <file>` three times (exit 0) | step 3's checks |
+| `NOTE: removed <word> from the route: <reason>`, `NOTE: <word> became <word> in the route: <reason>` | tell the user the word and the reason; step 3's checks |
+| `NOTE: --extra-keyword <word> replaces the route's <word>` | tell the user; step 3's checks |
 | `WARNING: <neutral_log> does not contain 'Optimization completed'. …`, `WARNING: <neutral_log> does not contain normal Gaussian termination.` | STOP: the neutral is no finished optimization; step 1 |
 | `IP_ad = <ip> eV`, `EA_ad = <ea> eV`, `Wrote: <file>` twice (exit 0) | step 5's checks |
-| `WARNING: the <role> log <log> does not contain …` | step 5: STOP |
+| `WARNING: the <role> log <log> does not contain …`, `WARNING: the logs differ in <part> (…)` | step 5: STOP |
+| `ERROR: <word> needs a basis/ECP block, …` or `ERROR: <word> needs SCRF Read lines (Eps=...), …` (exit 1) | ask "The route word <word> needs the basis/ECP block or the SCRF Read lines of the neutral's input. Which .com or .gjf file was the neutral job's input?" and wait; step 3 with `--template-input <neutral_com>` |
+| `ERROR: <word> reads the basis from the neutral's checkpoint, …` (exit 1) | ask "The neutral read its basis from a checkpoint (<word>). Which .com or .gjf file names the basis the ion jobs use?" and wait; step 3 with `--template-input` that file |
+| `ERROR: --extra-keyword <word> sets … of the route's <word> but not …` (exit 1) | step 3 with one `--extra-keyword` that sets every setting the line names |
 | `ERROR: %mem/%nprocshared: give …` (exit 1) | ask "How many cores and how much memory will the cation and anion jobs get? Reply as `<cores> <GB>`." and wait; step 3 with them |
 | `ERROR: Refusing to overwrite <file>; use --force` (exit 1) | ask "Ion inputs of an earlier run exist (<file>). Overwrite them?" and wait; yes → step 3 with `--force`, no → another `--prefix` |
 | `ERROR: Summary output exists; use --force` (exit 1) | ask "The summary of an earlier run exists. Overwrite it?" and wait; yes → step 5 with `--force`, no → another `--output-prefix` |
@@ -86,12 +84,12 @@ Writes `<molecule>_cation_opt.com` and `<molecule>_anion_opt.com` from the optim
 | option | default | meaning |
 |---|---|---|
 | `prepare --neutral-log` | — | the optimized neutral log (required) |
-| `--template-input` | the log's first route | a `.com` or `.gjf` whose route, `%mem` and `%nprocshared` go before the log's |
+| `--template-input` | the log's first route | a `.com` or `.gjf` whose route, `%mem` and `%nprocshared` go before the log's; its basis/ECP, SCRF Read and connectivity blocks go into the inputs when the route needs them |
 | `--output-dir`, `--prefix` | `.`, the log's stem | the folder (made when missing), the start of the names |
 | `--neutral-charge`, `--neutral-multiplicity` | the log's last `Charge = … Multiplicity = …` line, else 0 and 1 | the neutral; its multiplicity is only printed |
 | `--cation-charge`, `--anion-charge` | the neutral's charge + 1, − 1 | the ions' charges |
 | `--cation-multiplicity`, `--anion-multiplicity` | 2, 2 | the ions' multiplicities |
-| `--extra-keyword` | — | a route word after `Opt` (repeatable), left out when the route has a word of its name (`Opt=Tight`: the route has `Opt`) |
+| `--extra-keyword` | — | a route word (repeatable): in place of the route's words of its name, with a `NOTE:` line (`Opt=Tight` replaces `Opt`; an IOp word the IOp words whose settings it sets), else after `Opt` |
 | `--mem`, `--nprocshared` | the template's, then the log's (`%nproc` counts) | required when neither has them |
 | `analyze --neutral-log`, `--cation-log`, `--anion-log` | — | the three finished logs (required) |
 | `--output-prefix` | the neutral log's stem | the start of the summary names; a folder in it must exist |
@@ -101,10 +99,10 @@ Writes `<molecule>_cation_opt.com` and `<molecule>_anion_opt.com` from the optim
 
 | file | content |
 |---|---|
-| `<prefix>_cation_opt.com`, `<prefix>_anion_opt.com` | `%chk=<file stem>.chk`, `%mem`, `%nprocshared`; the Opt route; a title; charge and multiplicity; the neutral's last geometry as given; a blank last line |
+| `<prefix>_cation_opt.com`, `<prefix>_anion_opt.com` | `%chk=<file stem>.chk`, `%mem`, `%nprocshared`; the Opt route; a title; charge and multiplicity; the neutral's last geometry as given; the template's blocks the route needs; a blank last line |
 | `<prefix>_adiabatic_ip_ea_prepare_summary.txt` | the neutral log, the route, the three charges and multiplicities, the two inputs; replaced on every run |
 | `<prefix>_adiabatic_ip_ea_summary.tsv` | the three logs, their normal termination (1 or 0), the energies (Ha, 12 decimals), IP_ad and EA_ad (eV, 6 decimals) |
-| `<prefix>_adiabatic_ip_ea_summary.md` | the three energies, IP_ad and EA_ad; a Warnings list for each unfinished log |
+| `<prefix>_adiabatic_ip_ea_summary.md` | the three energies, IP_ad and EA_ad; a Warnings list for each unfinished log and each part of the level of theory the logs differ in |
 
 IP_ad = E(cation) − E(neutral) and EA_ad = E(neutral) − E(anion), each E the last `SCF Done` of its log; 1 Hartree = 27.211386245988 eV.
 
@@ -113,7 +111,9 @@ IP_ad = E(cation) − E(neutral) and EA_ad = E(neutral) − E(anion), each E the
 | cannot do | use instead |
 |---|---|
 | run, submit or watch Gaussian jobs | the user's batch jobs |
-| a basis, SCRF Read or connectivity block, or a checkpoint guess, in the ion inputs | the user adds them to the two inputs (`references/rules.md`) |
+| a basis/ECP block, SCRF Read lines or a connectivity table from a log alone | `--template-input <neutral_com>` (`references/rules.md`) |
+| the ion jobs' guess or geometry from the neutral's checkpoint | the neutral's last geometry and a new `%chk` |
+| compare the logs' other route words (`EmpiricalDispersion`, the integration grid) | `grep -m1 -A1 "^ #" <neutral_log> <cation_log> <anion_log>` |
 | tune omega or write IOP values | gaussian-tuned-omega |
 | the lowest point of a scan | gaussian-scan-analysis, then a new neutral optimization |
 | vertical IP/EA (the ions at the neutral geometry); HOMO and LUMO energies | gaussian-sp; gaussian-parse-output |

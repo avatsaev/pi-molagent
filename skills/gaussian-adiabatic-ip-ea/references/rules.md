@@ -1,36 +1,55 @@
 # gaussian-adiabatic-ip-ea — what prepare writes, what analyze reads, the messages
 
-Source: `scripts/adiabatic_ip_ea.py`; every row ran in `test_folder/gaussian-adiabatic-ip-ea` (185 cases: the user's
+Source: `scripts/adiabatic_ip_ea.py`; every row ran in `test_folder/gaussian-adiabatic-ip-ea` (234 cases: the user's
 IP/EA project of DTDO_8/9/10_3d at tuned wB97XD and at M06-2X — the six neutral reoptimizations, the cation and anion
 optimizations, `EP_EA/adiabatic_IP_EA_summary.tsv` —, the tuned-omega workflow's optimizations, natalie's neutral,
-cation and anion optimizations of four TPT oligomers, 21 more of the user's optimization logs, and made-up water
-logs and inputs); its readers were compared value by value with the earlier ones on 501 logs and 3371 `.com`/`.gjf`
-files of the user (`harness/equiv.py`).
+cation and anion optimizations of four TPT oligomers with their `.gjf` files and her two finished restarts, the NBD
+optimizations with `geom=connectivity` and their `.gjf` files, 21 more of the user's optimization logs, and made-up
+water logs and inputs); its readers were compared value by value with the earlier ones on 501 logs and 3371
+`.com`/`.gjf` files of the user (`harness/equiv.py`, `harness/equiv_r2.py`).
 
 ## The route of the ion inputs
 
 - The route: `--template-input`'s route lines, joined (gaussian-input-builder `read_gaussian_input`); else the
   log's first route card, the route the user's input gave, its echo lines joined as Gaussian cut them at 70
-  characters (gaussian-parse-output `parse_route_cards`); in the 20 test cases whose route changed, the ion route is
-  the one made from the route of the log's archive block (else of its first route echo). A log of several jobs gives
-  the first job's route; `--template-input` with the last job's input gives that one.
+  characters (gaussian-parse-output `parse_route_cards`). A log of several jobs gives the first job's route;
+  `--template-input` with the last job's input gives that one.
 - Every word named `Opt`, `Freq`, `SP`, `Scan`, `IRC`, `Force`, `TD` or `TDA` (its part before `=` or `(`) is removed —
   `Opt=ModRedundant` and `opt(maxcycles=200)` too —, then `Opt` is added at the end, then each `--extra-keyword`
-  unless a word of its name is there, and `#P` in front. A word with a slash (the method/basis word, `IOP(3/107=…)`)
-  is never removed; every other word stays as written.
+  (below), then the words that need more input (below), and `#P` in front. A word with a slash (the method/basis
+  word, `IOP(3/107=…)`) is never removed by the job rule; every other word stays as written.
+- An `--extra-keyword` takes the place of the route's words of its name, the first in place, the others removed, with
+  `NOTE: --extra-keyword <word> replaces the route's <word>`; a word the route has but for case leaves the route as it
+  is; a word of a new name goes at the end. The name: the part before `=` or `(` in lower case (`Opt=Tight` replaces
+  the job rule's `Opt`; `SCF=Tight` replaces `SCF=(XQC,MaxCycle=512)`; `Int` and `Integral` are two names); any
+  other word with a slash is `methodbasis` (`wB97XD/6-31G(d,p)` replaces `M062X/6-31G(d,p)`); an IOp word replaces the
+  IOp words whose settings it all sets (`IOp(3/107=…,3/108=…)` replaces `IOP(3/107=…)` and `IOP(3/108=…)`); an IOp
+  word that sets only some settings of a route IOp word stops the run.
 
 | the log's first route (test) | the ion route |
 |---|---|
 | `#P wB97XD/6-31G(d,p) IOP(3/107=0157300000) IOP(3/108=0157300000) Opt NoSymm SCF=XQC Integral(Grid=UltraFine)` | `#P wB97XD/6-31G(d,p) IOP(3/107=0157300000) IOP(3/108=0157300000) NoSymm SCF=XQC Integral(Grid=UltraFine) Opt` |
+| the same, `--extra-keyword SCF=(XQC,MaxCycle=512)` | `#P wB97XD/6-31G(d,p) IOP(3/107=0157300000) IOP(3/108=0157300000) NoSymm SCF=(XQC,MaxCycle=512) Integral(Grid=UltraFine) Opt` and a `NOTE:` line |
 | `# B3LYP/6-31+g(d,p) opt freq EmpiricalDispersion=GD3` (an Opt Freq) | `#P B3LYP/6-31+g(d,p) EmpiricalDispersion=GD3 Opt` |
 | `#p wb97xd/6-31g(d,p) Opt=ModRedundant iop(3/107=0289700000,3/108=0289700000)` | `#P wb97xd/6-31g(d,p) iop(3/107=0289700000,3/108=0289700000) Opt` |
-| `# M062X/6-31g** opt(maxcycles=200) scf=xqc guess=read geom=check` | `#P M062X/6-31g** scf=xqc guess=read geom=check Opt` |
-| `#p opt M062X/6-31g** geom=connectivity` | `#P M062X/6-31g** geom=connectivity Opt` |
+| `# M062X/6-31g** opt(maxcycles=200) scf=xqc guess=read geom=check` | `#P M062X/6-31g** scf=xqc Opt` and two `NOTE:` lines |
+| `#p opt(restart) M062X/6-31g** geom=allcheck guess=read SCF=(QC,MaxCycle=256)` | `#P M062X/6-31g** SCF=(QC,MaxCycle=256) Opt` and two `NOTE:` lines |
+| `#p opt M062X/6-31g** geom=connectivity` | `#P M062X/6-31g** Opt` and a `NOTE:` line; with its `.gjf`: `#P M062X/6-31g** geom=connectivity Opt` and the `.gjf`'s connectivity table |
 
-- Words that need more input than the two inputs carry are written as they are: `Gen`, `GenECP` (a basis block),
-  `SCRF=(…,Read)` (its Eps lines), `Geom=Connectivity` (a connectivity block), `Geom=Check`, `Geom=AllCheck`,
-  `Guess=Read` (a checkpoint; the inputs hold the coordinates and a new `%chk`). Add the block, or take the word
-  out, before the job runs.
+The words that need more than the two inputs carry (the neutral's geometry and a new `%chk`); an option of a word
+of several options is taken out alone (`Geom=(Check,NewDefinition)` becomes `Geom=(NewDefinition)`), each change
+named in a `NOTE:` line after the `Wrote:` lines:
+
+| route word | without `--template-input` | with `--template-input` |
+|---|---|---|
+| `Geom=Check`, `Geom=AllCheck`, `Geom=(…,Step=N)`; `Guess=Read` (`Check`, `Checkpoint`) | taken out | taken out |
+| `Geom=Connectivity` | taken out | kept with the template's connectivity table (its first block after the coordinates: line k is k, then pairs of atom and bond order, one line per atom of the neutral); else taken out |
+| `Gen`, `GenECP`, `ExtraBasis`, `ExtraDensityBasis`, `Pseudo=Read`, `Pseudo=Cards` | the run stops, no file | the template's blocks from the first one with `****` or an `El 0` line (gaussian-input-builder `contains_basis_block`) to the end, SCRF Read blocks aside; none: the run stops |
+| `SCRF=(…,Read)` | the run stops, no file | the template's blocks with an `Eps=`, `EpsInf=` or `Solvent…=` line (`has_scrf_read_lines`); none: the run stops |
+| `ChkBasis` | the run stops, no file | the run stops |
+
+The template's blocks after a `--Link1--` line belong to its next job; its other blocks (ModRedundant lines) are not
+written. The blocks are written after the atoms in the template's order.
 
 ## Geometry, charge, Link 0, names
 
@@ -43,7 +62,7 @@ files of the user (`harness/equiv.py`).
 | title | `<prefix> adiabatic IP cation optimization`, `<prefix> adiabatic EA anion optimization` |
 | `<prefix>` | `--prefix`, else the log's stem; each run of characters other than letters, digits, `_ . + -` becomes `_` (`my mol+1.log` → `my_mol+1`) |
 | an existing input | the run stops unless `--force`; the cation input is written before the anion's is checked, so an existing anion input leaves a new cation input; the prepare summary is replaced |
-| warnings | after the `Wrote:` lines, when the neutral log has no `Optimization completed` or no `Normal termination of Gaussian` line |
+| notes, warnings | after the `Wrote:` lines: the `NOTE:` lines, then a `WARNING:` when the neutral log has no `Optimization completed` or no `Normal termination of Gaussian` line |
 
 ## What analyze reads
 
@@ -51,7 +70,14 @@ files of the user (`harness/equiv.py`).
 |---|---|---|
 | energy | the last `SCF Done:  E(…) = …` line with `A.U. after` or `a.u. after` (open-shell logs print the second); a last line cut before it is skipped | gaussian-parse-output `parse_scf_energies` |
 | `*_normal` (1 or 0) | any `Normal termination of Gaussian` line; an Opt Freq whose Freq step failed after the Opt counts as normal | this script |
-| a WARNING | no `Optimization completed` line (gaussian-parse-output `parse_optimization`), or no normal termination; printed after `EA_ad`, and listed in the `.md` | this script |
+| a WARNING for a log | no `Optimization completed` line (gaussian-parse-output `parse_optimization`), or no normal termination | this script |
+| a WARNING for the level of theory | each log's first route card: the method and basis of its method/basis word (gaussian-parse-output `parse_method_basis`; a route without one: the last `SCF Done` label and `Standard basis` line), its IOp settings (as integers: `0157300000` = `157300000`; `IOp(3/107=…,3/108=…)` = `IOp(3/107=…) IOp(3/108=…)`) and its SCRF options (as a set); case aside, an `R`, `U` or `RO` before the method aside; one WARNING for each part that differs between any two of the three logs | this script |
+
+The WARNING lines follow `EA_ad` and are listed in the `.md`. Spellings of one basis or method (`6-31G**` and
+`6-31G(d,p)`, `PBE0` and `PBE1PBE`) count as different; `EmpiricalDispersion` and the grid are not compared. On the
+user's files: the tuned-wB97XD neutral of DTDO_8_3d with the M06-2X cation and anion gives IP_ad = 11.336401 eV,
+EA_ad = -4.211838 eV and two WARNING lines (method/basis, IOp values); the untuned neutral of `01_normal_opt` with the
+tuned ions one (IOp values); the six molecule–method triples, the wrong-start triple and natalie's none.
 
 IP_ad = (E(cation) − E(neutral)) × 27.211386245988 eV, EA_ad = (E(neutral) − E(anion)) × 27.211386245988 eV. On the
 user's six DTDO molecule–method pairs the printed values equal `EP_EA/adiabatic_IP_EA_summary.tsv` (6 of 6). The
@@ -66,7 +92,14 @@ summaries are `<output prefix>_adiabatic_ip_ea_summary.tsv` and `.md`; an existi
 | `Could not find Gaussian route section in <file>` | a template with a `#` route line |
 | `No usable Gaussian route found in <log>; provide --template-input` | `--template-input <neutral_com>` |
 | `No final orientation geometry found in <log>` | a Gaussian log with a geometry |
+| `<word> needs a basis/ECP block, which a log does not hold: give --template-input with the neutral's input file` | `--template-input <neutral_com>` |
+| `<word> needs SCRF Read lines (Eps=...), which a log does not hold: give --template-input with the neutral's input file` | `--template-input <neutral_com>` |
+| `<word> needs a basis/ECP block, which <file> does not hold`, `<word> needs SCRF Read lines (Eps=...), which <file> does not hold` | a template with the block after its coordinates |
+| `<word> reads the basis from the neutral's checkpoint, which the ion inputs do not use: give --template-input whose route names the basis` | a template whose route names the basis |
+| `--extra-keyword <word> sets <settings> of the route's <word> but not <settings>: give one --extra-keyword with all of them` | one `--extra-keyword` with every setting of that IOp word |
 | `%mem/%nprocshared: give --mem and --nprocshared (not given, and the starting file has none).` | `--mem <gb>GB --nprocshared <cores>` |
 | `Refusing to overwrite <file>; use --force` | `--force`, or another `--prefix` |
 | `No SCF Done energy found in <log>` | the job never finished an SCF |
 | `Summary output exists; use --force` | `--force`, or another `--output-prefix` |
+
+Several stops of one route are one line, joined by `; `.

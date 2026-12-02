@@ -3,9 +3,12 @@
 
 prepare: the cation and anion optimization inputs from the optimized neutral log -- its last geometry as given, the
 log's first route (or --template-input's route) with its job words replaced by Opt (method, basis, solvent,
-tuned-omega IOPs and every other word kept), charge neutral+1 and neutral-1, multiplicity 2 -- and a summary.
+tuned-omega IOPs and every other word kept), each --extra-keyword in place of the route's words of its name, the
+template's basis/ECP, SCRF Read and connectivity blocks the route needs, Geom=Check/AllCheck and Guess=Read taken out
+(the inputs carry the coordinates and a new %chk), charge neutral+1 and neutral-1, multiplicity 2 -- and a summary.
 analyze: IP_ad = E(cation) - E(neutral) and EA_ad = E(neutral) - E(anion) from the last SCF Done of each log, in eV
-(1 Hartree = 27.211386245988 eV), with a warning for each log that did not finish its optimization.
+(1 Hartree = 27.211386245988 eV), with a warning for each log that did not finish its optimization and for logs
+whose first routes differ in method/basis, IOp values or SCRF.
 
 Logs are read by gaussian-parse-output, a template by gaussian-input-builder's gaussian_input, every input is written
 by its com_text. %mem and %nprocshared: the user's, else the template's, then the log's; none: prepare stops. It
@@ -18,19 +21,22 @@ import os
 import re
 import sys
 from pathlib import Path
-from typing import List, Optional, Sequence, Tuple
+from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
 _SKILLS = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_SKILLS / "structure-convert" / "scripts"))
 sys.path.insert(0, str(_SKILLS / "gaussian-input-builder" / "scripts"))
 sys.path.insert(0, str(_SKILLS / "gaussian-parse-output" / "scripts"))
 import molio  # noqa: E402
-from gaussian_input import (com_text, link0_lines, normalize_route_prefix, read_gaussian_input,  # noqa: E402  (gaussian-input-builder)
-                            resources, split_route_tokens)
+from gaussian_input import (GaussianInput, com_text, contains_basis_block, has_scrf_read_lines,  # noqa: E402  (gaussian-input-builder)
+                            link0_lines, normalize_route_prefix, read_gaussian_input, resources, split_route_tokens)
 import parse_output  # noqa: E402  (gaussian-parse-output: logs)
 
 HARTREE_TO_EV = parse_output.HARTREE_TO_EV  # 27.211386245988
 JOB_WORDS = {"opt", "freq", "sp", "scan", "irc", "force", "td", "tda"}
+BASIS_BLOCK_WORDS = {"gen", "genecp", "extrabasis", "extradensitybasis"}
+NEW_CHK = "the ion inputs carry their own coordinates and a new %chk"
+NEW_GUESS = "the ion inputs start a new %chk; Gaussian makes its own guess"
 
 
 def sanitize_name(text: str) -> str:
@@ -38,29 +44,162 @@ def sanitize_name(text: str) -> str:
     return out.strip("_") or "job"
 
 
+def iop_settings(token: str) -> Optional[Dict[str, str]]:
+    """The settings of an IOp word, {'3/107': '0157300000', ...}; None for any other word."""
+    m = re.fullmatch(r"iop\s*=?\s*\((.*)\)", token.strip(), re.IGNORECASE)
+    if not m:
+        return None
+    return {k.replace(" ", ""): v.strip() for k, v in (p.split("=", 1) for p in m.group(1).split(",") if "=" in p)}
+
+
 def route_keyword_name(token: str) -> str:
-    """The name of a route word: 'methodbasis' for a word with a slash (an IOP too), unless it starts with SCRF;
-    else the part before '=' or '(' in lower case."""
+    """The name of a route word: an IOp word by its settings ('iop(3/107,3/108)'); 'methodbasis' for another word
+    with a slash, unless it starts with SCRF; else the part before '=' or '(' in lower case."""
     t = token.strip()
     if not t:
         return ""
+    settings = iop_settings(t)
+    if settings is not None:
+        return "iop(" + ",".join(sorted(settings)) + ")"
     if "/" in t and not t.lower().startswith("scrf"):
         return "methodbasis"
     return re.split(r"[=(]", t, 1)[0].lower()
 
 
-def make_opt_route(route: str, extra_keywords: Sequence[str] = ()) -> str:
-    """The route as an optimization: every Opt, Freq, SP, Scan, IRC, Force, TD and TDA word removed, Opt added, then
-    each extra keyword whose name the route does not have yet; '#P'."""
+def word_options(token: str) -> Tuple[str, List[str]]:
+    """The name and the options of a route word: 'Geom=(Check,NewDefinition)' -> ('geom', ['Check', 'NewDefinition'])."""
+    m = re.fullmatch(r"([A-Za-z][\w-]*)\s*(?:=\s*\((.*)\)|\((.*)\)|=\s*(.*))?", token.strip())
+    if not m:
+        return token.strip().lower(), []
+    inner = next((g for g in m.groups()[1:] if g is not None), "")
+    return m.group(1).lower(), [o.strip() for o in inner.split(",") if o.strip()]
+
+
+def make_opt_route(route: str, extra_keywords: Sequence[str] = ()) -> Tuple[List[str], List[str]]:
+    """The words of the ion route and the notes: every Opt, Freq, SP, Scan, IRC, Force, TD and TDA word removed, Opt
+    added, then each extra keyword in place of the route's words of its name (an IOp word: in place of the IOp words
+    whose settings it sets), else at the end."""
     tokens = [tok for tok in split_route_tokens(route) if route_keyword_name(tok) not in JOB_WORDS]
     tokens.append("Opt")
-    existing = {route_keyword_name(t) for t in tokens}
+    notes: List[str] = []
     for kw in extra_keywords:
         kw = kw.strip()
-        if kw and route_keyword_name(kw) not in existing:
+        if not kw:
+            continue
+        new = iop_settings(kw)
+        if new is None:
+            hits = [i for i, t in enumerate(tokens) if route_keyword_name(t) == route_keyword_name(kw)]
+        else:
+            hits = [i for i, t in enumerate(tokens) if set(iop_settings(t) or ()) & set(new)]
+            for i in hits:
+                own = set(iop_settings(tokens[i]))
+                if own - set(new):
+                    raise ValueError(f"--extra-keyword {kw} sets {', '.join(sorted(own & set(new)))} of the route's {tokens[i]} but not "
+                                     f"{', '.join(sorted(own - set(new)))}: give one --extra-keyword with all of them")
+        if not hits:
             tokens.append(kw)
-            existing.add(route_keyword_name(kw))
-    return normalize_route_prefix(" ".join(tokens))
+            continue
+        old = [tokens[i] for i in hits]
+        if [w.lower() for w in old] == [kw.lower()]:
+            continue
+        tokens[hits[0]] = kw
+        for i in reversed(hits[1:]):
+            del tokens[i]
+        notes.append(f"--extra-keyword {kw} replaces the route's {' and '.join(old)}")
+    return tokens, notes
+
+
+def without_options(token: str, drop: Callable[[str], bool], reason: str, notes: List[str]) -> Optional[str]:
+    """The route word without the options for which drop(option in lower case) is true, None when no option is
+    left; each change named in notes."""
+    opts = word_options(token)[1]
+    kept = [o for o in opts if not drop(o.lower())]
+    if len(kept) == len(opts):
+        return token
+    if not kept:
+        notes.append(f"removed {token} from the route: {reason}")
+        return None
+    head = re.match(r"[A-Za-z][\w-]*", token.strip()).group(0)
+    new = f"{head}=({','.join(kept)})"
+    notes.append(f"{token} became {new} in the route: {reason}")
+    return new
+
+
+def connectivity_table(block: str, natoms: int) -> bool:
+    """True when the block is the connectivity table of natoms atoms: line k is k, then pairs of atom and bond order."""
+    rows = [line.split() for line in block.splitlines()]
+
+    def row(k: int, r: List[str]) -> bool:
+        return bool(r) and r[0] == str(k) and len(r) % 2 == 1 and all(
+            a.isdigit() and 1 <= int(a) <= natoms and re.fullmatch(r"\d+(?:\.\d*)?", o) for a, o in zip(r[1::2], r[2::2]))
+
+    return len(rows) == natoms and all(row(k, r) for k, r in enumerate(rows, 1))
+
+
+def template_blocks(template: Optional[GaussianInput]) -> List[str]:
+    """The blocks after a template's coordinates, up to a --Link1-- line (the next job's)."""
+    out: List[str] = []
+    for block in template.post_blocks if template else []:
+        lines = block.split("\n")
+        cut = next((k for k, line in enumerate(lines) if line.strip().lower() == "--link1--"), None)
+        if cut is None:
+            out.append(block)
+            continue
+        if "\n".join(lines[:cut]).strip():
+            out.append("\n".join(lines[:cut]).strip())
+        break
+    return out
+
+
+def route_inputs(tokens: Sequence[str], template: Optional[GaussianInput], natoms: int) -> Tuple[List[str], List[str], List[str]]:
+    """The ion route words, the template's blocks they need and the notes. Geom=Check/AllCheck/Step and Guess=Read are
+    taken out; Geom=Connectivity stays with the template's connectivity table, else it is taken out; Gen, GenECP,
+    ExtraBasis, ExtraDensityBasis, Pseudo=Read and SCRF=(...,Read) take the template's basis/ECP blocks and SCRF Read
+    lines, and without them -- as for ChkBasis -- the run stops."""
+    blocks = template_blocks(template)
+    table = bool(blocks) and connectivity_table(blocks[0], natoms)
+    where = str(template.path) if template else "a log"
+    out: List[str] = []
+    notes: List[str] = []
+    need: Dict[str, List[str]] = {"basis": [], "scrf": [], "chk": []}
+    keep_table = False
+    for tok in tokens:
+        name, opts = word_options(tok)
+        low, lopts = tok.lower(), {o.lower() for o in opts}
+        word: Optional[str] = tok
+        if name == "geom":
+            word = without_options(tok, lambda o: o in ("check", "checkpoint", "allcheck", "allcheckpoint") or o.startswith("step"),
+                                   NEW_CHK, notes)
+            if word is not None and any(o.lower().startswith("connect") for o in word_options(word)[1]):
+                keep_table = table
+                if not table:
+                    word = without_options(word, lambda o: o.startswith("connect"),
+                                           f"{where} holds no connectivity table of the {natoms} atoms" if template else
+                                           "a log holds no connectivity table (--template-input with the neutral's input keeps it)", notes)
+        elif name == "guess":
+            word = without_options(tok, lambda o: o in ("read", "check", "checkpoint"), NEW_GUESS, notes)
+        elif low in ("chkbasis", "chkbas") or re.search(r"/chkbas(?:is)?\b", low):
+            need["chk"].append(tok)
+        elif low in BASIS_BLOCK_WORDS or re.search(r"/gen(?:ecp)?\b", low) or (name == "pseudo" and lopts & {"read", "cards"}):
+            need["basis"].append(tok)
+        elif name == "scrf" and "read" in lopts:
+            need["scrf"].append(tok)
+        if word is not None:
+            out.append(word)
+    first = next((i for i, b in enumerate(blocks) if contains_basis_block([b])), None)
+    scrf = {i for i, b in enumerate(blocks) if has_scrf_read_lines([b])}
+    basis = {i for i in range(first, len(blocks)) if i not in scrf} if first is not None else set()
+    stops = [f"{' and '.join(need[kind])} need{'s' * (len(need[kind]) == 1)} {what}, which {where} does not hold"
+             + ("" if template else ": give --template-input with the neutral's input file")
+             for kind, found, what in (("basis", basis, "a basis/ECP block"), ("scrf", scrf, "SCRF Read lines (Eps=...)"))
+             if need[kind] and not found]
+    if need["chk"]:
+        stops.append(f"{' and '.join(need['chk'])} read{'s' * (len(need['chk']) == 1)} the basis from the neutral's checkpoint, "
+                     "which the ion inputs do not use: give --template-input whose route names the basis")
+    if stops:
+        raise ValueError("; ".join(stops))
+    keep = ({0} if keep_table else set()) | (basis if need["basis"] else set()) | (scrf if need["scrf"] else set())
+    return out, [blocks[i] for i in sorted(keep)], notes
 
 
 def missing(path: Path) -> FileNotFoundError:
@@ -97,13 +236,15 @@ def cmd_prepare(args: argparse.Namespace) -> int:
     anion_mult = args.anion_multiplicity
     outdir = Path(args.output_dir)
     prefix = sanitize_name(args.prefix or neutral_log.stem)
-    opt_route = make_opt_route(route, args.extra_keyword or [])
+    tokens, notes = make_opt_route(route, args.extra_keyword or [])
+    tokens, blocks, removed = route_inputs(tokens, template, len(src.atoms))
+    opt_route = normalize_route_prefix(" ".join(tokens))
     mem, nproc = resources(args.mem, str(args.nprocshared) if args.nprocshared else None, True, *([template] if template else []), src)
     cat = outdir / f"{prefix}_cation_opt.com"
     an = outdir / f"{prefix}_anion_opt.com"
     for path, charge, mult, title in ((cat, cation_charge, cation_mult, f"{prefix} adiabatic IP cation optimization"),
                                       (an, anion_charge, anion_mult, f"{prefix} adiabatic EA anion optimization")):
-        text = com_text(link0_lines(None, path.with_suffix(".chk").name, mem, nproc), opt_route, title, charge, mult, src.atoms)
+        text = com_text(link0_lines(None, path.with_suffix(".chk").name, mem, nproc), opt_route, title, charge, mult, src.atoms, blocks)
         write_input(path, text, args.force)
     summary = outdir / f"{prefix}_adiabatic_ip_ea_prepare_summary.txt"
     summary.write_text(
@@ -120,6 +261,8 @@ def cmd_prepare(args: argparse.Namespace) -> int:
     print(f"Wrote: {cat}")
     print(f"Wrote: {an}")
     print(f"Wrote: {summary}")
+    for note in notes + removed:
+        print(f"NOTE: {note}")
     if not src.optimization_completed:
         print(f"WARNING: {neutral_log} does not contain 'Optimization completed'. Make sure this is a valid optimized geometry source.")
     if not src.normal_termination:
@@ -127,15 +270,38 @@ def cmd_prepare(args: argparse.Namespace) -> int:
     return 0
 
 
-def read_result(path: Path) -> Tuple[float, bool, bool]:
+def level_of_theory(text: str) -> Dict[str, Tuple[object, str]]:
+    """The level of theory of a log, each part as (value compared, text shown): the method and basis of its first
+    route card (gaussian-parse-output parse_method_basis), the IOp settings (values as integers) and the SCRF options."""
+    cards = parse_output.parse_route_cards(text.splitlines())
+    tokens = split_route_tokens(cards[0]) if cards else []
+    method, basis, _ = parse_output.parse_method_basis(cards[0] if cards else None, text)
+    iops = [t for t in tokens if iop_settings(t) is not None]
+    scrf = [t for t in tokens if word_options(t)[0] == "scrf"]
+    values = {k: int(v) if re.fullmatch(r"[+-]?\d+", v) else v.lower() for t in iops for k, v in iop_settings(t).items()}
+    return {"method/basis": ((method, basis), f"{method or 'none'}/{basis or 'none'}" if method or basis else "none"),
+            "IOp values": (values, " ".join(iops) or "none"),
+            "solvent": ({o.lower() for t in scrf for o in word_options(t)[1]}, " ".join(scrf) or "none")}
+
+
+def same_level(part: str, a: object, b: object) -> bool:
+    """Equal parts of two levels of theory; method and basis case aside, and an R, U or RO before the method aside."""
+    if part != "method/basis":
+        return a == b
+    (ma, ba), (mb, bb) = [tuple((x or "").lower() for x in v) for v in (a, b)]
+    bare = lambda m: {m} | ({m[2:]} if m.startswith("ro") else set()) | ({m[1:]} if m[:1] in ("r", "u") else set())  # noqa: E731
+    return ba == bb and bool(bare(ma) & bare(mb))
+
+
+def read_result(path: Path) -> Tuple[float, bool, bool, Dict[str, Tuple[object, str]]]:
     """The last SCF Done energy of a log (gaussian-parse-output), whether it ended normally (any 'Normal
-    termination of Gaussian' line) and whether its optimization completed."""
+    termination of Gaussian' line), whether its optimization completed and its level of theory."""
     text = molio.read_text(str(path))
     energies = parse_output.parse_scf_energies(text)
     if not energies:
         raise ValueError(f"No SCF Done energy found in {path}")
     normal = "Normal termination of Gaussian" in text
-    return energies[-1]["energy_hartree"], normal, parse_output.parse_optimization(text)["optimization_completed"]
+    return energies[-1]["energy_hartree"], normal, parse_output.parse_optimization(text)["optimization_completed"], level_of_theory(text)
 
 
 def cmd_analyze(args: argparse.Namespace) -> int:
@@ -143,7 +309,7 @@ def cmd_analyze(args: argparse.Namespace) -> int:
     for p in [nlog, clog, alog]:
         if not p.exists():
             raise missing(p)
-    (En, n_ok, n_opt), (Ec, c_ok, c_opt), (Ea, a_ok, a_opt) = read_result(nlog), read_result(clog), read_result(alog)
+    (En, n_ok, n_opt, n_lvl), (Ec, c_ok, c_opt, c_lvl), (Ea, a_ok, a_opt, a_lvl) = read_result(nlog), read_result(clog), read_result(alog)
     ip = (Ec - En) * HARTREE_TO_EV
     ea = (En - Ea) * HARTREE_TO_EV
     warnings: List[str] = []
@@ -152,6 +318,10 @@ def cmd_analyze(args: argparse.Namespace) -> int:
             warnings.append(f"the {role} log {path} does not contain 'Optimization completed': its energy is not that of an optimized geometry.")
         if not ok:
             warnings.append(f"the {role} log {path} does not contain normal Gaussian termination.")
+    for part in n_lvl:
+        (vn, sn), (vc, sc), (va, sa) = n_lvl[part], c_lvl[part], a_lvl[part]
+        if not (same_level(part, vn, vc) and same_level(part, vn, va) and same_level(part, vc, va)):
+            warnings.append(f"the logs differ in {part} (neutral {sn}, cation {sc}, anion {sa}): IP_ad and EA_ad need one level of theory.")
     prefix = Path(args.output_prefix or sanitize_name(nlog.stem))
     tsv = prefix.with_name(prefix.name + "_adiabatic_ip_ea_summary.tsv")
     md = prefix.with_name(prefix.name + "_adiabatic_ip_ea_summary.md")
@@ -189,7 +359,8 @@ def build_parser() -> argparse.ArgumentParser:
     sub = p.add_subparsers(dest="cmd", required=True)
     prep = sub.add_parser("prepare", help="Write the cation and anion optimization inputs from the optimized neutral log")
     prep.add_argument("--neutral-log", required=True, help="The optimized neutral Gaussian log: its last geometry, first route, charge, %%mem, %%nprocshared.")
-    prep.add_argument("--template-input", help="A Gaussian input (.com, .gjf) whose route, %%mem and %%nprocshared go before the log's.")
+    prep.add_argument("--template-input", help="A Gaussian input (.com, .gjf) whose route, %%mem and %%nprocshared go before the log's; "
+                                               "its basis/ECP, SCRF Read and connectivity blocks are written when the route needs them.")
     prep.add_argument("--output-dir", default=".", help="The folder of the written files, made when missing. Default: the working folder.")
     prep.add_argument("--prefix", help="The start of the file names. Default: the neutral log's stem.")
     prep.add_argument("--neutral-charge", type=int, help="The neutral's charge. Default: the log's last 'Charge =' line, else 0.")
@@ -199,7 +370,8 @@ def build_parser() -> argparse.ArgumentParser:
     prep.add_argument("--cation-multiplicity", type=int, default=2, help="Default: 2.")
     prep.add_argument("--anion-multiplicity", type=int, default=2, help="Default: 2.")
     prep.add_argument("--extra-keyword", action="append", default=[],
-                      help="A route word written after Opt, unless the route has a word of that name already (repeatable).")
+                      help="A route word (repeatable): it replaces the route's words of its name (Opt=Tight replaces Opt; an IOp word "
+                           "the IOp words whose settings it sets), with a NOTE line; else it is written after Opt.")
     prep.add_argument("--mem", help="%%mem, e.g. 16GB. Default: the template's, then the log's; none: required.")
     prep.add_argument("--nprocshared", type=int, help="%%nprocshared. Default: the template's, then the log's (%%nproc counts); none: required.")
     prep.add_argument("--force", action="store_true", help="Overwrite the cation and anion inputs.")
