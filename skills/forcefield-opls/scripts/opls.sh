@@ -294,7 +294,7 @@ cmd_water() {
     esac
     mkdir -p "$outdir" || return 2
     outdir=$(cd "$outdir" && pwd)
-    cp "$SCRIPTS/../water/$model.data" "$SCRIPTS/../water/settings.lammps" "$outdir/" || return 2
+    cp "$SCRIPTS/../data/water/$model.data" "$SCRIPTS/../data/water/settings.lammps" "$outdir/" || return 2
     echo "STATE=DONE"
     echo "DATA=$outdir/$model.data"
     echo "SETTINGS=$outdir/settings.lammps"

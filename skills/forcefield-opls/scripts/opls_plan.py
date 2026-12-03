@@ -1246,7 +1246,7 @@ def main():
     # no logs, no job, no plan and no working files -- asking for water gets the
     # two files water needs and nothing else.
     if src.suffix.lower() == ".mol2" and is_water(parse_mol2_atoms(src)):
-        wsrc = resolve_skill_paths()["skill"] / "water"
+        wsrc = resolve_skill_paths()["skill"] / "data" / "water"
         model = args.water_model
         outdir.mkdir(parents=True, exist_ok=True)
         for name in (f"{model}.data", "settings.lammps"):
