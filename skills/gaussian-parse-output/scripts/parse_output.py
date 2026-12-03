@@ -310,7 +310,8 @@ def log_template(src: LogSource) -> Optional[GaussianInput]:
 
 
 SCF_DONE = r"SCF Done:\s+E\(([^)]+)\)\s*=\s*([-+]?\d+\.\d+(?:[DEde][-+]?\d+)?)\s+A\.U\.\s+after\s+(\d+)\s+cycles"
-COUNTERPOISE_STEP = re.compile(r"Counterpoise: doing (full-system calculation|calculation for fragment)")
+COUNTERPOISE_STEP = re.compile(r"Counterpoise: doing (full-system calculation|calculation for fragment)"
+                               r"|(Counterpoise corrected energy|Initial command:|Proceeding to internal job step number)")
 
 
 def parse_scf_energies(text: str) -> List[Dict[str, Any]]:
@@ -326,11 +327,11 @@ def parse_scf_energies(text: str) -> List[Dict[str, Any]]:
 
 def system_scf_energies(text: str) -> List[Dict[str, Any]]:
     """The SCF energies of the whole system: in a counterpoise log the SCF energies of the fragment calculations
-    ('Counterpoise: doing calculation for fragment ...', up to the next full-system calculation) are left out; any
-    other log gives parse_scf_energies(text)."""
-    steps = [(m.start(), m.group(1).startswith("full")) for m in COUNTERPOISE_STEP.finditer(text)]
-    if not steps:
+    ('Counterpoise: doing calculation for fragment ...', up to the next full-system calculation, the counterpoise
+    summary or the next job) are left out; any other log gives parse_scf_energies(text)."""
+    if "Counterpoise: doing" not in text:
         return parse_scf_energies(text)
+    steps = [(m.start(), m.group(1) is None or m.group(1).startswith("full")) for m in COUNTERPOISE_STEP.finditer(text)]
     out: List[Dict[str, Any]] = []
     for m in re.finditer(SCF_DONE, text, flags=re.IGNORECASE):
         before = [full for at, full in steps if at < m.start()]

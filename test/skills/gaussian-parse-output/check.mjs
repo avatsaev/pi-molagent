@@ -105,7 +105,7 @@ try {
     const d = JSON.parse(readFileSync(join(tmp, "cp.json"), "utf8"));
     assert(d.charge === 0 && d.multiplicity === 1, `charge ${d.charge}, multiplicity ${d.multiplicity}`);
   });
-  check("gaussian-parse-output-9", "1f72: the final SCF energy of a counterpoise log is the whole system's, not the last fragment calculation's; the counterpoise corrected energy and BSSE are in the summary", () => {
+  check("gaussian-parse-output-9", "1f72: the final SCF energy of a counterpoise log is the whole system's, not the last fragment calculation's, and a later job's SCF energy counts again; the counterpoise corrected energy and BSSE are in the summary", () => {
     const scf = (e) => ` SCF Done:  E(RHF) =  ${e}     A.U. after   10 cycles`;
     writeFileSync(join(tmp, "cpe.log"), [" Entering Gaussian System", " " + "-".repeat(30), " #P HF/6-31G Counterpoise=2", " " + "-".repeat(30),
       " Charge =  0 Multiplicity = 1 in supermolecule", " Charge =  0 Multiplicity = 1 in fragment      1.", " Charge =  0 Multiplicity = 1 in fragment      2.",
@@ -122,6 +122,13 @@ try {
     assert(d.final_scf_energy_hartree === -199.978619894, `final SCF ${d.final_scf_energy_hartree}`);
     assert(d.counterpoise_corrected_energy_hartree === -199.966229178 && d.bsse_hartree === 0.002720759639,
       `counterpoise ${d.counterpoise_corrected_energy_hartree}, BSSE ${d.bsse_hartree}`);
+    const two = readFileSync(join(tmp, "cpe.log"), "utf8").replace(/ Normal termination[^\n]*\n$/, "")
+      + [" Normal termination of Gaussian 16 at Mon Dec  1 00:00:00 2026.", " Initial command:", " #P HF/6-31G SP", scf("-200.123456789"),
+         " Normal termination of Gaussian 16 at Mon Dec  1 00:01:00 2026.", ""].join("\n");
+    writeFileSync(join(tmp, "cpe2.log"), two);
+    const r2 = run("bash", ["-c", `cd "${tmp}" && python3 -B "${S}" cpe2.log --json-output cpe2.json --no-summary-file --quiet`]);
+    const d2 = JSON.parse(readFileSync(join(tmp, "cpe2.json"), "utf8"));
+    assert(r2.code === 0 && d2.final_scf_energy_hartree === -200.123456789, `a job after the counterpoise job: final SCF ${d2.final_scf_energy_hartree}`);
   });
 } finally {
   report();
