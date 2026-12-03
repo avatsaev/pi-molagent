@@ -94,7 +94,21 @@ def read(path):
     for sec in COEFFS:
         out[sec.lower().replace(" ", "_")] = [(int(t), rest.rstrip()) for t, rest in d.coeffs(sec) if t.lstrip("-").isdigit()]
     out["velocities_raw"] = d.lines("Velocities")
+    out["improper_style"] = improper_style(d)
     return out
+
+
+def improper_style(d):
+    """(style, how it is known) of a data file's impropers: the style written after "Improper Coeffs" (as
+    forcefield-opls and LAMMPS's write_data write it), else the number of values of its coefficient lines
+    ("3 values", "2 values"); None without impropers."""
+    if not d.rows("Impropers"):
+        return None
+    named = d.sections.get("Improper Coeffs", ("", []))[0].split()
+    if named:
+        return named[0], "named"
+    counts = sorted({len(rest.partition("#")[0].split()) for _, rest in d.coeffs("Improper Coeffs")})
+    return " or ".join(f"{n} values" for n in counts) or "no coefficients", "counted"
 
 
 def fixed10(v):
@@ -118,6 +132,9 @@ def write(d, path, drop_velocities=True):
         entries = d.get(sec.lower().replace(" ", "_"), [])
         if entries:
             f.set_lines(sec, [f"{t}{rest}" for t, rest in entries])
+    style = d.get("improper_style")
+    if style and style[1] == "named" and "Improper Coeffs" in f.sections:
+        f.sections["Improper Coeffs"] = (style[0], f.lines("Improper Coeffs"))
     f.atoms = [lammps_full.Atom(a["id"], a["mol"], a["type"], a["q"], fixed10(a["x"]), fixed10(a["y"]), fixed10(a["z"]),
                                 (a["ix"], a["iy"], a["iz"]), a.get("comment", "").lstrip("#").strip())
                for a in d["atoms"]]

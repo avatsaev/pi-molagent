@@ -2,7 +2,7 @@
 
 **STATE: DONE** — final.lmp passed every check (charge leftover spread on the user's request)
 
-Generated 2026-12-03 10:23 UTC by the `forcefield-opls` skill.
+Generated 2026-12-03 14:10 UTC by the `forcefield-opls` skill.
 
 ## What was asked for
 
@@ -16,7 +16,8 @@ Generated 2026-12-03 10:23 UTC by the `forcefield-opls` skill.
 | parameterized | 470 atoms, C204H230F6O6S24 |
 | route | STANDIN — 470 atoms; 2 whole-molecule stand-ins match every term to 3 bonds |
 | charge model | CM1A-LBCC (molagent.json) |
-| improper style | harmonic — OPLS override, K=86.6 or 136.4 when any of the four atoms is O, chi0=0 |
+| improper style | harmonic-optimized — custom optimized parametrization (unpublished; reference to follow) (improper_style harmonic) |
+| improper terms | 108 impropers, 45 reordered, 0 ambiguous (left as-is) |
 | BOSS opt level | 0 |
 
 ### Stand-ins
@@ -61,7 +62,7 @@ SPREAD  written: <OUTDIR>/work/final.lmp, <OUTDIR>/work/final.mol2
 
 | path | size | status |
 |---|---:|---|
-| `<OUTDIR>/final.lmp` | 105.9 KB | ok |
+| `<OUTDIR>/final.lmp` | 106.0 KB | ok |
 | `<OUTDIR>/details/final.mol2` | 52.2 KB | ok |
 | `<OUTDIR>/details/final.FF.txt` | 19.3 KB | ok |
 
@@ -71,7 +72,7 @@ SPREAD  written: <OUTDIR>/work/final.lmp, <OUTDIR>/work/final.mol2
 read_data <OUTDIR>/final.lmp
 ```
 
-Its coefficients are for pair_style lj/cut/coul/long, bond_style harmonic, angle_style harmonic, dihedral_style nharmonic and improper_style harmonic. The charges are CM1A-LBCC from the stand-ins, with the leftover spread evenly on the user's request. DFT (CM5) charges come from the `dft-charges-v2` skill.
+Its coefficients are for pair_style lj/cut/coul/long, bond_style harmonic, angle_style harmonic, dihedral_style nharmonic and improper_style harmonic (the option harmonic-optimized; `settings.lammps` beside final.lmp gives lammps-run that improper_style). The charges are CM1A-LBCC from the stand-ins, with the leftover spread evenly on the user's request. DFT (CM5) charges come from the `dft-charges-v2` skill.
 
 ## Logs
 
@@ -89,7 +90,8 @@ Its coefficients are for pair_style lj/cut/coul/long, bond_style harmonic, angle
 - `<OUTDIR>/details/logs/identity_S1.txt` (273 B)
 - `<OUTDIR>/details/logs/identity_S2.txt` (347 B)
 - `<OUTDIR>/details/logs/imp_harmonic.log` (222 B)
-- `<OUTDIR>/details/logs/job.log` (2.7 KB)
+- `<OUTDIR>/details/logs/imp_notes.log` (0 B)
+- `<OUTDIR>/details/logs/job.log` (2.8 KB)
 - `<OUTDIR>/details/logs/ligpargen_S1.log` (391 B)
 - `<OUTDIR>/details/logs/ligpargen_S2.log` (391 B)
 - `<OUTDIR>/details/logs/named_mol2.log` (148 B)

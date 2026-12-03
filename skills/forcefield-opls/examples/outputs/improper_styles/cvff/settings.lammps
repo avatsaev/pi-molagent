@@ -1,0 +1,3 @@
+# forcefield-opls improper option: cvff (LigParGen's impropers as LigParGen writes them: its four atoms in its order, its K, d, n)
+# the improper_style the coefficients of final.lmp are for; lammps-run reads this file beside it
+improper_style cvff

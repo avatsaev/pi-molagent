@@ -22,7 +22,7 @@ const readPlan = (dir) => {
 const plan = (input, ...extra) => {
   const dir = join(tmp, `p${n++}`);
   const src = input.startsWith("/") ? input : join(IN, input);
-  const r = run("python3", [join(SCRIPTS, "opls_plan.py"), src, dir, "--improper-style", "harmonic", ...extra], env);
+  const r = run("python3", [join(SCRIPTS, "opls_plan.py"), src, dir, "--improper-style", "cvff", ...extra], env);
   return { code: r.code, text: r.out + r.err, dir, plan: readPlan(dir) };
 };
 const redesign = (pj, ...extra) => {
@@ -44,7 +44,7 @@ const reportMd = (name, extra) => {   // details/REPORT.md of a finished, tidied
   for (const f of ["final.lmp", "details/final.mol2", "details/final.FF.txt"]) writeFileSync(join(dir, f), "x\n");
   writeFileSync(join(dir, ".job/STATE"), "DONE\n");
   writeFileSync(join(dir, ".job/plan.json"), JSON.stringify({ molname: "m", mode: "as-is", route: "whole",
-    route_reason: "r", charge_model: "CM1A-LBCC", improper_style: "harmonic", opt: 0, tidied: true,
+    route_reason: "r", charge_model: "CM1A-LBCC", improper_style: "cvff", opt: 0, tidied: true,
     input: { path: "m.mol2", atoms: 3, heavy: 1, formula: "H2O", sha256: "0".repeat(64) }, ...extra }));
   const r = run("python3", [join(SCRIPTS, "finish.py"), "report", dir], env);
   const p = join(dir, "details/REPORT.md");
@@ -99,7 +99,7 @@ try {
     writeFileSync(join(dir, "details/logs/neutralize.log"), "SPREAD total -0.02 e -> 0 e\n");
     writeFileSync(join(dir, ".job/STATE"), "DONE\n");
     writeFileSync(join(dir, ".job/plan.json"), JSON.stringify({ molname: "m", mode: "molecule", route: "fragmented",
-      route_reason: "r", charge_model: "CM1A-LBCC", improper_style: "harmonic", opt: 0, tidied: true,
+      route_reason: "r", charge_model: "CM1A-LBCC", improper_style: "cvff", opt: 0, tidied: true,
       input: { path: "m.mol2", atoms: 3, heavy: 1, formula: "H2O", sha256: "0".repeat(64) },
       fragments: [{ name: "fragK1", atoms: 3, n_cuts: 1, resname: "M00" }] }));
     const r = run("python3", [join(SCRIPTS, "finish.py"), "report", dir], env);
@@ -139,7 +139,7 @@ try {
       for (const d of [".job", "work"]) mkdirSync(join(dir, d), { recursive: true });
       writeFileSync(join(dir, "work", "final.lmp"), text);
       writeFileSync(join(dir, ".job", "net_charge"), "0\n");
-      writeFileSync(join(dir, ".job", "plan.json"), JSON.stringify({ route: "fragmented", improper_style: "harmonic",
+      writeFileSync(join(dir, ".job", "plan.json"), JSON.stringify({ route: "fragmented", improper_style: "harmonic-optimized",
         structure: { atoms: 158 } }));
       return run("python3", [join(SCRIPTS, "finish.py"), "verify", dir], env);
     };
@@ -164,7 +164,9 @@ try {
   });
   check("forcefield-opls-8", "4ac9: REPORT.md names the styles final.lmp is written for, with the run's improper style", () => {
     const styles = "Its coefficients are for pair_style lj/cut/coul/long, bond_style harmonic, angle_style harmonic, dihedral_style nharmonic and ";
-    for (const [imp, end] of [["cvff", "improper_style cvff. "], ["harmonic", "improper_style harmonic. "], ["none", "no impropers. "]]) {
+    const opt = (o, st) => `improper_style ${st} (the option ${o}; \`settings.lammps\` beside final.lmp gives lammps-run that improper_style). `;
+    for (const [imp, end] of [["cvff", opt("cvff", "cvff")], ["harmonic-converted", opt("harmonic-converted", "harmonic")],
+                              ["harmonic-optimized", opt("harmonic-optimized", "harmonic")], ["none", "no impropers. "]]) {
       const md = reportMd(`4ac9_${imp}`, { improper_style: imp });
       assert(md.includes(styles + end) && !/lammps_defaults/.test(md), `${imp}: ${part(md, "### Using it", "## Logs")}`);
     }
@@ -183,7 +185,7 @@ try {
     for (const d of [".job", "work"]) mkdirSync(join(dir, d), { recursive: true });
     writeFileSync(join(dir, "work", "final.lmp"), plus);
     writeFileSync(join(dir, ".job", "net_charge"), "0\n");
-    writeFileSync(join(dir, ".job", "plan.json"), JSON.stringify({ route: "whole", from_bundle: true, improper_style: "harmonic",
+    writeFileSync(join(dir, ".job", "plan.json"), JSON.stringify({ route: "whole", from_bundle: true, improper_style: "harmonic-optimized",
       structure: { atoms: 158 } }));
     const r = run("python3", [join(SCRIPTS, "finish.py"), "verify", dir], env);
     assert(r.code === 10 && /a leftover of \+0\.1000 e from the stored basis of this polymer\./.test(r.out), `exit ${r.code}\n${r.out.slice(-600)}${r.err}`);
@@ -392,10 +394,10 @@ try {
       "@<TRIPOS>BOND", ...bd.map(([a, b], i) => `${i + 1} ${a} ${b} 1`), ""].join("\n"));
     return path;
   };
-  // a stored basis beside <mono> whose key matches a plan of it with HEAD 13, TAIL 14, <regio>, harmonic, CM1A-LBCC
+  // a stored basis beside <mono> whose key matches a plan of it with HEAD 13, TAIL 14, <regio>, cvff, CM1A-LBCC
   const storeBasis = (mono, regio) => {
     const py = "import sys, json; sys.path.insert(0, sys.argv[1]); import polymer as P\n"
-      + "k = P.make_key(sys.argv[2], 13, 14, sys.argv[3], 'harmonic', 'CM1A-LBCC', sys.argv[4])\n"
+      + "k = P.make_key(sys.argv[2], 13, 14, sys.argv[3], 'cvff', 'CM1A-LBCC', sys.argv[4])\n"
       + "d = P.store_dir(sys.argv[2]) / P.key_id(k); d.mkdir(parents=True, exist_ok=True)\n"
       + "(d / 'manifest.json').write_text(json.dumps({'key': k, 'basis_n': 13, 'built': 'x', 'geometry': {}}))";
     const r = run("python3", ["-c", py, SCRIPTS, mono, regio, join(PKG, "skills")], env);
@@ -557,7 +559,7 @@ try {
     }
     return at < 0 ? [] : out;
   };
-  check("forcefield-opls-31", "68f8: the improper step moves each improper's centre atom to position 1 and keeps the other three in the order the input lists them (VMD's), as the user's validated files have them; SKILL.md names the pdb or xyz order as a limit; the mol2 and pdb examples differ in 12 of 36", () => {
+  check("forcefield-opls-31", "68f8: the improper step of harmonic-optimized puts each improper's centre atom at position 1 and leaves the other atoms in the order the input lists them (VMD's), not by atom id; SKILL.md names the pdb or xyz order as a limit; the mol2 and pdb examples differ in 5 of 36", () => {
     const dir = join(tmp, "aef5");
     mkdirSync(dir);
     const m2 = join(dir, "ethylene.mol2");
@@ -589,7 +591,7 @@ try {
     const key = (x) => `${x[0]}:${[...x.slice(1)].sort((p, q) => p - q).join(",")}`;
     const same = a.length === b.length && a.every((x, i) => key(x) === key(b[i]));
     const order = a.filter((x, i) => JSON.stringify(x) !== JSON.stringify(b[i])).length;
-    assert(a.length === 36 && same && order === 12, `input_formats: ${a.length} and ${b.length} impropers, the same sets ${same}, ${order} in another order`);
+    assert(a.length === 36 && same && order === 5, `input_formats: ${a.length} and ${b.length} impropers, the same sets ${same}, ${order} in another order`);
   });
   check("forcefield-opls-32", "7f37: the stand-ins of a chain are cut from the chain as built, before the job relaxes it for final.lmp; a stand-in holding a pair of atoms closer than a bond stops at its identity check, with its own message", () => {
     const dir = join(tmp, "7f37");
@@ -693,6 +695,148 @@ try {
     const pl = plan(gly);
     const san = join(pl.dir, "work", "glycine_zw.sanitized.mol2");
     assert(pl.code === 0 && existsSync(san) && types(san) === "N.4 C.3 C.2 O.co2 O.co2 H H H H H", `plan of the glycine mol2: ${tail(pl)}`);
+  });
+  // ethylene, one H of each carbon out of plane: final.lmp as VMD and the FF.txt lookup leave it (improper 1 with its
+  // centre last, 2 with it first; cvff K by name), and LigParGen's own file of it (the centre second, hinge C1-C2)
+  const ethylene = (dir, { vmdImps = ["1 1 4 3 2 1", "2 1 2 1 5 6"], dih = "4 7.25 0.0 -7.25 0.0", lpgK = ["2.500", "2.500"] } = {}) => {
+    mkdirSync(dir, { recursive: true });
+    const xyz = [[0, 0, 0], [1.33, 0, 0], [-0.57, 0.93, 0.1], [-0.57, -0.93, 0], [1.9, 0.93, 0], [1.9, -0.93, -0.08]];
+    const el = ["C", "C", "H", "H", "H", "H"];
+    writeFileSync(join(dir, "eth.mol2"), ["@<TRIPOS>MOLECULE", "eth", " 6 5 1 0 0", "SMALL", "USER_CHARGES", "", "@<TRIPOS>ATOM",
+      ...xyz.map((p, i) => `${i + 1} ${el[i]}${i + 1} ${p.map(v => v.toFixed(4)).join(" ")} ${el[i] === "C" ? "C.2" : "H"} 1 ETH ${el[i] === "C" ? "-0.2300" : "0.1150"}`),
+      "@<TRIPOS>BOND", "1 1 2 2", "2 1 3 1", "3 1 4 1", "4 2 5 1", "5 2 6 1", ""].join("\n"));
+    const body = (types, imps, icoef, dcoef, title, extra = []) => [title, "", " 6 atoms", " 5 bonds", " 6 angles", " 4 dihedrals",
+      " 2 impropers", ` ${types.length} atom types`, " 2 bond types", " 2 angle types", " 1 dihedral types", ` ${icoef.length} improper types`, "",
+      " -5.0 5.0 xlo xhi", " -5.0 5.0 ylo yhi", " -5.0 5.0 zlo zhi", "", "Masses", "", ...types.map((t, i) => `${i + 1} ${t[0]}${t[1] ? "  # " + t[1] : ""}`), "",
+      "Pair Coeffs", "", ...types.map((t, i) => `${i + 1} ${t[0] > 2 ? "0.076 3.55" : "0.03 2.42"}${t[1] ? "  # " + t[1] : ""}`), "",
+      "Bond Coeffs", "", "1 549.0 1.34", "2 340.0 1.08", "", "Angle Coeffs", "", "1 35.0 121.0", "2 35.0 117.0", "",
+      "Dihedral Coeffs", "", `1 ${dcoef}`, "", "Improper Coeffs", "", ...icoef, "", "Atoms # full", "",
+      ...xyz.map((p, i) => `${i + 1} 1 ${extra[i] || (el[i] === "C" ? 1 : 2)} ${el[i] === "C" ? "-0.23" : "0.115"} ${p.join(" ")}`), "",
+      "Bonds", "", "1 1 1 2", "2 2 1 3", "3 2 1 4", "4 2 2 5", "5 2 2 6", "", "Angles", "", "1 1 2 1 3", "2 1 2 1 4", "3 2 3 1 4",
+      "4 1 1 2 5", "5 1 1 2 6", "6 2 5 2 6", "", "Dihedrals", "", "1 1 3 1 2 5", "2 1 3 1 2 6", "3 1 4 1 2 5", "4 1 4 1 2 6", "",
+      "Impropers", "", ...imps, ""].join("\n");
+    writeFileSync(join(dir, "final.lmp"), body([["12.011", "ET_C1"], ["1.008", "ET_H1"]], vmdImps, ["1 2.5 -1 2  # ET_C1-ET_C1-ET_H1-ET_H1"],
+      dih, "LAMMPS data file. CGCMM style. atom_style full generated by VMD/TopoTools (check)"));
+    writeFileSync(join(dir, "whole.lammps.lmp"), body([["12.011"], ["1.008"]], ["1 1 3 1 2 4", "2 2 5 2 1 6"],
+      lpgK.map((k, i) => `${i + 1} ${k} -1 2`), "0.000 7.250 0.000 0.000", "LAMMPS data file generated with LigParGen (israel.cabezadevaca@yale.edu)"));
+    return dir;
+  };
+  // finalize.py's improper step of the whole route on <dir> (a code without the LigParGen source runs its own step)
+  const improperStep = (dir, option) => run("python3", ["-c", "import sys; sys.path.insert(0, sys.argv[1]); import finalize\n"
+    + "from pathlib import Path\nw = Path(sys.argv[2])\n"
+    + "src = [finalize.source_whole(w / 'whole.lammps.lmp', w / 'final.lmp', w / 'final.lmp.lpg_impropers.json')] "
+    + "if hasattr(finalize, 'source_whole') else []\n"
+    + "finalize.impropers_and_names(w, w / 'eth.mol2', sys.argv[3], *src)", SCRIPTS, dir, option], env);
+  const sectionLines = (path, name) => {
+    const L = readFileSync(path, "utf8").split("\n");
+    const at = L.findIndex(l => l.split("#")[0].trim() === name);
+    const out = [];
+    for (const l of L.slice(at + 2)) { if (!l.trim()) break; out.push(l.trim()); }
+    return { header: at < 0 ? null : L[at], lines: out };
+  };
+  check("forcefield-opls-35", "9e67: the cvff option writes every improper with LigParGen's own four atoms in LigParGen's order and its K, d, n; final.lmp names the option after its title and the style after Improper Coeffs", () => {
+    const dir = ethylene(join(tmp, "9e67"));
+    const r = improperStep(dir, "cvff");
+    assert(r.code === 0, `the improper step: exit ${r.code}\n${(r.out + r.err).slice(-400)}`);
+    const out = join(dir, "final.lmp");
+    const imp = sectionLines(out, "Impropers").lines.map(l => l.split(/\s+/).slice(2).join(" "));
+    const co = sectionLines(out, "Improper Coeffs");
+    assert(imp.join("; ") === "3 1 2 4; 5 2 1 6", `impropers written: ${imp.join("; ")}`);
+    assert(co.lines.length === 1 && /^1 2\.5 -1 2\b/.test(co.lines[0]) && /^Improper Coeffs\s+# cvff$/.test(co.header), `coefficients: ${co.header} | ${co.lines.join(" | ")}`);
+    assert(/^# forcefield-opls improper option: cvff \(LigParGen's impropers/.test(readFileSync(out, "utf8").split("\n")[1]), "no option line after the title");
+  });
+  check("forcefield-opls-36", "3c53: harmonic-optimized exchanges each improper's centre with the atom at position 1 (the swap of full_universal.py), the other two places as VMD gives them, K 86.6 or 136.4, chi0 0", () => {
+    const dir = ethylene(join(tmp, "3c53"));
+    const s17 = run("python3", ["-c", "import sys; sys.path.insert(0, sys.argv[1]); import ff_steps\n"
+      + "sys.argv = ['17_fix_improper_centers.py'] + sys.argv[2:]\nff_steps.STEPS['17_fix_improper_centers.py']()",
+      SCRIPTS, join(dir, "eth.mol2"), join(dir, "final.lmp"), join(dir, "step17.lmp")], env);
+    const s17rows = existsSync(join(dir, "step17.lmp"))
+      ? sectionLines(join(dir, "step17.lmp"), "Impropers").lines.map(l => l.split(/\s+/).slice(2).join(" ")) : [];
+    assert(s17.code === 0 && s17rows.join("; ") === "1 3 2 4; 2 1 5 6", `step 17: ${s17rows.join("; ")} (the move gives 1 4 3 2 for the first)`);
+    const r = improperStep(dir, "harmonic-optimized");
+    assert(r.code === 0, `the improper step: exit ${r.code}\n${(r.out + r.err).slice(-400)}`);
+    const out = join(dir, "final.lmp");
+    const imp = sectionLines(out, "Impropers").lines.map(l => l.split(/\s+/).slice(2).join(" "));
+    assert(imp.join("; ") === "1 3 2 4; 2 1 5 6", `impropers written: ${imp.join("; ")} (the move gives 1 4 3 2 for the first)`);
+    const co = sectionLines(out, "Improper Coeffs");
+    assert(/^1 86\.6 0\b/.test(co.lines[0]) && /^Improper Coeffs\s+# harmonic$/.test(co.header), `coefficients: ${co.header} | ${co.lines.join(" | ")}`);
+  });
+  check("forcefield-opls-37", "0a30: the improper option is cvff unless one is given; harmonic-converted converts LigParGen's K d n to K n^2/2 and chi0 by the hinge, and stops on d other than -1; the old value harmonic stops with one ERROR line naming both harmonic options", () => {
+    const p = plan("pm6.mol2");
+    const d0 = join(tmp, "0a30_default");
+    let r = run("python3", [join(SCRIPTS, "opls_plan.py"), join(IN, "pm6.mol2"), d0], env);
+    const pl = readPlan(d0) || {};
+    assert(p.code === 0 && r.code === 0 && pl.improper_style === "cvff" && pl.improper_style_source === "default"
+           && /LigParGen's impropers/.test(pl.improper_label || ""), `plan without --improper-style: exit ${r.code}, ${pl.improper_style}\n${(r.out + r.err).slice(-300)}`);
+    for (const argv of [[join(SCRIPTS, "opls_plan.py"), join(IN, "pm6.mol2"), join(tmp, "0a30_h"), "--improper-style", "harmonic"],
+                        [join(SCRIPTS, "finalize.py"), join(tmp, "nowhere"), "--improper-style", "harmonic"]]) {
+      r = run("python3", argv, env);
+      const lines = r.err.trim().split("\n");
+      assert(r.code === 2 && lines.length === 1 && /^ERROR: .*harmonic-converted.*harmonic-optimized/.test(lines[0]), `${argv[0]}: exit ${r.code}\n${r.err}`);
+    }
+    const dir = ethylene(join(tmp, "0a30"));
+    r = improperStep(dir, "harmonic-converted");
+    const co = sectionLines(join(dir, "final.lmp"), "Improper Coeffs");
+    const imp = sectionLines(join(dir, "final.lmp"), "Impropers").lines.map(l => l.split(/\s+/).slice(2).join(" "));
+    assert(r.code === 0 && imp.join("; ") === "3 1 2 4; 5 2 1 6" && co.lines.length === 1 && /^1 5\.0 180\.0\b/.test(co.lines[0])
+           && /# harmonic$/.test(co.header), `harmonic-converted: exit ${r.code}, ${imp.join("; ")} | ${co.lines.join(" | ")}\n${(r.out + r.err).slice(-300)}`);
+    const bad = ethylene(join(tmp, "0a30_bad"));
+    writeFileSync(join(bad, "whole.lammps.lmp"), readFileSync(join(bad, "whole.lammps.lmp"), "utf8").replace("1 2.500 -1 2", "1 2.500 1 2"));
+    r = improperStep(bad, "harmonic-converted");
+    assert(r.code !== 0 && /d = -1 and n = 2 only/.test(readFileSync(join(bad, "fix_imp.log"), "utf8")), `d = 1: exit ${r.code}`);
+  });
+  const verifyEth = (name, opts, option) => {
+    const dir = join(tmp, name);
+    ethylene(join(dir, "work"), opts);
+    if (option !== null) {
+      const r = improperStep(join(dir, "work"), option);
+      assert(r.code === 0, `the improper step: exit ${r.code}\n${(r.out + r.err).slice(-400)}`);
+    }
+    mkdirSync(join(dir, ".job"), { recursive: true });
+    writeFileSync(join(dir, ".job", "net_charge"), "0\n");
+    writeFileSync(join(dir, ".job", "plan.json"), JSON.stringify({ route: "whole", improper_style: option || "cvff", structure: { atoms: 6 } }));
+    const r = run("python3", [join(SCRIPTS, "finish.py"), "verify", dir], env);
+    const find = (what) => r.out.split("\n").find(l => new RegExp(`^\\s+LigParGen's ${what}\\s`).test(l)) || "";
+    return { dir, out: r.out + r.err, line: find("impropers"), dih: find("dihedrals") };
+  };
+  check("forcefield-opls-38", "0ea6: on the whole route verify compares every improper and dihedral with LigParGen's own file term by term, at final.lmp's coordinates and moved 0.05 A: the hinge and energy of each improper (VMD's order fails), each dihedral's energy (another form is a warning)", () => {
+    let v = verifyEth("0ea6_ok", {}, "cvff");
+    assert(/LigParGen's impropers\s+ok\s+impropers 2 of 2 on LigParGen's hinge/.test(v.line) && /LigParGen's dihedrals\s+ok\s+dihedrals 4 of 4/.test(v.dih),
+           `LigParGen's order: ${v.line || v.out.slice(-600)} | ${v.dih}`);
+    v = verifyEth("0ea6_conv", {}, "harmonic-converted");
+    assert(/LigParGen's impropers\s+ok/.test(v.line) && /the conversion of LigParGen's/.test(v.line), `harmonic-converted: ${v.line || v.out.slice(-600)}`);
+    v = verifyEth("0ea6_vmd", {}, null);
+    assert(/LigParGen's impropers\s+FAIL/.test(v.line) && /2 of 2 NOT on LigParGen's hinge/.test(v.line), `VMD's order: ${v.line || v.out.slice(-600)}`);
+    v = verifyEth("0ea6_dih", { dih: "4 0.0 7.25 0.0 0.0" }, "cvff");
+    assert(/LigParGen's dihedrals\s+ok\s+warning: 4 of 4 dihedrals differ from LigParGen's/.test(v.dih), `OPLS V1..V4 in an nharmonic line: ${v.dih || v.out.slice(-600)}`);
+  });
+  check("forcefield-opls-39", "7c11: tidy writes settings.lammps beside final.lmp with the improper_style of the option, and lammps-run's deck takes it", () => {
+    const dir = join(tmp, "7c11");
+    ethylene(join(dir, "work"));
+    mkdirSync(join(dir, ".job"), { recursive: true });
+    writeFileSync(join(dir, ".job", "plan.json"), JSON.stringify({ route: "whole", improper_style: "cvff", structure: { atoms: 6 } }));
+    for (const f of ["final.mol2", "final.FF.txt"]) writeFileSync(join(dir, "work", f), "x\n");
+    const t = run("python3", [join(SCRIPTS, "finish.py"), "tidy", dir], env);
+    const st = join(dir, "settings.lammps");
+    assert(t.code === 0 && existsSync(st) && /^improper_style cvff$/m.test(readFileSync(st, "utf8")), `tidy: exit ${t.code}\n${(t.out + t.err).slice(-300)}`);
+    const d = run("python3", ["-c", "import sys; sys.path.insert(0, sys.argv[1]); import deck\n"
+      + "print(deck._styles({'lammps_defaults': {'improper_style': 'harmonic'}}, deck.load_settings(sys.argv[2])))",
+      join(PKG, "skills", "lammps-run", "scripts"), st], env);
+    assert(d.code === 0 && /^improper_style\s+cvff$/m.test(d.out), `the deck's styles: ${d.out}${d.err}`);
+  });
+  check("forcefield-opls-40", "81e9: harmonic-optimized names every improper LigParGen gives K = 0 in a NOTE (atoms, names, LigParGen's K, the K written), and REPORT.md shows it", () => {
+    const dir = ethylene(join(tmp, "81e9"), { lpgK: ["0.000", "2.500"] });
+    const r = improperStep(dir, "harmonic-optimized");
+    const notes = existsSync(join(dir, "imp_notes.log")) ? readFileSync(join(dir, "imp_notes.log"), "utf8") : "";
+    assert(r.code === 0 && /^NOTE: harmonic-optimized puts K = 86\.6 or 136\.4 on every improper: 1 of 2 have K = 0/m.test(notes)
+           && /^NOTE: {3}1-3-2-4 \(ET_C1-ET_H1-ET_C1-ET_H1\): LigParGen K 0, written K 86\.6$/m.test(notes), `NOTE lines: ${notes}\n${(r.out + r.err).slice(-300)}`);
+    const md = reportMd("81e9_report", { improper_style: "harmonic-optimized" });
+    const rep = join(tmp, "81e9_report");
+    mkdirSync(join(rep, "details", "logs"), { recursive: true });
+    writeFileSync(join(rep, "details", "logs", "imp_notes.log"), notes);
+    run("python3", [join(SCRIPTS, "finish.py"), "report", rep], env);
+    const md2 = readFileSync(join(rep, "details", "REPORT.md"), "utf8");
+    assert(md.includes("custom optimized parametrization (unpublished; reference to follow)") && /^NOTE: {3}1-3-2-4 /m.test(md2), part(md2, "## What was asked for", "## Net formal"));
   });
 } finally {
   rmSync(tmp, { recursive: true, force: true });

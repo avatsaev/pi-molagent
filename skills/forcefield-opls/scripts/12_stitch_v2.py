@@ -168,6 +168,16 @@ def find_improper_coef(frag, new_a, new_b, new_c, new_d):
     return None
 
 
+def improper_order(frag, orig_ids):
+    """The fragment's own order of the improper on <orig_ids> (the order of its LigParGen output), in the molecule's
+    atom ids, or None."""
+    new = sorted(frag['orig_to_new'][oid][0] for oid in orig_ids)
+    for tid, a, b, c, d in frag['lmp']['impropers']:
+        if sorted((a, b, c, d)) == new:
+            return [int(frag['atom_map'][x][0]) for x in (a, b, c, d)]
+    return None
+
+
 # ----------------------- stitch ------------------------
 
 def tuples_equal(a, b, tol=1e-6):
@@ -220,6 +230,7 @@ def stitch(reference, fragments, R, tolerance=1e-6, best_available=False):
         'charges': {},
         'inconsistencies': {'atom': [], 'bond': [], 'angle': [],
                             'dihedral': [], 'improper': []},
+        'improper_orders': {},  # canon(orig ids) → (the chosen fragment's order in orig ids, coef_tuple)
     }
 
     # Atoms
@@ -341,6 +352,10 @@ def stitch(reference, fragments, R, tolerance=1e-6, best_available=False):
                     (orig_ids, candidates[0], candidates[1]))
             chosen = candidates[0]
             result[f'{kind}_instances'][key] = chosen[1]
+            if kind == 'improper':
+                order = improper_order(next(f for f in fragments if f['name'] == chosen[0]), orig_ids)
+                if order is not None:
+                    result['improper_orders'][key] = (order, chosen[1])
 
     process_instances('bond', reference['bonds'], canon_bond,
                       find_bond_coef, 2)
@@ -509,6 +524,15 @@ def compress_and_write(reference, assembled, output_path, fragments=None):
     lammps_full.write(out, output_path)
 
 
+def write_improper_orders(assembled, output_path, source, extra=None):
+    """<output_path>.lpg_impropers.json: every improper's order and coefficients in the LigParGen output it was taken
+    from, in the molecule's atom ids (finalize.py's cvff and harmonic-converted read it)."""
+    imps = [[list(order), list(coef)] for order, coef in assembled.get('improper_orders', {}).values()]
+    with open(str(output_path) + '.lpg_impropers.json', 'w') as f:
+        json.dump(dict({'source': source, 'impropers': imps, 'by_rule': 0}, **(extra or {})), f)
+        f.write('\n')
+
+
 # ----------------------- main ------------------------
 
 def main():
@@ -628,6 +652,8 @@ def main():
         sys.exit(2)
 
     compress_and_write(ref, assembled, args.output, fragments=fragments)
+    write_improper_orders(assembled, args.output,
+                          "the fragment whose coefficients the stitch took, through its atom map")
     print(f"OUTPUT={args.output}")
 
 

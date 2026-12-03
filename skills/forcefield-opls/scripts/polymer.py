@@ -534,6 +534,7 @@ def assemble(design_json, skeleton, root, out):
     bondedT = {frozenset((r[1], r[2])) for r in ref["bonds"]}
 
     table = [defaultdict(list) for _ in range(KMAX + 1)]
+    orders = [defaultdict(list) for _ in range(KMAX + 1)]   # per hit of an improper: its atoms' hashes in its order
     frags = []
     for s in d["standins"]:
         sd = Path(root) / s["name"]
@@ -546,17 +547,20 @@ def assemble(design_json, skeleton, root, out):
         lab_s, nb_s = M.graph()
         hS = env_hashes(M.ids, lab_s, nb_s, KMAX)
         bondedS = set(M.bond_order)
-        items = [("atom", (i,), (lmp["masses"][a["type"]], lmp["pair_coeffs"][a["type"]], a["q"]))
+        items = [("atom", (i,), (lmp["masses"][a["type"]], lmp["pair_coeffs"][a["type"]], a["q"]), None)
                  for i, a in lmp["atoms"].items()]
         for kind in KINDS[1:]:
             for t, coef in lmp_instances(lmp, kind):
+                own = t
                 if kind == "improper":
                     t = centre_first(t, bondedS)
                 if t is not None and coef is not None:
-                    items.append((kind, t, coef))
+                    items.append((kind, t, coef, own))
         for r in range(K, KMAX + 1):
-            for kind, t, payload in items:
+            for kind, t, payload, own in items:
                 table[r][class_key(kind, t, hS[r])].append((s["name"], payload))
+                if kind == "improper":
+                    orders[r][class_key(kind, t, hS[r])].append((own.index(t[0]), tuple(hS[r][x] for x in own)))
 
     canon = {"bond": st.canon_bond, "angle": st.canon_angle, "dihedral": st.canon_dih,
              "improper": st.canon_imp}
@@ -566,6 +570,7 @@ def assemble(design_json, skeleton, root, out):
     depth = {k: Counter() for k in KINDS}
     source = {k: Counter() for k in KINDS}
     disagree = Counter()
+    picked = {}   # the radius and the hit of the last pick
 
     def pick(kind, t):
         for r in range(KMAX, K - 1, -1):
@@ -583,8 +588,29 @@ def assemble(design_json, skeleton, root, out):
                     payload = payload[:2] + (sum(p[2] for _, p in same) / len(same),)
                 depth[kind][r] += 1
                 source[kind][name] += 1
+                picked.update(r=r, hit=next(k for k, h in enumerate(hits) if vote(h[1]) == top))
                 return payload
         return None
+
+    by_rule = 0
+
+    def improper_order(q):
+        """The target improper <q> (centre first) in the order of the stand-in instance it was taken from: the centre
+        at that instance's centre place, every other place the neighbour with the same environment hash at the
+        matched radius (the hinge places first), of several the lower atom id."""
+        nonlocal by_rule
+        r = picked["r"]
+        pc, hashes = orders[r][class_key("improper", q, hT[r])][picked["hit"]]
+        order, free = [None] * 4, sorted(q[1:])
+        order[pc] = q[0]
+        for pos in [k for k in (1, 2, 0, 3) if k != pc]:
+            cand = [x for x in free if hT[r][x] == hashes[pos]]
+            order[pos] = cand[0]
+            free.remove(cand[0])
+        on = [x for x in order[1:3] if x != q[0]]
+        off = [x for x in (order[0], order[3]) if x != q[0]]
+        by_rule += any(hT[r][x] == hT[r][y] for x in on for y in off)
+        return order
 
     for a in T.ids:
         p = pick("atom", (a,))
@@ -603,6 +629,8 @@ def assemble(design_json, skeleton, root, out):
                 missing[kind].append(t)
                 continue
             asm[f"{kind}_instances"][canon[kind](t)] = p
+            if kind == "improper":
+                asm.setdefault("improper_orders", {})[canon[kind](t)] = (improper_order(q), p)
 
     n_miss = sum(len(v) for v in missing.values())
     rep = {"target_atoms": len(T.ids), "K": K, "standins": [s["name"] for s in d["standins"]],
@@ -630,6 +658,9 @@ def assemble(design_json, skeleton, root, out):
                       file=sys.stderr)
         return 2
     st.compress_and_write(ref, asm, str(out), fragments=frags)
+    st.write_improper_orders(asm, str(out), "the stand-in instance each improper was taken from, by environment hash",
+                             {"by_rule": by_rule, "rule": "two neighbours with the same environment hash: the lower "
+                                                          "atom id"})
     print(f"OUTPUT={out}")
     return 0
 
@@ -892,6 +923,11 @@ def cmd_write(argv):
     basis_lmp = work / "final.lmp"
     if basis_lmp.is_file():
         shutil.copy(basis_lmp, bdir / "basis.lmp")
+    # LigParGen's impropers of the basis (its order and K, d, n, in basis.mol2's atom ids): a chain takes its improper
+    # order from them by atom names
+    lpg = work / "final.lmp.lpg_impropers.json"
+    if lpg.is_file():
+        shutil.copy(lpg, bdir / "ligpargen_impropers.json")
     (bdir / "roles.json").write_text(json.dumps(roles, indent=2) + "\n")
 
     poly = plan["polymer"]
@@ -921,7 +957,7 @@ For **{Path(manifest['monomer']).name}**, HEAD={manifest['head']},
 TAIL={manifest['tail']}, regio={manifest['regio']}.
 
 Built {manifest['built']} from a {nb}-mer basis of {manifest['basis_atoms']} atoms,
-with `improper_style {manifest['improper_style']}` and {manifest['charge_model']}
+with the improper option `{manifest['improper_style']}` and {manifest['charge_model']}
 charges.
 
 ## What this is for
@@ -948,6 +984,9 @@ matters for your work.
 ## Files
 
 - `FF.txt` — the coefficients, keyed by chemical-environment name
+- `basis.lmp` — the basis's final.lmp, with LigParGen's atomic weights
+- `ligpargen_impropers.json` — LigParGen's impropers of the basis (order and K, d, n), from which a chain takes
+  its improper order
 - `basis.mol2` — the basis oligomer, named
 - `roles.json` — atom names for the first, interior and last unit
 - `manifest.json` — the identity this bundle is valid for
@@ -986,13 +1025,17 @@ def cmd_use(argv):
     shutil.copy(bdir / "FF.txt", work / "final.FF.txt")
 
     ref = bdir / "basis.lmp"
+    style = "cvff" if plan["improper_style"] == "none" else plan["improper_style"]
     cmd = ["python3", str(HERE / "finalize.py"), "chain", str(named), str(work / "final.FF.txt"),
-           str(work / "final.lmp"), "--improper-style",
-           "cvff" if plan["improper_style"] == "none" else plan["improper_style"]]
+           str(work / "final.lmp"), "--improper-style", style]
     if ref.is_file():
         cmd += ["--masses", str(ref)]
+    cmd += ["--basis", str(bdir)]   # LigParGen's impropers of the basis this bundle was made from
     r = subprocess.run(cmd, capture_output=True, text=True)
     (out / "logs" / "round_trip.log").write_text((r.stdout or "") + (r.stderr or ""))
+    for ln in (r.stdout or "").splitlines():
+        if ln.startswith("NOTE"):
+            print(ln)
     if r.returncode != 0 or not (work / "final.lmp").is_file():
         for ln in (r.stderr or "").splitlines():
             if ln.startswith(("ERROR", "  ")):

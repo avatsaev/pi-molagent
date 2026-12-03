@@ -37,6 +37,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'structure-convert' / 'scripts'))
 from molio.mol2_rows import rows as mol2_rows  # noqa: E402
 from molio import elements  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from ff_steps import IMPROPER_OPTIONS, IMPROPER_OLD  # noqa: E402
 
 SCHEMA = 1
 
@@ -190,12 +192,11 @@ def build_argparser():
                     choices=["CM1A", "CM1A-LBCC"])
     ap.add_argument("--opt", type=int, default=None, choices=[0, 1, 2, 3],
                     help="BOSS optimization level (default 0: single point)")
-    # No default. LigParGen emits cvff; the pipeline can override to harmonic
-    # with a different functional form and different constants. That is a
-    # physics choice about the model, not a formatting detail, so it is asked
-    # rather than defaulted.
-    ap.add_argument("--improper-style", default=None, choices=["cvff", "harmonic"],
-                    help="cvff (as LigParGen produces) or harmonic (OPLS override)")
+    # cvff, LigParGen's own impropers, unless the user names another option
+    ap.add_argument("--improper-style", default=None, choices=list(IMPROPER_OPTIONS),
+                    help="cvff (default: LigParGen's impropers, its order and K, d, n), harmonic-converted "
+                         "(LigParGen's converted to harmonic) or harmonic-optimized (custom optimized "
+                         "parametrization (unpublished; reference to follow))")
 
     # Polymer mode. All three are required together; RULE #3 means head and
     # tail have exactly one legitimate source, the user, so there is no
@@ -531,37 +532,12 @@ def improper_sites(mol2):
 
 
 def resolve_improper_style(args, n_impropers=None):
-    """No default, by design.
-
-    LigParGen produces impropers in cvff form (K, d, n). finalize.py's own
-    default silently converts them to harmonic with K = 86.6, or 136.4 when any
-    of the four atoms is oxygen, and chi0 = 0. Those are different functional
-    forms with different constants, so the answer changes the physics of every
-    out-of-plane term in the model. It is not a formatting detail and it is not
-    something to pick on the user's behalf.
-    """
+    """(improper option, its source): the user's, else none for a molecule without impropers, else cvff."""
     if args.improper_style:
-        return args.improper_style
-    # Nothing to choose between when the molecule has no impropers. Asking anyway
-    # is a question with no consequence, and the caller cannot tell that.
+        return args.improper_style, "user"
     if n_impropers == 0:
-        return "none"
-    raise Need(
-        "Which improper style should this force field use? There is no default.",
-        "",
-        "  cvff       what LigParGen itself produces.",
-        "             Three coefficients: K (about 2.2 kcal/mol), d, n.",
-        "",
-        "  harmonic   the OPLS production override applied by",
-        "             finalize.py.",
-        "             Two coefficients: K = 86.6, or 136.4 when any of the four",
-        "             atoms is oxygen, and chi0 = 0.",
-        "",
-        "These are different functional forms with different constants, so this",
-        "changes the physics of every out-of-plane term. Ask the user which one",
-        "their simulations use, and wait for an answer.",
-        "",
-        "Then re-run plan with --improper-style cvff  or  --improper-style harmonic")
+        return "none", "derived"
+    return "cvff", "default"
 
 
 
@@ -1212,10 +1188,10 @@ def render(plan):
         L.append("  impropers      none — no atom in this molecule has exactly three")
         L.append("                 neighbours, so there is no improper to define")
     else:
-        imp_txt = ("as LigParGen produces them: K, d, n" if imp == "cvff"
-                   else "OPLS override: K=86.6, or 136.4 if any of the 4 atoms is O, chi0=0")
         n = plan.get("impropers")
-        L.append(f"  improper style {imp}  [you asked]  ({imp_txt})")
+        L.append(f"  improper style {imp}  {render_tag(plan.get('improper_style_source', 'user'))}  "
+                 f"(improper_style {IMPROPER_OPTIONS.get(imp, ('?',))[0]})")
+        L.append(f"                 {plan.get('improper_label', '')}")
         if n:
             L.append(f"                 {n} improper(s) expected")
     opt_txt = ("single point at the input geometry, no BOSS optimization"
@@ -1252,6 +1228,9 @@ def main():
         return carve_main(sys.argv[2:])
     if sys.argv[1:2] == ["redesign"]:
         return redesign_main(sys.argv[2:])
+    for k, a in enumerate(sys.argv):
+        if a == "--improper-style=harmonic" or (a == "--improper-style" and sys.argv[k + 1:k + 2] == ["harmonic"]):
+            die(2, f"ERROR: {IMPROPER_OLD}")
     args = build_argparser().parse_args()
     paths = resolve_skill_paths()
     cfg, cfg_path = load_config()
@@ -1327,12 +1306,15 @@ def main():
 
     try:
         mode, poly = decide_mode(args)
-        improper_style = resolve_improper_style(args, improper_sites(mol2_src))
+        improper_style, improper_source = resolve_improper_style(args, improper_sites(mol2_src))
     except Need as n:
         emit_needs(outdir, plan, n.lines)
 
     plan["mode"] = mode
     plan["improper_style"] = improper_style
+    plan["improper_style_source"] = improper_source
+    plan["improper_label"] = (IMPROPER_OPTIONS[improper_style][1] if improper_style in IMPROPER_OPTIONS
+                              else "no atom has exactly three neighbours")
     plan["impropers"] = improper_sites(mol2_src)
     plan["charge_model"] = (args.charge_model
                             or dig(cfg, "ligpargen", "charge_model")

@@ -23,6 +23,21 @@ from merge_core import merge, close_pairs, CONTACT
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "lib"))
 from check_charges import gate
 
+VALUES = {"cvff": "3 values", "harmonic": "2 values"}   # the number of coefficients of an improper style
+
+
+def improper_styles_differ(sa, sb):
+    """True when two files' impropers (io_lammps_ext.improper_style: (style, "named" or "counted"), None without
+    impropers) are for different improper styles: two named styles that differ, two counts that differ, or a named
+    cvff or harmonic whose number of values the other file's lines do not have."""
+    if not sa or not sb:
+        return False
+    if sa[1] == sb[1]:
+        return sa[0] != sb[0]
+    named, counted = (sa, sb) if sa[1] == "named" else (sb, sa)
+    return named[0] in VALUES and VALUES[named[0]] != counted[0]
+
+
 def atoms_per_mol(d):
     mols = set(a["mol"] for a in d["atoms"])
     return len(d["atoms"]) / max(1, len(mols))
@@ -56,6 +71,10 @@ def main():
 
     A = read(args.input_a)
     B = read(args.input_b)
+    if improper_styles_differ(A.get("improper_style"), B.get("improper_style")):
+        raise ValueError(f"the impropers of {args.input_a} ({A['improper_style'][0]}) and {args.input_b} "
+                         f"({B['improper_style'][0]}) are for different improper styles, and one LAMMPS run takes one "
+                         f"improper_style: give two files of the same improper style")
 
     apm_a = atoms_per_mol(A); apm_b = atoms_per_mol(B)
     swapped = False
@@ -86,6 +105,9 @@ def main():
 
     merged, stats = merge(A, B, overlap_cutoff=args.overlap_cutoff,
                           box_lo=box_lo, box_hi=box_hi, wrap=not args.no_wrap)
+    # the style an input names after "Improper Coeffs" goes on to the merged file
+    merged["improper_style"] = next((X["improper_style"] for X in (A, B)
+                                     if X.get("improper_style") and X["improper_style"][1] == "named"), None)
     print(f"  wrap moved A: {stats['moved_A']} atoms | B: {stats['moved_B']} atoms")
     for tag, c in stats["contacts"].items():
         if c and c[2]:

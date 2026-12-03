@@ -239,6 +239,29 @@ try {
     assert(r3.code === 3 && /FAIL\s+signs\s+1 of \d+ H not positive/.test(r3.out) && existsSync(join(tmp, "negh2.data.QUARANTINE")),
            `floor above: exit ${r3.code}: ${last(r3)}`);
   });
+  // a CH2O molecule (its C has three neighbours: one improper) in a 10 A box at <x>; impropers <coef> after
+  // "Improper Coeffs" <comment>
+  const imp = (x, coef, comment) => ["I", "", "4 atoms", "3 bonds", "1 impropers", "", "3 atom types", "1 bond types",
+    "1 improper types", "", "0 10 xlo xhi", "0 10 ylo yhi", "0 10 zlo zhi", "", "Masses", "", "1 12.011", "2 15.999",
+    "3 1.008", "", "Pair Coeffs", "", "1 0.07 3.55", "2 0.21 2.96", "3 0.03 2.42", "", "Bond Coeffs", "", "1 340.0 1.1", "",
+    `Improper Coeffs${comment}`, "", `1 ${coef}`, "", "Atoms # full", "",
+    `1 1 1 0.3 ${x} 5 5 0 0 0`, `2 1 2 -0.5 ${x + 1.2} 5 5 0 0 0`, `3 1 3 0.1 ${x - 0.6} 5.9 5 0 0 0`,
+    `4 1 3 0.1 ${x - 0.6} 4.1 5 0 0 0`, "", "Bonds", "", "1 1 1 2", "2 1 1 3", "3 1 1 4", "", "Impropers", "",
+    "1 1 2 1 3 4", ""].join("\n");
+  check("merge-data-18", "7c04: two inputs whose impropers are for different improper styles stop with a ValueError naming both; the style an input names after Improper Coeffs goes on to the merged file", () => {
+    const cases = [["named", ["2.5 -1 2", "  # cvff"], ["86.6 0", "  # harmonic"], /\(cvff\) and .* \(harmonic\) are for different improper styles/],
+                   ["counted", ["2.5 -1 2", ""], ["86.6 0", ""], /\(3 values\) and .* \(2 values\) are for different improper styles/],
+                   ["one named", ["2.5 -1 2", "  # cvff"], ["86.6 0", ""], /\(cvff\) and .* \(2 values\) are for different improper styles/]];
+    for (const [name, a, b, want] of cases) {
+      const r = merge([put(`imp_a_${name.replace(" ", "_")}.data`, imp(2, ...a)), put(`imp_b_${name.replace(" ", "_")}.data`, imp(7, ...b)),
+                       "-o", join(tmp, `imp_${name.replace(" ", "_")}.data`), "--no-autoswap", "--box", "10,10,10"]);
+      assert(r.code === 1 && want.test(last(r)) && !existsSync(join(tmp, `imp_${name.replace(" ", "_")}.data`)), `${name}: exit ${r.code}: ${last(r)}`);
+    }
+    const out = join(tmp, "imp_same.data");
+    const r = merge([put("imp_a_same.data", imp(2, "2.5 -1 2", "  # cvff")), put("imp_b_same.data", imp(7, "2.5 -1 2", "")),
+                     "-o", out, "--no-autoswap", "--box", "10,10,10"]);
+    assert(r.code === 0 && /^Improper Coeffs\s+# cvff$/m.test(readFileSync(out, "utf8")), `the same style: exit ${r.code}: ${last(r)}`);
+  });
 } finally {
   rmSync(tmp, { recursive: true, force: true });
 }

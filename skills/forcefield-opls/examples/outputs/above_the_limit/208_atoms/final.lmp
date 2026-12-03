@@ -1,4 +1,5 @@
 LAMMPS data file (chemical-environment types, 06_index_merge.py)
+# forcefield-opls improper option: harmonic-optimized (custom optimized parametrization (unpublished; reference to follow))
 
 208 atoms
 219 bonds
@@ -430,7 +431,7 @@ Dihedral Coeffs
 169 4 0.150000 -0.450000 0.000000 0.600000  # WHO_C19-WHO_C19-WHO_C20-WHO_H1
 170 4 0.150000 -0.450000 0.000000 0.600000  # WHO_H1-WHO_C19-WHO_C20-WHO_H1
 
-Improper Coeffs
+Improper Coeffs  # harmonic
 
 1 136.4 0  # WHO_C11-WHO_C8-WHO_C23-WHO_O1
 2 136.4 0  # WHO_C14-WHO_C8-WHO_C2-WHO_O1
@@ -1934,14 +1935,14 @@ Impropers
 6 4 6 4 5 10
 7 9 10 6 14 15
 8 9 11 1 49 50
-9 23 12 14 5 39
-10 23 13 49 3 58
+9 23 12 5 39 14
+10 23 13 3 58 49
 11 8 14 10 17 12
 12 11 16 17 19 15
 13 10 17 14 16 18
-14 12 19 20 16 21
+14 12 19 16 21 20
 15 13 20 19 24 18
-16 24 24 69 20 25
+16 24 24 20 25 69
 17 15 25 26 27 24
 18 17 26 25 28 30
 19 1 27 25 29 34
@@ -1954,13 +1955,13 @@ Impropers
 26 11 51 52 55 50
 27 10 52 49 51 53
 28 13 54 55 68 53
-29 12 55 54 51 56
-30 24 68 71 54 70
+29 12 55 51 56 54
+30 24 68 54 70 71
 31 14 70 72 79 68
 32 2 72 70 73 80
 33 5 73 72 74 75
 34 21 74 73 76 205
-35 3 75 77 73 79
+35 3 75 73 79 77
 36 22 76 74 78 208
 37 20 77 75 78 206
 38 22 78 76 77 207
