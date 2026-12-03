@@ -125,7 +125,8 @@ dihedral_style   nharmonic
 special_bonds    lj/coul 0.0 0.0 0.5
 ```
 
-These mirror `lammps_defaults` in config. **Styles MUST be defined BEFORE
+These mirror `lammps_defaults` in config. `improper_style` follows the data file: the style named after
+`Improper Coeffs`, else 3 coefficient values cvff, 2 harmonic. **Styles MUST be defined BEFORE
 `read_data`.** OPLS convention is `mix geometric` with
 `special_bonds 0.0 0.0 0.5`.
 

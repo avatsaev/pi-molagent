@@ -225,7 +225,6 @@ def apply_ff_instances(d, sec, tid):
 
 def apply_ff_lookup_improper(ff, name_tuple):
     """The FF.txt improper whose four names are those of <name_tuple> in any order: (coefficients, its names)."""
-    import itertools
     for key in ff['Improper Coeffs']:
         if sorted(key) == sorted(name_tuple):
             return ff['Improper Coeffs'][key], key

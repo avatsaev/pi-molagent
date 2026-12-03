@@ -103,7 +103,7 @@ Run these in pi, in order. You do not need to read any source to finish.
 2. /molagent:doctor             lists every key still unset, and how to find each
 3. edit the config              fill in what step 2 named
 4. /molagent:doctor             repeat until the checklist is empty
-6. /molagent:test ligpargen-from-mol     first real run, nothing submitted
+6. /molagent:test forcefield-opls       first real run, nothing submitted
 ```
 
 **Step 1** writes only what it could actually discover on this machine. Anything
@@ -135,15 +135,15 @@ names the exact key that is missing.
 **Use `--global` unless you specifically want a per-project override.** A config
 written without it is only found while pi's working directory is that project;
 run pi anywhere else and molagent falls back to built-in defaults, which carry
-no LigParGen paths — `ligpargen-from-mol` and `opls-pipeline` then fail at job
+no LigParGen paths — `forcefield-opls` then fails at job
 submission. Sessions warn when no config file was found, and `/molagent:doctor`
 reports which file was loaded.
 
 **Use `--global` unless you specifically want a per-project override.** A config
 written without it is only found while pi's working directory is that project;
 run pi anywhere else and molagent silently falls back to built-in defaults,
-which carry no LigParGen paths — `ligpargen-from-mol` and `opls-pipeline` then
-fail at job submission. `/molagent:doctor` reports which file was loaded.
+which carry no LigParGen paths — `forcefield-opls` then
+fails at job submission. `/molagent:doctor` reports which file was loaded.
 
 ### Config file location
 
@@ -199,13 +199,13 @@ and point molagent at them via `molagent.json`.
 
 ### VMD 1.9.4+ with TopoTools
 
-Required by: `opls-pipeline`  
+Required by: `forcefield-opls`  
 Download: https://www.ks.uiuc.edu/Research/vmd/  
 Config key: `binaries.vmd`
 
 ### LigParGen 2.1 + BOSS 5.1
 
-Required by: `ligpargen-from-mol`, `opls-pipeline`  
+Required by: `forcefield-opls`  
 LigParGen: https://github.com/leelasd/ligpargen  
 BOSS: https://zarbi.chem.yale.edu/software.html (license required)
 
@@ -273,7 +273,7 @@ Config keys (both routes): `ligpargen.container`, `ligpargen.boss_dir`,
 
 ### LAMMPS
 
-Required by: `solvent-pack`, `dihedral-fit-pipeline`, `opls-pipeline`  
+Required by: `solvent-pack`, `dihedral-fit-pipeline`, `lammps-run`, `forcefield-opls`  
 Either a SLURM module (`binaries.lammps_module`) or a binary (`binaries.lammps`).  
 UArizona Puma: `module load lammps/7Feb2024`
 

@@ -689,7 +689,7 @@ const PIPELINES = {
     steps: [
       'Identify — canonical SMILES + InChI round-trip from both OpenBabel and RDKit. Stop on disagreement.',
       'Parameterize — SLURM-submit LigParGen + BOSS inside apptainer; emit .lmp.',
-      'Optionally wrap by opls-pipeline for VMD-derived topology + canonical improper-center fix.',
+      'Optionally finalize with forcefield-opls: VMD topology, impropers in LigParGen\'s own atom order.',
       'Optional charge upgrade: DFT M06-2X / 6-31G** CM5 for conjugated systems.',
       'Pack — solvent-pack in count-density mode, conformer harvest ON.',
       'Equilibrate — LAMMPS NPT, 300 K / 1 atm, ~5 ns (canonical SLURM template).',
@@ -697,7 +697,7 @@ const PIPELINES = {
     diagram: `flowchart TD
     A(["SMILES or<br/>solvent.mol2"]) --> B["<b>ligpargen-from-mol</b><br/><span style='color:#6b6b68'>dual-tool SMILES check<br/>InChI cross-validate</span>"]
     B --> C["SLURM: LigParGen + BOSS<br/><span style='color:#6b6b68'>OPLS-AA .lmp output</span>"]
-    C --> D["<b>opls-pipeline</b><br/><span style='color:#6b6b68'>compress + VMD + apply FF<br/>fix masses + improper centers</span>"]
+    C --> D["<b>forcefield-opls</b><br/><span style='color:#6b6b68'>compress + VMD + apply FF<br/>impropers in LigParGen's order</span>"]
     D -. optional<br/>conjugated .-> E["<b>dft-charges</b><br/><span style='color:#6b6b68'>M06-2X / 6-31G** CM5</span>"]
     D --> F(["final.lmp / final.mol2<br/><span style='color:#6b6b68'>CM1A-LBCC charges</span>"])
     E --> F
