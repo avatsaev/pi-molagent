@@ -2,7 +2,7 @@
 
 **STATE: DONE** — final.lmp passed every check (charge leftover spread on the user's request)
 
-Generated 2026-12-03 02:14 UTC by the `forcefield-opls` skill.
+Generated 2026-12-03 04:11 UTC by the `forcefield-opls` skill.
 
 ## What was asked for
 
@@ -81,24 +81,24 @@ Its coefficients are for pair_style lj/cut/coul/long, bond_style harmonic, angle
 - `<OUTDIR>/details/logs/dedupe_imp.log` (59 B)
 - `<OUTDIR>/details/logs/design.log` (586 B)
 - `<OUTDIR>/details/logs/expand.log` (115 B)
-- `<OUTDIR>/details/logs/finalize.log` (386 B)
-- `<OUTDIR>/details/logs/fix_imp.log` (79 B)
+- `<OUTDIR>/details/logs/finalize.log` (385 B)
+- `<OUTDIR>/details/logs/fix_imp.log` (80 B)
 - `<OUTDIR>/details/logs/fragJ1.validate.log` (242 B)
 - `<OUTDIR>/details/logs/fragK1.validate.log` (240 B)
 - `<OUTDIR>/details/logs/fragK2.validate.log` (240 B)
 - `<OUTDIR>/details/logs/identity.txt` (333 B)
-- `<OUTDIR>/details/logs/imp_harmonic.log` (231 B)
+- `<OUTDIR>/details/logs/imp_harmonic.log` (230 B)
 - `<OUTDIR>/details/logs/job.log` (2.9 KB)
 - `<OUTDIR>/details/logs/ligpargen_fragJ1.log` (95 B)
 - `<OUTDIR>/details/logs/ligpargen_fragK1.log` (95 B)
 - `<OUTDIR>/details/logs/ligpargen_fragK2.log` (95 B)
-- `<OUTDIR>/details/logs/named_mol2.log` (157 B)
-- `<OUTDIR>/details/logs/neutralize.log` (354 B)
+- `<OUTDIR>/details/logs/named_mol2.log` (156 B)
+- `<OUTDIR>/details/logs/neutralize.log` (352 B)
 - `<OUTDIR>/details/logs/preflight_cuts.log` (895 B)
 - `<OUTDIR>/details/logs/rdkit_env.log` (0 B)
 - `<OUTDIR>/details/logs/sanitize.log` (51 B)
 - `<OUTDIR>/details/logs/skeleton.data.vmd.log` (8.8 KB)
-- `<OUTDIR>/details/logs/stitch.log` (719 B)
+- `<OUTDIR>/details/logs/stitch.log` (717 B)
 - `<OUTDIR>/details/logs/verify.log` (807 B)
-- `<OUTDIR>/details/logs/vmd.log` (156 B)
+- `<OUTDIR>/details/logs/vmd.log` (155 B)
 

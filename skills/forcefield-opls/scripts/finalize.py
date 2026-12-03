@@ -14,12 +14,12 @@ output of every fragment of <workdir>/design.json (<name>.lammps.lmp, <name>.mol
   fragmented route  compress each fragment, stitch the molecule's terms from them onto the VMD
                     topology, re-compress the result
   --assembled       final.lmp is the stand-in assembly: re-compress it
-then on every route: improper centres to position 1, the improper style, one type per distinct
-improper, the named mol2 and FF.txt.
+then on every route: each improper as its centre atom, then its three outer atoms in ascending atom id;
+the improper style, one type per distinct improper, the named mol2 and FF.txt.
 
 chain: a structure whose atoms are named with chemical-environment types (a chain built from a
 stored polymer force field) gets the coefficients of <FF.txt>: VMD builds the topology, the
-coefficients are applied, improper centres moved to position 1, the improper style applied,
+coefficients are applied, each improper ordered as on every route, the improper style applied,
 and the masses taken from <ref.lmp> (LigParGen's atomic weights) when it is given.
 
 export-ff: the name-keyed FF.txt of a final.lmp, as the whole route writes final.FF.txt.

@@ -2,7 +2,7 @@
 
 **STATE: DONE** — final.lmp passed every check (charge leftover spread on the user's request)
 
-Generated 2026-12-03 00:16 UTC by the `forcefield-opls` skill.
+Generated 2026-12-03 04:11 UTC by the `forcefield-opls` skill.
 
 ## What was asked for
 
@@ -60,8 +60,8 @@ SPREAD  written: <OUTDIR>/work/final.lmp, <OUTDIR>/work/final.mol2
 
 | path | size | status |
 |---|---:|---|
-| `<OUTDIR>/final.lmp` | 42.6 KB | ok |
-| `<OUTDIR>/details/final.mol2` | 16.5 KB | ok |
+| `<OUTDIR>/final.lmp` | 44.8 KB | ok |
+| `<OUTDIR>/details/final.mol2` | 17.6 KB | ok |
 | `<OUTDIR>/details/final.FF.txt` | 19.3 KB | ok |
 
 ### Using it
@@ -75,26 +75,30 @@ Its coefficients are for pair_style lj/cut/coul/long, bond_style harmonic, angle
 ## Logs
 
 - `<OUTDIR>/details/logs/carve.log` (113 B)
+- `<OUTDIR>/details/logs/charge_fragJ1.txt` (80 B)
+- `<OUTDIR>/details/logs/charge_fragK1.txt` (80 B)
+- `<OUTDIR>/details/logs/charge_fragK2.txt` (80 B)
 - `<OUTDIR>/details/logs/dedupe_imp.log` (59 B)
-- `<OUTDIR>/details/logs/design.log` (592 B)
+- `<OUTDIR>/details/logs/design.log` (598 B)
 - `<OUTDIR>/details/logs/expand.log` (115 B)
-- `<OUTDIR>/details/logs/finalize.log` (1.0 KB)
+- `<OUTDIR>/details/logs/finalize.log` (383 B)
 - `<OUTDIR>/details/logs/fix_imp.log` (80 B)
 - `<OUTDIR>/details/logs/fragJ1.validate.log` (272 B)
 - `<OUTDIR>/details/logs/fragK1.validate.log` (238 B)
 - `<OUTDIR>/details/logs/fragK2.validate.log` (238 B)
-- `<OUTDIR>/details/logs/identity.txt` (2.2 KB)
-- `<OUTDIR>/details/logs/imp_harmonic.log` (233 B)
-- `<OUTDIR>/details/logs/job.log` (5.6 KB)
+- `<OUTDIR>/details/logs/identity.txt` (230 B)
+- `<OUTDIR>/details/logs/imp_harmonic.log` (236 B)
+- `<OUTDIR>/details/logs/job.log` (2.8 KB)
 - `<OUTDIR>/details/logs/ligpargen_fragJ1.log` (95 B)
 - `<OUTDIR>/details/logs/ligpargen_fragK1.log` (95 B)
 - `<OUTDIR>/details/logs/ligpargen_fragK2.log` (95 B)
-- `<OUTDIR>/details/logs/named_mol2.log` (159 B)
-- `<OUTDIR>/details/logs/neutralize.log` (358 B)
-- `<OUTDIR>/details/logs/preflight_cuts.log` (921 B)
+- `<OUTDIR>/details/logs/named_mol2.log` (162 B)
+- `<OUTDIR>/details/logs/neutralize.log` (364 B)
+- `<OUTDIR>/details/logs/preflight_cuts.log` (924 B)
+- `<OUTDIR>/details/logs/rdkit_env.log` (0 B)
 - `<OUTDIR>/details/logs/sanitize.log` (51 B)
-- `<OUTDIR>/details/logs/skeleton.data.vmd.log` (8.7 KB)
-- `<OUTDIR>/details/logs/stitch.log` (719 B)
+- `<OUTDIR>/details/logs/skeleton.data.vmd.log` (8.8 KB)
+- `<OUTDIR>/details/logs/stitch.log` (725 B)
 - `<OUTDIR>/details/logs/verify.log` (820 B)
-- `<OUTDIR>/details/logs/vmd.log` (183 B)
+- `<OUTDIR>/details/logs/vmd.log` (161 B)
 

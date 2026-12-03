@@ -2,7 +2,7 @@
 
 **STATE: DONE** — final.lmp passed every check (charge leftover spread on the user's request)
 
-Generated 2026-12-03 02:14 UTC by the `forcefield-opls` skill.
+Generated 2026-12-03 04:11 UTC by the `forcefield-opls` skill.
 
 ## What was asked for
 
@@ -42,7 +42,7 @@ VERDICT: PASS
   masses                    ok    no isotope-rounded values
   charges: charges present  ok    314 of 314 atoms carry a charge
   charges: molecule totals  ok    all 1 molecule(s) add up to a whole number within 0.001 e
-  charges: system total     ok    the whole system carries -0.0000 e (expected 0 e)
+  charges: system total     ok    the whole system carries +0.0000 e (expected 0 e)
   charges: signs            ok    154 H positive, 4 O negative, 4 F negative
   no missed instances       ok    no MISSES file
   box contains atoms        ok    all atoms inside the declared box
@@ -53,7 +53,7 @@ VERDICT: PASS
 ## Charge leftover spread on the user's request
 
 ```
-SPREAD  atoms 1-314 (314 atoms): total -0.1391 e -> 0 e, +0.000443 e added to every atom
+SPREAD  atoms 1-314 (314 atoms): total +0.0158 e -> 0 e, -0.000050 e added to every atom
 SPREAD  written: <OUTDIR>/work/final.lmp, <OUTDIR>/work/final.mol2
 ```
 
@@ -86,8 +86,8 @@ Its coefficients are for pair_style lj/cut/coul/long, bond_style harmonic, angle
 - `<OUTDIR>/details/logs/finalize_S2.log` (275 B)
 - `<OUTDIR>/details/logs/fix_imp.log` (80 B)
 - `<OUTDIR>/details/logs/identity.txt` (230 B)
-- `<OUTDIR>/details/logs/identity_S1.txt` (230 B)
-- `<OUTDIR>/details/logs/identity_S2.txt` (304 B)
+- `<OUTDIR>/details/logs/identity_S1.txt` (273 B)
+- `<OUTDIR>/details/logs/identity_S2.txt` (347 B)
 - `<OUTDIR>/details/logs/imp_harmonic.log` (222 B)
 - `<OUTDIR>/details/logs/job.log` (2.7 KB)
 - `<OUTDIR>/details/logs/ligpargen_S1.log` (95 B)

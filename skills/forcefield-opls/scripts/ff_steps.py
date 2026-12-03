@@ -595,7 +595,8 @@ def charges_main():
 
 
 # ============================================================================
-# 17_fix_improper_centers.py: 17_fix_improper_centers.py — enforce central-atom-at-position-1 for every
+# 17_fix_improper_centers.py: 17_fix_improper_centers.py — every improper written as its centre atom, then its
+# three outer atoms in ascending atom id
 # ============================================================================
 
 def imp_centres_parse_mol2_bonds_by_coord(path):
@@ -682,7 +683,8 @@ def imp_centres_main():
         print(f"WARN coord mapping: {len(lmp_to_mol2)}/{len(lmp_coords)} atoms matched",
               file=sys.stderr)
 
-    # each improper whose centre is found moves it to position 1; the others keep their order
+    # each improper whose centre is found: the centre first, then the three outer atoms in ascending atom id,
+    # an order that does not depend on the input file; an improper whose centre is not found keeps its order
     d = lammps_full.read(args.input_lmp)
     rows, fixed, ambiguous = [], 0, 0
     for iid, tid, lmp_atoms, cmt in d.rows("Impropers"):
@@ -692,9 +694,10 @@ def imp_centres_main():
             ambiguous += 1
         else:
             center_l = lmp_atoms[mol2_atoms.index(center_m)]
-            if center_l != lmp_atoms[0]:
+            ordered = [center_l] + sorted(x for x in lmp_atoms if x != center_l)
+            if ordered != list(lmp_atoms):
                 fixed += 1
-                lmp_atoms = [center_l] + [x for x in lmp_atoms if x != center_l]
+                lmp_atoms = ordered
         rows.append((iid, tid, lmp_atoms, cmt))
     total = len(rows)
     if "Impropers" in d.sections:
