@@ -685,7 +685,7 @@ def design_design_fragmented(input_mol2, atoms, adj, bonds_by_key, result,
     }
 
 def design_main():
-    ap = argparse.ArgumentParser()
+    ap = argparse.ArgumentParser(allow_abbrev=False)
     ap.add_argument('input_mol2')
     ap.add_argument('output_json')
     ap.add_argument('--R', type=int, default=2)
@@ -850,7 +850,7 @@ def preflight_compute_dist_from_caps(adj, kept_atoms, caps):
     return dist
 
 def preflight_main():
-    ap = argparse.ArgumentParser()
+    ap = argparse.ArgumentParser(allow_abbrev=False)
     ap.add_argument('design_json')
     ap.add_argument('--verbose', action='store_true')
     args = ap.parse_args()
@@ -1213,7 +1213,7 @@ def fragment_infer_sybyl(element, adj_bonds):
     return f"{element}.3"
 
 def fragment_main():
-    ap = argparse.ArgumentParser()
+    ap = argparse.ArgumentParser(allow_abbrev=False)
     ap.add_argument('input_mol2')
     ap.add_argument('output_dir')
     ap.add_argument('--cut', nargs=2, action='append', type=int, required=True,
@@ -1586,7 +1586,7 @@ def multibridge_analyse(design, atoms_by_id, adj, bonds, R):
     return frags, [t for t in terms if not covered(t[1])]
 
 def multibridge_main():
-    ap = argparse.ArgumentParser()
+    ap = argparse.ArgumentParser(allow_abbrev=False)
     ap.add_argument('input_mol2')
     ap.add_argument('design_in')
     ap.add_argument('design_out')

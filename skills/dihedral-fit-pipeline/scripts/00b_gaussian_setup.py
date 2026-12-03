@@ -166,7 +166,7 @@ def _job_env():
 
 
 def main():
-    ap = argparse.ArgumentParser()
+    ap = argparse.ArgumentParser(allow_abbrev=False)
     ap.add_argument("--mol-dir", required=True)
     ap.add_argument("--no-interactive", action="store_true")
     ap.add_argument("--force", action="store_true")

@@ -202,7 +202,7 @@ def fragmented(work, src_mol2, frags, a):
 
 
 def chain(argv):
-    ap = argparse.ArgumentParser(prog="finalize.py chain")
+    ap = argparse.ArgumentParser(allow_abbrev=False, prog="finalize.py chain")
     ap.add_argument("named_mol2")
     ap.add_argument("ff_txt")
     ap.add_argument("out_lmp")
@@ -252,7 +252,7 @@ def main(argv=None):
         except SystemExit as e:
             return e.code if isinstance(e.code, int) else 1
         return 0
-    ap = argparse.ArgumentParser(description="Build final.lmp from the LigParGen output of a work folder.")
+    ap = argparse.ArgumentParser(allow_abbrev=False, description="Build final.lmp from the LigParGen output of a work folder.")
     ap.add_argument("workdir")
     ap.add_argument("--R", type=int, default=2)
     ap.add_argument("--best-available", action="store_true")

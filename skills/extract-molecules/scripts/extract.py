@@ -157,7 +157,7 @@ def extract(d, select, keep_original_ids=False):
 
 
 def extract_main(argv):
-    ap = argparse.ArgumentParser(prog="extract.py", description=__doc__,
+    ap = argparse.ArgumentParser(allow_abbrev=False, prog="extract.py", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("input", help="input LAMMPS data file")
     ap.add_argument("-m", "--mols", required=True, help="comma-separated mol IDs to extract (e.g. 2,3,6,7,10)")
@@ -215,7 +215,7 @@ def energies(log):
 
 
 def check_main(argv):
-    ap = argparse.ArgumentParser(prog="extract.py check")
+    ap = argparse.ArgumentParser(allow_abbrev=False, prog="extract.py check")
     ap.add_argument("input")
     ap.add_argument("output")
     ap.add_argument("-m", "--mols", required=True)

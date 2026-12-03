@@ -1122,7 +1122,7 @@ def print_summary(jobs: Sequence[JobSpec], source: GaussianTemplate, notes: Sequ
 
 
 def build_arg_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(
+    p = argparse.ArgumentParser(allow_abbrev=False,
         description="Prepare/check Gaussian TDDFT/TDA excited-state inputs from a prepared .com, optimized log, or checkpoint."
     )
     src = p.add_argument_group("Source")

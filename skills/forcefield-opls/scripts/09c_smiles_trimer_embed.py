@@ -170,7 +170,7 @@ def write_mol2(path, mol, sybyl_types, mol_name='trimer'):
 
 
 def main():
-    ap = argparse.ArgumentParser()
+    ap = argparse.ArgumentParser(allow_abbrev=False)
     ap.add_argument('monomer_mol2')
     ap.add_argument('--head', type=int, required=True)
     ap.add_argument('--tail', type=int, required=True)

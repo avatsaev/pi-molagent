@@ -876,7 +876,7 @@ def prepare_fragments(args: argparse.Namespace, mol: MoleculeData, notes: List[s
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
-    parser = argparse.ArgumentParser(description="Prepare Gaussian scan workflow inputs.", formatter_class=argparse.RawTextHelpFormatter)
+    parser = argparse.ArgumentParser(allow_abbrev=False, description="Prepare Gaussian scan workflow inputs.", formatter_class=argparse.RawTextHelpFormatter)
     parser.add_argument("--input", required=True, help="Input structure: .com/.gjf/.xyz/.log/.out")
     parser.add_argument("--template-input", help="Optional Gaussian template; route/post blocks can be reused.")
     parser.add_argument("--scan-mode", required=True, choices=["relaxed", "rigid-gaussian", "external-rigid", "external-relaxed", "gic-relaxed", "auto-gic-relaxed"])

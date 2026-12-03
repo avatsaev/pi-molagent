@@ -147,7 +147,7 @@ def from_data(data_path, mol2_path):
 
 
 def main():
-    ap = argparse.ArgumentParser()
+    ap = argparse.ArgumentParser(allow_abbrev=False)
     ap.add_argument("structure")
     ap.add_argument("--json", action="store_true")
     args = ap.parse_args()

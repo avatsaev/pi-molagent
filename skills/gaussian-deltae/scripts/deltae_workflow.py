@@ -628,7 +628,7 @@ def write_summary(path: Path, manifest: WorkflowManifest, fragments: Sequence[Fr
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="Prepare Gaussian inputs for complex/fragment DeltaE workflows.",
+    parser = argparse.ArgumentParser(allow_abbrev=False, description="Prepare Gaussian inputs for complex/fragment DeltaE workflows.",
                                      formatter_class=argparse.RawTextHelpFormatter)
 
     src = parser.add_argument_group("Source geometry")

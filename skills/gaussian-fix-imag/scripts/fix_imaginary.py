@@ -263,7 +263,7 @@ def print_summary(freq_output: Path, modes: List[Mode], imag_modes: List[Mode], 
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
-    parser = argparse.ArgumentParser(
+    parser = argparse.ArgumentParser(allow_abbrev=False,
         description="Generate a new Opt Freq Gaussian input by displacing a geometry along an imaginary frequency mode."
     )
     parser.add_argument("--freq-output", required=True, help="Gaussian frequency .log/.out file containing frequencies and normal modes.")

@@ -773,7 +773,7 @@ def write_output(text: str, out_path: Path, write: bool) -> None:
 # -------------------------------- main ------------------------------------
 
 def build_arg_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(
+    p = argparse.ArgumentParser(allow_abbrev=False,
         description="Step 2-1: double-check prepared Gaussian frequency inputs and build follow-up frequency inputs when a related optimized output/checkpoint exists."
     )
     p.add_argument("--input-com", "--prepared-input", help="Existing Gaussian input to validate for frequency workflow.")

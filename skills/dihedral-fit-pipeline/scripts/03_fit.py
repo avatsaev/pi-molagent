@@ -145,7 +145,7 @@ def plot_fit_overlay(angles, dft, lmp_zero, fit_A_curve, fit_B_curve, path, labe
 
 
 def main():
-    ap = argparse.ArgumentParser()
+    ap = argparse.ArgumentParser(allow_abbrev=False)
     ap.add_argument("--run-root", required=True)
     ap.add_argument("--no-interactive", action="store_true")
     args = ap.parse_args()

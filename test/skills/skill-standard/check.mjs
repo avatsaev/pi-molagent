@@ -354,6 +354,19 @@ if __name__ == "__main__":
     const clean = run("python3", [CHECKER, dir]).out;
     assert(!clean.includes("reuse:"), `clean scripts reported:\n${clean}`);
   });
+  check("skill-standard-12", "c350: every argparse parser of the skills' scripts and lib/ refuses abbreviated options (allow_abbrev=False): sp_workflow.py --input stops instead of reading --input-com", () => {
+    const code = ["import pathlib, re, sys", "root = pathlib.Path(sys.argv[1])", "bad = []",
+      "for p in sorted(list(root.glob('skills/*/scripts/**/*.py')) + list(root.glob('lib/*.py'))):",
+      "    if 'polymer-csp' in p.parts or p.name.endswith('_template.py'):", "        continue",
+      "    for m in re.finditer(r'(ArgumentParser|\\.add_parser)\\(([^)]*)', p.read_text()):",
+      "        if 'allow_abbrev=False' not in m.group(2):", "            bad.append(f'{p.relative_to(root)}: {m.group(1)}')",
+      "print(len(bad)); print('\\n'.join(bad[:5]))"].join("\n");
+    const s = run("python3", ["-B", "-c", code, PKG]);
+    assert(s.code === 0 && s.out.split("\n")[0].trim() === "0", `parsers without allow_abbrev=False: ${s.out}${s.err}`);
+    const sp = join(PKG, "skills", "gaussian-sp", "scripts", "sp_workflow.py");
+    const r = run("python3", ["-B", sp, "--input", join(tmp, "none.com")]);
+    assert(r.code === 2 && /unrecognized arguments: --input/.test(r.err), `sp_workflow.py --input: exit ${r.code} ${r.err.slice(-200)}`);
+  });
 } finally {
   rmSync(tmp, { recursive: true, force: true });
 }

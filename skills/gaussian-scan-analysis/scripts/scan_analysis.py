@@ -1178,7 +1178,7 @@ def run_interaction(args: argparse.Namespace) -> List[str]:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(description="Analyze finished Gaussian scans: gaussian-scan's manifest and its logs, or one scan log.")
+    p = argparse.ArgumentParser(allow_abbrev=False, description="Analyze finished Gaussian scans: gaussian-scan's manifest and its logs, or one scan log.")
     source = p.add_argument_group("Input")
     source.add_argument("--manifest", help="The scan manifest JSON written by gaussian-scan (scan_workflow.py).")
     source.add_argument("--log", help="Direct Gaussian log/out file for a single scan/log.")

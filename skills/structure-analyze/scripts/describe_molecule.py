@@ -169,7 +169,7 @@ def summarize_result(data, result):
 # ============================================================
 
 def main():
-    ap = argparse.ArgumentParser()
+    ap = argparse.ArgumentParser(allow_abbrev=False)
     ap.add_argument('input')
     ap.add_argument('--json', action='store_true')
     ap.add_argument('--raw', action='store_true',

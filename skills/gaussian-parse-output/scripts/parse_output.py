@@ -1183,7 +1183,7 @@ def write_charges_report(data: Dict[str, Any], output: Path) -> None:
 
 
 def build_arg_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(
+    p = argparse.ArgumentParser(allow_abbrev=False,
         description="Parse Gaussian .log/.out output and extract termination, energies, geometry, frequencies, thermochemistry, and charges."
     )
     p.add_argument("gaussian_output", nargs="?", help="Gaussian .log/.out file to parse.")

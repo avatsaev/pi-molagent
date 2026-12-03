@@ -525,7 +525,7 @@ def prompt_str(msg):
 
 
 def main():
-    ap = argparse.ArgumentParser()
+    ap = argparse.ArgumentParser(allow_abbrev=False)
     ap.add_argument('monomer', help='the repeat unit, a .mol2 file')
     ap.add_argument('--head', type=int, default=None,
                     help='HEAD atom id (1-based; dangling H or heavy parent)')

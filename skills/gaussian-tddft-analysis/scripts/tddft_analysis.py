@@ -1295,7 +1295,7 @@ def run_excited_opt(args: argparse.Namespace) -> int:
 
 
 def build_arg_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(
+    p = argparse.ArgumentParser(allow_abbrev=False,
         description="Analyze Gaussian TDDFT/TDA output and compare multiple TDDFT/TDA outputs.",
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )

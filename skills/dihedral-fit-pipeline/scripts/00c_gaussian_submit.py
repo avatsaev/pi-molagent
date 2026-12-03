@@ -114,7 +114,7 @@ def collect(mol_dir):
 
 
 def main():
-    ap = argparse.ArgumentParser()
+    ap = argparse.ArgumentParser(allow_abbrev=False)
     ap.add_argument("--mol-dir", required=True)
     ap.add_argument("--mode", choices=["submit", "wait", "collect", "auto"], default="auto")
     ap.add_argument("--no-interactive", action="store_true")

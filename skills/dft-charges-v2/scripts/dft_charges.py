@@ -847,17 +847,17 @@ def cmd_sidecar(a):
 # ---------------------------------------------------------------- main
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(prog="dft_charges.py", description=__doc__,
+    ap = argparse.ArgumentParser(allow_abbrev=False, prog="dft_charges.py", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
-    p = sub.add_parser("pick")
+    p = sub.add_parser("pick", allow_abbrev=False)
     p.add_argument("monomer")
     p.add_argument("--head-id", type=int, required=True)
     p.add_argument("--tail-id", type=int, required=True)
     p.add_argument("--max-atoms", type=int, default=MAX_ATOMS)
     p.add_argument("--pref", type=int, nargs=2, default=[PREF_LO, PREF_HI])
     p.add_argument("--n-units", type=int)
-    p = sub.add_parser("com")
+    p = sub.add_parser("com", allow_abbrev=False)
     p.add_argument("structure")
     p.add_argument("out_dir")
     p.add_argument("--title", required=True)
@@ -866,18 +866,18 @@ def main(argv=None):
     p.add_argument("--nproc", type=int, default=64)
     p.add_argument("--memgb", type=int, default=160)
     p.add_argument("--route")
-    p = sub.add_parser("job")
+    p = sub.add_parser("job", allow_abbrev=False)
     p.add_argument("com")
     p.add_argument("--walltime")
-    p = sub.add_parser("check")
+    p = sub.add_parser("check", allow_abbrev=False)
     p.add_argument("log")
-    p = sub.add_parser("apply")
+    p = sub.add_parser("apply", allow_abbrev=False)
     p.add_argument("log")
     p.add_argument("mol2")
     p.add_argument("--com")
     p.add_argument("--target", action="append", default=[])
     p.add_argument("-o", "--output")
-    p = sub.add_parser("split")
+    p = sub.add_parser("split", allow_abbrev=False)
     for k in ("--oligomer", "--log", "--monomer", "--out"):
         p.add_argument(k, required=True)
     p.add_argument("--head-id", type=int, required=True)
@@ -886,7 +886,7 @@ def main(argv=None):
     p.add_argument("--regio", default="ht")
     p.add_argument("--level", default="")
     p.add_argument("--write-monomer-mol2")
-    p = sub.add_parser("sidecar")
+    p = sub.add_parser("sidecar", allow_abbrev=False)
     for k in ("--sidecar", "--target", "--out"):
         p.add_argument(k, required=True)
     p.add_argument("--n-units", type=int, required=True)

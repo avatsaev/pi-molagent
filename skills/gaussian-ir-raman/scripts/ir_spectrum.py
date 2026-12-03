@@ -531,7 +531,7 @@ def maybe_plot(path: Path, spectrum: Sequence[Tuple[float, float]]) -> Optional[
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="Generate IR stick and broadened spectrum data from Gaussian frequency output.")
+    parser = argparse.ArgumentParser(allow_abbrev=False, description="Generate IR stick and broadened spectrum data from Gaussian frequency output.")
     parser.add_argument("logfile", help="Gaussian .log/.out file containing a frequency calculation")
     parser.add_argument("--output-prefix", default=None, help="Output prefix. Default: input basename without extension")
     parser.add_argument("--scaling-db", default=None,

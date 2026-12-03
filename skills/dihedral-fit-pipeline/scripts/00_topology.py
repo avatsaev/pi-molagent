@@ -112,7 +112,7 @@ def ingest_dft_scans(dft_scans_dir, dst_dir):
 
 
 def main():
-    ap = argparse.ArgumentParser()
+    ap = argparse.ArgumentParser(allow_abbrev=False)
     ap.add_argument("--data", required=True, help="LAMMPS data file (production FF state)")
     ap.add_argument("--dft-scans", required=True, help="Directory of <name>_pes.csv files")
     ap.add_argument("--run-root", required=True, help="Output run-root (must be empty)")

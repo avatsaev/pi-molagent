@@ -734,7 +734,7 @@ def bench_build_atom_coef_map(lmp):
     return out
 
 def bench_main():
-    ap = argparse.ArgumentParser()
+    ap = argparse.ArgumentParser(allow_abbrev=False)
     ap.add_argument('--whole', required=True)
     ap.add_argument('--fragmented', required=True)
     ap.add_argument('--tolerance', type=float, default=1e-6)

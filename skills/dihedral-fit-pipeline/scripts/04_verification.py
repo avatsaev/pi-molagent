@@ -456,7 +456,7 @@ def collect_phase3(run_root, dft_repaired_dir, phase1_top_pes_per_path):
 
 
 def main():
-    ap = argparse.ArgumentParser()
+    ap = argparse.ArgumentParser(allow_abbrev=False)
     ap.add_argument("--run-root", required=True)
     ap.add_argument("--mode", choices=["prepare", "submit", "collect", "auto"],
                     default="auto")

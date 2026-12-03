@@ -8,7 +8,7 @@ import pbc_io  # noqa: E402
 
 
 def main():
-    ap = argparse.ArgumentParser()
+    ap = argparse.ArgumentParser(allow_abbrev=False)
     ap.add_argument("input")
     ap.add_argument("-o", "--output", required=True)
     ap.add_argument("--box"); ap.add_argument("--box-lo"); ap.add_argument("--box-hi")

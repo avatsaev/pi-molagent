@@ -340,7 +340,7 @@ def collect(run_root, interactive=True, stage_suffix=""):
 
 
 def main():
-    ap = argparse.ArgumentParser()
+    ap = argparse.ArgumentParser(allow_abbrev=False)
     ap.add_argument("--run-root", required=True)
     ap.add_argument("--mode", choices=["prepare", "submit", "collect", "auto"],
                     default="auto")

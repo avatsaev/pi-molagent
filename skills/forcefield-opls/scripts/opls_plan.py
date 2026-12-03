@@ -173,7 +173,7 @@ def run(cmd, logpath=None, cwd=None, env=None):
 # ── the plan ─────────────────────────────────────────────────────────────────
 
 def build_argparser():
-    ap = argparse.ArgumentParser(
+    ap = argparse.ArgumentParser(allow_abbrev=False,
         prog="opls.sh plan",
         description="Plan an OPLS-AA force-field build. Submits nothing.")
     ap.add_argument("input", help="structure file (.mol2)")

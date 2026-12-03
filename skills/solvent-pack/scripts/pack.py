@@ -159,7 +159,7 @@ def parse_yaml_flat(path):
 # ----------------------------------------------------------------------
 
 def build_parser():
-    p = argparse.ArgumentParser(
+    p = argparse.ArgumentParser(allow_abbrev=False,
         prog='pack.py',
         description='solvent-pack: pack a single molecule into an '
                     'orthorhombic LAMMPS data file at a target density / '

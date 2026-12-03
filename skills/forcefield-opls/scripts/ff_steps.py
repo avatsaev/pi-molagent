@@ -68,7 +68,7 @@ def validate_bond_element_histogram(atoms, bonds):
     return Counter(tuple(sorted([atoms[a], atoms[b]])) for (a, b) in bonds)
 
 def validate_main():
-    ap = argparse.ArgumentParser()
+    ap = argparse.ArgumentParser(allow_abbrev=False)
     ap.add_argument('reference_mol2')
     ap.add_argument('ligpargen_lmp')
     ap.add_argument('--allow-diff', type=int, default=0)
@@ -234,7 +234,7 @@ def apply_ff_lookup_improper(ff, name_tuple):
     return None, None
 
 def apply_ff_main():
-    ap = argparse.ArgumentParser()
+    ap = argparse.ArgumentParser(allow_abbrev=False)
     ap.add_argument('input_data')
     ap.add_argument('ff_txt')
     ap.add_argument('output_lmp')
@@ -347,7 +347,7 @@ def named_mol2_write_named_mol2(atoms, type_name, sybyl, bonds, out_path, title=
     write_text(out_path, fmt_mol2.write(s, decimals=6)[0])
 
 def named_mol2_main():
-    ap = argparse.ArgumentParser()
+    ap = argparse.ArgumentParser(allow_abbrev=False)
     ap.add_argument('final_lmp')
     ap.add_argument('original_mol2')
     ap.add_argument('output_mol2')
@@ -658,7 +658,7 @@ def imp_centres_find_center(atoms, adj):
     return cands[0] if len(cands) == 1 else None
 
 def imp_centres_main():
-    ap = argparse.ArgumentParser()
+    ap = argparse.ArgumentParser(allow_abbrev=False)
     ap.add_argument('original_mol2')
     ap.add_argument('input_lmp')
     ap.add_argument('output_lmp')

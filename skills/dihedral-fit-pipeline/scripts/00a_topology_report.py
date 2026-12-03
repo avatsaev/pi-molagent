@@ -67,7 +67,7 @@ def write_report(out_dir, mol_path, topology, proposed_dihedrals):
 
 
 def main():
-    ap = argparse.ArgumentParser()
+    ap = argparse.ArgumentParser(allow_abbrev=False)
     ap.add_argument("--mol-dir", required=True, help="User molecule dir containing molecule.{mol2,data,lmp}")
     ap.add_argument("--force", action="store_true", help="Overwrite results_pipeline/00_topology/")
     ap.add_argument("--no-interactive", action="store_true", help="Skip pause_gate (CI mode)")

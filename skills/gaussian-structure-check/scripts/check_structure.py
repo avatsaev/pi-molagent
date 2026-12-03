@@ -1160,7 +1160,7 @@ def write_json(result: StructureCheckResult, out_path: Path) -> None:
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
-    parser = argparse.ArgumentParser(
+    parser = argparse.ArgumentParser(allow_abbrev=False,
         description="Step 1: check structure, connectivity, fragments, valence/coordination, and charge/spin consistency before Gaussian input generation."
     )
     parser.add_argument("--input", "-i", help="Input structure file: .com/.gjf/.gau/.inp, .xyz, .pdb, .mol/.sdf/.mol2")

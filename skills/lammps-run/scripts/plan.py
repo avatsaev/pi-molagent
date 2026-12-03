@@ -167,7 +167,7 @@ def charge_gate(src, net_charge, out, min_h_charge=None):
 
 
 def main():
-    ap = argparse.ArgumentParser(prog="lammps.sh plan")
+    ap = argparse.ArgumentParser(allow_abbrev=False, prog="lammps.sh plan")
     ap.add_argument("structure", help=".mol2 (generic cleanup) or .data/.lmp (own force field)")
     ap.add_argument("outdir")
     ap.add_argument("--mode", choices=MODES, default=None)

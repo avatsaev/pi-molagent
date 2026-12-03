@@ -1021,14 +1021,14 @@ def cmd_use(argv):
     return 0
 
 def standin_main(argv):
-    ap = argparse.ArgumentParser(prog="polymer.py")
+    ap = argparse.ArgumentParser(allow_abbrev=False, prog="polymer.py")
     sub = ap.add_subparsers(dest="cmd", required=True)
-    p = sub.add_parser("design")
+    p = sub.add_parser("design", allow_abbrev=False)
     p.add_argument("target")
     p.add_argument("out")
     p.add_argument("--ends", default="", help="atom ids that anchor the backbone ends")
     p.add_argument("--units", action="store_true", help="residue ids are repeat units")
-    p = sub.add_parser("assemble")
+    p = sub.add_parser("assemble", allow_abbrev=False)
     p.add_argument("design")
     p.add_argument("skeleton")
     p.add_argument("root")

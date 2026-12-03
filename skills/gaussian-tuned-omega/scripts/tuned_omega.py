@@ -618,7 +618,7 @@ def stage_auto(args: argparse.Namespace) -> WorkflowResult:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(
+    p = argparse.ArgumentParser(allow_abbrev=False,
         formatter_class=argparse.RawTextHelpFormatter,
         description="Prepare tuned-omega Gaussian workflow inputs without submitting jobs.",
     )

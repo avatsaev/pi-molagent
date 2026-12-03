@@ -604,7 +604,7 @@ def write_output(text: str, out: Path, write: bool) -> None:
 # ----------------------------- CLI ----------------------------------------
 
 def build_arg_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(
+    p = argparse.ArgumentParser(allow_abbrev=False,
         description="Step 2-0: double-check prepared Gaussian single-point inputs and build SP inputs from optimized outputs/checkpoints."
     )
     p.add_argument("--input-com", "--prepared-input", help="A prepared Gaussian input (e.g. from gaussian-input-builder) to check as a single point; with --write, build the SP from its related log or checkpoint.")

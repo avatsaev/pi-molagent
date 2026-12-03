@@ -512,7 +512,7 @@ def compress_and_write(reference, assembled, output_path, fragments=None):
 # ----------------------- main ------------------------
 
 def main():
-    ap = argparse.ArgumentParser()
+    ap = argparse.ArgumentParser(allow_abbrev=False)
     ap.add_argument('--reference', required=True,
                     help='Reference .lmp with topology instance lists (whole-molecule)')
     ap.add_argument('--frag', action='append', required=True,

@@ -637,7 +637,7 @@ def write_summary(path: Path, manifest: Dict[str, object], components: Sequence[
 
 
 def build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(description="Analyze Gaussian complex/fragment DeltaE outputs from the manifest of gaussian-deltae (deltae_workflow.py).", formatter_class=argparse.ArgumentDefaultsHelpFormatter)
+    p = argparse.ArgumentParser(allow_abbrev=False, description="Analyze Gaussian complex/fragment DeltaE outputs from the manifest of gaussian-deltae (deltae_workflow.py).", formatter_class=argparse.ArgumentDefaultsHelpFormatter)
     p.add_argument("--manifest", required=True, help="DeltaE workflow manifest JSON from gaussian-deltae (deltae_workflow.py)")
     p.add_argument("--output-dir", help="Directory containing Gaussian .log/.out files; default searches manifest directory and current directory")
     p.add_argument("--output", action="append", help="Override output file mapping, e.g. complex=complex.log, A=fragA.log, fragment:A=fragA.log")

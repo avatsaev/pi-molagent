@@ -625,7 +625,7 @@ def main(argv):
             print("STATE=FAILED")
             print("ERROR: %s" % e, file=sys.stderr)
             return e.code
-    ap = argparse.ArgumentParser(add_help=True, usage=__doc__)
+    ap = argparse.ArgumentParser(allow_abbrev=False, add_help=True, usage=__doc__)
     ap.add_argument("input")
     ap.add_argument("output")
     ap.add_argument("--frame", type=int, default=-1)

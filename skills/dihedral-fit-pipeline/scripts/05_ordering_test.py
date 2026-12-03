@@ -323,7 +323,7 @@ def collect(run_root, dft_repaired_dir, terminal_family, internal_family, manife
 
 
 def main():
-    ap = argparse.ArgumentParser()
+    ap = argparse.ArgumentParser(allow_abbrev=False)
     ap.add_argument("--run-root", required=True)
     ap.add_argument("--mode", choices=["prepare", "submit", "collect", "auto"], default="auto")
     ap.add_argument("--no-interactive", action="store_true")

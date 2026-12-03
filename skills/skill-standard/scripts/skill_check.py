@@ -1073,7 +1073,7 @@ def compare(old_text, new_text, accept, index):
 
 
 def main():
-    ap = argparse.ArgumentParser(description="Check skills against the skill standard.")
+    ap = argparse.ArgumentParser(allow_abbrev=False, description="Check skills against the skill standard.")
     ap.add_argument("skills", nargs="+", metavar="SKILL_DIR")
     ap.add_argument("--against", metavar="OLD_SKILL_MD", help="old SKILL.md: report what the new one lacks")
     ap.add_argument("--accept", action="append", default=[], metavar="TOKEN[,TOKEN...]",

@@ -28,7 +28,7 @@ def atoms_per_mol(d):
     return len(d["atoms"]) / max(1, len(mols))
 
 def main():
-    ap = argparse.ArgumentParser()
+    ap = argparse.ArgumentParser(allow_abbrev=False)
     ap.add_argument("input_a"); ap.add_argument("input_b")
     ap.add_argument("-o", "--output", required=True)
     ap.add_argument("--overlap-cutoff", type=float, default=3.0)

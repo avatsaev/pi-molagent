@@ -338,11 +338,11 @@ def cmd_analyze(args: argparse.Namespace) -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(description="Prepare the cation and anion optimizations of an adiabatic IP/EA from the optimized "
+    p = argparse.ArgumentParser(allow_abbrev=False, description="Prepare the cation and anion optimizations of an adiabatic IP/EA from the optimized "
                                             "neutral Gaussian log, or compute IP_ad and EA_ad from the finished logs; no job is run "
                                             "or submitted.")
     sub = p.add_subparsers(dest="cmd", required=True)
-    prep = sub.add_parser("prepare", help="Write the cation and anion optimization inputs from the optimized neutral log")
+    prep = sub.add_parser("prepare", allow_abbrev=False, help="Write the cation and anion optimization inputs from the optimized neutral log")
     prep.add_argument("--neutral-log", required=True, help="The optimized neutral Gaussian log: its last geometry, first route, charge, %%mem, %%nprocshared.")
     prep.add_argument("--template-input", help="A Gaussian input (.com, .gjf) whose route, %%mem and %%nprocshared go before the log's; "
                                                "its basis/ECP, SCRF Read and connectivity blocks are written when the route needs them.")
@@ -362,7 +362,7 @@ def build_parser() -> argparse.ArgumentParser:
     prep.add_argument("--force", action="store_true", help="Overwrite the cation and anion inputs.")
     prep.set_defaults(func=cmd_prepare)
 
-    ana = sub.add_parser("analyze", help="Compute IP_ad and EA_ad from the finished neutral, cation and anion logs")
+    ana = sub.add_parser("analyze", allow_abbrev=False, help="Compute IP_ad and EA_ad from the finished neutral, cation and anion logs")
     ana.add_argument("--neutral-log", required=True, help="The neutral optimization log.")
     ana.add_argument("--cation-log", required=True, help="The cation optimization log.")
     ana.add_argument("--anion-log", required=True, help="The anion optimization log.")

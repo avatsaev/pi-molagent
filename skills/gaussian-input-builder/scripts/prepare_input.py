@@ -1694,7 +1694,7 @@ def write_text(path: Path, text: str) -> None:
 
 
 def parse_args(argv: Optional[Sequence[str]] = None):
-    parser = argparse.ArgumentParser(description="Step 2: prepare Gaussian input after Step 1 structure/connectivity validation.")
+    parser = argparse.ArgumentParser(allow_abbrev=False, description="Step 2: prepare Gaussian input after Step 1 structure/connectivity validation.")
     parser.add_argument("--input", "-i", help="Input structure file: .com/.gjf/.gau/.inp, .xyz, .pdb, .mol/.sdf/.mol2")
     parser.add_argument("--smiles", help="SMILES string. Step 1 will generate 3D coordinates.")
     parser.add_argument("--name", help="Molecule/system name.")

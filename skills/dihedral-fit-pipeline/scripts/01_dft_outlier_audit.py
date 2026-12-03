@@ -351,7 +351,7 @@ def write_diagnosis_file(stage_dir, scan_name, diagnosis):
 
 
 def main():
-    ap = argparse.ArgumentParser()
+    ap = argparse.ArgumentParser(allow_abbrev=False)
     ap.add_argument("--run-root", required=True)
     ap.add_argument("--no-interactive", action="store_true")
     ap.add_argument("--no-repair-drift-zone", action="store_true",
