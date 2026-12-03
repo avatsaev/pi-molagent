@@ -557,7 +557,7 @@ try {
     }
     return at < 0 ? [] : out;
   };
-  check("forcefield-opls-31", "aef5: every improper is written as its centre atom, then its three outer atoms in ascending atom id, whatever order the input lists them in; the mol2 and pdb examples write the same impropers", () => {
+  check("forcefield-opls-31", "68f8: the improper step moves each improper's centre atom to position 1 and keeps the other three in the order the input lists them (VMD's), as the user's validated files have them; SKILL.md names the pdb or xyz order as a limit; the mol2 and pdb examples differ in 12 of 36", () => {
     const dir = join(tmp, "aef5");
     mkdirSync(dir);
     const m2 = join(dir, "ethylene.mol2");
@@ -580,12 +580,16 @@ try {
       assert(r.code === 0, `the improper step on ${k}.lmp: exit ${r.code}\n${(r.out + r.err).slice(-300)}`);
       got.push(improperRows(join(dir, `${k}.out.lmp`)).map(x => x.join(" ")).join("; "));
     }
-    assert(got[0] === "1 2 3 4; 2 1 5 6" && got[1] === got[0], `impropers written: ${got.join(" | ")}`);
+    assert(got[0] === "1 4 2 3; 2 6 5 1" && got[1] === "1 3 4 2; 2 5 1 6", `impropers written: ${got.join(" | ")}`);
+    const md = readFileSync(join(PKG, "skills", "forcefield-opls", "SKILL.md"), "utf8");
+    assert(/^\| the same improper order from a pdb or xyz as from the molecule's `\.mol2`: .* \| the molecule as `\.mol2` \|$/m.test(md),
+           "SKILL.md has no Limits row for the improper order of a pdb or xyz");
     const EXO = join(PKG, "skills", "forcefield-opls", "examples", "outputs", "input_formats");
     const [a, b] = ["from_mol2", "from_pdb"].map(n => improperRows(join(EXO, n, "final.lmp")));
-    const bad = a.concat(b).filter(x => !(x[1] < x[2] && x[2] < x[3]));
-    assert(a.length === 36 && JSON.stringify(a) === JSON.stringify(b) && bad.length === 0,
-           `input_formats: ${a.length} and ${b.length} impropers, ${a.filter((x, i) => JSON.stringify(x) !== JSON.stringify(b[i])).length} differ, ${bad.length} not ascending`);
+    const key = (x) => `${x[0]}:${[...x.slice(1)].sort((p, q) => p - q).join(",")}`;
+    const same = a.length === b.length && a.every((x, i) => key(x) === key(b[i]));
+    const order = a.filter((x, i) => JSON.stringify(x) !== JSON.stringify(b[i])).length;
+    assert(a.length === 36 && same && order === 12, `input_formats: ${a.length} and ${b.length} impropers, the same sets ${same}, ${order} in another order`);
   });
   check("forcefield-opls-32", "7f37: the stand-ins of a chain are cut from the chain as built, before the job relaxes it for final.lmp; a stand-in holding a pair of atoms closer than a bond stops at its identity check, with its own message", () => {
     const dir = join(tmp, "7f37");

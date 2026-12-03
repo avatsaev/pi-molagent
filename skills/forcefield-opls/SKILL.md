@@ -120,7 +120,7 @@ The plan prints its route and the reason: WHOLE, STANDIN, FRAGMENTED, REUSE, or 
 
 | file | content |
 |---|---|
-| `<outdir>/final.lmp` | the force field, LAMMPS `atom_style full`, with coefficients for `pair_style lj/cut/coul/long`, `bond_style harmonic`, `angle_style harmonic`, `dihedral_style nharmonic` and the `improper_style` of `--improper-style`; each improper lists its centre atom, then the other three in ascending atom id |
+| `<outdir>/final.lmp` | the force field, LAMMPS `atom_style full`, with coefficients for `pair_style lj/cut/coul/long`, `bond_style harmonic`, `angle_style harmonic`, `dihedral_style nharmonic` and the `improper_style` of `--improper-style` |
 | `<outdir>/details/final.mol2` | the same atoms with chem-env atom names and the charges |
 | `<outdir>/details/final.FF.txt` | every coefficient with its chem-env type name |
 | `<outdir>/details/REPORT.md` | input, route, net formal charge, verification table, files, logs |
@@ -141,3 +141,4 @@ The plan prints its route and the reason: WHOLE, STANDIN, FRAGMENTED, REUSE, or 
 | an `<outdir>` on node-local storage or with a space in its path | a folder on shared storage |
 | a molecule of at most 170 atoms whose whole LigParGen run produces nothing: the run ends `STATE=FAILED` | `plan` again with `--force-fragment --max-fragment-atoms <n>`, `<n>` below its atom count |
 | a `.mol2` whose atom types are not SYBYL types (such as LigParGen's `CHL2_C11`): `plan` exits 3 | a pdb, xyz or sdf of the molecule, through `prep` (step 2) |
+| the same improper order from a pdb or xyz as from the molecule's `.mol2`: each improper has its centre atom first and the other three in the order VMD lists them, which follows the input file (12 of the 36 of the pm6 examples) | the molecule as `.mol2` |
