@@ -90,6 +90,43 @@ try {
     const r = run("python3", ["-B", "-c", code]);
     assert(r.code === 0 && r.out.trim() === "True True True True False False", `exit ${r.code} ${r.out}${r.err}`);
   });
+  // gaussian_input on a few routes; t() prints a result list as its words and an exception as its type
+  const GI = ["import sys", `sys.path.insert(0, ${JSON.stringify(join(PKG, "skills", "gaussian-input-builder", "scripts"))})`,
+    "import gaussian_input as g", "def t(f, *a, **k):", "    try:", "        v = f(*a, **k)", "        return ' '.join(v) if isinstance(v, list) else str(v)",
+    "    except Exception as e:", "        return type(e).__name__"];
+  const py = (lines, args = []) => run("python3", ["-B", "-c", [...GI, ...lines].join("\n"), ...args]);
+  check("gaussian-input-builder-9", "be16: separate method and basis words ('# opt 6-31g(d,p) m062x') are replaced in place; a method alone where the route has no basis word is <method>/ChkBasis only with chkbasis, else a ValueError; a '/' between other words (td=(...)/6-31+g*) is no method/basis word", () => {
+    const r = py(["S, R = g.split_route_tokens, g.replace_method_basis",
+      "print('|'.join([t(R, S('# opt 6-31g(d,p) m062x scf=xqc'), 'B3LYP', '6-31G(d)'), t(R, S('# 6-31g(d,p) m062x sp'), 'B3LYP', None),",
+      "  t(R, S('# opt 6-31g(d,p) m062x'), None, 'def2SVP'), t(R, S('#P SP Geom=Check'), 'B3LYP', None), t(R, S('#P SP Geom=Check'), 'B3LYP', None, chkbasis=True),",
+      "  t(R, S('#P b3lyp td=(nstates=6)/6-31+g*'), 'M062X', 'def2SVP'), t(R, S('#P M062X/6-31g** opt'), 'B3LYP', None)]))"]);
+    assert(r.code === 0, `exit ${r.code} ${r.err}`);
+    assert(r.out.trim() === "opt 6-31G(d) B3LYP scf=xqc|6-31g(d,p) B3LYP sp|opt def2SVP m062x|ValueError|B3LYP/ChkBasis SP Geom=Check|M062X td=(nstates=6)/def2SVP|B3LYP/6-31g** opt", r.out.trim());
+  });
+  check("gaussian-input-builder-10", "0bff: an inline '!' comment in a route line is no part of the route (the words after it are Gaussian's comment); a route line that is only a comment adds nothing", () => {
+    const com = join(tmp, "bang.com");
+    writeFileSync(com, "%chk=w.chk\n#p b3lyp/6-31g(d) ! optimise first\n! a comment line\nopt\n\nwater\n\n0 1\nO 0.0 0.0 0.1173\nH 0.0 0.7572 -0.4692\nH 0.0 -0.7572 -0.4692\n\n");
+    const r = py(["print(g.read_gaussian_input(sys.argv[1]).route)"], [com]);
+    assert(r.code === 0 && r.out.trim() === "#p b3lyp/6-31g(d) opt", `exit ${r.code} ${r.out}${r.err}`);
+  });
+  check("gaussian-input-builder-11", "cb84: has_scrf_read sees SCRF(PCM,Read), SCRF=Read and SCRF=(SMD,OniomPCM=(A,Potential),Read), not SCRF=(PCM,Solvent=Water)", () => {
+    const r = py(["print(*[g.has_scrf_read(x) for x in ['#p b3lyp/6-31g(d) SCRF(PCM,Read)', '#p scrf=read', '#p scrf=(smd,oniompcm=(a,potential),read)', '#p SCRF=(PCM,Solvent=Water)']])"]);
+    assert(r.code === 0 && r.out.trim() === "True True True False", `exit ${r.code} ${r.out}${r.err}`);
+  });
+  check("gaussian-input-builder-12", "f452: a Gen or ChkBasis word of its own is seen (has_gen_basis, has_chkbasis), not 'Generic' in SCRF; replace_basis_with_chkbasis replaces a separate Gen word", () => {
+    const r = py(["print(g.has_gen_basis('#P B3LYP Gen Freq'), g.has_gen_basis('#P B3LYP/GenECP'), g.has_chkbasis('#P B3LYP ChkBasis Freq'), g.has_gen_basis('#p scrf=(solvent=generic)'),",
+      "      t(g.replace_basis_with_chkbasis, g.split_route_tokens('#P B3LYP Gen Freq')))"]);
+    assert(r.code === 0 && r.out.trim() === "True True True False B3LYP ChkBasis Freq", `exit ${r.code} ${r.out}${r.err}`);
+  });
+  check("gaussian-input-builder-13", "71f0: Geom=(AllCheck), Geom(AllCheck), Geom=(Check,NewDefinition), Guess=(Mix,Read) and Guess(Read) are read by their options", () => {
+    const r = py(["print(g.has_geom_allcheck('#p Geom=(AllCheck) SP'), g.has_geom_allcheck('#p Geom(AllCheck)'), g.has_geom_check('#p Geom=(Check,NewDefinition)'),",
+      "      g.has_geom_check('#p Geom=(AllCheck)'), g.has_guess_read('#p Guess=(Mix,Read)'), g.has_guess_read('#p Guess(Read)'), g.has_guess_read('#p Guess=TCheck'))"]);
+    assert(r.code === 0 && r.out.trim() === "True True True False True True False", `exit ${r.code} ${r.out}${r.err}`);
+  });
+  check("gaussian-input-builder-14", "8147: com_text writes a Link 0 command without a value as %key (%NoSave), not %key=", () => {
+    const r = py(["print(g.com_text([('chk', 'a.chk'), ('NoSave', ''), ('mem', '8GB')], '#P SP', 't', 0, 1, [('H', 0.0, 0.0, 0.0)]).split(chr(10))[:3])"]);
+    assert(r.code === 0 && r.out.trim() === "['%chk=a.chk', '%NoSave', '%mem=8GB']", `exit ${r.code} ${r.out}${r.err}`);
+  });
 } finally {
   report();
 }

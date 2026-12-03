@@ -8,3 +8,4 @@
 | F-20261202-cceb | 2026-12-02 | 20261202-ssaiev-e5d6 |  | fmt_qc.read_gaussian_input skips the line after the title only when it is a charge and multiplicity line |
 | F-20261202-9b26 | 2026-12-02 | 20261202-ssaiev-67c5 |  | fmt_qc.read_gaussian_input reads a Gaussian atom with two options, H(Iso=2,Fragment=1): only commas outside parentheses separate its fields |
 | F-20261202-7842 | 2026-12-02 | 20261202-ssaiev-a8fb |  | an input format without 3D positions (SMILES, InChI, NO_POSITIONS) gives VERDICT=UNCHECKED and no KEPT positions |
+| F-20261202-0db3 | 2026-12-02 | 20261202-ssaiev-5474, 20261202-ssaiev-88ea, 20261202-ssaiev-e883, 20261202-ssaiev-b395 |  | molio fmt_qc: an integer at or below 0 after a Gaussian atom's label is its freeze code and a positive one starts a Z-matrix line, refused; a log's translation-vector rows are no atoms (three are the cell); the last geometry of a log is its last job's; a connectivity bond order may carry a D exponent |

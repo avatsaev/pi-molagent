@@ -36,7 +36,7 @@ Prints a `Gaussian Output Summary` of one log and writes `<stem>_summary.txt` ne
 8. Orbitals: the HOMO, LUMO and gap rows (Hartree and eV); unrestricted logs: alpha and beta from `Frontier Orbital Details`. `N/A`: the job printed no eigenvalues (a `#P` route or `Pop=Full` prints them); a missing offset is reported missing.
 9. Thermochemistry: G, H, ZPE-corrected energy as `references/values.md` says, with `Temperature` and `Pressure`, and the note that the values are harmonic and rigid-rotor without QRRHO/Shermo correction (this skill applies none). No `Thermochemistry` block: the log has no frequency job; gaussian-freq.
 10. Charges: `<stem>_Charges.txt` holds `[Hirshfeld charges]`, `[CM5 charges]`, `[Mulliken charges]`, the last full block of each, one row per atom. `# Not found in this Gaussian output.`: the job did not ask for it; Hirshfeld and CM5 need a new single point with `Pop=Hirshfeld` (gaussian-sp).
-11. A written `.com`: `head -5 <file>` shows `%chk=<file stem>.chk` and a `#` route, and `tail -c 2 <file> | od -An -c` prints `\n  \n`. Tell the user the route is the log's (an `Opt Freq` log gives an `Opt Freq` input) and `%chk` is the new name; another job type comes from gaussian-input-builder or gaussian-sp.
+11. A written `.com`: `head -5 <file>` shows `%chk=<file stem>.chk` and a `#` route, and `tail -c 2 <file> | od -An -c` prints `\n  \n`. Tell the user the route is the log's (an `Opt Freq` log gives an `Opt Freq` input), less every item the summary lists under `Final Geometry .com` (ModRedundant, Geom=Connectivity, Geom=Check, AllCheck or Step, Guess=Read or TCheck: a log carries no such lines, table or orbitals for a new input with coordinates), and `%chk` is the new name; another job type comes from gaussian-input-builder or gaussian-sp.
 12. Report in one message: termination, calculation type, `E(electronic)`, the optimization status of step 5, the frequency verdict of step 6, the values asked for with their units, every path of `Saved Files`, every `Warnings / Flags` line.
 
 ## Results
@@ -49,6 +49,7 @@ Prints a `Gaussian Output Summary` of one log and writes `<stem>_summary.txt` ne
 | `File not found: <path>` (exit 1) | ask the user for the path |
 | `No final geometry was found; cannot write …` (exit 1) | the log has no orientation block: no geometry file |
 | `Charge/multiplicity was not found; cannot write Gaussian .com safely.` (exit 1) | `--geometry-format xyz`, or the charge and multiplicity from the user |
+| `The log is periodic (PBC): its <n> translation vectors would not be written; cannot write its Gaussian .com.` (exit 1) | `--geometry-format xyz` for the atoms; the periodic input comes from the user |
 | `Unsupported geometry output format '<x>'. Use com or xyz.` (exit 1) | `com` or `xyz` |
 | `ValueError: Orbital offsets must be non-negative integers.` (exit 1) | offsets count back from HOMO and on from LUMO: `0,1,2` |
 | `Thermochemistry ignored imaginary frequencies` in `Warnings / Flags` | the G and S are not those of a minimum: step 6 |
@@ -83,5 +84,6 @@ The default names sit next to the log; an explicit `--*-output` path is taken fr
 | run, restart or resubmit Gaussian; change the log, its coordinates or its route | the user's batch job |
 | displace along an imaginary mode, a corrected input | gaussian-fix-imag |
 | an IR/Raman spectrum; excited states; ΔE between logs; scan profiles | gaussian-ir-raman; gaussian-tddft-analysis; gaussian-deltae-analysis; gaussian-scan-analysis |
-| several Gaussian jobs in one file | one job per file |
+| a summary per job of a log of several jobs (its route is the first job's, termination and geometry the last job's, frequencies the last complete table's, every other value the file's last) | one job per file |
+| the job's own energy of a numerical-derivative, ONIOM, CASSCF, post-HF or TD job (`E(electronic)` is an SCF energy: `references/values.md`) | that energy's line in the log |
 | a value the log does not print (`N/A`, `Not found`) | none: report it missing |

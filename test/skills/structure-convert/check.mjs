@@ -407,6 +407,48 @@ print("OK")`;
     const xyz = finished(put("flat.xyz", flat), "flat_xyz.cml");
     assert(xyz.code === 0 && /^VERDICT=PASS$/m.test(xyz.out) && /^KEPT=elements, positions$/m.test(xyz.out), `xyz: exit ${xyz.code} ${xyz.out}${xyz.err}`);
   });
+  const qc = (fn, path, extra = "") => run("python3", ["-B", "-c", "import sys; sys.path.insert(0, sys.argv[1]); import molio; from molio import fmt_qc\n"
+    + `try:\n    s = fmt_qc.${fn}(molio.read_text(sys.argv[2]), ${extra || "-1"}, sys.argv[2])\n`
+    + "    print(len(s.atoms), ' '.join('%s %g %g %g' % (a.el, a.x, a.y, a.z) for a in s.atoms), '|', s.cell.vectors if s.cell else None, '|', '; '.join(s.notes))\n"
+    + "except ValueError as e:\n    print('ValueError', e)", SCRIPTS, path]);
+  check("structure-convert-19", "5474: a Gaussian input atom with a freeze code other than 0..-3 (-5, a rigid fragment) is read with its x, y, z; a positive integer and three numbers after the label (a Z-matrix line) is refused", () => {
+    const rigid = put("rigid.com", "#p oniom(hf:amber) opt\n\nrigid fragment\n\n0 1\nC-CT -5 -1.069837 0.000277 -1.733411 L\nO-O 0 1.2 0.0 0.0 L\nH 1.0 2.0 3.0\n\n");
+    const zmat = put("zmat.com", "#p hf/sto-3g opt\n\nZ-matrix after Cartesian atoms\n\n0 1\nC 0.0 0.0 0.0\nH 1 1.09 2 109.5 3 120.0\n\n");
+    const a = qc("read_gaussian_input", rigid, "1"), b = qc("read_gaussian_input", zmat, "1");
+    assert(a.code === 0 && a.out.startsWith("3 C -1.06984 0.000277 -1.73341 O 1.2 0 0 H 1 2 3 |"), `freeze -5: ${a.out}${a.err}`);
+    assert(b.code === 0 && /^ValueError a Z-matrix or a line that is no Cartesian atom: H 1 1\.09 2 109\.5 3 120\.0/.test(b.out), `Z-matrix line: ${b.out}${b.err}`);
+  });
+  const DASH = " " + "-".repeat(69);
+  const block = (head, rows) => [`                          ${head}`, DASH, " Center     Atomic      Atomic             Coordinates (Angstroms)",
+    " Number     Number       Type             X           Y           Z", DASH,
+    ...rows.map(([z, x, y, w], k) => `  ${String(k + 1).padStart(5)}  ${String(z).padStart(10)}           0     ${x.toFixed(6).padStart(10)}  ${y.toFixed(6).padStart(10)}  ${w.toFixed(6).padStart(10)}`), DASH];
+  const water = (d) => [[8, d, 0.0, 0.1173], [1, d, 0.7572, -0.4692], [1, d, -0.7572, -0.4692]];
+  check("structure-convert-20", "88ea: a Gaussian log's translation-vector rows (atomic number -2) are no atoms: three are the cell, one is a note", () => {
+    const log3 = put("pbc3.log", [" Entering Gaussian System", " Charge =  0 Multiplicity = 1", ...block("Input orientation:",
+      [...water(0), [-2, 3.85, 0, 0], [-2, 0, 3.85, 0], [-2, 0, 0, 3.85]]), " Normal termination of Gaussian 16", ""].join("\n"));
+    const log1 = put("pbc1.log", [" Entering Gaussian System", " Charge =  0 Multiplicity = 1", ...block("Input orientation:",
+      [...water(0), [-2, 2.5, 0, 0]]), " Normal termination of Gaussian 16", ""].join("\n"));
+    const a = qc("read_gaussian_output", log3), b = qc("read_gaussian_output", log1);
+    assert(a.code === 0 && a.out.trim().startsWith("3 O 0 0 0.1173") && a.out.includes("| [[3.85, 0.0, 0.0], [0.0, 3.85, 0.0], [0.0, 0.0, 3.85]] |"), `3 vectors: ${a.out}${a.err}`);
+    assert(b.code === 0 && b.out.trim().startsWith("3 O") && b.out.includes("| None | the 1 translation vectors (1D periodic) are not kept"), `1 vector: ${b.out}${b.err}`);
+  });
+  check("structure-convert-21", "e883: the last geometry of a Gaussian log of several jobs is the last job's, of the kind it prints (its Z-Matrix block, not job 1's Input block); --frame 1 still counts the log's first kind", () => {
+    const log = put("twojobs.log", [" Entering Gaussian System", " Initial command:", " Charge =  0 Multiplicity = 1", ...block("Input orientation:", water(0)),
+      " Normal termination of Gaussian 16", " Initial command:", ...block("Z-Matrix orientation:", water(0.5)), " Normal termination of Gaussian 16", ""].join("\n"));
+    const last = qc("read_gaussian_output", log), first = qc("read_gaussian_output", log, "1");
+    assert(last.code === 0 && last.out.startsWith("3 O 0.5 0 0.1173") && last.out.includes("positions from the z-matrix orientation blocks"), `last: ${last.out}${last.err}`);
+    assert(first.code === 0 && first.out.startsWith("3 O 0 0 0.1173"), `frame 1: ${first.out}${first.err}`);
+  });
+  check("structure-convert-22", "b395: a connectivity bond order written with a D exponent (1.0D0) is read, with geom=connectivity and without it", () => {
+    const atoms = "C 0.0 0.0 0.0\nH 0.63 0.63 0.63\nH -0.63 -0.63 0.63\nH -0.63 0.63 -0.63\nH 0.63 -0.63 -0.63\n";
+    const table = "\n 1 2 1.0D0 3 1.0D0 4 1.0D0 5 1.0D0\n 2\n 3\n 4\n 5\n\n";
+    const withKw = put("dconn_kw.com", "#p opt b3lyp/6-31g(d) geom=connectivity\n\nmethane\n\n0 1\n" + atoms + table);
+    const noKw = put("dconn.com", "#p opt b3lyp/6-31g(d)\n\nmethane\n\n0 1\n" + atoms + table);
+    const code = "import sys; sys.path.insert(0, sys.argv[1]); import molio; from molio import fmt_qc\n"
+      + "for p in sys.argv[2:]:\n    s = fmt_qc.read_gaussian_input(molio.read_text(p), 1, p); print(len(s.bonds), s.bonds[0])";
+    const r = run("python3", ["-B", "-c", code, SCRIPTS, withKw, noKw]);
+    assert(r.code === 0 && r.out.trim() === "4 (0, 1, '1')\n4 (0, 1, '1')", `exit ${r.code} ${r.out}${r.err}`);
+  });
 } finally {
   rmSync(tmp, { recursive: true, force: true });
 }
