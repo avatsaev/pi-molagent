@@ -3,7 +3,8 @@
 // Opt Freq log with Gaussian's Link1 Freq step and an archive line that starts with the route, a route echo cut by
 // Gaussian at 70 characters inside a word, %Nproc/%Mem, no Link 0 values, a crashed optimization; routes with
 // geom=connectivity, guess=read geom=check and Gen, a template with a connectivity table and a basis block; ions at
-// another method or with a U before the method.
+// another method or with a U before the method; EmpiricalDispersion in three spellings, a failed Freq step, a second job,
+// Counterpoise and Guess=Fragment routes, counterpoise dimers, an Opt Freq with IOp words.
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { PKG, check, assert, run, tempDir, report } from "../lib.mjs";
@@ -195,17 +196,32 @@ try {
     const tsv = readFileSync(join(tmp, "cp_adiabatic_ip_ea_summary.tsv"), "utf8").split("\n")[1].split("\t");
     assert(tsv.slice(6, 9).join(" ") === "-152.820123456700 -152.380123456700 -152.830123456700", `energies: ${tsv.slice(6, 9).join(" ")}`);
   });
-  check("gaussian-adiabatic-ip-ea-15", "2db6: an Opt Freq log whose route has IOp words and whose last SCF Done is its Freq step's (Gaussian drops the IOps there) gets a WARNING naming both energies", () => {
+  check("gaussian-adiabatic-ip-ea-15", "2db6: an Opt Freq log whose route has IOp words gives the optimization's last SCF energy, not its Freq step's (Gaussian drops the IOps there), with a NOTE naming both, also in the .md", () => {
     write("w_iop_optfreq.log", [...job("#P wB97XD/6-31G(d) IOp(3/107=0157300000) IOp(3/108=0157300000) Opt Freq", { label: "RwB97XD", e: -76.3989616012 }),
       " Link1:  Proceeding to internal job step number  2.", " " + "-".repeat(70), " #P Geom=AllCheck Guess=TCheck SCRF=Check GenChk RwB97XD/6-31G(d) Freq",
       " " + "-".repeat(70), " Charge =  0 Multiplicity = 1", ...block("Input orientation", given), scf("RwB97XD", -76.3998765432),
       " Normal termination of Gaussian 16 at Mon Dec  1 00:00:01 2026."]);
     const a = ipea(["analyze", "--neutral-log", "w_iop_optfreq.log", "--cation-log", "w_cation.log", "--anion-log", "w_anion.log", "--output-prefix", "of"]);
-    const want = "WARNING: the neutral log w_iop_optfreq.log: its last SCF Done (-76.3998765432 Ha) is from the Freq step of an Opt Freq, which Gaussian runs "
-      + "without the route's IOp words; the optimization's last is -76.3989616012 Ha.";
-    assert(a.code === 0 && a.out.split("\n").includes(want), `exit ${a.code} ${a.out.trim()}`);
+    const note = "the neutral log w_iop_optfreq.log is an Opt Freq whose route has IOp words, which Gaussian's Freq step runs without: the optimization's "
+      + "last SCF Done (-76.3989616012 Ha) is used, not the Freq step's (-76.3998765432 Ha).";
+    const ip = ((-75.9459623456 - -76.3989616012) * 27.211386245988).toFixed(6);
+    assert(a.code === 0 && a.out.split("\n").includes("NOTE: " + note) && a.out.split("\n").includes(`IP_ad = ${ip} eV`), `exit ${a.code} ${a.out.trim()}`);
+    const tsv = existsSync(join(tmp, "of_adiabatic_ip_ea_summary.tsv")) ? readFileSync(join(tmp, "of_adiabatic_ip_ea_summary.tsv"), "utf8").split("\n")[1].split("\t") : [];
+    const md = existsSync(join(tmp, "of_adiabatic_ip_ea_summary.md")) ? readFileSync(join(tmp, "of_adiabatic_ip_ea_summary.md"), "utf8") : "";
+    assert(tsv[6] === "-76.398961601200" && md.includes("## Notes") && md.includes("- " + note), `E_neutral_Ha ${tsv[6]}; md: ${md}`);
     const plain = ipea(["analyze", "--neutral-log", "w_optfreq.log", "--cation-log", "w_cation.log", "--anion-log", "w_anion.log", "--output-prefix", "of_plain"]);
-    assert(plain.code === 0 && !/Freq step/.test(plain.out), `an Opt Freq without IOp words: ${plain.out.trim()}`);
+    assert(plain.code === 0 && !/NOTE|Freq step/.test(plain.out), `an Opt Freq without IOp words: ${plain.out.trim()}`);
+  });
+  check("gaussian-adiabatic-ip-ea-16", "db0a: a log whose energy is from a later job of the input (--Link1--) than the first gets a WARNING, also in the .md; Gaussian's own Freq step of an Opt Freq is no later job", () => {
+    write("w_cation_2jobs.log", [...job("#P B3LYP/6-31G(d) Opt", { cm: "1 2", label: "UB3LYP", e: -75.9459623456 }), " Initial command:",
+      ...job("#P UB3LYP/6-311+G(d,p) Geom=AllCheck Guess=Read", { cm: "1 2", label: "UB3LYP", e: -75.9812345678 })]);
+    const a = ipea(["analyze", "--neutral-log", "w.log", "--cation-log", "w_cation_2jobs.log", "--anion-log", "w_anion.log", "--output-prefix", "jobs"]);
+    const want = "the cation log w_cation_2jobs.log holds 2 jobs: its energy is from job 2, but the level of theory is read from job 1's route.";
+    assert(a.code === 0 && a.out.split("\n").includes("WARNING: " + want), `exit ${a.code} ${a.out.trim()}`);
+    const md = existsSync(join(tmp, "jobs_adiabatic_ip_ea_summary.md")) ? readFileSync(join(tmp, "jobs_adiabatic_ip_ea_summary.md"), "utf8") : "";
+    assert(md.includes("- " + want), `md: ${md}`);
+    const of = ipea(["analyze", "--neutral-log", "w_optfreq.log", "--cation-log", "w_cation.log", "--anion-log", "w_anion.log", "--output-prefix", "jobs_of"]);
+    assert(of.code === 0 && !/holds \d+ jobs/.test(of.out), `an Opt Freq (one job with Gaussian's Freq step): ${of.out.trim()}`);
   });
 } finally {
   report();

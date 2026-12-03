@@ -8,9 +8,10 @@ template's basis/ECP, SCRF Read and connectivity blocks the route needs, Geom=Ch
 (the inputs carry the coordinates and a new %chk), charge neutral+1 and neutral-1, multiplicity 2 -- and a summary;
 a Counterpoise or Guess=Fragment route stops.
 analyze: IP_ad = E(cation) - E(neutral) and EA_ad = E(neutral) - E(anion) from the whole system's last SCF Done of each
-log, in eV (1 Hartree = 27.211386245988 eV), with a warning for each log without 'Optimization completed' or normal
-termination (gaussian-parse-output parse_termination), for each whose last SCF Done is from the Freq step of an Opt Freq
-with IOp words, and for logs whose first routes differ in method/basis, IOp values, SCRF or EmpiricalDispersion.
+log (an Opt Freq whose route has IOp words: the optimization's last, with a note, as Gaussian runs its Freq step without
+them), in eV (1 Hartree = 27.211386245988 eV), with a warning for each log without 'Optimization completed' or normal
+termination (gaussian-parse-output parse_termination), for each whose energy is from a later job than the first, and for
+logs whose first routes differ in method/basis, IOp values, SCRF or EmpiricalDispersion.
 
 Logs are read by gaussian-parse-output, a template by gaussian-input-builder's gaussian_input, every input is written
 by its com_text. %mem and %nprocshared: the user's, else the template's, then the log's; none: prepare stops. It
@@ -299,6 +300,8 @@ def same_level(part: str, a: object, b: object) -> bool:
 
 
 FREQ_STEP = " Link1:  Proceeding to internal job step number"  # Gaussian's own next step of a job (the Freq of Opt Freq)
+JOB_START = re.compile(r"^ Initial command:", re.MULTILINE)  # a job of the input; a later one follows an earlier one's end
+JOB_END = re.compile(r"Normal termination of Gaussian|Error termination")
 
 
 def freq_step_energies(text: str) -> Optional[Tuple[float, float]]:
@@ -315,17 +318,29 @@ def freq_step_energies(text: str) -> Optional[Tuple[float, float]]:
     return after[-1]["energy_hartree"], before[-1]["energy_hartree"]
 
 
-def read_result(path: Path) -> Tuple[float, bool, bool, Dict[str, Tuple[object, str]], Optional[Tuple[float, float]]]:
-    """The whole system's last SCF energy of a log (gaussian-parse-output system_scf_energies: a counterpoise log's
-    fragment calculations left out), whether it ended normally (parse_termination), whether its optimization completed,
-    its level of theory and freq_step_energies."""
+def energy_job(text: str, end: int) -> Tuple[int, int]:
+    """(the job of the input that the last SCF Done before position end belongs to, the number of jobs): a later job
+    starts at an ' Initial command:' line after a termination line (an input's --Link1--); Gaussian's own steps (the
+    Freq of Opt Freq) belong to their job."""
+    starts = [m.start() for m in JOB_START.finditer(text) if JOB_END.search(text, 0, m.start())]
+    last = [m.start() for m in re.finditer(parse_output.SCF_DONE, text[:end], flags=re.IGNORECASE)][-1]
+    return 1 + sum(1 for at in starts if at < last), 1 + len(starts)
+
+
+def read_result(path: Path) -> Tuple[float, bool, bool, Dict[str, Tuple[object, str]], Optional[Tuple[float, float]], Tuple[int, int]]:
+    """The energy of a log: the whole system's last SCF Done (gaussian-parse-output system_scf_energies: a counterpoise
+    log's fragment calculations left out), for an Opt Freq whose route has IOp words the optimization's last
+    (freq_step_energies); whether it ended normally (parse_termination), whether its optimization completed, its level
+    of theory, freq_step_energies and energy_job."""
     text = molio.read_text(str(path))
     energies = parse_output.system_scf_energies(text)
     if not energies:
         raise ValueError(f"No SCF Done energy found in {path}")
+    step = freq_step_energies(text)
+    energy = step[1] if step else energies[-1]["energy_hartree"]
+    job = energy_job(text, text.rfind(FREQ_STEP) if step else len(text))
     normal = parse_output.parse_termination(text) == "normal_termination"
-    return (energies[-1]["energy_hartree"], normal, parse_output.parse_optimization(text)["optimization_completed"], level_of_theory(text),
-            freq_step_energies(text))
+    return energy, normal, parse_output.parse_optimization(text)["optimization_completed"], level_of_theory(text), step, job
 
 
 def cmd_analyze(args: argparse.Namespace) -> int:
@@ -333,20 +348,24 @@ def cmd_analyze(args: argparse.Namespace) -> int:
     for p in [nlog, clog, alog]:
         if not p.exists():
             raise missing(p)
-    (En, n_ok, n_opt, n_lvl, n_step), (Ec, c_ok, c_opt, c_lvl, c_step), (Ea, a_ok, a_opt, a_lvl, a_step) = \
-        read_result(nlog), read_result(clog), read_result(alog)
+    logs = (("neutral", nlog), ("cation", clog), ("anion", alog))
+    res = {role: read_result(path) for role, path in logs}
+    (En, n_ok, _, n_lvl, _, _), (Ec, c_ok, _, c_lvl, _, _), (Ea, a_ok, _, a_lvl, _, _) = res["neutral"], res["cation"], res["anion"]
     ip = (Ec - En) * HARTREE_TO_EV
     ea = (En - Ea) * HARTREE_TO_EV
+    notes: List[str] = []
     warnings: List[str] = []
-    for role, path, ok, opt, step in (("neutral", nlog, n_ok, n_opt, n_step), ("cation", clog, c_ok, c_opt, c_step),
-                                      ("anion", alog, a_ok, a_opt, a_step)):
+    for role, path in logs:
+        _, ok, opt, _, step, (job, jobs) = res[role]
+        if step:
+            notes.append(f"the {role} log {path} is an Opt Freq whose route has IOp words, which Gaussian's Freq step runs without: the "
+                         f"optimization's last SCF Done ({step[1]:.10f} Ha) is used, not the Freq step's ({step[0]:.10f} Ha).")
         if not opt:
             warnings.append(f"the {role} log {path} does not contain 'Optimization completed': its energy is not that of an optimized geometry.")
         if not ok:
             warnings.append(f"the {role} log {path} does not contain normal Gaussian termination.")
-        if step:
-            warnings.append(f"the {role} log {path}: its last SCF Done ({step[0]:.10f} Ha) is from the Freq step of an Opt Freq, which "
-                            f"Gaussian runs without the route's IOp words; the optimization's last is {step[1]:.10f} Ha.")
+        if job > 1:
+            warnings.append(f"the {role} log {path} holds {jobs} jobs: its energy is from job {job}, but the level of theory is read from job 1's route.")
     for part in n_lvl:
         (vn, sn), (vc, sc), (va, sa) = n_lvl[part], c_lvl[part], a_lvl[part]
         if not (same_level(part, vn, vc) and same_level(part, vn, va) and same_level(part, vc, va)):
@@ -369,11 +388,14 @@ def cmd_analyze(args: argparse.Namespace) -> int:
         f"| E anion (Ha) | {Ea:.12f} |\n"
         f"| IP_ad (eV) | {ip:.6f} |\n"
         f"| EA_ad (eV) | {ea:.6f} |\n"
+        + ("\n## Notes\n\n" + "".join(f"- {n}\n" for n in notes) if notes else "")
         + ("\n## Warnings\n\n" + "".join(f"- {w}\n" for w in warnings) if warnings else ""),
         encoding="utf-8",
     )
     print(f"IP_ad = {ip:.6f} eV")
     print(f"EA_ad = {ea:.6f} eV")
+    for n in notes:
+        print(f"NOTE: {n}")
     for w in warnings:
         print(f"WARNING: {w}")
     print(f"Wrote: {tsv}")

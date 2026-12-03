@@ -54,7 +54,7 @@ Writes `<molecule>_cation_opt.com` and `<molecule>_anion_opt.com` from the optim
    python3 $MOLAGENT_PKG_ROOT/skills/gaussian-adiabatic-ip-ea/scripts/adiabatic_ip_ea.py analyze --neutral-log <neutral_log> --cation-log <cation_log> --anion-log <anion_log> --output-prefix <molecule>
    ```
 
-   Check `IP_ad = <ip> eV`, `EA_ad = <ea> eV` and the two `Wrote:` lines. A `WARNING: the <role> log … does not contain …` line: STOP; report that job as unfinished and the two numbers as not adiabatic, and wait. A `WARNING: the <role> log <log>: its last SCF Done … is from the Freq step …` line: STOP; report that this log's energy is not at its route's IOp values (both energies are in the line), and wait. A `WARNING: the logs differ in …` line (method/basis, IOp values, solvent or dispersion, an `R`, `U` or `RO` before the method aside): STOP; report that an IP/EA across levels of theory is invalid, and wait.
+   Check `IP_ad = <ip> eV`, `EA_ad = <ea> eV` and the two `Wrote:` lines. A `WARNING: the <role> log … does not contain …` line: STOP; report that job as unfinished and the two numbers as not adiabatic, and wait. A `NOTE: the <role> log <log> is an Opt Freq whose route has IOp words, …` line: tell the user that the optimization's energy is used, not the Freq step's (both are in the line). A `WARNING: the <role> log <log> holds <n> jobs: …` line: STOP; report that this log's energy is from a later job whose route is not compared, and wait. A `WARNING: the logs differ in …` line (method/basis, IOp values, solvent or dispersion, an `R`, `U` or `RO` before the method aside): STOP; report that an IP/EA across levels of theory is invalid, and wait.
 6. Report IP_ad and EA_ad in eV, the three energies in Ha from `<molecule>_adiabatic_ip_ea_summary.md`, the level of theory and the three logs; that no job ran.
 
 ## Results
@@ -66,7 +66,8 @@ Writes `<molecule>_cation_opt.com` and `<molecule>_anion_opt.com` from the optim
 | `NOTE: --extra-keyword <word> replaces the route's <word>` | tell the user; step 3's checks |
 | `WARNING: <neutral_log> does not contain 'Optimization completed'. …`, `WARNING: <neutral_log> does not contain normal Gaussian termination.` | STOP: the neutral is no finished optimization; step 1 |
 | `IP_ad = <ip> eV`, `EA_ad = <ea> eV`, `Wrote: <file>` twice (exit 0) | step 5's checks |
-| `WARNING: the <role> log <log> does not contain …`, `WARNING: the <role> log <log>: its last SCF Done …`, `WARNING: the logs differ in <part> (…)` | step 5: STOP |
+| `NOTE: the <role> log <log> is an Opt Freq whose route has IOp words, …` | tell the user which energy is used; step 5's checks |
+| `WARNING: the <role> log <log> does not contain …`, `WARNING: the <role> log <log> holds <n> jobs: …`, `WARNING: the logs differ in <part> (…)` | step 5: STOP |
 | `ERROR: <word> needs a basis/ECP block, …` or `ERROR: <word> needs SCRF Read lines (Eps=...), …` (exit 1) | ask "The route word <word> needs the basis/ECP block or the SCRF Read lines of the neutral's input. Which .com or .gjf file was the neutral job's input?" and wait; step 3 with `--template-input <neutral_com>` |
 | `ERROR: <word> reads the basis from the neutral's checkpoint, …` (exit 1) | ask "The neutral read its basis from a checkpoint (<word>). Which .com or .gjf file names the basis the ion jobs use?" and wait; step 3 with `--template-input` that file |
 | `ERROR: --extra-keyword <word> sets … of the route's <word> but not …` (exit 1) | step 3 with one `--extra-keyword` that sets every setting the line names |
@@ -103,9 +104,9 @@ Writes `<molecule>_cation_opt.com` and `<molecule>_anion_opt.com` from the optim
 | `<prefix>_cation_opt.com`, `<prefix>_anion_opt.com` | `%chk=<file stem>.chk`, `%mem`, `%nprocshared`; the Opt route; a title; charge and multiplicity; the neutral's last geometry as given; the template's blocks the route needs; a blank last line |
 | `<prefix>_adiabatic_ip_ea_prepare_summary.txt` | the neutral log, the route, the three charges and multiplicities, the two inputs; replaced on every run |
 | `<prefix>_adiabatic_ip_ea_summary.tsv` | the three logs, their normal termination (1 or 0: no `Error termination` after the last `Normal termination of Gaussian`), the energies (Ha, 12 decimals), IP_ad and EA_ad (eV, 6 decimals) |
-| `<prefix>_adiabatic_ip_ea_summary.md` | the three energies, IP_ad and EA_ad; a Warnings list for each unfinished log, each energy from the Freq step of an Opt Freq with IOp words and each part of the level of theory the logs differ in |
+| `<prefix>_adiabatic_ip_ea_summary.md` | the three energies, IP_ad and EA_ad; a Notes list for each Opt Freq with IOp words; a Warnings list for each unfinished log, each energy from a later job and each part of the level of theory the logs differ in |
 
-IP_ad = E(cation) − E(neutral) and EA_ad = E(neutral) − E(anion), each E the last `SCF Done` of its whole system (a counterpoise log's fragment calculations left out); 1 Hartree = 27.211386245988 eV.
+IP_ad = E(cation) − E(neutral) and EA_ad = E(neutral) − E(anion), each E the last `SCF Done` of its whole system (a counterpoise log's fragment calculations left out; an Opt Freq whose route has IOp words: the optimization's last); 1 Hartree = 27.211386245988 eV.
 
 ## Limits
 
