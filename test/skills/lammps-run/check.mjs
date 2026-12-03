@@ -343,4 +343,32 @@ check("lammps-run-18", "fed3: an angle of the generic field centred on an N.am o
     `C.cat C1: exit ${cat.code}, theta0 ${JSON.stringify(cat.got)}`);
 });
 
+check("lammps-run-19", "6284: a data file that names its improper style after Improper Coeffs (Improper Coeffs  # cvff) gets that improper_style in the deck; a settings.lammps beside it wins; a file without the comment keeps lammps_defaults", () => {
+  const dir = tempDir("lr-6284");
+  const cfg = join(dir, "molagent.json");
+  writeFileSync(cfg, JSON.stringify({ runner: { mode: "slurm", slurm: { default_partition: "p" } },
+                                      lammps_defaults: { improper_style: "harmonic" } }));
+  const env = { MOLAGENT_PKG_ROOT: PKG, MOLAGENT_EFFECTIVE_CONFIG: cfg, PYTHONDONTWRITEBYTECODE: "1" };
+  const src = join(PKG, "skills", "forcefield-opls", "examples", "outputs", "whole_vs_fragmented", "whole", "final.lmp");
+  const text = readFileSync(src, "utf8");
+  const style = (name, body, settings) => {
+    const d = join(dir, name);
+    mkdirSync(d);
+    writeFileSync(join(d, "pm6.lmp"), body);
+    if (settings) writeFileSync(join(d, "settings.lammps"), settings);
+    const r = plan(env, join(d, "pm6.lmp"), join(d, "nvt"), "--mode", "nvt");
+    const deck = existsSync(join(d, "nvt", "in.lammps")) ? readFileSync(join(d, "nvt", "in.lammps"), "utf8") : "";
+    return { r, imp: (deck.match(/^improper_style\s+(\S+)/m) || [])[1] };
+  };
+  const named = style("named", text);
+  const beside = style("beside", text, "improper_style harmonic\n");
+  const bare = style("bare", text.replace(/^Improper Coeffs\s+#\s*cvff$/m, "Improper Coeffs"));
+  rmSync(dir, { recursive: true, force: true });
+  assert(/^Improper Coeffs\s+# cvff$/m.test(text), "the example's final.lmp does not name cvff after Improper Coeffs");
+  assert(named.r.code === 0 && named.imp === "cvff" && /improper_style\s+cvff, as the data file names it/.test(named.r.out),
+         `named: exit ${named.r.code}, improper_style ${named.imp}\n${(named.r.out + named.r.err).slice(-300)}`);
+  assert(beside.r.code === 0 && beside.imp === "harmonic", `settings.lammps beside: exit ${beside.r.code}, improper_style ${beside.imp}`);
+  assert(bare.r.code === 0 && bare.imp === "harmonic", `without the comment: exit ${bare.r.code}, improper_style ${bare.imp}`);
+});
+
 report();

@@ -4,7 +4,7 @@ A system that needs its own styles or constraints, such as TIP4P water, carries 
 
 | line of the settings file | in the deck |
 |---|---|
-| `pair_style`, `bond_style`, `angle_style`, `dihedral_style`, `improper_style` | replaces the configured style, before `read_data`; a style set to `none` is left out |
+| `pair_style`, `bond_style`, `angle_style`, `dihedral_style`, `improper_style` | replaces the configured style, and the improper_style the data file names after `Improper Coeffs`, before `read_data`; a style set to `none` is left out |
 | `pair_modify`, `kspace_style`, `special_bonds` | replaces the configured line, after `read_data` |
 | `fix` | kept as written, after `read_data` and before the run |
 | `timestep` | left out: the timestep is `--timestep`; nvt and npt print an `ALERT` naming both values when they differ |

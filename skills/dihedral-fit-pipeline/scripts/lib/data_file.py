@@ -39,6 +39,13 @@ def parse_dihedral_coeffs(path):
     return out
 
 
+def improper_style_of(path):
+    """The improper_style a data file names after "Improper Coeffs" ("Improper Coeffs  # cvff", as forcefield-opls,
+    merge-data and LAMMPS write_data write it); None for a file without it, or with hybrid."""
+    w = lammps_full.read(path).sections.get("Improper Coeffs", ("", []))[0].split()
+    return w[0] if len(w) == 1 and w[0] != "hybrid" else None
+
+
 def write_with_replacements(src_path, dst_path, new_dihedral_coeffs=None, new_atom_xyz=None):
     """Copy src_path to dst_path, replacing the Dihedral Coeffs lines with new_dihedral_coeffs
     ({type: [coefficients]}, written `type n A1 .. An` at 6 decimals, in type order) and the

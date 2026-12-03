@@ -26,7 +26,7 @@ from copy import deepcopy
 
 import numpy as np
 
-from pack_io import read_frames, write_single
+from pack_io import read_frames, with_data_styles, write_single
 from packer_core import center_molecule
 
 
@@ -159,7 +159,7 @@ def harvest_conformers(data,
     if system_cmds is None:
         system_cmds = DEFAULT_SYSTEM
     if style_cmds is None:
-        style_cmds = DEFAULT_STYLES
+        style_cmds = with_data_styles(DEFAULT_STYLES, data)
     if minimize_cmds is None:
         minimize_cmds = DEFAULT_MINIMIZE
 

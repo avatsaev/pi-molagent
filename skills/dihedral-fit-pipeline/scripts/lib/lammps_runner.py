@@ -14,7 +14,7 @@ import time
 from pathlib import Path
 from string import Template
 
-from data_file import enclose_box, parse_atoms  # also puts the package lib/ on the path
+from data_file import enclose_box, improper_style_of, parse_atoms  # also puts the package lib/ on the path
 from dihedral_geom import compute_dihedral  # noqa: E402
 import molagent_config  # noqa: E402
 import molagent_runner  # noqa: E402
@@ -305,6 +305,10 @@ def write_scan_inputs(out_dir, data_filename, scan_atoms, angles,
         OTHER_RESTRAINTS_PHASE1=other_block,
         UNFIX_OTHER_RESTRAINTS=unfix_block,
     )
+    # the improper_style the data file names after "Improper Coeffs", else harmonic
+    style = improper_style_of(out_dir / data_filename)
+    if style:
+        opls_in = opls_in.replace("\nimproper_style   harmonic\n", f"\nimproper_style   {style}\n")
     (out_dir / "opls.in").write_text(opls_in)
     validate_opls_in(out_dir / "opls.in")
 
