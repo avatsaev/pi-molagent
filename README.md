@@ -6,7 +6,7 @@ molagent bundles **26 skills** in two independent skillsets:
 
 - **OPLS-AA / LAMMPS** (12 skills) — parameterization, polymer building, LAMMPS
   data preparation, DFT charge / dihedral refinement, plotting.
-- **Quantum / Gaussian** (14 skills) — full DFT / TDDFT input-builder and
+- **Quantum / Gaussian** (15 skills) — full DFT / TDDFT input-builder and
   output-analyzer lifecycle; see [`docs/QUANTUM.md`](docs/QUANTUM.md).
 
 Plus steering content (rules, knowledge, lessons, subagents) that keeps the
@@ -94,19 +94,20 @@ Gaussian files; **the user runs `g16` separately** (typically via SLURM — see
 | Skill | Step | Purpose |
 |-------|------|---------|
 | `gaussian-structure-check`  | 1   | Pre-flight: SMILES / xyz / pdb / mol / mol2 / sdf / gjf → connectivity, fragments, charge/multiplicity |
-| `gaussian-input-builder`    | 2   | Generic `.gjf` writer with functional / basis / solvent / dispersion DB validation |
-| `gaussian-sp`               | 2-0 | Single-point energy `.gjf` |
-| `gaussian-freq`             | 2-1 | Frequency / thermochemistry `.gjf` (optional `Opt`) |
+| `gaussian-input-builder`    | 2   | Generic `.com` writer with functional / basis / solvent / dispersion DB validation |
+| `gaussian-sp`               | 2-0 | Single-point energy `.com` |
+| `gaussian-freq`             | 2-1 | Frequency / thermochemistry `.com` (optional `Opt`) |
 | `gaussian-fix-imag`         | 2-2 | Repair imaginary normal modes (iterative) |
 | `gaussian-tuned-omega`      | 2-3 | ω-tuning for range-separated DFT (ωB97X-D, LC-ωPBE) |
-| `gaussian-tddft`            | 2-4 | TDDFT / TDA excited-state `.gjf` |
+| `gaussian-tddft`            | 2-4 | TDDFT / TDA excited-state `.com` |
 | `gaussian-deltae`           | 2-5 | ΔE / binding / interaction / counterpoise (BSSE) inputs |
 | `gaussian-scan`             | 2-6 | PES scans (relaxed / rigid / external / GIC / auto-GIC) |
+| `gaussian-adiabatic-ip-ea`  | 2-7, 4-5 | Adiabatic IP / EA: cation and anion Opt inputs from the neutral log, then IP_ad / EA_ad |
 | `gaussian-parse-output`     | 4-0 | Generic `.log` parser (status, energies, geometry, freqs, HOMO/LUMO, charges) |
 | `gaussian-ir-raman`         | 4-1 | IR / Raman spectrum + Lorentzian/Gaussian broadening + scaling factors |
 | `gaussian-tddft-analysis`   | 4-2 | UV-vis + MO contributions + multi-calc comparison |
 | `gaussian-deltae-analysis`  | 4-3 | Assemble final ΔE / binding from multiple `.log`s |
-| `gaussian-scan-analysis`    | 4-4 | Energy vs scan coord; fit minima / TS |
+| `gaussian-scan-analysis`    | 4-4 | Energy vs scan coordinate; minima and maxima |
 
 `context7-mcp` is intentionally **not** bundled — install the MCP server separately if desired.
 
@@ -193,7 +194,7 @@ Set via `cluster.login_node_compute_policy` in `molagent.json`.
 
 - [`docs/INSTALL.md`](docs/INSTALL.md) — Installation and per-cluster setup
 - [`docs/CONFIG.md`](docs/CONFIG.md) — Full config schema reference
-- [`docs/QUANTUM.md`](docs/QUANTUM.md) — Gaussian skillset catalogue (14 skills, pipeline diagram, usage examples)
+- [`docs/QUANTUM.md`](docs/QUANTUM.md) — Gaussian skillset catalogue (15 skills, pipeline diagram, usage examples)
 - [`docs/STEERING.md`](docs/STEERING.md) — How steering content integrates with pi
 - [`docs/MIGRATION.md`](docs/MIGRATION.md) — Migrating from Claude Code + share_molagent
 

@@ -38,7 +38,7 @@ Paths to external executables. Omit any key to fall back to PATH lookup.
 | `lammps` | `lmp_mpi` | `solvent-pack`, `dihedral-fit-pipeline`, `opls-pipeline` |
 | `lammps_module` | `lammps/7Feb2024` | SLURM `module load` statement in job scripts |
 | `lammps_fallback` | — | Fallback binary when module load fails |
-| `gaussian` | `g16` | `dft-charges`, `dihedral-fit-pipeline` |
+| `gaussian` | `g16` | `dft-charges-v2`, `gaussian-scan` (its batch jobs; `dihedral-fit-pipeline` through it) |
 | `gaussian_module` | — | Module providing Gaussian (e.g. `gaussian/g16`), rendered into job scripts |
 | `gaussian_root` | — | Gaussian install root (`GAUSS_EXEDIR`). Derived from the binary path when unset |
 | `vasp` | — | VASP executable (e.g. `vasp_std`); `polymer-csp` |

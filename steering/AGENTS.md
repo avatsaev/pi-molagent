@@ -172,7 +172,7 @@ inputs.
   before fixing.
 - Use existing monitoring scripts — don't reinvent.
 - Read a folder's `AGENTS.md` before changing anything in it.
-- **Gaussian skills (`gaussian-*`) build `.gjf` inputs and parse `.log` outputs —
+- **Gaussian skills (`gaussian-*`) build `.com` inputs and parse `.log` outputs —
   they never execute `g16`.** The user submits SLURM jobs in between using the
   template in `$MOLAGENT_PKG_ROOT/steering/knowledge/gaussian.md`. Do not wrap a
   `gaussian-*` skill script in `sbatch`, and do not extend one to call `g16`

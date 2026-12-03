@@ -28,6 +28,7 @@ const BinariesSchema = Type.Object(
     vasp_module:      Type.Optional(Type.String({ description: "Module providing VASP; site-specific (licensed build)" })),
     apptainer:        Type.Optional(Type.String({ default: "apptainer" })),
     python:           Type.Optional(Type.String({ default: "python3" })),
+    xtune:            Type.Optional(Type.String({ description: "The xtune script of gaussian-tuned-omega, e.g. xtune_g16_python3.py" })),
   },
   { additionalProperties: false },
 );

@@ -1,8 +1,7 @@
 #!/bin/bash
 # build_com.slurm — write the "Opt pop=Hirshfeld" .com via gaussian-input-builder.
 #
-# A batch job: gaussian-input-builder -> gaussian-structure-check imports numpy
-# and networkx. dft_charges.py com submits it with the scheduler values of
+# A batch job: dft_charges.py com submits it with the scheduler values of
 # molagent.json and waits for it.
 #
 # Follows gaussian-input-builder SKILL.md: step-4 preview, step-5 status gate,
