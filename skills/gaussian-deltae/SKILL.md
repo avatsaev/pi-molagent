@@ -54,7 +54,7 @@ Writes the inputs of ΔE = E(complex) − Σ factor × E(fragment) and the manif
    head -n 12 *_deltaE_*.com *_counterpoise.com 2>/dev/null
    ```
 
-   Each has `%chk`, `%mem`, `%nprocshared`, a `#P` route, a title and a charge line; a counterpoise input has `2 × (1 + N)` integers on it (`0 1 0 1 0 1` for a neutral dimer) and `(Fragment=n)` on every atom. Report every `Warning:` and `removed …` line under `Notes` of the summary.
+   Each has `%chk`, `%mem`, `%nprocshared`, a `#P` route, a title and a charge line; a counterpoise input has `2 × (1 + N)` integers on it (`0 1 0 1 0 1` for a neutral dimer) and `(Fragment=n)` on every atom. An `Opt Freq` job whose route has IOp words is two job steps: the `Opt`, then after `--Link1--` the same Link 0 and a `Freq … Geom=AllCheck Guess=Read` route with the same IOp words. Report every `Warning:`, `removed …` and `replaces …` line under `Notes` of the summary.
 7. Report the files, the route, the geometry source, `%mem` and `%nprocshared` and whose they are, and that no job ran. Next the user's Gaussian jobs; each finished log is checked:
 
    ```bash
@@ -79,8 +79,13 @@ Writes the inputs of ΔE = E(complex) − Σ factor × E(fragment) and the manif
 | `ERROR: Refusing to overwrite existing file <path>. Use --force to overwrite.` (exit 1) | ask "Files from a previous run exist (<name>). Overwrite them?" and wait; yes → step 5 with `--force`, no → with another `--output-prefix` |
 | `ERROR: Both --method and --basis are required …`, `ERROR: No route/method-basis found. …` (exit 1) | step 2, the question |
 | `ERROR: Counterpoise requires every atom in exactly one fragment. Missing atoms: <ranges>`, `ERROR: Atom <n> appears in more than one fragment.` (exit 1) | step 3 |
+| `ERROR: the basis set section of <file> gives its atoms by center number ('<numbers> 0'); …` (exit 1) | ask "The basis set of <file> names atoms by number (<numbers>). Which element symbols should head it (such as O H 0)?" and wait; the answer in a copy of the file, step 4 |
 | any other `ERROR: <text>` (exit 1); a usage line (exit 2) | `references/workflow.md`, Errors |
 | `removed geom=connectivity …`, `removed dangling connectivity block …` under `Notes` | the connectivity rule of `references/workflow.md`: report it |
+| `IOp words in the route: each Opt Freq job is an Opt step and a --Link1-- Freq step …` under `Notes` | report it: the frequencies run with the route's IOp words (a tuned ω), which Gaussian passes to no automatic Freq step |
+| `--eps <e> replaces the SCRF Read block of the <source> (<lines>) …` under `Notes` | report it: those lines (`EpsInf=`, …) are not written |
+| `<file>: left out its ModRedundant lines, which no job here reads: …` under `Notes` | report it: the source was made for a scan or a constrained optimization; these jobs neither scan nor freeze |
+| `Guess=Read of the source route is left out of every job that writes a new checkpoint …` under `Notes` | report it: those jobs start from Gaussian's own guess; the Freq step after `--Link1--` reads the Opt step's checkpoint |
 | `Warning: same-geometry fragment frequencies …`, `Warning: complex-opt-fragment-sp with thermochemistry …`, `Warning: --freq-fragments-only is not sufficient …` | report it; a ΔG/ΔH cycle needs `--mode optimized-fragments --thermo <set>` |
 | `factor: <n>` above 1 | identical optimized fragments share one job; the analysis multiplies its energy |
 
@@ -94,7 +99,7 @@ Writes the inputs of ΔE = E(complex) − Σ factor × E(fragment) and the manif
 | `--auto-detect-fragments`, `--confirm-fragments` | — | propose fragments by distance; confirm them |
 | `--mode` (`same-geometry`, `complex-opt-fragment-sp`, `optimized-fragments`, `counterpoise`), `--bsse`, `--counterpoise` | `same-geometry` | the jobs (`references/workflow.md`) |
 | `--method`, `--basis` | the source's route | both or neither |
-| `--solvent`, `--scrf-model`, `--eps` | the source route's SCRF word (none: gas phase); `IEFPCM` | `SCRF=(<model>,Solvent=<name>)`, `SCRF=(<model>,Read)` and `Eps=<e>` |
+| `--solvent`, `--scrf-model`, `--eps` | the source route's SCRF word (none: gas phase); `IEFPCM` | `SCRF=(<model>,Solvent=<name>)`, `SCRF=(<model>,Read)` and `Eps=<e>` in place of the source's SCRF Read block |
 | `--extra-keyword` | — | a route word (repeatable) |
 | `--thermo` (`none`, `zpe`, `enthalpy`, `gibbs`, `all`), `--freq-fragments-only` | `none` | Opt Freq jobs |
 | `--no-deduplicate-identical-fragments`, `--deduplicate-sp-exact` | identical optimized fragments share one job; SP jobs one each | the jobs of identical fragments |
@@ -120,6 +125,6 @@ Writes the inputs of ΔE = E(complex) − Σ factor × E(fragment) and the manif
 | one molecule without fragments; an optimization or frequency job alone; a scan | gaussian-sp; gaussian-freq; gaussian-scan |
 | a complex of unknown charge or connectivity | gaussian-structure-check first |
 | another structure format; a Z-matrix | structure-convert to `.xyz` first |
-| read a `.com` atom with two options separated by a comma (`H(Iso=2,Fragment=1)`) | one option per atom (`H(Iso=2)`); the skill writes the `Fragment=n` tags |
+| a basis set section that names its atoms by center number (`1 2 3 0`): it stops | the basis by element (`O H 0`) in a copy of the `.com` or template |
 | read the fragment pairs of a counterpoise charge line (only the complex's pair is read) | `--fragment-charge`, `--fragment-multiplicity` |
 | a fragment frequency at the complex geometry (`same-geometry` gives only the complex `Opt Freq`) | `--mode optimized-fragments --thermo <set>` |

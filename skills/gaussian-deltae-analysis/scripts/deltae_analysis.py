@@ -3,9 +3,10 @@
 and the finished Gaussian logs of its jobs (electronic energy, ZPE, H, G), or the counterpoise-corrected interaction
 energy of a Counterpoise=N log; summary, component, result and JSON tables. It never runs Gaussian.
 
-The route card, the SCF Done energies, the termination (the last termination line decides), the thermochemistry
-and the frequencies of a log are read by gaussian-parse-output, the route words by gaussian-input-builder; the
-MP2/MP3/CCSD/CCSD(T) energies and the counterpoise lines by this script."""
+The route card, the SCF Done energies of the whole system (a counterpoise log's fragment calculations left out), the
+termination (the last termination line decides), the thermochemistry, the frequencies and a counterpoise log's
+corrected energy and BSSE are read by gaussian-parse-output, the route words by gaussian-input-builder; the
+MP2/MP3/CCSD/CCSD(T) energies and the complexation-energy lines by this script."""
 
 from __future__ import annotations
 
@@ -25,7 +26,7 @@ sys.path.insert(0, str(_SKILLS / "gaussian-input-builder" / "scripts"))
 sys.path.insert(0, str(_SKILLS / "gaussian-parse-output" / "scripts"))
 from gaussian_input import normalize_route_prefix, split_route_tokens, strip_route_hash  # noqa: E402  (gaussian-input-builder)
 from parse_output import (  # noqa: E402  (gaussian-parse-output)
-    parse_frequencies, parse_route_cards, parse_scf_energies, parse_termination, parse_thermochemistry, read_text)
+    parse_counterpoise, parse_frequencies, parse_route_cards, parse_termination, parse_thermochemistry, read_text, system_scf_energies)
 
 HARTREE_TO_EV = 27.211386245988
 HARTREE_TO_KCAL = 627.5094740631
@@ -193,7 +194,7 @@ def parse_gaussian_output(path: Path, prefer_correlated: bool = False) -> Gaussi
     data.route = extract_route(text)
     data.method_basis_token = method_basis_from_route(data.route)
 
-    scfs = parse_scf_energies(text)
+    scfs = system_scf_energies(text)
     if scfs:
         data.scf_energy_hartree = scfs[-1]["energy_hartree"]
     corr = parse_correlated_energies(text)
@@ -228,20 +229,16 @@ def parse_gaussian_output(path: Path, prefer_correlated: bool = False) -> Gaussi
 def parse_counterpoise_output(path: Path) -> CounterpoiseData:
     text = read_text(path)
     cp = CounterpoiseData(source=str(path), normal_termination=parse_termination(text) == "normal_termination")
+    blocks = parse_counterpoise(text)
+    if blocks:
+        cp.counterpoise_corrected_energy_hartree = blocks[-1]["corrected_energy_hartree"]
+        cp.bsse_hartree = blocks[-1]["bsse_hartree"]
 
     for line in text.splitlines():
         low = line.lower()
         if "counterpoise" in low or "bsse" in low or "complexation" in low:
             if any(word in low for word in ["energy", "corrected", "bsse", "complexation", "interaction"]):
                 cp.parsed_lines.append(line.strip())
-
-        m = re.search(r"Counterpoise corrected energy\s*=\s*([-+]?\d+\.\d+(?:[DEde][-+]?\d+)?)", line, flags=re.IGNORECASE)
-        if m:
-            cp.counterpoise_corrected_energy_hartree = parse_float(m.group(1))
-
-        m = re.search(r"BSSE energy\s*=\s*([-+]?\d+\.\d+(?:[DEde][-+]?\d+)?)", line, flags=re.IGNORECASE)
-        if m:
-            cp.bsse_hartree = parse_float(m.group(1))
 
         m = re.search(r"complexation energy(?: corrected for BSSE)?\s*=\s*([-+]?\d+\.\d+(?:[DEde][-+]?\d+)?)\s*kcal", line, flags=re.IGNORECASE)
         if m:
