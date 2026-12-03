@@ -37,8 +37,8 @@ def generic_relax(data, out_data, info, temp=300, seed=48291,
         f"pair_coeff      {p['type']} {p['type']} {p['eps']} {p['sigma']}"
         for p in info["pair"])
     return f"""# Geometry cleanup with a generic force field.
-# The numbers here are crude by design and are never delivered: they exist only
-# to separate atoms so the geometry can be parameterized properly afterwards.
+# The numbers here are crude by design and never reach a delivered force field:
+# only the relaxed coordinates go on, in results/relaxed.mol2.
 units           real
 atom_style      full
 boundary        p p p
@@ -58,9 +58,10 @@ pair_modify     mix geometric
 min_style       cg
 minimize        1.0e-6 1.0e-8 {min_steps} {min_steps * 10}
 
-# nocoeff, and deliberately: the numbers above are crude and this file goes to
-# forcefield-opls to be parameterized properly. Writing them out would hand
-# someone a file that looks ready to simulate and is not.
+# nocoeff, and deliberately: the numbers above are crude. The coordinates go on
+# (results/relaxed.mol2): forcefield-opls writes them into final.lmp and
+# final.mol2, and parameterizes them on its DEFERRED route. Writing the numbers
+# out would hand someone a file that looks ready to simulate and is not.
 write_data      {out_data} nocoeff
 print           "RELAX_DONE"
 """
