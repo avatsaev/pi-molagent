@@ -1,6 +1,6 @@
 # gaussian-freq — the modes, the route rules and the messages
 
-Source: `scripts/freq_workflow.py`; every row ran in `test_folder/gaussian-freq` (170 cases on 23 of the user's
+Source: `scripts/freq_workflow.py`; every row ran in `test_folder/gaussian-freq` (217 cases on 23 of the user's
 optimization logs and their .com/.chk files, and small test inputs).
 
 ## Modes
@@ -30,17 +30,26 @@ its optimization); `--force-oldchk-from-input` takes the `.com`'s `%chk` althoug
   flags change nothing.
 - `--request` words: no raman → NoRaman; raman, vcd, roa, anharmonic, hindered, projected, readfc / read fc,
   isotope → ReadIsotopes, hpmodes / high precision → HPModes, numerical → Numer.
+- Coordinate mode (a log's or a `.com`'s geometry written out): the template's `Geom=Check`, `Geom=AllCheck`,
+  `Geom=Step=N`, `Guess=Read`, `Guess=TCheck` are left out, with the note `Left out <words>: the geometry is written as
+  coordinates under a new %chk, …`. Checkpoint mode keeps them.
+- `Geom=Connectivity` is left out when no block written is a connectivity table for the atoms (a log carries none; a
+  checkpoint input writes none), with the note `Left out <word>: no connectivity table is written (<why>).`
 
 ## Blocks after the geometry
 
 | mode | blocks written |
 |---|---|
-| coordinates (a log with a template, an optimized .com) | every block of the template or `.com` (Gen/GenECP basis, SCRF Read lines), then the ReadIsotopes block |
+| coordinates (a log with a template, an optimized .com) | every block of the template or `.com` (connectivity table, Gen/GenECP basis, SCRF Read lines), the ReadIsotopes block before the first basis, ECP or PCM block |
 | a log without a template | the ReadIsotopes block |
-| checkpoint | the template's SCRF Read blocks (when its route has SCRF Read); `Eps=<--eps>` when none; the `--scrf-read-line` lines added to the last block; the ReadIsotopes block |
+| checkpoint | the ReadIsotopes block, then the template's SCRF Read blocks (when its route has SCRF Read); `Eps=<--eps>` when none; the `--scrf-read-line` lines added to the last block |
 
-ReadIsotopes block: `<temperature> <pressure> [<scale>]` (298.15 1.0), then each `--isotope-line`. `--eps` writes its
-block also when the route has no `SCRF=(…,Read)`.
+ReadIsotopes block: `<temperature> <pressure> [<scale>]` (298.15 1.0), then each `--isotope-line`; Gaussian reads it
+after the connectivity and ModRedundant input and before the basis, ECP and PCM input (it stops on `Eps=` read as the
+temperature). `--eps` and `--scrf-read-line` under a route without `SCRF=(…,Read)` stop (Gaussian would not read them:
+a gas-phase job). A block of ModRedundant lines only is left out, with the note `Left out the ModRedundant lines of
+<source> (a frequency job reads none): …`, unless the route has `Geom=ModRedundant` or `Freq=ModRedundant`
+(`--freq-option ModRedundant`).
 
 ## Resources, names, atoms
 
@@ -51,6 +60,7 @@ block also when the route has no `SCRF=(…,Read)`.
 | output | `--output`, else `<stem>_freq.com` next to the source (a file of that name is replaced) |
 | title | `--title`; else the source title + ` frequency`; from a log `<log stem> frequency from final optimized geometry`; from a checkpoint without template `<chk stem> frequency` |
 | charge, multiplicity | `--charge` and `--multiplicity` (both); else the log's last `Charge = … Multiplicity = …`, the template's line |
+| a charge line of several pairs (counterpoise, Guess=Fragment: `0 1 0 1 0 1`) | written whole when the route keeps `Counterpoise=` or `Guess=Fragment`; `--charge`/`--multiplicity` stop (only that line knows each fragment's pair); such a route from a log stops (no `Fragment=` labels, no fragment pairs); a counterpoise `.com` of one pair stays one pair |
 | atoms of a .com | molio, each label as written (`Bq`, `O1`, `C(Fragment=1)`); freeze flags dropped; a Z-matrix stops |
 
 ## Check report (`--input-com`)
@@ -88,3 +98,9 @@ REVIEW_REQUIRED (no Freq, exit 2).
 | `--method and --basis are required with --optimized-output when --template-input is not provided.` | `--template-input <com>` |
 | `Optimized input has no coordinates. Use --oldchk mode instead.` | `--oldchk` |
 | `%mem/%nprocshared: give …` | `--mem <gb>GB`, `--nprocshared <cores>` |
+| `--eps: the route has no SCRF=(<model>,Read) (<template>'s has none), …` | a template whose route has `SCRF=(<model>,Read)`, or no `--template-input` and `--method`, `--scrf-model <model>`, `--eps <e>` |
+| `--eps: the route has no SCRF=(<model>,Read), …: --scrf-model <model> with --eps <e> writes SCRF=(<model>,Read).` | `--scrf-model <model>` |
+| `<com>: its charge line '<line>' gives each fragment's charge and multiplicity too, and only it knows them: …` | step 4 without `--charge`/`--multiplicity` |
+| `<com>: its charge line '<line>' has several charge and multiplicity pairs, but the route has no Counterpoise= or Guess=Fragment …` | an ONIOM or other several-pair input: the user writes it |
+| `The route keeps <word>, which needs each atom's Fragment= number, but the geometry of <log> carries none: …` | `--oldchk <chk> --template-input <com>`, or `--optimized-input <com>` with the labels |
+| `The route keeps <word>, which reads each fragment's charge and multiplicity; a log gives only the whole system's: …` | `--template-input <com>` with the whole charge line |
