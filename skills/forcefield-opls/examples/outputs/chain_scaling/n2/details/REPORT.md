@@ -2,7 +2,7 @@
 
 **STATE: DONE** — final.lmp passed every check (charge leftover spread on the user's request)
 
-Generated 2026-11-27 14:57 UTC by the `forcefield-opls` skill.
+Generated 2026-12-03 00:16 UTC by the `forcefield-opls` skill.
 
 ## What was asked for
 
@@ -12,7 +12,7 @@ Generated 2026-11-27 14:57 UTC by the `forcefield-opls` skill.
 | input size | 158 atoms (80 heavy), C68H78F2O2S8 |
 | input sha256 | `7c5ba6e16323648e…` |
 | mode | POLYMER — 2-mer built from HEAD=106 TAIL=1 (both supplied by the user) |
-| geometry | regio=ht, tacticity=iso, junction dihedral=0°, seed=42 |
+| geometry | regio=ht, tacticity=iso, junction dihedral=180°, seed=42 |
 | parameterized | 314 atoms, C136H154F4O4S16 |
 | route | STANDIN — 314 atoms; 2 whole-molecule stand-ins match every term to 3 bonds |
 | charge model | CM1A-LBCC (molagent.json) |
@@ -53,7 +53,7 @@ VERDICT: PASS
 ## Charge leftover spread on the user's request
 
 ```
-SPREAD  atoms 1-314 (314 atoms): total -0.1528 e -> 0 e, +0.000487 e added to every atom
+SPREAD  atoms 1-314 (314 atoms): total -0.1167 e -> 0 e, +0.000372 e added to every atom
 SPREAD  written: <OUTDIR>/work/final.lmp, <OUTDIR>/work/final.mol2
 ```
 
@@ -61,8 +61,8 @@ SPREAD  written: <OUTDIR>/work/final.lmp, <OUTDIR>/work/final.mol2
 
 | path | size | status |
 |---|---:|---|
-| `<OUTDIR>/final.lmp` | 70.9 KB | ok |
-| `<OUTDIR>/details/final.mol2` | 32.6 KB | ok |
+| `<OUTDIR>/final.lmp` | 75.1 KB | ok |
+| `<OUTDIR>/details/final.mol2` | 34.9 KB | ok |
 | `<OUTDIR>/details/final.FF.txt` | 19.3 KB | ok |
 
 ### Using it
@@ -71,33 +71,36 @@ SPREAD  written: <OUTDIR>/work/final.lmp, <OUTDIR>/work/final.mol2
 read_data <OUTDIR>/final.lmp
 ```
 
-Pair/bond/angle/dihedral/improper styles come from `lammps_defaults` in molagent.json. The charges are CM1A-LBCC from the stand-ins, with the leftover spread evenly on the user's request. DFT (CM5) charges come from the `dft-charges-v2` skill.
+Its coefficients are for pair_style lj/cut/coul/long, bond_style harmonic, angle_style harmonic, dihedral_style nharmonic and improper_style harmonic. The charges are CM1A-LBCC from the stand-ins, with the leftover spread evenly on the user's request. DFT (CM5) charges come from the `dft-charges-v2` skill.
 
 ## Logs
 
-- `<OUTDIR>/details/logs/assemble.log` (513 B)
+- `<OUTDIR>/details/logs/assemble.log` (522 B)
 - `<OUTDIR>/details/logs/carve.log` (67 B)
+- `<OUTDIR>/details/logs/charge_S1.txt` (76 B)
+- `<OUTDIR>/details/logs/charge_S2.txt` (76 B)
 - `<OUTDIR>/details/logs/dedupe_imp.log` (59 B)
 - `<OUTDIR>/details/logs/expand.log` (115 B)
-- `<OUTDIR>/details/logs/finalize.log` (1.1 KB)
-- `<OUTDIR>/details/logs/finalize_S1.log` (1.1 KB)
-- `<OUTDIR>/details/logs/finalize_S2.log` (1.1 KB)
+- `<OUTDIR>/details/logs/finalize.log` (291 B)
+- `<OUTDIR>/details/logs/finalize_S1.log` (281 B)
+- `<OUTDIR>/details/logs/finalize_S2.log` (281 B)
 - `<OUTDIR>/details/logs/fix_imp.log` (80 B)
-- `<OUTDIR>/details/logs/identity.txt` (2.2 KB)
-- `<OUTDIR>/details/logs/identity_S1.txt` (2.2 KB)
-- `<OUTDIR>/details/logs/identity_S2.txt` (1.4 KB)
-- `<OUTDIR>/details/logs/imp_harmonic.log` (219 B)
+- `<OUTDIR>/details/logs/identity.txt` (230 B)
+- `<OUTDIR>/details/logs/identity_S1.txt` (230 B)
+- `<OUTDIR>/details/logs/identity_S2.txt` (155 B)
+- `<OUTDIR>/details/logs/imp_harmonic.log` (228 B)
 - `<OUTDIR>/details/logs/job.log` (2.7 KB)
-- `<OUTDIR>/details/logs/ligpargen_S1.log` (119 B)
-- `<OUTDIR>/details/logs/ligpargen_S2.log` (119 B)
-- `<OUTDIR>/details/logs/named_mol2.log` (145 B)
-- `<OUTDIR>/details/logs/neutralize.log` (330 B)
-- `<OUTDIR>/details/logs/polymer_build.log` (1.8 KB)
-- `<OUTDIR>/details/logs/relax_target.log` (1.8 KB)
-- `<OUTDIR>/details/logs/relax_target.plan.log` (153 B)
+- `<OUTDIR>/details/logs/ligpargen_S1.log` (95 B)
+- `<OUTDIR>/details/logs/ligpargen_S2.log` (95 B)
+- `<OUTDIR>/details/logs/named_mol2.log` (154 B)
+- `<OUTDIR>/details/logs/neutralize.log` (348 B)
+- `<OUTDIR>/details/logs/polymer_build.log` (4.0 KB)
+- `<OUTDIR>/details/logs/rdkit_env.log` (0 B)
+- `<OUTDIR>/details/logs/relax_target.log` (1.9 KB)
+- `<OUTDIR>/details/logs/relax_target.plan.log` (162 B)
 - `<OUTDIR>/details/logs/sanitize.log` (51 B)
 - `<OUTDIR>/details/logs/skeleton.data.vmd.log` (8.8 KB)
 - `<OUTDIR>/details/logs/standin_design.log` (194 B)
 - `<OUTDIR>/details/logs/verify.log` (821 B)
-- `<OUTDIR>/details/logs/vmd.log` (169 B)
+- `<OUTDIR>/details/logs/vmd.log` (153 B)
 

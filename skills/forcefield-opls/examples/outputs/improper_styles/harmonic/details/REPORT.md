@@ -2,7 +2,7 @@
 
 **STATE: DONE** — final.lmp passed every check
 
-Generated 2026-11-27 14:57 UTC by the `forcefield-opls` skill.
+Generated 2026-12-03 00:16 UTC by the `forcefield-opls` skill.
 
 ## What was asked for
 
@@ -56,7 +56,7 @@ VERDICT: PASS
 read_data <OUTDIR>/final.lmp
 ```
 
-Pair/bond/angle/dihedral/improper styles come from `lammps_defaults` in molagent.json. The charges are CM1A-LBCC. DFT (CM5) charges come from the `dft-charges-v2` skill.
+Its coefficients are for pair_style lj/cut/coul/long, bond_style harmonic, angle_style harmonic, dihedral_style nharmonic and improper_style harmonic. The charges are CM1A-LBCC. DFT (CM5) charges come from the `dft-charges-v2` skill.
 
 ## Logs
 
@@ -65,7 +65,7 @@ Pair/bond/angle/dihedral/improper styles come from `lammps_defaults` in molagent
 - `<OUTDIR>/details/logs/dedupe_imp.log` (59 B)
 - `<OUTDIR>/details/logs/design.log` (357 B)
 - `<OUTDIR>/details/logs/export_ff.log` (326 B)
-- `<OUTDIR>/details/logs/final.data.vmd.log` (8.8 KB)
+- `<OUTDIR>/details/logs/final.data.vmd.log` (8.7 KB)
 - `<OUTDIR>/details/logs/finalize.log` (1.1 KB)
 - `<OUTDIR>/details/logs/fix_charges.log` (267 B)
 - `<OUTDIR>/details/logs/fix_imp.log` (80 B)
@@ -73,7 +73,7 @@ Pair/bond/angle/dihedral/improper styles come from `lammps_defaults` in molagent
 - `<OUTDIR>/details/logs/identity.txt` (2.2 KB)
 - `<OUTDIR>/details/logs/imp_harmonic.log` (227 B)
 - `<OUTDIR>/details/logs/job.log` (5.4 KB)
-- `<OUTDIR>/details/logs/ligpargen_whole.log` (119 B)
+- `<OUTDIR>/details/logs/ligpargen_whole.log` (95 B)
 - `<OUTDIR>/details/logs/named_mol2.log` (153 B)
 - `<OUTDIR>/details/logs/preflight_cuts.log` (560 B)
 - `<OUTDIR>/details/logs/sanitize.log` (51 B)

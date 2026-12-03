@@ -23,7 +23,7 @@ Turns one molecule, or one polymer chain it builds from a monomer, into an OPLS-
 
 ## Steps
 
-1. Water: copy the ready model and stop.
+1. Water: copy the ready model and its LAMMPS settings, and stop. `references/water.md` describes the two models and the settings they need.
 
    ```bash
    S=$MOLAGENT_PKG_ROOT/skills/forcefield-opls/scripts/opls.sh; bash $S water <outdir>
@@ -127,7 +127,7 @@ The plan prints its route and the reason: WHOLE, STANDIN, FRAGMENTED, REUSE, or 
 | `<outdir>/details/ligpargen/` | WHOLE route: LigParGen's own output in its ten formats |
 | `<outdir>/.job/` | `plan.json`, `PLAN.txt`, `STATE`, the job script and its log |
 | `<input_folder>/<monomer_name>.oplsff/` | a polymer's basis force field, reused for any chain length of the same HEAD, TAIL, regio and styles |
-| `<outdir>/tip4p.data` or `<outdir>/tip4p-2005.data`, `<outdir>/settings.lammps` | water |
+| `<outdir>/tip4p.data` or `<outdir>/tip4p-2005.data`, `<outdir>/settings.lammps` | water, copied from `data/water/` |
 
 ## Limits
 

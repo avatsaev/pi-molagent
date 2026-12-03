@@ -21,9 +21,9 @@ Each folder keeps `final.lmp`, `details/final.mol2` and `details/REPORT.md` of i
 | `input_formats/from_mol2` | `pm6.mol2` | — | WHOLE | — |
 | `input_formats/from_pdb` | `inputs/pm6_derived.pdb` | `prep`, then `--confirm-perceived` | WHOLE | — |
 | `chain_scaling/n1` | `pm6.mol2` | `--head 106 --tail 1 --n-monomers 1` | STANDIN: 158 atoms | — |
-| `chain_scaling/n2` | `pm6.mol2` | `--n-monomers 2`, 314 atoms | STANDIN: 158, 73 atoms | −0.1528 e |
+| `chain_scaling/n2` | `pm6.mol2` | `--n-monomers 2`, 314 atoms | STANDIN: 158, 73 atoms | −0.1167 e |
 | `chain_scaling/n3` | `pm6.mol2` | `--n-monomers 3`, 470 atoms | STANDIN: 158, 146 atoms | −0.1841 e |
-| `chain_scaling/n5` | `pm6.mol2` | `--n-monomers 5`, 782 atoms | STANDIN: 158, 146 atoms | −0.1618 e |
+| `chain_scaling/n5` | `pm6.mol2` | `--n-monomers 5`, 782 atoms | STANDIN: 158, 146 atoms | +0.1367 e |
 | `above_the_limit/208_atoms` | `bo.mol2`, 208 atoms | — | FRAGMENTED, bridge radius 8: 142, 35, 35, 172, 172 atoms | −0.0301 e |
 | `above_the_limit/244_atoms` | `IEICO-4F.mol2`, 244 atoms | — | FRAGMENTED, several bridges: 140, 54, 54, 173, 170 atoms | −0.1378 e |
 | `above_the_limit/273_atoms` | `SF-PDI2.mol2`, 273 atoms | — | FRAGMENTED, bridge radius 4: 118, 157, 153 atoms | −0.0770 e |
