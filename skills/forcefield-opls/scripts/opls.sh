@@ -294,7 +294,11 @@ cmd_water() {
     esac
     mkdir -p "$outdir" || return 2
     outdir=$(cd "$outdir" && pwd)
-    cp "$SCRIPTS/../data/water/$model.data" "$SCRIPTS/../data/water/settings.lammps" "$outdir/" || return 2
+    # each model's own settings file, delivered as settings.lammps beside its data file
+    local settings=settings.lammps
+    [ "$model" = "tip4p-2005" ] && settings=settings_tip4p-2005.lammps
+    cp "$SCRIPTS/../data/water/$model.data" "$outdir/" || return 2
+    cp "$SCRIPTS/../data/water/$settings" "$outdir/settings.lammps" || return 2
     echo "STATE=DONE"
     echo "DATA=$outdir/$model.data"
     echo "SETTINGS=$outdir/settings.lammps"

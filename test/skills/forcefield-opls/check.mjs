@@ -1,5 +1,6 @@
 // forcefield-opls: one check per fixed problem of its scripts (the problem id is in each description).
-import { writeFileSync, readFileSync, existsSync, mkdirSync, rmSync, copyFileSync } from "node:fs";
+import { writeFileSync, readFileSync, existsSync, mkdirSync, rmSync, copyFileSync, readdirSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { PKG, check, assert, run, tempDir, report } from "../lib.mjs";
 import "./engine.mjs";
@@ -368,11 +369,179 @@ try {
       const out = join(tmp, `water_${model}`);
       const r = run("bash", [join(SCRIPTS, "opls.sh"), "water", out, "--model", model], env);
       assert(r.code === 0 && /^STATE=DONE$/m.test(r.out), `${model}: exit ${r.code}\n${r.out}${r.err.slice(-300)}`);
-      for (const f of [`${model}.data`, "settings.lammps"]) {
-        assert(existsSync(join(data, f)) && existsSync(join(out, f)) && readFileSync(join(out, f), "utf8") === readFileSync(join(data, f), "utf8"),
-               `${model}: ${f} is not the copy of data/water/${f}`);
+      const f = `${model}.data`;
+      assert(existsSync(join(data, f)) && existsSync(join(out, f)) && readFileSync(join(out, f), "utf8") === readFileSync(join(data, f), "utf8"),
+             `${model}: ${f} is not the copy of data/water/${f}`);
+      const got = existsSync(join(out, "settings.lammps")) ? readFileSync(join(out, "settings.lammps"), "utf8") : null;
+      const from = readdirSync(data).filter(x => /^settings.*\.lammps$/.test(x) && readFileSync(join(data, x), "utf8") === got);
+      assert(from.length === 1, `${model}: settings.lammps is not the copy of a settings file of data/water/`);
+    }
+  });
+  // a linear alkane of n carbons in a zigzag, its two polymerization H written last (HEAD, TAIL = the last two ids)
+  const alkane = (path, n) => {
+    const at = [], bd = [];
+    for (let i = 0; i < n; i++) at.push([`C${i + 1}`, 1.2574 * i, i % 2 ? 0.4446 : -0.4446, 0, "C.3"]);
+    for (let i = 0; i < n; i++) {
+      for (const z of [-0.89, 0.89]) { at.push([`H${at.length - n + 1}`, 1.2574 * i, i % 2 ? 1.0739 : -1.0739, z, "H"]); bd.push([i + 1, at.length]); }
+    }
+    at.push(["HH", -0.89, 0.1848, 0, "H"]); bd.push([1, at.length]);
+    at.push(["HT", 1.2574 * (n - 1) + 0.89, (n - 1) % 2 ? -0.1848 : 0.1848, 0, "H"]); bd.push([n, at.length]);
+    for (let i = 1; i < n; i++) bd.push([i, i + 1]);
+    writeFileSync(path, ["@<TRIPOS>MOLECULE", `alkane${n}`, ` ${at.length} ${bd.length} 1 0 0`, "SMALL", "USER_CHARGES", "", "@<TRIPOS>ATOM",
+      ...at.map(([nm, x, y, z, t], i) => `${i + 1} ${nm} ${x.toFixed(4)} ${y.toFixed(4)} ${z.toFixed(4)} ${t} 1 RES1 0.0000`),
+      "@<TRIPOS>BOND", ...bd.map(([a, b], i) => `${i + 1} ${a} ${b} 1`), ""].join("\n"));
+    return path;
+  };
+  // a stored basis beside <mono> whose key matches a plan of it with HEAD 13, TAIL 14, <regio>, harmonic, CM1A-LBCC
+  const storeBasis = (mono, regio) => {
+    const py = "import sys, json; sys.path.insert(0, sys.argv[1]); import polymer as P\n"
+      + "k = P.make_key(sys.argv[2], 13, 14, sys.argv[3], 'harmonic', 'CM1A-LBCC', sys.argv[4])\n"
+      + "d = P.store_dir(sys.argv[2]) / P.key_id(k); d.mkdir(parents=True, exist_ok=True)\n"
+      + "(d / 'manifest.json').write_text(json.dumps({'key': k, 'basis_n': 13, 'built': 'x', 'geometry': {}}))";
+    const r = run("python3", ["-c", py, SCRIPTS, mono, regio, join(PKG, "skills")], env);
+    assert(r.code === 0, `storing a ${regio} basis: exit ${r.code}\n${r.err.slice(-300)}`);
+  };
+  const bashBlock = (sh) => {   // bash with stdin closed, so that it reads no rc file
+    const r = spawnSync("bash", ["-c", sh], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, ...env } });
+    return { code: r.status, out: (r.stdout || "") + (r.stderr || "") };
+  };
+  const chargeLmp = (qs) => ["LAMMPS data file", ` ${qs.length} atoms`, " 1 atom types", " -5 5 xlo xhi", " -5 5 ylo yhi", " -5 5 zlo zhi", "",
+    "Masses", "", "1 12.011", "", "Atoms", "", ...qs.map((q, i) => `${i + 1} 1 1 ${q} ${i}.0 0.0 0.0`), ""].join("\n");
+  check("forcefield-opls-21", "418a: the fragmented route stops on a fragment whose LigParGen charges do not add up to the formal charge LigParGen read, naming the fragment, both numbers and the logs that hold them", () => {
+    const job = readFileSync(join(SCRIPTS, "opls_job.sh"), "utf8");
+    const at = job.indexOf("# The charges LigParGen gave each fragment");
+    assert(at >= 0, "opls_job.sh checks no fragment's charge total");
+    const block = job.slice(at, job.indexOf("\nfi\n", at) + 4);
+    assert(at < job.indexOf("[3/5] finalize"), "the fragment charge check does not come before finalize");
+    const dir = join(tmp, "418a");
+    const setup = (qJ) => {
+      for (const d of ["work/.ligpargen_work/fragK1", "work/.ligpargen_work/fragJ1", "logs"]) mkdirSync(join(dir, d), { recursive: true });
+      writeFileSync(join(dir, "work", "fragK1.lammps.lmp"), chargeLmp(["-0.1235", "0.1235", "0.0000"]));
+      writeFileSync(join(dir, "work", "fragJ1.lammps.lmp"), chargeLmp(qJ));
+      for (const f of ["fragK1", "fragJ1"]) {
+        writeFileSync(join(dir, "work", ".ligpargen_work", f, `${f}.log`), "2026-12-02 16:55:19 — INFO — AUTO DETECTED CHARGE: 0\n");
+      }
+    };
+    const go = (route) => bashBlock(`set -uo pipefail\nWORK=${join(dir, "work")}; LOGS=${join(dir, "logs")}; SCRIPTS=${SCRIPTS}; ROUTE=${route}\n`
+      + `jq_get() { echo "fragK1 fragJ1"; }\nfail() { printf 'FAILED: %s\\n' "$1"; exit 1; }\n${block}\necho PASSED\n`);
+    setup(["0.6000", "0.4000", "0.0000"]);   // the bridge of a cut double bond: +1.0000 e
+    let r = go("fragmented");
+    assert(r.code === 1 && /^FAILED: fragment fragJ1: LigParGen's charges add up to \+1\.0000 e, but its formal charge is 0 e\. Both totals are in logs\/charge_fragJ1\.txt;$/m.test(r.out)
+           && /^ {3}LigParGen's own log is work\/\.ligpargen_work\/fragJ1\/fragJ1\.log\.$/m.test(r.out) && !/fragment fragK1/.test(r.out)
+           && /\+1\.0000 e, but its formal charge is 0 e/.test(readFileSync(join(dir, "logs", "charge_fragJ1.txt"), "utf8")),
+           `a fragment at +1 e: exit ${r.code}\n${r.out.slice(-600)}`);
+    r = go("whole");
+    assert(r.code === 0 && /^PASSED$/m.test(r.out), `the whole route: exit ${r.code}\n${r.out.slice(-300)}`);
+    setup(["0.6000", "-0.6000", "0.0000"]);
+    r = go("fragmented");
+    assert(r.code === 0 && /^PASSED$/m.test(r.out), `fragments that add up to 0 e: exit ${r.code}\n${r.out.slice(-300)}`);
+  });
+  check("forcefield-opls-22", "25cf: a chain of regio alt or random is parameterized itself and uses no stored basis, the reason in the plan; regio ht keeps its stored basis", () => {
+    const dir = join(tmp, "25cf");
+    mkdirSync(dir);
+    const mono = alkane(join(dir, "butane.mol2"), 4);
+    for (const regio of ["ht", "alt", "random"]) storeBasis(mono, regio);
+    const ht = plan(mono, "--head", "13", "--tail", "14", "--n-monomers", "4", "--regio", "ht");
+    assert(ht.code === 0 && ht.plan && ht.plan.route === "reuse", `regio ht: ${tail(ht)}`);
+    for (const regio of ["alt", "random"]) {
+      const r = plan(mono, "--head", "13", "--tail", "14", "--n-monomers", "4", "--regio", regio);
+      const p = r.plan || {};
+      assert(r.code === 0 && p.route && p.route !== "reuse" && !p.bundle && p.structure && p.target && p.structure.path === p.target.path
+             && (p.alerts || []).some(a => a.startsWith(`regio ${regio}:`) && /head to tail/.test(a)),
+             `regio ${regio}: ${tail(r)}\nalerts ${JSON.stringify(p.alerts)}`);
+    }
+  });
+  check("forcefield-opls-23", "912d: a 1-unit chain is the monomer itself, parameterized whole, without a basis to build or a stored one", () => {
+    const dir = join(tmp, "912d");
+    mkdirSync(dir);
+    const mono = alkane(join(dir, "butane.mol2"), 4);
+    storeBasis(mono, "ht");
+    const r = plan(mono, "--head", "13", "--tail", "14", "--n-monomers", "1");
+    const p = r.plan || {};
+    assert(r.code === 0 && p.route === "whole" && !p.bundle && p.structure && p.target && p.structure.atoms === 14
+           && p.structure.path === p.target.path && (p.alerts || []).some(a => /^a 1-unit chain is the monomer itself/.test(a)),
+           `${tail(r)}\nbundle ${JSON.stringify(p.bundle)}`);
+  });
+  check("forcefield-opls-24", "e78a: a built chain's ends are the HEAD and TAIL parents of its first and last unit; a 3-mer of a 101-atom alkane plans its stand-ins", () => {
+    const dir = join(tmp, "e78a");
+    mkdirSync(dir);
+    const mono = alkane(join(dir, "c33.mol2"), 33);   // HEAD 100, TAIL 101
+    const b = run("python3", [join(PKG, "skills", "polymer-builder", "scripts", "build_polymer.py"), mono, "--head", "100", "--tail", "101",
+      "--n-monomers", "3", "--regio", "ht", "--tacticity", "iso", "--junction-dihedral", "180", "--seed", "42", "--output-prefix", join(dir, "c33_3mer")], env);
+    assert(b.code === 0, `polymer-builder: exit ${b.code}: ${(b.out + b.err).slice(-300)}`);
+    const e = run("python3", ["-c", "import sys; sys.path.insert(0, sys.argv[1]); import opls_plan as P; print('ENDS', P.chain_ends(sys.argv[2], sys.argv[3], 100, 101))",
+      SCRIPTS, join(dir, "c33_3mer.mol2"), mono], env);
+    assert(e.code === 0 && /^ENDS \[1, 232\]$/m.test(e.out), `chain ends: exit ${e.code}\n${e.out}${e.err.slice(-300)}`);
+    const r = plan(mono, "--head", "100", "--tail", "101", "--n-monomers", "3");
+    assert(r.code === 0 && r.plan && r.plan.route === "standin" && !(r.plan.alerts || []).some(a => /stand-in design failed/.test(a)),
+           `${tail(r)}\nalerts ${JSON.stringify((r.plan || {}).alerts)}`);
+  });
+  check("forcefield-opls-25", "7cdf: SKILL.md waits for a job a set time at most, then reads status, and says what to tell the user of a job still queued or running", () => {
+    const md = readFileSync(join(PKG, "skills", "forcefield-opls", "SKILL.md"), "utf8");
+    const waits = md.split("\n").filter(l => /squeue -h -j <job_id>/.test(l));
+    assert(waits.length === 2 && waits.every(l => /for _ in \$\(seq \d+\); do squeue -h -j <job_id> \| grep -q \. \|\| break; sleep 30; done; bash \$S status <outdir>/.test(l))
+           && !/while squeue/.test(md), `the waits:\n${waits.join("\n")}`);
+    assert(/^\| `status` after the wait of step 2 or 5: `STATE=PREPARING`, `STATE=SUBMITTED` or `STATE=RUNNING` \| the job is still queued or running: tell the user its job id/m.test(md),
+           "no Results row for a job still queued or running after the wait");
+  });
+  check("forcefield-opls-26", "a63e: ff_design.py's comments say what the code does, not which runs it met (no 184-atom bridge, no 40-mer halves, no 40-mer of polystyrene)", () => {
+    const src = readFileSync(join(SCRIPTS, "ff_design.py"), "utf8");
+    const left = ["observed: a 184-atom", "a 40-mer splits into two", "On a 40-mer of polystyrene"].filter(x => src.includes(x));
+    assert(left.length === 0, `still in ff_design.py: ${left.join("; ")}`);
+  });
+  check("forcefield-opls-27", "90b9: each water model comes with its own settings.lammps, whose active pair_style has the model's qdist (TIP4P 0.1500, TIP4P/2005 0.1546), from opls.sh water and from plan, as lammps-run reads it", () => {
+    const qdist = (p) => { const m = existsSync(p) && readFileSync(p, "utf8").match(/^pair_style\s+lj\/cut\/tip4p\/long\s+\S+\s+\S+\s+\S+\s+\S+\s+(\S+)/m); return m ? m[1] : null; };
+    const wat = join(tmp, "90b9_w.mol2");
+    writeFileSync(wat, ["@<TRIPOS>MOLECULE", "water", " 3 2 1 0 0", "SMALL", "NO_CHARGES", "", "@<TRIPOS>ATOM",
+      "1 O 0.0000 0.0000 0.0000 O.3 1 WAT 0.0000", "2 H 0.9572 0.0000 0.0000 H 1 WAT 0.0000", "3 H -0.2400 0.9266 0.0000 H 1 WAT 0.0000",
+      "@<TRIPOS>BOND", "1 1 2 1", "2 1 3 1", ""].join("\n"));
+    for (const [model, want] of [["tip4p", "0.1500"], ["tip4p-2005", "0.1546"]]) {
+      const a = join(tmp, `90b9_water_${model}`);
+      const r = run("bash", [join(SCRIPTS, "opls.sh"), "water", a, "--model", model], env);
+      assert(r.code === 0 && qdist(join(a, "settings.lammps")) === want, `opls.sh water --model ${model}: exit ${r.code}, qdist ${qdist(join(a, "settings.lammps"))}`);
+      const b = join(tmp, `90b9_plan_${model}`);
+      const p = run("python3", [join(SCRIPTS, "opls_plan.py"), wat, b, "--water-model", model], env);
+      assert(p.code === 0 && existsSync(join(b, `${model}.data`)) && qdist(join(b, "settings.lammps")) === want,
+             `plan --water-model ${model}: exit ${p.code}, qdist ${qdist(join(b, "settings.lammps"))}\n${p.err.slice(-300)}`);
+      const s = run("python3", ["-c", "import sys; sys.path.insert(0, sys.argv[1]); import deck; print('PAIR', deck.load_settings(sys.argv[2])['styles']['pair_style'])",
+        join(PKG, "skills", "lammps-run", "scripts"), join(a, "settings.lammps")], env);
+      assert(s.code === 0 && s.out.includes(`PAIR lj/cut/tip4p/long 1 2 1 1 ${want} 12.0 12.0`), `lammps-run reads: ${s.out}${s.err.slice(-300)}`);
+    }
+  });
+  check("forcefield-opls-28", "fd9d: the stand-in charge stop names logs/charge_S<k>.txt, which holds both totals, and LigParGen's own log of the stand-in", () => {
+    const job = readFileSync(join(SCRIPTS, "opls_job.sh"), "utf8");
+    const at = job.indexOf('standin_charge "$S" "$D" ||');
+    const stop = job.slice(at, job.indexOf("# LigParGen's own (cvff) impropers", at));
+    const dir = join(tmp, "fd9d");
+    mkdirSync(join(dir, "logs"), { recursive: true });
+    const r = bashBlock(`LOGS=${join(dir, "logs")}; S=S2; D=${join(dir, "S2")}\n`
+      + `standin_charge() { echo "stand-in $1: LigParGen's charges add up to +6.0000 e, but its formal charge is 0 e" > "$LOGS/charge_$1.txt"; return 1; }\n`
+      + `fail() { printf 'FAILED: %s\\n' "$1"; exit 1; }\n${stop}\n`);
+    assert(at >= 0 && r.code === 1 && /^FAILED: stand-in S2: LigParGen's charges add up to \+6\.0000 e, but its formal charge is 0 e\./m.test(r.out)
+           && r.out.includes("logs/charge_S2.txt") && r.out.includes("work/S2/.ligpargen_work/whole/whole.log") && !r.out.includes("ligpargen_S2.log"),
+           `the stop: exit ${r.code}\n${r.out}`);
+  });
+  check("forcefield-opls-29", "2519: the options the examples README gives whole_vs_fragmented_y6/fragmented plan y6 FRAGMENTED, into the example's fragments of 157, 32 and 169 atoms", () => {
+    const md = readFileSync(join(PKG, "skills", "forcefield-opls", "examples", "README.md"), "utf8");
+    const row = md.split("\n").find(l => l.startsWith("| `whole_vs_fragmented_y6/fragmented` |"));
+    assert(row, "no README row for whole_vs_fragmented_y6/fragmented");
+    const opts = row.split("|")[3].replace(/`/g, "").trim().split(/\s+/).filter(Boolean);
+    const r = plan("y6.mol2", ...opts);
+    const sizes = (((r.plan || {}).fragments) || []).map(f => f.atoms).sort((x, y) => x - y).join(", ");
+    assert(r.code === 0 && r.plan.route === "fragmented" && sizes === "32, 157, 169", `options ${opts.join(" ")}: fragments ${sizes}\n${tail(r)}`);
+  });
+  check("forcefield-opls-30", "dce0: the chain examples are those whose README command finishes, n1, n2 and n5, each with its files; n3, whose stand-in S2 LigParGen charged +6 e twice, is not shipped", () => {
+    const EX = join(PKG, "skills", "forcefield-opls", "examples");
+    const md = readFileSync(join(EX, "README.md"), "utf8");
+    const rows = md.split("\n").filter(l => l.startsWith("| `chain_scaling/")).map(l => l.split("`")[1]);
+    assert(rows.join(" ") === "chain_scaling/n1 chain_scaling/n2 chain_scaling/n5", `README chain rows: ${rows.join(" ")}`);
+    for (const n of ["n1", "n2", "n5"]) {
+      for (const f of ["final.lmp", "details/final.mol2", "details/REPORT.md"]) {
+        assert(existsSync(join(EX, "outputs", "chain_scaling", n, f)), `chain_scaling/${n}/${f} is missing`);
       }
     }
+    assert(!existsSync(join(EX, "outputs", "chain_scaling", "n3")) && /^\| chain length 1, 2, 5 \|/m.test(md),
+           "chain_scaling/n3 is still shipped, or the comparison row does not name the chain lengths 1, 2, 5");
   });
 } finally {
   rmSync(tmp, { recursive: true, force: true });
