@@ -30,7 +30,7 @@ Writes `PREFIX_scan_energy_table.dat`, `PREFIX_scan_convergence_report.txt`, `PR
 
    Check `Wrote:` lines for the energy table, the convergence report and the summary. Then read `<prefix>_scan_convergence_report.txt`: every row `output_found=1`, `normal_termination=1`, `energy_found=1`. A failing row: report its `scan_index` and warnings, and ask "Scan point(s) <list> failed or are incomplete. Rerun them before I report the profile, or analyze the remaining points as a partial profile?" and wait; `rerun` → STOP (remedies: smaller step, restart from the nearest converged point, `SCF=XQC`, larger `MaxCycle`; new inputs from gaussian-scan); `partial` → every number is called a partial profile.
 5. Read `head -3 <prefix>_scan_energy_table.dat`: `coordinate` holds the scan values (A for `B`, degrees for `A` and `D`), `actual_coordinate` the measured ones; the two differ after a relaxed optimization, so report them apart. Point indices in `coordinate`: the log has no scan line, quote the points by `scan_index`.
-6. Read `<prefix>_scan_summary.txt`: `Best/minimum point`, `Highest-energy point`, `Approximate scan energy range/barrier`. `n_imag` above 0 at the minimum: no confirmed minimum (a saddle point or a failed optimization; gaussian-fix-imag repairs it). `n_imag` 0 with `lowest_freq_cm1` `NA`: no frequency data, say so. The first and last points count as local extrema. Then step 9.
+6. Read `<prefix>_scan_summary.txt`: `Best/minimum point`, `Highest-energy point`, `Approximate scan energy range/barrier`; an `Energy    : the counterpoise-corrected energy …` line: a counterpoise scan, these and the relative energies are the corrected energy, `E_Ha` the uncorrected one. `n_imag` above 0 at the minimum: no confirmed minimum (a saddle point or a failed optimization; gaussian-fix-imag repairs it). `n_imag` 0 with `lowest_freq_cm1` `NA`: no frequency data, say so. The first and last points count as local extrema. Then step 9.
 7. Compare. Check `_comparison_all_points.dat`, `_comparison_aligned_pes.dat`, `_comparison_pairwise_delta_energy.dat`, `_comparison_minimum_barrier_summary.dat`, `_comparison_notes.txt`; an `NA` in `_comparison_aligned_pes.dat` means the grids differ: report which `scan_index` is missing from which label. For one zero for all, run again with `--reference first` and say so. Then step 9.
 
    ```bash
@@ -41,7 +41,7 @@ Writes `PREFIX_scan_energy_table.dat`, `PREFIX_scan_convergence_report.txt`, `PR
    ```bash
    python3 $MOLAGENT_PKG_ROOT/skills/gaussian-scan-analysis/scripts/scan_analysis.py --manifest <complex_manifest> --fragment-manifest A=<frag_a_manifest> --fragment-manifest B=<frag_b_manifest> --interaction-energy --plot --output-prefix <prefix>
    ```
-9. Report the minimum (`scan_index`, coordinate, energy), the maximum and the barrier in kcal/mol, the failed points, the reference used, and every note of the summary. Thermochemistry asked for: `<prefix>_thermochemistry_scan.dat`, only for `Opt Freq` points; counterpoise: `<prefix>_counterpoise_scan_summary.dat`. Excited states along the scan: the step-4 geometries go to gaussian-tddft with their `scan_index`; dihedral coefficients: dihedral-fit-pipeline; more points: gaussian-scan.
+9. Report the minimum (`scan_index`, coordinate, energy), the maximum and the barrier in kcal/mol, the failed points, the reference used, and every note of the summary. Thermochemistry asked for: `<prefix>_thermochemistry_scan.dat`, only for `Opt Freq` points; counterpoise: `<prefix>_counterpoise_scan_summary.dat` (raw interaction, corrected energy, BSSE per point), and say the profile is the corrected energy. Excited states along the scan: the step-4 geometries go to gaussian-tddft with their `scan_index`; dihedral coefficients: dihedral-fit-pipeline; more points: gaussian-scan.
 
 ## Results
 
@@ -95,3 +95,4 @@ Writes `PREFIX_scan_energy_table.dat`, `PREFIX_scan_convergence_report.txt`, `PR
 | inspect one ordinary log (termination, charges, HOMO/LUMO) | gaussian-parse-output |
 | an interaction energy at fixed geometries | gaussian-deltae-analysis |
 | thermochemistry of single-point scan points | `Opt Freq` points from gaussian-scan |
+| the profile of an MP2, CCSD or other post-SCF scan without counterpoise: `E_Ha` is the SCF (HF) energy | the method's energy of each point's log (`EUMP2 =` …) |

@@ -5,15 +5,16 @@ or log), a summary and a manifest; it never runs Gaussian.
 Modes: relaxed (a ModRedundant scan in one job), rigid-gaussian (the Scan keyword, Geom=ModRedundant),
 external-rigid and external-relaxed (one job per displacement of the moving fragment), gic-relaxed (the user's GIC
 lines), auto-gic-relaxed (the centroid or centre-of-mass distance of two fragments as a GIC). Fragments given by the
-user are preferred; detected ones are a proposal and need --confirm-fragments; geom=connectivity is kept only with a
-connectivity block of one line per atom.
+user are preferred; detected ones are a proposal and need --confirm-fragments; geom=connectivity is kept only with the
+connectivity table of the atoms (molio's fmt_qc.connectivity_table).
 
 A .xyz is read by molio; a Gaussian input by gaussian-input-builder's read_gaussian_input (its atoms by molio, each
 label as written, the element for masses and radii; the blocks after the coordinates without the text from a
-'--Link1--' line on and without a block of ModRedundant lines only, each named in a note; a counterpoise input's whole
-charge line); a log by molio (the last geometry as given, its first charge line) and gaussian-parse-output (the first
-route card, Link 0). Every input is written by gaussian_input.com_text. %mem and %nprocshared: the user's, else the
-template's, then the source's; none: --write stops."""
+'--Link1--' line on and without a block of ModRedundant lines only, each named in a note); a log by molio (the last
+geometry as given, its first charge line) and gaussian-parse-output (the first route card, Link 0). A counterpoise or
+Guess=Fragment job keeps the source's whole charge line (the system, then each fragment) and needs atoms that name
+their fragment; a periodic input (Tv lines) stops. Every input is written by gaussian_input.com_text. %mem and
+%nprocshared: the user's, else the template's, then the source's; none: --write stops."""
 
 from __future__ import annotations
 
@@ -67,9 +68,10 @@ class MoleculeData:
     route: str = ""
     link0: Dict[str, str] = field(default_factory=dict)
     post_text: str = ""
-    fragment_pairs: List[Tuple[int, int]] = field(default_factory=list)  # a counterpoise charge line after its first pair
+    fragment_pairs: List[Tuple[int, int]] = field(default_factory=list)  # a charge line of several pairs, after its first
     fragment_columns: List[str] = field(default_factory=list)  # atom lines with a number after the coordinates
     notes: List[str] = field(default_factory=list)  # what reading left out
+    periodic: bool = False  # a Gaussian input with translation vectors (Tv lines)
 
 
 @dataclass
@@ -182,25 +184,38 @@ def replace_or_add_method_basis(route_body: str, method: Optional[str], basis: O
     return " ".join(out)
 
 
+def is_geom_connectivity(token: str) -> bool:
+    """A Geom word with the Connectivity option, also as Gaussian reads it shortened (Geom=Connect, Geom=(Connect,...))."""
+    return _route_keyword_name(token) == "geom" and bool(re.search(r"[=(,]\s*connect", token.lower()))
+
+
 def route_has_geom_connectivity(route_body: str) -> bool:
-    for tok in split_route_tokens(route_body):
-        if _route_keyword_name(tok) == "geom" and "connectivity" in tok.lower():
-            return True
-    return False
+    return any(is_geom_connectivity(tok) for tok in split_route_tokens(route_body))
 
 
 def remove_geom_connectivity(route_body: str) -> str:
-    kept = []
-    for tok in split_route_tokens(route_body):
-        if _route_keyword_name(tok) == "geom" and "connectivity" in tok.lower():
-            continue
-        kept.append(tok)
-    return normalize_route_prefix(" ".join(kept))
+    return normalize_route_prefix(" ".join(tok for tok in split_route_tokens(route_body) if not is_geom_connectivity(tok)))
 
 
 def route_has_counterpoise(route: str) -> bool:
     """True when a route word is Counterpoise=N (Gaussian also reads it shortened down to Counter=N)."""
     return any(re.fullmatch(r"counter(?:p(?:o(?:i(?:se?)?)?)?)?", _route_keyword_name(t)) for t in split_route_tokens(route))
+
+
+def route_has_guess_fragment(route: str) -> bool:
+    """True when a route word is Guess=Fragment=N, Guess(Fragment=N) or Guess=(...,Fragment=N,...)."""
+    return any(_route_keyword_name(t) == "guess" and re.search(r"[=(,]\s*frag[a-z]*\s*=", t.lower()) for t in split_route_tokens(route))
+
+
+def fragment_job(route: str) -> Optional[str]:
+    """'counterpoise' or 'Guess=Fragment' when the route asks for a job whose charge line holds the system's pair and
+    then each fragment's, and whose atoms name their fragment; None for any other route."""
+    if route_has_counterpoise(route):
+        return "counterpoise"
+    return "Guess=Fragment" if route_has_guess_fragment(route) else None
+
+
+FRAGMENT_LABEL = re.compile(r"[(,]\s*frag[a-z]*\s*=", re.I)  # an atom label naming its fragment, C(Fragment=1)
 
 
 CHARGE_LINE = re.compile(r"^\s*([-+]?\d+)\s+(\d+)(?:\s+.*)?$")  # also a counterpoise line: the whole system first
@@ -318,8 +333,9 @@ def parse_gaussian_input(path: Path) -> MoleculeData:
              for k, ((lab, x, y, z), el) in enumerate(zip(labelled, els), 1)]
     notes: List[str] = []
     post = "\n\n".join(source_blocks(ginp, path, notes))
+    periodic = any(ln.split() and ln.split()[0].lower() == "tv" for ln in atom_lines)
     return MoleculeData(sanitize_name(path.stem), atoms, cm[0], cm[1], ginp.route, dict(ginp.link0), post, pairs,
-                        fragment_column_lines(atom_lines[:len(atoms)]), notes)
+                        fragment_column_lines(atom_lines[:len(atoms)]), notes, periodic)
 
 
 def parse_xyz(path: Path) -> MoleculeData:
@@ -493,66 +509,23 @@ def parse_atom_pair(text: str, mol: MoleculeData) -> Tuple[float, float, float]:
     return norm_vec((b.x - a.x, b.y - a.y, b.z - a.z))
 
 
-def is_connectivity_line(line: str) -> bool:
-    """Return True for a likely Gaussian connectivity line.
-
-    Connectivity lines have an atom index followed by zero or more
-    (bonded_atom, bond_order) pairs, e.g.
-        1 2 1.0 6 1.0
-        5
-    This is stricter than checking only the first token and avoids confusing
-    Gen/GenECP basis or ECP blocks with connectivity data.
-    """
-    parts = line.split()
-    if not parts or not re.fullmatch(r"\d+", parts[0]):
-        return False
-    if len(parts) == 1:
-        return True
-    if (len(parts) - 1) % 2 != 0:
-        return False
-    for j in range(1, len(parts), 2):
-        if not re.fullmatch(r"\d+", parts[j]):
-            return False
-        try:
-            float(parts[j + 1].replace("D", "E").replace("d", "E"))
-        except Exception:
-            return False
-    return True
-
-
-def extract_valid_connectivity_block(post_text: str, natoms: int) -> Tuple[bool, List[str], List[str]]:
+def split_connectivity_table(post_text: str, natoms: int) -> Tuple[bool, str]:
+    """(table, rest): table is True when the first block of the text after the coordinates is the connectivity table of
+    the natoms atoms, by molio's fmt_qc.connectivity_table (one row per atom, numbered 1..n in order, each the atom then
+    pairs of a neighbour 1..n and a bond order); rest is the text after that block."""
     lines = post_text.splitlines()
-    if not lines:
-        return False, [], lines
     start = 0
     while start < len(lines) and not lines[start].strip():
         start += 1
-    if start >= len(lines) or not is_connectivity_line(lines[start]):
-        return False, [], lines
-    conn: List[str] = []
-    i = start
-    while i < len(lines) and lines[i].strip() and is_connectivity_line(lines[i]):
-        conn.append(lines[i]); i += 1
-    nums = []
-    for ln in conn:
-        try:
-            nums.append(int(ln.split()[0]))
-        except Exception:
-            return False, [], lines
-    valid = len(nums) >= natoms and nums[:natoms] == list(range(1, natoms + 1))
-    if not valid:
-        return False, [], lines
-    remaining = lines[:start] + lines[start + len(conn):]
-    while remaining and not remaining[0].strip():
-        remaining.pop(0)
-    return True, conn, remaining
-
-
-def strip_connectivity_block(post_text: str, natoms: int) -> str:
-    valid, _conn, remaining = extract_valid_connectivity_block(post_text, natoms)
-    if valid:
-        return "\n".join(remaining).strip("\n")
-    return post_text.strip("\n")
+    end = start
+    while end < len(lines) and lines[end].strip():
+        end += 1
+    if fmt_qc.connectivity_table(lines[start:end], natoms) is None:
+        return False, post_text.strip("\n")
+    rest = lines[end:]
+    while rest and not rest[0].strip():
+        rest.pop(0)
+    return True, "\n".join(rest).strip("\n")
 
 
 def join_post_sections(*sections: str) -> str:
@@ -610,17 +583,17 @@ def finalize_route_and_post(route: str, mol: MoleculeData, extra_post: str, note
     # extra_post already holds the source's and template's text, the scan lines before any SCRF=Read data
     combined_post = (extra_post or "").strip("\n")
     has_geom_conn = route_has_geom_connectivity(route_clean)
-    valid_conn, _conn, _remaining = extract_valid_connectivity_block(combined_post, len(mol.atoms))
+    valid_conn, rest = split_connectivity_table(combined_post, len(mol.atoms))
     if has_geom_conn and valid_conn:
         add_unique_note(notes, f"{context}: kept geom=connectivity because a valid connectivity block is present.")
         return route_clean, combined_post
     if has_geom_conn and not valid_conn:
         route_clean = remove_geom_connectivity(route_clean)
         add_unique_note(notes, f"{context}: removed geom=connectivity because no valid compatible connectivity block is present.")
-        return route_clean, strip_connectivity_block(combined_post, len(mol.atoms))
+        return route_clean, combined_post
     if (not has_geom_conn) and valid_conn:
         add_unique_note(notes, f"{context}: removed dangling connectivity block because route does not use geom=connectivity.")
-        return route_clean, strip_connectivity_block(combined_post, len(mol.atoms))
+        return route_clean, rest
     return route_clean, combined_post
 
 
@@ -666,9 +639,9 @@ def ensure_can_write(path: Path, force: bool) -> None:
 
 
 def charge_line(mol: MoleculeData, route: str) -> Tuple[object, object]:
-    """Charge and multiplicity as com_text writes them ('<charge> <multiplicity>'): a counterpoise job (Counterpoise in
-    the route) of a source with fragment pairs gets the whole line, the system's pair, then each fragment's."""
-    if mol.fragment_pairs and route_has_counterpoise(route):
+    """Charge and multiplicity as com_text writes them ('<charge> <multiplicity>'): a counterpoise or Guess=Fragment
+    job (fragment_job) of a source with fragment pairs gets the whole line, the system's pair, then each fragment's."""
+    if mol.fragment_pairs and fragment_job(route):
         values = [v for pair in [(mol.charge, mol.multiplicity)] + mol.fragment_pairs for v in pair]
         return " ".join(str(v) for v in values[:-1]), values[-1]
     return mol.charge, mol.multiplicity
@@ -934,6 +907,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         raise ValueError("--coord/--scan-line are not used in auto-gic-relaxed. The GIC scan line is generated automatically.")
 
     mol = read_molecule(args.input)
+    if mol.periodic:
+        raise ValueError(f"{args.input} has translation vectors (Tv lines, a periodic system): the scan inputs would leave "
+                         f"them out; gaussian-scan writes the inputs of a molecule.")
     source_pair = (mol.charge, mol.multiplicity)
     if args.charge is not None:
         mol.charge = args.charge
@@ -956,19 +932,27 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     summary_path = Path(args.summary or f"{base}_scan_workflow_summary.txt")
     manifest_path = Path(args.manifest_json or f"{base}_scan_manifest.json")
     notes: List[str] = list(mol.notes) + (template.notes if template else [])
-    if route_has_counterpoise(base_route) or any(route_has_counterpoise(k) for k in args.extra_keyword):
+    route_file = args.template_input if template and template.route else args.input
+    asked = [(fragment_job(t), f"{t} in the route of {route_file}") for t in split_route_tokens(base_route)]
+    asked += [(fragment_job(k), f"--extra-keyword {k}") for k in args.extra_keyword]
+    kind = "counterpoise" if any(k == "counterpoise" for k, _ in asked) else next((k for k, _ in asked if k), None)
+    if kind:
         if mol.fragment_columns:
-            raise ValueError(f"{args.input}: a counterpoise job with the fragment numbers after the coordinates "
+            raise ValueError(f"{args.input}: a {kind} job with the fragment numbers after the coordinates "
                              f"('{mol.fragment_columns[0]}'): give each atom its fragment in the label, e.g. "
                              f"C(Fragment=1), and run again.")
+        if not any(FRAGMENT_LABEL.search(a.symbol) for a in mol.atoms):
+            raise ValueError(f"a {kind} job ({next(w for k, w in asked if k == kind)}) needs each atom's fragment in its "
+                             f"label, e.g. C(Fragment=1), and the charge line of the system and each fragment; no atom of "
+                             f"{args.input} names its fragment: give a Gaussian input that has them as --input.")
         if mol.fragment_pairs:
             line = " ".join(str(v) for pair in [source_pair] + mol.fragment_pairs for v in pair)
             if (mol.charge, mol.multiplicity) != source_pair:
-                raise ValueError(f"{args.input} is a counterpoise input (charge line '{line}': the system, then each "
+                raise ValueError(f"{args.input} is a {kind} input (charge line '{line}': the system, then each "
                                  f"fragment): --charge/--multiplicity would change the system's pair only; change "
                                  f"the charge line of {args.input} instead.")
-            notes.append(f"Counterpoise kept: every input has the whole charge line of {args.input}, '{line}' (the "
-                         f"system, then each fragment), and its atom labels as written.")
+            notes.append(f"{'Counterpoise' if kind == 'counterpoise' else kind} kept: every input has the whole charge "
+                         f"line of {args.input}, '{line}' (the system, then each fragment), and its atom labels as written.")
 
     fixed, moving, all_frags = prepare_fragments(args, mol, notes)
 

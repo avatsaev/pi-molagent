@@ -1,6 +1,6 @@
 // gaussian-scan-analysis: one check per fixed problem of its script (the problem id is in each description).
 // A made-up relaxed-scan log of 3 points (4 atoms) is written here, and a copy whose later job step ends in error;
-// counterpoise logs in the layout of Gaussian 16 (checks 4, 5).
+// counterpoise logs in the layout of Gaussian 16 (checks 4 to 7).
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { PKG, check, assert, run, tempDir, report } from "../lib.mjs";
@@ -91,6 +91,41 @@ try {
     const cp = rows("f_counterpoise_scan_summary.dat");
     const want = fulls.map((full, k) => [(full + 0.003 + 0.001 * k).toFixed(12), (0.003 + 0.001 * k).toFixed(12)]);
     assert(cp.length === 3 && cp.every((x, k) => x[3] === want[k][0] && x[4] === want[k][1]), `cp_corrected, bsse: ${cp.map((x) => x.slice(3).join(","))}; want ${want}`);
+  });
+  // A one-log counterpoise relaxed scan whose BSSE moves its minimum: the full system lowest at point 1, the corrected
+  // energy (full + BSSE) lowest at point 2; each fragment's own-basis energy is its full-basis one + BSSE/2.
+  const fullsM = [-100.2, -100.21, -100.205], bsseM = [0.001, 0.02, 0.002];
+  const corrM = fullsM.map((f, k) => f + bsseM[k]);
+  const ownM = (k) => [-50.11 + bsseM[k] / 2, -50.11 + bsseM[k] / 2];
+  const cpmin = () => {
+    const out = [" #P B3LYP/6-31G(d) counterpoise=2 Opt=ModRedundant NoSymm", " The following ModRedundant input section has been read:",
+      " B       1       3 S   2 0.100", "", "                           !    Initial Parameters    !",
+      " ! R1    R(1,3)                 2.2361         Scan                            !"];
+    for (const [k, full] of fullsM.entries()) {
+      out.push(...block(0.1 * k), ...cpStep(full, -50.11, -50.11, ...ownM(k)), "    Optimization completed.", "    -- Stationary point found.");
+    }
+    writeFileSync(join(tmp, "cpmin.log"), out.concat([" Normal termination of Gaussian 16"]).join("\n") + "\n");
+  };
+  const table = (f) => readFileSync(join(tmp, f), "utf8").split("\n").filter((l) => l && !l.startsWith("#")).map((l) => l.split(/\s+/));
+  check("gaussian-scan-analysis-6", "6b76: a one-log counterpoise relaxed scan whose corrected minimum (point 2) is not its uncorrected one (point 1) reports point 2 as the minimum, relative energies from the corrected energy, E_Ha the full system's SCF energy, and the energy table names the corrected energy", () => {
+    cpmin();
+    const r = ana(["--log", "cpmin.log", "--output-prefix", "g"]);
+    assert(r.code === 0, `exit ${r.code} ${r.err.trim()}`);
+    const t = table("g_scan_energy_table.dat");
+    assert(t.map((x) => x[3]).join(" ") === fullsM.map((f) => f.toFixed(12)).join(" "), `E_Ha: ${t.map((x) => x[3])}`);
+    const rel = t.map((x) => parseFloat(x[5])), want = corrM.map((c) => (c - Math.min(...corrM)) * 627.5094740631);
+    assert(t.length === 3 && rel.every((v, k) => Math.abs(v - want[k]) < 1e-6), `relE_kcalmol: ${rel}; want ${want}`);
+    assert(/^- Best\/minimum point: index 2, /m.test(readFileSync(join(tmp, "g_scan_summary.txt"), "utf8")), "the summary's minimum is not point 2");
+    assert(readFileSync(join(tmp, "g_scan_energy_table.dat"), "utf8").split("\n")[1].startsWith("# relE_eV relE_kcalmol relE_kJmol: from the counterpoise-corrected energy"),
+      "the energy table does not name the corrected energy");
+  });
+  check("gaussian-scan-analysis-7", "f904: raw_interaction_Ha of each point of a counterpoise scan (Gaussian 16 layout) is the full system's SCF energy minus the fragments' SCF energies in their own basis", () => {
+    cpmin();
+    const r = ana(["--log", "cpmin.log", "--output-prefix", "h"]);
+    assert(r.code === 0 && existsSync(join(tmp, "h_counterpoise_scan_summary.dat")), `exit ${r.code} ${r.err.trim()}`);
+    const raw = table("h_counterpoise_scan_summary.dat").map((x) => x[2]);
+    const want = fullsM.map((f, k) => f - ownM(k)[0] - ownM(k)[1]);
+    assert(raw.length === 3 && raw.every((v, k) => v !== "NA" && Math.abs(parseFloat(v) - want[k]) < 1e-9), `raw_interaction_Ha: ${raw}; want ${want}`);
   });
 } finally {
   report();

@@ -4,10 +4,12 @@ Energy table, convergence report and summary (minimum, maximum, barrier); option
 thermochemistry and counterpoise tables, a comparison of scans, an interaction-energy curve. A point that cannot be
 read keeps its row, its missing values NA. It never runs Gaussian.
 
-The SCF energies, termination, optimization flags, frequencies and thermochemistry of a log are read by
-gaussian-parse-output, every geometry by molio (as given: Input, else Z-Matrix, else Standard orientation); the
-scan's own parts (the points of a one-log scan, its scan line, frequency blocks per point, counterpoise lines, the
-full system's SCF energy of a counterpoise job, not its fragments') here."""
+The SCF energies, termination, optimization flags, frequencies, thermochemistry and the counterpoise corrected energy
+and BSSE of a log are read by gaussian-parse-output, every geometry by molio (as given: Input, else Z-Matrix, else
+Standard orientation); the scan's own parts here: the points of a one-log scan, its scan line, frequency blocks per
+point, the full system's SCF energies of a counterpoise job with their lines (not its fragments'), each point's
+counterpoise values and raw interaction energy. A counterpoise scan's profile (relative energies, minimum, maximum,
+barrier) is its corrected energy; E_Ha stays the full system's SCF energy."""
 
 from __future__ import annotations
 
@@ -70,6 +72,7 @@ class PointResult:
     n_imaginary: Optional[int] = None
     lowest_frequency_cm1: Optional[float] = None
     converged_opt: Optional[bool] = None
+    counterpoise: bool = False  # the log is a counterpoise job: it prints 'Counterpoise: doing ...' lines
     final_geometry: List[Atom] = field(default_factory=list)
     warnings: List[str] = field(default_factory=list)
 
@@ -82,6 +85,7 @@ class ScanDataset:
     manifest: Dict[str, object]
     points: List[PointResult]
     notes: List[str] = field(default_factory=list)
+    energy_attr: str = "scf_energy_hartree"  # the profile's energy; a counterpoise scan: cp_corrected_hartree
 
 
 def sanitize_name(name: str) -> str:
@@ -176,7 +180,9 @@ def system_scf_energies(lines: Sequence[str]) -> List[Tuple[int, float]]:
     """(line index, energy) of every SCF energy of the whole system, in order. A counterpoise job prints one SCF
     energy after 'Counterpoise: doing full-system calculation.', then one per fragment calculation ('Counterpoise:
     doing calculation for fragment ...'): the fragments' are left out, up to the 'Counterpoise corrected energy' line
-    or the next job step. A log without counterpoise: every SCF energy."""
+    or the next job step. A log without counterpoise: every SCF energy. (gaussian-parse-output's system_scf_energies
+    gives no line, and leaves out every SCF energy after a fragment calculation up to the next full-system one, also
+    those of a later job without counterpoise.)"""
     out: List[Tuple[int, float]] = []
     fragment = False
     for i, ln in enumerate(lines):
@@ -214,15 +220,64 @@ def parse_stationary_point_energies(text: str) -> List[float]:
     return [e for _, e in stationary_point_lines(text.splitlines())]
 
 
-def counterpoise_per_point(lines: Sequence[str], energy_lines: Sequence[int]) -> List[Dict[str, Optional[float]]]:
-    """The counterpoise values of each point of a one-log scan (parse_counterpoise): those printed after the point's
-    system SCF energy and before the next one (a counterpoise job prints them after its fragment calculations)."""
+NO_COUNTERPOISE: Dict[str, Optional[float]] = {"cp_corrected_hartree": None, "bsse_hartree": None, "raw_hartree": None}
+_FRAGMENT_STEP = re.compile(r"Counterpoise: doing calculation for fragment\s+(\d+) using the basis set of the (fragment|full-system)")
+
+
+def raw_interaction(lines: Sequence[str], energy: float, corrected: Optional[float]) -> Optional[float]:
+    """The raw (uncorrected) interaction energy of a counterpoise step from its printed SCF energies: energy, the full
+    system's, minus the fragments' in their own basis (the last SCF energy after each 'Counterpoise: doing calculation
+    for fragment N using the basis set of the fragment.' line). None unless every fragment has its energies in both
+    bases and Gaussian's corrected energy is built from these SCF energies (energy + the sum of own minus full-basis
+    fragment energies, within 1e-6 Ha): a post-SCF job (MP2, CCSD, ...) prints its counterpoise energies at that
+    level, from energies that are no SCF energies."""
+    found: Dict[str, Dict[int, Optional[float]]] = {"fragment": {}, "full-system": {}}
+    current: Optional[Tuple[str, int]] = None
+    for ln in lines:
+        m = _FRAGMENT_STEP.search(ln)
+        if m:
+            current = (m.group(2), int(m.group(1)))
+            found[current[0]].setdefault(current[1], None)
+        elif "SCF Done" in ln and current:
+            energies = parse_scf_energies(ln)
+            if energies:
+                found[current[0]][current[1]] = energies[-1]
+    own, full_basis = found["fragment"], found["full-system"]
+    if corrected is None or not own or set(own) != set(full_basis) or None in own.values() or None in full_basis.values():
+        return None
+    if abs(energy + sum(own[k] - full_basis[k] for k in own) - corrected) > 1e-6:
+        return None
+    return energy - sum(own.values())
+
+
+def last_counterpoise(lines: Sequence[str], energy_at: Sequence[Tuple[int, float]]) -> Dict[str, Optional[float]]:
+    """The counterpoise values of a point's log: the last corrected energy and BSSE it prints (gaussian-parse-output's
+    parse_counterpoise, the last pair), and the raw interaction energy of their step (raw_interaction, from the last
+    system SCF energy of energy_at before them)."""
+    pairs = parse_output.parse_counterpoise("\n".join(lines))
+    if not pairs:
+        return NO_COUNTERPOISE
+    corrected = pairs[-1]["corrected_energy_hartree"]
+    end = max(i for i, ln in enumerate(lines) if "Counterpoise corrected energy" in ln)
+    before = [(i, e) for i, e in energy_at if i < end]
+    raw = raw_interaction(lines[before[-1][0]:end + 1], before[-1][1], corrected) if before else None
+    return {"cp_corrected_hartree": corrected, "bsse_hartree": pairs[-1]["bsse_hartree"], "raw_hartree": raw}
+
+
+def counterpoise_values(lines: Sequence[str], energy_at: Sequence[Tuple[int, float]]) -> List[Dict[str, Optional[float]]]:
+    """The counterpoise values of each system SCF energy (line index, energy) of energy_at, from the lines after it up
+    to the next system SCF energy (a counterpoise job prints them after its fragment calculations): the corrected
+    energy and the BSSE (gaussian-parse-output's parse_counterpoise, the last pair) and the raw interaction energy
+    (raw_interaction); None where the log prints none."""
     starts = [i for i, _ in system_scf_energies(lines)]
     out = []
-    for line_no in energy_lines:
+    for line_no, energy in energy_at:
         k = bisect.bisect_right(starts, line_no)
-        end = starts[k] if k < len(starts) else len(lines)
-        out.append(parse_counterpoise("\n".join(lines[line_no:end])))
+        window = lines[line_no:starts[k] if k < len(starts) else len(lines)]
+        pairs = parse_output.parse_counterpoise("\n".join(window))
+        corrected = pairs[-1]["corrected_energy_hartree"] if pairs else None
+        out.append({"cp_corrected_hartree": corrected, "bsse_hartree": pairs[-1]["bsse_hartree"] if pairs else None,
+                    "raw_hartree": raw_interaction(window, energy, corrected)})
     return out
 
 
@@ -299,40 +354,16 @@ def parse_frequency_blocks(text: str) -> List[Tuple[int, Optional[float]]]:
             out.append((sum(1 for f in freqs if f < 0.0), min(freqs)))
     return out
 
-def parse_counterpoise(text: str) -> Dict[str, Optional[float]]:
-    # Gaussian wording varies.  Use broad regexes and keep the last match.
-    patterns = {
-        "cp_corrected_hartree": [
-            r"Counterpoise\s+corrected\s+energy\s*=\s*([-+]?\d+\.\d+(?:[DEde][-+]?\d+)?)",
-            r"counterpoise-corrected\s+energy\s*=\s*([-+]?\d+\.\d+(?:[DEde][-+]?\d+)?)",
-        ],
-        "bsse_hartree": [
-            r"BSSE\s+energy\s*=\s*([-+]?\d+\.\d+(?:[DEde][-+]?\d+)?)",
-            r"basis\s+set\s+superposition\s+error\s*=\s*([-+]?\d+\.\d+(?:[DEde][-+]?\d+)?)",
-        ],
-        "raw_hartree": [
-            r"complexation\s+energy\s*=\s*([-+]?\d+\.\d+(?:[DEde][-+]?\d+)?)\s+hartree",
-        ],
-    }
-    out: Dict[str, Optional[float]] = {"cp_corrected_hartree": None, "bsse_hartree": None, "raw_hartree": None}
-    for key, pats in patterns.items():
-        vals: List[float] = []
-        for pat in pats:
-            for m in re.finditer(pat, text, flags=re.I):
-                vals.append(float(m.group(1).replace("D", "E").replace("d", "E")))
-        if vals:
-            out[key] = vals[-1]
-    return out
-
-
 def parse_gaussian_point(path: Path, scan_index: int, coordinate_value: Optional[float], input_file: str) -> PointResult:
     if not path.exists():
         return PointResult(scan_index, coordinate_value, coordinate_value, None, input_file, str(path), False, False, None, warnings=["Output file not found."])
     text = path.read_text(encoding="utf-8", errors="replace")
-    scfs = [e for _, e in system_scf_energies(text.splitlines())]
+    lines = text.splitlines()
+    energy_at = system_scf_energies(lines)
+    scfs = [e for _, e in energy_at]
     thermo = parse_thermochemistry(text)
     n_imag, lowest_freq = parse_frequencies(text)
-    cp = parse_counterpoise(text)
+    cp = last_counterpoise(lines, energy_at) if "Counterpoise" in text else NO_COUNTERPOISE
     geom = final_geometry_from_text(text)
     warnings: List[str] = []
     if not scfs:
@@ -360,6 +391,7 @@ def parse_gaussian_point(path: Path, scan_index: int, coordinate_value: Optional
         n_imaginary=n_imag,
         lowest_frequency_cm1=lowest_freq,
         converged_opt=opt_conv,
+        counterpoise="Counterpoise: doing" in text,
         final_geometry=geom,
         warnings=warnings,
     )
@@ -383,9 +415,7 @@ def parse_single_gaussian_scan_log(log_path: Path, manifest: Dict[str, object], 
     stationary = [e for _, e in stationary_at]
     energy_at = stationary_at or system_scf_energies(lines)
     energies = [e for _, e in energy_at]
-    no_cp: Dict[str, Optional[float]] = {"cp_corrected_hartree": None, "bsse_hartree": None, "raw_hartree": None}
-    cps = (counterpoise_per_point(lines, [i for i, _ in energy_at]) if "Counterpoise corrected energy" in text
-           else [no_cp] * len(energies))
+    cps = counterpoise_values(lines, energy_at) if "Counterpoise" in text else [NO_COUNTERPOISE] * len(energies)
     normal = ended_normally(text)
     geom = final_geometry_from_text(text)
     point_geometries = parse_completed_scan_point_geometries(text)
@@ -449,6 +479,7 @@ def parse_single_gaussian_scan_log(log_path: Path, manifest: Dict[str, object], 
             n_imaginary=n_imag,
             lowest_frequency_cm1=lowest,
             converged_opt=True if stationary else None,
+            counterpoise="Counterpoise: doing" in text,
             final_geometry=point_geom,
             warnings=warn,
         ))
@@ -531,10 +562,33 @@ def analyze_scan(path: Path, label: Optional[str] = None, reference: str = "mini
     dups = duplicate_scan_indices(points)
     if dups:
         notes.append("Duplicate scan_index value(s) found: " + ", ".join(str(x) for x in dups) + ". Alignment tables use scan_index, so duplicate indices should be fixed in the manifest/output set.")
-    rel_note = compute_relative_energies(points, reference=reference, reference_point=reference_point)
+    attr = profile_energy(points)
+    if attr == "cp_corrected_hartree":
+        for p in points:
+            if p.scf_energy_hartree is not None and p.cp_corrected_hartree is None:
+                p.warnings.append("No counterpoise corrected energy found; this point has no relative energy (a counterpoise "
+                                  "scan's profile uses the corrected energy).")
+    rel_note = compute_relative_energies(points, energy_attr=attr, reference=reference, reference_point=reference_point)
     if rel_note:
         notes.append(rel_note)
-    return ScanDataset(dataset_label, source, scan_mode, manifest, sorted(points, key=lambda p: p.scan_index), notes)
+    return ScanDataset(dataset_label, source, scan_mode, manifest, sorted(points, key=lambda p: p.scan_index), notes, attr)
+
+
+def profile_energy(points: Sequence[PointResult]) -> str:
+    """The energy of a scan's profile (relative energies, minimum, maximum, barrier): a counterpoise scan (a point's log
+    is a counterpoise job) uses each point's counterpoise-corrected energy, the surface Gaussian optimizes a
+    counterpoise job on; any other scan its SCF energy (E_Ha)."""
+    return "cp_corrected_hartree" if any(p.counterpoise for p in points) else "scf_energy_hartree"
+
+
+def profile_comment(datasets: Sequence[ScanDataset]) -> List[str]:
+    """The table comment naming the counterpoise scans among datasets, whose relative energies are from the
+    counterpoise-corrected energy; none without one."""
+    labels = [ds.label for ds in datasets if ds.energy_attr == "cp_corrected_hartree"]
+    if not labels:
+        return []
+    return [f"relE of {', '.join(labels)}: from the counterpoise-corrected energy (counterpoise scans), not from the full "
+            f"system's SCF energy E_Ha"]
 
 
 def compute_relative_energies(
@@ -725,10 +779,13 @@ def update_actual_coordinates(dataset: ScanDataset, coord_text: Optional[str], f
                 p.warnings.append(f"Could not compute fragment center distance for point {p.scan_index}; check fragment atom ranges.")
             p.actual_coordinate = val
 
-def write_table(path: Path, header: Sequence[str], rows: Sequence[Sequence[object]], force: bool) -> None:
+def write_table(path: Path, header: Sequence[str], rows: Sequence[Sequence[object]], force: bool,
+                comments: Sequence[str] = ()) -> None:
     ensure_can_write(path, force)
     with path.open("w", encoding="utf-8", newline="") as f:
         f.write("# " + " ".join(header) + "\n")
+        for line in comments:
+            f.write("# " + line + "\n")
         for row in rows:
             f.write(" ".join(str(x) for x in row) + "\n")
 
@@ -777,16 +834,17 @@ def local_extrema(points: List[PointResult]) -> Tuple[List[PointResult], List[Po
 def recommendation_lines(dataset: ScanDataset) -> List[str]:
     lines = []
     points = dataset.points
-    valid = [p for p in points if p.scf_energy_hartree is not None]
+    attr = dataset.energy_attr
+    valid = [p for p in points if getattr(p, attr) is not None]
     if not valid:
         return ["No usable energies were found. Check whether the Gaussian jobs finished and output paths match the manifest."]
-    minp = min(valid, key=lambda p: p.scf_energy_hartree if p.scf_energy_hartree is not None else 1e99)
-    maxp = max(valid, key=lambda p: p.scf_energy_hartree if p.scf_energy_hartree is not None else -1e99)
+    minp = min(valid, key=lambda p: getattr(p, attr))
+    maxp = max(valid, key=lambda p: getattr(p, attr))
     lines.append(f"Best/minimum point: index {minp.scan_index}, coordinate={fmt(minp.coordinate_value)}, relative energy={fmt(minp.relative_kcalmol, 4)} kcal/mol.")
     if maxp.relative_kcalmol is not None:
         lines.append(f"Highest-energy point: index {maxp.scan_index}, coordinate={fmt(maxp.coordinate_value)}, relative energy={maxp.relative_kcalmol:.4f} kcal/mol.")
         lines.append(f"Approximate scan energy range/barrier: {maxp.relative_kcalmol:.4f} kcal/mol.")
-    failed = [p for p in points if not p.output_found or not p.normal_termination or p.scf_energy_hartree is None]
+    failed = [p for p in points if not p.output_found or not p.normal_termination or getattr(p, attr) is None]
     if failed:
         lines.append(f"{len(failed)} point(s) failed or are incomplete. Rerun those points before trusting the PES.")
         lines.append("If failures are SCF-related, try SCF=XQC, smaller step size, or restart from the nearest converged point.")
@@ -818,6 +876,9 @@ def write_summary(path: Path, dataset: ScanDataset, force: bool) -> None:
     lines.append(f"Source    : {dataset.source}")
     lines.append(f"Scan mode : {dataset.scan_mode}")
     lines.append(f"N points  : {len(dataset.points)}")
+    if dataset.energy_attr == "cp_corrected_hartree":
+        lines.append("Energy    : the counterpoise-corrected energy (relative energies, minimum, maximum, barrier); E_Ha is "
+                     "the full system's SCF energy (uncorrected)")
     lines.append("")
     lines.append("Recommendations")
     lines.append("-" * 72)
@@ -840,7 +901,7 @@ def write_convergence_report(path: Path, dataset: ScanDataset, force: bool) -> N
     rows = []
     for p in dataset.points:
         warn = "; ".join(p.warnings) if p.warnings else ""
-        rows.append([p.scan_index, int(p.output_found), int(p.normal_termination), "NA" if p.converged_opt is None else int(p.converged_opt), int(p.scf_energy_hartree is not None), "NA" if p.n_imaginary is None else p.n_imaginary, fmt(p.lowest_frequency_cm1, 4), warn, p.output_file])
+        rows.append([p.scan_index, int(p.output_found), int(p.normal_termination), "NA" if p.converged_opt is None else int(p.converged_opt), int(getattr(p, dataset.energy_attr) is not None), "NA" if p.n_imaginary is None else p.n_imaginary, fmt(p.lowest_frequency_cm1, 4), warn, p.output_file])
     write_table(path, ["scan_index", "output_found", "normal_termination", "opt_converged", "energy_found", "n_imaginary", "lowest_frequency_cm1", "warnings", "output_file"], rows, force)
 
 
@@ -883,14 +944,11 @@ def extract_geometries(dataset: ScanDataset, prefix: str, mode: str, force: bool
     if not valid:
         return written
     targets: List[Tuple[str, PointResult]] = []
-    if mode in {"min", "all"}:
-        energetic = [p for p in valid if p.scf_energy_hartree is not None]
-        if energetic:
-            targets.append(("minimum", min(energetic, key=lambda p: p.scf_energy_hartree)))
-    if mode in {"max", "all"}:
-        energetic = [p for p in valid if p.scf_energy_hartree is not None]
-        if energetic:
-            targets.append(("maximum", max(energetic, key=lambda p: p.scf_energy_hartree)))
+    energetic = [p for p in valid if getattr(p, dataset.energy_attr) is not None]
+    if mode in {"min", "all"} and energetic:
+        targets.append(("minimum", min(energetic, key=lambda p: getattr(p, dataset.energy_attr))))
+    if mode in {"max", "all"} and energetic:
+        targets.append(("maximum", max(energetic, key=lambda p: getattr(p, dataset.energy_attr))))
     if selected:
         byidx = {p.scan_index: p for p in valid}
         for idx in selected:
@@ -922,7 +980,8 @@ def plot_single(dataset: ScanDataset, prefix: str, force: bool) -> List[str]:
         if p.relative_eV is not None and (p.actual_coordinate is not None or p.coordinate_value is not None)
     ]
     written = []
-    for suffix, pairs, ylabel in [("kcalmol", pairs_kcal, "Relative energy (kcal/mol)"), ("eV", pairs_ev, "Relative energy (eV)")]:
+    what = "Relative counterpoise-corrected energy" if dataset.energy_attr == "cp_corrected_hartree" else "Relative energy"
+    for suffix, pairs, ylabel in [("kcalmol", pairs_kcal, f"{what} (kcal/mol)"), ("eV", pairs_ev, f"{what} (eV)")]:
         if not pairs:
             continue
         xs = [x for x, _ in pairs]
@@ -958,6 +1017,7 @@ def compare_datasets(datasets: Dict[str, ScanDataset], prefix: str, force: bool,
     labels = list(datasets)
     by_label_idx = {label: {p.scan_index: p for p in ds.points} for label, ds in datasets.items()}
     all_indices = sorted(set().union(*(set(d.keys()) for d in by_label_idx.values()))) if by_label_idx else []
+    comment = profile_comment(list(datasets.values()))
 
     # All points long table
     rows = []
@@ -965,7 +1025,7 @@ def compare_datasets(datasets: Dict[str, ScanDataset], prefix: str, force: bool,
         for p in ds.points:
             rows.append([label, p.scan_index, fmt(p.coordinate_value), fmt(p.actual_coordinate), fmt(p.relative_kcalmol), fmt(p.relative_eV), fmt(p.scf_energy_hartree, 12), p.output_file])
     out = Path(f"{prefix}_comparison_all_points.dat")
-    write_table(out, ["label", "scan_index", "coordinate", "actual_coordinate", "relE_kcalmol", "relE_eV", "E_Ha", "output_file"], rows, force)
+    write_table(out, ["label", "scan_index", "coordinate", "actual_coordinate", "relE_kcalmol", "relE_eV", "E_Ha", "output_file"], rows, force, comment)
     written.append(str(out))
 
     # Aligned table by scan_index
@@ -989,7 +1049,7 @@ def compare_datasets(datasets: Dict[str, ScanDataset], prefix: str, force: bool,
                 row.extend(["NA", "NA"])
         rows.append(row)
     out = Path(f"{prefix}_comparison_aligned_pes.dat")
-    write_table(out, header, rows, force)
+    write_table(out, header, rows, force, comment)
     written.append(str(out))
 
     # Pairwise deltas aligned by scan_index
@@ -1003,21 +1063,21 @@ def compare_datasets(datasets: Dict[str, ScanDataset], prefix: str, force: bool,
             coord = pb.actual_coordinate if pb.actual_coordinate is not None else pb.coordinate_value
             rows.append([f"{a}-vs-{b}", idx, fmt(coord), fmt(None if ea is None or eb is None else eb - ea), fmt(None if eva is None or evb is None else evb - eva)])
     out = Path(f"{prefix}_comparison_pairwise_delta_energy.dat")
-    write_table(out, ["pair", "scan_index", "coordinate", "delta_relE_kcalmol", "delta_relE_eV"], rows, force)
+    write_table(out, ["pair", "scan_index", "coordinate", "delta_relE_kcalmol", "delta_relE_eV"], rows, force, comment)
     written.append(str(out))
 
     # Min/barrier summary
     rows = []
     for label, ds in datasets.items():
-        valid = [p for p in ds.points if p.scf_energy_hartree is not None]
+        valid = [p for p in ds.points if getattr(p, ds.energy_attr) is not None]
         if not valid:
             rows.append([label, "NA", "NA", "NA", "NA"])
             continue
-        minp = min(valid, key=lambda p: p.scf_energy_hartree)
+        minp = min(valid, key=lambda p: getattr(p, ds.energy_attr))
         max_rel = max((p.relative_kcalmol for p in valid if p.relative_kcalmol is not None), default=None)
         rows.append([label, minp.scan_index, fmt(minp.actual_coordinate if minp.actual_coordinate is not None else minp.coordinate_value), fmt(minp.actual_coordinate), fmt(max_rel)])
     out = Path(f"{prefix}_comparison_minimum_barrier_summary.dat")
-    write_table(out, ["label", "min_scan_index", "min_coordinate", "min_actual_coordinate", "energy_range_kcalmol"], rows, force)
+    write_table(out, ["label", "min_scan_index", "min_coordinate", "min_actual_coordinate", "energy_range_kcalmol"], rows, force, comment)
     written.append(str(out))
 
     note_path = Path(f"{prefix}_comparison_notes.txt")
@@ -1028,7 +1088,8 @@ def compare_datasets(datasets: Dict[str, ScanDataset], prefix: str, force: bool,
         "- Tables are aligned by scan_index. If scan_index values are not equivalent across datasets, inspect the original manifests.\n"
         "- coordinate columns use actual_coordinate when available, otherwise the requested coordinate_value.\n"
         "- min_actual_coordinate is the geometry-derived value only; it can be NA even when min_coordinate has a fallback requested value.\n"
-        "- Endpoint scan points may be reported as local extrema in monotonic scans.\n",
+        "- Endpoint scan points may be reported as local extrema in monotonic scans.\n"
+        + "".join(f"- {line}.\n" for line in comment),
         encoding="utf-8",
     )
     written.append(str(note_path))
@@ -1052,7 +1113,8 @@ def plot_compare(datasets: Dict[str, ScanDataset], prefix: str, force: bool) -> 
             if p.relative_kcalmol is not None and (p.actual_coordinate is not None or p.coordinate_value is not None)
         ]
         if pairs:
-            plt.plot([x for x, _ in pairs], [y for _, y in pairs], marker="o", label=label)
+            name = f"{label} (counterpoise-corrected)" if ds.energy_attr == "cp_corrected_hartree" else label
+            plt.plot([x for x, _ in pairs], [y for _, y in pairs], marker="o", label=name)
     plt.xlabel("Scan coordinate")
     plt.ylabel("Relative energy (kcal/mol)")
     plt.title("PES comparison")
@@ -1130,7 +1192,9 @@ def run_single(args: argparse.Namespace) -> List[str]:
     prefix = sanitize_name(args.output_prefix or ds.label)
     written = []
     energy_path = Path(f"{prefix}_scan_energy_table.dat")
-    write_table(energy_path, ["scan_index", "coordinate", "actual_coordinate", "E_Ha", "relE_eV", "relE_kcalmol", "relE_kJmol", "output_found", "normal_termination", "opt_converged", "n_imag", "lowest_freq_cm1", "output_file"], dataset_energy_rows(ds), args.force)
+    comment = [f"relE_eV relE_kcalmol relE_kJmol: from the counterpoise-corrected energy (cp_corrected_Ha of "
+               f"{prefix}_counterpoise_scan_summary.dat); E_Ha: the full system's SCF energy (uncorrected)"] if ds.energy_attr == "cp_corrected_hartree" else []
+    write_table(energy_path, ["scan_index", "coordinate", "actual_coordinate", "E_Ha", "relE_eV", "relE_kcalmol", "relE_kJmol", "output_found", "normal_termination", "opt_converged", "n_imag", "lowest_freq_cm1", "output_file"], dataset_energy_rows(ds), args.force, comment)
     written.append(str(energy_path))
     conv = Path(f"{prefix}_scan_convergence_report.txt")
     write_convergence_report(conv, ds, args.force)

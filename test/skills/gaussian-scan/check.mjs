@@ -1,5 +1,6 @@
 // gaussian-scan: one check per fixed problem of its script (the problem id is in each description), and one guard of
-// the user's decision on %mem/%nprocshared (the user's, else the starting file's).
+// the user's decision on %mem/%nprocshared (the user's, else the starting file's); counterpoise and Guess=Fragment
+// sources, a geom=connect route and a periodic input are made up here too.
 // Fixture: test/skills/fixtures/dihedral-fit-pipeline/dme.mol2, written here as xyz files, Gaussian inputs and logs.
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -144,6 +145,44 @@ try {
     const r = scan(["--output-prefix", "col", "--write"], "col.com");
     assert(r.code === 1 && /^ERROR: col\.com: a counterpoise job with the fragment numbers after the coordinates \('\S+ \S+ \S+ \S+ 1'\): give each atom its fragment in the label, e\.g\. C\(Fragment=1\), and run again\.$/.test(r.err.trim()) &&
       !existsSync(join(tmp, "col_relaxed_scan.com")), `exit ${r.code} ${last(r)}`);
+  });
+  check("gaussian-scan-16", "1e61: a counterpoise log as --input, and an .xyz with a counterpoise template, stop with one ERROR line (a counterpoise job needs atoms that name their fragment, C(Fragment=1)) and write no input", () => {
+    log("cp.log", ["#p b3lyp/6-31g(d) counterpoise=2"]);
+    const r = scan(["--output-prefix", "cpl", ...R, "--write"], "cp.log");
+    assert(r.code === 1 && r.err.trim().split("\n").length === 1 && /^ERROR: a counterpoise job \(counterpoise=2 in the route of cp\.log\) needs each atom's fragment in its label, e\.g\. C\(Fragment=1\), and the charge line of the system and each fragment; no atom of cp\.log names its fragment/.test(r.err.trim()) &&
+      !existsSync(join(tmp, "cpl_relaxed_scan.com")), `log: exit ${r.code} ${last(r)}`);
+    com("cptpl.com", "#p b3lyp/6-31g(d) counterpoise=2");
+    const r2 = ext(["--template-input", "cptpl.com", "--output-prefix", "cpt", "--confirm-fragments", ...R, "--write"]);
+    assert(r2.code === 1 && /^ERROR: a counterpoise job \(counterpoise=2 in the route of cptpl\.com\) needs each atom's fragment in its label.*no atom of dimer\.xyz names its fragment/.test(r2.err.trim()) &&
+      !existsSync(join(tmp, "cpt_scan_0000.com")), `template: exit ${r2.code} ${last(r2)}`);
+  });
+  check("gaussian-scan-17", "f73d: a Guess=Fragment .com (guess=fragment=2, charge line '0 1 1 2 -1 2', atoms labelled (Fragment=k)) gives every external-rigid point guess=fragment=2, the whole charge line and the labels, with a note", () => {
+    const frag = [0, 5].flatMap((dx, f) => m.atoms.map((a) => `${a.type}(Fragment=${f + 1}) ${(a.x + dx).toFixed(6)} ${a.y.toFixed(6)} ${a.z.toFixed(6)}`));
+    writeFileSync(join(tmp, "gf.com"), `%chk=g.chk\n%mem=8GB\n%nprocshared=8\n#p b3lyp/6-31g(d) guess=fragment=2\n\ngf\n\n0 1 1 2 -1 2\n${frag.join("\n")}\n\n`);
+    const r = run("bash", ["-c", `cd "${tmp}" && python3 -B "${S}" "$@"`, "x", "--input", "gf.com", "--scan-mode", "external-rigid", "--fragment-fixed", "A:1-16",
+      "--fragment-moving", "B:17-32", "--confirm-fragments", "--steps", "2", "--write"]);
+    assert(r.code === 0, `exit ${r.code} ${last(r)}`);
+    assert(/^- Guess=Fragment kept: every input has the whole charge line of gf\.com, '0 1 1 2 -1 2' \(the system, then each fragment\), and its atom labels as written\.$/m.test(r.out), "no note naming the charge line");
+    for (const k of ["0000", "0001"]) {
+      const f = `gf_external-rigid_scan_${k}.com`, L = lines(f), i = L.indexOf("0 1 1 2 -1 2");
+      assert(routeOf(f) === "#P b3lyp/6-31g(d) guess=fragment=2 SP" && i > 0 && L[i + 1].startsWith(`${m.atoms[0].type}(Fragment=1) `) &&
+        L[i + 17].startsWith(`${m.atoms[0].type}(Fragment=2) `), `${f}: route ${routeOf(f)}; charge line at ${i}: ${L.slice(i - 1, i + 2).join(" | ")}`);
+    }
+  });
+  check("gaussian-scan-18", "b901: a .com whose route has geom=connect (Gaussian's short form of Geom=Connectivity) and the connectivity table keeps both: geom=connect in the route, the table after the atoms, then the scan line", () => {
+    const conn = m.atoms.map((a, k) => `${k + 1}`).join("\n");
+    com("gc.com", "#p opt b3lyp/6-31g(d) geom=connect", conn);
+    const r = scan(["--output-prefix", "gc", ...R, "--write"], "gc.com");
+    assert(r.code === 0, `exit ${r.code} ${last(r)}`);
+    const t = readFileSync(join(tmp, "gc_relaxed_scan.com"), "utf8");
+    assert(routeOf("gc_relaxed_scan.com") === "#P b3lyp/6-31g(d) geom=connect Opt=ModRedundant NoSymm" && t.endsWith(`\n\n${conn}\n\nD 1 2 5 6 S 36 10.0\n\n`),
+      `route ${routeOf("gc_relaxed_scan.com")}; after the atoms: ${JSON.stringify(t.slice(-80))}`);
+  });
+  check("gaussian-scan-19", "8c43: a .com with translation vectors (Tv lines, a periodic system) stops with one ERROR line naming them and writes no input", () => {
+    writeFileSync(join(tmp, "tv.com"), `%chk=t.chk\n%mem=8GB\n%nprocshared=8\n#p pbepbe/3-21g opt\n\ntv\n\n0 1\n${coords({})}\nTv 10.0 0.0 0.0\n\n`);
+    const r = scan(["--output-prefix", "tv", ...R, "--write"], "tv.com");
+    assert(r.code === 1 && /^ERROR: tv\.com has translation vectors \(Tv lines, a periodic system\): the scan inputs would leave them out; gaussian-scan writes the inputs of a molecule\.$/.test(r.err.trim()) &&
+      !existsSync(join(tmp, "tv_relaxed_scan.com")), `exit ${r.code} ${last(r)}`);
   });
 } finally {
   report();
