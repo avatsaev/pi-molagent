@@ -205,7 +205,6 @@ def route_has_counterpoise(route: str) -> bool:
 
 CHARGE_LINE = re.compile(r"^\s*([-+]?\d+)\s+(\d+)(?:\s+.*)?$")  # also a counterpoise line: the whole system first
 PAIRS_LINE = re.compile(r"\s*[-+]?\d+\s+[1-9]\d*(?:\s+[-+]?\d+\s+[1-9]\d*)+\s*")  # the system, then each fragment
-LINK1 = re.compile(r"\s*--link1--\s*", re.IGNORECASE)
 
 # Gaussian's ModRedundant line: [Type] N1 [N2 [N3 [N4]]] [value] [Action [params]] [[min] max]
 MODRED_TYPES = {"X": 1, "B": 2, "A": 3, "D": 4, "L": 4}  # L: the 4th atom may be -1
@@ -249,21 +248,12 @@ def modredundant_line(line: str) -> Optional[bool]:
 
 
 def source_blocks(ginp: GaussianInput, path: Path, notes: List[str]) -> List[str]:
-    """The blocks after the coordinates of a Gaussian input for this job: the text from a '--Link1--' line on (a
-    second job) and every block made only of ModRedundant lines (Gaussian would read it instead of the scan lines)
-    left out, each with a note; the other blocks as read_gaussian_input gives them."""
+    """The blocks after the coordinates of a Gaussian input for this job, as read_gaussian_input gives them (the
+    first job's: a second job after a '--Link1--' line is left out, with a note), but every block made only of
+    ModRedundant lines (Gaussian would read it instead of the scan lines), left out with a note."""
     blocks = list(ginp.post_blocks)
-    k = next((i for i, ln in enumerate(ginp.raw_lines) if LINK1.fullmatch(ln)), None)
-    if k is not None:
-        notes.append(f"{path}: left out everything from line {k + 1} ('--Link1--', a second job) on.")
-        if any(LINK1.fullmatch(c) for c in ginp.coordinates):
-            blocks = []
-        for b, block in enumerate(blocks):
-            lines = block.splitlines()
-            j = next((i for i, ln in enumerate(lines) if LINK1.fullmatch(ln)), None)
-            if j is not None:
-                blocks = blocks[:b] + (["\n".join(lines[:j]).strip()] if any(ln.strip() for ln in lines[:j]) else [])
-                break
+    if ginp.link1_line is not None:
+        notes.append(f"{path}: left out everything from line {ginp.link1_line + 1} ('--Link1--', a second job) on.")
     kept, dropped = [], []
     for block in blocks:
         kinds = [modredundant_line(ln) for ln in block.splitlines() if ln.strip()]
@@ -310,7 +300,7 @@ def parse_gaussian_input(path: Path) -> MoleculeData:
     except ValueError:
         raise ValueError(f"No Gaussian route section found in {path}.")
     cm = ginp.charge_mult
-    pairs: List[Tuple[int, int]] = []
+    pairs: List[Tuple[int, int]] = list(ginp.fragment_pairs)
     atom_lines = ginp.coordinates
     if cm is None and ginp.coordinates:
         m = CHARGE_LINE.match(ginp.coordinates[0])

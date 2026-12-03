@@ -136,27 +136,12 @@ def connectivity_table(block: str, natoms: int) -> bool:
     return len(rows) == natoms and all(row(k, r) for k, r in enumerate(rows, 1))
 
 
-def template_blocks(template: Optional[GaussianInput]) -> List[str]:
-    """The blocks after a template's coordinates, up to a --Link1-- line (the next job's)."""
-    out: List[str] = []
-    for block in template.post_blocks if template else []:
-        lines = block.split("\n")
-        cut = next((k for k, line in enumerate(lines) if line.strip().lower() == "--link1--"), None)
-        if cut is None:
-            out.append(block)
-            continue
-        if "\n".join(lines[:cut]).strip():
-            out.append("\n".join(lines[:cut]).strip())
-        break
-    return out
-
-
 def route_inputs(tokens: Sequence[str], template: Optional[GaussianInput], natoms: int) -> Tuple[List[str], List[str], List[str]]:
     """The ion route words, the template's blocks they need and the notes. Geom=Check/AllCheck/Step and Guess=Read are
     taken out; Geom=Connectivity stays with the template's connectivity table, else it is taken out; Gen, GenECP,
     ExtraBasis, ExtraDensityBasis, Pseudo=Read and SCRF=(...,Read) take the template's basis/ECP blocks and SCRF Read
     lines, and without them -- as for ChkBasis -- the run stops."""
-    blocks = template_blocks(template)
+    blocks = list(template.post_blocks) if template else []  # the first job's (read_gaussian_input stops at --Link1--)
     table = bool(blocks) and connectivity_table(blocks[0], natoms)
     where = str(template.path) if template else "a log"
     out: List[str] = []
