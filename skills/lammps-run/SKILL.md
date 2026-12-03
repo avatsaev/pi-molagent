@@ -22,7 +22,7 @@ Writes the LAMMPS deck `in.lammps` and the job script `job.sh` of one relax, NVT
 
 ## Steps
 
-1. Plan the one mode the user named. The scripts choose every value and write every file: run them as written, and add an option of Options only when the user asked for it. A settings file is used as it is (`references/settings.md`). A data file first goes through the charge check (`lib/check_charges.py`): every molecule and the whole system add up to a whole number, the system to `--net-charge`, H is positive, O and F are negative. A `.mol2` gets the generic field: harmonic bonds at the summed covalent radii, harmonic angles from the hybridisation, element Lennard-Jones, no charges, no dihedrals; the deck ramps a soft potential first, then minimises with that field.
+1. Plan the one mode the user named. The scripts choose every value and write every file: run them as written, and add an option of Options only when the user asked for it. A settings file is used as it is (`references/settings.md`). A data file first goes through the charge check (`lib/check_charges.py`): every molecule and the whole system add up to a whole number, the system to `--net-charge`, H is positive, O and F are negative. A `.mol2` gets the generic field (`references/generic_field.md`): harmonic bonds at the summed covalent radii of their bond order, harmonic angles from the hybridisation, element Lennard-Jones, no charges, no dihedrals; the deck ramps a soft potential first, then minimises with that field.
 
    ```bash
    bash $MOLAGENT_PKG_ROOT/skills/lammps-run/scripts/lammps.sh plan <structure> <outdir> --mode <mode>
