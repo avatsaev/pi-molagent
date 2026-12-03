@@ -63,6 +63,29 @@ try {
     assert(r.code === 0 && r.out.trim() === "iop(3/107=0289700000,3/108=0289700000) opt M062X/6-31g(d) | iop(3/107=0289700000,3/108=0289700000) opt wb97xd/ChkBasis",
       `exit ${r.code} ${r.out}${r.err}`);
   });
+  check("gaussian-input-builder-7", "3c74: a 'q,m' charge line and a counterpoise line of several pairs are read (the system's pair, then the fragments'), and only the first job of an input with --Link1--", () => {
+    const atoms = "O 0.0 0.0 0.1173\nH 0.0 0.7572 -0.4692\nH 0.0 -0.7572 -0.4692\n";
+    const comma = join(tmp, "comma.com"), cp = join(tmp, "cp.com"), two = join(tmp, "two.com");
+    writeFileSync(comma, "#p sp b3lyp/6-31g(d)\n\nwater\n\n0,1\n" + atoms + "\n");
+    writeFileSync(cp, "#p sp b3lyp/6-31g(d) counterpoise=2\n\ndimer\n\n0 1 1 2 -1 2\nO(Fragment=1) 0.0 0.0 0.0\nH(Fragment=2) 0.0 0.0 1.0\n\n");
+    writeFileSync(two, "%chk=w.chk\n#p opt b3lyp/6-31g(d)\n\nwater\n\n0 1\n" + atoms + "\n--Link1--\n%chk=w.chk\n#p freq b3lyp/6-31g(d) geom=allcheck\n\n");
+    const code = ["import sys", `sys.path.insert(0, ${JSON.stringify(join(PKG, "skills", "gaussian-input-builder", "scripts"))})`,
+      "from gaussian_input import read_gaussian_input as r",
+      "for p in sys.argv[1:]:", "    g = r(p)", "    print(g.charge_mult, g.fragment_pairs, len(g.coordinates), g.post_blocks, g.link1_line)"].join("\n");
+    const res = run("python3", ["-B", "-c", code, comma, cp, two]);
+    assert(res.code === 0, `exit ${res.code} ${res.err}`);
+    const out = res.out.trim().split("\n");
+    assert(out[0] === "(0, 1) [] 3 [] None", `'0,1': ${out[0]}`);
+    assert(out[1] === "(0, 1) [(1, 2), (-1, 2)] 2 [] None", `counterpoise: ${out[1]}`);
+    assert(out[2] === "(0, 1) [] 3 [] 10", `--Link1--: ${out[2]}`);
+  });
+  check("gaussian-input-builder-8", "bc97: a basis/ECP header of several symbols, in any case or with a minus sign ('Pt I Pb 0', 'PT 0', '-C 0') is a basis block; a ModRedundant or connectivity block is not", () => {
+    const code = ["import sys", `sys.path.insert(0, ${JSON.stringify(join(PKG, "skills", "gaussian-input-builder", "scripts"))})`,
+      "from gaussian_input import contains_basis_block as c",
+      "print(c(['Pt I Pb 0\\nlanl2']), c(['PT 0\\nlanl2']), c(['-C 0\\nlanl2']), c(['C 0\\n6-31G(d)\\n****']), c(['B 1 2 S 30 0.2']), c(['1 2 1.0\\n2']))"].join("\n");
+    const r = run("python3", ["-B", "-c", code]);
+    assert(r.code === 0 && r.out.trim() === "True True True True False False", `exit ${r.code} ${r.out}${r.err}`);
+  });
 } finally {
   report();
 }

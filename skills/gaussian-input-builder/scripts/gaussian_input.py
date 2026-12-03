@@ -5,7 +5,7 @@ blocks after the coordinates, %mem/%nprocshared (resources) and an old checkpoin
 
 import re
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Tuple
 
@@ -15,6 +15,7 @@ from molio import fmt_qc  # noqa: E402
 
 COM_SUFFIXES = {".com", ".gjf", ".gau", ".inp"}
 SCRF_READ_RE = re.compile(r"scrf\s*=\s*\(([^)]*\bread\b[^)]*)\)", re.IGNORECASE)
+LINK1_RE = re.compile(r"\s*--link1--\s*", re.IGNORECASE)
 
 
 # ----------------------------- writing -----------------------------
@@ -24,14 +25,15 @@ def route_line(chunks):
     return "# " + " ".join(str(c).strip() for c in chunks if str(c).strip())
 
 
-def com_text(link0, route, title, charge, multiplicity, atoms, blocks=()):
+def com_text(link0, route, title, charge, multiplicity, atoms, blocks=(), fragment_pairs=()):
     """link0 [(key, value)] written %key=value; route a whole '#' line; atoms [(symbol, x, y, z)], positions at 8
     decimals; blocks [text], each followed by one blank line. The text ends with an empty line. title None: no
-    title, charge, multiplicity or atoms (Geom=AllCheck reads them from the checkpoint)."""
+    title, charge, multiplicity or atoms (Geom=AllCheck reads them from the checkpoint). fragment_pairs [(charge,
+    multiplicity)]: written after the system's pair on the charge line (a counterpoise or Guess=Fragment job)."""
     lines = [f"%{k}={v}" for k, v in link0]
     lines += [route, ""]
     if title is not None:
-        lines += [title, "", f"{charge} {multiplicity}"]
+        lines += [title, "", " ".join([f"{charge} {multiplicity}"] + [f"{q} {m}" for q, m in fragment_pairs])]
         lines += [f"{el:<3} {x:>16.8f} {y:>16.8f} {z:>16.8f}" for el, x, y, z in atoms]
         lines.append("")
     for block in blocks:
@@ -62,6 +64,8 @@ class GaussianInput:
     coordinates: List[str]
     post_blocks: List[str]
     raw_lines: List[str]
+    fragment_pairs: List[Tuple[int, int]] = field(default_factory=list)
+    link1_line: Optional[int] = None
 
 
 def is_gaussian_input_path(path: Path) -> bool:
@@ -77,8 +81,13 @@ def split_post_blocks(text: str) -> List[str]:
 def read_gaussian_input(path: Path) -> GaussianInput:
     """The parts of a Gaussian input: Link 0 (keys lower case), route, title, charge and multiplicity, the
     coordinate lines as written and the blocks after them; Geom=AllCheck: no title, charge or coordinates.
-    Comment lines ('!') before the route are skipped."""
-    lines = molio.read_text(str(path)).splitlines()
+    Comment lines ('!') before the route are skipped. Only the first job is read: link1_line is the index in
+    raw_lines of its '--Link1--' line (a second job), None without one. A charge line of several pairs (a
+    counterpoise or Guess=Fragment job) gives charge_mult, the whole system's pair, and fragment_pairs; its numbers
+    may be separated by commas, and an inline '!' comment is no part of it."""
+    raw = molio.read_text(str(path)).splitlines()
+    link1 = next((n for n, ln in enumerate(raw) if LINK1_RE.fullmatch(ln)), None)
+    lines = raw if link1 is None else raw[:link1]
     i = 0
     link0: Dict[str, str] = {}
     while i < len(lines) and lines[i].strip().startswith(("%", "!")):
@@ -104,25 +113,40 @@ def read_gaussian_input(path: Path) -> GaussianInput:
         i += 1
     title_lines: List[str] = []
     charge_mult: Optional[Tuple[int, int]] = None
+    pairs: List[Tuple[int, int]] = []
     coords: List[str] = []
     if has_geom_allcheck(route):
         remaining = "\n".join(lines[i:]).strip()
-        return GaussianInput(path, link0, route, title_lines, charge_mult, coords, split_post_blocks(remaining), lines)
+        return GaussianInput(path, link0, route, title_lines, charge_mult, coords, split_post_blocks(remaining), raw,
+                             pairs, link1)
     while i < len(lines) and lines[i].strip():
         title_lines.append(lines[i].rstrip())
         i += 1
     while i < len(lines) and not lines[i].strip():
         i += 1
     if i < len(lines):
-        m = re.fullmatch(r"\s*([+-]?\d+)\s+([1-9]\d*)\s*", lines[i])
-        if m:
-            charge_mult = (int(m.group(1)), int(m.group(2)))
+        found = charge_pairs(lines[i])
+        if found:
+            charge_mult, pairs = found[0], found[1:]
             i += 1
     while i < len(lines) and lines[i].strip():
         coords.append(lines[i].rstrip())
         i += 1
     remaining = "\n".join(lines[i:]).strip()
-    return GaussianInput(path, link0, route, title_lines, charge_mult, coords, split_post_blocks(remaining), lines)
+    return GaussianInput(path, link0, route, title_lines, charge_mult, coords, split_post_blocks(remaining), raw,
+                         pairs, link1)
+
+
+def charge_pairs(line: str) -> Optional[List[Tuple[int, int]]]:
+    """The (charge, multiplicity) pairs of a charge and multiplicity line, the whole system's first: 'q m', 'q,m', a
+    counterpoise or Guess=Fragment line of several pairs; an inline '!' comment aside. None for any other line."""
+    text = line.split("!", 1)[0].strip()
+    if not re.fullmatch(r"[-+]?\d+(?:\s*,\s*[-+]?\d+|\s+[-+]?\d+)*", text):
+        return None
+    v = [int(x) for x in re.split(r"\s*,\s*|\s+", text)]
+    if len(v) < 2 or len(v) % 2 or any(m < 1 for m in v[1::2]):
+        return None
+    return [(v[k], v[k + 1]) for k in range(0, len(v), 2)]
 
 
 def input_atoms(ginp: GaussianInput) -> List[Tuple[str, float, float, float]]:
@@ -251,8 +275,13 @@ def has_scrf_read_lines(blocks: Sequence[str]) -> bool:
     return any(re.search(r"\b(Eps|EpsInf|Solvent\w*)\s*=", b, re.IGNORECASE) for b in blocks)
 
 
+BASIS_HEADER = re.compile(r"^\s*-?[A-Za-z]{1,2}(?:\s+-?[A-Za-z]{1,2})*\s+0\s*$", re.MULTILINE)
+
+
 def contains_basis_block(blocks: Sequence[str]) -> bool:
-    return any("****" in b or re.search(r"^\s*[A-Z][a-z]?\s+0\s*$", b, re.MULTILINE) for b in blocks)
+    """True when a block is a basis set or ECP section: a '****' line, or a header line of element symbols ending in
+    0 ('C 0', 'C H 0', 'Pt I Pb 0', 'PT 0'; Gaussian reads symbols in any case)."""
+    return any("****" in b or BASIS_HEADER.search(b) for b in blocks)
 
 
 def extract_scrf_read_blocks(blocks: Sequence[str]) -> List[str]:
