@@ -40,6 +40,9 @@ from molio import elements  # noqa: E402
 
 SCHEMA = 1
 
+# The LAMMPS settings of each water model in data/water/ (the pair_style qdist is the model's own).
+WATER_SETTINGS = {"tip4p": "settings.lammps", "tip4p-2005": "settings_tip4p-2005.lammps"}
+
 # The SYBYL atom types of the Tripos list that are no bare element symbol. A bare element symbol in
 # its exact case (C, H, Cl, Na, ...) is a SYBYL type too. LigParGen reads each element from the type.
 SYBYL_TYPES = {"C.3", "C.2", "C.1", "C.ar", "C.cat", "N.3", "N.2", "N.1", "N.ar", "N.am", "N.pl3", "N.4",
@@ -341,13 +344,37 @@ def fragment_options(args):
             or args.bridge_radius is not None)
 
 
-def chain_ends(built_mol2):
-    """Heavy atoms carrying the two terminal H of a chain built by
-    build_polymer.py, which writes those two atoms last."""
+def chain_ends(built_mol2, monomer_mol2, head, tail):
+    """The heavy atoms carrying the two terminal H of a chain built by build_polymer.py from
+    <monomer_mol2>: in the first and in the last unit, the parent of HEAD or of TAIL that is bonded to no
+    other unit. The builder writes each unit as a block in the monomer's atom order (its residue id is
+    the unit's number) and drops only junction H, so the k-th heavy atom of a block is the monomer's
+    k-th heavy atom; HEAD and TAIL are each the terminal H or the atom it is bonded to."""
+    m_atoms, m_bonds = mol2_rows(monomer_mol2)
+    el = {a["id"]: a["type"].split(".")[0] for a in m_atoms}
+    nbr = collections.defaultdict(set)
+    for b in m_bonds:
+        nbr[b["a"]].add(b["b"])
+        nbr[b["b"]].add(b["a"])
+
+    def parent(i):
+        if el[i] != "H":
+            return i
+        return next(j for j in sorted(nbr[i]) if el[j] != "H")
+    heavy = [a["id"] for a in m_atoms if el[a["id"]] != "H"]
+    rank = [heavy.index(parent(head)), heavy.index(parent(tail))]
     atoms, bonds = mol2_rows(built_mol2)
-    last = {a["id"] for a in atoms[-2:]}
-    ends = {b["b"] for b in bonds if b["a"] in last} | {b["a"] for b in bonds if b["b"] in last}
-    return sorted(ends - last)
+    res = {a["id"]: a["resid"] for a in atoms}
+    other = collections.defaultdict(set)
+    for b in bonds:
+        if res[b["a"]] != res[b["b"]]:
+            other[b["a"]].add(res[b["b"]])
+            other[b["b"]].add(res[b["a"]])
+    ends = set()
+    for u in (min(res.values()), max(res.values())):
+        block = [a["id"] for a in atoms if res[a["id"]] == u and a["type"].split(".")[0] != "H"]
+        ends |= {block[k] for k in rank if not other[block[k]]}
+    return sorted(ends)
 
 
 def plan_standin(outdir, plan, design, struct, cfg, resname, work, ident_src, n_units):
@@ -1249,8 +1276,9 @@ def main():
         wsrc = resolve_skill_paths()["skill"] / "data" / "water"
         model = args.water_model
         outdir.mkdir(parents=True, exist_ok=True)
-        for name in (f"{model}.data", "settings.lammps"):
-            shutil.copy(wsrc / name, outdir / name)
+        shutil.copy(wsrc / f"{model}.data", outdir / f"{model}.data")
+        # each model's own settings file, delivered as settings.lammps beside its data file
+        shutil.copy(wsrc / WATER_SETTINGS[model], outdir / "settings.lammps")
         print("STATE=DONE")
         print(f"DATA={outdir / f'{model}.data'}")
         print(f"SETTINGS={outdir / 'settings.lammps'}")
@@ -1356,7 +1384,14 @@ def main():
         key = bundlemod.make_key(sanitized, poly["head"], poly["tail"],
                                  poly["regio"], plan["improper_style"],
                                  plan["charge_model"], skills_root)
-        bdir, diffs = bundlemod.find(src, key)
+        # A basis names every unit of a chain after the unit at the same place in the basis, which holds
+        # for a chain of two or more units joined head to tail. Any other chain is parameterized itself.
+        itself = ("a 1-unit chain is the monomer itself: it is parameterized as it is, without a basis"
+                  if poly["n_monomers"] == 1 else
+                  f"regio {poly['regio']}: a basis gives each unit the names and charges of the basis unit "
+                  f"at the same place, which holds for units joined head to tail (regio ht) only; the chain "
+                  f"is parameterized itself, and no stored basis is used" if poly["regio"] != "ht" else None)
+        bdir, diffs = (None, []) if itself else bundlemod.find(src, key)
 
         if bdir is not None and not args.fresh_bundle:
             # Everything this chain needs is already parameterized. No design, no
@@ -1393,21 +1428,27 @@ def main():
         # unit's typing is not contaminated by the chain ends.
         nb = basis_units(len(in_atoms))
         big_basis = (len(in_atoms) - 2) * nb + 2 > STANDIN_ABOVE
-        # a basis above the whole-molecule limit, but the requested chain fits it: LigParGen runs on the chain
-        whole_chain = big_basis and not fragment_options(args) and plan["target"]["atoms"] <= STANDIN_ABOVE
+        if itself:
+            plan.setdefault("alerts", []).append(itself)
+        # the chain itself, or a basis above the whole-molecule limit while the requested chain fits it:
+        # LigParGen runs on the chain
+        whole_chain = ((big_basis or bool(itself)) and not fragment_options(args)
+                       and plan["target"]["atoms"] <= STANDIN_ABOVE)
         if fragment_options(args):
             plan.setdefault("alerts", []).append(
-                "fragment options given: the basis is fragmented, stand-ins are not used")
-        elif big_basis and not whole_chain:
+                f"fragment options given: the {'chain' if itself else 'basis'} is fragmented, "
+                f"stand-ins are not used")
+        elif (big_basis or itself) and not whole_chain:
             design, why = step_standin(paths, target, work, logs, units=True,
-                                       ends=chain_ends(target))
+                                       ends=chain_ends(target, sanitized, poly["head"], poly["tail"]))
             if design is not None:
                 plan["polymer"] = poly
                 return plan_standin(outdir, plan, design, target, cfg, resname, work,
                                     sanitized, poly["n_monomers"])
             plan.setdefault("alerts", []).append(
-                "stand-in design failed, using the fragmented basis: " + (why[0] if why else ""))
-        if whole_chain:
+                f"stand-in design failed, using the fragmented {'chain' if itself else 'basis'}: "
+                + (why[0] if why else ""))
+        if whole_chain or itself:
             struct = target
         else:
             basis = step_polymer(paths, sanitized, dict(poly), work, logs, nb,

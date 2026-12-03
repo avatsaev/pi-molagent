@@ -255,7 +255,8 @@ PYUP
             --charge-model "$CHARGE_MODEL" --opt "$OPT" > "$LOGS/ligpargen_$S.log" 2>&1
         [ -s "$D/whole.lammps.lmp" ] \
             || fail "LigParGen produced nothing for stand-in $S - see logs/ligpargen_$S.log"
-        standin_charge "$S" "$D" || fail "$(cat "$LOGS/charge_$S.txt"). See logs/ligpargen_$S.log."
+        standin_charge "$S" "$D" || fail "$(cat "$LOGS/charge_$S.txt"). Both totals are in logs/charge_$S.txt;
+   LigParGen's own log is work/$S/.ligpargen_work/whole/whole.log."
         # LigParGen's own (cvff) impropers: the assembled file is re-compressed in that
         # form, and the requested style is applied once, to the whole structure.
         python3 "$SCRIPTS/finalize.py" "$D" --R 2 --best-available --improper-style cvff \
@@ -387,6 +388,21 @@ fi
    Read the matching logs/ligpargen_<name>.log. A fragment with no .lammps.lmp
    leaves coefficient gaps, so the run stops here rather than stitching a force
    field with holes in it."
+
+# The charges LigParGen gave each fragment add up to the formal charge LigParGen read from it (the
+# 'AUTO DETECTED CHARGE' of its own log); logs/charge_<name>.txt holds both numbers.
+if [ "$ROUTE" = "fragmented" ]; then
+    BADQ=()
+    for F in $(jq_get "' '.join(f['name'] for f in d['fragments'])"); do
+        Q=$(sed -n 's/.*AUTO DETECTED CHARGE: *\(-\{0,1\}[0-9][0-9]*\).*/\1/p' \
+            "$WORK/.ligpargen_work/$F/$F.log" 2>/dev/null | head -1)
+        python3 "$SCRIPTS/finish.py" charge "$WORK/$F.lammps.lmp" "${Q:-none}" "fragment $F" \
+            > "$LOGS/charge_$F.txt" 2>&1 \
+            || BADQ+=("$(cat "$LOGS/charge_$F.txt"). Both totals are in logs/charge_$F.txt;
+   LigParGen's own log is work/.ligpargen_work/$F/$F.log.")
+    done
+    [ "${#BADQ[@]}" -eq 0 ] || fail "$(printf '%s\n' "${BADQ[@]}")"
+fi
 
 # ── 5. finalize ─────────────────────────────────────────────────────────────
 echo ""

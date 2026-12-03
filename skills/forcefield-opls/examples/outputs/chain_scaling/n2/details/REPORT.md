@@ -2,7 +2,7 @@
 
 **STATE: DONE** — final.lmp passed every check (charge leftover spread on the user's request)
 
-Generated 2026-12-03 00:16 UTC by the `forcefield-opls` skill.
+Generated 2026-12-03 02:14 UTC by the `forcefield-opls` skill.
 
 ## What was asked for
 
@@ -24,7 +24,7 @@ Generated 2026-12-03 00:16 UTC by the `forcefield-opls` skill.
 | stand-in | units | atoms | real side chains | LigParGen output |
 |---|---|---:|---|---|
 | S1 | 1 | 158 | C20, C23, C101, C104 | assembled in, intermediate removed |
-| S2 | 1-2 | 73 | none | assembled in, intermediate removed |
+| S2 | 1-2 | 146 | none | assembled in, intermediate removed |
 
 ## Net formal charge
 
@@ -42,7 +42,7 @@ VERDICT: PASS
   masses                    ok    no isotope-rounded values
   charges: charges present  ok    314 of 314 atoms carry a charge
   charges: molecule totals  ok    all 1 molecule(s) add up to a whole number within 0.001 e
-  charges: system total     ok    the whole system carries +0.0000 e (expected 0 e)
+  charges: system total     ok    the whole system carries -0.0000 e (expected 0 e)
   charges: signs            ok    154 H positive, 4 O negative, 4 F negative
   no missed instances       ok    no MISSES file
   box contains atoms        ok    all atoms inside the declared box
@@ -53,7 +53,7 @@ VERDICT: PASS
 ## Charge leftover spread on the user's request
 
 ```
-SPREAD  atoms 1-314 (314 atoms): total -0.1167 e -> 0 e, +0.000372 e added to every atom
+SPREAD  atoms 1-314 (314 atoms): total -0.1391 e -> 0 e, +0.000443 e added to every atom
 SPREAD  written: <OUTDIR>/work/final.lmp, <OUTDIR>/work/final.mol2
 ```
 
@@ -75,32 +75,32 @@ Its coefficients are for pair_style lj/cut/coul/long, bond_style harmonic, angle
 
 ## Logs
 
-- `<OUTDIR>/details/logs/assemble.log` (522 B)
-- `<OUTDIR>/details/logs/carve.log` (67 B)
+- `<OUTDIR>/details/logs/assemble.log` (516 B)
+- `<OUTDIR>/details/logs/carve.log` (68 B)
 - `<OUTDIR>/details/logs/charge_S1.txt` (76 B)
 - `<OUTDIR>/details/logs/charge_S2.txt` (76 B)
 - `<OUTDIR>/details/logs/dedupe_imp.log` (59 B)
 - `<OUTDIR>/details/logs/expand.log` (115 B)
-- `<OUTDIR>/details/logs/finalize.log` (291 B)
-- `<OUTDIR>/details/logs/finalize_S1.log` (281 B)
-- `<OUTDIR>/details/logs/finalize_S2.log` (281 B)
+- `<OUTDIR>/details/logs/finalize.log` (285 B)
+- `<OUTDIR>/details/logs/finalize_S1.log` (275 B)
+- `<OUTDIR>/details/logs/finalize_S2.log` (275 B)
 - `<OUTDIR>/details/logs/fix_imp.log` (80 B)
 - `<OUTDIR>/details/logs/identity.txt` (230 B)
 - `<OUTDIR>/details/logs/identity_S1.txt` (230 B)
-- `<OUTDIR>/details/logs/identity_S2.txt` (155 B)
-- `<OUTDIR>/details/logs/imp_harmonic.log` (228 B)
+- `<OUTDIR>/details/logs/identity_S2.txt` (304 B)
+- `<OUTDIR>/details/logs/imp_harmonic.log` (222 B)
 - `<OUTDIR>/details/logs/job.log` (2.7 KB)
 - `<OUTDIR>/details/logs/ligpargen_S1.log` (95 B)
 - `<OUTDIR>/details/logs/ligpargen_S2.log` (95 B)
-- `<OUTDIR>/details/logs/named_mol2.log` (154 B)
-- `<OUTDIR>/details/logs/neutralize.log` (348 B)
+- `<OUTDIR>/details/logs/named_mol2.log` (148 B)
+- `<OUTDIR>/details/logs/neutralize.log` (336 B)
 - `<OUTDIR>/details/logs/polymer_build.log` (4.0 KB)
 - `<OUTDIR>/details/logs/rdkit_env.log` (0 B)
-- `<OUTDIR>/details/logs/relax_target.log` (1.9 KB)
-- `<OUTDIR>/details/logs/relax_target.plan.log` (162 B)
+- `<OUTDIR>/details/logs/relax_target.log` (1.8 KB)
+- `<OUTDIR>/details/logs/relax_target.plan.log` (156 B)
 - `<OUTDIR>/details/logs/sanitize.log` (51 B)
 - `<OUTDIR>/details/logs/skeleton.data.vmd.log` (8.8 KB)
 - `<OUTDIR>/details/logs/standin_design.log` (194 B)
 - `<OUTDIR>/details/logs/verify.log` (821 B)
-- `<OUTDIR>/details/logs/vmd.log` (153 B)
+- `<OUTDIR>/details/logs/vmd.log` (147 B)
 

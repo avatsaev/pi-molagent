@@ -805,7 +805,7 @@ def bench_main():
 
 
 # ============================================================================
-# charge: the charge total of one LigParGen output against its formal charge (each stand-in)
+# charge: the charge total of one LigParGen output against its formal charge (each stand-in, each fragment)
 # ============================================================================
 
 def charge_main():
@@ -816,7 +816,7 @@ def charge_main():
     try:
         q = int(formal)
     except ValueError:
-        print(f"{label}: no formal charge to compare its charges with (identity check: '{formal}')")
+        print(f"{label}: no formal charge to compare its charges with (given: '{formal}')")
         return 1
     try:
         total = sum(a.q for a in lammps_full.read(path).atoms)

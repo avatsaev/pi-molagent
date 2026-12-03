@@ -35,10 +35,10 @@ Turns one molecule, or one polymer chain it builds from a monomer, into an OPLS-
    S=$MOLAGENT_PKG_ROOT/skills/forcefield-opls/scripts/opls.sh; bash $S prep <input> <outdir>
    ```
 
-   Wait for the job, then check that `status` prints `STATE=PREPARED`.
+   Wait for the job, at most 20 minutes, then check that `status` prints `STATE=PREPARED`.
 
    ```bash
-   S=$MOLAGENT_PKG_ROOT/skills/forcefield-opls/scripts/opls.sh; while squeue -h -j <job_id> | grep -q .; do sleep 30; done; bash $S status <outdir>
+   S=$MOLAGENT_PKG_ROOT/skills/forcefield-opls/scripts/opls.sh; for _ in $(seq 40); do squeue -h -j <job_id> | grep -q . || break; sleep 30; done; bash $S status <outdir>
    ```
 
 3. Plan. It runs here in seconds (a long chain longer: 94 s for the 1152-atom PTB7-Th 10-mer on a compute node), decides the route and every value, and submits nothing. Pass the original input, also after `prep`. Ask for the improper style as: "Which improper style should the force field use: cvff, as LigParGen gives it, or harmonic, with K = 86.6 (136.4 when one of the four atoms is O) and χ0 = 0?" and wait for the answer. A polymer adds `--head <head> --tail <tail> --n-monomers <n>`; ask for HEAD and TAIL as: "Give HEAD and TAIL as two 1-based atom ids of this monomer: the terminal H at each polymerization site, or the atom it is bonded to.", and for the chain length as: "How many repeat units should the chain have?", and wait for the answers.
@@ -53,10 +53,10 @@ Turns one molecule, or one polymer chain it builds from a monomer, into an OPLS-
    S=$MOLAGENT_PKG_ROOT/skills/forcefield-opls/scripts/opls.sh; bash $S run <outdir>
    ```
 
-5. Wait for the job, then read the state.
+5. Wait for the job, at most 60 minutes, then read the state.
 
    ```bash
-   S=$MOLAGENT_PKG_ROOT/skills/forcefield-opls/scripts/opls.sh; while squeue -h -j <job_id> | grep -q .; do sleep 30; done; bash $S status <outdir>
+   S=$MOLAGENT_PKG_ROOT/skills/forcefield-opls/scripts/opls.sh; for _ in $(seq 120); do squeue -h -j <job_id> | grep -q . || break; sleep 30; done; bash $S status <outdir>
    ```
 
 6. `STATE=NEEDS_DECISION`: ask the printed `NEED:` (spread a charge leftover of at most 0.5 e evenly) with ask_user_question, options yes and no. On yes:
@@ -86,8 +86,9 @@ The plan prints its route and the reason: WHOLE, STANDIN, FRAGMENTED, REUSE, or 
 | `neutralize` exit 13 | the run is not waiting on a charge decision: run `status` |
 | `STATE=DRY_RUN` | nothing was submitted, `runner.mode` is dry-run: report it |
 | `RUN_MODE=local` (`prep`, `run`) | the job ran here, in the foreground, and printed its log: run `status` |
-| `STATE=PREPARING` | the wait of step 2 |
-| `STATE=SUBMITTED`, `STATE=RUNNING` | step 5 |
+| `prep`: `STATE=PREPARING` | the wait of step 2 |
+| `run`: `STATE=SUBMITTED` | step 5 |
+| `status` after the wait of step 2 or 5: `STATE=PREPARING`, `STATE=SUBMITTED` or `STATE=RUNNING` | the job is still queued or running: tell the user its job id and that `opls.sh status <outdir>` reads the result once it has ended; submit nothing again |
 | `STATE=PREPARED` | step 3 |
 | `STATE=NO_PLAN` | step 2 or 3 |
 | `STATE=NO_SUCH_DIR` | check the path |
@@ -126,7 +127,7 @@ The plan prints its route and the reason: WHOLE, STANDIN, FRAGMENTED, REUSE, or 
 | `<outdir>/details/input/`, `<outdir>/details/logs/` | the structure as parameterized; every log |
 | `<outdir>/details/ligpargen/` | WHOLE route: LigParGen's own output in its ten formats |
 | `<outdir>/.job/` | `plan.json`, `PLAN.txt`, `STATE`, the job script and its log |
-| `<input_folder>/<monomer_name>.oplsff/` | a polymer's basis force field, reused for any chain length of the same HEAD, TAIL, regio and styles |
+| `<input_folder>/<monomer_name>.oplsff/` | a polymer's basis force field, reused for any chain of 2 or more units of regio ht with the same HEAD, TAIL and styles |
 | `<outdir>/tip4p.data` or `<outdir>/tip4p-2005.data`, `<outdir>/settings.lammps` | water, copied from `data/water/` |
 
 ## Limits

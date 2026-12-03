@@ -120,8 +120,8 @@ design_LEGAL_ORDERS = {'1', '2'}   # ar NOT legal as cut
 
 design_BRIDGE_HARDCAP = 150
 
-# Bridge fragments near ~190 atoms hit BOSS silent death (observed: a 184-atom
-# bridge failed silently), hence the hardcap above.
+# A bridge stops growing once it holds more than this many atoms: BOSS, inside LigParGen,
+# returns empty output for inputs of about 180 atoms and more.
 #
 # Three thresholds are kept separate — do not collapse them into one:
 #   FRAG_HARDCAP    — cut-selection gate; max keep-fragment size in atoms+caps.
@@ -129,8 +129,8 @@ design_BRIDGE_HARDCAP = 150
 #   BRIDGE_MERGE_LIMIT — merge-prevention; if union of two overlapping bridges
 #                      exceeds this, keep disjoint. Lower → smaller bridges.
 #   PREFLIGHT_HARDCAP  — written to design.json; preflight's bound on mol2 atoms
-#                      (kept+caps). Empirically must stay <= ~180 to avoid BOSS
-#                      silent death (184-atom LigParGen input = 181 mol2 + 3 dummy).
+#                      (kept+caps). It stays below the size at which BOSS returns
+#                      empty output (about 180 atoms; LigParGen adds 3 dummy atoms).
 # Overridable so a molecule that would fit the whole route can still be forced
 # down the fragmented one -- the whole-vs-fragmented regression test needs the
 # same molecule through both paths, and --force-fragment alone only skips the
@@ -495,14 +495,13 @@ def design_design_fragmented(input_mol2, atoms, adj, bonds_by_key, result,
     def pick_best_oversize(threshold=None):
         """Rank by TOTAL oversize instead of the single largest fragment.
 
-        pick_best() requires every cut to lower the maximum immediately. On a
-        symmetric chain that stops after one cut: a 40-mer splits into two equal
-        halves, and cutting either half leaves the other at the same maximum, so
-        no candidate qualifies and the search ends with fragments twice the cap.
+        pick_best() takes a cut only when it lowers the largest fragment. Once a
+        chain of equal pieces is split in two halves, no cut does: cutting one half
+        leaves the other as large as before.
 
-        Summing how far every fragment exceeds the target instead lets a cut that
-        fixes one half be accepted while the other is still large, and the next
-        iteration deals with that one. Same candidate pool, same tie-breaks.
+        Summing how far every fragment exceeds the target instead accepts a cut
+        that shrinks one half while the other is still large, and the next pass
+        takes the other one. Same candidate pool, same tie-breaks.
         """
         t = target_hi if threshold is None else threshold
 
@@ -558,12 +557,11 @@ def design_design_fragmented(input_mol2, atoms, adj, bonds_by_key, result,
     if current_max() > design_FRAG_HARDCAP:
         from itertools import combinations
         from math import comb
-        # Bound the exhaustive search. It is C(pool, K) with the fragment sizes
-        # recomputed for every combination, and the pool is the alkyl candidates
-        # plus the backbone ones. On a 40-mer of polystyrene the pool is 2927,
-        # so C(pool, 4) is 3e12 -- an hour of CPU that cannot finish, and that
-        # could not have helped anyway, since a chain that long needs far more
-        # than four cuts. Greedy has already done the work that matters.
+        # Bound the exhaustive search: it tries C(pool, K) combinations, the
+        # fragment sizes recomputed for each, and the pool holds every alkyl and
+        # backbone candidate. A K whose C(pool, K) exceeds MAX_COMBOS is skipped:
+        # a molecule with that many candidate cuts needs more than four of them,
+        # and the greedy passes above have made them.
         MAX_COMBOS = 200_000
         # Prefer backbone cuts (tier 3) for inter-monomer cleavage.
         best_combo = None

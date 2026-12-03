@@ -10,7 +10,7 @@ bash "$S" run <outdir>
 bash "$S" neutralize <outdir>                                        # runs that ended NEEDS_DECISION
 ```
 
-Each folder keeps `final.lmp`, `details/final.mol2` and `details/REPORT.md` of its run, and `prep.json` for the pdb input; paths are written as `<OUTDIR>`, `$MOLAGENT_PKG_ROOT` and `$HOME`. `above_the_limit/273_atoms` and `whole_vs_fragmented_y6` keep `final.lmp` and `details/final.mol2` only. The inputs are in `inputs/`.
+Each folder keeps `final.lmp`, `details/final.mol2` and `details/REPORT.md` of its run, and `prep.json` for the pdb input; paths are written as `<OUTDIR>`, `$MOLAGENT_PKG_ROOT` and `$HOME`. The inputs are in `inputs/`.
 
 | folder | input | options | route | leftover spread |
 |---|---|---|---|---|
@@ -20,15 +20,14 @@ Each folder keeps `final.lmp`, `details/final.mol2` and `details/REPORT.md` of i
 | `improper_styles/cvff` | `pm6.mol2` | `--improper-style cvff` | WHOLE | — |
 | `input_formats/from_mol2` | `pm6.mol2` | — | WHOLE | — |
 | `input_formats/from_pdb` | `inputs/pm6_derived.pdb` | `prep`, then `--confirm-perceived` | WHOLE | — |
-| `chain_scaling/n1` | `pm6.mol2` | `--head 106 --tail 1 --n-monomers 1` | STANDIN: 158 atoms | — |
-| `chain_scaling/n2` | `pm6.mol2` | `--n-monomers 2`, 314 atoms | STANDIN: 158, 73 atoms | −0.1167 e |
-| `chain_scaling/n3` | `pm6.mol2` | `--n-monomers 3`, 470 atoms | STANDIN: 158, 146 atoms | −0.1841 e |
+| `chain_scaling/n1` | `pm6.mol2` | `--head 106 --tail 1 --n-monomers 1` | WHOLE: 158 atoms | — |
+| `chain_scaling/n2` | `pm6.mol2` | `--n-monomers 2`, 314 atoms | STANDIN: 158, 146 atoms | −0.1391 e |
 | `chain_scaling/n5` | `pm6.mol2` | `--n-monomers 5`, 782 atoms | STANDIN: 158, 146 atoms | +0.1367 e |
 | `above_the_limit/208_atoms` | `bo.mol2`, 208 atoms | — | FRAGMENTED, bridge radius 8: 142, 35, 35, 172, 172 atoms | −0.0301 e |
 | `above_the_limit/244_atoms` | `IEICO-4F.mol2`, 244 atoms | — | FRAGMENTED, several bridges: 140, 54, 54, 173, 170 atoms | −0.1378 e |
 | `above_the_limit/273_atoms` | `SF-PDI2.mol2`, 273 atoms | — | FRAGMENTED, bridge radius 4: 118, 157, 153 atoms | −0.0770 e |
 | `whole_vs_fragmented_y6/whole` | `y6.mol2`, 187 atoms | — | WHOLE | — |
-| `whole_vs_fragmented_y6/fragmented` | `y6.mol2` | `--max-fragment-atoms 160` | FRAGMENTED, bridge radius 8: 157, 32, 169 atoms | — |
+| `whole_vs_fragmented_y6/fragmented` | `y6.mol2` | `--force-fragment --max-fragment-atoms 160` | FRAGMENTED, bridge radius 8: 157, 32, 169 atoms | −0.0036 e |
 
 Every `final.lmp` passes the verification shown in its `REPORT.md`.
 
@@ -37,7 +36,7 @@ Every `final.lmp` passes the verification shown in its `REPORT.md`.
 | comparison | result |
 |---|---|
 | whole vs fragmented route | every atom, bond, angle, dihedral and improper instance has the same parameters (`TOTAL_INSTANCE_MISMATCHES=0` from `scripts/finish.py bench`, pm6 and y6); charges differ by up to 0.05 e, as they are computed per fragment; single points with `whole_vs_fragmented/sp.in` (`lmp -in sp.in -var datafile <final.lmp> -var logtag <tag>`) differ in E_coul only: pm6 9.78154653 vs 9.36447482, y6 10.70694323 vs 10.45488533 kcal/mol |
-| chain length 1, 2, 3, 5 | the same coefficient sets as the whole run of the monomer: 24 atom, 41 bond, 82 angle, 141 dihedral, 22 improper types |
+| chain length 1, 2, 5 | the same coefficient sets as the whole run of the monomer: 24 atom, 41 bond, 82 angle, 141 dihedral, 22 improper types |
 | mol2 vs pdb input | the same atoms, types, charges, coefficients, bonds, angles and dihedrals; the coordinates and the box agree to the pdb's 3 decimals; 12 of the 36 impropers list their three outer atoms in another order; the type names start with `PM_` and `IN_`; OpenBabel perceived the pdb's bond orders, the user confirmed them with `--confirm-perceived`, and `prep.json` records `"bond_orders": "perceived"` |
 | `cvff` vs `harmonic` impropers | `cvff` keeps LigParGen's K, d, n; `harmonic` sets K = 86.6, or 136.4 when one of the four atoms is O, and χ0 = 0; 22 improper types each |
 
