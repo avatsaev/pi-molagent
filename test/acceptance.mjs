@@ -545,7 +545,7 @@ check("A18", "forcefield-opls is the only user-facing OPLS entry point", () => {
   return `both old skills marked INTERNAL and redirected; new SKILL.md is ${lines} lines`;
 });
 
-check("A19", "improper style is asked, never defaulted", () => {
+check("A19", "the improper style is cvff unless one is given; cvff and harmonic are accepted", () => {
   const cfgDir = mkdtempSync(join(tmpdir(), "molagent-imp-cfg-"));
   writeFileSync(join(cfgDir, "molagent.json"), JSON.stringify({
     runner: { mode: "slurm", slurm: { default_partition: "standard" } } }));
@@ -554,21 +554,12 @@ check("A19", "improper style is asked, never defaulted", () => {
                 MOLAGENT_EFFECTIVE_CONFIG: join(cfgDir, "molagent.json") };
   const input = join(PKG, "skills/forcefield-opls/examples/inputs/pm6.mol2");
 
-  // LigParGen emits cvff; 09b_finalize.sh's own default silently rewrites them
-  // to harmonic with different constants. That is a physics choice, so the plan
-  // must stop rather than pick.
-  let rc = 0, output = "";
-  try { output = execFileSync("python3", [join(FFS, "opls_plan.py"), input, join(out, "d")],
-                              { env, encoding: "utf8" }); }
-  catch (e) { rc = e.status; output = e.stdout || ""; }
-  assert(rc === 10, `expected NEEDS_INPUT (10), got ${rc}`);
-  assert(/improper style/i.test(output), "the question does not name the improper style");
-  for (const must of ["cvff", "harmonic", "86.6", "136.4"])
-    assert(output.includes(must), `the question omits ${must}`);
-  assert(!existsSync(join(out, "d", "work", "design.json")),
-         "the question was asked but work was done anyway");
+  // cvff unless the user names harmonic
+  execFileSync("python3", [join(FFS, "opls_plan.py"), input, join(out, "d")], { env, encoding: "utf8" });
+  const pd = JSON.parse(readFileSync(join(out, "d", ".job", "plan.json"), "utf8"));
+  assert(pd.improper_style === "cvff", `the default is not cvff: ${pd.improper_style}`);
 
-  // and it must be accepted when given
+  // and each option is accepted when given
   for (const style of ["cvff", "harmonic"]) {
     execFileSync("python3", [join(FFS, "opls_plan.py"), input, join(out, style),
                              "--improper-style", style], { env, encoding: "utf8" });
@@ -577,7 +568,7 @@ check("A19", "improper style is asked, never defaulted", () => {
   }
   rmSync(cfgDir, { recursive: true, force: true });
   rmSync(out, { recursive: true, force: true });
-  return "no default; both styles accepted; K values shown for each";
+  return "cvff by default; cvff and harmonic accepted";
 });
 
 check("A20", "whole and fragmented routes produce the same force field", () => {
@@ -1210,11 +1201,11 @@ check("A39", "a molecule with no impropers is not asked which improper style", (
   assert(pl.improper_style === "none", `expected style "none", got ${pl.improper_style}`);
   assert(pl.impropers === 0, `expected 0 impropers, got ${pl.impropers}`);
 
-  // A molecule that does have impropers must still be asked.
+  // A molecule that does have impropers gets the default, cvff.
   r = runPlanRaw(env, [join(PKG, "skills/forcefield-opls/examples/inputs/pm6.mol2"),
                        join(out, "p")]);
-  assert(r.rc === 10 && /improper style/i.test(r.out),
-         "a molecule with impropers was not asked");
+  assert(r.rc === 0 && JSON.parse(readFileSync(join(out, "p", ".job", "plan.json"), "utf8")).improper_style === "cvff",
+         "a molecule with impropers did not get cvff");
 
   // The gate must not demand sections a molecule cannot have, and must not let a
   // lost section pass as "this molecule has none".
@@ -1224,7 +1215,7 @@ check("A39", "a molecule with no impropers is not asked which improper style", (
          "nothing cross-checks the improper count against the topology");
   rmSync(cfgDir, { recursive: true, force: true });
   rmSync(out, { recursive: true, force: true });
-  return "methane plans silently with style none; pm6 still asked; sections follow the molecule";
+  return "methane plans silently with style none; pm6 gets cvff; sections follow the molecule";
 });
 
 check("A40", "a chain the skill built is relaxed; one the user supplied is not", () => {
