@@ -1,8 +1,8 @@
 // forcefield-opls: one check per fixed problem of its scripts (the problem id is in each description).
-import { writeFileSync, readFileSync, existsSync, mkdirSync, rmSync, copyFileSync, readdirSync } from "node:fs";
+import { writeFileSync, readFileSync, existsSync, mkdirSync, rmSync, copyFileSync, readdirSync, symlinkSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
-import { PKG, check, assert, run, tempDir, report } from "../lib.mjs";
+import { PKG, check, assert, run, tempDir, report, readMol2, dist } from "../lib.mjs";
 import "./engine.mjs";
 import "./ligpargen.mjs";
 
@@ -145,7 +145,7 @@ try {
     };
     const r1 = stage("v_good", good);
     assert(r1.code === 0 && /VERDICT: PASS/.test(r1.out), `good file: exit ${r1.code}\n${r1.out}${r1.err}`);
-    const cut = good.replace(/^ 1 1 19 0\.184315 10\.489200 -1\.363820 2\.851070 .*$/m, " 1 1 19 0.184315 10.489200");
+    const cut = good.replace(/^(\s*1 1 19 0\.184315 10\.4892\d*) -1\.36382\d* 2\.85107\d* .*$/m, (_, five) => five);
     assert(cut !== good, "the example's first Atoms line changed; update this check");
     const r2 = stage("v_cut", cut);
     assert(r2.code !== 0 && /final\.lmp reads as atom_style full\s+FAIL\s+Atoms line with 5 values/.test(r2.out),
@@ -177,7 +177,7 @@ try {
   check("forcefield-opls-10", "94fc: the charge-leftover NEED of a chain built from a stored basis names the basis as its source", () => {
     const ex = join(PKG, "skills", "forcefield-opls", "examples", "outputs", "whole_vs_fragmented", "whole", "final.lmp");
     const good = readFileSync(ex, "utf8");
-    const plus = good.replace(/^ 1 1 19 0\.184315 /m, " 1 1 19 0.284315 ");   // atom 1 +0.1 e: a leftover of +0.1 e
+    const plus = good.replace(/^(\s*1 1 19 )0\.184315 /m, (_, head) => `${head}0.284315 `);   // atom 1 +0.1 e: a leftover of +0.1 e
     assert(plus !== good, "the example's first Atoms line changed; update this check");
     const dir = join(tmp, "v94fc");
     for (const d of [".job", "work"]) mkdirSync(join(dir, d), { recursive: true });
@@ -530,18 +530,165 @@ try {
     const sizes = (((r.plan || {}).fragments) || []).map(f => f.atoms).sort((x, y) => x - y).join(", ");
     assert(r.code === 0 && r.plan.route === "fragmented" && sizes === "32, 157, 169", `options ${opts.join(" ")}: fragments ${sizes}\n${tail(r)}`);
   });
-  check("forcefield-opls-30", "dce0: the chain examples are those whose README command finishes, n1, n2 and n5, each with its files; n3, whose stand-in S2 LigParGen charged +6 e twice, is not shipped", () => {
+  check("forcefield-opls-30", "dce0, 7f37: the chain examples are those whose README command finishes, n1, n2, n3 and n5, each with its files and a DONE report; n3 is back since its stand-ins are cut from the chain as built", () => {
     const EX = join(PKG, "skills", "forcefield-opls", "examples");
     const md = readFileSync(join(EX, "README.md"), "utf8");
     const rows = md.split("\n").filter(l => l.startsWith("| `chain_scaling/")).map(l => l.split("`")[1]);
-    assert(rows.join(" ") === "chain_scaling/n1 chain_scaling/n2 chain_scaling/n5", `README chain rows: ${rows.join(" ")}`);
-    for (const n of ["n1", "n2", "n5"]) {
+    assert(rows.join(" ") === "chain_scaling/n1 chain_scaling/n2 chain_scaling/n3 chain_scaling/n5", `README chain rows: ${rows.join(" ")}`);
+    for (const n of ["n1", "n2", "n3", "n5"]) {
       for (const f of ["final.lmp", "details/final.mol2", "details/REPORT.md"]) {
         assert(existsSync(join(EX, "outputs", "chain_scaling", n, f)), `chain_scaling/${n}/${f} is missing`);
       }
+      assert(/^\*\*STATE: DONE\*\*/m.test(readFileSync(join(EX, "outputs", "chain_scaling", n, "details", "REPORT.md"), "utf8")),
+             `chain_scaling/${n}: its REPORT.md is not of a DONE run`);
     }
-    assert(!existsSync(join(EX, "outputs", "chain_scaling", "n3")) && /^\| chain length 1, 2, 5 \|/m.test(md),
-           "chain_scaling/n3 is still shipped, or the comparison row does not name the chain lengths 1, 2, 5");
+    assert(/^\| chain length 1, 2, 3, 5 \|/m.test(md), "the comparison row does not name the chain lengths 1, 2, 3, 5");
+  });
+  // the rows of the Impropers section of a LAMMPS data file, each as its four atom ids
+  const improperRows = (path) => {
+    const L = readFileSync(path, "utf8").split("\n");
+    const at = L.findIndex(l => /^Impropers\b/.test(l.trim()));
+    const out = [];
+    for (const l of L.slice(at + 1)) {
+      const f = l.trim().split(/\s+/);
+      if (!l.trim()) { if (out.length) break; continue; }
+      if (f.length < 6 || !f.slice(0, 6).every(x => /^\d+$/.test(x))) break;
+      out.push(f.slice(2, 6).map(Number));
+    }
+    return at < 0 ? [] : out;
+  };
+  check("forcefield-opls-31", "aef5: every improper is written as its centre atom, then its three outer atoms in ascending atom id, whatever order the input lists them in; the mol2 and pdb examples write the same impropers", () => {
+    const dir = join(tmp, "aef5");
+    mkdirSync(dir);
+    const m2 = join(dir, "ethylene.mol2");
+    writeFileSync(m2, ["@<TRIPOS>MOLECULE", "ethylene", " 6 5 1 0 0", "SMALL", "NO_CHARGES", "", "@<TRIPOS>ATOM",
+      "1 C1 0.0000 0.0000 0.0000 C.2 1 ETH 0.0000", "2 C2 1.3300 0.0000 0.0000 C.2 1 ETH 0.0000",
+      "3 H3 -0.5700 0.9300 0.0000 H 1 ETH 0.0000", "4 H4 -0.5700 -0.9300 0.0000 H 1 ETH 0.0000",
+      "5 H5 1.9000 0.9300 0.0000 H 1 ETH 0.0000", "6 H6 1.9000 -0.9300 0.0000 H 1 ETH 0.0000",
+      "@<TRIPOS>BOND", "1 1 2 2", "2 1 3 1", "3 1 4 1", "4 2 5 1", "5 2 6 1", ""].join("\n"));
+    const lmp = (imps) => ["LAMMPS data file", "", " 6 atoms", " 2 impropers", " 2 atom types", " 1 improper types", "",
+      " -5 5 xlo xhi", " -5 5 ylo yhi", " -5 5 zlo zhi", "", "Masses", "", "1 12.011", "2 1.008", "", "Atoms", "",
+      "1 1 1 -0.2 0.0000 0.0000 0.0000", "2 1 1 -0.2 1.3300 0.0000 0.0000", "3 1 2 0.1 -0.5700 0.9300 0.0000",
+      "4 1 2 0.1 -0.5700 -0.9300 0.0000", "5 1 2 0.1 1.9000 0.9300 0.0000", "6 1 2 0.1 1.9000 -0.9300 0.0000", "",
+      "Impropers", "", ...imps, ""].join("\n");
+    const got = [];
+    for (const [k, imps] of [["a", ["1 1 4 1 2 3", "2 1 2 6 5 1"]], ["b", ["1 1 3 1 4 2", "2 1 5 2 1 6"]]]) {
+      writeFileSync(join(dir, `${k}.lmp`), lmp(imps));
+      const r = run("python3", ["-c", "import sys; sys.path.insert(0, sys.argv[1]); import ff_steps\n"
+        + "sys.argv = ['17_fix_improper_centers.py'] + sys.argv[2:]\nff_steps.STEPS['17_fix_improper_centers.py']()",
+        SCRIPTS, m2, join(dir, `${k}.lmp`), join(dir, `${k}.out.lmp`)], env);
+      assert(r.code === 0, `the improper step on ${k}.lmp: exit ${r.code}\n${(r.out + r.err).slice(-300)}`);
+      got.push(improperRows(join(dir, `${k}.out.lmp`)).map(x => x.join(" ")).join("; "));
+    }
+    assert(got[0] === "1 2 3 4; 2 1 5 6" && got[1] === got[0], `impropers written: ${got.join(" | ")}`);
+    const EXO = join(PKG, "skills", "forcefield-opls", "examples", "outputs", "input_formats");
+    const [a, b] = ["from_mol2", "from_pdb"].map(n => improperRows(join(EXO, n, "final.lmp")));
+    const bad = a.concat(b).filter(x => !(x[1] < x[2] && x[2] < x[3]));
+    assert(a.length === 36 && JSON.stringify(a) === JSON.stringify(b) && bad.length === 0,
+           `input_formats: ${a.length} and ${b.length} impropers, ${a.filter((x, i) => JSON.stringify(x) !== JSON.stringify(b[i])).length} differ, ${bad.length} not ascending`);
+  });
+  check("forcefield-opls-32", "7f37: the stand-ins of a chain are cut from the chain as built, before the job relaxes it for final.lmp; a stand-in holding a pair of atoms closer than a bond stops at its identity check, with its own message", () => {
+    const dir = join(tmp, "7f37");
+    mkdirSync(dir);
+    const mono = alkane(join(dir, "c33.mol2"), 33);
+    const r = plan(mono, "--head", "100", "--tail", "101", "--n-monomers", "3");
+    assert(r.code === 0 && r.plan && r.plan.route === "standin", tail(r));
+    // the job of a chain the plan relaxes, from a copy of the scripts without lammps-run beside them: the relaxation fails
+    const pj = join(r.dir, ".job", "plan.json");
+    const p = JSON.parse(readFileSync(pj, "utf8"));
+    p.relax = { target: 1, worst: 0.5, pairs: [] };
+    writeFileSync(pj, JSON.stringify(p, null, 2));
+    const lone = join(dir, "pkg", "skills", "forcefield-opls");
+    mkdirSync(lone, { recursive: true });
+    symlinkSync(SCRIPTS, join(lone, "scripts"));
+    const built = p.target.path;
+    const j = bashBlock(`bash ${join(lone, "scripts", "opls_job.sh")} ${r.dir}`);
+    assert(j.code === 1 && j.out.includes(`[1/5] carving the stand-ins from ${built}`)
+           && /FAILED: could not relax the requested chain before assembling/.test(j.out), `the job: exit ${j.code}\n${j.out.slice(-600)}`);
+    const s1 = join(r.dir, "work", "S1.mol2");
+    assert(existsSync(s1), "no stand-in was cut before the relaxation");
+    const info = JSON.parse(readFileSync(join(r.dir, "work", "S1_info.json"), "utf8"));
+    const B = Object.fromEntries(readMol2(built).atoms.map(x => [x.id, x]));
+    const kept = readMol2(s1).atoms.filter(x => info.atom_map[String(x.id)] && !info.atom_map[String(x.id)][1]);
+    const off = kept.filter(x => dist(x, B[info.atom_map[String(x.id)][0]]) > 1e-3);
+    assert(kept.length > 0 && off.length === 0, `S1: ${kept.length} atoms of the chain, ${off.length} not at the chain's coordinates`);
+    // the identity check's stop on a pair of atoms closer than a bond
+    const job = readFileSync(join(SCRIPTS, "opls_job.sh"), "utf8");
+    const at = job.indexOf("standin_contacts() {");
+    assert(at >= 0, "opls_job.sh has no contact check of the stand-ins");
+    const fn = job.slice(at, job.indexOf("\n    }\n", at) + 6);
+    const loop = job.slice(job.indexOf("for S in $(jq_get"), job.indexOf("[3/5] assembling"));
+    assert(/MSG=\$\(standin_contacts "\$S" "\$D\/whole\.mol2"\) \|\| fail "\$MSG"/.test(loop)
+           && loop.indexOf("identity.py") < loop.indexOf("standin_contacts") && loop.indexOf("standin_contacts") < loop.indexOf("parameterize.sh"),
+           "the stand-in loop does not run the contact check after identity.py and before LigParGen");
+    const ethane = (h7) => ["@<TRIPOS>MOLECULE", "S2", ` ${h7 ? 9 : 8} ${h7 ? 8 : 7} 1 0 0`, "SMALL", "NO_CHARGES", "", "@<TRIPOS>ATOM",
+      "1 C1 0.0000 0.0000 0.0000 C.3 1 RES 0.0000", "2 C2 1.5300 0.0000 0.0000 C.3 1 RES 0.0000",
+      "3 H3 -0.3600 1.0300 0.0000 H 1 RES 0.0000", "4 H4 -0.3600 -0.5100 0.8900 H 1 RES 0.0000",
+      "5 H5 -0.3600 -0.5100 -0.8900 H 1 RES 0.0000", "6 H6 1.8900 -1.0300 0.0000 H 1 RES 0.0000",
+      "7 H7 1.8900 0.5100 0.8900 H 1 RES 0.0000", "8 H8 1.8900 0.5100 -0.8900 H 1 RES 0.0000",
+      ...(h7 ? ["9 H9 -0.3600 1.0300 0.4000 H 1 RES 0.0000"] : []),
+      "@<TRIPOS>BOND", "1 1 2 1", "2 1 3 1", "3 1 4 1", "4 1 5 1", "5 2 6 1", "6 2 7 1", "7 2 8 1", ...(h7 ? ["8 2 9 1"] : []), ""].join("\n");
+    mkdirSync(join(dir, "logs"));
+    const stop = (name, text) => {
+      writeFileSync(join(dir, `${name}.mol2`), text);
+      return bashBlock(`LOGS=${join(dir, "logs")}; SKILLS_ROOT=${join(PKG, "skills")}\n${fn}\nstandin_contacts ${name} ${join(dir, `${name}.mol2`)}; echo "RC=$?"`);
+    };
+    const clean = stop("S1", ethane(false));
+    assert(/^RC=0$/m.test(clean.out) && /^# contacts: 8 atoms, 0 fused/m.test(readFileSync(join(dir, "logs", "identity_S1.txt"), "utf8")),
+           `a stand-in without close pairs: ${clean.out}`);
+    const fused = stop("S2", ethane(true));
+    assert(/^RC=1$/m.test(fused.out) && /^stand-in S2, cut from the chain as built, has 1 pair\(s\) of atoms closer than a bond \(the first 3\(H\)-9\(H\) at 0\.4 A\), which LigParGen reads as bonded - see logs\/identity_S2\.txt$/m.test(fused.out),
+           `a stand-in with a pair closer than a bond: ${fused.out}`);
+  });
+  check("forcefield-opls-33", "e2da: no fragment or bridge ends at a double bond: the plan of IEICO-4F, whose old design cut its C92=C93, cuts single bonds only, and every fragment it carves has an even electron count", () => {
+    const r = plan("IEICO-4F.mol2");
+    assert(r.code === 0 && r.plan && r.plan.route === "fragmented", tail(r));
+    const parent = readMol2(join(IN, "IEICO-4F.mol2"));
+    const order = new Map(parent.bonds.map(b => [[b.a, b.b].sort((x, y) => x - y).join("-"), b.order]));
+    const design = JSON.parse(readFileSync(join(r.dir, "work", "design.json"), "utf8"));
+    const cuts = design.fragments.flatMap(f => f.cuts.map(c => [c.a, c.b].sort((x, y) => x - y).join("-")));
+    const notSingle = [...new Set(cuts)].filter(k => order.get(k) !== "1");
+    assert(cuts.length > 0 && notSingle.length === 0, `cuts at bonds of order other than 1: ${notSingle.map(k => `${k} (${order.get(k)})`).join(", ")}`);
+    const VAL = { H: 1, C: 4, N: 5, O: 6, F: 7, S: 6, Cl: 7, Br: 7 };
+    const odd = [];
+    for (const f of design.fragments) {
+      const m = readMol2(join(r.dir, "work", `${f.name}.mol2`));
+      const e = m.atoms.reduce((s, x) => s + (VAL[x.type.split(".")[0]] ?? NaN), 0);
+      if (!(m.atoms.length > 0 && e % 2 === 0)) odd.push(`${f.name} ${e}`);
+    }
+    assert(odd.length === 0, `fragments with an odd electron count: ${odd.join(", ")}`);
+  });
+  check("forcefield-opls-34", "5588: the plan's sanitize step leaves a carboxylate's two O.co2 as written, so a glycine zwitterion mol2 keeps its zwitterion; an ester's O.co2 still become O.2 and O.3", () => {
+    const dir = join(tmp, "5588");
+    mkdirSync(dir);
+    const gly = join(dir, "glycine_zw.mol2");
+    const glyText = ["@<TRIPOS>MOLECULE", "glycine_zw", " 10 9 1 0 0", "SMALL", "NO_CHARGES", "", "@<TRIPOS>ATOM",
+      "1 N -0.5200 -1.3900 0.0000 N.4 1 GLY 0.0000", "2 CA 0.0000 0.0000 0.0000 C.3 1 GLY 0.0000",
+      "3 C 1.5200 0.0000 0.0000 C.2 1 GLY 0.0000", "4 O1 2.1300 1.0900 0.0000 O.co2 1 GLY 0.0000",
+      "5 O2 2.1300 -1.0900 0.0000 O.co2 1 GLY 0.0000", "6 HA1 -0.3600 0.5200 0.8900 H 1 GLY 0.0000",
+      "7 HA2 -0.3600 0.5200 -0.8900 H 1 GLY 0.0000", "8 H1 0.2700 -2.0520 0.0000 H 1 GLY 0.0000",
+      "9 H2 -1.0960 -1.5420 0.8410 H 1 GLY 0.0000", "10 H3 -1.0960 -1.5420 -0.8410 H 1 GLY 0.0000",
+      "@<TRIPOS>BOND", "1 1 2 1", "2 2 3 1", "3 3 4 ar", "4 3 5 ar", "5 2 6 1", "6 2 7 1", "7 1 8 1", "8 1 9 1", "9 1 10 1", ""].join("\n");
+    writeFileSync(gly, glyText);
+    const ester = join(dir, "methyl_acetate.mol2");   // as Materials Studio writes an ester: both oxygens O.co2
+    writeFileSync(ester, ["@<TRIPOS>MOLECULE", "methyl_acetate", " 11 10 1 0 0", "SMALL", "NO_CHARGES", "", "@<TRIPOS>ATOM",
+      "1 C1 0.0000 0.0000 0.0000 C.3 1 MAC 0.0000", "2 C2 1.5000 0.0000 0.0000 C.2 1 MAC 0.0000",
+      "3 O3 2.1000 1.0400 0.0000 O.co2 1 MAC 0.0000", "4 O4 2.1600 -1.1700 0.0000 O.co2 1 MAC 0.0000",
+      "5 C5 3.5900 -1.1700 0.0000 C.3 1 MAC 0.0000", "6 H6 -0.3600 -1.0300 0.0000 H 1 MAC 0.0000",
+      "7 H7 -0.3600 0.5100 0.8900 H 1 MAC 0.0000", "8 H8 -0.3600 0.5100 -0.8900 H 1 MAC 0.0000",
+      "9 H9 3.9500 -2.2000 0.0000 H 1 MAC 0.0000", "10 H10 3.9500 -0.6600 0.8900 H 1 MAC 0.0000",
+      "11 H11 3.9500 -0.6600 -0.8900 H 1 MAC 0.0000",
+      "@<TRIPOS>BOND", "1 1 2 1", "2 2 3 2", "3 2 4 1", "4 4 5 1", "5 1 6 1", "6 1 7 1", "7 1 8 1", "8 5 9 1", "9 5 10 1", "10 5 11 1", ""].join("\n"));
+    const types = (path) => readMol2(path).atoms.map(x => x.type).join(" ");
+    for (const [inp, want] of [[gly, "N.4 C.3 C.2 O.co2 O.co2 H H H H H"], [ester, "C.3 C.2 O.2 O.3 C.3 H H H H H H"]]) {
+      const out = inp.replace(/\.mol2$/, ".sanitized.mol2");
+      const r = run("python3", [join(SCRIPTS, "ff_design.py"), "00_sanitize_sybyl.py", inp, out], env);
+      assert(r.code === 0 && existsSync(out) && types(out) === want, `sanitize of ${inp}: exit ${r.code}, types ${existsSync(out) ? types(out) : "-"}\n${r.err.slice(-300)}`);
+    }
+    assert(readFileSync(gly.replace(/\.mol2$/, ".sanitized.mol2"), "utf8") === glyText, "the sanitized glycine is not the file as written");
+    const pl = plan(gly);
+    const san = join(pl.dir, "work", "glycine_zw.sanitized.mol2");
+    assert(pl.code === 0 && existsSync(san) && types(san) === "N.4 C.3 C.2 O.co2 O.co2 H H H H H", `plan of the glycine mol2: ${tail(pl)}`);
   });
 } finally {
   rmSync(tmp, { recursive: true, force: true });

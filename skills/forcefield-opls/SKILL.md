@@ -120,7 +120,7 @@ The plan prints its route and the reason: WHOLE, STANDIN, FRAGMENTED, REUSE, or 
 
 | file | content |
 |---|---|
-| `<outdir>/final.lmp` | the force field, LAMMPS `atom_style full`, with coefficients for `pair_style lj/cut/coul/long`, `bond_style harmonic`, `angle_style harmonic`, `dihedral_style nharmonic` and the `improper_style` of `--improper-style` |
+| `<outdir>/final.lmp` | the force field, LAMMPS `atom_style full`, with coefficients for `pair_style lj/cut/coul/long`, `bond_style harmonic`, `angle_style harmonic`, `dihedral_style nharmonic` and the `improper_style` of `--improper-style`; each improper lists its centre atom, then the other three in ascending atom id |
 | `<outdir>/details/final.mol2` | the same atoms with chem-env atom names and the charges |
 | `<outdir>/details/final.FF.txt` | every coefficient with its chem-env type name |
 | `<outdir>/details/REPORT.md` | input, route, net formal charge, verification table, files, logs |

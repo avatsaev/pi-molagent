@@ -378,8 +378,8 @@ def chain_ends(built_mol2, monomer_mol2, head, tail):
 
 
 def plan_standin(outdir, plan, design, struct, cfg, resname, work, ident_src, n_units):
-    """Write the plan of a stand-in run. Carving waits for the job, which may
-    relax the structure first; the design is topology only."""
+    """Write the plan of a stand-in run. The job carves the stand-ins from <struct>, a chain as built, and
+    relaxes a chain with overlapping atoms for final.lmp only; the design is topology only."""
     atoms = parse_mol2_atoms(struct)
     plan["route"] = "standin"
     plan["route_reason"] = (f"{len(atoms)} atoms; {len(design['standins'])} whole-molecule "
@@ -1149,9 +1149,12 @@ def render(plan):
     if rx:
         L.append(f"  geometry       {rx['target']} overlapping pair(s) in the built chain, "
                  f"closest {rx['worst']} A")
-        L.append("                 the run relaxes it before parameterizing — atoms that")
-        L.append("                 close are read as bonded and LigParGen returns nothing")
-        if route != "standin":
+        if route == "standin":
+            L.append("                 the run cuts the stand-ins from the chain as built and")
+            L.append("                 relaxes the chain for final.lmp")
+        else:
+            L.append("                 the run relaxes it before parameterizing — atoms that")
+            L.append("                 close are read as bonded and LigParGen returns nothing")
             L.append("                 fragmentation is decided after that, on the relaxed chain")
 
     win = plan.get("bridge_window") or []

@@ -206,8 +206,15 @@ if [ "$ROUTE" = "standin" ]; then
     IMPROPER=$(jq_get "d['improper_style']")
     [ "$IMPROPER" = "none" ] && IMPROPER=cvff
     echo ""
-    relax_target_if_needed || fail "could not relax the requested chain before carving
-   the stand-ins. logs/relax_target.log has the detail."
+    # The stand-ins are cut from the structure the plan designed them on (design.json's input_mol2), for a chain
+    # the chain as built: a relaxation by lammps-run's cleanup force field sets every bond to its single-bond
+    # length, a geometry BOSS can fail on. A relaxed chain gives final.lmp and final.mol2 their coordinates only.
+    echo "[1/5] carving the stand-ins from $(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['input_mol2'])" "$WORK/design.json")"
+    python3 "$SCRIPTS/opls_plan.py" carve "$WORK/design.json" "$WORK" > "$LOGS/carve.log" 2>&1 \
+        || fail "carving the stand-ins failed - see logs/carve.log"
+    sed 's/^/      /' "$LOGS/carve.log"
+    relax_target_if_needed || fail "could not relax the requested chain before assembling
+   it from the stand-ins. logs/relax_target.log has the detail."
     python3 - "$PLAN" "$WORK/design.json" <<'PYUP'
 import json, sys
 p, d = json.load(open(sys.argv[1])), json.load(open(sys.argv[2]))
@@ -217,10 +224,6 @@ json.dump(p, open(sys.argv[1], "w"), indent=2)
 json.dump(d, open(sys.argv[2], "w"), indent=2)
 PYUP
     STRUCT=$(jq_get "d['structure']['path']")
-    echo "[1/5] carving the stand-ins from $STRUCT"
-    python3 "$SCRIPTS/opls_plan.py" carve "$WORK/design.json" "$WORK" > "$LOGS/carve.log" 2>&1 \
-        || fail "carving the stand-ins failed - see logs/carve.log"
-    sed 's/^/      /' "$LOGS/carve.log"
 
     echo "[2/5] identity check, LigParGen and finalize, per stand-in"
     . "$SCRIPTS/rdkit_env.sh"
@@ -234,6 +237,22 @@ PYUP
     printf '%s\n' "${NETQ:-unknown}" > "$JOBD/net_charge"
     echo "      net formal charge: ${NETQ:-unknown}"
     use_local_config
+    # a stand-in cut from a chain as built may hold a pair of atoms closer than a bond (lib/check_contacts.py
+    # FUSED), which LigParGen reads as bonded: the identity check of each stand-in of a chain stops on it
+    standin_contacts() {   # <name> <mol2>; the check goes into logs/identity_<name>.txt, the stop message to stdout
+        local log="$LOGS/identity_$1.txt" rc n first
+        python3 "$SKILLS_ROOT/../lib/check_contacts.py" "$2" >> "$log" 2>&1
+        rc=$?
+        [ "$rc" -eq 0 ] && return 0
+        n=$(sed -n 's/^# contacts: [0-9]* atoms, \([0-9]*\) fused.*/\1/p' "$log" | tail -1)
+        first=$(awk '$1 == "FUSED" {print $2 " at " $3 " A"; exit}' "$log")
+        if [ "$rc" -eq 1 ] && [ -n "$n" ]; then
+            echo "stand-in $1, cut from the chain as built, has $n pair(s) of atoms closer than a bond (the first $first), which LigParGen reads as bonded - see logs/identity_$1.txt"
+        else
+            echo "the contact check of stand-in $1 exited $rc - see logs/identity_$1.txt"
+        fi
+        return 1
+    }
     # the charges LigParGen gave stand-in <name> add up to its formal charge (its identity check)
     standin_charge() {   # <name> <dir>
         local q
@@ -250,6 +269,9 @@ PYUP
         echo "      $S (resname $RN)"
         python3 "$SCRIPTS/identity.py" "$D/whole.mol2" > "$LOGS/identity_$S.txt" 2>&1 \
             || fail "LigParGen does not read stand-in $S as the molecule it is - see logs/identity_$S.txt"
+        if [ "$(jq_get "d['mode']")" = "polymer" ]; then
+            MSG=$(standin_contacts "$S" "$D/whole.mol2") || fail "$MSG"
+        fi
         bash "$LIGPAR/parameterize.sh" --input "$D/whole.mol2" --molname whole \
             --resname "$RN" --formats "lammps,boss" --outdir "$D" \
             --charge-model "$CHARGE_MODEL" --opt "$OPT" > "$LOGS/ligpargen_$S.log" 2>&1

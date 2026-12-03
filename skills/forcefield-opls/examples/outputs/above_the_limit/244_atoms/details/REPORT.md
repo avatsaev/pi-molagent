@@ -2,7 +2,7 @@
 
 **STATE: DONE** — final.lmp passed every check (charge leftover spread on the user's request)
 
-Generated 2026-12-03 00:16 UTC by the `forcefield-opls` skill.
+Generated 2026-12-03 04:11 UTC by the `forcefield-opls` skill.
 
 ## What was asked for
 
@@ -24,8 +24,8 @@ Generated 2026-12-03 00:16 UTC by the `forcefield-opls` skill.
 | fragK1 | 140 | 2 | I00 | stitched in, intermediate removed |
 | fragK2 | 54 | 1 | I01 | stitched in, intermediate removed |
 | fragK3 | 54 | 1 | I02 | stitched in, intermediate removed |
-| fragM1 | 173 | 9 | I03 | stitched in, intermediate removed |
-| fragM2 | 170 | 6 | I04 | stitched in, intermediate removed |
+| fragM2 | 170 | 6 | I03 | stitched in, intermediate removed |
+| fragM3 | 145 | 6 | I04 | stitched in, intermediate removed |
 
 ## Net formal charge
 
@@ -43,7 +43,7 @@ VERDICT: PASS
   masses                    ok    no isotope-rounded values
   charges: charges present  ok    244 of 244 atoms carry a charge
   charges: molecule totals  ok    all 1 molecule(s) add up to a whole number within 0.001 e
-  charges: system total     ok    the whole system carries +0.0000 e (expected 0 e)
+  charges: system total     ok    the whole system carries -0.0000 e (expected 0 e)
   charges: signs            ok    114 H positive, 4 O negative, 4 F negative
   no missed instances       ok    no MISSES file
   box contains atoms        ok    all atoms inside the declared box
@@ -54,7 +54,7 @@ VERDICT: PASS
 ## Charge leftover spread on the user's request
 
 ```
-SPREAD  atoms 1-244 (244 atoms): total -0.1378 e -> 0 e, +0.000565 e added to every atom
+SPREAD  atoms 1-244 (244 atoms): total -0.0579 e -> 0 e, +0.000237 e added to every atom
 SPREAD  written: <OUTDIR>/work/final.lmp, <OUTDIR>/work/final.mol2
 ```
 
@@ -62,9 +62,9 @@ SPREAD  written: <OUTDIR>/work/final.lmp, <OUTDIR>/work/final.mol2
 
 | path | size | status |
 |---|---:|---|
-| `<OUTDIR>/final.lmp` | 62.0 KB | ok |
-| `<OUTDIR>/details/final.mol2` | 25.3 KB | ok |
-| `<OUTDIR>/details/final.FF.txt` | 24.6 KB | ok |
+| `<OUTDIR>/final.lmp` | 63.2 KB | ok |
+| `<OUTDIR>/details/final.mol2` | 27.1 KB | ok |
+| `<OUTDIR>/details/final.FF.txt` | 22.2 KB | ok |
 
 ### Using it
 
@@ -77,31 +77,37 @@ Its coefficients are for pair_style lj/cut/coul/long, bond_style harmonic, angle
 ## Logs
 
 - `<OUTDIR>/details/logs/carve.log` (188 B)
+- `<OUTDIR>/details/logs/charge_fragK1.txt` (80 B)
+- `<OUTDIR>/details/logs/charge_fragK2.txt` (80 B)
+- `<OUTDIR>/details/logs/charge_fragK3.txt` (80 B)
+- `<OUTDIR>/details/logs/charge_fragM2.txt` (80 B)
+- `<OUTDIR>/details/logs/charge_fragM3.txt` (80 B)
 - `<OUTDIR>/details/logs/dedupe_imp.log` (59 B)
-- `<OUTDIR>/details/logs/design.log` (694 B)
+- `<OUTDIR>/details/logs/design.log` (700 B)
 - `<OUTDIR>/details/logs/expand.log` (115 B)
-- `<OUTDIR>/details/logs/finalize.log` (1.1 KB)
-- `<OUTDIR>/details/logs/fix_imp.log` (79 B)
+- `<OUTDIR>/details/logs/finalize.log` (462 B)
+- `<OUTDIR>/details/logs/fix_imp.log` (80 B)
 - `<OUTDIR>/details/logs/fragK1.validate.log` (210 B)
 - `<OUTDIR>/details/logs/fragK2.validate.log` (298 B)
 - `<OUTDIR>/details/logs/fragK3.validate.log` (298 B)
-- `<OUTDIR>/details/logs/fragM1.validate.log` (270 B)
 - `<OUTDIR>/details/logs/fragM2.validate.log` (330 B)
-- `<OUTDIR>/details/logs/identity.txt` (3.2 KB)
-- `<OUTDIR>/details/logs/imp_harmonic.log` (228 B)
-- `<OUTDIR>/details/logs/job.log` (6.7 KB)
+- `<OUTDIR>/details/logs/fragM3.validate.log` (300 B)
+- `<OUTDIR>/details/logs/identity.txt` (314 B)
+- `<OUTDIR>/details/logs/imp_harmonic.log` (231 B)
+- `<OUTDIR>/details/logs/job.log` (3.1 KB)
 - `<OUTDIR>/details/logs/ligpargen_fragK1.log` (95 B)
 - `<OUTDIR>/details/logs/ligpargen_fragK2.log` (95 B)
 - `<OUTDIR>/details/logs/ligpargen_fragK3.log` (95 B)
-- `<OUTDIR>/details/logs/ligpargen_fragM1.log` (95 B)
 - `<OUTDIR>/details/logs/ligpargen_fragM2.log` (95 B)
-- `<OUTDIR>/details/logs/multibridge.log` (392 B)
-- `<OUTDIR>/details/logs/named_mol2.log` (154 B)
-- `<OUTDIR>/details/logs/neutralize.log` (348 B)
+- `<OUTDIR>/details/logs/ligpargen_fragM3.log` (95 B)
+- `<OUTDIR>/details/logs/multibridge.log` (505 B)
+- `<OUTDIR>/details/logs/named_mol2.log` (157 B)
+- `<OUTDIR>/details/logs/neutralize.log` (354 B)
 - `<OUTDIR>/details/logs/preflight_cuts.log` (1.8 KB)
+- `<OUTDIR>/details/logs/rdkit_env.log` (0 B)
 - `<OUTDIR>/details/logs/sanitize.log` (51 B)
-- `<OUTDIR>/details/logs/skeleton.data.vmd.log` (8.7 KB)
+- `<OUTDIR>/details/logs/skeleton.data.vmd.log` (8.8 KB)
 - `<OUTDIR>/details/logs/stitch.log` (1.5 KB)
 - `<OUTDIR>/details/logs/verify.log` (821 B)
-- `<OUTDIR>/details/logs/vmd.log` (178 B)
+- `<OUTDIR>/details/logs/vmd.log` (156 B)
 

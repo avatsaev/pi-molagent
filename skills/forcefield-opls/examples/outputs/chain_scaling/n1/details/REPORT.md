@@ -2,7 +2,7 @@
 
 **STATE: DONE** — final.lmp passed every check
 
-Generated 2026-12-03 02:14 UTC by the `forcefield-opls` skill.
+Generated 2026-12-03 04:11 UTC by the `forcefield-opls` skill.
 
 ## What was asked for
 
@@ -62,26 +62,26 @@ Its coefficients are for pair_style lj/cut/coul/long, bond_style harmonic, angle
 
 ## Logs
 
-- `<OUTDIR>/details/logs/apply_ff.log` (698 B)
+- `<OUTDIR>/details/logs/apply_ff.log` (695 B)
 - `<OUTDIR>/details/logs/carve.log` (44 B)
 - `<OUTDIR>/details/logs/dedupe_imp.log` (59 B)
 - `<OUTDIR>/details/logs/design.log` (352 B)
-- `<OUTDIR>/details/logs/export_ff.log` (316 B)
+- `<OUTDIR>/details/logs/export_ff.log` (314 B)
 - `<OUTDIR>/details/logs/final.data.vmd.log` (8.8 KB)
-- `<OUTDIR>/details/logs/finalize.log` (298 B)
-- `<OUTDIR>/details/logs/fix_charges.log` (262 B)
+- `<OUTDIR>/details/logs/finalize.log` (297 B)
+- `<OUTDIR>/details/logs/fix_charges.log` (261 B)
 - `<OUTDIR>/details/logs/fix_imp.log` (80 B)
-- `<OUTDIR>/details/logs/fix_masses.log` (153 B)
+- `<OUTDIR>/details/logs/fix_masses.log` (152 B)
 - `<OUTDIR>/details/logs/identity.txt` (230 B)
-- `<OUTDIR>/details/logs/imp_harmonic.log` (222 B)
+- `<OUTDIR>/details/logs/imp_harmonic.log` (221 B)
 - `<OUTDIR>/details/logs/job.log` (2.4 KB)
 - `<OUTDIR>/details/logs/ligpargen_whole.log` (95 B)
-- `<OUTDIR>/details/logs/named_mol2.log` (148 B)
+- `<OUTDIR>/details/logs/named_mol2.log` (147 B)
 - `<OUTDIR>/details/logs/polymer_build.log` (1.5 KB)
 - `<OUTDIR>/details/logs/preflight_cuts.log` (560 B)
 - `<OUTDIR>/details/logs/rdkit_env.log` (0 B)
 - `<OUTDIR>/details/logs/sanitize.log` (51 B)
 - `<OUTDIR>/details/logs/verify.log` (945 B)
-- `<OUTDIR>/details/logs/vmd.log` (145 B)
+- `<OUTDIR>/details/logs/vmd.log` (144 B)
 - `<OUTDIR>/details/logs/whole.validate.log` (272 B)
 

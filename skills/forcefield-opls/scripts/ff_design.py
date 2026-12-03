@@ -38,6 +38,9 @@ def sanitize_parse_mol2(path):
     return lines, atoms, [(b["id"], b["a"], b["b"], b["order"]) for b in B]
 
 def sanitize_sanitize(in_path, out_path):
+    """Materials Studio writes O.co2 on ester oxygens, which crashes RDKit: an O.co2 with one neighbour
+    becomes O.2, one with two single bonds O.3. The two O.co2 of a carboxylate (a carbon's two O.co2 that
+    have no other neighbour) stay as written."""
     lines, atoms, bonds = sanitize_parse_mol2(in_path)
 
     # Build adjacency for O atoms typed O.co2
@@ -48,9 +51,19 @@ def sanitize_sanitize(in_path, out_path):
 
     changes = []  # (atom_id, old_type, new_type, reason)
 
+    def terminal_oco2(o):
+        return atoms[o][1][5] == 'O.co2' and len(nbrs.get(o, [])) == 1
+
+    # a carboxylate: a carbon with two O.co2 that have no other neighbour; RDKit reads it as written
+    carboxylate = set()
+    for c, (_, f, _) in atoms.items():
+        ox = [x for x, _ in nbrs.get(c, []) if terminal_oco2(x)]
+        if f[5].split('.')[0] == 'C' and len(ox) == 2:
+            carboxylate |= set(ox)
+
     for aid, (li, fields, raw) in atoms.items():
         sybyl = fields[5]
-        if sybyl != 'O.co2':
+        if sybyl != 'O.co2' or aid in carboxylate:
             continue
         attached = nbrs.get(aid, [])
         if len(attached) == 1:
@@ -100,7 +113,10 @@ def sanitize_sanitize(in_path, out_path):
         sys.stderr.write(f"sanitize: {len(changes)} O.co2 atom(s) remapped:\n")
         for aid, old, new, reason in changes:
             sys.stderr.write(f"  atom {aid}: {old} -> {new}  ({reason})\n")
-    else:
+    if carboxylate:
+        sys.stderr.write(f"sanitize: {len(carboxylate)} O.co2 atom(s) of a carboxylate kept as written: "
+                         f"{' '.join(str(o) for o in sorted(carboxylate))}\n")
+    if not changes and not carboxylate:
         sys.stderr.write("sanitize: no changes needed (no O.co2 atoms found)\n")
 
 def sanitize_main():
@@ -116,7 +132,7 @@ def sanitize_main():
 
 design_FORBIDDEN_ORDERS = {'3', 'am'}
 
-design_LEGAL_ORDERS = {'1', '2'}   # ar NOT legal as cut
+design_LEGAL_ORDERS = {'1'}   # a cut is a single bond: no fragment or bridge ends at a double bond
 
 design_BRIDGE_HARDCAP = 150
 
@@ -274,17 +290,18 @@ def design_connected_without(adj, a, b):
 def design_uncappable(key, order, ring_bonds):
     """True when a bond must not become a cut: an H cap cannot stand in for it.
 
-    Aromatic, amide and triple bonds by label, plus any bond inside a ring
+    Aromatic, amide, double and triple bonds by label, plus any bond inside a ring
     whatever its label.
     """
-    return order in ('ar', 'am', '3') or key in ring_bonds
+    return order in ('ar', 'am', '2', '3') or key in ring_bonds
 
 def design_grow_bridge(u, v, adj, bonds_by_key, ring_systems, radius=8,
                 ring_bonds=frozenset()):
     """
     BFS outward from {u, v} up to `radius` bonds. If the bridge boundary
-    would terminate at a bond that cannot be capped -- aromatic, amide, triple,
-    or any ring bond -- pull the whole ring-system into the bridge instead.
+    would terminate at a bond that cannot be capped -- aromatic, amide, double,
+    triple, or any ring bond -- pull the whole ring-system into the bridge instead,
+    or the atom across the bond when it is in no ring system.
     """
     # Map atom → index of its ring system (or None)
     atom_to_sys = {}
@@ -350,7 +367,7 @@ def design_bridge_to_cuts(bridge_atoms, adj, bonds_by_key, ring_bonds=frozenset(
     parent molecule. Every bond with one endpoint inside bridge and one outside
     becomes a cut with keep='A' on the inside atom.
 
-    Fails loudly if any boundary bond is aromatic/amide/triple — grow_bridge
+    Fails loudly if any boundary bond is aromatic/amide/double/triple — grow_bridge
     should have expanded through any such bond. Hitting one here means the
     bridge hit BRIDGE_HARDCAP before closing cleanly; the cut is illegal and
     the design must be rejected rather than silently shipped to LigParGen.
@@ -361,7 +378,7 @@ def design_bridge_to_cuts(bridge_atoms, adj, bonds_by_key, ring_bonds=frozenset(
             if b in bridge_atoms:
                 continue
             order = bonds_by_key[frozenset({a, b})]['order']
-            if order in ('ar', 'am', '3'):
+            if order in ('ar', 'am', '2', '3'):
                 raise RuntimeError(
                     f'Bridge boundary hit illegal bond {a}-{b} (order={order}). '
                     f'grow_bridge could not close cleanly within BRIDGE_HARDCAP. '
@@ -547,8 +564,8 @@ def design_design_fragmented(input_mol2, atoms, adj, bonds_by_key, result,
         chosen_cuts.append(best)
 
     if not chosen_cuts and len(pool) == 0:
-        raise RuntimeError('No legal cuts found: no candidate bond (side-chain or backbone, single or '
-                           'double, outside every ring). Unfragmentable.')
+        raise RuntimeError('No legal cuts found: no candidate bond (side-chain or backbone, single, '
+                           'outside every ring). Unfragmentable.')
 
     # Fallback: greedy can get stuck in a local minimum (e.g. symmetric polymer
     # trimer where one central cut beats zero cuts but no further SINGLE cut
@@ -864,8 +881,8 @@ def preflight_main():
     all_atoms = set(atoms_by_id.keys())
 
     # Legality check for cuts
-    legal_orders = {'1', '2'}  # single + double
-    forbidden_orders = {'3', 'am'}  # triple + amide
+    legal_orders = {'1'}  # single: no fragment ends at a double bond
+    forbidden_orders = {'2', '3', 'am'}  # double, triple, amide
     bond_lookup = {}
     for bd in bonds:
         bond_lookup[frozenset({bd['a'], bd['b']})] = bd
@@ -892,7 +909,7 @@ def preflight_main():
             order = bond_lookup[key]['order']
             if order in forbidden_orders:
                 errors.append(f"[{fd['name']}] cut {c['a']}-{c['b']} is order={order} "
-                              f"(triple/amide FORBIDDEN)")
+                              f"(double/triple/amide FORBIDDEN)")
             elif order == 'ar':
                 warnings.append(f"[{fd['name']}] cut {c['a']}-{c['b']} is aromatic — "
                                 f"allowed but higher R may be needed")
@@ -1073,9 +1090,9 @@ def fragment_bfs_side(adj, start, removed_bonds):
 def fragment_caps_for_order(order):
     """How many cap H a severed bond of this order needs.
 
-    LEGAL_ORDERS in 08_auto_design.py is {'1', '2'}, so cutting a DOUBLE bond is
-    legal by design. Severing it strips two valences from the kept atom, so it
-    needs two cap hydrogens. Capping it with one leaves a trivalent carbon;
+    The designer cuts single bonds only (design_LEGAL_ORDERS in 08_auto_design.py).
+    A severed DOUBLE bond strips two valences from the kept atom, so it would
+    need two cap hydrogens. Capping it with one leaves a trivalent carbon;
     RDKit reads that as a carbocation, LigParGen parameterizes the whole
     fragment as +1, and the stitched force field then fails its charge-sum
     check. Seen on a PTB7-Th 10-mer: bridge fragJ1 came out SUM_Q=+1.0000 from a
@@ -1512,8 +1529,8 @@ def fragment_main():
 def multibridge_close_set(seed, adj, bonds_by_key, ring_systems, atoms, ring_bonds=frozenset()):
     """Expand until the boundary can legally be cut, then take the hydrogens.
 
-    A bond an H cap cannot stand in for -- aromatic, amide, triple, or any bond
-    inside a ring (08_auto_design.uncappable) -- must not end a fragment; the
+    A bond an H cap cannot stand in for -- aromatic, amide, double, triple, or any
+    bond inside a ring (08_auto_design.uncappable) -- must not end a fragment; the
     whole ring system comes in instead. Hydrogens on kept atoms belong to the
     fragment -- cutting a C-H would only cap it with another H.
     """

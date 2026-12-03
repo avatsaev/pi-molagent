@@ -2,7 +2,7 @@
 
 **STATE: DONE** — final.lmp passed every check
 
-Generated 2026-12-03 00:16 UTC by the `forcefield-opls` skill.
+Generated 2026-12-03 04:11 UTC by the `forcefield-opls` skill.
 
 ## What was asked for
 
@@ -46,8 +46,8 @@ VERDICT: PASS
 
 | path | size | status |
 |---|---:|---|
-| `<OUTDIR>/final.lmp` | 43.0 KB | ok |
-| `<OUTDIR>/details/final.mol2` | 16.5 KB | ok |
+| `<OUTDIR>/final.lmp` | 44.4 KB | ok |
+| `<OUTDIR>/details/final.mol2` | 17.6 KB | ok |
 | `<OUTDIR>/details/final.FF.txt` | 14.0 KB | ok |
 
 ### Using it
@@ -60,24 +60,24 @@ Its coefficients are for pair_style lj/cut/coul/long, bond_style harmonic, angle
 
 ## Logs
 
-- `<OUTDIR>/details/logs/apply_ff.log` (716 B)
+- `<OUTDIR>/details/logs/apply_ff.log` (722 B)
 - `<OUTDIR>/details/logs/carve.log` (44 B)
 - `<OUTDIR>/details/logs/dedupe_imp.log` (59 B)
 - `<OUTDIR>/details/logs/design.log` (359 B)
-- `<OUTDIR>/details/logs/export_ff.log` (328 B)
-- `<OUTDIR>/details/logs/final.data.vmd.log` (8.7 KB)
-- `<OUTDIR>/details/logs/finalize.log` (1.1 KB)
-- `<OUTDIR>/details/logs/fix_charges.log` (268 B)
+- `<OUTDIR>/details/logs/export_ff.log` (332 B)
+- `<OUTDIR>/details/logs/final.data.vmd.log` (8.8 KB)
+- `<OUTDIR>/details/logs/finalize.log` (296 B)
+- `<OUTDIR>/details/logs/fix_charges.log` (270 B)
 - `<OUTDIR>/details/logs/fix_imp.log` (80 B)
-- `<OUTDIR>/details/logs/fix_masses.log` (159 B)
+- `<OUTDIR>/details/logs/fix_masses.log` (161 B)
 - `<OUTDIR>/details/logs/identity.txt` (2.2 KB)
-- `<OUTDIR>/details/logs/imp_harmonic.log` (228 B)
+- `<OUTDIR>/details/logs/imp_harmonic.log` (230 B)
 - `<OUTDIR>/details/logs/job.log` (5.4 KB)
 - `<OUTDIR>/details/logs/ligpargen_whole.log` (95 B)
-- `<OUTDIR>/details/logs/named_mol2.log` (154 B)
+- `<OUTDIR>/details/logs/named_mol2.log` (156 B)
 - `<OUTDIR>/details/logs/preflight_cuts.log` (561 B)
 - `<OUTDIR>/details/logs/sanitize.log` (51 B)
 - `<OUTDIR>/details/logs/verify.log` (945 B)
-- `<OUTDIR>/details/logs/vmd.log` (0 B)
+- `<OUTDIR>/details/logs/vmd.log` (153 B)
 - `<OUTDIR>/details/logs/whole.validate.log` (272 B)
 
