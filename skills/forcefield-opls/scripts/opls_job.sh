@@ -207,8 +207,8 @@ if [ "$ROUTE" = "standin" ]; then
     [ "$IMPROPER" = "none" ] && IMPROPER=cvff
     echo ""
     # The stand-ins are cut from the structure the plan designed them on (design.json's input_mol2), for a chain
-    # the chain as built: a relaxation by lammps-run's cleanup force field sets every bond to its single-bond
-    # length, a geometry BOSS can fail on. A relaxed chain gives final.lmp and final.mol2 their coordinates only.
+    # the chain as built, so LigParGen parameterizes them at the built geometry. A chain the job relaxes (lammps-run's
+    # generic cleanup field) gives final.lmp and final.mol2 their coordinates only.
     echo "[1/5] carving the stand-ins from $(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['input_mol2'])" "$WORK/design.json")"
     python3 "$SCRIPTS/opls_plan.py" carve "$WORK/design.json" "$WORK" > "$LOGS/carve.log" 2>&1 \
         || fail "carving the stand-ins failed - see logs/carve.log"
