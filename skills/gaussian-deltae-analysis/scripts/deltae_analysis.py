@@ -4,7 +4,7 @@ and the finished Gaussian logs of its jobs (electronic energy, ZPE, H, G), or th
 energy of a Counterpoise=N log; summary, component, result and JSON tables. It never runs Gaussian.
 
 The route card, the SCF Done energies of the whole system (a counterpoise log's fragment calculations left out), the
-termination (the last termination line decides), the thermochemistry, the frequencies and a counterpoise log's
+termination (the last job or step decides), the thermochemistry, the frequencies and a counterpoise log's
 corrected energy and BSSE are read by gaussian-parse-output, the route words by gaussian-input-builder; the
 MP2/MP3/CCSD/CCSD(T) energies and the complexation-energy lines by this script."""
 

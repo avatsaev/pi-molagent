@@ -12,8 +12,8 @@ Freq with IOp words), and its readers were compared on the user's 400 logs and G
 | electronic energy (`SCF`) | the last `SCF Done:  E(…) = …` of the whole system (also the `a.u. after` form of a quadratically convergent SCF); in a `Counterpoise=N` log the fragment calculations are left out | gaussian-parse-output `system_scf_energies` |
 | correlated energy (`--prefer-correlated`) | `EUMP2 =` (MP2), `EUMP3=` (MP3), `E(CORR)=` after `DE(Corr)=` (CCSD), `CCSD(T)=`: the last line of the highest of these that the log has | this script |
 | ZPE, E, H, G sums and corrections | the last `Zero-point correction=`, `Thermal correction to …`, `Sum of electronic and … =` | gaussian-parse-output `parse_thermochemistry` |
-| frequencies, `n_imaginary`, lowest | every `Frequencies --` line (the `Frequencies ---` lines of HPModes left out) | gaussian-parse-output `parse_frequencies` |
-| `normal_termination` | the last termination line: `True` when it is `Normal termination of Gaussian`; an `Error termination` after it (an `Opt Freq` whose Freq step failed), none (crashed, still running): `False` | gaussian-parse-output `parse_termination` |
+| frequencies, `n_imaginary`, lowest | the log's last complete `Frequencies --` table (the `Frequencies ---` lines of HPModes left out) | gaussian-parse-output `parse_frequencies` |
+| `normal_termination` | the last job's or step's text (after the last `Initial command:` or `Proceeding to internal job step` line): `True` when it ends with `Normal termination of Gaussian`; an `Error termination` (an `Opt Freq` whose Freq step failed), none (cut, crashed, still running): `False` | gaussian-parse-output `parse_termination` |
 | counterpoise corrected energy, BSSE | the last `Counterpoise corrected energy =` with the `BSSE energy =` line after it (Hartree) | gaussian-parse-output `parse_counterpoise` |
 | counterpoise interaction energies | `complexation energy = … kcal/mole` with `(raw)` or `(corrected)`, and `… interaction energy = … kcal` lines | this script |
 
@@ -24,8 +24,8 @@ CP-corrected total is printed to 12 decimals. Units: 1 Ha = 27.211386245988 eV =
 A two-step log (an `Opt` job, then a `--Link1--` `Freq … Geom=AllCheck Guess=Read` job, as gaussian-deltae writes an
 `Opt Freq` job whose route has IOp words) is read as one: the route card is the Opt job's, the electronic energy the
 Freq job's `SCF Done` (at the optimized geometry), the frequencies and thermochemistry the Freq job's, and
-`normal_termination` the last termination line. A Freq job cut without a termination line leaves the Opt job's
-`Normal termination` last: `True`, with `NA` thermochemistry and frequencies. An older `Opt Freq` run in one route with
+`normal_termination` the Freq job's. A Freq job cut without a termination line is `False`, with `NA` thermochemistry
+and frequencies. An older `Opt Freq` run in one route with
 IOp words ran its Freq step without them (Gaussian's own run: the Freq job's SCF energy −75.3152911703 against the
 Opt's −75.3143544734; the two-step form gives −75.3143544734 in both), so its energy, frequencies and thermochemistry
 are those of the default IOps.
@@ -49,7 +49,7 @@ electronic; `zpe`, `enthalpy`, `gibbs` → electronic and that sum; `all` → el
 | note | meaning |
 |---|---|
 | `<role> <label>: No electronic energy was found.` | no `SCF Done` line: `status` `no_energy` |
-| `<role> <label>: Gaussian normal termination was not found.` | the last termination line is no normal one: crashed, still running, a failed last step |
+| `<role> <label>: Gaussian normal termination was not found.` | the last job or step did not end normally: crashed, cut, still running, a failed last step |
 | `<role> <label>: Imaginary frequencies found: <n>; lowest = <f> cm^-1.` | not a minimum |
 | `Missing output for <role> <label>; expected from input <file>.` | no log found: `status` `missing_output` |
 | `Could not parse output for <role> <label>: <error>` | `status` `parse_error` (e.g. the path is a folder) |

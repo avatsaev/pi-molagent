@@ -61,7 +61,7 @@ optimization finished and none of `--method`, `--basis`, `--solvent`, `--scrf-mo
 
 | item | value |
 |---|---|
-| `--optimized-output` | gaussian-parse-output: the last geometry as given (Input, else Z-Matrix, else Standard orientation), the last `Charge = … Multiplicity = …`, the first route as printed, `%chk`/`%mem`/`%nprocshared`, every `Frequencies --` value (any below 0 stops, step 5); with `--template-input` the template's route and blocks, the log's Link 0 over the template's |
+| `--optimized-output` | gaussian-parse-output: the last job's last geometry as given (Input, else Z-Matrix, else Standard orientation), the last `Charge = … Multiplicity = …`, the first route as printed, `%chk`/`%mem`/`%nprocshared`, the last complete `Frequencies --` table (any below 0 stops, step 5); with `--template-input` the template's route and blocks, the log's Link 0 over the template's |
 | `--input-com` | the parts of the `.com` (gaussian-input-builder; its first job: a later job after `--Link1--` is left out, with a note; a counterpoise or Guess=Fragment charge line with each fragment's pair), its atoms by molio with the labels as written (freeze flags understood, a Z-matrix stops); the related `<stem>.log/.out`, `_opt`, `_optfreq` gives the geometry and `%OldChk` |
 | `--oldchk` | the route, title, charge and multiplicity of `--template-input` or `--input-com`; no atoms |
 | base | `--output-prefix`, else the source stem without `_final_geometry` |

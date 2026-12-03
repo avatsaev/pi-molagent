@@ -122,6 +122,18 @@ try {
     const b = blocksAfter("dangle_sp.com").map((x) => x.trim());
     assert(b.length === 1 && b[0].startsWith("O 0\n6-31G(d)"), `blocks: ${JSON.stringify(b)}`);
   });
+  check("gaussian-sp-13", "3736: an Opt Freq log whose optimization completed and whose Freq step failed gives the input with a NOTE naming the unfinished step, not the termination WARNING step 5 stops on", () => {
+    const ffLog = (name, route) => writeFileSync(join(tmp, name), [" Entering Gaussian System", ` %chk=${name.replace(".log", ".chk")}`,
+      " %mem=8GB", " %nprocshared=4", " ----------------------------", ` ${route}`, " ----------------------------", " Charge =  0 Multiplicity = 1",
+      ...block("Input orientation", given), "    Optimization completed.", " Normal termination of Gaussian 16 at Mon Dec  1 00:00:00 2026.",
+      " Link1:  Proceeding to internal job step number  2.", " ----------------------------", ` ${route.replace("Opt Freq", "Freq Geom=AllCheck")}`,
+      " ----------------------------", " Error termination via Lnk1e in /g16/l716.exe at Mon Dec  1 00:00:01 2026.", ""].join("\n"));
+    ffLog("ff_opt.log", "#P B3LYP/6-31G(d) Opt Freq");
+    const r = sp(["--optimized-output", "ff_opt.log", "--output", "ff.com", "--write"]);
+    assert(r.code === 0 && existsSync(join(tmp, "ff.com")), `exit ${r.code} ${r.err.trim().split("\n").pop()}`);
+    assert(/NOTE: output: the optimization completed, but the log's last step or job did not end normally/.test(r.out), `no NOTE: ${r.out}`);
+    assert(!/WARNING: output does not contain normal Gaussian termination/.test(r.out + r.err), "the termination WARNING is printed");
+  });
 } finally {
   report();
 }

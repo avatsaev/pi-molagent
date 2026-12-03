@@ -229,6 +229,14 @@ try {
     assert(t.code === 0 && !/WARNING/.test(t.out)
       && /^NOTE: the neutral log w_tuned2\.log holds 2 jobs: its energy and the level of theory compared are job 2's\.$/m.test(t.out), `two-step tuned: ${t.out.trim()}`);
   });
+  check("gaussian-adiabatic-ip-ea-17", "22be: prepare on an Opt Freq neutral log whose optimization completed and whose Freq step failed writes the ion inputs with a NOTE naming the unfinished step, not the termination WARNING the Results stop on", () => {
+    const failed = link1.slice(0, -1).concat([" Error termination via Lnk1e in /g16/l716.exe at Mon Dec  1 00:00:01 2026."]);
+    write("w_ff.log", [...job("#P B3LYP/6-31G(d) Opt Freq"), ...failed]);
+    const r = ipea(["prepare", "--neutral-log", "w_ff.log", "--prefix", "ff"]);
+    assert(r.code === 0 && existsSync(join(tmp, "ff_cation_opt.com")), `exit ${r.code} ${r.err.trim().split("\n").pop()}`);
+    assert(/NOTE: w_ff\.log: the optimization completed, but the log's last step or job did not end normally/.test(r.out), `no NOTE: ${r.out}`);
+    assert(!/does not contain normal Gaussian termination/.test(r.out + r.err), "the termination WARNING is printed");
+  });
 } finally {
   report();
 }

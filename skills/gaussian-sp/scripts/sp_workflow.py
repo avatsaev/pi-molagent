@@ -698,7 +698,8 @@ def build_auto_from_prepared_input(ginp: GaussianInput, args) -> Tuple[Optional[
         if not gout.optimization_completed:
             notes.append("WARNING: related output does not contain 'Optimization completed'. Be careful using its final geometry for SP.")
         if not gout.normal_termination:
-            notes.append("WARNING: related output does not contain normal Gaussian termination.")
+            notes.append("NOTE: related output: the optimization completed, but the log's last step or job did not end normally (a Freq step that failed or was cut, or a later job); its last geometry is used." if gout.optimization_completed
+                         else "WARNING: related output does not contain normal Gaussian termination.")
         text = build_from_optimized_output_auto(gout, ginp, args)
         return text, notes + args._notes
 
@@ -857,7 +858,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             if not gout.optimization_completed:
                 print("WARNING: output does not contain 'Optimization completed'. Make sure this is a valid optimized geometry source.")
             if not gout.normal_termination:
-                print("WARNING: output does not contain normal Gaussian termination.")
+                print("NOTE: output: the optimization completed, but the log's last step or job did not end normally (a Freq step that failed or was cut, or a later job); its last geometry is used." if gout.optimization_completed
+                      else "WARNING: output does not contain normal Gaussian termination.")
             return 0
 
         if args.oldchk:

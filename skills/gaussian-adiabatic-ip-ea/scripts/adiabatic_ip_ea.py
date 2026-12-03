@@ -263,7 +263,8 @@ def cmd_prepare(args: argparse.Namespace) -> int:
     if not src.optimization_completed:
         print(f"WARNING: {neutral_log} does not contain 'Optimization completed'. Make sure this is a valid optimized geometry source.")
     if not src.normal_termination:
-        print(f"WARNING: {neutral_log} does not contain normal Gaussian termination.")
+        print(f"NOTE: {neutral_log}: the optimization completed, but the log's last step or job did not end normally (a Freq step that failed or was cut, or a later job); its last geometry is used." if src.optimization_completed
+              else f"WARNING: {neutral_log} does not contain normal Gaussian termination.")
     return 0
 
 

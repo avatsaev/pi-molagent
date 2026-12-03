@@ -569,7 +569,8 @@ def build_from_optimized_output(gout: LogSource, template: Optional[GaussianInpu
     if not gout.optimization_completed:
         args._notes.append("WARNING: 'Optimization completed' was not found in the output. Make sure this is really an optimized geometry.")
     if not gout.normal_termination:
-        args._notes.append("WARNING: 'Normal termination of Gaussian' was not found in the output.")
+        args._notes.append("NOTE: output: the optimization completed, but the log's last step or job did not end normally (a Freq step that failed or was cut, or a later job); its last geometry is used." if gout.optimization_completed
+                           else "WARNING: 'Normal termination of Gaussian' was not found in the output.")
     args._notes.append(f"Final geometry source: last {gout.orientation} block in {gout.path}")
     return text
 

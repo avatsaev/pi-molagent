@@ -65,6 +65,7 @@ Writes `<molecule>_cation_opt.com` and `<molecule>_anion_opt.com` from the optim
 | `NOTE: removed <word> from the route: <reason>`, `NOTE: <word> became <word> in the route: <reason>` | tell the user the word and the reason; step 3's checks |
 | `NOTE: --extra-keyword <word> replaces the route's <word>` | tell the user; step 3's checks |
 | `WARNING: <neutral_log> does not contain 'Optimization completed'. …`, `WARNING: <neutral_log> does not contain normal Gaussian termination.` | STOP: the neutral is no finished optimization; step 1 |
+| `NOTE: <neutral_log>: the optimization completed, but the log's last step or job did not end normally …` | tell the user which step did not end normally and go on |
 | `IP_ad = <ip> eV`, `EA_ad = <ea> eV`, `Wrote: <file>` twice (exit 0) | step 5's checks |
 | `NOTE: the <role> log <log> is an Opt Freq whose route has IOp words, …`, `NOTE: the <role> log <log> holds <n> jobs: …` | tell the user which energy and job are used; step 5's checks |
 | `WARNING: the <role> log <log> does not contain …`, `WARNING: the logs differ in <part> (…)` | step 5: STOP |
@@ -103,7 +104,7 @@ Writes `<molecule>_cation_opt.com` and `<molecule>_anion_opt.com` from the optim
 |---|---|
 | `<prefix>_cation_opt.com`, `<prefix>_anion_opt.com` | `%chk=<file stem>.chk`, `%mem`, `%nprocshared`; the Opt route; a title; charge and multiplicity; the neutral's last geometry as given; the template's blocks the route needs; a blank last line |
 | `<prefix>_adiabatic_ip_ea_prepare_summary.txt` | the neutral log, the route, the three charges and multiplicities, the two inputs; replaced on every run |
-| `<prefix>_adiabatic_ip_ea_summary.tsv` | the three logs, their normal termination (1 or 0: no `Error termination` after the last `Normal termination of Gaussian`), the energies (Ha, 12 decimals), IP_ad and EA_ad (eV, 6 decimals) |
+| `<prefix>_adiabatic_ip_ea_summary.tsv` | the three logs, their normal termination (1 or 0: the last job or step ends with `Normal termination of Gaussian`), the energies (Ha, 12 decimals), IP_ad and EA_ad (eV, 6 decimals) |
 | `<prefix>_adiabatic_ip_ea_summary.md` | the three energies, IP_ad and EA_ad; a Notes list for each Opt Freq with IOp words and each log of several jobs; a Warnings list for each unfinished log and each part of the level of theory the logs differ in |
 
 IP_ad = E(cation) − E(neutral) and EA_ad = E(neutral) − E(anion), each E the last `SCF Done` of its whole system (a counterpoise log's fragment calculations left out; an Opt Freq whose route has IOp words: the optimization's last); 1 Hartree = 27.211386245988 eV.
