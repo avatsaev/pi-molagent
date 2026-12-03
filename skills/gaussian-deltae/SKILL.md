@@ -79,10 +79,12 @@ Writes the inputs of ΔE = E(complex) − Σ factor × E(fragment) and the manif
 | `ERROR: Refusing to overwrite existing file <path>. Use --force to overwrite.` (exit 1) | ask "Files from a previous run exist (<name>). Overwrite them?" and wait; yes → step 5 with `--force`, no → with another `--output-prefix` |
 | `ERROR: Both --method and --basis are required …`, `ERROR: No route/method-basis found. …` (exit 1) | step 2, the question |
 | `ERROR: Counterpoise requires every atom in exactly one fragment. Missing atoms: <ranges>`, `ERROR: Atom <n> appears in more than one fragment.` (exit 1) | step 3 |
+| `ERROR: the basis set section of <file> gives its atoms by center number ('<numbers> 0'); …` (exit 1) | ask "The basis set of <file> names atoms by number (<numbers>). Which element symbols should head it (such as O H 0)?" and wait; the answer in a copy of the file, step 4 |
 | any other `ERROR: <text>` (exit 1); a usage line (exit 2) | `references/workflow.md`, Errors |
 | `removed geom=connectivity …`, `removed dangling connectivity block …` under `Notes` | the connectivity rule of `references/workflow.md`: report it |
 | `IOp words in the route: each Opt Freq job is an Opt step and a --Link1-- Freq step …` under `Notes` | report it: the frequencies run with the route's IOp words (a tuned ω), which Gaussian passes to no automatic Freq step |
 | `--eps <e> replaces the SCRF Read block of the <source> (<lines>) …` under `Notes` | report it: those lines (`EpsInf=`, …) are not written |
+| `<file>: left out its ModRedundant lines, which no job here reads: …` under `Notes` | report it: the source was made for a scan or a constrained optimization; these jobs neither scan nor freeze |
 | `Warning: same-geometry fragment frequencies …`, `Warning: complex-opt-fragment-sp with thermochemistry …`, `Warning: --freq-fragments-only is not sufficient …` | report it; a ΔG/ΔH cycle needs `--mode optimized-fragments --thermo <set>` |
 | `factor: <n>` above 1 | identical optimized fragments share one job; the analysis multiplies its energy |
 
@@ -122,6 +124,6 @@ Writes the inputs of ΔE = E(complex) − Σ factor × E(fragment) and the manif
 | one molecule without fragments; an optimization or frequency job alone; a scan | gaussian-sp; gaussian-freq; gaussian-scan |
 | a complex of unknown charge or connectivity | gaussian-structure-check first |
 | another structure format; a Z-matrix | structure-convert to `.xyz` first |
-| a Gen/GenECP basis given by center numbers (`1 2 3 0`): its first line is taken for a connectivity table | the basis by element in the `.com` or template (`O H 0`) |
+| a basis set section that names its atoms by center number (`1 2 3 0`): it stops | the basis by element (`O H 0`) in a copy of the `.com` or template |
 | read the fragment pairs of a counterpoise charge line (only the complex's pair is read) | `--fragment-charge`, `--fragment-multiplicity` |
 | a fragment frequency at the complex geometry (`same-geometry` gives only the complex `Opt Freq`) | `--mode optimized-fragments --thermo <set>` |

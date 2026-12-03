@@ -29,12 +29,14 @@ _SKILLS = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_SKILLS / "structure-convert" / "scripts"))
 sys.path.insert(0, str(_SKILLS / "gaussian-input-builder" / "scripts"))
 sys.path.insert(0, str(_SKILLS / "gaussian-parse-output" / "scripts"))
+sys.path.insert(0, str(_SKILLS / "gaussian-scan" / "scripts"))
 import molio  # noqa: E402
 from molio import elements, fmt_qc, fmt_xyz  # noqa: E402
 from gaussian_input import (  # noqa: E402  (gaussian-input-builder: the text of a Gaussian input)
     com_text, has_scrf_read_lines, input_atoms, link0_lines, normalize_route_prefix, read_gaussian_input, remove_job_tokens,
     replace_method_basis, resources, split_post_blocks, split_route_tokens, strip_route_hash)
 from parse_output import log_source  # noqa: E402  (gaussian-parse-output)
+from scan_workflow import modredundant_line  # noqa: E402  (gaussian-scan: a line of an Opt=ModRedundant section)
 
 # Covalent radii of the distance rule that finds the fragments and compares them; other elements 0.85 A.
 RADII = {"H": 0.31, "C": 0.76, "N": 0.71, "O": 0.66, "F": 0.57, "P": 1.07, "S": 1.05, "Cl": 1.02, "Br": 1.20, "I": 1.39, "Si": 1.11}
@@ -513,6 +515,37 @@ def without_scrf_read_blocks(post_text: str) -> Tuple[str, List[str]]:
     return "\n\n".join(b for b in blocks if not has_scrf_read_lines([b])), scrf
 
 
+def route_has_modredundant(route: str) -> bool:
+    return any(re.search(r"modredundant|addredundant", tok, re.IGNORECASE) for tok in split_route_tokens(route))
+
+
+def without_modredundant_blocks(post_text: str) -> Tuple[str, List[str]]:
+    """(the blocks without those made only of ModRedundant lines, the lines left out), by gaussian-scan's rule: every
+    line of the block is a ModRedundant line and one of them names a type, an action or a '*'."""
+    kept, dropped = [], []
+    for block in split_post_blocks(post_text):
+        kinds = [modredundant_line(ln) for ln in block.splitlines() if ln.strip()]
+        if kinds and None not in kinds and any(kinds):
+            dropped += [ln.strip() for ln in block.splitlines() if ln.strip()]
+        else:
+            kept.append(block)
+    return "\n\n".join(kept), dropped
+
+
+def center_number_basis_header(post_text: str) -> Optional[str]:
+    """The first header of a basis or ECP section that names its atoms by center number ('1 2 3 0'), else None: a line
+    of atom numbers ending in 0, first in its block or after a '****' line, followed by a line that starts with no
+    number (a basis name or a shell)."""
+    for block in split_post_blocks(post_text):
+        lines = [ln.strip() for ln in block.splitlines() if ln.strip()]
+        for k, line in enumerate(lines[:-1]):
+            words = line.split()
+            if (k == 0 or lines[k - 1] == "****") and len(words) >= 2 and words[-1] == "0" \
+                    and all(re.fullmatch(r"[1-9]\d*", w) for w in words[:-1]) and not re.fullmatch(r"[-+]?\d+", lines[k + 1].split()[0]):
+                return line
+    return None
+
+
 # ----------------------------- the inputs -----------------------------
 
 def build_scrf(solvent: Optional[str], model: str, eps: Optional[float]) -> Tuple[str, str]:
@@ -720,6 +753,20 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
     template = read_molecule(args.template_input) if args.template_input else None
     base_route = template.route if template and template.route else complex_mol.route
+    # A source whose route is a ModRedundant job loses its ModRedundant lines: no job here reads them (Gaussian would
+    # take them for a basis or PCM section that follows).
+    modred_notes: List[str] = []
+    for mol, path in ((complex_mol, complex_source), (template, args.template_input)):
+        if mol is not None and mol.post_text and route_has_modredundant(mol.route):
+            kept, dropped = without_modredundant_blocks(mol.post_text)
+            if dropped:
+                mol.post_text = kept
+                modred_notes.append(f"{path}: left out its ModRedundant lines, which no job here reads: " + "; ".join(dropped))
+    blocks_mol, blocks_path = (template, args.template_input) if template and template.post_text else (complex_mol, complex_source)
+    header = center_number_basis_header(blocks_mol.post_text)
+    if header:
+        raise ValueError(f"the basis set section of {blocks_path} gives its atoms by center number ('{header}'); give them by element "
+                         "(such as 'O H 0') and run again.")
     # The blocks after the atoms of every job (Gen/GenECP basis, SCRF Read, ...): the template's, else the complex
     # .com's; a connectivity table: the job's molecule's own (the complex .com's, a fragment file's), else the template's.
     tpl_table, tpl_rest = split_connectivity(template.post_text if template else "")
@@ -773,6 +820,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             notes.append("Warning: complex-opt-fragment-sp with thermochemistry gives an Opt Freq complex but fragment SP energies only. This is not a complete DeltaG/DeltaH cycle for isolated fragments.")
     if args.freq_fragments_only and args.thermo in {"zpe", "enthalpy", "gibbs", "all"}:
         notes.append("Warning: --freq-fragments-only is not sufficient for a thermochemical Delta value because the complex also needs frequency corrections.")
+    notes += modred_notes
     if args.eps is not None:
         shared_post, replaced = without_scrf_read_blocks(shared_post)
         if replaced:

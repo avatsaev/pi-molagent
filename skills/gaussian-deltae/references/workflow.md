@@ -45,6 +45,14 @@ logs and 14 of their `.com` files, a complex of two of their molecules and small
   (the complex `.com`'s for the complex job, a fragment file's for its fragment), else the template's; the complex's
   table never reaches a fragment, and a fragment file's other blocks are not used. The connectivity rule below decides
   whether the table is written.
+- A template or complex `.com` whose route has `ModRedundant` (`Opt=ModRedundant`, `Geom=ModRedundant`, the older
+  `AddRedundant`) loses its blocks made only of ModRedundant lines (gaussian-scan's `modredundant_line`: every line
+  such as `D 2 5 6 9 S 36 10.0` or `B 1 4 F`, one naming a type, an action or `*`), with the note `<file>: left out
+  its ModRedundant lines, which no job here reads: …`; no job here is a ModRedundant job, and Gaussian would read such
+  a line as the basis or PCM section that follows. A source without `ModRedundant` keeps its blocks as they are.
+- A basis set section that names its atoms by center number (a header `1 2 3 0`, first in its block or after
+  `****`, followed by a basis name or a shell) stops at once: the fragment jobs number their atoms anew, and the header
+  would be taken for a connectivity table.
 
 ## Connectivity
 
@@ -93,3 +101,4 @@ The table ends at the first line that does not start with an atom number; it is 
 | `Atom indices are 1-based and must be positive.`, `Atom index <n> is outside 1..<N>.`, `Fragment <label> has no atom range and no file.` | the ranges |
 | `Counterpoise mode requires atom ranges from the complex, not separate fragment files.`, `Counterpoise fragment <label> has no atom indices.`, `Fragment <label> atom index <n> is outside 1..<N>.` | counterpoise: ranges of the complex only |
 | `Both method and basis are required when overriding method/basis.` | both |
+| `the basis set section of <file> gives its atoms by center number ('<numbers> 0'); give them by element (such as 'O H 0') and run again.` | the header by element symbols in a copy of the file |

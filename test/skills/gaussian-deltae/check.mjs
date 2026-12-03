@@ -39,6 +39,8 @@ const cpcom = (charge, labels) => ["%chk=wd.chk", "%mem=8GB", "%nprocshared=4", 
 writeFileSync(join(tmp, "cpcomma.com"), cpcom("0,1,0,1,0,1", given.map(([e], k) => `${e}(Fragment=${k < 3 ? 1 : 2})`)));
 writeFileSync(join(tmp, "cm00.com"), com("#P B3LYP/6-31G(d) Opt", atoms(given)).replace("\n0 1\n", "\n0 0\n"));
 writeFileSync(join(tmp, "isocp.com"), cpcom("0 1 0 1 0 1", ["O(Fragment=1)", "H(Iso=2,Fragment=1)", "H(Fragment=1,Iso=2)", "O(Fragment=2)", "H(Fragment=2)", "H(Fragment=2)"]));
+writeFileSync(join(tmp, "modred.com"), com("#P B3LYP/6-31G(d) Opt=ModRedundant", atoms(given)) + "B 1 4 S 10 0.1\n\n");
+writeFileSync(join(tmp, "gennum.com"), com("#P B3LYP/Gen Opt", atoms(given)) + "1 2 3 4 5 6 0\n6-31G(d)\n****\n\n");
 const F = ["--fragment", "A:1-3", "--fragment", "B:4-6"];
 const de = (args) => run("bash", ["-c", `cd "${tmp}" && python3 -B "${S}" "$@"`, "x", ...args]);
 const text = (f) => readFileSync(join(tmp, f), "utf8");
@@ -154,6 +156,20 @@ try {
     assert(labels.join(" ") === "O(Fragment=1) H(Iso=2,Fragment=1) H(Iso=2,Fragment=1) O(Fragment=2) H(Fragment=2) H(Fragment=2)", `labels: ${labels.join(" ")}`);
     const doc = ["SKILL.md", join("references", "workflow.md")].map((f) => readFileSync(join(PKG, "skills", "gaussian-deltae", f), "utf8")).join("\n");
     assert(!/two options separated by a comma/.test(doc), "the docs still say an atom with two options separated by a comma cannot be read");
+  });
+  check("gaussian-deltae-14", "fe39: the ModRedundant lines of a source whose route has ModRedundant are left out of every job with a note, not written where Gaussian reads them as the PCM section of --eps", () => {
+    const r = de(["--complex-input", "modred.com", ...F, "--eps", "4.0", "--output-prefix", "rfe", "--confirm-fragments", "--write"]);
+    assert(r.code === 0, `exit ${r.code} ${r.err.trim()}`);
+    for (const f of ["rfe_deltaE_complex_sp.com", "rfe_deltaE_A_sp.com", "rfe_deltaE_B_sp.com"]) {
+      assert(/\n\nEps=4\n\n$/.test(text(f)) && !/B 1 4 S/.test(text(f)), `${f}: ${text(f).split("\n").slice(-6).join(" | ")}`);
+    }
+    assert(/modred\.com: left out its ModRedundant lines, which no job here reads: B 1 4 S 10 0\.1/.test(r.out), "no note of the lines left out");
+  });
+  check("gaussian-deltae-15", "6de5: a basis set section by center numbers (1 2 3 4 5 6 0) stops at once with a message, instead of inputs whose basis lost that line as a dangling connectivity block", () => {
+    const r = de(["--complex-input", "gennum.com", ...F, "--output-prefix", "r6d", "--confirm-fragments", "--write"]);
+    assert(r.code === 1 && /^ERROR: the basis set section of gennum\.com gives its atoms by center number \('1 2 3 4 5 6 0'\)/m.test(r.err),
+      `exit ${r.code} ${r.err.trim() || r.out.split("\n").filter((l) => /dangling/.test(l)).join(" ")}`);
+    assert(!readdirSync(tmp).some((f) => f.startsWith("r6d_")), "files were written");
   });
 } finally {
   report();
