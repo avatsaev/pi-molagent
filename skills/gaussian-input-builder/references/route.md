@@ -100,9 +100,24 @@ an empty line. Name `<title>.com` in `--out-dir`, `<title>` = `<name>_<job>`; an
 
 | function | gives |
 |---|---|
-| `com_text(link0, route, title, charge, multiplicity, atoms, blocks, fragment_pairs)`, `link0_lines(oldchk, chk, mem, nproc)`, `route_line(chunks)` | the text of an input (`title=None`: Geom=AllCheck, no title, charge or atoms; `fragment_pairs`: the fragments' charge and multiplicity pairs after the system's) |
-| `read_gaussian_input(path)` → `GaussianInput`, `input_atoms(ginp)` | the parts of the first job of a `.com` (Link 0, route, title, charge and multiplicity, coordinate lines, blocks; `link1_line`: the line index of its `--Link1--`, the next job's start); a charge line `q m` or `q,m`; one of several pairs (counterpoise, Guess=Fragment) with `fragments=True`: `charge_mult` the system's, `fragment_pairs` the rest (a fragment's multiplicity may be negative), without it `charge_mult` None and the line the first coordinate line; its atoms by molio with the labels as written |
-| `split_route_tokens`, `strip_route_hash`, `normalize_route_prefix`, `has_job(route, word)`, `has_geom_check`, `has_geom_allcheck`, `has_guess_read`, `has_gen_basis`, `has_chkbasis`, `has_scrf_read`, `remove_job_tokens(tokens, patterns)`, `replace_method_basis`, `replace_basis_with_chkbasis` | the words of a route |
+| `com_text(link0, route, title, charge, multiplicity, atoms, blocks, fragment_pairs)`, `link0_lines(oldchk, chk, mem, nproc)`, `route_line(chunks)` | the text of an input (`%key=value`; a key without a value `%key`, as `%NoSave`; `title=None`: Geom=AllCheck, no title, charge or atoms; `fragment_pairs`: the fragments' charge and multiplicity pairs after the system's) |
+| `read_gaussian_input(path)` → `GaussianInput`, `input_atoms(ginp)` | the parts of the first job of a `.com` (Link 0, route, title, charge and multiplicity, coordinate lines, blocks; `link1_line`: the line index of its `--Link1--`, the next job's start); a charge line `q m` or `q,m`; one of several pairs (counterpoise, Guess=Fragment) with `fragments=True`: `charge_mult` the system's, `fragment_pairs` the rest (a fragment's multiplicity may be negative), without it `charge_mult` None and the line the first coordinate line; an inline `!` comment no part of the route; its atoms by molio with the labels as written |
+| `split_route_tokens`, `strip_route_hash`, `normalize_route_prefix`, `has_job(route, word)`, `word_options(word)`, `route_items(route)`, `remove_job_tokens(tokens, patterns)` | the words of a route; a word's name and options (`Geom=(Check,NewDefinition)`: `geom`, `[Check, NewDefinition]`); its items (words cut at `,` and `/` outside parentheses, and an ONIOM word's levels) |
+| `has_geom_check`, `has_geom_allcheck`, `has_guess_read`, `has_gen_basis`, `has_chkbasis`, `has_scrf_read` | an item with that name and option: Geom=Check, Geom=(Check,...), Geom(AllCheck); Guess=(Mix,Read); Gen or GenECP and ChkBasis as a word of their own, after a `/`, or in an ONIOM level; SCRF=(PCM,Read), SCRF(PCM,Read), SCRF=Read |
+| `is_method_basis_word`, `method_basis_parts`, `is_method_item`, `is_basis_item`, `level_names()` | the method/basis word (`B3LYP/6-31G(d)`, `rmp2=full/3-21g`; not a `/` between other words: `td=(...)/6-31+g*`, `stable=icdiag/3-21g`, `rhf/freq=(...)`; no ONIOM or IOp word) and its two parts; a method item (`data/functionals.txt`, each exchange with each correlation part, HF, MP2 and the other wavefunction, semi-empirical, compound and MM methods; an R, U, RO or G before it); a basis item (`data/basis_sets.txt` with its polarization and diffuse marks, Gen, GenECP, ChkBasis) |
+| `replace_method_basis(tokens, method, basis, chkbasis=False)`, `replace_basis_with_chkbasis(tokens)` | the method and/or basis put in place of the route's (below); the basis replaced by ChkBasis (of the method/basis word, else the basis item: a Gen or GenECP word too; an ONIOM route: ValueError) |
 | `has_scrf_read_lines`, `contains_basis_block`, `extract_scrf_read_blocks` | the blocks after the coordinates |
 | `resources(mem, nproc, write, *sources)` | `%mem`, `%nprocshared`: the user's, else the first source's (`%nproc` counts); none: a ValueError with `write` |
 | `checkpoint_reference_status(chk, base_dir)` | an old checkpoint: the name, where it was found, whether it exists |
+
+`replace_method_basis(tokens, method, basis, chkbasis)`: the route's method/basis word gets the method and/or basis
+(its first part is the method, the rest the basis). A route without one has its separate method and basis items
+replaced where they stand:
+
+| the route has | `--method` and `--basis` | `--method` only | `--basis` only |
+|---|---|---|---|
+| a method item and a basis item (`opt 6-31g(d,p) m062x`) | both replaced | the method | the basis |
+| a method item only (`pm6 freq`) | ValueError | the method | ValueError |
+| a basis item only (`test 3-21G`) | ValueError | ValueError | the basis |
+| neither (`SP Geom=Check`) | `<method>/<basis>` first | `<method>/ChkBasis` first with `chkbasis` (an input that reads its basis from the checkpoint), else ValueError | ValueError |
+| several method or basis items (`ghf lsda`), an ONIOM word | ValueError | ValueError | ValueError |

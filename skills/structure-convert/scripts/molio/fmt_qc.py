@@ -82,9 +82,12 @@ def read_gaussian_input(text, frame=-1, path=None):
         while len(p) > 1 and p[1].startswith("(") and ")" not in p[0]:
             p[0:2] = [p[0] + p[1]]
         rest = p[1:]
-        if len(rest) >= 4 and rest[0] in ("0", "-1", "-2", "-3") and all(_isfloat(t) for t in rest[1:4]):
+        # an integer after the label followed by three numbers: a freeze code (0 optimized, -1 frozen, another
+        # negative number a rigid fragment) before x y z; a positive one starts a Z-matrix line (atom, distance, atom..)
+        code = rest[0] if len(rest) >= 4 and re.fullmatch(r"[+-]?\d+", rest[0]) and all(_isfloat(t) for t in rest[1:4]) else None
+        if code is not None and int(code) <= 0:
             xyz = rest[1:4]
-        elif len(rest) >= 3 and all(_isfloat(t) for t in rest[:3]):
+        elif code is None and len(rest) >= 3 and all(_isfloat(t) for t in rest[:3]):
             xyz = rest[:3]
         else:
             raise ValueError("a Z-matrix or a line that is no Cartesian atom: %s" % " ".join(p)
@@ -127,7 +130,7 @@ def read_gaussian_input(text, frame=-1, path=None):
                 break
             a = int(p[0]) - 1
             for m in range(1, len(p) - 1, 2):
-                b, o = int(p[m]) - 1, float(p[m + 1])
+                b, o = int(p[m]) - 1, _f(p[m + 1])  # an order may carry a D exponent (1.0D0)
                 key = (min(a, b), max(a, b))
                 if key in seen:
                     continue
@@ -164,7 +167,7 @@ def connectivity_table(lines, n):
             key = (min(k, int(p[m])) - 1, max(k, int(p[m])) - 1)
             if key[0] != key[1] and key not in seen:
                 seen.add(key)
-                bonds.append((key[0], key[1], {1.0: "1", 1.5: "ar", 2.0: "2", 3.0: "3"}.get(float(p[m + 1]), "un")))
+                bonds.append((key[0], key[1], {1.0: "1", 1.5: "ar", 2.0: "2", 3.0: "3"}.get(_f(p[m + 1]), "un")))
     return bonds
 
 
@@ -175,26 +178,58 @@ def is_gaussian_output(text):
     return "Entering Gaussian System" in head or "Gaussian, Inc." in head
 
 
-def read_gaussian_output(text, frame=-1, path=None, orientation="as given"):
-    """The geometry of a Gaussian log: as given (Input, else Z-Matrix, else Standard orientation), or with
-    orientation="standard" Standard first (then Input, then Z-Matrix) -- the frame of the normal modes."""
-    lines = text.split("\n")
-    blocks = {"Input orientation:": [], "Z-Matrix orientation:": [], "Standard orientation:": []}
-    charge = mult = None
+JOB_STARTS = (" Initial command:", " Link1:  Proceeding to internal job step number")
+ORIENTATIONS = {"as given": ("Input orientation:", "Z-Matrix orientation:", "Standard orientation:"),
+                "standard": ("Standard orientation:", "Input orientation:", "Z-Matrix orientation:")}
+
+
+def last_job_start(lines):
+    """The index of the line where the last job of a Gaussian log starts: its last ' Initial command:' line (a job of
+    the input) or ' Link1:  Proceeding to internal job step number' line (a step Gaussian adds: the Freq of Opt
+    Freq); 0 for a log without them."""
+    return max((i for i, ln in enumerate(lines) if ln.startswith(JOB_STARTS)), default=0)
+
+
+def _orientation_blocks(lines):
+    blocks = {k: [] for k in ORIENTATIONS["as given"]}
     for i, ln in enumerate(lines):
         t = ln.strip()
         if t in blocks:
             blocks[t].append(i)
-        elif t.startswith("Charge =") and "Multiplicity" in t and charge is None:
+    return blocks
+
+
+def _last_kind(blocks, start, orientation):
+    if orientation not in ORIENTATIONS:
+        raise ValueError("orientation is 'as given' or 'standard', not %r" % (orientation,))
+    order = ORIENTATIONS[orientation]
+    return (next((k for k in order if blocks[k] and blocks[k][-1] >= start), None)
+            or next((k for k in order if blocks[k]), None))
+
+
+def last_geometry_kind(lines, orientation="as given"):
+    """The kind of block ('Input orientation:', ...) the last geometry of a log is read from: the first kind of the
+    orientation's order (as given: Input, Z-Matrix, Standard; standard: Standard, Input, Z-Matrix) that the last job
+    prints, else the first the whole log prints; None without any."""
+    return _last_kind(_orientation_blocks(lines), last_job_start(lines), orientation)
+
+
+def read_gaussian_output(text, frame=-1, path=None, orientation="as given"):
+    """The geometry of a Gaussian log: as given (Input, else Z-Matrix, else Standard orientation), or with
+    orientation="standard" Standard first (then Input, then Z-Matrix) -- the frame of the normal modes. The last
+    geometry (frame -1) is the last job's (last_geometry_kind); frame n counts the blocks of the kind the whole log
+    prints first. Rows of atomic number -2 are translation vectors, no atoms: three are the cell."""
+    lines = text.split("\n")
+    blocks = _orientation_blocks(lines)
+    charge = mult = None
+    for ln in lines:
+        t = ln.strip()
+        if t.startswith("Charge =") and "Multiplicity" in t:
             m = re.search(r"Charge\s*=\s*(-?\d+)\s+Multiplicity\s*=\s*(\d+)", t)
             if m:
                 charge, mult = int(m.group(1)), int(m.group(2))
-    order = ("Input orientation:", "Z-Matrix orientation:", "Standard orientation:")
-    if orientation == "standard":
-        order = ("Standard orientation:", "Input orientation:", "Z-Matrix orientation:")
-    elif orientation != "as given":
-        raise ValueError("orientation is 'as given' or 'standard', not %r" % (orientation,))
-    kind = next((k for k in order if blocks[k]), None)
+                break
+    kind = _last_kind(blocks, last_job_start(lines) if frame == -1 else len(lines), orientation)
     if kind is None:
         raise ValueError("no orientation block: the job printed no geometry")
     starts = blocks[kind]
@@ -203,12 +238,21 @@ def read_gaussian_output(text, frame=-1, path=None, orientation="as given"):
     s.frame, s.charge, s.mult = (k + 1, len(starts)), charge, mult
     s.title = os.path.splitext(os.path.basename(path))[0] if path else "gaussian"
     j = starts[k] + 5
+    cell = []
     while j < len(lines) and not lines[j].strip().startswith("---"):
         p = lines[j].split()
         z = int(p[1])
-        a = Atom(elements.SYMBOLS[z] if 0 < z < len(elements.SYMBOLS) else elements.DUMMY, *[float(x) for x in p[-3:]])
-        s.atoms.append(a)
+        if z == -2:
+            cell.append([float(x) for x in p[-3:]])
+        else:
+            s.atoms.append(Atom(elements.SYMBOLS[z] if 0 < z < len(elements.SYMBOLS) else elements.DUMMY,
+                                *[float(x) for x in p[-3:]]))
         j += 1
+    if len(cell) == 3:
+        s.cell = Cell(cell)
+        s.carries.add("cell")
+    elif cell:
+        s.notes.append("the %d translation vectors (%dD periodic) are not kept" % (len(cell), len(cell)))
     if kind != "Input orientation:":
         s.notes.append("positions from the %s blocks" % kind[:-1].lower())
     if "Normal termination" not in text[-3000:]:
@@ -330,6 +374,7 @@ def _fmt(name, label, exts, reader, sniff=None):
 GaussianInput = _fmt("gaussian-input", "Gaussian input", ("com", "gjf", "gau"), read_gaussian_input)
 GaussianInput.CARRIES = {"bonds", "orders", "charges", "cell"}
 GaussianOutput = _fmt("gaussian-output", "Gaussian output", ("log", "out"), read_gaussian_output, is_gaussian_output)
+GaussianOutput.CARRIES = {"cell"}
 GaussianFchk = _fmt("gaussian-fchk", "Gaussian formatted checkpoint", ("fchk", "fch"), read_fchk)
 OrcaInput = _fmt("orca-input", "ORCA input", ("inp",), read_orca_input, is_orca_input)
 OrcaOutput = _fmt("orca-output", "ORCA output", ("out",), read_orca_output, is_orca_output)

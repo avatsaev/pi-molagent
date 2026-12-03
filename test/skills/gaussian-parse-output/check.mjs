@@ -123,6 +123,143 @@ try {
     assert(d.counterpoise_corrected_energy_hartree === -199.966229178 && d.bsse_hartree === 0.002720759639,
       `counterpoise ${d.counterpoise_corrected_energy_hartree}, BSSE ${d.bsse_hartree}`);
   });
+  // Made-up logs of water: an orientation block of the given kind and positions (a row of atomic number -2 is a
+  // translation vector), a route echo between dashed lines, jobs started by 'Initial command:' or 'Link1:'.
+  const DASH = " " + "-".repeat(70);
+  const W = [["O", 8, 0.0, 0.0, 0.1173], ["H", 1, 0.0, 0.7572, -0.4692], ["H", 1, 0.0, -0.7572, -0.4692]];
+  const shifted = (d) => W.map(([el, z, x, y, w]) => [el, z, x + d, y, w]);
+  const block = (head, rows) => [`                          ${head}`, DASH, " Center     Atomic      Atomic             Coordinates (Angstroms)",
+    " Number     Number       Type             X           Y           Z", DASH,
+    ...rows.map(([, z, x, y, w], k) => `  ${String(k + 1).padStart(5)}  ${String(z).padStart(10)}           0     ${x.toFixed(6).padStart(10)}  ${y.toFixed(6).padStart(10)}  ${w.toFixed(6).padStart(10)}`), DASH];
+  const echo = (...routeLines) => [DASH, ...routeLines.map((l) => " " + l), DASH];
+  const NORMAL = " Normal termination of Gaussian 16 at Mon Dec  1 00:00:00 2026.";
+  const SCF = " SCF Done:  E(RB3LYP) =  -76.4000000000     A.U. after   10 cycles";
+  const put = (name, lines) => { writeFileSync(join(tmp, name), [...lines, ""].join("\n")); return join(tmp, name); };
+  const parseJson = (name, extra = "") => {
+    const r = run("bash", ["-c", `cd "${tmp}" && python3 -B "${S}" ${name} --json-output ${name}.json --no-summary-file --quiet ${extra}`]);
+    return [r, r.code === 0 ? JSON.parse(readFileSync(join(tmp, `${name}.json`), "utf8")) : null];
+  };
+  const PO = ["import sys", `sys.path.insert(0, ${JSON.stringify(join(PKG, "skills", "gaussian-parse-output", "scripts"))})`,
+    "import parse_output as po", "from pathlib import Path"];
+  const py = (lines, args) => run("python3", ["-B", "-c", [...PO, ...lines].join("\n"), ...args]);
+  const conn = put("conn.log", [" Entering Gaussian System", " Initial command:", ...echo("#P M062X/6-31g** opt=modredundant geom=connectivity"),
+    " Charge =  0 Multiplicity = 1", ...block("Input orientation:", W), SCF, "    Optimization completed.", NORMAL]);
+  check("gaussian-parse-output-10", "3e0d: the .com of --write-geometry leaves out the log's Geom=Connectivity (a log carries no connectivity table) and the summary says so under Final Geometry .com", () => {
+    const r = run("bash", ["-c", `cd "${tmp}" && python3 -B "${S}" conn.log --write-geometry --summary-output conn_s.txt --quiet`]);
+    assert(r.code === 0, `exit ${r.code} ${r.err.trim()}`);
+    const com = readFileSync(join(tmp, "conn_final_geometry.com"), "utf8").split("\n");
+    const route = com.find((l) => l.startsWith("#"));
+    assert(!/connectivity/i.test(route), `route ${route}`);
+    assert(/Final Geometry \.com\n-+\n(- .*\n)*- Geom=Connectivity left out of the route/.test(readFileSync(join(tmp, "conn_s.txt"), "utf8")), "no summary note");
+  });
+  check("gaussian-parse-output-11", "b263: the .com of --write-geometry leaves out the log's Opt=ModRedundant option (a log carries no ModRedundant lines; a clean-up: Gaussian runs it as a plain Opt) and the summary says so", () => {
+    const r = run("bash", ["-c", `cd "${tmp}" && python3 -B "${S}" conn.log --write-geometry --geometry-output mr.com --summary-output mr_s.txt --quiet`]);
+    assert(r.code === 0, `exit ${r.code} ${r.err.trim()}`);
+    const route = readFileSync(join(tmp, "mr.com"), "utf8").split("\n").find((l) => l.startsWith("#"));
+    assert(/^#P M062X\/6-31g\*\* opt$/.test(route), `route ${route}`);
+    assert(/- ModRedundant left out of the route: the log carries no ModRedundant lines/.test(readFileSync(join(tmp, "mr_s.txt"), "utf8")), "no summary note");
+  });
+  check("gaussian-parse-output-12", "c1dd: the termination is the last job's: an Opt Freq killed in its Freq step is incomplete, a last job that ended in error is error_termination; log_source's normal_termination is False for both", () => {
+    const killed = put("killed.log", [" Entering Gaussian System", " Initial command:", ...echo("#P B3LYP/6-31G(d) Opt Freq"), " Charge =  0 Multiplicity = 1",
+      ...block("Input orientation:", W), SCF, "    Optimization completed.", NORMAL, " Link1:  Proceeding to internal job step number  2.",
+      ...echo("#P Geom=AllCheck Guess=TCheck SCRF=Check GenChk RB3LYP/6-31G(d) Freq"), ...block("Input orientation:", W), SCF]);
+    const error = put("error.log", [" Entering Gaussian System", " Initial command:", ...echo("#P B3LYP/6-31G(d) Opt"), " Charge =  0 Multiplicity = 1",
+      ...block("Input orientation:", W), SCF, NORMAL, " Initial command:", ...echo("#P B3LYP/6-31G(d) Freq Geom=AllCheck"), ...block("Input orientation:", W),
+      " Error termination via Lnk1e in /opt/g16/l1002.exe at Mon Dec  1 00:00:00 2026."]);
+    const r = py(["for p in sys.argv[1:]:", "    print(po.parse_termination(po.read_text(Path(p))), po.log_source(Path(p)).normal_termination)"], [killed, error]);
+    assert(r.code === 0 && r.out.trim() === "incomplete_or_still_running False\nerror_termination False", `exit ${r.code} ${r.out}${r.err}`);
+  });
+  check("gaussian-parse-output-13", "7dfa: an ONIOM log gives the real system's charge and multiplicity, not the last model-system line", () => {
+    put("oniom.log", [" Entering Gaussian System", " Initial command:", ...echo("#P oniom(b3lyp/6-31g(d):uff) opt"),
+      " Charge = -1 Multiplicity = 1 for low   level calculation on real  system.", " Charge =  0 Multiplicity = 1 for high  level calculation on model system.",
+      " Charge =  0 Multiplicity = 1 for low   level calculation on model system.", ...block("Input orientation:", W), SCF, NORMAL]);
+    const [r, d] = parseJson("oniom.log");
+    assert(r.code === 0 && d.charge === -1 && d.multiplicity === 1, `exit ${r.code} charge ${d && d.charge}, multiplicity ${d && d.multiplicity}`);
+  });
+  check("gaussian-parse-output-14", "dc6a: a route echo is read whole between its dashed lines (a continuation line '2/2=-1)' of an IOp, a backslash); '##' output lines are no route cards", () => {
+    const first = "#p uhf/6-31G(df,p) 5d 7f freq test geom=modela mdv=4000000 iop(1/2=-1,";
+    put("iop.log", [" Entering Gaussian System", " Initial command:", ...echo(first, "2/2=-1) ext=\"a\\b\""), " 1/2=-1,10=4/1,3;",
+      " Charge =  0 Multiplicity = 1", ...block("Input orientation:", W), SCF, "   ## LOW CHANGES WITH RESPECT TO THE DEPERTURBED STATES (<=50%) ##", NORMAL]);
+    const [r, d] = parseJson("iop.log");
+    assert(r.code === 0, `exit ${r.code} ${r.err}`);
+    assert(d.route === first + "2/2=-1) ext=\"a\\b\"" && d.all_route_cards.length === 1, `route ${d.route} cards ${JSON.stringify(d.all_route_cards)}`);
+  });
+  check("gaussian-parse-output-15", "3d29: the final geometry is the last job's when its job prints another kind of block (as given: the last job's Z-Matrix block, not job 1's Input block; standard: the last job's Input block, not job 1's Standard block)", () => {
+    const p = put("twojobs.log", [" Entering Gaussian System", " Initial command:", ...echo("#P B3LYP/6-31G(d) Opt"), " Charge =  0 Multiplicity = 1",
+      ...block("Input orientation:", W), ...block("Standard orientation:", W), SCF, NORMAL, " Initial command:", ...echo("#P B3LYP/6-31G(d) SP NoSymm"),
+      ...block("Z-Matrix orientation:", shifted(0.5)), ...block("Input orientation:", shifted(1.0)), SCF, NORMAL]);
+    const p2 = put("twojobs_z.log", [" Entering Gaussian System", " Initial command:", ...echo("#P B3LYP/6-31G(d) Opt"), " Charge =  0 Multiplicity = 1",
+      ...block("Input orientation:", W), SCF, NORMAL, " Initial command:", ...echo("#P B3LYP/6-31G(d) SP"), ...block("Z-Matrix orientation:", shifted(0.5)), SCF, NORMAL]);
+    const r = py(["for p, o in (sys.argv[1], 'standard'), (sys.argv[2], 'as given'):", "    s = po.log_source(Path(p), o)", "    print(s.orientation, s.atoms[0][1])"], [p, p2]);
+    assert(r.code === 0 && r.out.trim() === "Input orientation 1.0\nZ-Matrix orientation 0.5", `exit ${r.code} ${r.out}${r.err}`);
+  });
+  check("gaussian-parse-output-16", "99d1: the frequencies are the log's last complete table, not every table added up (an anharmonic job that prints its table again, Opt=CalcAll, a second Freq job)", () => {
+    const table = (fs) => [" Harmonic frequencies (cm**-1), IR intensities (KM/Mole), Raman scattering", `                      1                      2                      3`,
+      ` Frequencies -- ${fs.map((f) => f.toFixed(4).padStart(10)).join("             ")}`, "", " -------------------", " - Thermochemistry -", " -------------------"];
+    put("tables.log", [" Entering Gaussian System", " Initial command:", ...echo("#P B3LYP/6-31G(d) Freq=Anharmonic"), " Charge =  0 Multiplicity = 1",
+      ...block("Input orientation:", W), SCF, ...table([-500.0, 1600.0, 3700.0]), ...table([-50.0, 1650.0, 3750.0]), NORMAL]);
+    const [r, d] = parseJson("tables.log");
+    assert(r.code === 0, `exit ${r.code} ${r.err}`);
+    const f = d.frequencies;
+    assert(f.number_of_frequencies === 3 && f.number_of_imaginary_frequencies === 1 && f["most_negative_frequency_cm-1"] === -50,
+      `frequencies ${JSON.stringify(f["frequencies_cm-1"])}`);
+  });
+  check("gaussian-parse-output-17", "7bea: an ONIOM(...) or ONIOM=(...) route gives its ONIOM word and Mixed (not split at its first '/'); a '/' between other words (td=(...)/6-31+g*) is no method/basis word: the SCF label and Standard basis of the first job, the route's", () => {
+    put("l7a.log", [" Entering Gaussian System", " Initial command:", ...echo("#P oniom(b3lyp/6-31g*:hf/3-21g) freq"), " Charge =  0 Multiplicity = 1",
+      ...block("Input orientation:", W), " Standard basis: 3-21G (6D, 7F)", " SCF Done:  E(RHF) =  -75.0000000000     A.U. after   10 cycles", NORMAL]);
+    put("l7b.log", [" Entering Gaussian System", " Initial command:", ...echo("#P b3lyp td=(nstates=6,incore)/6-31+g* 5d test"), " Charge =  0 Multiplicity = 1",
+      ...block("Input orientation:", W), " Standard basis: 6-31+G(d) (5D, 7F)", SCF, NORMAL]);
+    put("l7c.log", [" Entering Gaussian System", " Initial command:", ...echo("#P oniom=(hf/3-21g:amber) opt"), " Charge =  0 Multiplicity = 1",
+      ...block("Input orientation:", W), " SCF Done:  E(RHF) =  -75.0000000000     A.U. after   10 cycles", NORMAL]);
+    put("l7d.log", [" Entering Gaussian System", " Initial command:", ...echo("#p td(full,sos,direct)/sto-5g test"), " Charge =  0 Multiplicity = 1",
+      ...block("Input orientation:", W), " Standard basis: STO-5G (5D, 7F)", " SCF Done:  E(RHF) =  -75.1000000000     A.U. after   10 cycles", NORMAL,
+      " Initial command:", ...echo("#p pbe1pbe/sto-3g test geom=check"), " Standard basis: STO-3G (5D, 7F)",
+      " SCF Done:  E(RPBE1PBE) =  -75.2000000000     A.U. after   10 cycles", NORMAL]);
+    const [ra, a] = parseJson("l7a.log"), [rb, b] = parseJson("l7b.log"), [rc, c] = parseJson("l7c.log"), [rd, d] = parseJson("l7d.log");
+    assert(ra.code === 0 && rb.code === 0 && rc.code === 0 && rd.code === 0, `exit ${ra.code} ${rb.code} ${rc.code} ${rd.code}`);
+    assert(a.method === "oniom(b3lyp/6-31g*:hf/3-21g)" && a.basis === "Mixed", `ONIOM: ${a.method} ${a.basis}`);
+    assert(c.method === "oniom=(hf/3-21g:amber)" && c.basis === "Mixed", `ONIOM=: ${c.method} ${c.basis}`);
+    assert(b.method === "RB3LYP" && b.basis === "6-31+G(d)", `td=(...)/basis: ${b.method} ${b.basis}`);
+    assert(d.method === "RHF" && d.basis === "STO-5G", `the first job's: ${d.method} ${d.basis}`);
+  });
+  check("gaussian-parse-output-18", "8b55: values.md and Limits say what E(electronic) is for numerical-derivative, ONIOM, CASSCF and post-HF jobs and where the job's own energy is", () => {
+    const v = readFileSync(join(PKG, "skills", "gaussian-parse-output", "references", "values.md"), "utf8");
+    const s = readFileSync(join(PKG, "skills", "gaussian-parse-output", "SKILL.md"), "utf8");
+    for (const row of ["| a numerical-derivative job", "| ONIOM | the SCF energy of the last sub-calculation", "| CASSCF |", "| post-HF (MP2"]) {
+      assert(v.includes(row), `values.md lacks the row ${row}`);
+    }
+    assert(/\| the job's own energy of a numerical-derivative, ONIOM, CASSCF, post-HF or TD job/.test(s), "Limits lack the row");
+  });
+  check("gaussian-parse-output-19", "173d: a periodic log's translation vectors are no atoms; log_source stops on it and --write-geometry writes no .com (no Gaussian skill writes translation vectors)", () => {
+    const tv = [...W, ["Tv", -2, 3.85, 0.0, 0.0], ["Tv", -2, 0.0, 3.85, 0.0], ["Tv", -2, 0.0, 0.0, 3.85]];
+    const p = put("pbc.log", [" Entering Gaussian System", " Initial command:", ...echo("#P PBEPBE/6-31G(d) SP"), " Charge =  0 Multiplicity = 1",
+      ...block("Input orientation:", tv), SCF, NORMAL]);
+    const [r, d] = parseJson("pbc.log");
+    assert(r.code === 0 && d.natoms === 3 && d.final_geometry.every((a) => a.symbol !== "X") && d.final_geometry_block_counts.translation_vectors === 3,
+      `exit ${r.code} natoms ${d && d.natoms}`);
+    const s = py(["try:", "    po.log_source(Path(sys.argv[1]))", "except ValueError as e:", "    print('ValueError', 'periodic' in str(e))"], [p]);
+    assert(s.code === 0 && s.out.trim() === "ValueError True", `log_source: ${s.out}${s.err}`);
+    const w = run("bash", ["-c", `cd "${tmp}" && python3 -B "${S}" pbc.log --write-geometry --no-summary-file --quiet`]);
+    assert(w.code === 1 && /The log is periodic \(PBC\)/.test(w.err) && !existsSync(join(tmp, "pbc_final_geometry.com")), `write: exit ${w.code} ${w.err}`);
+  });
+  check("gaussian-parse-output-20", "8c5d: an IRC step's lines '# OF POINTS ALONG THE PATH =  1' and '# OF STEPS =   3' are no route cards", () => {
+    put("irc.log", [" Entering Gaussian System", " Initial command:", ...echo("#P HF/STO-3G IRC=(CalcFC,MaxPoints=2)"), " Charge =  0 Multiplicity = 1",
+      ...block("Input orientation:", W), SCF, "   NET REACTION COORDINATE UP TO THIS POINT =    0.09918", "  # OF POINTS ALONG THE PATH =  1",
+      "  # OF STEPS =   3", " Calculating another point on the path", ...block("Input orientation:", shifted(0.1)), SCF,
+      "  # OF POINTS ALONG THE PATH =  2", "  # OF STEPS =   1", "", NORMAL]);
+    const [r, d] = parseJson("irc.log");
+    assert(r.code === 0 && d.all_route_cards.length === 1 && d.route === "#P HF/STO-3G IRC=(CalcFC,MaxPoints=2)", `exit ${r.code} cards ${d && JSON.stringify(d.all_route_cards)}`);
+  });
+  check("gaussian-parse-output-21", "4192: system_scf_energies gives each SCF energy with the offset where its SCF Done line starts (its line index by counting newlines); the energies are unchanged", () => {
+    const p = put("offsets.log", [" Entering Gaussian System", " Initial command:", ...echo("#P B3LYP/6-31G(d) Opt"), " Charge =  0 Multiplicity = 1",
+      ...block("Input orientation:", W), " SCF Done:  E(RB3LYP) =  -76.4000000000     A.U. after   10 cycles",
+      ...block("Input orientation:", shifted(0.1)), " SCF Done:  E(RB3LYP) =  -76.4100000000     A.U. after    8 cycles", NORMAL]);
+    const r = py(["text = po.read_text(Path(sys.argv[1]))", "for e in po.system_scf_energies(text):",
+      "    print(e['energy_hartree'], e['scf_cycles'], text.count(chr(10), 0, e['offset']), text[e['offset']:].startswith(' SCF Done:'))"], [p]);
+    const lines = readFileSync(p, "utf8").split("\n");
+    const at = lines.map((l, k) => (l.startsWith(" SCF Done:") ? k : -1)).filter((k) => k >= 0);
+    assert(r.code === 0 && r.out.trim() === `-76.4 10 ${at[0]} True\n-76.41 8 ${at[1]} True`, `exit ${r.code} ${r.out}${r.err}`);
+  });
 } finally {
   report();
 }

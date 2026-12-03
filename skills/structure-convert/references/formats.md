@@ -34,7 +34,7 @@ A name that reads both as one element plus a label and as a two-letter element (
 | sdf, mol | bonds and orders 1 2 3, 4 for aromatic, 8 for unknown; amide (`am`) is written as 1 |
 | pdb | CONECT bonds without orders |
 | data | bonds without orders; written with one bond type per element pair |
-| Gaussian input | the connectivity section of `geom=connectivity`; without the keyword, a block of one line per atom, numbered 1..N, of neighbour and order pairs, with the note `a connectivity table after the coordinates was read; the route has no geom=connectivity` (`check.mjs` 14) |
+| Gaussian input | the connectivity section of `geom=connectivity` (an order may carry a D exponent, `1.0D0`); without the keyword, a block of one line per atom, numbered 1..N, of neighbour and order pairs, with the note `a connectivity table after the coordinates was read; the route has no geom=connectivity` (`check.mjs` 14) |
 
 `--bonds guess` on an input with bonds: the input's bonds stay, in their order, with OpenBabel's orders, when OpenBabel finds the same bonds; else OpenBabel's bonds are written and the NEED names the missing and the new ones.
 
@@ -60,7 +60,19 @@ A name that reads both as one element plus a label and as a two-letter element (
 
 ## Frames
 
-Several MOLECULE records (mol2), SD records, MODELs (pdb, mmcif), xyz or gro blocks, dump timesteps, and the geometries a Gaussian or ORCA output prints are frames. The last one is written unless `--frame <n>` asks for another. Gaussian outputs give the `Input orientation` geometries, else the `Standard orientation` ones (`NOTE=`).
+Several MOLECULE records (mol2), SD records, MODELs (pdb, mmcif), xyz or gro blocks, dump timesteps, and the geometries a Gaussian or ORCA output prints are frames. The last one is written unless `--frame <n>` asks for another. Gaussian outputs give the `Input orientation` geometries, else the `Z-Matrix orientation` ones, else the `Standard orientation` ones (`NOTE=`).
+
+| Gaussian output | rule |
+|---|---|
+| a log of several jobs (Opt Freq, `--Link1--`) | the last frame is the last job's, of the first kind above that the last job prints (the whole log's only when the last job prints none); `--frame <n>` counts the blocks of the kind the whole log prints first |
+| rows of atomic number -2 (the translation vectors of a periodic job) | no atoms: three are the cell, one or two a `NOTE=` (`the 1 translation vectors (1D periodic) are not kept`) |
+
+| Gaussian input atom line | read as |
+|---|---|
+| label, x, y, z (and an ONIOM layer, link atom ...) | the atom |
+| label, an integer at or below 0, x, y, z | the integer is the freeze code (0 optimized, -1 frozen, another negative number a rigid fragment) |
+| label, a positive integer and three more numbers | a Z-matrix line: refused (`a Z-matrix or a line that is no Cartesian atom`) |
+| `Tv` x, y, z | a translation vector: three are the cell, else a `NOTE=` |
 
 ## Template
 

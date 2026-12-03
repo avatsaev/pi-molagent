@@ -39,7 +39,9 @@ sys.path.insert(0, str(_SKILLS / "gaussian-input-builder" / "scripts"))
 import molio  # noqa: E402
 from molio import elements, fmt_qc, fmt_xyz  # noqa: E402
 from molio.model import Atom as MolioAtom, Structure  # noqa: E402
-from gaussian_input import GaussianInput, com_text, normalize_route_prefix  # noqa: E402  (gaussian-input-builder)
+from gaussian_input import (GaussianInput, com_text, is_method_basis_word, method_basis_parts,  # noqa: E402
+                            normalize_route_prefix, split_route_tokens, strip_route_hash,
+                            word_options)  # (gaussian-input-builder)
 
 
 HARTREE_TO_EV = 27.211386245988
@@ -99,33 +101,76 @@ def parse_link0(text: str) -> Dict[str, Optional[str]]:
     return {"chk": chk, "mem": mem, "nprocshared": nprocshared}
 
 
+IRC_POINT = re.compile(r"#\s+OF (POINTS ALONG THE PATH|STEPS)\b")  # an IRC step's lines, no route
+
+
+def _dashed(line: str) -> bool:
+    s = line.strip()
+    return bool(s) and set(s) <= {"-"}
+
+
+def _in_archive(lines: Sequence[str], i: int) -> bool:
+    """Line i is in an archive block (it follows a ' 1\\1\\...' line within a few lines, none blank)."""
+    for j in range(i - 1, max(-1, i - 11), -1):
+        s = lines[j].strip()
+        if not s:
+            return False
+        if s.startswith(("1\\1\\", "1|1|")):
+            return True
+    return False
+
+
 def parse_route_cards(lines: Sequence[str]) -> List[str]:
-    """Every route a log prints (a line starting with '#' and its continuation lines), in order, without repeats.
-    Gaussian prints a route in lines of 70 characters after a one-column margin and cuts words: a line that follows
-    a full 70-character line goes on without a space, any other with one; a card ends at its first backslash (a
-    route found in the archive block). Checked against the archive routes of the user's logs (test_folder/
-    building-blocks/runs/route_probe.tsv)."""
+    """Every route a log prints, in order, without repeats. A route starts at a line that begins with '#' (the first
+    line given always; else not '##', the lines of anharmonic and SAC-CI tables, nor an IRC step's '# OF POINTS ALONG
+    THE PATH' and '# OF STEPS' lines). Gaussian prints a route in lines of
+    70 characters after a one-column margin and cuts words: a line that follows a full 70-character line goes on
+    without a space, any other with one. The echo of a route (its '#' line after a dashed line, or the first line
+    given, up to the next dashed line, no blank line between) is read whole: an IOp setting that starts a line
+    (9/124=1), a backslash or a '#' in it are the route's. A route in an archive block (after a ' 1\\1\\...' line) is
+    read up to the archive's '\\\\' that ends it. Any other route ends at a blank or dashed line, a line that starts
+    with digits and '/' or a backslash, or its first backslash; after a short line, a line of more than 12 words is
+    title text. Checked against the archive routes of the user's logs (test_folder/building-blocks/runs/
+    route_probe.tsv)."""
     route_cards: List[str] = []
     i = 0
     while i < len(lines):
         line = lines[i]
-        if line.lstrip().startswith("#"):
+        start = line.lstrip()
+        if start.startswith("#") and (i == 0 or not (start.startswith("##") or IRC_POINT.match(start))):
             text = line[1:] if line.startswith(" ") else line
             full = len(text.rstrip("\n")) >= 70
+            end = None
+            if i == 0 or _dashed(lines[i - 1]):
+                end = next((j for j in range(i + 1, len(lines)) if not lines[j].strip() or _dashed(lines[j])), None)
+                end = end if end is not None and _dashed(lines[end]) else None
+            archive = end is None and _in_archive(lines, i)
             j = i + 1
             while j < len(lines):
                 nxt = lines[j].strip()
+                if end is not None:
+                    if j == end:
+                        break
+                elif archive:
+                    if not nxt or "\\\\" in text or "@" in text:
+                        break
                 # Stop at Gaussian dashed route footer, Link1 internal route, title separator, or blank line.
-                if not nxt or set(nxt) <= {"-"} or re.match(r"^\d+/", nxt) or re.match(r"^\d+\\", nxt):
+                elif not nxt or _dashed(nxt) or re.match(r"^\d+/", nxt) or re.match(r"^\d+\\", nxt):
                     break
                 # After a short line, a line of many words is title text, not the route.
-                if not full and len(nxt.split()) > 12:
+                elif not full and len(nxt.split()) > 12:
                     break
                 piece = (lines[j][1:] if lines[j].startswith(" ") else lines[j]).rstrip("\n")
                 text = text + piece if full else text.rstrip() + " " + piece.strip()
                 full = len(piece) >= 70
                 j += 1
-            route_cards.append(normalize_spaces(text.split("\\")[0]))
+            if end is not None:
+                card = text
+            elif archive:
+                card = text.split("\\\\")[0].split("@")[0]
+            else:
+                card = text.split("\\")[0]
+            route_cards.append(normalize_spaces(card))
             i = j
         i += 1
     # Remove duplicate internal echoes while preserving order.
@@ -139,6 +184,14 @@ def parse_route_cards(lines: Sequence[str]) -> List[str]:
     return unique
 
 
+def first_job_text(text: str) -> str:
+    """The text of a log's first job: up to its second ' Initial command:' or ' Link1:  Proceeding to internal job step
+    number' line (molio's fmt_qc.JOB_STARTS); the whole text for a log of one job."""
+    lines = text.split("\n")
+    starts = [i for i, ln in enumerate(lines) if ln.startswith(fmt_qc.JOB_STARTS)]
+    return "\n".join(lines[:starts[1]]) if len(starts) > 1 else text
+
+
 def clean_route_marker(route: Optional[str]) -> str:
     if not route:
         return ""
@@ -146,18 +199,24 @@ def clean_route_marker(route: Optional[str]) -> str:
 
 
 def parse_method_basis(route: Optional[str], text: str) -> Tuple[Optional[str], Optional[str], Optional[str]]:
+    """(method, basis, the last SCF label of the log): the route's method/basis word (gaussian_input.is_method_basis_word:
+    not a '/' that separates other words, as in td=(...)/6-31+g* or rhf/freq=(...)); an ONIOM route: its ONIOM(...)
+    word and Mixed (Gaussian's archive name for its several basis sets); else the last SCF label and the last
+    'Standard basis' line of the route's job, the first (the whole log's when that job prints none)."""
     method = None
     basis = None
-    route_body = clean_route_marker(route)
-    for token in route_body.split():
-        # Skip SCRF=(...), Guess=(...), IOp(...), etc.; find the first method/basis chunk.
-        if "/" in token and not token.lower().startswith(("scrf", "guess", "geom", "iop")):
-            before, after = token.split("/", 1)
-            if before and after:
-                method = before.strip()
-                # Basis may include trailing punctuation, but keep GenECP, 6-31G(d,p), etc.
-                basis = after.strip().rstrip(",")
-                break
+    tokens = split_route_tokens(route or "")
+    word = next((t for t in tokens if is_method_basis_word(t)), None)
+    if word is not None:
+        before, after = method_basis_parts(word)
+        method = before.strip()
+        # Basis may include trailing punctuation, but keep GenECP, 6-31G(d,p), etc.
+        basis = after.strip().rstrip(",")
+    else:
+        oniom = next((t for t in tokens if re.match(r"oniom\s*(?:=\s*)?\(", t, re.IGNORECASE)), None)
+        if oniom is not None:
+            method, basis = oniom, "Mixed"
+    first = first_job_text(text)
 
     scf_method = None
     m = all_matches(r"SCF Done:\s+E\(([^)]+)\)\s*=", text)
@@ -165,9 +224,11 @@ def parse_method_basis(route: Optional[str], text: str) -> Tuple[Optional[str], 
         scf_method = m[-1].group(1).strip()
         if method is None:
             # Remove leading R/U only if route method is missing; preserve the actual SCF label separately.
-            method = scf_method
+            mf = all_matches(r"SCF Done:\s+E\(([^)]+)\)\s*=", first)
+            method = mf[-1].group(1).strip() if mf else scf_method
 
-    standard_basis = last_group(r"Standard basis:\s+([^\n]+)", text, flags=re.IGNORECASE)
+    standard_basis = (last_group(r"Standard basis:\s+([^\n]+)", first, flags=re.IGNORECASE)
+                      or last_group(r"Standard basis:\s+([^\n]+)", text, flags=re.IGNORECASE))
     if standard_basis:
         # Example: "6-31G(d,p) (6D, 7F)" -> "6-31G(d,p)": only the trailing (nD, nF) group goes
         std = re.sub(r"\s*\(\s*\d+D\s*,\s*\d+F\s*\)\s*$", "", standard_basis, flags=re.IGNORECASE).strip()
@@ -230,11 +291,18 @@ def parse_solvation(route: Optional[str], text: str) -> Dict[str, Optional[str]]
     return {"scrf": scrf, "model": model, "solvent": solvent, "eps": float(eps) if eps is not None else None}
 
 
+def _system_charge_line(rest: str) -> bool:
+    """A charge line of the whole system: not a counterpoise fragment's ('in fragment 2.'), not an ONIOM line of the
+    model or middle system ('for high level calculation on model system.'; the real system's line is kept)."""
+    rest = rest.lower()
+    return "in fragment" not in rest and ("level calculation on" not in rest or "real" in rest)
+
+
 def parse_charge_multiplicity(text: str) -> Tuple[Optional[int], Optional[int]]:
-    """The last charge and multiplicity line of the log; in a counterpoise log the whole system's ("in
-    supermolecule"), not a fragment's."""
+    """The last charge and multiplicity line of the log that is the whole system's: in a counterpoise log the "in
+    supermolecule" line, not a fragment's; in an ONIOM log the real system's, not the model or middle system's."""
     matches = [m for m in all_matches(r"Charge\s*=\s*([-+]?\d+)\s+Multiplicity\s*=\s*(\d+)([^\n]*)", text, flags=re.IGNORECASE)
-               if "in fragment" not in m.group(3).lower()]
+               if _system_charge_line(m.group(3))]
     if matches:
         return int(matches[-1].group(1)), int(matches[-1].group(2))
     # Some outputs may print the input charge/multiplicity line as bare integers; do not guess from that here.
@@ -247,17 +315,23 @@ ORIENTATIONS = (("Input orientation:", "last_input_orientation"), ("Z-Matrix ori
 
 def choose_final_geometry(text: str, orientation: str = "as given") -> Tuple[Optional[List[Dict[str, Any]]], Optional[str], Dict[str, int]]:
     """The last geometry of the log as molio reads it (as given: Input orientation, else Z-Matrix, else Standard;
-    orientation="standard": Standard first, the frame of the normal modes), its source and the block counts."""
-    heads = [ln.strip() for ln in text.split("\n")]
+    orientation="standard": Standard first, the frame of the normal modes; the last job's when it prints one), its
+    source and the block counts (and translation_vectors, the number of a periodic geometry's translation vectors,
+    which are no atoms)."""
+    lines = text.split("\n")
+    heads = [ln.strip() for ln in lines]
     counts = {"standard_orientation_blocks": heads.count("Standard orientation:"),
               "input_orientation_blocks": heads.count("Input orientation:")}
-    order = ORIENTATIONS if orientation == "as given" else (ORIENTATIONS[2], ORIENTATIONS[0], ORIENTATIONS[1])
-    source = next((label for head, label in order if head in heads), None)
-    if source is None:
+    kind = fmt_qc.last_geometry_kind(lines, orientation)
+    if kind is None:
         return None, None, counts
+    source = next(label for head, label in ORIENTATIONS if head == kind)
     m = fmt_qc.read_gaussian_output(text, -1, orientation=orientation)
     geom = [{"center": k, "atomic_number": elements.Z.get(a.el, 0), "atomic_type": 0, "symbol": a.el,
              "x": a.x, "y": a.y, "z": a.z} for k, a in enumerate(m.atoms, 1)]
+    tv = 3 if m.cell is not None else next((int(n.split()[1]) for n in m.notes if "translation vectors" in n), 0)
+    if tv:
+        counts["translation_vectors"] = tv
     return geom, source, counts
 
 
@@ -276,16 +350,20 @@ class LogSource:
 
 
 def log_source(path: Path, orientation: str = "as given") -> LogSource:
-    """The LogSource of a Gaussian log (orientation: choose_final_geometry); ValueError when it holds no
-    orientation block."""
+    """The LogSource of a Gaussian log (orientation: choose_final_geometry); normal_termination: parse_termination
+    (the last job's). ValueError when it holds no orientation block, or its geometry is periodic (translation
+    vectors, which a new input of the gaussian skills would not carry)."""
     text = molio.read_text(str(path))
     lines = text.splitlines()
-    geom, source, _counts = choose_final_geometry(text, orientation)
+    geom, source, counts = choose_final_geometry(text, orientation)
     if not geom:
         raise ValueError(
             f"Could not find a Standard orientation or Input orientation coordinate table in {path}. "
             "Use --oldchk mode or provide an optimized Gaussian input with coordinates."
         )
+    if counts.get("translation_vectors"):
+        raise ValueError(f"{path} is a periodic (PBC) job: its {counts['translation_vectors']} translation vectors "
+                         "would not be written into the new input; write the periodic input by hand.")
     charge, mult = parse_charge_multiplicity(text)
     cards = parse_route_cards(lines)
     return LogSource(
@@ -294,7 +372,7 @@ def log_source(path: Path, orientation: str = "as given") -> LogSource:
         orientation=next(head.rstrip(":") for head, label in ORIENTATIONS if label == source),
         charge_mult=(charge, mult) if charge is not None and mult is not None else None,
         optimization_completed=any("Optimization completed" in line for line in lines),
-        normal_termination=any("Normal termination of Gaussian" in line for line in lines),
+        normal_termination=parse_termination(text) == "normal_termination",
         route=normalize_route_prefix(cards[0]) if cards else None,
         link0={k: v for k, v in parse_link0(text).items() if v},
     )
@@ -310,7 +388,8 @@ def log_template(src: LogSource) -> Optional[GaussianInput]:
 
 
 SCF_DONE = r"SCF Done:\s+E\(([^)]+)\)\s*=\s*([-+]?\d+\.\d+(?:[DEde][-+]?\d+)?)\s+A\.U\.\s+after\s+(\d+)\s+cycles"
-COUNTERPOISE_STEP = re.compile(r"Counterpoise: doing (full-system calculation|calculation for fragment)")
+COUNTERPOISE_STEP = re.compile(r"Counterpoise: doing (full-system calculation|calculation for fragment)"
+                               r"|(Counterpoise corrected energy|Initial command:|Proceeding to internal job step number)")
 
 
 def parse_scf_energies(text: str) -> List[Dict[str, Any]]:
@@ -325,12 +404,13 @@ def parse_scf_energies(text: str) -> List[Dict[str, Any]]:
 
 
 def system_scf_energies(text: str) -> List[Dict[str, Any]]:
-    """The SCF energies of the whole system: in a counterpoise log the SCF energies of the fragment calculations
-    ('Counterpoise: doing calculation for fragment ...', up to the next full-system calculation) are left out; any
-    other log gives parse_scf_energies(text)."""
-    steps = [(m.start(), m.group(1).startswith("full")) for m in COUNTERPOISE_STEP.finditer(text)]
-    if not steps:
-        return parse_scf_energies(text)
+    """The SCF energies of the whole system, each with the offset in text where its SCF Done line starts
+    (text.count("\\n", 0, offset) is its line index): in a counterpoise log the SCF energies of the fragment
+    calculations ('Counterpoise: doing calculation for fragment ...', up to the next full-system calculation, the
+    counterpoise summary or the next job) are left out; any other log gives every SCF energy (parse_scf_energies)."""
+    full_system = "Counterpoise: doing" not in text
+    steps = [] if full_system else [(m.start(), m.group(1) is None or m.group(1).startswith("full"))
+                                    for m in COUNTERPOISE_STEP.finditer(text)]
     out: List[Dict[str, Any]] = []
     for m in re.finditer(SCF_DONE, text, flags=re.IGNORECASE):
         before = [full for at, full in steps if at < m.start()]
@@ -338,7 +418,7 @@ def system_scf_energies(text: str) -> List[Dict[str, Any]]:
             continue
         out.append({"method_label": m.group(1).strip(),
                     "energy_hartree": float(m.group(2).replace("D", "E").replace("d", "e")),
-                    "scf_cycles": int(m.group(3))})
+                    "scf_cycles": int(m.group(3)), "offset": text.rfind("\n", 0, m.start()) + 1})
     return out
 
 
@@ -572,14 +652,34 @@ def parse_optimization(text: str) -> Dict[str, Any]:
     }
 
 
+def frequency_tables(text: str) -> List[Tuple[List[float], bool]]:
+    """Each frequency table of a log, in order: its 'Frequencies --' values (unscaled) after a 'Harmonic frequencies
+    (cm**-1)' header (the values before the first header, a log without headers: one table), and whether it is
+    complete (a '- Thermochemistry -' block follows it before the next header)."""
+    tables: List[Tuple[List[float], bool]] = [([], False)]
+    for line in text.split("\n"):
+        if "Harmonic frequencies (cm**-1)" in line:
+            tables.append(([], False))
+        elif line.strip() == "- Thermochemistry -":
+            tables[-1] = (tables[-1][0], True)
+        else:
+            m = re.search(r"Frequencies\s+--\s+([^\n]+)", line)
+            if m:
+                for token in m.group(1).split():
+                    try:
+                        tables[-1][0].append(float(token))
+                    except ValueError:
+                        pass
+    return [t for t in tables if t[0]]
+
+
 def parse_frequencies(text: str, scale: float = 1.0) -> Dict[str, Any]:
-    freqs: List[float] = []
-    for m in re.finditer(r"Frequencies\s+--\s+([^\n]+)", text):
-        for token in m.group(1).split():
-            try:
-                freqs.append(float(token) * scale)
-            except ValueError:
-                pass
+    """The frequencies of the log's last complete frequency table (frequency_tables; none complete: its last
+    table), times scale: a log of several frequency jobs or steps (Opt=CalcAll, IRC, an anharmonic job that prints
+    its table again) gives its last table once."""
+    tables = frequency_tables(text)
+    complete = [t for t, done in tables if done]
+    freqs = [f * scale for f in (complete[-1] if complete else tables[-1][0] if tables else [])]
     imag = [f for f in freqs if f < 0.0]
     low_positive = [f for f in freqs if f > 0.0]
     return {
@@ -802,8 +902,14 @@ def detect_common_errors(text: str) -> List[str]:
 
 
 def parse_termination(text: str) -> str:
+    """How the log's last job ended, judged on its text (after its last ' Initial command:' or ' Link1:  Proceeding
+    to internal job step number' line, molio's fmt_qc.last_job_start): normal_termination when it prints Normal
+    termination of Gaussian and no Error termination after it, error_termination when it prints Error termination,
+    else incomplete_or_still_running (an Opt Freq killed in its Freq step, a job still running)."""
+    lines = text.split("\n")
+    text = "\n".join(lines[fmt_qc.last_job_start(lines):])
     if "Normal termination of Gaussian" in text:
-        # If an error occurs after an earlier normal termination in a multi-step file, error wins only if it appears later.
+        # If an error occurs after a normal termination in the same job, error wins only if it appears later.
         normal_positions = [m.start() for m in re.finditer(r"Normal termination of Gaussian", text)]
         error_positions = [m.start() for m in re.finditer(r"Error termination", text)]
         if error_positions and error_positions[-1] > normal_positions[-1]:
@@ -1052,6 +1158,13 @@ def summary_lines(data: Dict[str, Any]) -> List[str]:
             else:
                 lines.append(f"- {item}")
 
+    if data.get("geometry_com_notes"):
+        lines.append("")
+        lines.append("Final Geometry .com")
+        lines.append("-" * 72)
+        for note in data["geometry_com_notes"]:
+            lines.append(f"- {note}")
+
     if data.get("common_warnings_or_errors"):
         lines.append("")
         lines.append("Warnings / Flags")
@@ -1072,24 +1185,56 @@ def write_geometry_xyz(data: Dict[str, Any], output: Path) -> None:
     molio.write_text(str(output), fmt_xyz.write(st)[0])
 
 
-def route_for_com(data: Dict[str, Any]) -> str:
+def com_route(data: Dict[str, Any]) -> Tuple[str, List[str]]:
+    """The route of the .com written from a log, and what was left out of it: the log's first route without the
+    ModRedundant option of an Opt or Geom word (a log carries no ModRedundant lines; an Opt without them is a plain
+    optimization) and without Geom=Connectivity (a log carries no connectivity table, and Gaussian stops without
+    it: 'End of file reading connectivity')."""
     route = data.get("route") or "#P SP"
     route = str(route).strip()
     if not route.startswith("#"):
         route = "#P " + route
-    return route
+    words, notes, changed = [], [], False
+    for tok in split_route_tokens(route):
+        name, opts = word_options(tok)
+        drop = ("modred",) if name == "opt" else ("modred", "connect") if name == "geom" else ()
+        kept = [o for o in opts if not o.lower().startswith(drop)] if drop else opts
+        if len(kept) == len(opts):
+            words.append(tok)
+            continue
+        changed = True
+        for o in opts:
+            what = "ModRedundant" if o.lower().startswith("modred") else "Connectivity" if o.lower().startswith("connect") else None
+            note = {"ModRedundant": "ModRedundant left out of the route: the log carries no ModRedundant lines",
+                    "Connectivity": "Geom=Connectivity left out of the route: the log carries no connectivity table"}.get(what)
+            if note and note not in notes:
+                notes.append(note)
+        if kept or name == "opt":
+            words.append(tok[:len(name)] + ("" if not kept else f"={kept[0]}" if len(kept) == 1 else f"=({','.join(kept)})"))
+    if not changed:
+        return route, []
+    return route[:len(route) - len(strip_route_hash(route))] + " ".join(words), notes
+
+
+def route_for_com(data: Dict[str, Any]) -> str:
+    return com_route(data)[0]
 
 
 def write_geometry_com(data: Dict[str, Any], output: Path) -> None:
     """Write final geometry as a Gaussian .com file using route/link0 info from the log.
 
-    The route section is kept from the Gaussian output when available. The new
-    checkpoint name is changed to <output_stem>.chk so running this extracted
-    input does not overwrite the old calculation checkpoint.
+    The route section is kept from the Gaussian output when available, without
+    what the log cannot give (com_route; data["geometry_com_notes"] says what was
+    left out). The new checkpoint name is changed to <output_stem>.chk so running
+    this extracted input does not overwrite the old calculation checkpoint.
     """
     geom = data.get("final_geometry") or []
     if not geom:
         raise SystemExit("No final geometry was found; cannot write Gaussian .com file.")
+    tv = (data.get("final_geometry_block_counts") or {}).get("translation_vectors")
+    if tv:
+        raise SystemExit(f"The log is periodic (PBC): its {tv} translation vectors would not be written; cannot write "
+                         "its Gaussian .com.")
     link0 = data.get("link0") or {}
     charge = data.get("charge")
     multiplicity = data.get("multiplicity")
@@ -1100,7 +1245,10 @@ def write_geometry_com(data: Dict[str, Any], output: Path) -> None:
     link += [(k, link0[k]) for k in ("mem", "nprocshared") if link0.get(k)]
     title = f"{Path(str(data.get('file', output.stem))).stem} final geometry from Gaussian output"
     atoms = [(a["symbol"], a["x"], a["y"], a["z"]) for a in geom]
-    output.write_text(com_text(link, route_for_com(data), title, charge, multiplicity, atoms), encoding="utf-8")
+    route, notes = com_route(data)
+    output.write_text(com_text(link, route, title, charge, multiplicity, atoms), encoding="utf-8")
+    if notes:
+        data["geometry_com_notes"] = notes
 
 
 def write_geometry(data: Dict[str, Any], output: Path, geometry_format: str) -> None:
