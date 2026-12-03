@@ -9,7 +9,8 @@ Source: `scripts/parse_output.py`; every row ran on 57 of the user's logs in `te
 |---|---|
 | `Termination` | `normal_termination`: the last termination line is normal; `error_termination`: an `Error termination` after it; `incomplete_or_still_running`: none |
 | `Calculation Type` | the first route card: `optfreq`, `tddft`, `nmr`, `irc`, `scan`, `ts_opt`, `freq`, `opt`, `sp`, `unknown` |
-| `E(electronic)` | the last `SCF Done:` line, full precision; `N/A` when there is none |
+| `E(electronic)` | the last `SCF Done:` line of the whole system, full precision (a counterpoise log: of the last full-system calculation, not of a fragment calculation); `N/A` when there is none |
+| `Counterpoise corrected energy`, `BSSE energy` | a counterpoise log's last `Counterpoise corrected energy =` and the `BSSE energy =` after it, Hartree (`counterpoise_corrected_energy_hartree`, `bsse_hartree`); no row without them |
 | `Final Geometry` | the last geometry as molio reads it (as given: `last_input_orientation`, else `last_z_matrix_orientation`, else `last_standard_orientation`) |
 | `Optimization Completed`, `RMS Gradient Norm` | `Optimization completed` / `Stationary point found`; the last convergence table (`optimization.final_convergence`: values, thresholds, YES/NO) |
 | `Frequency Summary` | every `Frequencies --` value, times `--frequency-scale`; the count of negative ones and the most negative |

@@ -309,15 +309,44 @@ def log_template(src: LogSource) -> Optional[GaussianInput]:
                          charge_mult=src.charge_mult, coordinates=[], post_blocks=[], raw_lines=[])
 
 
+SCF_DONE = r"SCF Done:\s+E\(([^)]+)\)\s*=\s*([-+]?\d+\.\d+(?:[DEde][-+]?\d+)?)\s+A\.U\.\s+after\s+(\d+)\s+cycles"
+COUNTERPOISE_STEP = re.compile(r"Counterpoise: doing (full-system calculation|calculation for fragment)")
+
+
 def parse_scf_energies(text: str) -> List[Dict[str, Any]]:
     out: List[Dict[str, Any]] = []
-    pattern = r"SCF Done:\s+E\(([^)]+)\)\s*=\s*([-+]?\d+\.\d+(?:[DEde][-+]?\d+)?)\s+A\.U\.\s+after\s+(\d+)\s+cycles"
-    for m in re.finditer(pattern, text, flags=re.IGNORECASE):  # Gaussian prints 'A.U. after' and 'a.u. after'
+    for m in re.finditer(SCF_DONE, text, flags=re.IGNORECASE):  # Gaussian prints 'A.U. after' and 'a.u. after'
         out.append({
             "method_label": m.group(1).strip(),
             "energy_hartree": float(m.group(2).replace("D", "E").replace("d", "e")),
             "scf_cycles": int(m.group(3)),
         })
+    return out
+
+
+def system_scf_energies(text: str) -> List[Dict[str, Any]]:
+    """The SCF energies of the whole system: in a counterpoise log the SCF energies of the fragment calculations
+    ('Counterpoise: doing calculation for fragment ...', up to the next full-system calculation) are left out; any
+    other log gives parse_scf_energies(text)."""
+    steps = [(m.start(), m.group(1).startswith("full")) for m in COUNTERPOISE_STEP.finditer(text)]
+    if not steps:
+        return parse_scf_energies(text)
+    out: List[Dict[str, Any]] = []
+    for m in re.finditer(SCF_DONE, text, flags=re.IGNORECASE):
+        before = [full for at, full in steps if at < m.start()]
+        if before and not before[-1]:
+            continue
+        out.append({"method_label": m.group(1).strip(),
+                    "energy_hartree": float(m.group(2).replace("D", "E").replace("d", "e")),
+                    "scf_cycles": int(m.group(3))})
+    return out
+
+
+def parse_counterpoise(text: str) -> List[Dict[str, float]]:
+    """Each 'Counterpoise corrected energy =' of a counterpoise log with the 'BSSE energy =' after it, in Hartree."""
+    out: List[Dict[str, float]] = []
+    for m in re.finditer(r"Counterpoise corrected energy\s*=\s*([-+]?\d+\.\d+)\s*\n\s*BSSE energy\s*=\s*([-+]?\d+\.\d+)", text):
+        out.append({"corrected_energy_hartree": float(m.group(1)), "bsse_hartree": float(m.group(2))})
     return out
 
 
@@ -800,7 +829,9 @@ def parse_gaussian_output(
     charge, multiplicity = parse_charge_multiplicity(text)
     geom, geom_source, geom_counts = choose_final_geometry(text)
     scf_energies = parse_scf_energies(text)
-    final_scf = scf_energies[-1] if scf_energies else None
+    system_scf = system_scf_energies(text)
+    final_scf = system_scf[-1] if system_scf else None
+    counterpoise = parse_counterpoise(text)
     frequencies = parse_frequencies(text, scale=frequency_scale)
     orbitals = parse_orbital_energies(text, orbital_window=orbital_window, homo_offsets=homo_offsets, lumo_offsets=lumo_offsets)
     thermo = parse_thermochemistry(text)
@@ -860,6 +891,9 @@ def parse_gaussian_output(
         "common_warnings_or_errors": detect_common_errors(text),
     }
 
+    if counterpoise:
+        data["counterpoise_corrected_energy_hartree"] = counterpoise[-1]["corrected_energy_hartree"]
+        data["bsse_hartree"] = counterpoise[-1]["bsse_hartree"]
     # Duplicate common thermochemistry keys at top level for easy table display.
     if "molecular_mass_amu" in thermo:
         data["molecular_mass_amu"] = thermo["molecular_mass_amu"]
@@ -911,6 +945,8 @@ def summary_lines(data: Dict[str, Any]) -> List[str]:
         ("Spin", data.get("spin_label"), ""),
         ("Solvation", solvation.get("scrf") or "None", ""),
         ("E(electronic)", data.get("final_scf_energy_hartree"), "Hartree"),
+        *([("Counterpoise corrected energy", data["counterpoise_corrected_energy_hartree"], "Hartree"),
+           ("BSSE energy", data["bsse_hartree"], "Hartree")] if "counterpoise_corrected_energy_hartree" in data else []),
         ("HOMO", overall_orb.get("homo_hartree"), "Hartree"),
         ("HOMO", overall_orb.get("homo_eV"), "eV"),
         ("LUMO", overall_orb.get("lumo_hartree"), "Hartree"),

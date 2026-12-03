@@ -105,6 +105,24 @@ try {
     const d = JSON.parse(readFileSync(join(tmp, "cp.json"), "utf8"));
     assert(d.charge === 0 && d.multiplicity === 1, `charge ${d.charge}, multiplicity ${d.multiplicity}`);
   });
+  check("gaussian-parse-output-9", "1f72: the final SCF energy of a counterpoise log is the whole system's, not the last fragment calculation's; the counterpoise corrected energy and BSSE are in the summary", () => {
+    const scf = (e) => ` SCF Done:  E(RHF) =  ${e}     A.U. after   10 cycles`;
+    writeFileSync(join(tmp, "cpe.log"), [" Entering Gaussian System", " " + "-".repeat(30), " #P HF/6-31G Counterpoise=2", " " + "-".repeat(30),
+      " Charge =  0 Multiplicity = 1 in supermolecule", " Charge =  0 Multiplicity = 1 in fragment      1.", " Charge =  0 Multiplicity = 1 in fragment      2.",
+      " Counterpoise: doing full-system calculation.", scf("-199.978619894"),
+      " Counterpoise: doing calculation for fragment   1 using the basis set of the full-system, NewBq=T", scf("-99.9839089337"),
+      " Counterpoise: doing calculation for fragment   2 using the basis set of the full-system, NewBq=T", scf("-99.9847154740"),
+      " Counterpoise: doing calculation for fragment   1 using the basis set of the fragment.", scf("-99.9833983054"),
+      " Counterpoise: doing calculation for fragment   2 using the basis set of the fragment.", scf("-99.9834225453"),
+      " Counterpoise corrected energy =    -199.966229178", "                  BSSE energy =       0.002720759639",
+      " Normal termination of Gaussian 16 at Mon Dec  1 00:00:00 2026.", ""].join("\n"));
+    const r = run("bash", ["-c", `cd "${tmp}" && python3 -B "${S}" cpe.log --json-output cpe.json --no-summary-file --quiet`]);
+    assert(r.code === 0, `exit ${r.code} ${r.err.trim()}`);
+    const d = JSON.parse(readFileSync(join(tmp, "cpe.json"), "utf8"));
+    assert(d.final_scf_energy_hartree === -199.978619894, `final SCF ${d.final_scf_energy_hartree}`);
+    assert(d.counterpoise_corrected_energy_hartree === -199.966229178 && d.bsse_hartree === 0.002720759639,
+      `counterpoise ${d.counterpoise_corrected_energy_hartree}, BSSE ${d.bsse_hartree}`);
+  });
 } finally {
   report();
 }
