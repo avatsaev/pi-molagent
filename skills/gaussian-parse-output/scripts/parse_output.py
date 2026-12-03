@@ -1185,11 +1185,27 @@ def write_geometry_xyz(data: Dict[str, Any], output: Path) -> None:
     molio.write_text(str(output), fmt_xyz.write(st)[0])
 
 
+# The options of a log's route that its .com cannot carry out: (option prefix, the summary's name, the reason).
+COM_DROPS = {
+    "opt": (("modred", "ModRedundant", "the log carries no ModRedundant lines"),),
+    "geom": (("modred", "ModRedundant", "the log carries no ModRedundant lines"),
+             ("connect", "Geom=Connectivity", "the log carries no connectivity table"),
+             ("allcheck", "Geom=AllCheck", "the .com carries the coordinates"),
+             ("check", "Geom=Check", "the .com carries the coordinates"),
+             ("step", "Geom=Step", "the .com carries the coordinates"),
+             ("ngeom", "Geom=NGeom", "the .com carries the coordinates")),
+    "guess": (("read", "Guess=Read", "the .com's %chk is a new checkpoint, without the log's orbitals"),
+              ("tcheck", "Guess=TCheck", "the .com's %chk is a new checkpoint, without the log's orbitals")),
+}
+
+
 def com_route(data: Dict[str, Any]) -> Tuple[str, List[str]]:
-    """The route of the .com written from a log, and what was left out of it: the log's first route without the
-    ModRedundant option of an Opt or Geom word (a log carries no ModRedundant lines; an Opt without them is a plain
-    optimization) and without Geom=Connectivity (a log carries no connectivity table, and Gaussian stops without
-    it: 'End of file reading connectivity')."""
+    """The route of the .com written from a log, and what was left out of it (COM_DROPS): the ModRedundant option of
+    an Opt or Geom word (a log carries no ModRedundant lines; an Opt without them is a plain optimization),
+    Geom=Connectivity (a log carries no connectivity table, and Gaussian stops without it: 'End of file reading
+    connectivity'), Geom=Check, AllCheck or Step (the .com carries the coordinates; Gaussian stops: 'Atom
+    specifications unexpectedly found in input stream') and Guess=Read or TCheck (the .com's %chk is new; Guess=Read
+    stops with 'No data on chk file.')."""
     route = data.get("route") or "#P SP"
     route = str(route).strip()
     if not route.startswith("#"):
@@ -1197,18 +1213,20 @@ def com_route(data: Dict[str, Any]) -> Tuple[str, List[str]]:
     words, notes, changed = [], [], False
     for tok in split_route_tokens(route):
         name, opts = word_options(tok)
-        drop = ("modred",) if name == "opt" else ("modred", "connect") if name == "geom" else ()
-        kept = [o for o in opts if not o.lower().startswith(drop)] if drop else opts
+        rules = COM_DROPS.get(name, ())
+        kept = []
+        for o in opts:
+            rule = next((r for r in rules if o.lower().startswith(r[0])), None)
+            if rule is None:
+                kept.append(o)
+                continue
+            note = f"{rule[1]} left out of the route: {rule[2]}"
+            if note not in notes:
+                notes.append(note)
         if len(kept) == len(opts):
             words.append(tok)
             continue
         changed = True
-        for o in opts:
-            what = "ModRedundant" if o.lower().startswith("modred") else "Connectivity" if o.lower().startswith("connect") else None
-            note = {"ModRedundant": "ModRedundant left out of the route: the log carries no ModRedundant lines",
-                    "Connectivity": "Geom=Connectivity left out of the route: the log carries no connectivity table"}.get(what)
-            if note and note not in notes:
-                notes.append(note)
         if kept or name == "opt":
             words.append(tok[:len(name)] + ("" if not kept else f"={kept[0]}" if len(kept) == 1 else f"=({','.join(kept)})"))
     if not changed:

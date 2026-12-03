@@ -250,6 +250,16 @@ try {
     const [r, d] = parseJson("irc.log");
     assert(r.code === 0 && d.all_route_cards.length === 1 && d.route === "#P HF/STO-3G IRC=(CalcFC,MaxPoints=2)", `exit ${r.code} cards ${d && JSON.stringify(d.all_route_cards)}`);
   });
+  check("gaussian-parse-output-22", "3b7a: the .com of --write-geometry leaves out the log's Geom=Check and Guess=Read (it carries the coordinates and a new %chk) and the summary says so", () => {
+    put("chk.log", [" Entering Gaussian System", " Initial command:", ...echo("# M062X/6-31g** opt(maxcycles=200) scf=xqc guess=read geom=check"),
+      " Charge =  0 Multiplicity = 1", ...block("Input orientation:", W), SCF, "    Optimization completed.", NORMAL]);
+    const r = run("bash", ["-c", `cd "${tmp}" && python3 -B "${S}" chk.log --write-geometry --summary-output chk_s.txt --quiet`]);
+    assert(r.code === 0, `exit ${r.code} ${r.err.trim()}`);
+    const route = readFileSync(join(tmp, "chk_final_geometry.com"), "utf8").split("\n").find((l) => l.startsWith("#"));
+    assert(route === "# M062X/6-31g** opt(maxcycles=200) scf=xqc", `route ${route}`);
+    const summary = readFileSync(join(tmp, "chk_s.txt"), "utf8");
+    assert(/- Guess=Read left out of the route: /.test(summary) && /- Geom=Check left out of the route: the \.com carries the coordinates/.test(summary), "no summary notes");
+  });
   check("gaussian-parse-output-21", "4192: system_scf_energies gives each SCF energy with the offset where its SCF Done line starts (its line index by counting newlines); the energies are unchanged", () => {
     const p = put("offsets.log", [" Entering Gaussian System", " Initial command:", ...echo("#P B3LYP/6-31G(d) Opt"), " Charge =  0 Multiplicity = 1",
       ...block("Input orientation:", W), " SCF Done:  E(RB3LYP) =  -76.4000000000     A.U. after   10 cycles",
