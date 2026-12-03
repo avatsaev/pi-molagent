@@ -2,7 +2,8 @@
 
 Source: `scripts/scan_workflow.py`; every case below ran in `test_folder/gaussian-scan` (DME xyz, its Gaussian
 input and log, a DME dimer; 34 of the user's Gaussian inputs, the 21 with their own ModRedundant lines among them,
-and 20 of their logs; made-up inputs for each block, label, Link 0 form, second job and counterpoise form).
+and 20 of their logs; made-up inputs for each block, label, Link 0 form, second job, counterpoise and Guess=Fragment
+form, connectivity table and periodic input).
 
 ## Scan specification per mode
 
@@ -40,7 +41,7 @@ radii (`lib/check_contacts.py`, 0.85 A for an element it does not list) are join
 | source | route | charge, multiplicity | atoms |
 |---|---|---|---|
 | `.xyz` (first frame) | `--method` and `--basis` required | `0 1`, else `--charge`, `--multiplicity` | molio's elements |
-| `.com`, `.gjf`, `.gau`, `.inp` | its route, unless `--method` and `--basis` (both) | the file's charge line; a counterpoise job: the whole line (Counterpoise below) | each label as written (`C1`, `H(Iso=2)`, `C(Fragment=1)`, `Bq`); masses and radii of its element |
+| `.com`, `.gjf`, `.gau`, `.inp` | its route, unless `--method` and `--basis` (both) | the file's charge line; a counterpoise or Guess=Fragment job: the whole line (Fragment jobs below) | each label as written (`C1`, `H(Iso=2)`, `C(Fragment=1)`, `Bq`); masses and radii of its element |
 | `.log`, `.out` (last geometry, as given: Input, else Z-Matrix, else Standard orientation) | its first route card, as Gaussian printed it (lines of 70 characters joined, ended at a backslash) | its first charge line (a counterpoise log: the whole system) | molio's elements |
 
 The method/basis word of a route is the first word `method/basis`, the method with or without options in
@@ -65,12 +66,17 @@ Every other block stays as it is: connectivity, basis/ECP (shell lines `S 3 1.00
 GIC lines (`R1 = B(1,2)`), a block of numbers only (`1 2 1.4714`), a block that mixes ModRedundant lines with other
 lines. A line to keep: give it again with `--scan-line` or `--constraint-line`.
 
-Counterpoise: a `.com` source with `Counterpoise=N` (or `Counter=N`) in the job's route and a charge line of the
-system and each fragment (`0 1 0 1 0 1`): every input keeps `Counterpoise=N`, the whole charge line and the atom
-labels (`C(Fragment=1)`); the same with `--extra-keyword Counterpoise=N`; `--charge`/`--multiplicity` other than the
-system's pair stop (change the source's charge line instead). Every counterpoise job stops on fragment numbers after
-the coordinates (`C 0.0 0.0 0.0 1`: write `C(Fragment=1) 0.0 0.0 0.0`). A source with one charge pair keeps it; with
-a template without Counterpoise the job has none: one pair.
+Fragment jobs: a route (the template's, else the source's) or an `--extra-keyword` with `Counterpoise=N` (or
+`Counter=N`) or `Guess=Fragment=N` (also `Guess(Fragment=N)`, `Guess=(...,Fragment=N)`), and a `.com` source with a
+charge line of the system and each fragment (`0 1 1 2 -1 2`, a negative multiplicity for a fragment of opposite spin):
+every input keeps the keyword, the whole charge line and the atom labels (`C(Fragment=1)`), with a note;
+`--charge`/`--multiplicity` other than the system's pair stop (change the source's charge line instead). A source with
+one charge pair keeps it; with a template without the keyword the job has none: one pair. Such a job stops when no
+atom names its fragment (a log, an `.xyz`, a `.com` of plain atoms: no input can say which atom is in which fragment;
+give the job's `.com` with its labels as `--input`) and on fragment numbers after the coordinates (`C 0.0 0.0 0.0 1`:
+write `C(Fragment=1) 0.0 0.0 0.0`).
+
+A periodic input, a `.com` with translation vectors (`Tv` lines), stops: the scan inputs are of a molecule.
 
 Solvent: gas phase by default; `--solvent toluene --scrf-model IEFPCM`; a dielectric `--scrf-model IEFPCM
 --eps 3.0` writes `SCRF=(model,Read)` and an `Eps=` line after the scan, GIC and constraint lines.
@@ -94,13 +100,14 @@ Solvent: gas phase by default; `--solvent toluene --scrf-model IEFPCM`; a dielec
 
 | note | meaning |
 |---|---|
-| `removed geom=connectivity ...`, `removed dangling connectivity block ...` | the source's connectivity did not match its atoms; the route keeps `geom=connectivity` only with a block of one line per atom, numbered `1..N` |
+| `removed geom=connectivity ...`, `removed dangling connectivity block ...` | the source's connectivity did not match its atoms; the route keeps `geom=connectivity` (also `Geom=Connect`) only with the connectivity table of the atoms as molio reads it (`fmt_qc.connectivity_table`): one row per atom, numbered `1..N` in order, each the atom, then pairs of a neighbour `1..N` and a bond order |
 | `replaced existing job keyword option(s): ...` | `Opt(...)`, `Freq(...)` or `Scan(...)` options of the source were dropped; give one back with `--extra-keyword` |
 | `com-vector requested but atomic masses are missing for ...; using centroid-vector instead.` | a dummy atom has no mass |
 | `Automatic centroid/COM GIC generation is experimental.` | read `BASE_auto_gic_definition.txt` before running |
 | `<file>: left out its own ModRedundant lines (Gaussian would read them, not the scan lines): <lines>` | the source's or template's ModRedundant block is not in the inputs; give a line to keep with `--scan-line` or `--constraint-line` |
 | `<file>: left out everything from line <n> ('--Link1--', a second job) on.` | only the first job's route and blocks are used |
 | `Counterpoise kept: every input has the whole charge line of <file>, '<line>' (the system, then each fragment), and its atom labels as written.` | every point is a counterpoise job (Gaussian runs the system and each fragment) |
+| `Guess=Fragment kept: every input has the whole charge line of <file>, '<line>' (the system, then each fragment), and its atom labels as written.` | every point starts from the fragments' guess, each with its charge and multiplicity |
 
 ## Errors (`ERROR: <text>`, exit 1)
 
@@ -125,5 +132,7 @@ Solvent: gas phase by default; `--solvent toluene --scrf-model IEFPCM`; a dielec
 | `Missing atomic masses for: …`, `Cannot build mass-center GIC; missing atomic masses for: …` | a dummy atom with `--direction com-vector` or `--gic-center mass` |
 | `%mem/%nprocshared: give --mem and --nprocshared (not given, and the starting file has none).` | no `--mem` / `--nprocshared` and no `%mem` / `%nprocshared` in the template or the input (an `.xyz`) |
 | `Refusing to overwrite existing file <path>. Use --force to overwrite.` | files of an earlier run |
-| `<file> is a counterpoise input (charge line '<line>': the system, then each fragment): --charge/--multiplicity would change the system's pair only; …` | `--charge` or `--multiplicity` with a counterpoise source: change its charge line instead |
-| `<file>: a counterpoise job with the fragment numbers after the coordinates ('<line>'): give each atom its fragment in the label, e.g. C(Fragment=1), and run again.` | the fragment as a number after `x y z`: write it as a label option |
+| `<file> is a counterpoise input (charge line '<line>': the system, then each fragment): --charge/--multiplicity would change the system's pair only; …`, `<file> is a Guess=Fragment input …` | `--charge` or `--multiplicity` with a fragment-job source: change its charge line instead |
+| `<file>: a counterpoise job with the fragment numbers after the coordinates ('<line>'): give each atom its fragment in the label, e.g. C(Fragment=1), and run again.`, `<file>: a Guess=Fragment job with …` | the fragment as a number after `x y z`: write it as a label option |
+| `a counterpoise job (<word> in the route of <file>) needs each atom's fragment in its label, e.g. C(Fragment=1), and the charge line of the system and each fragment; no atom of <input> names its fragment: give a Gaussian input that has them as --input.`, `a Guess=Fragment job (…) needs …`, `(--extra-keyword <word>)` | a counterpoise or Guess=Fragment route with atoms that name no fragment: a log, an `.xyz`, a `.com` of plain atoms |
+| `<file> has translation vectors (Tv lines, a periodic system): the scan inputs would leave them out; gaussian-scan writes the inputs of a molecule.` | a periodic `.com` |
