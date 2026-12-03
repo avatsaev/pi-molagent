@@ -1,6 +1,6 @@
 # gaussian-freq — the modes, the route rules and the messages
 
-Source: `scripts/freq_workflow.py`; every row ran in `test_folder/gaussian-freq` (217 cases on 23 of the user's
+Source: `scripts/freq_workflow.py`; every row ran in `test_folder/gaussian-freq` (227 cases on 23 of the user's
 optimization logs and their .com/.chk files, and small test inputs).
 
 ## Modes
@@ -46,10 +46,14 @@ its optimization); `--force-oldchk-from-input` takes the `.com`'s `%chk` althoug
 
 ReadIsotopes block: `<temperature> <pressure> [<scale>]` (298.15 1.0), then each `--isotope-line`; Gaussian reads it
 after the connectivity and ModRedundant input and before the basis, ECP and PCM input (it stops on `Eps=` read as the
-temperature). `--eps` and `--scrf-read-line` under a route without `SCRF=(…,Read)` stop (Gaussian would not read them:
-a gas-phase job). A block of ModRedundant lines only is left out, with the note `Left out the ModRedundant lines of
-<source> (a frequency job reads none): …`, unless the route has `Geom=ModRedundant` or `Freq=ModRedundant`
-(`--freq-option ModRedundant`).
+temperature). `--eps` and `--scrf-read-line` act only in checkpoint mode, under `SCRF=(…,Read)`: with coordinates (a
+log's or a `.com`'s geometry written out) they stop, as they would change nothing (the source's solvent is kept), and
+under a route without `SCRF=(…,Read)` they stop (Gaussian would not read them: a gas-phase job). A block of
+ModRedundant lines only is left out, with the note `Left out the ModRedundant lines of <source> (a frequency job reads
+none): …`, unless the route has `Geom=ModRedundant` or `Freq=ModRedundant` (`--freq-option ModRedundant`). A
+connectivity table as the first block of a source whose route has no `Geom=Connectivity` is left out, with the note
+`Left out the connectivity table of <source>: the route has no Geom=Connectivity, …` (gaussian-scan's and
+gaussian-deltae's rule).
 
 ## Resources, names, atoms
 
@@ -98,6 +102,7 @@ REVIEW_REQUIRED (no Freq, exit 2).
 | `--method and --basis are required with --optimized-output when --template-input is not provided.` | `--template-input <com>` |
 | `Optimized input has no coordinates. Use --oldchk mode instead.` | `--oldchk` |
 | `%mem/%nprocshared: give …` | `--mem <gb>GB`, `--nprocshared <cores>` |
+| `<option>: a frequency input written with coordinates keeps its source's solvent and writes no SCRF Read lines, so <option> would change nothing. …` | checkpoint mode: `--oldchk <chk>` with a template whose route has `SCRF=(<model>,Read)`, or `--method`, `--scrf-model <model>` |
 | `<option>: the route has no SCRF=(<model>,Read) (<template>'s has none), …` (`--eps`, `--scrf-read-line` or both) | a template whose route has `SCRF=(<model>,Read)`, or no `--template-input` and `--method`, `--scrf-model <model>`, `--eps <e>` |
 | `<option>: the route has no SCRF=(<model>,Read), …: --scrf-model <model> with --eps <e> writes SCRF=(<model>,Read).` | `--scrf-model <model>` |
 | `<com>: its charge line '<line>' gives each fragment's charge and multiplicity too, and only it knows them: …` | step 4 without `--charge`/`--multiplicity` |

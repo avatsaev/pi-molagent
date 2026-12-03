@@ -118,6 +118,19 @@ try {
     assert(r.code === 1 && /SCRF=\(<model>,Read\)/.test(r.err) && /--scrf-model/.test(r.err) && !existsSync(join(tmp, "eps_freq.com")),
       `exit ${r.code} ${r.out.trim()} ${r.err.trim()}`);
   });
+  check("gaussian-freq-13", "aa38: --eps with an input written with coordinates (which keeps its source's solvent) stops, saying it takes a checkpoint input, instead of being ignored", () => {
+    com("scrf_q2.com", "#P B3LYP/6-31G(d) Opt SCRF=(PCM,Read)", "0 1", W3, ["Eps=5.62\nEpsInf=2.32"]);
+    const r = fq(["--optimized-input", "scrf_q2.com", "--eps", "7.0", "--output", "scrf_q2_freq.com", "--write"]);
+    assert(r.code === 1 && /would change nothing/.test(r.err) && /--oldchk/.test(r.err) && !existsSync(join(tmp, "scrf_q2_freq.com")),
+      `exit ${r.code} ${r.out.trim()} ${r.err.trim()}`);
+  });
+  check("gaussian-freq-14", "8b04: a connectivity table in a .com whose route has no Geom=Connectivity is left out, with a note, so Gaussian does not read it as the ReadIsotopes input or the Gen basis", () => {
+    com("dangle.com", "#P B3LYP/Gen Opt", "0 1", W3, ["1 2 1.0 3 1.0\n2\n3", "O 0\n6-31G(d)\n****\nH 0\n6-31G\n****"]);
+    const r = fq(["--optimized-input", "dangle.com", "--read-isotopes", "--output", "dangle_freq.com", "--write"]);
+    assert(r.code === 0 && /Left out the connectivity table of dangle\.com/.test(r.out), `exit ${r.code} ${r.out.trim()} ${r.err.trim()}`);
+    const b = blocksAfter("dangle_freq.com").map((x) => x.trim());
+    assert(b.length === 2 && b[0] === "298.15 1.0" && b[1].startsWith("O 0\n6-31G(d)"), `blocks: ${JSON.stringify(b)}`);
+  });
 } finally {
   report();
 }

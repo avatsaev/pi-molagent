@@ -61,7 +61,7 @@ Writes one single-point input `<new>.com` and checks Gaussian inputs as single p
    - `WARNING: … does not contain 'Optimization completed'` or `… normal Gaussian termination`: STOP; tell the user the geometry is no finished optimization and wait for their decision.
    - `No related optimized .log/.out file was found. …`: ask "No optimized geometry was found. Build the single point from the starting coordinates anyway, for testing only? Reply yes or no." and wait; yes → step 4 with `--allow-input-coordinates`, the file called "testing only"; no → stop.
    - `Checkpoint name was found (<chk>), but the file was not found …`: the log's coordinates were used. `WARNING: using %OldChk=<chk>, but the checkpoint file was not found …`: ask whether the `.chk` will exist where Gaussian runs; no → step 4 with `--no-auto-oldchk`.
-   - `Left out <words>: …`: the input leaves out a part of the source Gaussian would not read (Geom=Connectivity without its table, Geom=Check or Guess=Read beside written coordinates, ModRedundant lines); step 7 names it.
+   - `Left out <words>: …`: the input leaves out a part of the source Gaussian would not read (Geom=Connectivity without its table, a table without Geom=Connectivity, Geom=Check or Guess=Read beside written coordinates, ModRedundant lines); step 7 names it.
 6. Check the written file:
 
    ```bash

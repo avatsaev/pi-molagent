@@ -1,6 +1,6 @@
 # gaussian-sp — the modes, the route rules and the messages
 
-Source: `scripts/sp_workflow.py`; every row ran in `test_folder/gaussian-sp` (200 cases on 23 of the user's
+Source: `scripts/sp_workflow.py`; every row ran in `test_folder/gaussian-sp` (206 cases on 23 of the user's
 optimization logs and their .com/.chk files, and small test inputs).
 
 ## Modes
@@ -44,7 +44,10 @@ optimization logs and their .com/.chk files, and small test inputs).
 
 A block of ModRedundant lines only (an `Opt=ModRedundant` source's, e.g. `B 1 2 F`) is left out, with the note `Left
 out the ModRedundant lines of <source> (a single point reads none): …`, unless the route has `Geom=ModRedundant`; a
-single point reads none, and Gaussian would read them as the next section (the PCM input).
+single point reads none, and Gaussian would read them as the next section (the PCM input). A connectivity table as the
+first block of a source whose route has no `Geom=Connectivity` is left out, with the note `Left out the connectivity
+table of <source>: the route has no Geom=Connectivity, …` (gaussian-scan's and gaussian-deltae's rule; Gaussian would
+read it as the next section, e.g. a Gen basis).
 
 ## Resources, names, atoms
 

@@ -115,6 +115,13 @@ try {
     const b = blocksAfter("modred_sp.com");
     assert(b.length === 1 && b[0].trim() === "Eps=4", `blocks: ${JSON.stringify(b)}`);
   });
+  check("gaussian-sp-12", "ebdc: a connectivity table in a .com whose route has no Geom=Connectivity is left out, with a note, so Gaussian does not read it as the Gen basis", () => {
+    com("dangle.com", "#P B3LYP/Gen Opt", "0 1", W3, ["1 2 1.0 3 1.0\n2\n3", "O 0\n6-31G(d)\n****\nH 0\n6-31G\n****"]);
+    const r = sp(["--optimized-input", "dangle.com", "--output", "dangle_sp.com", "--write"]);
+    assert(r.code === 0 && /Left out the connectivity table of dangle\.com/.test(r.out), `exit ${r.code} ${r.out.trim()} ${r.err.trim()}`);
+    const b = blocksAfter("dangle_sp.com").map((x) => x.trim());
+    assert(b.length === 1 && b[0].startsWith("O 0\n6-31G(d)"), `blocks: ${JSON.stringify(b)}`);
+  });
 } finally {
   report();
 }

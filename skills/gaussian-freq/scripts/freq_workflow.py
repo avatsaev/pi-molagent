@@ -9,11 +9,12 @@ The log is read by gaussian-parse-output (route, Link 0, charge and multiplicity
 atoms of a .com by molio, the input is written by gaussian-input-builder's gaussian_input. The route keeps the
 template's method, basis and other words, drops Opt/Freq/SP/TD/NMR/IRC and adds the Freq word; a Gen/GenECP basis
 becomes ChkBasis in checkpoint mode. Left out, each with a note (gaussian-sp's rules): Geom=Connectivity without a
-connectivity table, Geom=Check/AllCheck/Step and Guess=Read/TCheck when the geometry is written as coordinates, a
-block of ModRedundant lines only; a counterpoise or Guess=Fragment route gets the source's whole charge line. The
-ReadIsotopes block goes before the first basis, ECP or PCM block. %mem and %nprocshared: the user's, else the
-source's; none: give them. It never runs Gaussian; frequencies mean something only at a stationary point of the same
-method and basis."""
+connectivity table, a connectivity table under a route without Geom=Connectivity, Geom=Check/AllCheck/Step and
+Guess=Read/TCheck when the geometry is written as coordinates, a block of ModRedundant lines only; a counterpoise or
+Guess=Fragment route gets the source's whole charge line. The ReadIsotopes block goes before the first basis, ECP or
+PCM block; --eps and --scrf-read-line act only in checkpoint mode under SCRF=(...,Read), else they stop. %mem and
+%nprocshared: the user's, else the source's; none: give them. It never runs Gaussian; frequencies mean something only
+at a stationary point of the same method and basis."""
 
 from __future__ import annotations
 
@@ -36,8 +37,8 @@ from gaussian_input import (  # noqa: E402  (gaussian-input-builder: the text of
     read_gaussian_input, remove_job_tokens, replace_basis_with_chkbasis, resources, split_route_tokens)
 from parse_output import LogSource, log_source, log_template  # noqa: E402  (gaussian-parse-output: the log)
 from sp_workflow import (  # noqa: E402  (gaussian-sp: what an input written from a source can carry)
-    charge_line, require_fragment_labels, without_checkpoint_reads, without_modredundant_blocks,
-    without_unread_connectivity)
+    charge_line, require_fragment_labels, without_checkpoint_reads, without_dangling_connectivity,
+    without_modredundant_blocks, without_unread_connectivity)
 
 
 JOB_KEYWORD_PATTERNS = [
@@ -225,6 +226,19 @@ def build_isotope_read_block(args) -> Optional[str]:
         if str(line).strip():
             lines.append(str(line).strip())
     return "\n".join(lines)
+
+
+def refuse_scrf_lines_with_coordinates(args) -> None:
+    """--eps and --scrf-read-line change nothing in an input written with coordinates (its solvent is the source's,
+    and only checkpoint mode writes SCRF Read lines): stop, saying what they take."""
+    lines = [line for line in args.scrf_read_line or [] if line.strip()]
+    if args.eps is None and not lines:
+        return
+    given = " and ".join(o for o, v in (("--eps", args.eps is not None), ("--scrf-read-line", lines)) if v)
+    raise ValueError(f"{given}: a frequency input written with coordinates keeps its source's solvent and writes no "
+                     f"SCRF Read lines, so {given} would change nothing. It takes a checkpoint input: --oldchk <chk> "
+                     "with a --template-input whose route has SCRF=(<model>,Read), or with --method and --scrf-model "
+                     "<model> and no template.")
 
 
 def with_isotope_block(blocks: Sequence[str], args) -> List[str]:
@@ -427,6 +441,7 @@ def output_path_from_source(src: Path, suffix: str = "_freq.com") -> Path:
 def build_from_optimized_input(ginp: GaussianInput, args) -> str:
     if not ginp.coordinates:
         raise ValueError("Optimized input has no coordinates. Use --oldchk mode instead.")
+    refuse_scrf_lines_with_coordinates(args)
 
     route = build_freq_route_from_template(
         ginp.route,
@@ -446,8 +461,10 @@ def build_from_optimized_input(ginp: GaussianInput, args) -> str:
     # data may be required when coordinates are explicitly present.
     atoms = input_atoms(ginp)
     require_fragment_labels(route, atoms, ginp.path)
-    post_blocks = with_isotope_block(
-        without_modredundant_blocks(ginp.post_blocks, route, ginp.path, args._notes, "a frequency job"), args)
+    post_blocks = without_dangling_connectivity(
+        without_modredundant_blocks(ginp.post_blocks, route, ginp.path, args._notes, "a frequency job"),
+        route, len(atoms), ginp.path, args._notes)
+    post_blocks = with_isotope_block(post_blocks, args)
     route = without_unread_connectivity(route, post_blocks, len(atoms), "the source has none", args._notes)
     return assemble_coordinate_input(
         chk=chk,
@@ -503,6 +520,7 @@ def build_from_optimized_output_auto(gout: LogSource, template: Optional[Gaussia
 
 def build_from_optimized_output(gout: LogSource, template: Optional[GaussianInput], args) -> str:
     """Build a frequency input using the final geometry parsed from a .log/.out file."""
+    refuse_scrf_lines_with_coordinates(args)
     log = log_template(gout)
     effective_template = template or log
     from_log = effective_template is not None and effective_template.path == gout.path
@@ -514,8 +532,10 @@ def build_from_optimized_output(gout: LogSource, template: Optional[GaussianInpu
             stable_check=getattr(args, "stable_check", False),
             notes=args._notes,
         )
-        post_blocks = without_modredundant_blocks(effective_template.post_blocks, route, effective_template.path,
-                                                  args._notes, "a frequency job")
+        post_blocks = without_dangling_connectivity(
+            without_modredundant_blocks(effective_template.post_blocks, route, effective_template.path, args._notes,
+                                        "a frequency job"),
+            route, len(gout.atoms), effective_template.path, args._notes)
     else:
         route = build_freq_route_from_args_for_coordinates(args)
         post_blocks = []

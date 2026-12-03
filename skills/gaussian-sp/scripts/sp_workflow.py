@@ -7,9 +7,9 @@ The log is read by gaussian-parse-output (route, Link 0, charge and multiplicity
 atoms of a .com by molio, and the input is written by gaussian-input-builder's gaussian_input.com_text. The route
 keeps the method, basis, solvent and population keywords of the source, drops Opt/Freq/TD/NMR/IRC/Force and adds SP;
 a Gen/GenECP basis becomes ChkBasis in checkpoint mode unless the level is changed. Left out, each with a note:
-Geom=Connectivity without a connectivity table, Geom=Check/AllCheck/Step and Guess=Read/TCheck when the geometry is
-written as coordinates, a block of ModRedundant lines only. A counterpoise or Guess=Fragment route gets the source's
-whole charge line. %mem and %nprocshared: the user's, else the source's; none: give them. It never runs Gaussian."""
+Geom=Connectivity without a connectivity table, a connectivity table under a route without Geom=Connectivity,
+Geom=Check/AllCheck/Step and Guess=Read/TCheck when the geometry is written as coordinates, a block of ModRedundant
+lines only. A counterpoise or Guess=Fragment route gets the source's whole charge line. %mem and %nprocshared: the user's, else the source's; none: give them. It never runs Gaussian."""
 
 from __future__ import annotations
 
@@ -111,6 +111,24 @@ def without_checkpoint_reads(route: str, notes: List[str]) -> str:
         notes.append(f"Left out {' '.join(changed)}: the geometry is written as coordinates under a new %chk, "
                      "so there is no checkpoint to read it from.")
     return route
+
+
+def has_connectivity(route: str) -> bool:
+    """True when a Geom word of the route has the Connectivity option (Geom=Connectivity, Geom=Connect)."""
+    return any(name in GEOM_WORDS and any(o.lower().startswith("connect") for o in opts)
+               for name, opts in map(route_word, split_route_tokens(route)))
+
+
+def without_dangling_connectivity(blocks: Sequence[str], route: str, natoms: int, source: Path,
+                                  notes: List[str]) -> List[str]:
+    """The blocks without the first one when it is a connectivity table of the natoms atoms and the route has no
+    Geom=Connectivity (Gaussian would read it as the next section, e.g. the basis or the ReadIsotopes input), with a
+    note: gaussian-scan's and gaussian-deltae's rule."""
+    if blocks and natoms and not has_connectivity(route) and fmt_qc.connectivity_table(blocks[0].splitlines(), natoms) is not None:
+        notes.append(f"Left out the connectivity table of {source}: the route has no Geom=Connectivity, so Gaussian "
+                     "would read the table as the next section.")
+        return list(blocks[1:])
+    return list(blocks)
 
 
 def without_unread_connectivity(route: str, blocks: Sequence[str], natoms: int, why: str, notes: List[str]) -> str:
@@ -512,8 +530,9 @@ def build_from_optimized_input(ginp: GaussianInput, args) -> str:
 
     atoms = input_atoms(ginp)
     require_fragment_labels(route, atoms, ginp.path)
-    post_blocks = with_scrf_read_lines(without_modredundant_blocks(ginp.post_blocks, route, ginp.path, args._notes),
-                                       route, args)
+    post_blocks = without_dangling_connectivity(without_modredundant_blocks(ginp.post_blocks, route, ginp.path, args._notes),
+                                                route, len(atoms), ginp.path, args._notes)
+    post_blocks = with_scrf_read_lines(post_blocks, route, args)
     route = without_unread_connectivity(route, post_blocks, len(atoms), "the source has none", args._notes)
     return assemble_coordinate_input(chk, mem, nproc, route, title, charge_mult, atoms, post_blocks, pairs)
 
@@ -577,8 +596,9 @@ def build_from_optimized_output(gout: LogSource, template: Optional[GaussianInpu
             args=args,
             notes=args._notes,
         )
-        post_blocks = without_modredundant_blocks(effective_template.post_blocks, route, effective_template.path,
-                                                  args._notes)
+        post_blocks = without_dangling_connectivity(
+            without_modredundant_blocks(effective_template.post_blocks, route, effective_template.path, args._notes),
+            route, len(gout.atoms), effective_template.path, args._notes)
     else:
         route = build_sp_route_from_args(args, checkpoint_mode=False)
         post_blocks = []

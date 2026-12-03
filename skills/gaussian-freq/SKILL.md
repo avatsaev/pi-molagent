@@ -59,7 +59,7 @@ Writes one frequency input `<new>.com` and checks Gaussian inputs as frequency j
    grep -c "Optimization completed" <log>; grep -c "Normal termination of Gaussian" <log>
    ```
 
-   A count of 0, or `WARNING: 'Optimization completed' was not found …` / `WARNING: 'Normal termination of Gaussian' was not found …`: STOP; tell the user the optimization did not finish and wait for their decision. `No safe source of final optimized geometry was available.`: the user asked opt freq → gaussian-input-builder `--job optfreq`; else ask "No optimized geometry was found. Use the starting coordinates anyway, for testing only? Reply yes or no." and wait; yes → step 4 with `--allow-initial-coordinates`, the file called "testing only". `WARNING: using %OldChk=<chk>, but the checkpoint file was not found …`: ask whether the `.chk` will exist where Gaussian runs; no → step 4 with `--no-auto-oldchk`. `Left out <words>: …`: the input leaves out a part of the source Gaussian would not read (Geom=Connectivity without its table, Geom=Check or Guess=Read beside written coordinates, ModRedundant lines); step 7 names it.
+   A count of 0, or `WARNING: 'Optimization completed' was not found …` / `WARNING: 'Normal termination of Gaussian' was not found …`: STOP; tell the user the optimization did not finish and wait for their decision. `No safe source of final optimized geometry was available.`: the user asked opt freq → gaussian-input-builder `--job optfreq`; else ask "No optimized geometry was found. Use the starting coordinates anyway, for testing only? Reply yes or no." and wait; yes → step 4 with `--allow-initial-coordinates`, the file called "testing only". `WARNING: using %OldChk=<chk>, but the checkpoint file was not found …`: ask whether the `.chk` will exist where Gaussian runs; no → step 4 with `--no-auto-oldchk`. `Left out <words>: …`: the input leaves out a part of the source Gaussian would not read (Geom=Connectivity without its table, a table without Geom=Connectivity, Geom=Check or Guess=Read beside written coordinates, ModRedundant lines); step 7 names it.
 6. Check the written file:
 
    ```bash
@@ -83,6 +83,7 @@ Writes one frequency input `<new>.com` and checks Gaussian inputs as frequency j
 | `ERROR: %mem/%nprocshared: give --mem and --nprocshared …` (exit 1) | step 4, the question |
 | `ERROR: Could not determine charge/multiplicity …`, `ERROR: Checkpoint mode with Geom=Check needs charge/multiplicity. …` (exit 1) | ask "Charge and multiplicity? Reply as two integers." and wait; step 4 with `--charge --multiplicity` |
 | `ERROR: --method is required when building from --oldchk without --template-input` (exit 1) | step 4 with `--template-input <com>` or `--method <m>` |
+| `ERROR: <option>: a frequency input written with coordinates keeps its source's solvent …` (exit 1) | the frequencies keep the optimization's solvent: tell the user; another dielectric needs checkpoint mode, step 4 with `--oldchk <chk>` and a template with `SCRF=(<model>,Read)` |
 | `ERROR: <option>: the route has no SCRF=(<model>,Read) …` (`--eps`, `--scrf-read-line` or both; exit 1) | the frequencies keep the optimization's solvent: tell the user; a template with `SCRF=(<model>,Read)`, or step 4 without `--template-input`, with `--scrf-model <model> --eps <e>` |
 | `ERROR: <com>: its charge line '<line>' gives each fragment's charge and multiplicity too, …` (exit 1) | step 4 without `--charge` and `--multiplicity` |
 | `ERROR: The route keeps <word>, which needs each atom's Fragment= number, …` (exit 1) | a counterpoise or Guess=Fragment log: step 4 with `--oldchk <chk> --template-input <com>` |
@@ -101,7 +102,7 @@ Writes one frequency input `<new>.com` and checks Gaussian inputs as frequency j
 | `--optimized-input <com>` | — | from a `.com` with optimized coordinates |
 | `--input-com <com>`, `--no-related-output`, `--force-oldchk-from-input`, `--allow-initial-coordinates` | a check; with `--write` the related log or `.chk` | a prepared input |
 | `--method`, `--basis`, `--scrf-model`, `--solvent`, `--extra-keyword` | `ChkBasis` | the route without a template (`--oldchk` alone; a log without a route) |
-| `--eps`, `--scrf-read-line` | — | SCRF Read lines, checkpoint mode; the route must have `SCRF=(…,Read)` (else a stop) |
+| `--eps`, `--scrf-read-line` | — | SCRF Read lines: checkpoint mode only, under `SCRF=(…,Read)`; else a stop |
 | `--raman`, `--no-raman`, `--vcd`, `--roa`, `--anharmonic`, `--hindered`, `--projected`, `--readfc`, `--read-isotopes`, `--hpmodes`, `--freq-option`, `--stable-check` | plain `Freq` | the Freq word; `Stable=Opt` |
 | `--temperature`, `--pressure`, `--scale`, `--isotope-line` | 298.15 K, 1.0 atm | the ReadIsotopes block (only with `--read-isotopes`) |
 | `--mem`, `--nprocshared` | the source's | required with `--write` when the source has none |
