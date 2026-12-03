@@ -1,7 +1,8 @@
 # gaussian-fix-imag — the geometry, the route and the messages
 
-Source: `scripts/fix_imaginary.py`; every row ran in `test_folder/gaussian-fix-imag` (79 cases on the user's 5 logs
-with imaginary modes, 3 logs without, and made-up water logs).
+Source: `scripts/fix_imaginary.py`; every row ran in `test_folder/gaussian-fix-imag` (105 cases on the user's 5 logs
+with imaginary modes, 3 logs without, the user's tuned-omega inputs as templates, two logs Gaussian wrote of an Opt
+and a Freq step, and made-up water logs).
 
 ## The geometry and the modes
 
@@ -27,6 +28,18 @@ its own orientation, so the frame of the written input does not matter to Gaussi
 - Without `--template-input`, a route with Gen, GenECP (also as `method/Gen`), Pseudo=Read or ExtraBasis stops: those
   blocks are only in the original input. An `SCRF=(…,Read)` route also needs the template (its Eps lines), which the
   script does not detect.
+- The template's blocks: a connectivity table first among them is left out, with a note (the route keeps no Geom word,
+  so Gaussian would read the table as the next section, e.g. the basis); only its first job (a later job after
+  `--Link1--` is left out, with a note).
+- A route with IOp words: the Opt step (the route without its Freq word), then `--Link1--` and a Freq step on the same
+  `%chk` with no title or atoms: the route without its Opt word and with `Geom=AllCheck Guess=Read` (the IOps and the
+  other words repeated), the blocks without ModRedundant lines, the same Link 0 (a template's `%NoSave` only there: at
+  the end of its step it deletes the files named before it, the checkpoint the Freq step reads). Gaussian passes no
+  route IOp to the Freq step of Opt Freq (gaussian.com/iop; a single route ran the Freq at the default omega in
+  `test_folder/gaussian-oracle`, iop_optfreq_one). The next log has both steps: this script reads its last Standard
+  orientation and the Freq step's modes, and the Opt step's route (the first) with its IOps.
+- A Counterpoise= or Guess=Fragment route stops: the displaced geometry is the log's, whose atoms carry no `Fragment=`
+  numbers.
 - Link 0: `%chk=<output stem>.chk` (or `--chk`); the template's other lines except `%OldChk`; `%mem`, `%nprocshared`
   from `--mem`, `--nprocshared`, else the template's, then the log's (`%nproc` counts; a log without the line: its
   `Will use up to N processors`); none: the run stops.
@@ -48,4 +61,5 @@ its own orientation, so the frame of the written input does not matter to Gaussi
 | `The route appears to use Gen/GenECP/Read-style external data. …` | `--template-input <com>` |
 | `Could not determine the route section from the output. …` | `--route` or `--template-input` |
 | `Could not determine charge/multiplicity. …` | `--charge`, `--multiplicity` |
+| `The route keeps <word>, which needs each atom's Fragment= number, …` | `--route` without the word, or that input by hand |
 | `%mem/%nprocshared: give …` | `--mem <gb>GB`, `--nprocshared <cores>` |

@@ -25,10 +25,13 @@ _SKILLS = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_SKILLS / "structure-convert" / "scripts"))
 sys.path.insert(0, str(_SKILLS / "gaussian-input-builder" / "scripts"))
 sys.path.insert(0, str(_SKILLS / "gaussian-parse-output" / "scripts"))
+sys.path.insert(0, str(_SKILLS / "gaussian-scan" / "scripts"))
 import molio  # noqa: E402
+from molio import fmt_qc  # noqa: E402  (molio: the test of a connectivity table)
 from gaussian_input import (  # noqa: E402  (gaussian-input-builder: the text of a Gaussian input)
-    com_text, input_atoms, link0_lines, read_gaussian_input, resources, split_route_tokens)
+    com_text, has_scrf_read_lines, input_atoms, link0_lines, read_gaussian_input, resources, split_route_tokens)
 import parse_output  # noqa: E402  (gaussian-parse-output: the log)
+from scan_workflow import modredundant_line  # noqa: E402  (gaussian-scan: Gaussian's ModRedundant line syntax)
 
 
 @dataclass
@@ -54,6 +57,9 @@ class GaussianTemplate:
     optimization_completed: Optional[bool] = None
     frequencies: List[float] = field(default_factory=list)
     imaginary_frequencies: List[float] = field(default_factory=list)
+    fragment_pairs: List[Tuple[int, int]] = field(default_factory=list)  # a counterpoise/Guess=Fragment charge line
+    blocks_from: Optional[str] = None  # the .com whose blocks are post_molecule_blocks
+    geometry_from: Optional[str] = None  # the log the atoms come from
 
 
 @dataclass
@@ -339,6 +345,151 @@ def dedupe_top_level_route(route_body: str) -> str:
     return " ".join(out)
 
 
+# ----------------------------- the route and blocks an input carries -----------------------------
+
+ROUTE_WORD = re.compile(r"([A-Za-z][A-Za-z0-9_-]*)\s*(?:=\s*\((.*)\)|\((.*)\)|=\s*(.*))?", re.DOTALL)
+IOP_WORD = re.compile(r"iop\s*(?:[(=]|$)", re.IGNORECASE)  # IOp(3/107=...), IOp=(...), IOp before its (...)
+COUNTERPOISE = re.compile(r"counter(?:p(?:o(?:i(?:se?)?)?)?)?")  # Gaussian also reads Counterpoise=N as Counter=N
+FRAGMENT_LABEL = re.compile(r"\([^)]*\bfrag\w*\s*=", re.IGNORECASE)  # O(Fragment=1), H(Frag=2), C(Iso=13,Fragment=1)
+GEOM_WORDS = ("geom", "geometry")
+# The options that read the checkpoint, which an input of explicit coordinates under a new %chk cannot have.
+CHECKPOINT_READS = {**{g: (lambda o: o.startswith(("check", "allcheck", "step"))) for g in GEOM_WORDS},
+                    "guess": lambda o: o.startswith(("read", "checkpoint", "tcheck"))}
+CONNECTIVITY = {g: (lambda o: o.startswith("connect")) for g in GEOM_WORDS}
+
+
+def word_options(tok: str) -> Tuple[str, List[str]]:
+    """A route word's keyword in lower case and its options as written: Geom=Check, Geom=(Check,NewDefinition),
+    Geom(Check), Guess=Fragment=2; ('', []) for a method/basis word."""
+    m = ROUTE_WORD.fullmatch(tok.strip())
+    if not m:
+        return "", []
+    inner = next((g for g in m.groups()[1:] if g is not None), "")
+    return m.group(1).lower(), [o.strip() for o in inner.split(",") if o.strip()]
+
+
+def drop_options(route: str, drop) -> Tuple[str, List[str]]:
+    """The route words (no '#' prefix) without the options drop[<keyword>] accepts (lower case); a word left without
+    options goes. Returns the words and the options left out, as <keyword>=<option> as the route spells them."""
+    out: List[str] = []
+    removed: List[str] = []
+    for tok in split_route_tokens(route):
+        name, opts = word_options(tok)
+        keep = [o for o in opts if not (name in drop and drop[name](o.lower()))]
+        if len(keep) == len(opts):
+            out.append(tok)
+            continue
+        word = re.split(r"[=(]", tok, maxsplit=1)[0]
+        removed += [f"{word}={o}" for o in opts if o not in keep]
+        if keep:
+            out.append(f"{word}={keep[0]}" if len(keep) == 1 else f"{word}=({','.join(keep)})")
+    return " ".join(out), removed
+
+
+def has_option(route: str, names: Sequence[str], test) -> bool:
+    return any(name in names and any(test(o.lower()) for o in opts) for name, opts in map(word_options, split_route_tokens(route)))
+
+
+def has_iop_word(route: str) -> bool:
+    return any(IOP_WORD.match(tok) for tok in split_route_tokens(route))
+
+
+def fragment_keyword(route: str) -> Optional[str]:
+    """The route word that reads each fragment's charge and multiplicity: Counterpoise=N, Guess=Fragment=N."""
+    for tok in split_route_tokens(route):
+        name, opts = word_options(tok)
+        if COUNTERPOISE.fullmatch(name) or (name == "guess" and any(o.lower().startswith("frag") for o in opts)):
+            return tok
+    return None
+
+
+def connectivity_block(block: str, natoms: int) -> bool:
+    """True when the block is a connectivity table (molio's test) of natoms atoms (0: of its own line count)."""
+    lines = [ln for ln in block.splitlines() if ln.strip()]
+    return fmt_qc.connectivity_table(lines, natoms or len(lines)) is not None
+
+
+def modredundant_block(block: str) -> bool:
+    """True when every line of the block is a ModRedundant line (gaussian-scan's modredundant_line)."""
+    kinds = [modredundant_line(ln) for ln in block.splitlines() if ln.strip()]
+    return bool(kinds) and None not in kinds and any(kinds)
+
+
+def fit_input(route: str, source: GaussianTemplate, eps_blocks: Sequence[str], natoms: int, why_no_table: str,
+              notes: List[str]) -> Tuple[str, List[str]]:
+    """The route and the blocks after the atoms of one input: the source's blocks, then eps_blocks (--eps). Left out,
+    each with a note: blocks of ModRedundant lines only (the job written reads none: its Opt is a plain one); with
+    --eps the source's SCRF Read block (Gaussian reads only the first PCM block); a connectivity table under a route
+    without Geom=Connectivity (Gaussian would read it as the next section); Geom=Connectivity when no table is
+    written (Gaussian stops: 'End of file reading connectivity')."""
+    src = source.blocks_from or source.path or "the source"
+    blocks = list(source.post_molecule_blocks)
+    if not has_option(route, GEOM_WORDS + ("opt",), lambda o: o.startswith(("modred", "addred"))):
+        lines = [ln.strip() for b in blocks if modredundant_block(b) for ln in b.splitlines() if ln.strip()]
+        if lines:
+            blocks = [b for b in blocks if not modredundant_block(b)]
+            notes.append(f"Left out the ModRedundant lines of {src} (the job written reads none): " + "; ".join(lines))
+    if eps_blocks:
+        pcm = [b for b in blocks if has_scrf_read_lines([b])]
+        if pcm:
+            blocks = [b for b in blocks if not has_scrf_read_lines([b])]
+            notes.append(f"Left out the SCRF Read block of {src} ({' '.join(pcm[0].split())}): --eps writes its own, "
+                         "and Gaussian reads only the first PCM block.")
+    table = bool(blocks) and connectivity_block(blocks[0], natoms)
+    if has_option(route, GEOM_WORDS, lambda o: o.startswith("connect")):
+        if not table:
+            body, removed = drop_options(route, CONNECTIVITY)
+            route = ensure_route_prefix(body)
+            notes.append(f"Left out {' '.join(removed)}: no connectivity table is written ({why_no_table}).")
+    elif table:
+        blocks = blocks[1:]
+        notes.append(f"Left out the connectivity table of {src}: the route written has no Geom=Connectivity, so "
+                     "Gaussian would read the table as the next section.")
+    return route, blocks + list(eps_blocks)
+
+
+def charge_pairs(route: str, source: GaussianTemplate, checkpoint_mode: bool, notes: List[str]) -> List[Tuple[int, int]]:
+    """The fragments' (charge, multiplicity) pairs written after the whole system's on the charge line. A source line of
+    several pairs: all of them when the route written keeps Counterpoise= or Guess=Fragment (with one pair Gaussian
+    makes every fragment neutral), else none, with a note (an ONIOM route stops: its layers are not written). Stops, as
+    Gaussian could not run the input: such a route on atoms without Fragment= numbers, or with a log's pair only."""
+    keyword = fragment_keyword(route)
+    if keyword and not checkpoint_mode and source.atoms and not any(FRAGMENT_LABEL.search(a.symbol) for a in source.atoms):
+        why = f"they come from {source.geometry_from}" if source.geometry_from else \
+            f"a fragment number after the coordinates of {source.path} is not kept"
+        raise ValueError(f"The route keeps {keyword}, which needs each atom's Fragment= number, but the atoms written carry "
+                         f"none ({why}): use the checkpoint (--oldchk <chk> --template-input <com>), or a .com of the "
+                         "geometry with each atom written as O(Fragment=1).")
+    pairs = list(source.fragment_pairs)
+    if pairs:
+        line = " ".join(f"{q} {m}" for q, m in [(source.charge, source.multiplicity)] + pairs)
+        if keyword:
+            notes.append(f"Charge line written whole for {keyword}: '{line}' (the whole system's pair, then each fragment's).")
+            return pairs
+        if any(re.match(r"oniom\s*[(=]", tok, re.IGNORECASE) for tok in split_route_tokens(route)):
+            raise ValueError(f"{source.blocks_from or source.path}: its charge line '{line}' gives the pairs of the ONIOM "
+                             "layers, and the atoms written carry no layers: write the ONIOM input by hand.")
+        notes.append(f"Left out the fragments' pairs of the charge line '{line}': the route written has no Counterpoise= "
+                     f"or Guess=Fragment that reads them, so only '{source.charge} {source.multiplicity}' is written.")
+        return []
+    if keyword and source.source_kind == "optimized_output" and not source.blocks_from:
+        raise ValueError(f"The route keeps {keyword}, which reads each fragment's charge and multiplicity; a log gives "
+                         "only the whole system's: give --template-input with the .com's whole charge line.")
+    return []
+
+
+def opt_freq_steps(route: str, blocks: Sequence[str], natoms: int) -> Tuple[str, Tuple[str, List[str]]]:
+    """An Opt Freq route with IOp words as two job steps, since Gaussian passes no route IOp to the Freq step of Opt
+    Freq (gaussian.com/iop): the Opt step's route (the Freq word left out), and the Freq step on its checkpoint: the
+    same words with Freq for Opt and Geom=AllCheck Guess=Read for its Geom and Guess words (the IOps repeated), with
+    the blocks but a connectivity table (Geom=AllCheck reads the bonds from the checkpoint)."""
+    tokens = split_route_tokens(route)
+    opt = [t for t in tokens if route_keyword_name(t) != "freq"]
+    freq = [t for t in tokens if route_keyword_name(t) not in {"opt", "geom", "geometry", "guess"}]
+    freq_blocks = [b for k, b in enumerate(blocks) if not (k == 0 and connectivity_block(b, natoms))]
+    return ensure_route_prefix(" ".join(opt)), (ensure_route_prefix(" ".join(freq + ["Geom=AllCheck", "Guess=Read"])), freq_blocks)
+
+
 def read_gaussian_output(path: Path) -> GaussianTemplate:
     """A finished log as the source: gaussian-parse-output's last geometry as given, charge and multiplicity,
     first route, Link 0 and frequencies; the title Gaussian printed before 'Symbolic Z-matrix'."""
@@ -376,15 +527,19 @@ def read_gaussian_output(path: Path) -> GaussianTemplate:
         optimization_completed=("Optimization completed" in text or "Stationary point found" in text),
         frequencies=freqs,
         imaginary_frequencies=[f for f in freqs if f < 0.0],
+        geometry_from=str(path),
     )
 
 
-def parse_gaussian_input(path: Path) -> GaussianTemplate:
-    """A .com as the source: gaussian-input-builder's reader for its parts, molio for its atoms (labels as
-    written; none for a Geom=Check input)."""
-    ginp = read_gaussian_input(path)
+def parse_gaussian_input(path: Path, notes: List[str]) -> GaussianTemplate:
+    """A .com as the source: gaussian-input-builder's reader for its parts (its first job: a later job after
+    '--Link1--' is left out, with a note; a counterpoise or Guess=Fragment charge line with its fragments' pairs), molio
+    for its atoms (labels as written; none for a Geom=Check input)."""
+    ginp = read_gaussian_input(path, fragments=True)
     if ginp.charge_mult is None:
         raise ValueError(f"Could not find charge/multiplicity line in {path}")
+    if ginp.link1_line is not None:
+        notes.append(f"{path}: left out everything from line {ginp.link1_line + 1} ('--Link1--', a second job) on.")
     title = " ".join(t.strip() for t in ginp.title_lines if t.strip()) or path.stem
     return GaussianTemplate(
         path=str(path),
@@ -396,6 +551,8 @@ def parse_gaussian_input(path: Path) -> GaussianTemplate:
         atoms=[Atom(*a) for a in input_atoms(ginp)] if ginp.coordinates else [],
         post_molecule_blocks=list(ginp.post_blocks),
         source_kind="input_com",
+        fragment_pairs=list(ginp.fragment_pairs),
+        blocks_from=str(path),
     )
 
 
@@ -577,10 +734,12 @@ def choose_source_template(args) -> Tuple[GaussianTemplate, List[str]]:
                 "Warning: frequency output contains imaginary frequencies. Route through gaussian-fix-imag before production TDDFT if this should be a minimum."
             )
         if args.template_input:
-            tin = parse_gaussian_input(Path(args.template_input))
+            tin = parse_gaussian_input(Path(args.template_input), notes)
             # Use route/post blocks from template, geometry/status from output.
             t.route = tin.route or t.route
             t.post_molecule_blocks = tin.post_molecule_blocks
+            t.blocks_from = tin.blocks_from
+            t.fragment_pairs = tin.fragment_pairs
             t.title = t.title or tin.title
             t.charge = t.charge if t.charge is not None else tin.charge
             t.multiplicity = t.multiplicity if t.multiplicity is not None else tin.multiplicity
@@ -593,7 +752,7 @@ def choose_source_template(args) -> Tuple[GaussianTemplate, List[str]]:
         if not args.template_input and not args.input_com:
             raise ValueError("--oldchk mode requires --template-input or --input-com so method/basis/title/charge can be copied.")
         base_input = Path(args.template_input or args.input_com)
-        t = parse_gaussian_input(base_input)
+        t = parse_gaussian_input(base_input, notes)
         t.link0["oldchk"] = args.oldchk
         t.source_kind = "oldchk"
         t.atoms = []  # Geometry will be read by Gaussian.
@@ -604,7 +763,7 @@ def choose_source_template(args) -> Tuple[GaussianTemplate, List[str]]:
         p = Path(args.input_com)
         if not p.exists():
             raise FileNotFoundError(f"Input .com not found: {p}")
-        t = parse_gaussian_input(p)
+        t = parse_gaussian_input(p, notes)
         notes.append(f"Read prepared Gaussian input: {p}")
         related = detect_related_output(p)
         if related and args.use_related_output:
@@ -612,6 +771,7 @@ def choose_source_template(args) -> Tuple[GaussianTemplate, List[str]]:
             # Prefer final optimized geometry if related log has one; keep route/post from input.
             if tout.atoms:
                 t.atoms = tout.atoms
+                t.geometry_from = str(related)
                 t.source_kind = "related_output_geometry"
                 notes.append(f"Found related Gaussian output and used its final geometry: {related}")
             if tout.link0.get("chk"):
@@ -752,6 +912,11 @@ def build_excited_route(
     body, solvent_notes, read_blocks = apply_solvent_override(body, args.scrf_model, args.solvent, args.eps, args.scrf)
     notes.extend(solvent_notes)
     post_blocks_extra.extend(read_blocks)
+    if read_blocks:
+        notes.append(f"EpsInf: --eps writes only {read_blocks[0]}, so EpsInf, the optical dielectric that affects "
+                     "excitation energies, is Gaussian's default for the route's solvent (water, as the route names "
+                     "none); to give EpsInf, use a template or source with its own EpsInf line in its SCRF Read block, "
+                     "and no --eps.")
 
     # Checkpoint geometry mode.
     if args.oldchk or source.source_kind == "oldchk" or (args.use_checkpoint_if_available and detect_existing_chk(source)):
@@ -759,6 +924,13 @@ def build_excited_route(
         body = append_unique_keyword(body, "Geom=Check", r"\bgeom\s*(?:=|\()")
         body = append_unique_keyword(body, "Guess=Read", r"\bguess\s*(?:=|\()")
         notes.append("Checkpoint mode: adding Geom=Check Guess=Read.")
+    else:
+        # Coordinates under a new %chk: Gaussian stops on Geom=Check ('Atom specifications unexpectedly found in input
+        # stream') and on Guess=Read ('No data on chk file').
+        body, removed = drop_options(body, CHECKPOINT_READS)
+        if removed:
+            notes.append(f"Left out {' '.join(removed)}: the geometry is written as coordinates under a new %chk, "
+                         "which holds no geometry or orbitals to read.")
 
     body = dedupe_top_level_route(body)
     return ensure_route_prefix(body), notes, post_blocks_extra
@@ -833,16 +1005,24 @@ def write_gaussian_input(
     atoms: List[Atom],
     post_blocks: Sequence[str],
     checkpoint_mode: bool,
+    fragment_pairs: Sequence[Tuple[int, int]] = (),
+    freq_step: Optional[Tuple[str, Sequence[str]]] = None,
 ) -> None:
-    """One input by com_text: Link 0, route, title, charge and multiplicity, the atoms (none in checkpoint mode,
-    Geom=Check), the blocks."""
+    """One input by com_text: Link 0, route, title, charge and multiplicity (and the fragments' pairs), the atoms
+    (none in checkpoint mode, Geom=Check), the blocks; freq_step (route, blocks): a second job step after --Link1-- on
+    the same %chk (Geom=AllCheck: no title, charge or atoms; no %OldChk, which would overwrite the optimized
+    checkpoint)."""
     if source.charge is None or source.multiplicity is None:
         raise ValueError("Charge/multiplicity are required to write Gaussian input.")
     if not checkpoint_mode and not atoms:
         raise ValueError("No coordinates available for explicit-coordinate Gaussian input.")
     xyz = [] if checkpoint_mode else [(a.symbol, a.x, a.y, a.z) for a in atoms]
-    path.write_text(com_text(link0_lines(oldchk, chk, mem, nproc), route, title, source.charge, source.multiplicity,
-                             xyz, post_blocks), encoding="utf-8")
+    text = com_text(link0_lines(oldchk, chk, mem, nproc), route, title, source.charge, source.multiplicity, xyz,
+                    post_blocks, fragment_pairs)
+    if freq_step:
+        text += "--Link1--\n" + com_text(link0_lines(None, chk, mem, nproc), freq_step[0], None, source.charge,
+                                         source.multiplicity, [], freq_step[1])
+    path.write_text(text, encoding="utf-8")
 
 
 def generate_jobs(args) -> Tuple[List[JobSpec], GaussianTemplate, List[str]]:
@@ -904,6 +1084,9 @@ def generate_jobs(args) -> Tuple[List[JobSpec], GaussianTemplate, List[str]]:
 
     all_jobs: List[JobSpec] = []
     mem, nproc = resources(args.mem, str(args.nprocshared) if args.nprocshared else None, args.write, source)
+    # Why a route's Geom=Connectivity has no table: a log carries none, else the source .com has none.
+    why_no_table = ("a log carries none" if source.source_kind == "optimized_output" and not args.template_input
+                    else f"{source.blocks_from or source.path} has none")
 
     # Adiabatic excitation-energy bookkeeping.  The electronic adiabatic energy
     # later requires E(ES optimized geometry) - E(GS optimized geometry) at the
@@ -929,6 +1112,8 @@ def generate_jobs(args) -> Tuple[List[JobSpec], GaussianTemplate, List[str]]:
                 gs_job_notes.append(msg)
                 if args.write:
                     raise RuntimeError(msg)
+            gs_route, gs_blocks = fit_input(gs_route, source, gs_extra_blocks, len(source.atoms), why_no_table, gs_job_notes)
+            gs_pairs = charge_pairs(gs_route, source, False, gs_job_notes)
             if args.write:
                 write_gaussian_input(
                     Path(gs_out_file),
@@ -940,8 +1125,9 @@ def generate_jobs(args) -> Tuple[List[JobSpec], GaussianTemplate, List[str]]:
                     mem=mem,
                     nproc=nproc,
                     atoms=source.atoms,
-                    post_blocks=list(source.post_molecule_blocks) + gs_extra_blocks,
+                    post_blocks=gs_blocks,
                     checkpoint_mode=False,
+                    fragment_pairs=gs_pairs,
                 )
                 gs_job_notes.append(f"Wrote Gaussian input: {gs_out_file}")
             notes.append(
@@ -996,8 +1182,17 @@ def generate_jobs(args) -> Tuple[List[JobSpec], GaussianTemplate, List[str]]:
             if args.write:
                 raise RuntimeError(msg)
 
+        natoms = 0 if checkpoint_mode and not source.atoms else len(source.atoms)
+        route, post_blocks = fit_input(route, source, extra_blocks, natoms, why_no_table, job_notes)
+        pairs = charge_pairs(route, source, checkpoint_mode, job_notes)
+        freq_step = None
+        if job == "optfreq" and has_iop_word(route):
+            route, freq_step = opt_freq_steps(route, post_blocks, natoms)
+            job_notes.append(f"IOp words in the route: {out_file} is an Opt step and a --Link1-- Freq step on its "
+                             f"checkpoint that repeats them (Gaussian passes no route IOp to the Freq step of Opt Freq): "
+                             f"{freq_step[0]}")
+
         if args.write:
-            post_blocks = list(source.post_molecule_blocks) + extra_blocks
             write_gaussian_input(
                 Path(out_file),
                 source,
@@ -1010,6 +1205,8 @@ def generate_jobs(args) -> Tuple[List[JobSpec], GaussianTemplate, List[str]]:
                 atoms=source.atoms,
                 post_blocks=post_blocks,
                 checkpoint_mode=checkpoint_mode,
+                fragment_pairs=pairs,
+                freq_step=freq_step,
             )
             job_notes.append(f"Wrote Gaussian input: {out_file}")
 
@@ -1041,6 +1238,10 @@ def is_important_note(note: str) -> bool:
         "ground_state",
         "wrote gaussian input",
         "--output",
+        "left out",
+        "--link1--",
+        "charge line",
+        "epsinf:",
     ]
     return any(k in low for k in important_keys)
 

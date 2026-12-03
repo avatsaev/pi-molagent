@@ -5,8 +5,10 @@ scaled to --max-displacement) and writes a new Opt Freq input per direction. It 
 
 The geometry is the last Standard orientation (the frame Gaussian prints the normal modes in; the Input orientation
 when the job has none, e.g. NoSymm), read by gaussian-parse-output with molio; route, charge, multiplicity and Link 0
-come from the log or --template-input (read by gaussian-input-builder's gaussian_input), the input is written by its
-com_text. %mem and %nprocshared: the user's, else the template's, then the log's; none: give them."""
+come from the log or --template-input (read by gaussian-input-builder's gaussian_input, its first job), the input is
+written by its com_text. A route with IOp words gives an Opt step and a --Link1-- Freq step that repeats them (Gaussian
+passes no route IOp to the Freq step of Opt Freq). %mem and %nprocshared: the user's, else the template's, then the
+log's; none: give them."""
 
 from __future__ import annotations
 
@@ -22,9 +24,19 @@ _SKILLS = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_SKILLS / "structure-convert" / "scripts"))
 sys.path.insert(0, str(_SKILLS / "gaussian-input-builder" / "scripts"))
 sys.path.insert(0, str(_SKILLS / "gaussian-parse-output" / "scripts"))
+sys.path.insert(0, str(_SKILLS / "gaussian-scan" / "scripts"))
 import molio  # noqa: E402
+from molio import fmt_qc  # noqa: E402  (molio: the test of a connectivity table)
 from gaussian_input import com_text, read_gaussian_input, resources, split_route_tokens  # noqa: E402  (gaussian-input-builder)
 import parse_output  # noqa: E402  (gaussian-parse-output: the log)
+from scan_workflow import modredundant_line  # noqa: E402  (gaussian-scan: Gaussian's ModRedundant line syntax)
+
+IOP_WORD = re.compile(r"iop\s*(?:[(=]|$)", re.IGNORECASE)  # IOp(3/107=...), IOp=(...), IOp before its (...)
+# A route word that reads each fragment's charge, multiplicity and Fragment= numbers: Counterpoise=N, Guess=Fragment=N.
+FRAGMENT_WORD = re.compile(r"counter(?:p(?:o(?:i(?:se?)?)?)?)?\s*[=(]|guess\s*[=(].*\bfrag", re.IGNORECASE)
+# %NoSave (and its synonym %ErrorSave) deletes, at the end of its job step, the files named before it: in a two-step
+# input only the last step has it, so the Freq step finds the Opt step's checkpoint.
+LAST_STEP_ONLY = {"nosave", "errorsave"}
 
 
 @dataclass
@@ -63,23 +75,74 @@ def read_log(freq_path: Path) -> Tuple[str, List[Atom], "parse_output.LogSource"
     return text, [Atom(*a) for a in src.atoms], src
 
 
-def read_template(path: Path) -> GaussianInputTemplate:
+def read_template(path: Path, notes: Optional[List[str]] = None) -> GaussianInputTemplate:
     """A template input: Link 0, route, title, charge and multiplicity, the blocks after the coordinates
-    (Gen/GenECP, SCRF Read), by gaussian-input-builder."""
+    (Gen/GenECP, SCRF Read), by gaussian-input-builder; its first job only (a later job after '--Link1--' is left
+    out, with a note in notes)."""
     ginp = read_gaussian_input(path)
+    if ginp.link1_line is not None and notes is not None:
+        notes.append(f"{path}: left out everything from line {ginp.link1_line + 1} ('--Link1--', a second job) on.")
     cm = ginp.charge_mult or (None, None)
     return GaussianInputTemplate(link0=dict(ginp.link0), route=ginp.route,
                                  title=" ".join(ginp.title_lines).strip() or path.stem,
                                  charge=cm[0], multiplicity=cm[1], post_blocks=list(ginp.post_blocks))
 
 
+def modredundant_block(block: str) -> bool:
+    """True when every line of the block is a ModRedundant line (gaussian-scan's modredundant_line)."""
+    kinds = [modredundant_line(ln) for ln in block.splitlines() if ln.strip()]
+    return bool(kinds) and None not in kinds and any(kinds)
+
+
+@dataclass
+class InputPlan:
+    """The route and blocks of the displaced input; freq_route and freq_blocks: the Freq step after --Link1-- of a
+    route with IOp words (None: one Opt Freq job)."""
+    route: str
+    blocks: List[str]
+    freq_route: Optional[str] = None
+    freq_blocks: List[str] = field(default_factory=list)
+
+
+def input_plan(tmpl: GaussianInputTemplate, natoms: int, source: str, notes: List[str]) -> InputPlan:
+    """The route as Opt Freq (normalize_route_to_optfreq) and the template's blocks, without a connectivity table (the
+    route keeps no Geom word, so Gaussian would read the table as the next section, e.g. the basis), with a note. A
+    route with IOp words: the Opt step (its Freq word left out) and a Freq step on the same checkpoint with Freq for
+    Opt, Geom=AllCheck Guess=Read and the same other words (the IOps repeated), its blocks without ModRedundant lines.
+    A Counterpoise or Guess=Fragment route stops: the log's atoms carry no Fragment= numbers."""
+    route = normalize_route_to_optfreq(tmpl.route)
+    word = next((t for t in split_route_tokens(route) if FRAGMENT_WORD.match(t)), None)
+    if word:
+        raise ValueError(f"The route keeps {word}, which needs each atom's Fragment= number, but the displaced geometry "
+                         "comes from the log, whose atoms carry none: give --route without it, or write that input by hand.")
+    blocks = list(tmpl.post_blocks)
+    if blocks and fmt_qc.connectivity_table([ln for ln in blocks[0].splitlines() if ln.strip()], natoms) is not None:
+        blocks = blocks[1:]
+        notes.append(f"Left out the connectivity table of {source}: the route written has no Geom=Connectivity, so "
+                     "Gaussian would read the table as the next section.")
+    tokens = split_route_tokens(route)
+    if not any(IOP_WORD.match(t) for t in tokens):
+        return InputPlan(route, blocks)
+    opt = [t for t in tokens if not t.lower().startswith("freq")]
+    freq = [t for t in tokens if not t.lower().startswith(("opt", "geom", "guess"))] + ["Geom=AllCheck", "Guess=Read"]
+    plan = InputPlan("#P " + " ".join(opt), blocks, "#P " + " ".join(freq), [b for b in blocks if not modredundant_block(b)])
+    notes.append("IOp words in the route: each input is an Opt step and a --Link1-- Freq step on its checkpoint that "
+                 f"repeats them (Gaussian passes no route IOp to the Freq step of Opt Freq): {plan.freq_route}")
+    return plan
+
+
 def build_gaussian_input(atoms: List[Atom], tmpl: GaussianInputTemplate, charge: int, multiplicity: int, title: str,
-                         chk: str, mem: str, nproc: str) -> str:
-    """The Opt Freq input by com_text: %chk, the template's other Link 0 lines (not %OldChk), %mem, %nprocshared."""
+                         chk: str, mem: str, nproc: str, plan: InputPlan) -> str:
+    """The Opt Freq input by com_text: %chk, the template's other Link 0 lines (not %OldChk), %mem, %nprocshared; with
+    a Freq step, its Link 0 the same (a %NoSave only there: it would delete the checkpoint at the end of the Opt step)."""
     other = [(k, v) for k, v in tmpl.link0.items() if k not in {"chk", "oldchk", "mem", "nprocshared", "nproc"}]
     link0 = [("chk", chk)] + other + [("mem", mem), ("nprocshared", nproc)]
-    return com_text(link0, normalize_route_to_optfreq(tmpl.route), title, charge, multiplicity,
-                    [(a.symbol, a.x, a.y, a.z) for a in atoms], tmpl.post_blocks)
+    xyz = [(a.symbol, a.x, a.y, a.z) for a in atoms]
+    if plan.freq_route is None:
+        return com_text(link0, plan.route, title, charge, multiplicity, xyz, plan.blocks)
+    first = [(k, v) for k, v in link0 if k not in LAST_STEP_ONLY]
+    return (com_text(first, plan.route, title, charge, multiplicity, xyz, plan.blocks) + "--Link1--\n"
+            + com_text(link0, plan.freq_route, None, charge, multiplicity, [], plan.freq_blocks))
 
 
 def default_title_from_output(freq_path: Path, text: str) -> str:
@@ -321,8 +384,9 @@ def run(args) -> int:
     q_out, m_out = src.charge_mult or (None, None)
     log_tmpl = GaussianInputTemplate(link0=dict(src.link0), route=src.route or "",
                                      title=default_title_from_output(freq_path, text), charge=q_out, multiplicity=m_out)
+    notes: List[str] = []
     if args.template_input:
-        tmpl = read_template(Path(args.template_input))
+        tmpl = read_template(Path(args.template_input), notes)
         if args.route:
             tmpl.route = args.route
     else:
@@ -347,6 +411,7 @@ def run(args) -> int:
         multiplicity = args.multiplicity if args.multiplicity is not None else m_out
     if charge is None or multiplicity is None:
         raise ValueError("Could not determine charge/multiplicity. Provide --charge and --multiplicity.")
+    plan = input_plan(tmpl, len(atoms), args.template_input or str(freq_path), notes)
 
     directions: List[str]
     if str(args.direction).strip().lower() == "both":
@@ -382,6 +447,7 @@ def run(args) -> int:
             chk=chk,
             mem=mem,
             nproc=nproc,
+            plan=plan,
         )
         out_path.write_text(gaussian_text, encoding="utf-8")
         written.append(str(out_path))
@@ -389,9 +455,12 @@ def run(args) -> int:
     print("Generated displaced Opt Freq input file(s):")
     for item in written:
         print(f"- {item}")
-    if args.details:
+    if notes or args.details:
         print("")
         print("Notes:")
+        for note in notes:
+            print(f"- {note}")
+    if args.details:
         print("- The new input uses explicit displaced coordinates and an Opt Freq route.")
         print("- The sign of a normal mode is arbitrary; use --direction -1 if the + direction does not remove the imaginary mode.")
         if args.max_displacement is None:
