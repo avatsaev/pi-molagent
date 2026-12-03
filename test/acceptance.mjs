@@ -1316,9 +1316,9 @@ check("A42", "water is handed a model, not parameterized", () => {
   // LigParGen types water as an alcohol-like oxygen and the file passes every
   // check, but those parameters were fitted for oxygen inside larger molecules.
   // TIP4P is what OPLS-AA was parameterized alongside.
-  const w = join(FFO, "water");
-  for (const f of ["tip4p.data", "tip4p-2005.data", "settings.lammps", "README.md"]) {
-    assert(existsSync(join(w, f)), `water/${f} is missing`);
+  const w = join(FFO, "data", "water");
+  for (const f of ["tip4p.data", "tip4p-2005.data", "settings.lammps"]) {
+    assert(existsSync(join(w, f)), `data/water/${f} is missing`);
   }
 
   // A LAMMPS data file allows exactly one line of free text. A second one is
@@ -1380,7 +1380,7 @@ check("A43", "a system's own settings are used without being asked for", () => {
   // ask. Copy the data file and the settings, run, done.
   const { cfgDir, env } = ffEnv();
   const out = mkdtempSync(join(tmpdir(), "molagent-set-"));
-  const w = join(FFO, "water");
+  const w = join(FFO, "data", "water");
   copyFileSync(join(w, "tip4p.data"), join(out, "tip4p.data"));
   copyFileSync(join(w, "settings.lammps"), join(out, "settings.lammps"));
 

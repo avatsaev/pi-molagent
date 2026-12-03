@@ -4,7 +4,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSyn
 import { PKG, check, assert, run, report, tempDir } from "../lib.mjs";
 
 const S = join(PKG, "skills", "lammps-run", "scripts");
-const WATER = join(PKG, "skills", "forcefield-opls", "water");
+const WATER = join(PKG, "skills", "forcefield-opls", "data", "water");
 // A folder with a molagent config (slurm, a partition), the shipped TIP4P water copied in as <name>, its settings beside.
 const setup = (tag, name, cfgExtra = {}) => {
   const dir = tempDir(`lr-${tag}`);
