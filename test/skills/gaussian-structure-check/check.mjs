@@ -34,6 +34,16 @@ try {
     const a = chk(["--input", acetate, "--details"]);
     assert(a.code === 0 && /Explicit file charge\s*:\s*-1/.test(a.out), `acetate: exit ${a.code} ${a.out.split("\n").filter((l) => /charge/i.test(l)).join(" | ")}`);
   });
+  check("gaussian-structure-check-3", "bb4c: with --state the summary says Confirm q/m? : False and no longer asks for confirmation; without --state an xyz still needs it", () => {
+    const water = put("water.xyz", "3\nwater\nO 0.0 0.0 0.1173\nH 0.0 0.7572 -0.4692\nH 0.0 -0.7572 -0.4692\n");
+    for (const state of ["neutral", "0 3", "-2 1"]) {
+      const r = chk(["--input", water, "--state", state]);
+      assert(r.code === 0 && /Confirm q\/m\?\s*:\s*False/.test(r.out) && !/require user confirmation/.test(r.out),
+        `--state ${state}: exit ${r.code} ${r.out.split("\n").filter((l) => /Confirm|confirmation|Status/.test(l)).join(" | ")}`);
+    }
+    const n = chk(["--input", water]);
+    assert(n.code === 0 && /Confirm q\/m\?\s*:\s*True/.test(n.out) && /require user confirmation/.test(n.out), `no --state: exit ${n.code}`);
+  });
 } finally {
   report();
 }
