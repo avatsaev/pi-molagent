@@ -3,8 +3,8 @@
 deck.py — render a LAMMPS input deck for one mode.
 
 Styles of a real force field come from the system's settings file, then from the
-data file itself (its improper_style after "Improper Coeffs"), then from
-molagent.json `lammps_defaults`. The generic
+data file itself (its improper_style named after "Improper Coeffs", else that of
+its improper coefficient lines), then from molagent.json `lammps_defaults`. The generic
 cleanup field is different: it has no charges, no dihedrals and no impropers, so
 it declares its own minimal set.
 """
@@ -123,18 +123,30 @@ def load_settings(path):
 
 
 def data_styles(path):
-    """The styles a data file names itself: the improper_style after "Improper Coeffs" (`Improper Coeffs  # cvff`,
-    as forcefield-opls, merge-data and LAMMPS write_data write it), as {"improper_style": <style>}; {} for a file
-    without it, or with hybrid, whose sub-styles stand on each coefficient line."""
+    """The improper_style of a data file, ({"improper_style": <style>}, how): the style named after "Improper Coeffs"
+    (`Improper Coeffs  # cvff`, as forcefield-opls, merge-data and LAMMPS write_data write it), else the number of
+    values of its first improper coefficient line, 3 cvff, 2 harmonic; ({}, None) for a file with neither (no
+    impropers), or with hybrid, whose sub-styles stand on each coefficient line."""
     with open(path, errors="replace") as f:
+        section = None
         for line in f:
             body, _, cmt = line.partition("#")
-            if body.strip() == "Improper Coeffs":
+            head = body.strip()
+            if head == "Improper Coeffs":
                 w = cmt.split()
-                return {"improper_style": w[0]} if len(w) == 1 and w[0] != "hybrid" else {}
-            if body.strip().startswith("Atoms"):
-                break
-    return {}
+                if w and w[0] == "hybrid":
+                    return {}, None
+                if len(w) == 1:
+                    return {"improper_style": w[0]}, "named"
+                section = head
+                continue
+            if section and head:
+                if head[0].isalpha():
+                    break
+                n = len(head.split()) - 1
+                style = {3: "cvff", 2: "harmonic"}.get(n)
+                return ({"improper_style": style}, f"{n} values") if style else ({}, None)
+    return {}, None
 
 
 def _styles(cfg, override=None):
@@ -145,7 +157,7 @@ def _styles(cfg, override=None):
                         ("bond_style", "harmonic"),
                         ("angle_style", "harmonic"),
                         ("dihedral_style", "nharmonic"),
-                        ("improper_style", "harmonic")):
+                        ("improper_style", "cvff")):
         v = d.get(k, fallback)
         # A style set to "none" is omitted: a rigid water has no dihedrals, and
         # declaring a style with no terms makes LAMMPS ask for coefficients.

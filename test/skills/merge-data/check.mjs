@@ -249,9 +249,9 @@ try {
     `4 1 3 0.1 ${x - 0.6} 4.1 5 0 0 0`, "", "Bonds", "", "1 1 1 2", "2 1 1 3", "3 1 1 4", "", "Impropers", "",
     "1 1 2 1 3 4", ""].join("\n");
   check("merge-data-18", "7c04: two inputs whose impropers are for different improper styles stop with a ValueError naming both; the style an input names after Improper Coeffs goes on to the merged file", () => {
-    const cases = [["named", ["2.5 -1 2", "  # cvff"], ["86.6 0", "  # harmonic"], /\(cvff\) and .* \(harmonic\) are for different improper styles/],
-                   ["counted", ["2.5 -1 2", ""], ["86.6 0", ""], /\(3 values\) and .* \(2 values\) are for different improper styles/],
-                   ["one named", ["2.5 -1 2", "  # cvff"], ["86.6 0", ""], /\(cvff\) and .* \(2 values\) are for different improper styles/]];
+    const cases = [["named", ["2.5 -1 2", "  # cvff"], ["5.0 180.0", "  # harmonic"], /\(cvff\) and .* \(harmonic\) are for different improper styles/],
+                   ["counted", ["2.5 -1 2", ""], ["5.0 180.0", ""], /\(3 values\) and .* \(2 values\) are for different improper styles/],
+                   ["one named", ["2.5 -1 2", "  # cvff"], ["5.0 180.0", ""], /\(cvff\) and .* \(2 values\) are for different improper styles/]];
     for (const [name, a, b, want] of cases) {
       const r = merge([put(`imp_a_${name.replace(" ", "_")}.data`, imp(2, ...a)), put(`imp_b_${name.replace(" ", "_")}.data`, imp(7, ...b)),
                        "-o", join(tmp, `imp_${name.replace(" ", "_")}.data`), "--no-autoswap", "--box", "10,10,10"]);

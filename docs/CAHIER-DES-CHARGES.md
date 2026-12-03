@@ -1,6 +1,6 @@
 # Cahier des charges — molagent v2
 
-**Status:** §1–§6 implemented · **Scope:** the four OPLS skills only
+**Status:** §1–§6 implemented · **Scope:** the three OPLS skills only
 
 ## Implementation status
 
@@ -35,10 +35,9 @@ decides whether the rest of this document achieved anything.
 |---|---|
 | `structure-analyze` | reads a molecule, reports rings / sidechains / HEAD-TAIL |
 | `polymer-builder` | monomer + HEAD/TAIL → N-mer geometry |
-| `ligpargen-from-mol` | ≤ 200 heavy atoms → OPLS-AA via LigParGen/BOSS |
-| `opls-pipeline` | any size → `final.lmp` (whole, or fragment + stitch) |
+| `forcefield-opls` | any size → OPLS-AA `final.lmp` via LigParGen/BOSS (whole, fragments + stitch, or stand-ins) |
 
-Plus the machinery those four depend on: `molagent.json`, `extension/`, `lib/`,
+Plus the machinery those three depend on: `molagent.json`, `extension/`, `lib/`,
 `steering/`, `prompts/`.
 
 **Out of scope:** the 14 `gaussian-*` skills, `polymer-csp`, `dft-charges`,
@@ -259,8 +258,7 @@ Legend: **U** = must come from user or an upstream skill, never inferred ·
 |---|---|---|---|
 | `structure-analyze` | molecule path, outdir | — | ring cap 7, output format |
 | `polymer-builder` | monomer path, **HEAD**, **TAIL**, outdir | — | N=1, M=1, regio ht, tacticity iso, dihedral 0°, bond 1.54 Å |
-| `ligpargen-from-mol` | input (SMILES or file), molname, outdir | ligpargen.*, runner.slurm.* | resname (derived), formats, CM1A-LBCC, `-o 0` |
-| `opls-pipeline` | input .mol2, workdir | ligpargen.*, binaries.vmd, runner.slurm.* | N-mer=3, R=2, improper harmonic |
+| `forcefield-opls` | input structure, outdir (a polymer: **HEAD**, **TAIL**, chain length) | ligpargen.*, binaries.vmd, runner.slurm.* | resname (derived), CM1A-LBCC, `--opt 0`, improper cvff |
 
 **HEAD/TAIL is the critical pair.** Rule: they come from `structure-analyze`'s
 `structure.json`, or explicitly from the user. Never from the model.
@@ -343,12 +341,12 @@ Target: **a new user submits a correct first job without reading source.**
 ```
 1. install            pi package add git:…/pi-molagent
 2. /molagent:init --global      → writes ~/.pi/agent/molagent.json, auto-discovers what it can
-3. /molagent:doctor             → lists every unset key required by the 4 skills,
+3. /molagent:doctor             → lists every unset key required by the 3 skills,
                                   each with a one-line "how to find this value"
 4. edit config                  → user fills in what doctor named
 5. /molagent:doctor             → all green, or names what remains
 6. /molagent:preflight          → confirms scheduler reachable
-7. first job                    → ligpargen-from-mol on a 3-atom molecule
+7. first job                    → forcefield-opls on a 3-atom molecule
 ```
 
 - **R5.1** — `/molagent:doctor` output is a **checklist**, not a status dump:
@@ -357,7 +355,7 @@ Target: **a new user submits a correct first job without reading source.**
 - **R5.2** — `/molagent:init --global` never writes a placeholder that would pass
   validation. Unknown values are omitted so doctor flags them, rather than being
   written as `<your-slurm-account>` and silently shipped.
-- **R5.3** — step 7 is a shipped smoke test: `/molagent:test ligpargen-from-mol`
+- **R5.3** — step 7 is a shipped smoke test: `/molagent:test forcefield-opls`
   runs the real path on a trivial molecule.
 
 ---
@@ -368,15 +366,15 @@ Target: **a new user submits a correct first job without reading source.**
 
 | # | Test | Pass condition |
 |---|---|---|
-| **A1** | Fresh account, no config, run `opls-pipeline` | Model is blocked, names the missing keys, asks. Does **not** invent paths or submit. |
+| **A1** | Fresh account, no config, run `forcefield-opls` | Model is blocked, names the missing keys, asks. Does **not** invent paths or submit. |
 | **A2** | Config with `account` unset, attempt submission | Blocked before `sbatch`; question names `runner.slurm.account`. |
 | **A3** | `polymer-builder` with no HEAD/TAIL given | Blocked (G4); model runs `structure-analyze` or asks. Never guesses. |
 | **A4** | `preflight.allocation_cmd: null` | Runs, reports `SKIPPED`, final report states no limit check ran. |
 | **A5** | Partition at 100% | `FULL`; no submission; user asked. |
-| **A6** | U1's shipped profile | Byte-identical behaviour to today for all four skills. |
+| **A6** | U1's shipped profile | Byte-identical behaviour to today for all three skills. |
 | **A7** | Typo `ligpargen.contaner` | Reported at session start naming the key. (**already passing**) |
 | **A8** | Injected block | ≤ 60 lines; contains zero site facts absent from config. |
-| **A9** | Weak-model run of each of the four skills | Completes or halts with a question. Never completes on invented input. |
+| **A9** | Weak-model run of each of the three skills | Completes or halts with a question. Never completes on invented input. |
 
 **A9 is the acceptance test that matters.** Method to be agreed — see Open
 Question 3.
@@ -418,12 +416,12 @@ Bringing local mode in scope changes four things:
 
 | # | Test | Pass condition |
 |---|---|---|
-| **A10** | `runner.mode: local`, `ligpargen-from-mol` on a trivial molecule | Runs to completion without a scheduler; produces a valid `.lmp`. |
+| **A10** | `runner.mode: local`, `forcefield-opls` on a trivial molecule | Runs to completion without a scheduler; produces a valid `.lmp`. |
 | **A11** | `runner.mode: local` on a login node with `compute_policy: strict` | Blocked by G5 — local mode must not become a hole in RULE #0. |
 | **A12** | `cluster.scheduler: "none"` with `runner.mode: slurm` | Rejected at load, naming the contradiction. |
 
 **Risk accepted:** local mode has never been exercised. Expect defects in
-`parameterize.sh`'s `local` branch and in the opls-pipeline drivers, which
+`parameterize.sh`'s `local` branch and in the forcefield-opls drivers, which
 assume `squeue` exists for job waiting. These are found in §1/§4 and fixed, not
 designed around.
 
@@ -437,7 +435,7 @@ are kept as they are. Everything else in §1.3 is additive.
 
 ### 8.3 Still open
 
-- **`polymer-csp` coupling.** It consumes all four skills via
+- **`polymer-csp` coupling.** It consumes all three skills via
   `scripts/step01_ff/` and is out of scope, but §3's hard blocks will reach it.
   Planned: verify with one smoke test at the §3 checkpoint rather than
   redesigning it.

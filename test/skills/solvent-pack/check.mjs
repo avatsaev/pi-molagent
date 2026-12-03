@@ -128,19 +128,30 @@ print(pack.spread_leftover(${JSON.stringify(put("whole.lmp", data()))}, ${JSON.s
     assert(/^whole\.lmp$/m.test(r.out) && !existsSync(join(tmp, "det2", "whole_spread.lmp")), `whole molecule: ${r.out.trim()}`);
     assert(readFileSync(inp, "utf8") === before, "the input file changed");
   });
-  check("solvent-pack-12", "5516: the style a data file names after Improper Coeffs (Improper Coeffs  # cvff) goes on to the file solvent-pack writes and to the conformer run's improper_style; a file without it keeps improper_style harmonic", () => {
+  check("solvent-pack-12", "5516: the style a data file names after Improper Coeffs (Improper Coeffs  # cvff) goes on to the file solvent-pack writes and to the conformer run's improper_style; a file without it is written without it", () => {
     const src = join(PKG, "skills", "forcefield-opls", "examples", "outputs", "whole_vs_fragmented", "whole", "final.lmp");
     const bare = put("bare.lmp", readFileSync(src, "utf8").replace(/^Improper Coeffs\s+#\s*cvff$/m, "Improper Coeffs"));
     const r = io(`styles = ['bond_style       harmonic', 'improper_style   harmonic']
 for path, out in ((${JSON.stringify(src)}, ${JSON.stringify(join(tmp, "named_out.lmp"))}), (${JSON.stringify(bare)}, ${JSON.stringify(join(tmp, "bare_out.lmp"))})):
     d = pack_io.read_lammps(path)
     pack_io.write_lammps(d, out, 'check')
-    print(pack_io.with_data_styles(styles, d)[1])`);
+print(pack_io.with_data_styles(styles, pack_io.read_lammps(${JSON.stringify(src)}))[1])`);
     const header = (p) => existsSync(p) ? (readFileSync(p, "utf8").split("\n").find((l) => l.startsWith("Improper Coeffs")) || "") : "none";
-    assert(r.code === 0 && /^improper_style   cvff\nimproper_style   harmonic$/m.test(r.out.trim().split("\n").filter((l) => l.startsWith("improper_style")).join("\n")),
-           `conformer improper_style: exit ${r.code}: ${r.out.trim().slice(-300) || last(r)}`);
+    assert(r.code === 0 && /^improper_style   cvff$/m.test(r.out), `conformer improper_style: exit ${r.code}: ${r.out.trim().slice(-300) || last(r)}`);
     assert(/^Improper Coeffs\s+# cvff$/.test(header(join(tmp, "named_out.lmp"))), `written: ${header(join(tmp, "named_out.lmp"))}`);
     assert(header(join(tmp, "bare_out.lmp")).trim() === "Improper Coeffs", `written without the comment: ${header(join(tmp, "bare_out.lmp"))}`);
+  });
+  check("solvent-pack-13", "33af: the conformer run of an input without the comment takes the improper_style of its improper coefficient lines, 3 values cvff, 2 values harmonic; an input without impropers gets cvff", () => {
+    const ex = join(PKG, "skills", "forcefield-opls", "examples", "outputs");
+    const bare = (name, p) => put(name, readFileSync(p, "utf8").replace(/^Improper Coeffs\s+#\s*\S+$/m, "Improper Coeffs"));
+    const three = bare("three.lmp", join(ex, "whole_vs_fragmented", "whole", "final.lmp"));
+    const two = bare("two.lmp", join(ex, "improper_styles", "harmonic", "final.lmp"));
+    const none = put("none.lmp", data());
+    const r = io(`styles = ['bond_style       harmonic', 'improper_style   harmonic']
+for path in (${JSON.stringify(three)}, ${JSON.stringify(two)}, ${JSON.stringify(none)}):
+    print(pack_io.with_data_styles(styles, pack_io.read_lammps(path))[1])`);
+    const got = r.out.trim().split("\n").filter((l) => l.startsWith("improper_style")).map((l) => l.split(/\s+/)[1]).join(" ");
+    assert(r.code === 0 && got === "cvff harmonic cvff", `improper_style of 3 values, 2 values, none: ${got} (exit ${r.code}) ${last(r)}`);
   });
 } finally {
   rmSync(tmp, { recursive: true, force: true });

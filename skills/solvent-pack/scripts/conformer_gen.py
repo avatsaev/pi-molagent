@@ -45,7 +45,7 @@ DEFAULT_STYLES = [
     'kspace_style     pppm 1.0e-4',
     'bond_style       harmonic',
     'angle_style      harmonic',
-    'improper_style   harmonic',
+    'improper_style   cvff',
     'dihedral_style   nharmonic',
     'special_bonds    lj/coul 0.0 0.0 0.5',
 ]

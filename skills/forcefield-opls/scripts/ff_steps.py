@@ -224,9 +224,7 @@ def apply_ff_instances(d, sec, tid):
 
 
 def apply_ff_lookup_improper(ff, name_tuple):
-    """Improper lookup: try all 6 permutations of the 3 outer atoms around the center.
-    FF.txt stores impropers in LigParGen's order (not always center-first).
-    Try both center-first and center-last conventions with permuted outers."""
+    """The FF.txt improper whose four names are those of <name_tuple> in any order: (coefficients, its names)."""
     import itertools
     for key in ff['Improper Coeffs']:
         if sorted(key) == sorted(name_tuple):
@@ -686,21 +684,9 @@ def imp_centres_parse_mol2_bonds_by_coord(path):
 imp_centres_COORD_TOL = 1e-2
 
 def imp_centres_nearest_within(key, xyz, atoms_by_coord, xyz_by_id, tol=imp_centres_COORD_TOL):
-    """Neighbour-cell fallback for the exact rounded-key lookup.
-
-    An exact key match fails whenever a coordinate sits on a rounding boundary.
-    A mol2 written with four decimals can hold 21.6725, which rounds to 21.672;
-    the same atom round-tripped through VMD comes back as 21.672501, which
-    rounds to 21.673. The two are 1e-6 A apart and are the same atom, but their
-    keys differ, so the atom was silently dropped from the mapping and every
-    improper touching it kept whatever centre VMD had guessed -- position 4 for
-    some fused-ring sp2 centres, which is wrong under improper_style harmonic.
-    It grew with molecule size: 0 dropped atoms on a 158-atom monomer, 9 on a
-    470-atom 3-mer, 18 on a 782-atom 5-mer.
-
-    So: look in the 26 neighbouring cells too and take the nearest real atom
-    within tol. Bonded atoms are never closer than ~0.9 A, so a 0.01 A window
-    cannot match the wrong one.
+    """The atom nearest <xyz> within tol in the 3-decimal cell <key> and its 26 neighbours, else None: an atom whose
+    coordinate sits on a rounding boundary (21.6725 in the mol2, 21.672501 from VMD) falls in the next cell. Bonded
+    atoms are at least ~0.9 A apart, so a 0.01 A window takes the right one.
     """
     best = None
     for dx in (-1, 0, 1):

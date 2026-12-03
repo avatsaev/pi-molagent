@@ -2,7 +2,7 @@
 
 **STATE: DONE** — final.lmp passed every check
 
-Generated 2026-12-03 18:48 UTC by the `forcefield-opls` skill.
+Generated 2026-12-03 22:31 UTC by the `forcefield-opls` skill.
 
 ## What was asked for
 
@@ -74,7 +74,6 @@ Its coefficients are for pair_style lj/cut/coul/long, bond_style harmonic, angle
 - `<OUTDIR>/details/logs/fix_imp.log` (139 B)
 - `<OUTDIR>/details/logs/fix_masses.log` (161 B)
 - `<OUTDIR>/details/logs/identity.txt` (2.2 KB)
-- `<OUTDIR>/details/logs/imp_harmonic.log` (225 B)
 - `<OUTDIR>/details/logs/job.log` (5.4 KB)
 - `<OUTDIR>/details/logs/ligpargen_whole.log` (95 B)
 - `<OUTDIR>/details/logs/named_mol2.log` (156 B)

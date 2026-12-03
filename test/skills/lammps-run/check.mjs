@@ -343,7 +343,7 @@ check("lammps-run-18", "fed3: an angle of the generic field centred on an N.am o
     `C.cat C1: exit ${cat.code}, theta0 ${JSON.stringify(cat.got)}`);
 });
 
-check("lammps-run-19", "6284: a data file that names its improper style after Improper Coeffs (Improper Coeffs  # cvff) gets that improper_style in the deck; a settings.lammps beside it wins; a file without the comment keeps lammps_defaults", () => {
+check("lammps-run-19", "6284: a data file that names its improper style after Improper Coeffs (Improper Coeffs  # cvff) gets that improper_style in the deck; a settings.lammps beside it wins", () => {
   const dir = tempDir("lr-6284");
   const cfg = join(dir, "molagent.json");
   writeFileSync(cfg, JSON.stringify({ runner: { mode: "slurm", slurm: { default_partition: "p" } },
@@ -362,13 +362,36 @@ check("lammps-run-19", "6284: a data file that names its improper style after Im
   };
   const named = style("named", text);
   const beside = style("beside", text, "improper_style harmonic\n");
-  const bare = style("bare", text.replace(/^Improper Coeffs\s+#\s*cvff$/m, "Improper Coeffs"));
   rmSync(dir, { recursive: true, force: true });
   assert(/^Improper Coeffs\s+# cvff$/m.test(text), "the example's final.lmp does not name cvff after Improper Coeffs");
   assert(named.r.code === 0 && named.imp === "cvff" && /improper_style\s+cvff, as the data file names it/.test(named.r.out),
          `named: exit ${named.r.code}, improper_style ${named.imp}\n${(named.r.out + named.r.err).slice(-300)}`);
   assert(beside.r.code === 0 && beside.imp === "harmonic", `settings.lammps beside: exit ${beside.r.code}, improper_style ${beside.imp}`);
-  assert(bare.r.code === 0 && bare.imp === "harmonic", `without the comment: exit ${bare.r.code}, improper_style ${bare.imp}`);
+});
+
+check("lammps-run-20", "43d0: a data file without the comment gets the improper_style of its improper coefficient lines, 3 values cvff, 2 values harmonic; a file without impropers gets cvff, the built-in default of lammps_defaults", () => {
+  const dir = tempDir("lr-cvffdef");
+  const cfg = join(dir, "molagent.json");
+  writeFileSync(cfg, JSON.stringify({ runner: { mode: "slurm", slurm: { default_partition: "p" } } }));
+  const env = { MOLAGENT_PKG_ROOT: PKG, MOLAGENT_EFFECTIVE_CONFIG: cfg, PYTHONDONTWRITEBYTECODE: "1" };
+  const ex = join(PKG, "skills", "forcefield-opls", "examples", "outputs");
+  const bare = (p) => readFileSync(p, "utf8").replace(/^Improper Coeffs\s+#\s*\S+$/m, "Improper Coeffs");
+  const style = (name, body) => {
+    const d = join(dir, name);
+    mkdirSync(d);
+    writeFileSync(join(d, "in.lmp"), body);
+    const r = plan(env, join(d, "in.lmp"), join(d, "nvt"), "--mode", "nvt");
+    const deck = existsSync(join(d, "nvt", "in.lammps")) ? readFileSync(join(d, "nvt", "in.lammps"), "utf8") : "";
+    return { r, imp: (deck.match(/^improper_style\s+(\S+)/m) || [])[1] };
+  };
+  const three = style("three", bare(join(ex, "whole_vs_fragmented", "whole", "final.lmp")));
+  const two = style("two", bare(join(ex, "improper_styles", "harmonic", "final.lmp")));
+  const none = style("none", readFileSync(join(WATER, "tip4p.data"), "utf8"));
+  rmSync(dir, { recursive: true, force: true });
+  assert(three.r.code === 0 && three.imp === "cvff" && /improper_style\s+cvff, by the 3 values of the data file's improper coefficients/.test(three.r.out),
+         `3 values: exit ${three.r.code}, improper_style ${three.imp}\n${(three.r.out + three.r.err).slice(-300)}`);
+  assert(two.r.code === 0 && two.imp === "harmonic", `2 values: exit ${two.r.code}, improper_style ${two.imp}\n${(two.r.out + two.r.err).slice(-300)}`);
+  assert(none.imp === "cvff", `no impropers: exit ${none.r.code}, improper_style ${none.imp}\n${(none.r.out + none.r.err).slice(-300)}`);
 });
 
 report();

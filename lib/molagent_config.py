@@ -143,7 +143,7 @@ def lammps_defaults() -> dict[str, Any]:
         "kspace_style":   ld.get("kspace_style",    "pppm 1.0e-4"),
         "bond_style":     ld.get("bond_style",      "harmonic"),
         "angle_style":    ld.get("angle_style",     "harmonic"),
-        "improper_style": ld.get("improper_style",  "harmonic"),
+        "improper_style": ld.get("improper_style",  "cvff"),
         "dihedral_style": ld.get("dihedral_style",  "nharmonic"),
         "special_bonds":  ld.get("special_bonds",   "lj/coul 0.0 0.0 0.5"),
     }

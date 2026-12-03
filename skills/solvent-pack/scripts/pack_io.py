@@ -172,13 +172,24 @@ def _datafile(src, title, clean=False):
     return d
 
 
-def with_data_styles(style_cmds, data):
-    """style_cmds with the improper_style the data file names after "Improper Coeffs" ("Improper Coeffs  # cvff",
-    data['coeff_comments'] of read_lammps); unchanged for a file without it, or with hybrid."""
+def improper_style_of(data):
+    """The improper_style of a read_lammps dict: the style named after "Improper Coeffs" ("Improper Coeffs  # cvff",
+    data['coeff_comments']), else the number of values of its first improper coefficient line, 3 cvff, 2 harmonic;
+    None for neither (no impropers), or for hybrid."""
     w = (data.get('coeff_comments') or {}).get('improper_coeffs', '').split()
-    if len(w) != 1 or w[0] == 'hybrid':
-        return list(style_cmds)
-    return [f'improper_style   {w[0]}' if st.split()[:1] == ['improper_style'] else st for st in style_cmds]
+    if w and w[0] == 'hybrid':
+        return None
+    if len(w) == 1:
+        return w[0]
+    for ln in data.get('improper_coeffs') or []:
+        return {3: 'cvff', 2: 'harmonic'}.get(len(ln.partition('#')[0].split()) - 1)
+    return None
+
+
+def with_data_styles(style_cmds, data):
+    """style_cmds with the improper_style of the data file (improper_style_of), else cvff."""
+    st = improper_style_of(data) or 'cvff'
+    return [f'improper_style   {st}' if c.split()[:1] == ['improper_style'] else c for c in style_cmds]
 
 
 def write_lammps(combined, path, title):

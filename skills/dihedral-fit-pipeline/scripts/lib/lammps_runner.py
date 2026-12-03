@@ -79,7 +79,7 @@ pair_style       lj/cut/coul/cut ${lj_cutoff} ${coul_cutoff}
 pair_modify      mix geometric
 bond_style       harmonic
 angle_style      harmonic
-improper_style   harmonic
+improper_style   ${improper_style}
 dihedral_style   nharmonic
 special_bonds    lj/coul 0.0 0.0 0.5
 
@@ -299,16 +299,13 @@ def write_scan_inputs(out_dir, data_filename, scan_atoms, angles,
 
     opls_in = Template(OPLS_IN_TEMPLATE).safe_substitute(
         data_filename=data_filename,
+        improper_style=improper_style_of(out_dir / data_filename) or "cvff",
         lj_cutoff=LJ_CUTOFF_A, coul_cutoff=COUL_CUTOFF_A,
         a1=a1, a2=a2, a3=a3, a4=a4,
         T_init=T_init, K_max=K_max,
         OTHER_RESTRAINTS_PHASE1=other_block,
         UNFIX_OTHER_RESTRAINTS=unfix_block,
     )
-    # the improper_style the data file names after "Improper Coeffs", else harmonic
-    style = improper_style_of(out_dir / data_filename)
-    if style:
-        opls_in = opls_in.replace("\nimproper_style   harmonic\n", f"\nimproper_style   {style}\n")
     (out_dir / "opls.in").write_text(opls_in)
     validate_opls_in(out_dir / "opls.in")
 

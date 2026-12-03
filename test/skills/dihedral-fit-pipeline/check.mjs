@@ -143,7 +143,7 @@ try {
     const text = readFileSync(join(d2, "molecule.data"), "utf8");
     assert(scan(d2).code === 0 && readFileSync(join(d2, "molecule.data"), "utf8") === text, "a box that encloses the atoms was rewritten");
   });
-  check("dihedral-fit-pipeline-6", "da65: the scan deck takes the improper_style the data file names after Improper Coeffs (cvff, harmonic); a file without the comment keeps improper_style harmonic", () => {
+  check("dihedral-fit-pipeline-6", "da65: the scan deck takes the improper_style the data file names after Improper Coeffs (cvff, harmonic)", () => {
     // pm6 of forcefield-opls's examples; its largest atom-atom distance (32.2 A) needs a Coulomb cutoff above 30 A
     const ex = join(PKG, "skills", "forcefield-opls", "examples", "outputs");
     const cvff = readFileSync(join(ex, "whole_vs_fragmented", "whole", "final.lmp"), "utf8");
@@ -161,10 +161,29 @@ try {
     };
     const a = deck("cvff", cvff);
     const b = deck("harmonic", readFileSync(join(ex, "improper_styles", "harmonic", "final.lmp"), "utf8"));
-    const c = deck("bare", cvff.replace(/^Improper Coeffs\s+#\s*cvff$/m, "Improper Coeffs"));
     assert(a.r.code === 0 && a.imp === "cvff", `cvff: exit ${a.r.code}, improper_style ${a.imp} ${last(a.r)}`);
     assert(b.r.code === 0 && b.imp === "harmonic", `harmonic: exit ${b.r.code}, improper_style ${b.imp} ${last(b.r)}`);
-    assert(c.r.code === 0 && c.imp === "harmonic", `without the comment: exit ${c.r.code}, improper_style ${c.imp} ${last(c.r)}`);
+  });
+  check("dihedral-fit-pipeline-7", "c55d: the scan deck of a data file without the comment takes the improper_style of its improper coefficient lines, 3 values cvff, 2 values harmonic; a file without impropers gets cvff", () => {
+    const ex = join(PKG, "skills", "forcefield-opls", "examples", "outputs");
+    const bare = (p) => readFileSync(p, "utf8").replace(/^Improper Coeffs\s+#\s*\S+$/m, "Improper Coeffs");
+    const deck = (name, text, quad) => {
+      const d = join(tmp, `c55d_${name}`);
+      mkdirSync(d, { recursive: true });
+      writeFileSync(join(d, "molecule.data"), text);
+      const r = run("python3", ["-B", "-c", "import sys; sys.path.insert(0, sys.argv[1]); import lammps_runner as L; L.COUL_CUTOFF_A = 40.0; "
+        + "L.write_scan_inputs(sys.argv[2], 'molecule.data', tuple(int(v) for v in sys.argv[3:7]), [0.0])", join(S, "lib"), d, ...quad.map(String)], ENV);
+      const t = r.code === 0 ? readFileSync(join(d, "opls.in"), "utf8") : "";
+      return { r, imp: (t.match(/^improper_style\s+(\S+)/m) || [])[1] };
+    };
+    const dih = (t) => { const L = t.split("\n"); const k = L.findIndex((l) => l.split("#")[0].trim() === "Dihedrals");
+      return L[k + 2].trim().split(/\s+/).slice(2, 6).map(Number); };
+    const three = bare(join(ex, "whole_vs_fragmented", "whole", "final.lmp"));
+    const two = bare(join(ex, "improper_styles", "harmonic", "final.lmp"));
+    const none = readFileSync(join(fixture("dihedral-fit-pipeline"), "dme.data"), "utf8");
+    const got = [deck("three", three, dih(three)), deck("two", two, dih(two)), deck("none", none, [1, 2, 5, 6])];
+    assert(got.every((g) => g.r.code === 0) && got.map((g) => g.imp).join(" ") === "cvff harmonic cvff",
+           `improper_style of 3 values, 2 values, none: ${got.map((g) => `${g.imp} (exit ${g.r.code})`).join(", ")} ${got.map((g) => last(g.r)).join(" | ")}`);
   });
 } finally {
   report();

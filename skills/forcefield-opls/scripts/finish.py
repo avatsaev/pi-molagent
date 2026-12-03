@@ -700,7 +700,7 @@ def report_improper_terms(logs, work):
     for f in (logs / "fix_imp.log", work / "fix_imp.log", logs / "round_trip.log"):
         if f.is_file():
             for ln in f.read_text(errors="replace").splitlines():
-                if ln.startswith(("# 17_ligpargen_impropers: ", "# 17_fix_improper_centers: ")):
+                if ln.startswith("# 17_ligpargen_impropers: "):
                     return ln.split(": ", 1)[1]
     return None
 

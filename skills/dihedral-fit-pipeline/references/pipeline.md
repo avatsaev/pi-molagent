@@ -56,7 +56,7 @@ gate; `phase1/ranking.json` and `phase2/ranking.json` are the winner records sta
 
 | item | value |
 |---|---|
-| system | one molecule in vacuum: `boundary s s s`, `lj/cut/coul/cut 12.5 30.0` (`LJ_CUTOFF_A`, `COUL_CUTOFF_A`), `pair_modify mix geometric`, `special_bonds lj/coul 0.0 0.0 0.5`, `dihedral_style nharmonic`, `improper_style` the style the base force field names after `Improper Coeffs` (`Improper Coeffs  # cvff`), else `harmonic`; the molecule's largest atom distance below 30 A (`COUL_CUTOFF_A`) |
+| system | one molecule in vacuum: `boundary s s s`, `lj/cut/coul/cut 12.5 30.0` (`LJ_CUTOFF_A`, `COUL_CUTOFF_A`), `pair_modify mix geometric`, `special_bonds lj/coul 0.0 0.0 0.5`, `dihedral_style nharmonic`, `improper_style` the style the base force field names after `Improper Coeffs` (`Improper Coeffs  # cvff`), else by its improper coefficient lines (3 values cvff, 2 harmonic), else `cvff`; the molecule's largest atom distance below 30 A (`COUL_CUTOFF_A`) |
 | box | a scan's data file whose atoms lie outside its box gets each edge at the atoms' extent plus 10 A (non-periodic LAMMPS reads only the atoms inside the box); `check.mjs` 5 |
 | per angle | velocities at T_init, Langevin T_init->0 with the scan restraint ramped 0->K_max (30000 steps), Langevin 0->0 at K_max (20000 steps), minimize 1e-9, restraint removed, `run 0`, `final_result <angle> <PE>` |
 | other restraints | ramped with the scan restraint; `--restraint-mode always-on` (default) holds them through the T=0 hold and the minimize, `fit-only` removes them at T=0 |

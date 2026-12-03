@@ -217,9 +217,10 @@ def main():
     if not src.is_file():
         die(2, f"ERROR: no such file: {src}")
     src = src.resolve()
-    # The data file's own improper_style ("Improper Coeffs  # <style>") comes after the settings file and before
-    # lammps_defaults.
-    own_styles = {k: v for k, v in deckmod.data_styles(src).items() if k not in (override or {}).get("styles", {})}
+    # The data file's own improper_style (named after "Improper Coeffs", else that of its coefficient lines) comes
+    # after the settings file and before lammps_defaults.
+    found, how = deckmod.data_styles(src)
+    own_styles = {k: v for k, v in found.items() if k not in (override or {}).get("styles", {})}
     if own_styles:
         override = override or {"styles": {}, "fixes": []}
         override["styles"].update(own_styles)
@@ -285,6 +286,7 @@ def main():
         "force_field": "generic (cleanup only)" if is_structure else "from the input file",
         "settings": str(settings_src) if settings_src else None,
         "data_styles": own_styles or None,
+        "data_styles_from": how if own_styles else None,
         "temperature": args.temperature,
         "seed": args.seed,
         "needs": [],

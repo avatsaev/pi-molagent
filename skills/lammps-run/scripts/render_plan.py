@@ -31,7 +31,9 @@ def render(p):
         L.append(f"  settings       {p['settings']}")
         L.append("                 its styles and constraints replace the configured ones")
     for k, v in (p.get("data_styles") or {}).items():
-        L.append(f"  {k:<14} {v}, as the data file names it")
+        how = p.get("data_styles_from")
+        L.append(f"  {k:<14} {v}, " + ("as the data file names it" if how in (None, "named")
+                                       else f"by the {how} of the data file's improper coefficients"))
     if p["force_field"].startswith("generic"):
         g = p.get("generic", {})
         L.append(f"                 harmonic bonds and angles from the topology "
