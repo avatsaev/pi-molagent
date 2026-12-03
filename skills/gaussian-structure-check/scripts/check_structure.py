@@ -678,9 +678,10 @@ def infer_state(structure: StructureRecord, declared_state: Optional[Tuple[int, 
         "charge_source": q_source,
         "multiplicity_source": mult_source,
         "parity_consistent": spin_parity_ok(nelec, mult),
-        "needs_user_confirmation": structure.file_charge is None or structure.file_multiplicity is None,
-        "note": "Geometry alone cannot uniquely determine total charge or spin; confirm before Gaussian input generation."
-                if structure.file_charge is None or structure.file_multiplicity is None else "Charge and multiplicity were read from file.",
+        "needs_user_confirmation": declared_state is None and (structure.file_charge is None or structure.file_multiplicity is None),
+        "note": "Charge and multiplicity were read from file." if structure.file_charge is not None and structure.file_multiplicity is not None
+                else "What the file does not carry comes from the user's --state." if declared_state is not None
+                else "Geometry alone cannot uniquely determine total charge or spin; confirm before Gaussian input generation.",
     }
 
 
