@@ -1,23 +1,31 @@
 # gaussian-deltae-analysis — what is read from a log, and the messages
 
-Source: `scripts/deltae_analysis.py`; every row ran in `test_folder/gaussian-deltae-analysis` (102 cases on made-up
-Gaussian 16 logs of every kind below and 14 of the user's logs), and its readers were compared on the user's 400 logs.
+Source: `scripts/deltae_analysis.py`; every row ran in `test_folder/gaussian-deltae-analysis` (120 cases on made-up
+Gaussian 16 logs of every kind below, 14 of the user's logs and 3 counterpoise logs of Gaussian 16 itself), and its
+readers were compared on the user's 400 logs and Gaussian's 1155 test logs.
 
 ## The values of a log
 
 | value | read from | by |
 |---|---|---|
 | route, method/basis word | the first route card (the route as the input gave it); the first word with a slash that is no `IOp(` or `SCRF`, else `Gen`, `GenECP`, `ChkBasis`, `ExtraBasis`; none: `UNPARSED` | gaussian-parse-output `parse_route_cards`; the words by gaussian-input-builder `split_route_tokens` |
-| electronic energy (`SCF`) | the last `SCF Done:  E(…) = …` (also the `a.u. after` form of a quadratically convergent SCF) | gaussian-parse-output `parse_scf_energies` |
+| electronic energy (`SCF`) | the last `SCF Done:  E(…) = …` of the whole system (also the `a.u. after` form of a quadratically convergent SCF); in a `Counterpoise=N` log the fragment calculations are left out | gaussian-parse-output `system_scf_energies` |
 | correlated energy (`--prefer-correlated`) | `EUMP2 =` (MP2), `EUMP3=` (MP3), `E(CORR)=` after `DE(Corr)=` (CCSD), `CCSD(T)=`: the last line of the highest of these that the log has | this script |
 | ZPE, E, H, G sums and corrections | the last `Zero-point correction=`, `Thermal correction to …`, `Sum of electronic and … =` | gaussian-parse-output `parse_thermochemistry` |
 | frequencies, `n_imaginary`, lowest | every `Frequencies --` line (the `Frequencies ---` lines of HPModes left out) | gaussian-parse-output `parse_frequencies` |
 | `normal_termination` | the last termination line: `True` when it is `Normal termination of Gaussian`; an `Error termination` after it (an `Opt Freq` whose Freq step failed), none (crashed, still running): `False` | gaussian-parse-output `parse_termination` |
-| counterpoise | `Counterpoise corrected energy =`, `BSSE energy =`, `complexation energy = … kcal/mole` with `(raw)` or `(corrected)`, and `… interaction energy = … kcal` lines | this script |
+| counterpoise corrected energy, BSSE | the last `Counterpoise corrected energy =` with the `BSSE energy =` line after it (Hartree) | gaussian-parse-output `parse_counterpoise` |
+| counterpoise interaction energies | `complexation energy = … kcal/mole` with `(raw)` or `(corrected)`, and `… interaction energy = … kcal` lines | this script |
 
 The CP-corrected interaction energy in Ha is its kcal/mol line (two decimals) divided by 627.5094740631; the
 CP-corrected total is printed to 12 decimals. Units: 1 Ha = 27.211386245988 eV = 627.5094740631 kcal/mol =
 2625.4996394799 kJ/mol.
+
+A two-step log (an `Opt` job, then a `--Link1--` `Freq … Geom=AllCheck Guess=Read` job, as gaussian-deltae writes an
+`Opt Freq` job whose route has IOp words) is read as one: the route card is the Opt job's, the electronic energy the
+Freq job's `SCF Done` (at the optimized geometry), the frequencies and thermochemistry the Freq job's, and
+`normal_termination` the last termination line. A Freq job cut without a termination line leaves the Opt job's
+`Normal termination` last: `True`, with `NA` thermochemistry and frequencies.
 
 ## Finding the logs
 

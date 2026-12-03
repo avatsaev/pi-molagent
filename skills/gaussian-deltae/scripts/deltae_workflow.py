@@ -6,8 +6,11 @@ Counterpoise=N job), a summary and the manifest gaussian-deltae-analysis reads. 
 The complex comes from an .xyz (molio), a .com (gaussian-input-builder's read_gaussian_input, its atoms by molio, the
 options of each atom such as Iso=2 kept) or a log (gaussian-parse-output: the last geometry as given, its route, Link
 0, charge and multiplicity); every input is written by gaussian_input.com_text. One route serves every job; only the
-job word differs. %mem and %nprocshared: the user's, else the template's, then the complex source's (%nproc counts);
-none: --write stops."""
+job word differs. The blocks after the atoms of every job are the template's, else the complex .com's; a connectivity
+table is the molecule's own (the complex .com's, a fragment file's), else the template's, kept only where it fits.
+An Opt Freq job whose route has IOp words is an Opt and a --Link1-- Freq step on its checkpoint that repeats them
+(Gaussian passes no route IOp to the Freq step of Opt Freq). %mem and %nprocshared: the user's, else the
+template's, then the complex source's (%nproc counts); none: --write stops."""
 
 from __future__ import annotations
 
@@ -27,16 +30,22 @@ sys.path.insert(0, str(_SKILLS / "structure-convert" / "scripts"))
 sys.path.insert(0, str(_SKILLS / "gaussian-input-builder" / "scripts"))
 sys.path.insert(0, str(_SKILLS / "gaussian-parse-output" / "scripts"))
 import molio  # noqa: E402
-from molio import elements, fmt_xyz  # noqa: E402
+from molio import elements, fmt_qc, fmt_xyz  # noqa: E402
 from gaussian_input import (  # noqa: E402  (gaussian-input-builder: the text of a Gaussian input)
-    com_text, input_atoms, link0_lines, normalize_route_prefix, read_gaussian_input, remove_job_tokens, replace_method_basis, resources,
-    split_route_tokens, strip_route_hash)
+    com_text, has_scrf_read_lines, input_atoms, link0_lines, normalize_route_prefix, read_gaussian_input, remove_job_tokens,
+    replace_method_basis, resources, split_post_blocks, split_route_tokens, strip_route_hash)
 from parse_output import log_source  # noqa: E402  (gaussian-parse-output)
 
 # Covalent radii of the distance rule that finds the fragments and compares them; other elements 0.85 A.
 RADII = {"H": 0.31, "C": 0.76, "N": 0.71, "O": 0.66, "F": 0.57, "P": 1.07, "S": 1.05, "Cl": 1.02, "Br": 1.20, "I": 1.39, "Si": 1.11}
 # Job words a source route loses before the job of each input is added.
 JOB_WORDS = [rf"{w}(?:[^a-z0-9_\-].*)?" for w in ("sp", "opt", "optfreq", "freq", "counterpoise")]
+# An IOp word of a route: IOp(3/107=...), IOp=(...), or IOP alone before its parenthesized values.
+IOP_WORD = re.compile(r"iop\s*(?:[(=]|$)", re.IGNORECASE)
+# The Geom and Guess words the Freq step of a two-step job replaces with Geom=AllCheck Guess=Read.
+GEOM_GUESS_WORD = re.compile(r"(?:geom|guess)\b", re.IGNORECASE)
+IOP_NOTE = ("IOp words in the route: each Opt Freq job is an Opt step and a --Link1-- Freq step on its checkpoint (Geom=AllCheck "
+            "Guess=Read) that repeats them, because Gaussian passes no route IOp to the Freq step of Opt Freq.")
 
 
 @dataclass
@@ -126,6 +135,17 @@ def append_unique(route_body: str, keyword: str, pattern: str) -> str:
     return (body + " " + keyword).strip()
 
 
+def has_iop_word(route: str) -> bool:
+    return any(IOP_WORD.match(tok) for tok in split_route_tokens(route))
+
+
+def freq_step_route(freq_route: str) -> str:
+    """The route of the Freq step on the checkpoint of an Opt step: the Freq job's route (its IOp words, method,
+    basis, solvent and extra words as in the Opt step's) with Geom=AllCheck Guess=Read for its Geom and Guess words."""
+    tokens = [tok for tok in split_route_tokens(freq_route) if not GEOM_GUESS_WORD.match(tok)]
+    return normalize_route_prefix(" ".join(tokens + ["Geom=AllCheck", "Guess=Read"]))
+
+
 # ----------------------------- reading the structures -----------------------------
 
 def atom_label(label: str, path: Path, what: str) -> Tuple[str, str]:
@@ -171,21 +191,12 @@ def read_xyz(path: Path) -> MoleculeData:
     return MoleculeData(name=sanitize_name(path.stem), atoms=atoms)
 
 
-def fragment_charge_line(line: str) -> Optional[Tuple[int, int]]:
-    """The complex's pair of a counterpoise charge line ('0 1 0 1 0 1': the first pair), which the shared reader
-    leaves among the coordinate lines."""
-    m = re.match(r"^\s*([-+]?\d+)\s+(\d+)(?:\s+.*)?$", line)
-    return (int(m.group(1)), int(m.group(2))) if m else None
-
-
 def read_com(path: Path) -> MoleculeData:
-    """A Gaussian input: route, Link 0 and the blocks after the atoms by read_gaussian_input, the atoms by molio."""
-    ginp = read_gaussian_input(path)
-    coords = list(ginp.coordinates)
-    cm = ginp.charge_mult
-    if cm is None and coords:
-        cm = fragment_charge_line(coords[0])
-        coords = coords[1:] if cm else coords
+    """A Gaussian input: route, Link 0, charge and multiplicity (of a counterpoise or Guess=Fragment line the whole
+    system's pair; the fragments' pairs are not read) and the blocks after the atoms by read_gaussian_input, the atoms
+    by molio."""
+    ginp = read_gaussian_input(path, fragments=True)
+    cm, coords = ginp.charge_mult, ginp.coordinates
     if cm is None:
         raise ValueError(f"Could not find charge/multiplicity line in {path}.")
     if not coords:
@@ -441,14 +452,21 @@ def extract_leading_connectivity_block(post_text: str) -> Tuple[List[str], List[
 
 
 def extract_valid_connectivity_block(post_text: str, natoms: int) -> Tuple[bool, List[str], List[str]]:
-    """(valid, block, other lines): valid is one leading line per atom, numbered 1..natoms."""
+    """(valid, block, other lines): valid is a leading connectivity table of the molecule by molio's
+    fmt_qc.connectivity_table (one line per atom, numbered 1..natoms, each the atom then pairs of a neighbour in
+    1..natoms and a bond order, a blank line after it)."""
     conn, remaining = extract_leading_connectivity_block(post_text)
-    if not conn:
-        return False, [], post_text.splitlines()
-    nums = [int(ln.split()[0]) for ln in conn]
-    if nums != list(range(1, natoms + 1)):
-        return False, [], post_text.splitlines()
+    lines = post_text.splitlines()
+    first = next((i for i, ln in enumerate(lines) if ln.strip()), len(lines))
+    if not conn or fmt_qc.connectivity_table(lines[first:], natoms) is None:
+        return False, [], lines
     return True, conn, remaining
+
+
+def split_connectivity(post_text: str) -> Tuple[str, str]:
+    """(the leading connectivity block, the other blocks) of the text after a molecule's atoms."""
+    conn, remaining = extract_leading_connectivity_block(post_text)
+    return "\n".join(conn), "\n".join(remaining).strip("\n")
 
 
 def strip_connectivity_block(post_text: str, natoms: int) -> str:
@@ -465,13 +483,12 @@ def join_post_sections(*sections: str) -> str:
     return "\n\n".join(s.strip("\n") for s in sections if s and s.strip()).strip("\n")
 
 
-def finalize_route_and_post(route: str, mol: MoleculeData, extra_post: str, notes: List[str], context: str) -> Tuple[str, str]:
-    """geom=connectivity only with a connectivity block that fits the molecule (from the molecule's file or the
-    template); without the keyword a leading connectivity block is taken off."""
+def finalize_route_and_post(route: str, natoms: int, combined_post: str, notes: List[str], context: str) -> Tuple[str, str]:
+    """geom=connectivity only with a leading connectivity block that fits the molecule of natoms atoms (the
+    molecule's own or the template's); without the keyword a leading connectivity block is taken off."""
     route_clean = normalize_route_prefix(route)
-    combined_post = join_post_sections(mol.post_text or "", extra_post or "")
     has_geom_conn = route_has_geom_connectivity(route_clean)
-    valid_conn, _conn, _remaining = extract_valid_connectivity_block(combined_post, len(mol.atoms))
+    valid_conn, _conn, _remaining = extract_valid_connectivity_block(combined_post, natoms)
 
     if has_geom_conn and valid_conn:
         notes.append(f"{context}: kept geom=connectivity because a valid connectivity block is present.")
@@ -480,13 +497,20 @@ def finalize_route_and_post(route: str, mol: MoleculeData, extra_post: str, note
     if has_geom_conn and not valid_conn:
         route_clean = remove_geom_connectivity(route_clean)
         notes.append(f"{context}: removed geom=connectivity because no valid connectivity block is present after the coordinates.")
-        return route_clean, strip_connectivity_block(combined_post, len(mol.atoms))
+        return route_clean, strip_connectivity_block(combined_post, natoms)
 
     if (not has_geom_conn) and extract_leading_connectivity_block(combined_post)[0]:
         notes.append(f"{context}: removed dangling connectivity block because the generated route does not use geom=connectivity.")
-        return route_clean, strip_connectivity_block(combined_post, len(mol.atoms))
+        return route_clean, strip_connectivity_block(combined_post, natoms)
 
     return route_clean, combined_post
+
+
+def without_scrf_read_blocks(post_text: str) -> Tuple[str, List[str]]:
+    """(the blocks without the SCRF Read ones (Eps=, EpsInf=, Solvent...= lines), the SCRF Read blocks)."""
+    blocks = split_post_blocks(post_text)
+    scrf = [b for b in blocks if has_scrf_read_lines([b])]
+    return "\n\n".join(b for b in blocks if not has_scrf_read_lines([b])), scrf
 
 
 # ----------------------------- the inputs -----------------------------
@@ -567,18 +591,23 @@ def validate_fragment_coverage_for_counterpoise(mol: MoleculeData, fragments: Se
 
 
 def write_input(path: Path, mol: MoleculeData, route: str, title: str, chk: str, mem: str, nproc: str, post_text: str,
-                overwrite: bool, fragments: Optional[Sequence[FragmentSpec]] = None) -> None:
+                overwrite: bool, fragments: Optional[Sequence[FragmentSpec]] = None,
+                freq_step: Optional[Tuple[str, str]] = None) -> None:
     """One input by com_text, each atom with its options; with fragments the counterpoise form: every atom tagged
-    (Fragment=n), the charge line the complex's pair and then one pair per fragment."""
+    (Fragment=n), the charge line the complex's pair and then one pair per fragment. freq_step (route, blocks): a
+    second job step after --Link1-- on the same checkpoint, Geom=AllCheck (no title, charge or atoms)."""
+    pairs: List[Tuple[int, int]] = []
     if fragments is None:
         atoms = [(written_label(a), a.x, a.y, a.z) for a in mol.atoms]
-        mult = str(mol.multiplicity)
     else:
         atom_to_frag = validate_fragment_coverage_for_counterpoise(mol, fragments)
         atoms = [(written_label(a, atom_to_frag[k]), a.x, a.y, a.z) for k, a in enumerate(mol.atoms, 1)]
-        mult = " ".join([str(mol.multiplicity)] + [f"{f.charge} {f.multiplicity}" for f in fragments])
-    text = com_text(link0_lines(None, chk, mem, nproc), normalize_route_prefix(route), title, mol.charge, mult, atoms,
-                    [post_text] if post_text.strip() else [])
+        pairs = [(f.charge, f.multiplicity) for f in fragments]
+    link0 = link0_lines(None, chk, mem, nproc)
+    text = com_text(link0, normalize_route_prefix(route), title, mol.charge, mol.multiplicity, atoms,
+                    [post_text] if post_text.strip() else [], fragment_pairs=pairs)
+    if freq_step:
+        text += "--Link1--\n" + com_text(link0, freq_step[0], None, mol.charge, mol.multiplicity, [], [freq_step[1]] if freq_step[1].strip() else [])
     ensure_can_write(path, overwrite)
     path.write_text(text, encoding="utf-8")
 
@@ -691,7 +720,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
     template = read_molecule(args.template_input) if args.template_input else None
     base_route = template.route if template and template.route else complex_mol.route
-    base_post = template.post_text if template and template.post_text else ""
+    # The blocks after the atoms of every job (Gen/GenECP basis, SCRF Read, ...): the template's, else the complex
+    # .com's; a connectivity table: the job's molecule's own (the complex .com's, a fragment file's), else the template's.
+    tpl_table, tpl_rest = split_connectivity(template.post_text if template else "")
+    shared_post = tpl_rest if template and template.post_text else split_connectivity(complex_mol.post_text)[1]
 
     base = sanitize_name(args.output_prefix or complex_mol.name)
     summary_path = Path(args.summary or f"{base}_deltaE_workflow_summary.txt")
@@ -741,6 +773,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             notes.append("Warning: complex-opt-fragment-sp with thermochemistry gives an Opt Freq complex but fragment SP energies only. This is not a complete DeltaG/DeltaH cycle for isolated fragments.")
     if args.freq_fragments_only and args.thermo in {"zpe", "enthalpy", "gibbs", "all"}:
         notes.append("Warning: --freq-fragments-only is not sufficient for a thermochemical Delta value because the complex also needs frequency corrections.")
+    if args.eps is not None:
+        shared_post, replaced = without_scrf_read_blocks(shared_post)
+        if replaced:
+            source = "template" if template and template.post_text else "complex input"
+            notes.append(f"--eps {args.eps:g} replaces the SCRF Read block of the {source} ({' / '.join(' '.join(b.split()) for b in replaced)}): "
+                         f"every job reads Eps={args.eps:g}.")
 
     mem, nproc = resources(args.mem, args.nprocshared, args.write, template, complex_mol)
     manifest = WorkflowManifest(
@@ -758,9 +796,27 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         return make_route(base_route=base_route, method=args.method, basis=args.basis, job=job, solvent=args.solvent,
                           scrf_model=args.scrf_model, eps=args.eps, extra_keywords=args.extra_keyword, counterpoise_n=counterpoise_n)
 
+    def job_post(mol: MoleculeData, scrf_post: str) -> str:
+        return join_post_sections(split_connectivity(mol.post_text)[0] or tpl_table, shared_post, scrf_post)
+
+    def job_routes(job: str, mol: MoleculeData, context: str) -> Tuple[str, str, Optional[Tuple[str, str]], List[str]]:
+        """(route, blocks, the Freq step (route, blocks) after --Link1-- or None, the job's notes): an Opt Freq job
+        whose route has IOp words is an Opt step and a Freq step on its checkpoint that repeats them."""
+        route, scrf_post = route_of(job)
+        two_steps = job == "Opt Freq" and has_iop_word(route)
+        if two_steps:
+            route, scrf_post = route_of("Opt")
+        route, post = finalize_route_and_post(route, len(mol.atoms), job_post(mol, scrf_post), notes, context)
+        if not two_steps:
+            return route, post, None, []
+        freq = (freq_step_route(route_of("Freq")[0]), join_post_sections(shared_post, scrf_post))
+        if IOP_NOTE not in notes:
+            notes.append(IOP_NOTE)
+        return route, post, freq, [f"Freq is a second job step after --Link1-- on the Opt step's checkpoint: {freq[0]}"]
+
     if args.mode == "counterpoise":
         cp_route, scrf_post = route_of("SP", len(fragments))
-        cp_route, cp_post = finalize_route_and_post(cp_route, complex_mol, join_post_sections(base_post, scrf_post), notes, "counterpoise complex")
+        cp_route, cp_post = finalize_route_and_post(cp_route, len(complex_mol.atoms), job_post(complex_mol, scrf_post), notes, "counterpoise complex")
         out_file = Path(f"{base}_counterpoise.com")
         if args.write:
             write_input(out_file, complex_mol, cp_route, f"{base} Counterpoise={len(fragments)} interaction-energy input", f"{base}_counterpoise.chk",
@@ -773,16 +829,15 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
     else:
         complex_job = job_from_mode(args.mode, args.thermo, args.freq_fragments_only, "complex")
-        complex_route, scrf_post = route_of(complex_job)
-        complex_route, complex_post = finalize_route_and_post(complex_route, complex_mol, join_post_sections(base_post, scrf_post), notes, "complex job")
+        complex_route, complex_post, complex_freq, complex_notes = job_routes(complex_job, complex_mol, "complex job")
         complex_suffix = "complex_sp" if complex_job == "SP" else "complex_opt"
         out_file = Path(f"{base}_deltaE_{complex_suffix}.com")
         if args.write:
             write_input(out_file, complex_mol, complex_route, f"{base} {complex_job} for DeltaE complex", f"{base}_{complex_suffix}.chk",
-                        mem, nproc, complex_post, args.force)
+                        mem, nproc, complex_post, args.force, freq_step=complex_freq)
             written_files.append(str(out_file))
         manifest.jobs.append(WrittenJob(role="complex", label="complex", file=str(out_file), job=complex_job, charge=complex_mol.charge,
-                                        multiplicity=complex_mol.multiplicity, route=complex_route))
+                                        multiplicity=complex_mol.multiplicity, route=complex_route, notes=complex_notes))
 
         frag_jobs_to_write: List[Tuple[FragmentSpec, MoleculeData, int, str, str]] = []
         if args.mode in {"same-geometry", "complex-opt-fragment-sp"} and args.deduplicate_sp_exact:
@@ -813,14 +868,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 frag_jobs_to_write.append((spec, fm, 1, job_from_mode(args.mode, args.thermo, args.freq_fragments_only, "fragment"), ""))
 
         for spec, fm, factor, frag_job, rep_note in frag_jobs_to_write:
-            frag_route, frag_scrf_post = route_of(frag_job)
-            # a fragment cut from the complex has no connectivity block of its own: geom=connectivity goes
-            frag_route, frag_post = finalize_route_and_post(frag_route, fm, join_post_sections(base_post, frag_scrf_post), notes, f"fragment {spec.label}")
+            # a fragment cut from the complex has no connectivity table of its own: geom=connectivity goes
+            frag_route, frag_post, frag_freq, freq_notes = job_routes(frag_job, fm, f"fragment {spec.label}")
             suffix = "sp" if frag_job == "SP" else "opt"
             frag_file = Path(f"{base}_deltaE_{spec.label}_{suffix}.com")
             if args.write:
                 write_input(frag_file, fm, frag_route, f"{base} fragment {spec.label} {frag_job} for DeltaE", f"{base}_{spec.label}_{suffix}.chk",
-                            mem, nproc, frag_post, args.force)
+                            mem, nproc, frag_post, args.force, freq_step=frag_freq)
                 written_files.append(str(frag_file))
             job_notes: List[str] = []
             if spec.atom_indices:
@@ -829,6 +883,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 job_notes.append(rep_note)
             if factor > 1:
                 job_notes.append(f"Representative fragment calculation; multiply this energy by factor {factor} in final analysis.")
+            job_notes += freq_notes
             manifest.jobs.append(WrittenJob(role="fragment", label=spec.label, file=str(frag_file), job=frag_job, charge=fm.charge,
                                             multiplicity=fm.multiplicity, route=frag_route, factor=factor, notes=job_notes))
 

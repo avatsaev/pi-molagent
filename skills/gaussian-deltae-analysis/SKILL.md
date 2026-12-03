@@ -5,7 +5,7 @@ description: Compute ΔE = E(complex) − Σ factor × E(fragment) of the Gaussi
 
 # gaussian-deltae-analysis
 
-Writes the ΔE tables of a gaussian-deltae manifest from the finished logs; ΔE = E(complex) − Σ factor × E(fragment), negative when the complex lies below the separated fragments. The route card, SCF energy, termination, thermochemistry and frequencies of each log are read by gaussian-parse-output (`references/logs.md`).
+Writes the ΔE tables of a gaussian-deltae manifest from the finished logs; ΔE = E(complex) − Σ factor × E(fragment), negative when the complex lies below the separated fragments. The route card, SCF energy, termination, thermochemistry and frequencies of each log, and the counterpoise corrected energy and BSSE, are read by gaussian-parse-output (`references/logs.md`).
 
 ## Inputs
 
@@ -51,7 +51,7 @@ Writes the ΔE tables of a gaussian-deltae manifest from the finished logs; ΔE 
    Normal branch, every `complex` and `fragment` row: `status` `ok`, `normal_termination` `True`, `electronic_Ha` not `NA`; with `--prefer-correlated` one `energy_label` on all of them. Counterpoise branch: the `counterpoise_complex` row has `status` `counterpoise` and an `output_file` (its other columns are `NA`: that log is read only into `<prefix>_counterpoise_summary.dat`). `missing_output`: step 3 with `--output-dir <dir>`, or one `--output "<role>:<label>=<log>"` per row, such as `--output "fragment:A=fragA.log"` (each key once). `parse_error`, `no_energy` or `normal_termination` `False` (its last termination line is no normal one, also an `Opt Freq` whose Freq step failed): STOP; name the job, which must run again. `fragment_duplicate` rows are carried by the `factor` of their fragment. Two `energy_label` values: step 3 without `--prefer-correlated`, or those jobs again at the correlated level.
 5. Thermochemistry asked (`zpe`, `thermal`, `enthalpy`, `gibbs`), on every `complex` and `fragment` row: `n_imaginary` `0`; the column `zpe_sum_Ha`, `enthalpy_Ha` or `gibbs_Ha` not `NA` (`thermal`: the `thermal` row of `<prefix>_deltaE_results.dat`); the mode is `optimized-fragments`.
    - An imaginary frequency: ask "Structure <role>:<label> has <n> imaginary frequencies (lowest <f> cm^-1). Fix it and rerun, or report the thermochemistry as provisional? Allowed answers: fix / provisional." and wait; fix → gaussian-fix-imag, the Gaussian job again, step 3.
-   - `n_imaginary` or the column `NA`: no frequencies for that species; report only the electronic ΔE.
+   - `n_imaginary` or the column `NA`: no frequencies for that species (also an `Opt` job whose `--Link1--` Freq job did not finish); report only the electronic ΔE.
    - `same-geometry` or `complex-opt-fragment-sp`: ask "The fragments in this manifest are same-geometry single points, not optimized minima, so ΔG/ΔH/ΔZPE are not physically meaningful. Report the electronic ΔE instead, or proceed anyway? Allowed answers: electronic / proceed-anyway." and wait.
 6. The result:
 
@@ -120,3 +120,4 @@ All in the working folder.
 | interaction curves of a scan | gaussian-scan-analysis |
 | repair an imaginary frequency | gaussian-fix-imag |
 | an MP4 or QCISD energy (`--prefer-correlated` reads MP2, MP3, CCSD, CCSD(T)) | the log itself |
+| the correlated energy (`--prefer-correlated`) of a `Counterpoise=N` log given as a component: its last MP2 or CCSD line is a fragment calculation's | the counterpoise branch (a `counterpoise` manifest) |
