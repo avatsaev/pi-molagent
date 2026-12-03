@@ -136,7 +136,7 @@ def read_gaussian_input(text, frame=-1, path=None):
                 s.bonds.append((key[0], key[1], order))
         s.carries |= {"bonds", "orders"}
     else:
-        table = _connectivity_table(job[i + 1:], len(s.atoms))
+        table = connectivity_table(job[i + 1:], len(s.atoms))
         if table:
             s.bonds = table
             s.carries |= {"bonds", "orders"}
@@ -144,7 +144,7 @@ def read_gaussian_input(text, frame=-1, path=None):
     return s
 
 
-def _connectivity_table(lines, n):
+def connectivity_table(lines, n):
     """Bonds of a block that is a connectivity table without doubt: n lines numbered 1..n in order, each the atom
     then (neighbour, order) pairs of atoms 1..n. None for anything else."""
     rows = []
