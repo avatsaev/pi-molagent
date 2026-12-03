@@ -98,8 +98,8 @@ REVIEW_REQUIRED (no Freq, exit 2).
 | `--method and --basis are required with --optimized-output when --template-input is not provided.` | `--template-input <com>` |
 | `Optimized input has no coordinates. Use --oldchk mode instead.` | `--oldchk` |
 | `%mem/%nprocshared: give …` | `--mem <gb>GB`, `--nprocshared <cores>` |
-| `--eps: the route has no SCRF=(<model>,Read) (<template>'s has none), …` | a template whose route has `SCRF=(<model>,Read)`, or no `--template-input` and `--method`, `--scrf-model <model>`, `--eps <e>` |
-| `--eps: the route has no SCRF=(<model>,Read), …: --scrf-model <model> with --eps <e> writes SCRF=(<model>,Read).` | `--scrf-model <model>` |
+| `<option>: the route has no SCRF=(<model>,Read) (<template>'s has none), …` (`--eps`, `--scrf-read-line` or both) | a template whose route has `SCRF=(<model>,Read)`, or no `--template-input` and `--method`, `--scrf-model <model>`, `--eps <e>` |
+| `<option>: the route has no SCRF=(<model>,Read), …: --scrf-model <model> with --eps <e> writes SCRF=(<model>,Read).` | `--scrf-model <model>` |
 | `<com>: its charge line '<line>' gives each fragment's charge and multiplicity too, and only it knows them: …` | step 4 without `--charge`/`--multiplicity` |
 | `<com>: its charge line '<line>' has several charge and multiplicity pairs, but the route has no Counterpoise= or Guess=Fragment …` | an ONIOM or other several-pair input: the user writes it |
 | `The route keeps <word>, which needs each atom's Fragment= number, but the geometry of <log> carries none: …` | `--oldchk <chk> --template-input <com>`, or `--optimized-input <com>` with the labels |

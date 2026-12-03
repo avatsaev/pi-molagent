@@ -83,7 +83,7 @@ Writes one frequency input `<new>.com` and checks Gaussian inputs as frequency j
 | `ERROR: %mem/%nprocshared: give --mem and --nprocshared …` (exit 1) | step 4, the question |
 | `ERROR: Could not determine charge/multiplicity …`, `ERROR: Checkpoint mode with Geom=Check needs charge/multiplicity. …` (exit 1) | ask "Charge and multiplicity? Reply as two integers." and wait; step 4 with `--charge --multiplicity` |
 | `ERROR: --method is required when building from --oldchk without --template-input` (exit 1) | step 4 with `--template-input <com>` or `--method <m>` |
-| `ERROR: --eps: the route has no SCRF=(<model>,Read) …` (exit 1) | the frequencies keep the optimization's solvent: tell the user; a template with `SCRF=(<model>,Read)`, or step 4 without `--template-input`, with `--scrf-model <model> --eps <e>` |
+| `ERROR: <option>: the route has no SCRF=(<model>,Read) …` (`--eps`, `--scrf-read-line` or both; exit 1) | the frequencies keep the optimization's solvent: tell the user; a template with `SCRF=(<model>,Read)`, or step 4 without `--template-input`, with `--scrf-model <model> --eps <e>` |
 | `ERROR: <com>: its charge line '<line>' gives each fragment's charge and multiplicity too, …` (exit 1) | step 4 without `--charge` and `--multiplicity` |
 | `ERROR: The route keeps <word>, which needs each atom's Fragment= number, …` (exit 1) | a counterpoise or Guess=Fragment log: step 4 with `--oldchk <chk> --template-input <com>` |
 | `ERROR: The route keeps <word>, which reads each fragment's charge and multiplicity; …` (exit 1) | step 4 with `--template-input <com>` (its whole charge line) |
