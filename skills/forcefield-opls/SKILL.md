@@ -15,7 +15,7 @@ Turns one molecule, or one polymer chain it builds from a monomer, into an OPLS-
 | `<outdir>`: a new folder inside the input's folder, on shared storage | default | `<input_folder>/<input_name>_opls/`: `pentamer/pentamer.mol2` → `pentamer/pentamer_opls/` |
 | HEAD and TAIL of a polymer: two 1-based atom ids of the monomer | user | — |
 | chain length of a polymer | user | — |
-| improper style, `cvff` or `harmonic` | user | — |
+| improper option: `cvff`, or `harmonic` when the user names it | default | `cvff` |
 | charge model | config | `ligpargen.charge_model`, else CM1A-LBCC |
 | scheduler and submission mode | config | `runner.mode`, `runner.slurm.default_partition`, `runner.slurm.account`, `runner.slurm.qos`, `runner.slurm.submitter` |
 | LigParGen, BOSS and VMD | config | `ligpargen.*`, `binaries.vmd` |
@@ -41,10 +41,10 @@ Turns one molecule, or one polymer chain it builds from a monomer, into an OPLS-
    S=$MOLAGENT_PKG_ROOT/skills/forcefield-opls/scripts/opls.sh; for _ in $(seq 40); do squeue -h -j <job_id> | grep -q . || break; sleep 30; done; bash $S status <outdir>
    ```
 
-3. Plan. It runs here in seconds (a long chain longer: 94 s for the 1152-atom PTB7-Th 10-mer on a compute node), decides the route and every value, and submits nothing. Pass the original input, also after `prep`. Ask for the improper style as: "Which improper style should the force field use: cvff, as LigParGen gives it, or harmonic, with K = 86.6 (136.4 when one of the four atoms is O) and χ0 = 0?" and wait for the answer. A polymer adds `--head <head> --tail <tail> --n-monomers <n>`; ask for HEAD and TAIL as: "Give HEAD and TAIL as two 1-based atom ids of this monomer: the terminal H at each polymerization site, or the atom it is bonded to.", and for the chain length as: "How many repeat units should the chain have?", and wait for the answers.
+3. Plan. It runs here in seconds (a long chain longer: 94 s for the 1152-atom PTB7-Th 10-mer on a compute node), decides the route and every value, and submits nothing. Pass the original input, also after `prep`. The impropers are `cvff`; add `--improper-style harmonic` when the user names that option (Options; `references/impropers.md`). A polymer adds `--head <head> --tail <tail> --n-monomers <n>`; ask for HEAD and TAIL as: "Give HEAD and TAIL as two 1-based atom ids of this monomer: the terminal H at each polymerization site, or the atom it is bonded to.", and for the chain length as: "How many repeat units should the chain have?", and wait for the answers.
 
    ```bash
-   S=$MOLAGENT_PKG_ROOT/skills/forcefield-opls/scripts/opls.sh; bash $S plan <input> <outdir> --improper-style <improper_style>
+   S=$MOLAGENT_PKG_ROOT/skills/forcefield-opls/scripts/opls.sh; bash $S plan <input> <outdir>
    ```
 
 4. Show the printed plan block to the user verbatim, then submit. It prints `STATE=SUBMITTED` and `JOB=<job_id>`.
@@ -65,7 +65,7 @@ Turns one molecule, or one polymer chain it builds from a monomer, into an OPLS-
    S=$MOLAGENT_PKG_ROOT/skills/forcefield-opls/scripts/opls.sh; bash $S neutralize <outdir>
    ```
 
-7. `STATE=DONE`: report from `<outdir>/details/REPORT.md` the route, the net formal charge (the user confirms it is the intended protonation state), the verification table and the path of `final.lmp`.
+7. `STATE=DONE`: report from `<outdir>/details/REPORT.md` the route, the improper option, the net formal charge (the user confirms it is the intended protonation state), the verification table, its `NOTE:` lines and the path of `final.lmp`.
 
 The plan prints its route and the reason: WHOLE, STANDIN, FRAGMENTED, REUSE, or DEFERRED for a built chain that the job relaxes first. `references/routes.md` describes each route and every check of `final.lmp`.
 
@@ -101,7 +101,7 @@ The plan prints its route and the reason: WHOLE, STANDIN, FRAGMENTED, REUSE, or 
 
 | option | default | meaning |
 |---|---|---|
-| `--improper-style cvff\|harmonic` | asked by `plan` | `cvff`: as LigParGen gives them; `harmonic`: K = 86.6 (136.4 if any of the 4 atoms is O), χ0 = 0 |
+| `--improper-style cvff` or `harmonic` | `cvff` | `cvff`: LigParGen's impropers, one on each C and N with three neighbours, its atoms in the order of LigParGen's own rule, K by the four atom names, d = −1, n = 2, `improper_style cvff`; `harmonic`: the same impropers and order, K = 2 K, χ0 = 180°, `improper_style harmonic` |
 | `--head <id> --tail <id> --n-monomers <n>` | — | polymer mode: build the n-mer and parameterize it in the same run |
 | `--regio ht\|alt\|random` `--tacticity iso\|syn\|atac` `--junction-dihedral D` `--seed S` | ht, iso, 180, 42 | polymer geometry, passed to polymer-builder: orientation of the units, tacticity at backbone stereocentres, torsion at each junction, seed of a random regio or tacticity |
 | `--name` `--resname` | input basename; its first 3 letters | file names; 3-character residue code |
@@ -120,7 +120,8 @@ The plan prints its route and the reason: WHOLE, STANDIN, FRAGMENTED, REUSE, or 
 
 | file | content |
 |---|---|
-| `<outdir>/final.lmp` | the force field, LAMMPS `atom_style full`, with coefficients for `pair_style lj/cut/coul/long`, `bond_style harmonic`, `angle_style harmonic`, `dihedral_style nharmonic` and the `improper_style` of `--improper-style` |
+| `<outdir>/final.lmp` | the force field, LAMMPS `atom_style full`, with coefficients for `pair_style lj/cut/coul/long`, `bond_style harmonic`, `angle_style harmonic`, `dihedral_style nharmonic` (LigParGen's OPLS V1 to V4 as C1 to C4, and C5 = −4 V4 where V4 is not 0) and the `improper_style` of the option (`Improper Coeffs  # <style>`); the comment line after its title names the option |
+| `<outdir>/settings.lammps` | the `improper_style` line of the option; lammps-run reads it beside `final.lmp` |
 | `<outdir>/details/final.mol2` | the same atoms with chem-env atom names and the charges |
 | `<outdir>/details/final.FF.txt` | every coefficient with its chem-env type name |
 | `<outdir>/details/REPORT.md` | input, route, net formal charge, verification table, files, logs |
@@ -141,4 +142,4 @@ The plan prints its route and the reason: WHOLE, STANDIN, FRAGMENTED, REUSE, or 
 | an `<outdir>` on node-local storage or with a space in its path | a folder on shared storage |
 | a molecule of at most 170 atoms whose whole LigParGen run produces nothing: the run ends `STATE=FAILED` | `plan` again with `--force-fragment --max-fragment-atoms <n>`, `<n>` below its atom count |
 | a `.mol2` whose atom types are not SYBYL types (such as LigParGen's `CHL2_C11`): `plan` exits 3 | a pdb, xyz or sdf of the molecule, through `prep` (step 2) |
-| the same improper order from a pdb or xyz as from the molecule's `.mol2`: each improper has its centre atom first and the other three in the order VMD lists them, which follows the input file (12 of the 36 of the pm6 examples) | the molecule as `.mol2` |
+| harmonic equal to cvff away from the flat geometry: E_harmonic/E_cvff = (δ/sin δ)², 1 % at δ = 9.9° out of plane, 10 % at 30.5°, other potentials beyond 90° | cvff |

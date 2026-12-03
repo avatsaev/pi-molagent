@@ -2,7 +2,7 @@
 
 **STATE: DONE** — final.lmp passed every check
 
-Generated 2026-12-03 10:23 UTC by the `forcefield-opls` skill.
+Generated 2026-12-03 18:48 UTC by the `forcefield-opls` skill.
 
 ## What was asked for
 
@@ -14,7 +14,8 @@ Generated 2026-12-03 10:23 UTC by the `forcefield-opls` skill.
 | mode | AS-IS — the input file was parameterized exactly as given |
 | route | WHOLE — 158 atoms; designer said: whole-molecule LigParGen (atoms <= 200) |
 | charge model | CM1A-LBCC (molagent.json) |
-| improper style | harmonic — OPLS override, K=86.6 or 136.4 when any of the four atoms is O, chi0=0 |
+| improper style | cvff — LigParGen's impropers: K [1 + d cos(n phi)], d = -1, n = 2, LigParGen's K (improper_style cvff) |
+| improper terms | 36 impropers on C and N in LigParGen's order (first atom 22), VMD's on other centres left out: none; option cvff |
 | BOSS opt level | 0 |
 
 ## Net formal charge
@@ -37,18 +38,20 @@ VERDICT: PASS
   charges: signs            ok    78 H positive, 2 O negative, 2 F negative
   no missed instances       ok    no MISSES file
   box contains atoms        ok    all atoms inside the declared box
-  improper centres          ok    all 36 have the central atom at position 1
+  improper centres          ok    all 36 have their central atom at position 2 (LigParGen's order)
   no duplicate impropers    ok    none
-  matches LigParGen         ok    identical to LigParGen's own output, 1089 instances (impropers excluded: style overridden)
+  matches LigParGen         ok    identical to LigParGen's own output, 1125 instances
+  LigParGen's dihedrals     ok    dihedrals 456 of 456 (LigParGen 456): max |dE| 8.3e-16 kcal/mol at final.lmp's coordinates, 8.6e-16 moved 0.05 A (E_dih 55.398844 against 55.398844; moved 57.808630 against 57.808630)
+  LigParGen's impropers     ok    impropers 36 of 36 on LigParGen's hinge (0 not in LigParGen's file, 0 of LigParGen's not in final.lmp): max |dE| 0.0e+00, 0.0e+00 moved; E_imp 0.583999 against LigParGen's 0.583999, moved 1.701094 against 1.701094
 ```
 
 ## Files
 
 | path | size | status |
 |---|---:|---|
-| `<OUTDIR>/final.lmp` | 44.4 KB | ok |
+| `<OUTDIR>/final.lmp` | 44.6 KB | ok |
 | `<OUTDIR>/details/final.mol2` | 17.6 KB | ok |
-| `<OUTDIR>/details/final.FF.txt` | 14.0 KB | ok |
+| `<OUTDIR>/details/final.FF.txt` | 14.1 KB | ok |
 
 ### Using it
 
@@ -56,28 +59,28 @@ VERDICT: PASS
 read_data <OUTDIR>/final.lmp
 ```
 
-Its coefficients are for pair_style lj/cut/coul/long, bond_style harmonic, angle_style harmonic, dihedral_style nharmonic and improper_style harmonic. The charges are CM1A-LBCC. DFT (CM5) charges come from the `dft-charges-v2` skill.
+Its coefficients are for pair_style lj/cut/coul/long, bond_style harmonic, angle_style harmonic, dihedral_style nharmonic and improper_style cvff (the option cvff; `settings.lammps` beside final.lmp gives lammps-run that improper_style). The charges are CM1A-LBCC. DFT (CM5) charges come from the `dft-charges-v2` skill.
 
 ## Logs
 
-- `<OUTDIR>/details/logs/apply_ff.log` (716 B)
+- `<OUTDIR>/details/logs/apply_ff.log` (725 B)
 - `<OUTDIR>/details/logs/carve.log` (44 B)
 - `<OUTDIR>/details/logs/dedupe_imp.log` (59 B)
 - `<OUTDIR>/details/logs/design.log` (355 B)
-- `<OUTDIR>/details/logs/export_ff.log` (328 B)
-- `<OUTDIR>/details/logs/final.data.vmd.log` (8.8 KB)
-- `<OUTDIR>/details/logs/finalize.log` (294 B)
-- `<OUTDIR>/details/logs/fix_charges.log` (268 B)
-- `<OUTDIR>/details/logs/fix_imp.log` (80 B)
-- `<OUTDIR>/details/logs/fix_masses.log` (159 B)
+- `<OUTDIR>/details/logs/export_ff.log` (334 B)
+- `<OUTDIR>/details/logs/final.data.vmd.log` (8.7 KB)
+- `<OUTDIR>/details/logs/finalize.log` (438 B)
+- `<OUTDIR>/details/logs/fix_charges.log` (271 B)
+- `<OUTDIR>/details/logs/fix_imp.log` (139 B)
+- `<OUTDIR>/details/logs/fix_masses.log` (162 B)
 - `<OUTDIR>/details/logs/identity.txt` (2.2 KB)
-- `<OUTDIR>/details/logs/imp_harmonic.log` (228 B)
+- `<OUTDIR>/details/logs/imp_harmonic.log` (226 B)
 - `<OUTDIR>/details/logs/job.log` (5.4 KB)
 - `<OUTDIR>/details/logs/ligpargen_whole.log` (95 B)
-- `<OUTDIR>/details/logs/named_mol2.log` (154 B)
+- `<OUTDIR>/details/logs/named_mol2.log` (157 B)
 - `<OUTDIR>/details/logs/preflight_cuts.log` (559 B)
 - `<OUTDIR>/details/logs/sanitize.log` (51 B)
-- `<OUTDIR>/details/logs/verify.log` (945 B)
-- `<OUTDIR>/details/logs/vmd.log` (151 B)
+- `<OUTDIR>/details/logs/verify.log` (1.4 KB)
+- `<OUTDIR>/details/logs/vmd.log` (154 B)
 - `<OUTDIR>/details/logs/whole.validate.log` (272 B)
 

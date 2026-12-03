@@ -284,11 +284,29 @@ def apply_ff_main():
                     pass
             coefs_blocks[sec].append((tid, names, coefs))
 
-    total_miss = sum(len(m) for m in misses.values())
-    print(f"TOTAL_MISSES={total_miss}")
-
     # VMD's file with a real Coeffs section for each of its commented type-name blocks
     d = lammps_full.read(args.input_data)
+    # an improper type FF.txt has no coefficients for whose every centre is neither C nor N is not LigParGen's (it
+    # makes impropers on C and N only): no miss; 17_ligpargen_impropers leaves it out
+    mass = {int(t): float(r.split()[0]) for t, r in d.coeffs("Masses")}
+    a_mass = {a.id: mass.get(int(a.type), 0.0) for a in d.atoms}
+    adj = defaultdict(set)
+    for _, _, (i, j), _ in (d.rows("Bonds") if "Bonds" in d.sections else []):
+        adj[i].add(j)
+        adj[j].add(i)
+    def not_ligpargen(tid):
+        inst = apply_ff_instances(d, 'Improper Coeffs', tid)
+        centres = [[x for x in ids if all(o in adj[x] for o in ids if o != x)] for ids in inst]
+        return inst and all(len(c) == 1 and not (11.5 < a_mass[c[0]] < 14.5) for c in centres)
+    for tid, names in [m for m in misses['Improper Coeffs'] if not_ligpargen(m[0])]:
+        misses['Improper Coeffs'].remove((tid, names))
+        coefs_blocks['Improper Coeffs'].append((tid, names, ['0.0', '-1', '2']))
+        print(f"NOT_LIGPARGEN improper {'-'.join(names)}: {len(apply_ff_instances(d, 'Improper Coeffs', tid))} "
+              f"on a centre other than C or N, left out by the improper step")
+    coefs_blocks['Improper Coeffs'].sort(key=lambda x: int(x[0]))
+
+    total_miss = sum(len(m) for m in misses.values())
+    print(f"TOTAL_MISSES={total_miss}")
     if total_miss:
         # a type FF.txt has no coefficients for is never written: nothing is written, each such term is named
         n_inst = sum(len(apply_ff_instances(d, sec, tid)) for sec, ms in misses.items() for tid, _ in ms)
@@ -595,8 +613,61 @@ def charges_main():
 
 
 # ============================================================================
-# 17_fix_improper_centers.py: 17_fix_improper_centers.py — enforce central-atom-at-position-1 for every
+# The improper options; 17_ligpargen_impropers.py: LigParGen's impropers by LigParGen's own atom-order rule
 # ============================================================================
+
+# option: (LAMMPS improper_style, label)
+IMPROPER_OPTIONS = {
+    "cvff": ("cvff", "LigParGen's impropers: K [1 + d cos(n phi)], d = -1, n = 2, LigParGen's K"),
+    "harmonic": ("harmonic", "LigParGen's impropers as K_h (chi - chi0)^2: K_h = 2 K, chi0 = 180"),
+}
+
+
+def improper_header(option):
+    """The comment line final.lmp carries after its title: the improper option and its label."""
+    return f"# forcefield-opls improper option: {option} ({IMPROPER_OPTIONS[option][1]})"
+
+
+def ligpargen_improper_lines(atoms, bonds):
+    """LigParGen's improper lines of a molecule: (lines, first atom). <atoms>: (id, element, (x, y, z)) in input
+    order; <bonds>: (id, id) pairs. LigParGen numbers the atoms from the heavy atom closest to the mean of the
+    heavy-atom coordinates (of equal distances the lower id), then passes over the heavy atoms in input order adding
+    each atom bonded to one already numbered until all are numbered, then the hydrogens the same way. Every C and N
+    with exactly three neighbours gets the line (n0, centre, n1, n2), its neighbours in that numbering; the lines in
+    the numbering of their centres, as LigParGen lists them."""
+    adj = defaultdict(set)
+    for i, j in bonds:
+        adj[i].add(j)
+        adj[j].add(i)
+    heavy = [a for a in atoms if a[1] != "H"]
+    if not heavy:
+        return [], None
+    c = [sum(a[2][k] for a in heavy) / len(heavy) for k in range(3)]
+    first = min(heavy, key=lambda a: (sum((a[2][k] - c[k]) ** 2 for k in range(3)), a[0]))[0]
+    number, seen = [first], {first}
+    for group in (heavy, [a for a in atoms if a[1] == "H"]):
+        while True:
+            added = left = 0
+            for a in group:
+                if a[0] in seen:
+                    continue
+                if adj[a[0]] & seen:
+                    number.append(a[0])
+                    seen.add(a[0])
+                    added += 1
+                else:
+                    left += 1
+            if not left or not added:
+                break
+    own = {i: k for k, i in enumerate(number)}
+    el = {a[0]: a[1] for a in atoms}
+    lines = []
+    for i in number + [a[0] for a in atoms if a[0] not in own]:
+        if el[i] in ("C", "N") and len(adj[i]) == 3:
+            n0, n1, n2 = sorted(adj[i], key=lambda x: own.get(x, len(own) + x))
+            lines.append((n0, i, n1, n2))
+    return lines, first
+
 
 def imp_centres_parse_mol2_bonds_by_coord(path):
     """Return (coord_of_mol2_atom_id → mol2_id, adjacency dict keyed by mol2_id).
@@ -657,17 +728,10 @@ def imp_centres_find_center(atoms, adj):
     cands = [a for a in atoms if all(o in adj[a] for o in s - {a})]
     return cands[0] if len(cands) == 1 else None
 
-def imp_centres_main():
-    ap = argparse.ArgumentParser(allow_abbrev=False)
-    ap.add_argument('original_mol2')
-    ap.add_argument('input_lmp')
-    ap.add_argument('output_lmp')
-    args = ap.parse_args()
-
-    mol2_by_coord, mol2_adj, mol2_xyz = imp_centres_parse_mol2_bonds_by_coord(args.original_mol2)
-    lmp_coords = imp_centres_parse_lmp(args.input_lmp)
-
-    # Map LAMMPS atom_id → mol2 atom_id via coord match
+def imp_centres_map(original_mol2, input_lmp):
+    """(LAMMPS atom id -> mol2 atom id by coordinates, the mol2's adjacency)."""
+    mol2_by_coord, mol2_adj, mol2_xyz = imp_centres_parse_mol2_bonds_by_coord(original_mol2)
+    lmp_coords = imp_centres_parse_lmp(input_lmp)
     def norm(v): return 0.0 if abs(v) < 5e-4 else v
     lmp_to_mol2 = {}
     for lid, (x, y, z) in lmp_coords.items():
@@ -681,86 +745,112 @@ def imp_centres_main():
     if len(lmp_to_mol2) != len(lmp_coords):
         print(f"WARN coord mapping: {len(lmp_to_mol2)}/{len(lmp_coords)} atoms matched",
               file=sys.stderr)
+    return lmp_to_mol2, mol2_adj
 
-    # each improper whose centre is found moves it to position 1; the others keep their order
+def imp_centre_of(lmp_atoms, lmp_to_mol2, mol2_adj):
+    """The atom of an improper bonded to the other three, else None."""
+    mol2_atoms = [lmp_to_mol2.get(x) for x in lmp_atoms]
+    center_m = None if None in mol2_atoms else imp_centres_find_center(mol2_atoms, mol2_adj)
+    return None if center_m is None else lmp_atoms[mol2_atoms.index(center_m)]
+
+def imp_type_names(d):
+    """Atom id -> the chem-env name of its type (the Pair Coeffs comment)."""
+    names = pair_names_of(d)
+    return {a.id: names.get(int(a.type), f"T{a.type}") for a in d.atoms}
+
+
+def pair_names_of(d):
+    return {int(t): rest.split("#", 1)[1].split()[0] for t, rest in d.coeffs("Pair Coeffs")
+            if "#" in rest and rest.split("#", 1)[1].split()}
+
+
+def imp_number(v):
+    return str(float(v))
+
+
+def imp_coef(coef, option, line):
+    """The coefficients of one improper of <option> from its K d n by name (FF.txt): cvff K d n; harmonic 2 K and
+    180 (a coefficient already harmonic, K_h chi0, as a chain from a harmonic bundle has: K_h and 180). ValueError for
+    harmonic of a d other than -1 or an n other than 2."""
+    where = "-".join(map(str, line))
+    if option == "harmonic" and len(coef) == 2:
+        return [imp_number(coef[0]), "180.0"]
+    try:
+        k, dd, n = float(coef[0]), int(float(coef[1])), int(float(coef[2]))
+    except (ValueError, IndexError):
+        raise ValueError(f"improper {where}: coefficients {' '.join(coef)} are not K d n")
+    if option == "cvff":
+        return [imp_number(k), str(dd), str(n)]
+    if dd != -1 or n != 2:
+        raise ValueError(f"improper {where}: K d n = {' '.join(coef)}; harmonic takes d = -1 and n = 2 only")
+    return [imp_number(2.0 * k), "180.0"]
+
+
+def imp_ligpargen_main():
+    """17_ligpargen_impropers.py <original.mol2> <in.lmp> <out.lmp> [--option cvff|harmonic]: the impropers of
+    <in.lmp> (VMD's topology of <original.mol2>, coefficients by name from FF.txt) replaced by LigParGen's lines of
+    <original.mol2> (ligpargen_improper_lines), each with the coefficients of VMD's improper on the same four atoms
+    (imp_coef); VMD's impropers whose centre is not C or N are left out and counted. One type per improper
+    (23_dedupe_impropers groups them). Exit 3 with an ERROR line when LigParGen's C and N centres are not VMD's, or
+    harmonic cannot convert a K d n."""
+    ap = argparse.ArgumentParser(allow_abbrev=False)
+    ap.add_argument('original_mol2')
+    ap.add_argument('input_lmp')
+    ap.add_argument('output_lmp')
+    ap.add_argument('--option', choices=tuple(IMPROPER_OPTIONS), default="cvff")
+    args = ap.parse_args()
+    A, B = mol2_rows(args.original_mol2, min_fields=5)
+    element = {a["id"]: a["type"].split(".")[0] for a in A}
+    lines, first = ligpargen_improper_lines([(a["id"], element[a["id"]], (a["x"], a["y"], a["z"])) for a in A],
+                                            [(b["a"], b["b"]) for b in B])
+    lmp_to_mol2, mol2_adj = imp_centres_map(args.original_mol2, args.input_lmp)
+    mol2_to_lmp = {m: i for i, m in lmp_to_mol2.items()}
     d = lammps_full.read(args.input_lmp)
-    rows, fixed, ambiguous = [], 0, 0
-    for iid, tid, lmp_atoms, cmt in d.rows("Impropers"):
-        mol2_atoms = [lmp_to_mol2.get(x) for x in lmp_atoms]
-        center_m = None if None in mol2_atoms else imp_centres_find_center(mol2_atoms, mol2_adj)
-        if center_m is None:
-            ambiguous += 1
+    coeff = {int(t): rest.partition("#")[0].split() for t, rest in d.coeffs("Improper Coeffs")}
+    name = imp_type_names(d)
+    vmd, other = {}, {}
+    for iid, tid, ids, cmt in d.rows("Impropers"):
+        centre = imp_centre_of(ids, lmp_to_mol2, mol2_adj)
+        el = element.get(lmp_to_mol2.get(centre)) if centre is not None else None
+        if el in ("C", "N"):
+            vmd[frozenset(ids)] = (centre, tid, cmt)
         else:
-            center_l = lmp_atoms[mol2_atoms.index(center_m)]
-            if center_l != lmp_atoms[0]:
-                fixed += 1
-                lmp_atoms = [center_l] + [x for x in lmp_atoms if x != center_l]
-        rows.append((iid, tid, lmp_atoms, cmt))
-    total = len(rows)
-    if "Impropers" in d.sections:
+            other[el or "no centre"] = other.get(el or "no centre", 0) + 1
+    if None in [mol2_to_lmp.get(x) for ln in lines for x in ln]:
+        print(f"ERROR: {sum(1 for x in A if x['id'] not in mol2_to_lmp)} atoms of {args.original_mol2} have no atom "
+              f"of {args.input_lmp} at their coordinates")
+        sys.exit(3)
+    mine = {frozenset(mol2_to_lmp[x] for x in ln): [mol2_to_lmp[x] for x in ln] for ln in lines}
+    only_rule = sorted(v[1] for k, v in mine.items() if k not in vmd)
+    only_vmd = sorted(v[0] for k, v in vmd.items() if k not in mine)
+    if only_rule or only_vmd:
+        print(f"ERROR: LigParGen's rule puts impropers on the C and N atoms "
+              f"{' '.join(map(str, only_rule)) or 'none'} that VMD's topology has none on, and VMD has impropers on the "
+              f"C and N atoms {' '.join(map(str, only_vmd)) or 'none'} that the rule has none on")
+        sys.exit(3)
+    rows, out = [], []
+    for k, ln in enumerate(lines, 1):
+        order = mine[frozenset(mol2_to_lmp[x] for x in ln)]
+        _, tid, cmt = vmd[frozenset(order)]
+        try:
+            coef = imp_coef(coeff.get(int(tid), []), args.option, order)
+        except ValueError as e:
+            print(f"ERROR: {e}")
+            sys.exit(3)
+        rows.append((k, str(k), order, cmt))
+        out.append(f"{k} {' '.join(coef)}  # {'-'.join(name[a] for a in order)}")
+    if rows:
+        d.header["improper types"] = len(out)
+        d.set_lines("Improper Coeffs", out)
         d.set_rows("Impropers", rows)
+    else:
+        d.header.pop("improper types", None)
+        d.drop("Improper Coeffs")
+        d.drop("Impropers")
     lammps_full.write(d, args.output_lmp)
-
-    print(f"# 17_fix_improper_centers: {total} impropers, {fixed} reordered, "
-          f"{ambiguous} ambiguous (left as-is)")
-    # The corrected output is already written above. Ambiguity is informational,
-    # so exit 0: a non-zero status would short-circuit the caller's `&&` chain,
-    # leaving final.lmp.tmp on disk and the unreordered final.lmp in place.
-    if ambiguous:
-        sys.exit(0)
-
-
-# ============================================================================
-# 18_apply_harmonic_impropers.py: 18_apply_harmonic_impropers.py — override Improper Coeffs to use OPLS-AA
-# ============================================================================
-
-def imp_harmonic_element_from_chem_env_name(name):
-    """Extract element symbol from a chem-env name like 'WHO_O1' or 'PRO_C12'."""
-    parts = name.rsplit('_', 1)
-    if len(parts) != 2:
-        return None
-    tail = parts[1]
-    elem = tail.rstrip('0123456789')
-    return elem or None
-
-def imp_harmonic_has_oxygen(comment):
-    """Check if any of the 4 chem-env names in a comment is element O."""
-    s = comment.strip().lstrip('#').strip()
-    names = s.split('-')
-    if len(names) != 4:
-        return False
-    for n in names:
-        if imp_harmonic_element_from_chem_env_name(n) == 'O':
-            return True
-    return False
-
-def imp_harmonic_rewrite_impropers(d):
-    """Improper Coeffs of `d` to harmonic: K = 136.4 when one of the 4 names is O, else 86.6;
-    chi0 = 0. Returns (types replaced, of them with O)."""
-    lines, n_o = [], 0
-    for tid, rest in d.coeffs("Improper Coeffs"):
-        comment = ("#" + rest.split("#", 1)[1]) if "#" in rest else ""
-        k_new = 136.4 if imp_harmonic_has_oxygen(comment) else 86.6
-        n_o += k_new == 136.4
-        lines.append(f"{tid} {k_new} 0" + (f"  # {comment[1:].strip()}" if comment[1:].strip() else ""))
-    if lines:
-        d.set_lines("Improper Coeffs", lines)
-    return len(lines), n_o
-
-def imp_harmonic_main():
-    if len(sys.argv) < 2 or len(sys.argv) > 3:
-        sys.stderr.write("Usage: 18_apply_harmonic_impropers.py <input.lmp> [<output.lmp>]\n")
-        sys.exit(2)
-    in_path = sys.argv[1]
-    out_path = sys.argv[2] if len(sys.argv) == 3 else in_path
-    d = lammps_full.read(in_path)
-    n_replaced, n_o = imp_harmonic_rewrite_impropers(d)
-    lammps_full.write(d, out_path)
-    sys.stderr.write(
-        f"# 18_apply_harmonic_impropers: {n_replaced} improper-type lines replaced "
-        f"(K=86.6: {n_replaced - n_o}, K=136.4 [has O]: {n_o}); "
-        f"output → {out_path}\n"
-    )
+    left = ", ".join(f"{n} on {el}" for el, n in sorted(other.items())) or "none"
+    print(f"# 17_ligpargen_impropers: {len(rows)} impropers on C and N in LigParGen's order (first atom "
+          f"{mol2_to_lmp.get(first, first)}), VMD's on other centres left out: {left}; option {args.option}")
 
 
 # ============================================================================
@@ -912,11 +1002,12 @@ def expand_main():
 # ============================================================================
 
 def imp_dedupe_main():
-    if len(sys.argv) != 3:
-        print("Usage: 23_dedupe_impropers.py <input.lmp> <output.lmp>",
+    if len(sys.argv) not in (3, 4) or sys.argv[3:] not in ([], ["--bonded-centre"]):
+        print("Usage: 23_dedupe_impropers.py <input.lmp> <output.lmp> [--bonded-centre]",
               file=sys.stderr)
         sys.exit(2)
     inp, outp = sys.argv[1], sys.argv[2]
+    bonded_centre = sys.argv[3:] == ["--bonded-centre"]
     d = lammps_full.read(inp)
     if "Impropers" not in d.sections or "Improper Coeffs" not in d.sections:
         lammps_full.write(d, outp)
@@ -924,6 +1015,10 @@ def imp_dedupe_main():
         return
 
     atype = {a.id: int(a.type) for a in d.atoms}
+    adj = defaultdict(set)
+    for _, _, (a, b), _ in d.rows("Bonds"):
+        adj[a].add(b)
+        adj[b].add(a)
     old_coeff, old_comment = {}, {}
     for tid, rest in d.coeffs("Improper Coeffs"):
         data, sep, cmt = rest.partition("#")
@@ -931,9 +1026,12 @@ def imp_dedupe_main():
         old_comment[int(tid)] = cmt.strip() if sep else ""
     instances = [(iid, int(otype), *ids, cmt) for iid, otype, ids, cmt in d.rows("Impropers")]
 
-    # one type per (coefficients, centre type, sorted neighbour types); a1 is the centre
+    # one type per (coefficients, centre type, sorted neighbour types); the centre is a1, or with --bonded-centre
+    # the atom bonded to the other three (a1 when none or several are)
     def key_for(otype, a1, a2, a3, a4):
-        return (old_coeff[otype], atype[a1], tuple(sorted((atype[a2], atype[a3], atype[a4]))))
+        ids = (a1, a2, a3, a4)
+        c = (imp_centres_find_center(ids, adj) or a1) if bonded_centre else a1
+        return (old_coeff[otype], atype[c], tuple(sorted(atype[x] for x in ids if x != c)))
 
     ordered_keys = sorted({key_for(*inst[1:6]) for inst in instances})
     key_to_newid = {k: n for n, k in enumerate(ordered_keys, 1)}
@@ -959,8 +1057,7 @@ STEPS = {
     "13_write_named_mol2.py": named_mol2_main,
     "16_fix_masses.py": masses_main,
     "16b_fix_charges.py": charges_main,
-    "17_fix_improper_centers.py": imp_centres_main,
-    "18_apply_harmonic_impropers.py": imp_harmonic_main,
+    "17_ligpargen_impropers.py": imp_ligpargen_main,
     "18_export_FF_from_lmp.py": export_ff_main,
     "21_expand_types.py": expand_main,
     "23_dedupe_impropers.py": imp_dedupe_main,
