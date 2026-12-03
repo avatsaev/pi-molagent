@@ -212,16 +212,22 @@ try {
     const plain = ipea(["analyze", "--neutral-log", "w_optfreq.log", "--cation-log", "w_cation.log", "--anion-log", "w_anion.log", "--output-prefix", "of_plain"]);
     assert(plain.code === 0 && !/NOTE|Freq step/.test(plain.out), `an Opt Freq without IOp words: ${plain.out.trim()}`);
   });
-  check("gaussian-adiabatic-ip-ea-16", "db0a: a log whose energy is from a later job of the input (--Link1--) than the first gets a WARNING, also in the .md; Gaussian's own Freq step of an Opt Freq is no later job", () => {
+  check("gaussian-adiabatic-ip-ea-16", "db0a: a log of several jobs (--Link1--) is compared on the route of the job its energy comes from: a second job at another basis gives the method/basis WARNING, the two-step tuned Opt and Freq none; a NOTE names the job", () => {
     write("w_cation_2jobs.log", [...job("#P B3LYP/6-31G(d) Opt", { cm: "1 2", label: "UB3LYP", e: -75.9459623456 }), " Initial command:",
       ...job("#P UB3LYP/6-311+G(d,p) Geom=AllCheck Guess=Read", { cm: "1 2", label: "UB3LYP", e: -75.9812345678 })]);
     const a = ipea(["analyze", "--neutral-log", "w.log", "--cation-log", "w_cation_2jobs.log", "--anion-log", "w_anion.log", "--output-prefix", "jobs"]);
-    const want = "the cation log w_cation_2jobs.log holds 2 jobs: its energy is from job 2, but the level of theory is read from job 1's route.";
-    assert(a.code === 0 && a.out.split("\n").includes("WARNING: " + want), `exit ${a.code} ${a.out.trim()}`);
+    const want = "the logs differ in method/basis (neutral B3LYP/6-31G(d), cation UB3LYP/6-311+G(d,p), anion B3LYP/6-31G(d)): IP_ad and EA_ad need one level of theory.";
+    const note = "the cation log w_cation_2jobs.log holds 2 jobs: its energy and the level of theory compared are job 2's.";
+    assert(a.code === 0 && a.out.split("\n").includes("WARNING: " + want) && a.out.split("\n").includes("NOTE: " + note), `exit ${a.code} ${a.out.trim()}`);
     const md = existsSync(join(tmp, "jobs_adiabatic_ip_ea_summary.md")) ? readFileSync(join(tmp, "jobs_adiabatic_ip_ea_summary.md"), "utf8") : "";
-    assert(md.includes("- " + want), `md: ${md}`);
-    const of = ipea(["analyze", "--neutral-log", "w_optfreq.log", "--cation-log", "w_cation.log", "--anion-log", "w_anion.log", "--output-prefix", "jobs_of"]);
-    assert(of.code === 0 && !/holds \d+ jobs/.test(of.out), `an Opt Freq (one job with Gaussian's Freq step): ${of.out.trim()}`);
+    assert(md.includes("- " + want) && md.includes("- " + note), `md: ${md}`);
+    const tuned = "#P wB97XD/6-31G(d,p) IOp(3/107=0157300000) IOp(3/108=0157300000)";
+    write("w_tuned2.log", [...job(`${tuned} Opt`, { label: "RwB97XD" }), " Initial command:", ...job(`${tuned} Freq Geom=AllCheck Guess=Read`, { label: "RwB97XD" })]);
+    write("w_tuned_cation.log", job(`${tuned} Opt`, { cm: "1 2", label: "UwB97XD", e: -75.9459623456 }));
+    write("w_tuned_anion.log", job(`${tuned} Opt`, { cm: "-1 2", label: "UwB97XD", e: -76.3812345678 }));
+    const t = ipea(["analyze", "--neutral-log", "w_tuned2.log", "--cation-log", "w_tuned_cation.log", "--anion-log", "w_tuned_anion.log", "--output-prefix", "two"]);
+    assert(t.code === 0 && !/WARNING/.test(t.out)
+      && /^NOTE: the neutral log w_tuned2\.log holds 2 jobs: its energy and the level of theory compared are job 2's\.$/m.test(t.out), `two-step tuned: ${t.out.trim()}`);
   });
 } finally {
   report();
