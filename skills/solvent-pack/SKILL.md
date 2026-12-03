@@ -103,7 +103,7 @@ Writes `<output>`: `<count>` copies of the molecule of `<input>`, whole, at rand
 | file | content |
 |---|---|
 | `<output>`; `<stem>_1<ext>` … `<stem>_<n><ext>` with `--num-structures` | the packed box from the origin, in the format of `<input>`, a molecule id or residue per copy (rows below) |
-| `<output>` of a LAMMPS data file | the box as `xlo xhi` …; the force field, atom comments and charges of `<input>` (of `details/<stem>_spread<ext>` after a `SPREAD` line), every copy adding up to a whole number; positions with 6 decimals; Bonds, Angles, Dihedrals, Impropers; no Velocities, no image flags |
+| `<output>` of a LAMMPS data file | the box as `xlo xhi` …; the force field, the style comments after its Coeffs headers (`Improper Coeffs  # cvff`), atom comments and charges of `<input>` (of `details/<stem>_spread<ext>` after a `SPREAD` line), every copy adding up to a whole number; positions with 6 decimals; Bonds, Angles, Dihedrals, Impropers; no Velocities, no image flags |
 | `<output>` of a mol2 | the box as `CRYSIN`; the names, types and charges of `<input>`; `BOND` with orders |
 | `<output>` of a pdb | the box as `CRYST1`; the names, residue names and chains of `<input>`; `CONECT` up to atom 99999 |
 | `<output>` of an xyz | the box as `Lattice`; the elements; no bonds |

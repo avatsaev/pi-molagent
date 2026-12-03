@@ -2,8 +2,9 @@
 """
 deck.py — render a LAMMPS input deck for one mode.
 
-Styles come from molagent.json `lammps_defaults` for a real force field, so a
-run here uses the same potential the rest of the package assumes. The generic
+Styles of a real force field come from the system's settings file, then from the
+data file itself (its improper_style after "Improper Coeffs"), then from
+molagent.json `lammps_defaults`. The generic
 cleanup field is different: it has no charges, no dihedrals and no impropers, so
 it declares its own minimal set.
 """
@@ -119,6 +120,21 @@ def load_settings(path):
         elif head == "fix":
             fixes.append(t)
     return {"styles": styles, "fixes": fixes}
+
+
+def data_styles(path):
+    """The styles a data file names itself: the improper_style after "Improper Coeffs" (`Improper Coeffs  # cvff`,
+    as forcefield-opls, merge-data and LAMMPS write_data write it), as {"improper_style": <style>}; {} for a file
+    without it, or with hybrid, whose sub-styles stand on each coefficient line."""
+    with open(path, errors="replace") as f:
+        for line in f:
+            body, _, cmt = line.partition("#")
+            if body.strip() == "Improper Coeffs":
+                w = cmt.split()
+                return {"improper_style": w[0]} if len(w) == 1 and w[0] != "hybrid" else {}
+            if body.strip().startswith("Atoms"):
+                break
+    return {}
 
 
 def _styles(cfg, override=None):

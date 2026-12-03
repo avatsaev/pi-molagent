@@ -33,7 +33,7 @@ The default `min_dist` of 2.0 Å fits DME at 0.87 g/cm³ (172 Å³ per molecule)
 
 | setting | value |
 |---|---|
-| styles | `units real`, `atom_style full`, `pair_style lj/cut/coul/cut 12.5 12.5`, `pair_modify mix geometric tail yes`, `bond_style harmonic`, `angle_style harmonic`, `dihedral_style nharmonic`, `improper_style harmonic`, `special_bonds lj/coul 0.0 0.0 0.5`, no kspace |
+| styles | `units real`, `atom_style full`, `pair_style lj/cut/coul/cut 12.5 12.5`, `pair_modify mix geometric tail yes`, `bond_style harmonic`, `angle_style harmonic`, `dihedral_style nharmonic`, `improper_style` the style the input names after `Improper Coeffs` (`Improper Coeffs  # cvff`), else `harmonic`, `special_bonds lj/coul 0.0 0.0 0.5`, no kspace |
 | box | a cube of half-edge max(span + 12.5 + 5, 1.6 × 12.5) Å around the centred molecule |
 | minimisation | `min_style cg`, `minimize 1.0e-6 1.0e-6 10000 100000` |
 | equilibration | NVT 500 → 500 K 30 ps, 500 → 500 K 30 ps, 500 → 300 K 40 ps; damping 100 × timestep |

@@ -217,6 +217,12 @@ def main():
     if not src.is_file():
         die(2, f"ERROR: no such file: {src}")
     src = src.resolve()
+    # The data file's own improper_style ("Improper Coeffs  # <style>") comes after the settings file and before
+    # lammps_defaults.
+    own_styles = {k: v for k, v in deckmod.data_styles(src).items() if k not in (override or {}).get("styles", {})}
+    if own_styles:
+        override = override or {"styles": {}, "fixes": []}
+        override["styles"].update(own_styles)
     out = Path(args.outdir).expanduser().resolve()
     if " " in str(out):
         die(2, f"ERROR: the output directory has a space in its path: {out}",
@@ -278,6 +284,7 @@ def main():
         "input": {"path": str(src), "sha256": sha256_of(src), "format": ext.lstrip(".")},
         "force_field": "generic (cleanup only)" if is_structure else "from the input file",
         "settings": str(settings_src) if settings_src else None,
+        "data_styles": own_styles or None,
         "temperature": args.temperature,
         "seed": args.seed,
         "needs": [],

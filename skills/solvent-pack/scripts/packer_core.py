@@ -428,6 +428,9 @@ def pack_molecules(templates, Lx, Ly, Lz,
         'angles': placed_angs, 'dihedrals': placed_dihs,
         'impropers': placed_imps,
         'placed_mol_types': placed_mol_types,
+        # a Coeffs style comment every species names alike ("Improper Coeffs  # cvff")
+        'coeff_comments': {k: v for k, v in templates[0]['data'].get('coeff_comments', {}).items()
+                           if all(t['data'].get('coeff_comments', {}).get(k) == v for t in templates)},
     }
 
 

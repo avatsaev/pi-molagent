@@ -100,6 +100,9 @@ def read_lammps(path):
         data['masses'].append((num(t, 'Masses'), float(body.split()[0]), '#' + cmt if mark else ''))
     for name, key in COEFFS.items():
         data[key] = [ln.strip() for ln in d.lines(name) if ln.partition('#')[0].strip()]
+    # the style comment after a Coeffs header ("Improper Coeffs  # cvff") goes on to the files written from it
+    data['coeff_comments'] = {key: d.sections[name][0] for name, key in COEFFS.items()
+                              if name in d.sections and d.sections[name][0]}
     for a in d.atoms:
         ix, iy, iz = a.img or (0, 0, 0)
         data['atoms'].append({'id': a.id, 'mol': a.mol, 'type': num(a.type, 'atom'), 'charge': a.q,
@@ -158,6 +161,8 @@ def _datafile(src, title, clean=False):
     for name, key in COEFFS.items():
         if src[key]:
             d.set_lines(name, [_clean_coeff_line(ln) if clean else ln for ln in src[key]])
+            if src.get('coeff_comments', {}).get(key):
+                d.sections[name] = (src['coeff_comments'][key], d.sections[name][1])
     d.atoms = [lammps_full.Atom(a['id'], a['mol'], a['type'], a['charge'], fixed6(a['x']), fixed6(a['y']),
                                 fixed6(a['z']), None, a['comment'].lstrip('#').strip()) for a in src['atoms']]
     for name, key in TOPOLOGY.items():
@@ -165,6 +170,15 @@ def _datafile(src, title, clean=False):
             n = lammps_full.TOPOLOGY[name]
             d.set_rows(name, [(t['id'], t['type'], [t[k] for k in KEYS[:n]], '') for t in src[key]])
     return d
+
+
+def with_data_styles(style_cmds, data):
+    """style_cmds with the improper_style the data file names after "Improper Coeffs" ("Improper Coeffs  # cvff",
+    data['coeff_comments'] of read_lammps); unchanged for a file without it, or with hybrid."""
+    w = (data.get('coeff_comments') or {}).get('improper_coeffs', '').split()
+    if len(w) != 1 or w[0] == 'hybrid':
+        return list(style_cmds)
+    return [f'improper_style   {w[0]}' if st.split()[:1] == ['improper_style'] else st for st in style_cmds]
 
 
 def write_lammps(combined, path, title):
