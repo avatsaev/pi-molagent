@@ -8,8 +8,13 @@ ReadIsotopes (with its temperature/pressure/scale/isotope block), HPModes, any o
 The log is read by gaussian-parse-output (route, Link 0, charge and multiplicity, the last geometry as given), the
 atoms of a .com by molio, the input is written by gaussian-input-builder's gaussian_input. The route keeps the
 template's method, basis and other words, drops Opt/Freq/SP/TD/NMR/IRC and adds the Freq word; a Gen/GenECP basis
-becomes ChkBasis in checkpoint mode. %mem and %nprocshared: the user's, else the source's; none: give them. It never
-runs Gaussian; frequencies mean something only at a stationary point of the same method and basis."""
+becomes ChkBasis in checkpoint mode. Left out, each with a note (gaussian-sp's rules): Geom=Connectivity without a
+connectivity table, a connectivity table under a route without Geom=Connectivity, Geom=Check/AllCheck/Step and
+Guess=Read/TCheck when the geometry is written as coordinates, a block of ModRedundant lines only; a counterpoise or
+Guess=Fragment route gets the source's whole charge line. The ReadIsotopes block goes before the first basis, ECP or
+PCM block; --eps and --scrf-read-line act only in checkpoint mode under SCRF=(...,Read), else they stop. %mem and
+%nprocshared: the user's, else the source's; none: give them. It never runs Gaussian; frequencies mean something only
+at a stationary point of the same method and basis."""
 
 from __future__ import annotations
 
@@ -24,12 +29,16 @@ _SKILLS = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_SKILLS / "structure-convert" / "scripts"))
 sys.path.insert(0, str(_SKILLS / "gaussian-input-builder" / "scripts"))
 sys.path.insert(0, str(_SKILLS / "gaussian-parse-output" / "scripts"))
+sys.path.insert(0, str(_SKILLS / "gaussian-sp" / "scripts"))
 from gaussian_input import (  # noqa: E402  (gaussian-input-builder: the text of a Gaussian input)
     GaussianInput, checkpoint_reference_status, com_text, contains_basis_block, extract_scrf_read_blocks,
     has_chkbasis, has_gen_basis, has_geom_allcheck, has_geom_check, has_guess_read, has_job, has_scrf_read,
     has_scrf_read_lines, input_atoms, is_gaussian_input_path, link0_lines, link0_value, normalize_route_prefix,
     read_gaussian_input, remove_job_tokens, replace_basis_with_chkbasis, resources, split_route_tokens)
 from parse_output import LogSource, log_source, log_template  # noqa: E402  (gaussian-parse-output: the log)
+from sp_workflow import (  # noqa: E402  (gaussian-sp: what an input written from a source can carry)
+    charge_line, require_fragment_labels, without_checkpoint_reads, without_dangling_connectivity,
+    without_modredundant_blocks, without_unread_connectivity)
 
 
 JOB_KEYWORD_PATTERNS = [
@@ -219,6 +228,29 @@ def build_isotope_read_block(args) -> Optional[str]:
     return "\n".join(lines)
 
 
+def refuse_scrf_lines_with_coordinates(args) -> None:
+    """--eps and --scrf-read-line change nothing in an input written with coordinates (its solvent is the source's,
+    and only checkpoint mode writes SCRF Read lines): stop, saying what they take."""
+    lines = [line for line in args.scrf_read_line or [] if line.strip()]
+    if args.eps is None and not lines:
+        return
+    given = " and ".join(o for o, v in (("--eps", args.eps is not None), ("--scrf-read-line", lines)) if v)
+    raise ValueError(f"{given}: a frequency input written with coordinates keeps its source's solvent and writes no "
+                     f"SCRF Read lines, so {given} would change nothing. It takes a checkpoint input: --oldchk <chk> "
+                     "with a --template-input whose route has SCRF=(<model>,Read), or with --method and --scrf-model "
+                     "<model> and no template.")
+
+
+def with_isotope_block(blocks: Sequence[str], args) -> List[str]:
+    """The blocks with the ReadIsotopes block before the first basis, ECP or PCM block (Gaussian's input order:
+    connectivity, ModRedundant, isotopes, basis, ECP, PCM; its test0325), at the end when there is none."""
+    isotope_block = build_isotope_read_block(args)
+    if not isotope_block:
+        return list(blocks)
+    k = next((i for i, b in enumerate(blocks) if contains_basis_block([b]) or has_scrf_read_lines([b])), len(blocks))
+    return list(blocks[:k]) + [isotope_block] + list(blocks[k:])
+
+
 # --------------------------- Gaussian output parsing ------------------------
 
 # ----------------------------- route checks -------------------------------
@@ -339,18 +371,23 @@ def check_frequency_input(ginp: GaussianInput, request: Optional[str] = None) ->
 
 # --------------------------- route construction ---------------------------
 
-def build_freq_route_from_template(route: str, checkpoint_mode: bool = False, freq_options: Optional[Sequence[str]] = None, stable_check: bool = False, geom_mode: str = "check") -> str:
+def build_freq_route_from_template(route: str, checkpoint_mode: bool = False, freq_options: Optional[Sequence[str]] = None,
+                                   stable_check: bool = False, geom_mode: str = "check",
+                                   notes: Optional[List[str]] = None) -> str:
+    """The Freq route from a template route; coordinate mode (not checkpoint_mode) leaves out the template's
+    Geom=Check/AllCheck/Step and Guess=Read/TCheck, with a note in notes."""
     tokens = split_route_tokens(route)
     tokens = remove_job_tokens(tokens, JOB_KEYWORD_PATTERNS)
 
     if checkpoint_mode:
         # For Gen/GenECP templates, read basis from checkpoint instead of repeating
         # long basis/ECP blocks.
-        if any("/gen" in t.lower() or "/genecp" in t.lower() for t in tokens):
+        if has_gen_basis(" ".join(tokens)):
             tokens = replace_basis_with_chkbasis(tokens)
         geom_kw = "Geom=AllCheck" if str(geom_mode).lower() == "allcheck" else "Geom=Check"
         tokens.extend([freq_keyword_from_options(freq_options or []), geom_kw, "Guess=Read"])
     else:
+        tokens = split_route_tokens(without_checkpoint_reads(" ".join(tokens), notes if notes is not None else []))
         tokens.append(freq_keyword_from_options(freq_options or []))
 
     if stable_check and not any(t.lower().startswith("stable") for t in tokens):
@@ -404,26 +441,31 @@ def output_path_from_source(src: Path, suffix: str = "_freq.com") -> Path:
 def build_from_optimized_input(ginp: GaussianInput, args) -> str:
     if not ginp.coordinates:
         raise ValueError("Optimized input has no coordinates. Use --oldchk mode instead.")
+    refuse_scrf_lines_with_coordinates(args)
 
     route = build_freq_route_from_template(
         ginp.route,
         checkpoint_mode=False,
         freq_options=collect_freq_options_from_args(args),
         stable_check=getattr(args, "stable_check", False),
+        notes=args._notes,
     )
     chk = args.chk or default_freq_chk(ginp.path)
     mem, nproc = resources(args.mem, args.nprocshared, args.write, ginp)
     title = args.title or ((ginp.title_lines[0] + " frequency") if ginp.title_lines else f"{ginp.path.stem}_freq")
-    charge_mult = args.charge_mult or ginp.charge_mult
+    charge_mult, pairs = charge_line(args, route, ginp)
     if charge_mult is None:
         raise ValueError("Could not determine charge/multiplicity from optimized input. Provide --charge and --multiplicity.")
 
     # Keep post-molecule blocks because Gen/GenECP basis blocks and SCRF Read
     # data may be required when coordinates are explicitly present.
-    post_blocks = list(ginp.post_blocks)
-    isotope_block = build_isotope_read_block(args)
-    if isotope_block:
-        post_blocks.append(isotope_block)
+    atoms = input_atoms(ginp)
+    require_fragment_labels(route, atoms, ginp.path)
+    post_blocks = without_dangling_connectivity(
+        without_modredundant_blocks(ginp.post_blocks, route, ginp.path, args._notes, "a frequency job"),
+        route, len(atoms), ginp.path, args._notes)
+    post_blocks = with_isotope_block(post_blocks, args)
+    route = without_unread_connectivity(route, post_blocks, len(atoms), "the source has none", args._notes)
     return assemble_coordinate_input(
         chk=chk,
         mem=mem,
@@ -431,13 +473,14 @@ def build_from_optimized_input(ginp: GaussianInput, args) -> str:
         route=route,
         title=title,
         charge_mult=charge_mult,
-        atoms=input_atoms(ginp),
+        atoms=atoms,
         post_blocks=post_blocks,
+        fragment_pairs=pairs,
     )
 
 
 def build_from_optimized_output_auto(gout: LogSource, template: Optional[GaussianInput], args) -> str:
-    """Build from optimized output, automatically preferring %OldChk when usable.
+    """Build from optimized output, automatically preferring %OldChk when usable; the notes go to args._notes.
 
     Priority:
       1. If --oldchk is supplied, use it.
@@ -447,7 +490,7 @@ def build_from_optimized_output_auto(gout: LogSource, template: Optional[Gaussia
       3. If no usable checkpoint is available, write explicit final coordinates
          from the last Standard/Input orientation block.
     """
-    notes: List[str] = []
+    notes = args._notes
     log = log_template(gout)
     effective_template = template or log
 
@@ -469,45 +512,45 @@ def build_from_optimized_output_auto(gout: LogSource, template: Optional[Gaussia
                 notes.append(f"WARNING: using %OldChk={chk_ref}, but the checkpoint file was not found at {chk_path}. Gaussian will fail unless it exists where the job runs.")
             else:
                 notes.append(f"Using checkpoint mode with %OldChk={chk_ref}.")
-            text = build_from_oldchk(Path(chk_ref), effective_template, args, log)
-            args._optimized_output_notes = notes
-            return text
+            return build_from_oldchk(Path(chk_ref), effective_template, args, log)
         notes.append(f"Checkpoint name was found ({chk_ref}), but the file was not found next to the log/current directory. Falling back to final coordinates from the log.")
 
-    text = build_from_optimized_output(gout, effective_template, args)
-    notes.extend(getattr(args, "_optimized_output_notes", []))
-    args._optimized_output_notes = notes
-    return text
+    return build_from_optimized_output(gout, effective_template, args)
 
 
 def build_from_optimized_output(gout: LogSource, template: Optional[GaussianInput], args) -> str:
     """Build a frequency input using the final geometry parsed from a .log/.out file."""
+    refuse_scrf_lines_with_coordinates(args)
     log = log_template(gout)
     effective_template = template or log
+    from_log = effective_template is not None and effective_template.path == gout.path
     if effective_template:
         route = build_freq_route_from_template(
             effective_template.route,
             checkpoint_mode=False,
             freq_options=collect_freq_options_from_args(args),
             stable_check=getattr(args, "stable_check", False),
+            notes=args._notes,
         )
-        post_blocks = list(effective_template.post_blocks)
-        charge_mult = args.charge_mult or gout.charge_mult or effective_template.charge_mult
+        post_blocks = without_dangling_connectivity(
+            without_modredundant_blocks(effective_template.post_blocks, route, effective_template.path, args._notes,
+                                        "a frequency job"),
+            route, len(gout.atoms), effective_template.path, args._notes)
     else:
         route = build_freq_route_from_args_for_coordinates(args)
         post_blocks = []
-        charge_mult = args.charge_mult or gout.charge_mult
 
+    require_fragment_labels(route, gout.atoms, gout.path)
+    charge_mult, pairs = charge_line(args, route, effective_template, [gout.charge_mult], from_log=from_log)
     if charge_mult is None:
         raise ValueError(
             "Could not determine charge/multiplicity from optimized output. "
             "Provide --charge and --multiplicity, or provide --template-input containing charge/multiplicity."
         )
 
-    isotope_block = build_isotope_read_block(args)
-    if isotope_block:
-        post_blocks.append(isotope_block)
-
+    post_blocks = with_isotope_block(post_blocks, args)
+    route = without_unread_connectivity(route, post_blocks, len(gout.atoms),
+                                        "a log carries none" if from_log else "the template has none", args._notes)
     chk = args.chk or default_freq_chk(gout.path)
     title = args.title or f"{gout.path.stem} frequency from final optimized geometry"
     mem, nproc = resources(args.mem, args.nprocshared, args.write, template, log)
@@ -520,15 +563,14 @@ def build_from_optimized_output(gout: LogSource, template: Optional[GaussianInpu
         charge_mult=charge_mult,
         atoms=gout.atoms,
         post_blocks=post_blocks,
+        fragment_pairs=pairs,
     )
 
-    notes: List[str] = []
     if not gout.optimization_completed:
-        notes.append("WARNING: 'Optimization completed' was not found in the output. Make sure this is really an optimized geometry.")
+        args._notes.append("WARNING: 'Optimization completed' was not found in the output. Make sure this is really an optimized geometry.")
     if not gout.normal_termination:
-        notes.append("WARNING: 'Normal termination of Gaussian' was not found in the output.")
-    notes.append(f"Final geometry source: last {gout.orientation} block in {gout.path}")
-    args._optimized_output_notes = notes
+        args._notes.append("WARNING: 'Normal termination of Gaussian' was not found in the output.")
+    args._notes.append(f"Final geometry source: last {gout.orientation} block in {gout.path}")
     return text
 
 
@@ -569,23 +611,33 @@ def build_from_oldchk(oldchk: Path, template: Optional[GaussianInput], args, log
     blocks: List[str] = []
     if template and has_scrf_read(template.route):
         blocks.extend(extract_scrf_read_blocks(template.post_blocks))
+    lines = [line.strip() for line in args.scrf_read_line or [] if line.strip()]
+    if (args.eps is not None or lines) and not has_scrf_read(route):
+        given = " and ".join(o for o, v in (("--eps", args.eps is not None), ("--scrf-read-line", lines)) if v)
+        if template:
+            raise ValueError(f"{given}: the route has no SCRF=(<model>,Read) ({template.path}'s has none), so Gaussian "
+                             "would not read the lines and the job would run in the gas phase. A frequency job keeps "
+                             "its template's solvent: use a template whose route has SCRF=(<model>,Read), or leave out "
+                             "--template-input and give --method, --scrf-model <model> and --eps <e>.")
+        raise ValueError(f"{given}: the route has no SCRF=(<model>,Read), so Gaussian would not read the lines and the "
+                         "job would run in the gas phase: --scrf-model <model> with --eps <e> writes SCRF=(<model>,Read).")
     if args.eps is not None and not has_scrf_read_lines(blocks):
         blocks.append(f"Eps={format_eps(args.eps)}")
-    for line in args.scrf_read_line or []:
-        line = line.strip()
-        if line:
-            if blocks:
-                blocks[-1] = blocks[-1].rstrip() + "\n" + line
-            else:
-                blocks.append(line)
+    for line in lines:
+        if blocks:
+            blocks[-1] = blocks[-1].rstrip() + "\n" + line
+        else:
+            blocks.append(line)
 
-    isotope_block = build_isotope_read_block(args)
-    if isotope_block:
-        blocks.append(isotope_block)
+    blocks = with_isotope_block(blocks, args)
+    route = without_unread_connectivity(route, blocks, 0, "a checkpoint input writes none", args._notes)
 
     geom_mode = str(getattr(args, "geom_mode", "check")).lower()
     title = args.title or ((template.title_lines[0] + " frequency") if template and template.title_lines else oldchk.stem + " frequency")
-    charge_mult = args.charge_mult or (template.charge_mult if template else None)
+    charge_mult, pairs = None, []
+    if geom_mode != "allcheck":
+        from_log = log is not None and template is not None and template.path == log.path
+        charge_mult, pairs = charge_line(args, route, template, from_log=from_log)
     if geom_mode != "allcheck" and charge_mult is None:
         raise ValueError(
             "Checkpoint mode with Geom=Check needs charge/multiplicity. "
@@ -603,20 +655,24 @@ def build_from_oldchk(oldchk: Path, template: Optional[GaussianInput], args, log
         charge_mult=charge_mult,
         geom_mode=geom_mode,
         post_blocks=blocks,
+        fragment_pairs=pairs,
     )
 
 
-def assemble_coordinate_input(chk, mem, nproc, route, title, charge_mult, atoms, post_blocks) -> str:
-    return com_text(link0_lines(None, chk, mem, nproc), route, title, charge_mult[0], charge_mult[1], atoms, post_blocks)
+def assemble_coordinate_input(chk, mem, nproc, route, title, charge_mult, atoms, post_blocks, fragment_pairs=()) -> str:
+    return com_text(link0_lines(None, chk, mem, nproc), route, title, charge_mult[0], charge_mult[1], atoms, post_blocks,
+                    fragment_pairs)
 
 
-def assemble_checkpoint_input(oldchk, chk, mem, nproc, route, title, charge_mult, geom_mode, post_blocks) -> str:
+def assemble_checkpoint_input(oldchk, chk, mem, nproc, route, title, charge_mult, geom_mode, post_blocks,
+                              fragment_pairs=()) -> str:
     link0 = link0_lines(oldchk, chk, mem, nproc)
     if str(geom_mode).lower() == "allcheck":
         return com_text(link0, route, None, 0, 0, [], post_blocks)
     if charge_mult is None:
         raise ValueError("charge_mult is required for Geom=Check checkpoint input")
-    return com_text(link0, route, title or "frequency from checkpoint", charge_mult[0], charge_mult[1], [], post_blocks)
+    return com_text(link0, route, title or "frequency from checkpoint", charge_mult[0], charge_mult[1], [], post_blocks,
+                    fragment_pairs)
 
 
 def format_eps(value: float) -> str:
@@ -695,8 +751,7 @@ def build_auto_from_prepared_input(ginp: GaussianInput, args) -> Tuple[Optional[
         notes.append(f"Related Gaussian output found: {related_output}")
         gout = log_source(related_output)
         text = build_from_optimized_output_auto(gout, ginp, args)
-        notes.extend(getattr(args, "_optimized_output_notes", []))
-        return text, notes
+        return text, notes + args._notes
 
     chk_ref, chk_path, chk_exists = checkpoint_from_prepared_input(ginp)
     if chk_ref and (chk_exists or getattr(args, "force_oldchk_from_input", False)):
@@ -705,7 +760,7 @@ def build_auto_from_prepared_input(ginp: GaussianInput, args) -> Tuple[Optional[
         else:
             notes.append(f"WARNING: using %OldChk={chk_ref}, but checkpoint file was not found at {chk_path}. Gaussian will fail unless it exists where the job runs.")
         text = build_from_oldchk(Path(chk_ref), ginp, args)
-        return text, notes
+        return text, notes + args._notes
 
     if detected in {"freq", "optfreq", "freq_from_checkpoint"}:
         notes.append("No related completed output/checkpoint was found. The prepared input itself already contains a frequency workflow; only validation was performed.")
@@ -718,7 +773,7 @@ def build_auto_from_prepared_input(ginp: GaussianInput, args) -> Tuple[Optional[
     if ginp.coordinates and getattr(args, "allow_initial_coordinates", False):
         notes.append("WARNING: using coordinates from the prepared input because --allow-initial-coordinates was given. These may be starting coordinates, not optimized coordinates.")
         text = build_from_optimized_input(ginp, args)
-        return text, notes
+        return text, notes + args._notes
 
     notes.append("No safe source of final optimized geometry was available. Provide a completed .log/.out, an existing checkpoint, or use --allow-initial-coordinates only for deliberate testing.")
     return None, notes
@@ -829,6 +884,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
     args = build_arg_parser().parse_args(argv)
+    args._notes = []  # what the input written leaves out of its source, and why
 
     try:
         if args.charge is not None or args.multiplicity is not None:
@@ -852,7 +908,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
         if args.input_com:
             path = Path(args.input_com)
-            ginp = read_gaussian_input(path)
+            ginp = read_gaussian_input(path, fragments=True)
             result = check_frequency_input(ginp, args.request)
             print_check_report(path, result, ginp)
 
@@ -871,30 +927,34 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
         if args.optimized_input:
             path = Path(args.optimized_input)
-            ginp = read_gaussian_input(path)
+            ginp = read_gaussian_input(path, fragments=True)
             text = build_from_optimized_input(ginp, args)
             out = Path(args.output) if args.output else output_path_from_source(path)
             write_output(text, out, args.write)
+            for note in args._notes:
+                print(note)
             # Also run self-check on generated text via temporary parse.
             return 0
 
         if args.optimized_output:
             path = Path(args.optimized_output)
-            template = read_gaussian_input(Path(args.template_input)) if args.template_input else None
+            template = read_gaussian_input(Path(args.template_input), fragments=True) if args.template_input else None
             gout = log_source(path)
             text = build_from_optimized_output_auto(gout, template, args)
             out = Path(args.output) if args.output else output_path_from_source(path.with_suffix(".com"))
             write_output(text, out, args.write)
-            for note in getattr(args, "_optimized_output_notes", []):
+            for note in args._notes:
                 print(note)
             return 0
 
         if args.oldchk:
             oldchk = Path(args.oldchk)
-            template = read_gaussian_input(Path(args.template_input)) if args.template_input else None
+            template = read_gaussian_input(Path(args.template_input), fragments=True) if args.template_input else None
             text = build_from_oldchk(oldchk, template, args)
             out = Path(args.output) if args.output else output_path_from_source(oldchk.with_suffix(".com"))
             write_output(text, out, args.write)
+            for note in args._notes:
+                print(note)
             return 0
 
         raise ValueError("Use one of --input-com, --optimized-input, --optimized-output, or --oldchk.")

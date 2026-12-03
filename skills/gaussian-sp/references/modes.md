@@ -1,6 +1,6 @@
 # gaussian-sp — the modes, the route rules and the messages
 
-Source: `scripts/sp_workflow.py`; every row ran in `test_folder/gaussian-sp` (158 cases on 23 of the user's
+Source: `scripts/sp_workflow.py`; every row ran in `test_folder/gaussian-sp` (206 cases on 23 of the user's
 optimization logs and their .com/.chk files, and small test inputs).
 
 ## Modes
@@ -24,6 +24,13 @@ optimization logs and their .com/.chk files, and small test inputs).
 - `--scrf-model`, `--solvent`, `--eps`, `--remove-scrf` replace every SCRF word: `SCRF=(<model>,Solvent=<name>)`, with `--eps` `SCRF=(<model>,Read)`, model IEFPCM by default; `--eps` wins over `--solvent`.
 - `--population`, `--pop-keyword` replace every Pop word: cm5, hirshfeld, hirshfeld-cm5 → `Pop=Hirshfeld`; mulliken, full → `Pop=Full`; mk, merz-kollman, esp → `Pop=MK`; none → no word; `--pop-keyword <kw>` as given (`Pop=<kw>` when it lacks `Pop`).
 - `--extra-keyword` words are appended; SP, Geom=Check, Geom=AllCheck, Guess=Read are written once.
+- Coordinate mode (a log's or a `.com`'s geometry written out): the source's `Geom=Check`, `Geom=AllCheck`,
+  `Geom=Step=N`, `Guess=Read`, `Guess=TCheck` are left out, with the note `Left out <words>: the geometry is written as
+  coordinates under a new %chk, …` (the new `%chk` holds nothing to read; Gaussian stops on coordinates under
+  Geom=Check). Checkpoint mode keeps them.
+- `Geom=Connectivity` is left out when no block written is a connectivity table for the atoms (a
+  log carries none; a checkpoint input writes none), with the note `Left out <word>: no connectivity table is written
+  (<why>).` (Gaussian stops: "End of file reading connectivity.").
 
 ## Blocks after the geometry
 
@@ -32,7 +39,15 @@ optimization logs and their .com/.chk files, and small test inputs).
 | coordinates (a log with a template, an optimized .com) | every block of the template or `.com` (Gen/GenECP basis, SCRF Read lines) |
 | a log without a template | none |
 | checkpoint | the template's SCRF Read blocks only |
-| any, route with `SCRF=(…,Read)` | plus one block of `Eps=<--eps>` and the `--scrf-read-line` lines |
+| any, route with `SCRF=(…,Read)` and `--eps` | one block `Eps=<--eps>` and the `--scrf-read-line` lines, in place of the source's SCRF Read blocks (Gaussian reads only the first PCM block) |
+| any, route with `SCRF=(…,Read)`, `--scrf-read-line` only | the lines added to the source's SCRF Read block; none: a block of them |
+
+A block of ModRedundant lines only (an `Opt=ModRedundant` source's, e.g. `B 1 2 F`) is left out, with the note `Left
+out the ModRedundant lines of <source> (a single point reads none): …`, unless the route has `Geom=ModRedundant`; a
+single point reads none, and Gaussian would read them as the next section (the PCM input). A connectivity table as the
+first block of a source whose route has no `Geom=Connectivity` is left out, with the note `Left out the connectivity
+table of <source>: the route has no Geom=Connectivity, …` (gaussian-scan's and gaussian-deltae's rule; Gaussian would
+read it as the next section, e.g. a Gen basis).
 
 ## Resources, names, atoms
 
@@ -43,6 +58,7 @@ optimization logs and their .com/.chk files, and small test inputs).
 | output | `--output`, else `<stem>_sp.com` next to the source (a file of that name is replaced) |
 | title | `--title`; else the source title + ` single point`; from a log `<log stem> single point from final optimized geometry`; from a checkpoint without template `<chk stem> single point` |
 | charge, multiplicity | `--charge` and `--multiplicity` (both); else the log's last `Charge = … Multiplicity = …`, the template's line |
+| a charge line of several pairs (counterpoise, Guess=Fragment: `0 1 0 1 0 1`) | written whole when the route keeps `Counterpoise=` or `Guess=Fragment`; `--charge`/`--multiplicity` stop (only that line knows each fragment's pair); such a route from a log stops (no `Fragment=` labels, no fragment pairs); a counterpoise `.com` of one pair stays one pair |
 | atoms of a .com | molio, each label as written (`Bq`, `O1`, `C(Fragment=1)`, `6`); freeze flags (`-1`, `0`) dropped; a Z-matrix stops |
 
 ## Check report (`--input-com`)
@@ -74,3 +90,7 @@ optimization logs and their .com/.chk files, and small test inputs).
 | `Unknown --population value: <x>` | cm5, hirshfeld, mulliken, full, mk, esp, none, or `--pop-keyword` |
 | `Optimized input has no coordinates. Use --oldchk mode instead.` | `--oldchk` |
 | `%mem/%nprocshared: give …` | `--mem <gb>GB`, `--nprocshared <cores>` |
+| `<com>: its charge line '<line>' gives each fragment's charge and multiplicity too, and only it knows them: …` | step 4 without `--charge`/`--multiplicity` |
+| `<com>: its charge line '<line>' has several charge and multiplicity pairs, but the route has no Counterpoise= or Guess=Fragment …` | an ONIOM or other several-pair input: the user writes it |
+| `The route keeps <word>, which needs each atom's Fragment= number, but the geometry of <log> carries none: …` | `--oldchk <chk> --template-input <com>`, or `--optimized-input <com>` with the labels |
+| `The route keeps <word>, which reads each fragment's charge and multiplicity; a log gives only the whole system's: …` | `--template-input <com>` with the whole charge line |

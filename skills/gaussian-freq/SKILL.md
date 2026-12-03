@@ -59,7 +59,7 @@ Writes one frequency input `<new>.com` and checks Gaussian inputs as frequency j
    grep -c "Optimization completed" <log>; grep -c "Normal termination of Gaussian" <log>
    ```
 
-   A count of 0, or `WARNING: 'Optimization completed' was not found …` / `WARNING: 'Normal termination of Gaussian' was not found …`: STOP; tell the user the optimization did not finish and wait for their decision. `No safe source of final optimized geometry was available.`: the user asked opt freq → gaussian-input-builder `--job optfreq`; else ask "No optimized geometry was found. Use the starting coordinates anyway, for testing only? Reply yes or no." and wait; yes → step 4 with `--allow-initial-coordinates`, the file called "testing only". `WARNING: using %OldChk=<chk>, but the checkpoint file was not found …`: ask whether the `.chk` will exist where Gaussian runs; no → step 4 with `--no-auto-oldchk`.
+   A count of 0, or `WARNING: 'Optimization completed' was not found …` / `WARNING: 'Normal termination of Gaussian' was not found …`: STOP; tell the user the optimization did not finish and wait for their decision. `No safe source of final optimized geometry was available.`: the user asked opt freq → gaussian-input-builder `--job optfreq`; else ask "No optimized geometry was found. Use the starting coordinates anyway, for testing only? Reply yes or no." and wait; yes → step 4 with `--allow-initial-coordinates`, the file called "testing only". `WARNING: using %OldChk=<chk>, but the checkpoint file was not found …`: ask whether the `.chk` will exist where Gaussian runs; no → step 4 with `--no-auto-oldchk`. `Left out <words>: …`: the input leaves out a part of the source Gaussian would not read (Geom=Connectivity without its table, a table without Geom=Connectivity, Geom=Check or Guess=Read beside written coordinates, ModRedundant lines); step 7 names it.
 6. Check the written file:
 
    ```bash
@@ -68,7 +68,7 @@ Writes one frequency input `<new>.com` and checks Gaussian inputs as frequency j
    ```
 
    `Status : PASS` or `WARNING`, a `Route` with `Freq` and the asked options, and `od` prints `\n  \n`. A warning of a missing `Eps=` block, basis block or charge/multiplicity: step 4 with `--template-input`, `--eps` or `--charge <c> --multiplicity <m>`; the file is only ever rewritten by step 4.
-7. Report in one message: the path, the route, the geometry source (`Using checkpoint mode with %OldChk=…`, or `Final geometry source: last <orientation> block in <log>`), `%mem` and `%nprocshared` and whose they are, every warning; that no job ran and imaginary frequencies are unknown until it does; next the user's batch job, then gaussian-parse-output (thermochemistry), gaussian-fix-imag (imaginary modes), gaussian-ir-raman (spectra).
+7. Report in one message: the path, the route, the geometry source (`Using checkpoint mode with %OldChk=…`, or `Final geometry source: last <orientation> block in <log>`), `%mem` and `%nprocshared` and whose they are, every warning and `Left out` note; that no job ran and imaginary frequencies are unknown until it does; next the user's batch job, then gaussian-parse-output (thermochemistry), gaussian-fix-imag (imaginary modes), gaussian-ir-raman (spectra).
 
 ## Results
 
@@ -83,6 +83,11 @@ Writes one frequency input `<new>.com` and checks Gaussian inputs as frequency j
 | `ERROR: %mem/%nprocshared: give --mem and --nprocshared …` (exit 1) | step 4, the question |
 | `ERROR: Could not determine charge/multiplicity …`, `ERROR: Checkpoint mode with Geom=Check needs charge/multiplicity. …` (exit 1) | ask "Charge and multiplicity? Reply as two integers." and wait; step 4 with `--charge --multiplicity` |
 | `ERROR: --method is required when building from --oldchk without --template-input` (exit 1) | step 4 with `--template-input <com>` or `--method <m>` |
+| `ERROR: <option>: a frequency input written with coordinates keeps its source's solvent …` (exit 1) | the frequencies keep the optimization's solvent: tell the user; another dielectric needs checkpoint mode, step 4 with `--oldchk <chk>` and a template with `SCRF=(<model>,Read)` |
+| `ERROR: <option>: the route has no SCRF=(<model>,Read) …` (`--eps`, `--scrf-read-line` or both; exit 1) | the frequencies keep the optimization's solvent: tell the user; a template with `SCRF=(<model>,Read)`, or step 4 without `--template-input`, with `--scrf-model <model> --eps <e>` |
+| `ERROR: <com>: its charge line '<line>' gives each fragment's charge and multiplicity too, …` (exit 1) | step 4 without `--charge` and `--multiplicity` |
+| `ERROR: The route keeps <word>, which needs each atom's Fragment= number, …` (exit 1) | a counterpoise or Guess=Fragment log: step 4 with `--oldchk <chk> --template-input <com>` |
+| `ERROR: The route keeps <word>, which reads each fragment's charge and multiplicity; …` (exit 1) | step 4 with `--template-input <com>` (its whole charge line) |
 | `ERROR: Do not request both --raman and --no-raman.`, `ERROR: Invalid frequency option '<x>'` (exit 1) | step 3: one of the two; a bare Gaussian word such as `Numer` |
 | `ERROR: a Z-matrix or a line that is no Cartesian atom: …` (exit 1) | structure-convert to Cartesian coordinates, then step 4 |
 | `NOTE: --optimized-output expects a .log/.out file. …` | the `.com` was checked as `--input-com`: step 2 |
@@ -97,7 +102,7 @@ Writes one frequency input `<new>.com` and checks Gaussian inputs as frequency j
 | `--optimized-input <com>` | — | from a `.com` with optimized coordinates |
 | `--input-com <com>`, `--no-related-output`, `--force-oldchk-from-input`, `--allow-initial-coordinates` | a check; with `--write` the related log or `.chk` | a prepared input |
 | `--method`, `--basis`, `--scrf-model`, `--solvent`, `--extra-keyword` | `ChkBasis` | the route without a template (`--oldchk` alone; a log without a route) |
-| `--eps`, `--scrf-read-line` | — | SCRF Read lines, checkpoint mode |
+| `--eps`, `--scrf-read-line` | — | SCRF Read lines: checkpoint mode only, under `SCRF=(…,Read)`; else a stop |
 | `--raman`, `--no-raman`, `--vcd`, `--roa`, `--anharmonic`, `--hindered`, `--projected`, `--readfc`, `--read-isotopes`, `--hpmodes`, `--freq-option`, `--stable-check` | plain `Freq` | the Freq word; `Stable=Opt` |
 | `--temperature`, `--pressure`, `--scale`, `--isotope-line` | 298.15 K, 1.0 atm | the ReadIsotopes block (only with `--read-isotopes`) |
 | `--mem`, `--nprocshared` | the source's | required with `--write` when the source has none |
@@ -108,7 +113,7 @@ Writes one frequency input `<new>.com` and checks Gaussian inputs as frequency j
 
 | file | content |
 |---|---|
-| `<new>.com` | `%OldChk` (from a checkpoint), `%chk`, `%mem`, `%nprocshared`; the route with the Freq word; title, charge and multiplicity; the geometry (none with Geom=Check; only the route with Geom=AllCheck); the source's Gen/GenECP and SCRF Read blocks; the ReadIsotopes block; an empty last line |
+| `<new>.com` | `%OldChk` (from a checkpoint), `%chk`, `%mem`, `%nprocshared`; the route with the Freq word; title, charge and multiplicity; the geometry (none with Geom=Check; only the route with Geom=AllCheck); the source's Gen/GenECP and SCRF Read blocks, the ReadIsotopes block before them; a counterpoise or Guess=Fragment source's whole charge line; an empty last line |
 
 The default `<stem>_freq.com` (stem without `_opt`, `_sp`, `_freq`, `_optfreq`) replaces a file of that name: step 4 always names `<new>.com`.
 
@@ -122,4 +127,5 @@ The default `<stem>_freq.com` (stem without `_opt`, `_sp`, `_freq`, `_optfreq`) 
 | keep a template's Freq options (the Freq word comes from the flags and `--request`) | the option flags of step 3 |
 | change the level or solvent of a template (`--method`, `--solvent` apply only without one) | a new optimization at that level: gaussian-input-builder |
 | a Z-matrix source | structure-convert to Cartesian coordinates first |
+| a counterpoise or Guess=Fragment job from a log alone (no Fragment= labels, no fragment pairs) | its `.com`: `--template-input`, or `--optimized-input` |
 | check that the geometry is optimized at the same method and basis | the user's knowledge of the optimization |
