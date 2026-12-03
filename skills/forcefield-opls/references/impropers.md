@@ -21,12 +21,12 @@ impropers on every route.
 
 | step | what the skill does | source |
 |---|---|---|
-| numbering | LigParGen's: the heavy atom closest to the mean of the heavy-atom coordinates first (of equal distances the lower id); then passes over the heavy atoms in input order, each adding every atom bonded to one already numbered, until all are numbered; then the hydrogens the same way | LigParGen 2.1, tools/utilities.py buildProperOrderAtomIndexLst |
+| numbering | LigParGen's: the heavy atom closest to the mean of the heavy-atom coordinates first (of equal distances the lower id); then passes over the heavy atoms in input order, each adding every atom bonded to one already numbered, until all are numbered; then the hydrogens the same way | LigParGen 2.1 as `ligpargen.src_dir` holds it, whose renumbering keeps the bonds: tools/utilities.py buildProperOrderAtomIndexLst |
 | lines | one on every C and N with exactly three neighbours: n0, centre, n1, n2, the neighbours in that numbering; the lines in the numbering of their centres | tools/geometry.py generateImproperDihedrals |
 | K | the K of the four atom names in FF.txt, LigParGen's K of that chemical environment | 11_apply_ff |
 | other centres | an improper VMD puts on another atom with three neighbours (S, P) is left out; the job log and REPORT.md count them | `17_ligpargen_impropers` line, `logs/fix_imp.log` |
 | C and N centres of the rule other than VMD's | the build stops with an ERROR (exit 3) naming the atoms | test forcefield-opls-40 |
-| the rule against LigParGen | every line of the 252 stored LigParGen 2.1 LAMMPS files written since 2026-04-25, 8095 of 8095, atoms and order: 250 files from their own coordinates, 2 (y6 and a y6 fragment, whose 3-decimal coordinates tie two first atoms) from their full-precision input mol2; pm6.mol2 36 of 36 and y6 42 of 42 from the mol2 alone, in LigParGen's listing order | runs r9fu_refinal (rule252.py); test forcefield-opls-35 |
+| the rule against LigParGen | LigParGen's own files line for line: pm6.mol2 36 of 36 and y6 42 of 42 from the mol2 alone, in LigParGen's listing order | test forcefield-opls-35 |
 
 ## The options
 
@@ -37,20 +37,15 @@ impropers on every route.
 
 ## Energies
 
-| molecule | option | E_imp (kcal/mol), LAMMPS run 0 | source |
-|---|---|---|---|
-| pm6 (whole) | cvff | 0.583999287513, equal to LigParGen's own file at the same coordinates (total PE 242.272303455294 both); every atom moved 0.05 Å: 1.701094008529 both | runs r9fu_sp |
-| pm6 (whole) | harmonic | 0.585886634871 | runs r9fu_sp |
-| y6 (whole) | cvff | 0.473702869616, equal to LigParGen's own file (total PE 438.653495081999 both); moved 0.05 Å: 2.536099865626 both | runs r9fu_sp |
-| y6 (whole) | harmonic | 0.476431242687 | runs r9fu_sp |
-| pm6 (fragmented) | cvff, harmonic | the whole route's 36 impropers, atoms, order and coefficients: 0.583999287513, 0.585886634871 | runs r9fu_sp |
+On the WHOLE route `verify` compares every improper and dihedral term with LigParGen's own file, at the coordinates of
+`final.lmp` and with every atom moved 0.05 Å; cvff gives LigParGen's energies term by term (test forcefield-opls-38).
 
 ## harmonic against cvff
 
 | bend δ from flat | E_harmonic / E_cvff = (δ / sin δ)² | source |
 |---|---|---|
-| 0° | 1 (exact) | runs r9_improper_verify, section 4.3 |
-| 9.9° | 1.01 | the same, scan of two pm6 centres |
+| 0° | 1 (exact) | 2K δ² against 2K sin²δ |
+| 9.9° | 1.01 | the same |
 | 21.9° | 1.05 | the same |
 | 30.5° | 1.10 | the same |
 | 90° and more | other potentials: cvff falls back to 0 at 180°, the harmonic rises | the same |

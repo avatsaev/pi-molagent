@@ -368,7 +368,11 @@ def cmd_analyze(args: argparse.Namespace) -> int:
         if not opt:
             warnings.append(f"the {role} log {path} does not contain 'Optimization completed': its energy is not that of an optimized geometry.")
         if not ok:
-            warnings.append(f"the {role} log {path} does not contain normal Gaussian termination.")
+            if opt:
+                notes.append(f"the {role} log {path}: the optimization completed, but the log's last step or job did not end normally "
+                             f"(a Freq step that failed or was cut, or a later job); its energy is used.")
+            else:
+                warnings.append(f"the {role} log {path} does not contain normal Gaussian termination.")
     for part in n_lvl:
         (vn, sn), (vc, sc), (va, sa) = n_lvl[part], c_lvl[part], a_lvl[part]
         if not (same_level(part, vn, vc) and same_level(part, vn, va) and same_level(part, vc, va)):

@@ -65,7 +65,7 @@ Turns one molecule, or one polymer chain it builds from a monomer, into an OPLS-
    S=$MOLAGENT_PKG_ROOT/skills/forcefield-opls/scripts/opls.sh; bash $S neutralize <outdir>
    ```
 
-7. `STATE=DONE`: report from `<outdir>/details/REPORT.md` the route, the improper option, the net formal charge (the user confirms it is the intended protonation state), the verification table, its `NOTE:` lines and the path of `final.lmp`.
+7. `STATE=DONE`: report from `<outdir>/details/REPORT.md` the route, the improper option, the net formal charge (the user confirms it is the intended protonation state), the verification table with its `warning:` lines, the `improper terms` row and the path of `final.lmp`.
 
 The plan prints its route and the reason: WHOLE, STANDIN, FRAGMENTED, REUSE, or DEFERRED for a built chain that the job relaxes first. `references/routes.md` describes each route and every check of `final.lmp`.
 

@@ -237,6 +237,14 @@ try {
     assert(/NOTE: w_ff\.log: the optimization completed, but the log's last step or job did not end normally/.test(r.out), `no NOTE: ${r.out}`);
     assert(!/does not contain normal Gaussian termination/.test(r.out + r.err), "the termination WARNING is printed");
   });
+  check("gaussian-adiabatic-ip-ea-18", "8bcb: analyze on an Opt Freq neutral log whose optimization completed and whose Freq step failed gives the IP and EA with a NOTE naming the unfinished step, not the termination WARNING step 5 stops on", () => {
+    const failed = link1.slice(0, -1).concat([" Error termination via Lnk1e in /g16/l716.exe at Mon Dec  1 00:00:01 2026."]);
+    write("w_ff18.log", [...job("#P B3LYP/6-31G(d) Opt Freq"), ...failed]);
+    const a = ipea(["analyze", "--neutral-log", "w_ff18.log", "--cation-log", "w_cation.log", "--anion-log", "w_anion.log", "--output-prefix", "ff18"]);
+    assert(a.code === 0 && /^IP_ad = /m.test(a.out), `exit ${a.code} ${a.out.trim()}`);
+    assert(/NOTE: the neutral log w_ff18\.log: the optimization completed, but the log's last step or job did not end normally/.test(a.out), `no NOTE: ${a.out}`);
+    assert(!/does not contain normal Gaussian termination/.test(a.out + a.err), "the termination WARNING is printed");
+  });
 } finally {
   report();
 }
