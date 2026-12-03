@@ -358,6 +358,22 @@ try {
     assert(r.code === 3 && /--force-fragment does not produce a usable design of this chain:/.test(r.text)
            && /Drop the flag to let the plan choose\./.test(r.text) && !/supply the monomer/.test(r.text), tail(r));
   });
+  check("forcefield-opls-20", "5d60: the water models live in data/water/, described by references/water.md, which SKILL.md names; opls.sh water copies both models from there", () => {
+    const FFO = join(PKG, "skills", "forcefield-opls");
+    const data = join(FFO, "data", "water");
+    assert(!existsSync(join(FFO, "water")), "skills/forcefield-opls/water/ is still there");
+    assert(existsSync(join(FFO, "references", "water.md")) && readFileSync(join(FFO, "SKILL.md"), "utf8").includes("`references/water.md`"),
+           "references/water.md is missing or SKILL.md does not name it");
+    for (const model of ["tip4p", "tip4p-2005"]) {
+      const out = join(tmp, `water_${model}`);
+      const r = run("bash", [join(SCRIPTS, "opls.sh"), "water", out, "--model", model], env);
+      assert(r.code === 0 && /^STATE=DONE$/m.test(r.out), `${model}: exit ${r.code}\n${r.out}${r.err.slice(-300)}`);
+      for (const f of [`${model}.data`, "settings.lammps"]) {
+        assert(existsSync(join(data, f)) && existsSync(join(out, f)) && readFileSync(join(out, f), "utf8") === readFileSync(join(data, f), "utf8"),
+               `${model}: ${f} is not the copy of data/water/${f}`);
+      }
+    }
+  });
 } finally {
   rmSync(tmp, { recursive: true, force: true });
 }
