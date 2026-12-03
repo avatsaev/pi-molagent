@@ -15,13 +15,19 @@ The topology is taken from the mol2 and is correct -- only the coordinates are
 wrong. So bonds, angles and connectivity come straight from the file, and the
 numbers attached to them are generic:
 
-    bonds    harmonic, k = 300, r0 = sum of covalent radii
+    bonds    harmonic, k = 300, r0 = the sum of the two atoms' covalent radii for
+             the bond's order, from its mol2 bond type: 1 single, 2 double,
+             3 triple, ar and am aromatic (the mean of the single and the double
+             radius), any other type single (RADII)
     angles   harmonic, k = 50,  theta0 from hybridisation (sp3 109.5, sp2 120, sp 180)
     pair     lj/cut with UFF element parameters, no charges
     dihedrals, impropers   omitted -- they do not help separate overlapping atoms
 
-**These numbers never reach a delivered force field.** They exist only to push
-atoms apart. The relaxed geometry is then parameterized properly, from scratch.
+**These numbers never reach a delivered force field**: the deck writes the
+relaxed structure without them. Its coordinates go on, in results/relaxed.mol2:
+forcefield-opls writes them into a chain's final.lmp and final.mol2, and on its
+DEFERRED route parameterizes the relaxed chain itself; dft-charges-v2 starts its
+Gaussian optimisation from them. So each bond is held at the length of its order.
 """
 
 import argparse
@@ -35,8 +41,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "structure-convert"
 from molio import lammps_full  # noqa: E402
 from molio.mol2_rows import rows as mol2_rows  # noqa: E402
 
-COVALENT = {"H": 0.31, "B": 0.84, "C": 0.76, "N": 0.71, "O": 0.66, "F": 0.57,
-            "SI": 1.11, "P": 1.07, "S": 1.05, "CL": 1.02, "BR": 1.20, "I": 1.39}
+# Covalent radii (angstrom) of a single, a double and a triple bond: P. Pyykko and M. Atsumi, Chem. Eur. J. 2009, 15,
+# 186-197 (single) and 12770-12779 (double); P. Pyykko, S. Riedel and M. Patzschke, Chem. Eur. J. 2005, 11, 3511-3520
+# (triple). H has a single-bond radius only.
+RADII = {"H": (0.32, None, None), "B": (0.85, 0.78, 0.73), "C": (0.75, 0.67, 0.60), "N": (0.71, 0.60, 0.54),
+         "O": (0.63, 0.57, 0.53), "F": (0.64, 0.59, 0.53), "SI": (1.16, 1.07, 1.02), "P": (1.11, 1.02, 0.94),
+         "S": (1.03, 0.94, 0.95), "CL": (0.99, 0.95, 0.93), "BR": (1.14, 1.09, 1.10), "I": (1.33, 1.29, 1.25)}
+# The order of a mol2 bond type; any other type (du, un, nc) is single.
+ORDER = {"1": "single", "2": "double", "3": "triple", "ar": "aromatic", "am": "aromatic"}
 MASS = {"H": 1.008, "B": 10.811, "C": 12.011, "N": 14.007, "O": 15.999,
         "F": 18.998, "SI": 28.086, "P": 30.974, "S": 32.06, "CL": 35.45,
         "BR": 79.904, "I": 126.904}
@@ -49,32 +61,42 @@ SIGMA_FROM_X = 2 ** (-1 / 6)
 
 BOND_K, ANGLE_K = 300.0, 50.0
 # Angle at the central atom, from its Sybyl hybridisation.
-THETA = {"3": 109.5, "2": 120.0, "AR": 120.0, "1": 180.0, "PL3": 120.0}
+THETA = {"3": 109.5, "2": 120.0, "AR": 120.0, "1": 180.0, "PL3": 120.0, "AM": 120.0, "CAT": 120.0}
+
+
+def radius(el, order):
+    """The covalent radius of an element for a bond order: aromatic is the mean of the single and the double radius;
+    an order the element has no radius for takes its single radius; an element without radii takes carbon's."""
+    single, double, triple = RADII.get(el, RADII["C"])
+    double = single if double is None else double
+    triple = single if triple is None else triple
+    return {"single": single, "double": double, "triple": triple, "aromatic": (single + double) / 2}[order]
 
 
 def parse_mol2(path):
-    """The atoms (id, SYBYL type, element and hybridisation from it, position) and bonds of a mol2."""
+    """The atoms (id, SYBYL type, element and hybridisation from it, position) and bonds (ids, order) of a mol2."""
     rows, bonds = mol2_rows(path)
     atoms = [{"id": r["id"], "sybyl": r["type"], "el": r["type"].split(".")[0].upper(),
               "hyb": (r["type"].split(".")[1].upper() if "." in r["type"] else ""),
               "x": r["x"], "y": r["y"], "z": r["z"]} for r in rows]
-    return atoms, [(r["a"], r["b"]) for r in bonds]
+    return atoms, [(r["a"], r["b"], ORDER.get(r["order"].lower(), "single")) for r in bonds]
 
 
 def build(mol2):
     atoms, bonds = parse_mol2(mol2)
     by_id = {a["id"]: a for a in atoms}
     adj = defaultdict(list)
-    for a, b in bonds:
+    for a, b, _ in bonds:
         adj[a].append(b); adj[b].append(a)
 
     # One atom type per element: the crude field does not distinguish more.
     els = sorted({a["el"] for a in atoms})
     et = {e: i + 1 for i, e in enumerate(els)}
 
+    # One bond type per element pair and bond order.
     bt, blist = {}, []
-    for a, b in bonds:
-        key = tuple(sorted((by_id[a]["el"], by_id[b]["el"])))
+    for a, b, order in bonds:
+        key = (*sorted((by_id[a]["el"], by_id[b]["el"])), order)
         if key not in bt:
             bt[key] = len(bt) + 1
         blist.append((bt[key], a, b))
@@ -115,8 +137,8 @@ def write_data(m, out):
                                 for e, i in types])
     # a section without entries is left out: LAMMPS refuses an empty one
     if m["bt"]:
-        d.set_lines("Bond Coeffs", [f"{i} {BOND_K:.1f} {COVALENT.get(e1, 0.76) + COVALENT.get(e2, 0.76):.4f}  # {e1}-{e2}"
-                                    for (e1, e2), i in sorted(m["bt"].items(), key=lambda kv: kv[1])])
+        d.set_lines("Bond Coeffs", [f"{i} {BOND_K:.1f} {radius(e1, o) + radius(e2, o):.4f}  # {e1}-{e2} {o}"
+                                    for (e1, e2, o), i in sorted(m["bt"].items(), key=lambda kv: kv[1])])
     if m["at"]:
         d.set_lines("Angle Coeffs", [f"{i} {ANGLE_K:.1f} {THETA.get(hyb, 109.5):.1f}  # {ec}.{hyb or '3'}"
                                      for (ec, hyb, _), i in sorted(m["at"].items(), key=lambda kv: kv[1])])

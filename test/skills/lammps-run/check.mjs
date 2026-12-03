@@ -280,4 +280,67 @@ check("lammps-run-16", "1224: lammps.sh --help prints the usage lines only", () 
   assert(r.code === 0 && /lammps\.sh plan/.test(r.out) && !/set -uo|pipefail/.test(r.out), r.out);
 });
 
+// The generic data file that plan writes for a made-up .mol2 of <atoms> [name, x, y, SYBYL type] and <bonds>
+// [a, b, mol2 bond type, ...]; rows(name) gives the fields of each row of a section, from its header to the next.
+const genericData = (tag, atoms, bonds) => {
+  const { dir, env } = setup(tag, "tip4p.data");
+  writeFileSync(join(dir, `${tag}.mol2`), ["@<TRIPOS>MOLECULE", tag, `${atoms.length} ${bonds.length} 1 0 0`, "SMALL",
+    "NO_CHARGES", "", "@<TRIPOS>ATOM", ...atoms.map(([n, x, y, t], i) => `${i + 1} ${n} ${x} ${y} 0.0 ${t} 1 MOL 0.0`),
+    "@<TRIPOS>BOND", ...bonds.map(([a, b, o], i) => `${i + 1} ${a} ${b} ${o}`), ""].join("\n"));
+  const r = plan(env, join(dir, `${tag}.mol2`), join(dir, "relax"), "--mode", "relax");
+  const data = r.code === 0 ? readFileSync(join(dir, "relax", "generic.data"), "utf8") : "";
+  rmSync(dir, { recursive: true, force: true });
+  const rows = (name) => {
+    const lines = data.split("\n"), at = lines.findIndex((l) => l.split("#")[0].trim() === name), out = [];
+    for (const l of at < 0 ? [] : lines.slice(at + 1)) {
+      const t = l.split("#")[0].trim();
+      if (/^[A-Za-z]/.test(t)) break;
+      if (t) out.push(t.split(/\s+/));
+    }
+    return out;
+  };
+  return { code: r.code, rows };
+};
+// 3-vinyl-5-cyanobenzamide: the ring ar; C-C 1 and 2; C=O 2; the amide C-N am (N9 is N.am); C#N 3; one N-H un;
+// each bond with the r0 of its order
+const ORDERS_ATOMS = [["C1", 1.39, 0, "C.ar"], ["C2", 0.695, 1.2038, "C.ar"], ["C3", -0.695, 1.2038, "C.ar"],
+  ["C4", -1.39, 0, "C.ar"], ["C5", -0.695, -1.2038, "C.ar"], ["C6", 0.695, -1.2038, "C.ar"], ["C7", 2.89, 0, "C.2"],
+  ["O8", 3.505, 1.0652, "O.2"], ["N9", 3.565, -1.1691, "N.am"], ["C10", -1.43, 2.4768, "C.2"],
+  ["C11", -0.76, 3.6373, "C.2"], ["C12", -1.41, -2.4422, "C.1"], ["N13", -1.99, -3.4468, "N.1"],
+  ["H14", 4.575, -1.1691, "H"], ["H15", 3.06, -2.0438, "H"], ["H16", -2.51, 2.4768, "H"], ["H17", 0.32, 3.6373, "H"],
+  ["H18", -1.3, 4.5726, "H"], ["H19", 1.235, 2.1391, "H"], ["H20", -2.47, 0, "H"], ["H21", 1.235, -2.1391, "H"]];
+const ORDERS_BONDS = [[1, 2, "ar", 1.42], [2, 3, "ar", 1.42], [3, 4, "ar", 1.42], [4, 5, "ar", 1.42],
+  [5, 6, "ar", 1.42], [6, 1, "ar", 1.42], [1, 7, "1", 1.50], [7, 8, "2", 1.24], [7, 9, "am", 1.365], [9, 14, "1", 1.03],
+  [9, 15, "un", 1.03], [3, 10, "1", 1.50], [10, 11, "2", 1.34], [10, 16, "1", 1.07], [11, 17, "1", 1.07],
+  [11, 18, "1", 1.07], [5, 12, "1", 1.50], [12, 13, "3", 1.14], [2, 19, "1", 1.07], [4, 20, "1", 1.07],
+  [6, 21, "1", 1.07]];
+
+check("lammps-run-17", "977e: each bond of the generic field has r0 = the two atoms' covalent radii (Pyykko) for its mol2 bond type: 1, 2, 3, ar and am, any other type as 1", () => {
+  const { code, rows } = genericData("orders", ORDERS_ATOMS, ORDERS_BONDS);
+  const r0 = Object.fromEntries(rows("Bond Coeffs").map((f) => [f[0], +f[2]]));
+  const got = Object.fromEntries(rows("Bonds").map((f) => [`${f[2]}-${f[3]}`, r0[f[1]]]));
+  const bad = ORDERS_BONDS.filter(([a, b, , want]) => !(Math.abs(got[`${a}-${b}`] - want) < 1e-4))
+    .map(([a, b, o, want]) => `${a}-${b} (${o}): ${got[`${a}-${b}`]}, not ${want}`);
+  assert(code === 0 && Object.keys(got).length === ORDERS_BONDS.length && bad.length === 0,
+    `exit ${code}; ${Object.keys(got).length} bonds read; ${bad.join("; ")}`);
+});
+
+check("lammps-run-18", "fed3: an angle of the generic field centred on an N.am or a C.cat atom has theta0 120, as on N.pl3", () => {
+  // the amide N9 of the made-up benzamide; guanidinium, C1 (C.cat) with three N.pl3
+  const guan = [["C1", 0, 0, "C.cat"], ["N2", 1.33, 0, "N.pl3"], ["N3", -0.665, 1.1518, "N.pl3"],
+    ["N4", -0.665, -1.1518, "N.pl3"], ["H5", 1.835, 0.8747, "H"], ["H6", 1.835, -0.8747, "H"], ["H7", -1.6825, 1.1518, "H"],
+    ["H8", -0.1525, 2.0265, "H"], ["H9", -1.6825, -1.1518, "H"], ["H10", -0.1525, -2.0265, "H"]];
+  const guanBonds = [[1, 2, "ar"], [1, 3, "ar"], [1, 4, "ar"], [2, 5, "1"], [2, 6, "1"], [3, 7, "1"], [3, 8, "1"],
+    [4, 9, "1"], [4, 10, "1"]];
+  const centred = (tag, atoms, bonds, centre) => {
+    const { code, rows } = genericData(tag, atoms, bonds);
+    const theta = Object.fromEntries(rows("Angle Coeffs").map((f) => [f[0], +f[2]]));
+    return { code, got: rows("Angles").filter((f) => +f[3] === centre).map((f) => theta[f[1]]) };
+  };
+  const am = centred("benzamide", ORDERS_ATOMS, ORDERS_BONDS, 9), cat = centred("guanidinium", guan, guanBonds, 1);
+  const ok = (x) => x.code === 0 && x.got.length === 3 && x.got.every((v) => v === 120);
+  assert(ok(am) && ok(cat), `N.am N9: exit ${am.code}, theta0 ${JSON.stringify(am.got)}; ` +
+    `C.cat C1: exit ${cat.code}, theta0 ${JSON.stringify(cat.got)}`);
+});
+
 report();
