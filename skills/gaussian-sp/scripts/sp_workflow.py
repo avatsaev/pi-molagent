@@ -407,7 +407,7 @@ def build_sp_route_from_template(
 
     # Apply user method/basis override before ChkBasis logic.
     user_overrode_level = bool(method or basis)
-    tokens = replace_method_basis(tokens, method, basis)
+    tokens = replace_method_basis(tokens, method, basis, chkbasis=checkpoint_mode)
 
     if checkpoint_mode:
         # If original template used Gen/GenECP and user did not override the level,
