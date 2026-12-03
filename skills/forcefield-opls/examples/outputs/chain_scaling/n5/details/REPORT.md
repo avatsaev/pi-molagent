@@ -2,7 +2,7 @@
 
 **STATE: DONE** — final.lmp passed every check (charge leftover spread on the user's request)
 
-Generated 2026-12-03 06:53 UTC by the `forcefield-opls` skill.
+Generated 2026-12-03 10:23 UTC by the `forcefield-opls` skill.
 
 ## What was asked for
 
@@ -84,7 +84,7 @@ Its coefficients are for pair_style lj/cut/coul/long, bond_style harmonic, angle
 - `<OUTDIR>/details/logs/finalize.log` (285 B)
 - `<OUTDIR>/details/logs/finalize_S1.log` (275 B)
 - `<OUTDIR>/details/logs/finalize_S2.log` (275 B)
-- `<OUTDIR>/details/logs/fix_imp.log` (82 B)
+- `<OUTDIR>/details/logs/fix_imp.log` (81 B)
 - `<OUTDIR>/details/logs/identity.txt` (230 B)
 - `<OUTDIR>/details/logs/identity_S1.txt` (273 B)
 - `<OUTDIR>/details/logs/identity_S2.txt` (347 B)

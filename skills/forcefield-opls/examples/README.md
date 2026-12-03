@@ -38,7 +38,7 @@ Every `final.lmp` passes the verification shown in its `REPORT.md`.
 |---|---|
 | whole vs fragmented route | every atom, bond, angle, dihedral and improper instance has the same parameters (`TOTAL_INSTANCE_MISMATCHES=0` from `scripts/finish.py bench`, pm6 and y6); charges differ by up to 0.05 e, as they are computed per fragment; single points with `whole_vs_fragmented/sp.in` (`lmp -in sp.in -var datafile <final.lmp> -var logtag <tag>`) differ in E_coul only: pm6 9.78154653 vs 9.36447482, y6 10.70694323 vs 10.45488533 kcal/mol |
 | chain length 1, 2, 3, 5 | the same coefficient sets as the whole run of the monomer: 24 atom, 41 bond, 82 angle, 141 dihedral, 22 improper types |
-| mol2 vs pdb input | the same atoms, types, charges, coefficients, bonds, angles, dihedrals and impropers, each improper its centre atom, then the other three in ascending atom id; the coordinates and the box agree to the pdb's 3 decimals; the type names start with `PM_` and `IN_`; OpenBabel perceived the pdb's bond orders, the user confirmed them with `--confirm-perceived`, and `prep.json` records `"bond_orders": "perceived"` |
+| mol2 vs pdb input | the same atoms, types, charges, coefficients, bonds, angles and dihedrals; the coordinates and the box agree to the pdb's 3 decimals; 12 of the 36 impropers list their three outer atoms in another order; the type names start with `PM_` and `IN_`; OpenBabel perceived the pdb's bond orders, the user confirmed them with `--confirm-perceived`, and `prep.json` records `"bond_orders": "perceived"` |
 | `cvff` vs `harmonic` impropers | `cvff` keeps LigParGen's K, d, n; `harmonic` sets K = 86.6, or 136.4 when one of the four atoms is O, and χ0 = 0; 22 improper types each |
 
 ## Bridge radius
