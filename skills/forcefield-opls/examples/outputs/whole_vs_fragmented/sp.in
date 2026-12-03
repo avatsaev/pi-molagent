@@ -12,7 +12,7 @@ special_bonds   lj/coul 0.0 0.0 0.5
 bond_style      harmonic
 angle_style     harmonic
 dihedral_style  nharmonic
-improper_style  harmonic
+improper_style  cvff
 
 read_data       ${datafile}
 

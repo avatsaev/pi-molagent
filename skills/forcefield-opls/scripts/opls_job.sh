@@ -67,9 +67,7 @@ python3 -c "import json,sys; json.load(open(sys.argv[1]))" "$CFG" 2>/dev/null \
 set_state RUNNING "job started"
 
 ROUTE=$(jq_get "d['route']")
-# the improper option of the plan; the value harmonic names two options and is never applied
 IMPROPER=$(jq_get "d['improper_style']")
-[ "$IMPROPER" = "harmonic" ] && fail "ERROR: $(python3 -c "import sys; sys.path.insert(0, sys.argv[1]); import ff_steps; print(ff_steps.IMPROPER_OLD)" "$SCRIPTS"); plan again"
 echo "improper option: $IMPROPER ($(jq_get "d.get('improper_label', '')"))"
 
 # Relax a structure this skill built, in this job, using lammps-run. Not a new
@@ -169,6 +167,7 @@ if [ "$ROUTE" = "reuse" ]; then
     [ "${PIPESTATUS[0]}" -eq 0 ] || fail "could not apply the stored force field.
    See logs/round_trip.log. Re-run plan with --fresh-bundle to parameterize this
    monomer again instead of reusing what is stored."
+    grep -h '17_ligpargen_impropers:' "$LOGS/round_trip.log" | sed 's/^ */      /'
     echo ""
     echo "[2/2] verification"
     python3 "$SCRIPTS/finish.py" verify "$OUTDIR" | tee "$LOGS/verify.log"
@@ -300,7 +299,7 @@ PYUP
     [ "$AS_RC" -eq 0 ] || fail "some terms have no matching stand-in - see work/final.lmp.MISSES.txt"
     python3 "$SCRIPTS/finalize.py" "$WORK" --assembled --improper-style "$IMPROPER" \
         > "$LOGS/finalize.log" 2>&1 || fail "finalize exited non-zero - see logs/finalize.log"
-    grep -h 'NOTE:' "$LOGS/finalize.log" | sed 's/^ */      /'
+    grep -h '17_ligpargen_impropers:' "$LOGS/finalize.log" | sed 's/^ */      /'
 
     echo "[4/5] verification"
     python3 "$SCRIPTS/finish.py" verify "$OUTDIR" | tee "$LOGS/verify.log"

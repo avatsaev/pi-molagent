@@ -1,3 +1,0 @@
-# forcefield-opls improper option: harmonic-optimized (custom optimized parametrization (unpublished; reference to follow))
-# the improper_style the coefficients of final.lmp are for; lammps-run reads this file beside it
-improper_style harmonic

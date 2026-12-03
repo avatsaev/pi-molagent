@@ -33,7 +33,7 @@ _spec = importlib.util.spec_from_file_location("stitch", HERE / "12_stitch_v2.py
 stitch = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(stitch)
 sys.path.insert(0, str(HERE))
-from ff_steps import IMPROPER_OPTIONS, IMPROPER_OLD  # noqa: E402
+from ff_steps import IMPROPER_OPTIONS  # noqa: E402
 
 
 # ============================================================================
@@ -77,15 +77,12 @@ def imp_energy(style, coef, xs):
 
 def improper_option(plan, final_lmp):
     """The improper option of a run: plan.json's, else the option final.lmp names in its comment line after the
-    title, else None. SystemExit(2) with one ERROR line for the value harmonic, which names two options."""
+    title, else None."""
     opt = plan.get("improper_style")
     if opt is None and Path(final_lmp).is_file():
         head = Path(final_lmp).read_text(errors="replace").split("\n", 2)[1:2]
         m = re.match(r"# forcefield-opls improper option: (\S+)", head[0] if head else "")
         opt = m.group(1) if m else None
-    if opt == "harmonic":
-        print(f"ERROR: {IMPROPER_OLD}", file=sys.stderr)
-        raise SystemExit(2)
     return opt
 
 
@@ -157,9 +154,7 @@ def verify_crosscheck_ligpargen(work, final_lmp, improper_style):
         return (False, "differs from LigParGen's own output: "
                        + ", ".join(f"{v[0]}/{v[1]} {k.lower()}s" for k, v in bad.items()))
     shutil.rmtree(cleanup, ignore_errors=True)
-    note = ("" if improper_style == "cvff" else
-            " (impropers compared by their order and energy below)" if improper_style == "harmonic-converted" else
-            " (impropers excluded: custom optimized parametrization)")
+    note = "" if improper_style == "cvff" else " (impropers compared by their order and energy below)"
     return (True, f"identical to LigParGen's own output, {tot} instances{note}")
 
 
@@ -200,10 +195,9 @@ def verify_ligpargen_terms(work, final_lmp, option):
     """Whole route: final.lmp's dihedral and improper terms against LigParGen's own file of the molecule, term by
     term (its atoms mapped by coordinates), at final.lmp's coordinates and at a copy with every atom moved 0.05 A in
     a fixed pseudo-random direction, as a coefficient written in another form can agree at one geometry only.
-    Dihedrals: final.lmp's nharmonic against LigParGen's OPLS, reported (a difference is a warning). Impropers: cvff
-    on LigParGen's hinge (atoms 2-3) against LigParGen's; harmonic-converted against the conversion of LigParGen's;
-    harmonic-optimized's are not LigParGen's and are left out. Returns (impropers ok, [dihedral detail, improper
-    detail]) or None when LigParGen's file is not there."""
+    Dihedrals: final.lmp's nharmonic against LigParGen's OPLS, reported (a difference is a warning). Impropers: the
+    same four atoms with LigParGen's pair on the hinge (atoms 2-3); cvff's energy against LigParGen's, harmonic's
+    against K_h = 2 K, chi0 = 180 on LigParGen's order. Returns (impropers ok, [dihedral detail, improper detail]) or None when LigParGen's file is not there."""
     raw = work / "whole.lammps.lmp"
     if not raw.is_file():
         return None
@@ -222,7 +216,7 @@ def verify_ligpargen_terms(work, final_lmp, option):
         if all(i in m for i in ids):
             q = tuple(m[i] for i in ids)
             lpg[min(q, q[::-1])] = lco[int(t)]
-    both, worst, tot, bad, k4 = 0, [0.0, 0.0], [[0.0, 0.0], [0.0, 0.0]], 0, 0
+    both, worst, tot, bad = 0, [0.0, 0.0], [[0.0, 0.0], [0.0, 0.0]], 0
     for _, t, ids, _ in F.rows("Dihedrals"):
         q = tuple(ids)
         key = min(q, q[::-1])
@@ -238,22 +232,18 @@ def verify_ligpargen_terms(work, final_lmp, option):
             tot[g][1] += el
             differs = differs or not tol(ef, el)
         bad += differs
-        k4 += differs and len(lpg[key]) > 3 and float(lpg[key][3]) != 0.0
     n_f = len(F.rows("Dihedrals"))
     dih = (f"dihedrals {both} of {n_f} (LigParGen {len(lpg)}): max |dE| {worst[0]:.1e} kcal/mol at final.lmp's "
            f"coordinates, {worst[1]:.1e} moved 0.05 A (E_dih {tot[0][0]:.6f} against {tot[0][1]:.6f}; "
            f"moved {tot[1][0]:.6f} against {tot[1][1]:.6f})")
     if bad or not both == n_f == len(lpg):
-        dih = (f"warning: {bad} of {both} dihedrals differ from LigParGen's"
-               + (f", {k4} of them with LigParGen's K4 (its cos^4 term, which the 4-term nharmonic line does not "
-                  f"carry)" if k4 else "") + "; " + dih)
+        dih = f"warning: {bad} of {both} dihedrals differ from LigParGen's; " + dih
     out.append(dih)
     # impropers
     n_imp = len(F.rows("Impropers"))
-    if option in ("cvff", "harmonic-converted") and n_imp:
+    if option in IMPROPER_OPTIONS and n_imp:
         lco = {int(t): r.partition("#")[0].split() for t, r in L.coeffs("Improper Coeffs")}
         fco = {int(t): r.partition("#")[0].split() for t, r in F.coeffs("Improper Coeffs")}
-        bonded = {frozenset(ids) for _, _, ids, _ in F.rows("Bonds")}
         lpg = {}
         for _, t, ids, _ in L.rows("Impropers"):
             if all(i in m for i in ids):
@@ -269,23 +259,22 @@ def verify_ligpargen_terms(work, final_lmp, option):
             order, kdn = lpg[key]
             if {ids[1], ids[2]} != {order[1], order[2]}:
                 hinge_bad.append(rid)
-            centre = [x for x in order if all(frozenset((x, y)) in bonded for y in order if y != x)]
-            chi0 = 180.0 if centre and order.index(centre[0]) in (1, 2) else 0.0
             for g, X in enumerate(geoms):
                 ef = imp_energy(style, fco[int(t)], [X[i] for i in ids])
                 ec = imp_energy("cvff", kdn, [X[i] for i in order])
-                ew = ec if option == "cvff" else imp_energy(
-                    "harmonic", (float(kdn[0]) * int(float(kdn[2])) ** 2 / 2.0, chi0), [X[i] for i in order])
+                ew = ec if option == "cvff" else imp_energy("harmonic", (2.0 * float(kdn[0]), 180.0),
+                                                             [X[i] for i in order])
                 worst[g] = max(worst[g], abs(ef - ew))
                 tot[g][0] += ef
                 tot[g][1] += ew
                 tot[g][2] += ec
                 ok = ok and tol(ef, ew)
         ok = ok and not hinge_bad
-        what = "LigParGen's" if option == "cvff" else "the conversion of LigParGen's"
+        what = "LigParGen's" if option == "cvff" else "LigParGen's as K_h = 2 K, chi0 = 180"
         out.append((f"impropers {both} of {n_imp} on LigParGen's hinge" if not hinge_bad else
                     f"impropers: {len(hinge_bad)} of {both} NOT on LigParGen's hinge (first id {hinge_bad[0]})")
-                   + f" ({n_imp - both} VMD only, {len(set(lpg) - seen)} LigParGen only): max |dE| {worst[0]:.1e}, "
+                   + f" ({n_imp - both} not in LigParGen's file, {len(set(lpg) - seen)} of LigParGen's not in "
+                   f"final.lmp): max |dE| {worst[0]:.1e}, "
                    f"{worst[1]:.1e} moved; E_imp {tot[0][0]:.6f} against {what} {tot[0][1]:.6f}"
                    + (f" (LigParGen's cvff {tot[0][2]:.6f}; moved {tot[1][0]:.6f} against {tot[1][2]:.6f})"
                       if option != "cvff" else f", moved {tot[1][0]:.6f} against {tot[1][1]:.6f}"))
@@ -415,10 +404,9 @@ def verify_verify(outdir):
         else (f"{outside} atom(s) outside the box — LAMMPS will refuse to read this"
               if len(bounds) == 3 else "no box bounds found in the file"))
 
-    # 6. the centre of every improper, the atom bonded to the other three, read off the Bonds section. LAMMPS
-    #    folds an improper about atoms 2-3 (the hinge): harmonic-optimized has the centre at position 1 (its chi0 0
-    #    is flat for a hinge of two neighbours); cvff and harmonic-converted have LigParGen's order, the centre on
-    #    the hinge, and harmonic-converted's chi0 must be the flat value of its hinge (180 on it, 0 off it).
+    # 6. the centre of every improper, the atom bonded to the other three, read off the Bonds section: LigParGen's
+    #    order puts it at position 2, on the hinge (atoms 2-3) LAMMPS folds an improper about, where harmonic's
+    #    chi0 = 180 is the flat angle.
     option = improper_option(plan, final)
     bonded = {frozenset(ids) for _, _, ids, _ in d.rows("Bonds")}
     impropers = d.rows("Impropers")
@@ -428,31 +416,16 @@ def verify_verify(outdir):
         c = [k for k, a in enumerate(ids) if all(frozenset((a, x)) in bonded for x in ids if x != a)]
         k = c[0] if len(c) == 1 else None
         where[rid] = k
-        if option in ("cvff", "harmonic-converted"):
-            flat = 180.0 if k in (1, 2) else 0.0
-            ok = k is not None and (option == "cvff" or float(icoef[t][1]) == flat)
-        else:
-            ok = k == 0
+        ok = k == 1 and (option != "harmonic" or float(icoef[t][1]) == 180.0)
         if not ok:
             bad_imp.append(rid)
-    on_hinge = sum(1 for k in where.values() if k in (1, 2))
-    if option in ("cvff", "harmonic-converted"):
-        add("improper centres", not bad_imp,
-            (f"all {n_imp} have a central atom: {on_hinge} on the hinge (position 2 or 3, LigParGen's order), "
-             f"{n_imp - on_hinge} at position 1 or 4" + (", every chi0 the flat value of its hinge"
-                                                         if option == "harmonic-converted" else ""))
-            if not bad_imp else
-            f"{len(bad_imp)} of {n_imp} impropers have no central atom"
-            + (" or a chi0 that is not the flat value of their hinge (180 with the centre at position 2 or 3, "
-               "0 at 1 or 4)" if option == "harmonic-converted" else "")
-            + f" (first offending id: {bad_imp[0]})")
-    else:
-        add("improper centres", not bad_imp,
-            f"all {n_imp} have the central atom at position 1"
-            if not bad_imp else
-            f"{len(bad_imp)} of {n_imp} impropers do NOT have their central atom at "
-            f"position 1 (first offending id: {bad_imp[0]}) — wrong physics under improper_style harmonic with "
-            f"chi0 = 0, which is flat only for a hinge of two neighbours")
+    add("improper centres", not bad_imp,
+        (f"all {n_imp} have their central atom at position 2 (LigParGen's order)"
+         + (", chi0 180" if option == "harmonic" else ""))
+        if not bad_imp else
+        f"{len(bad_imp)} of {n_imp} impropers have no central atom at position 2"
+        + (" or a chi0 other than 180" if option == "harmonic" else "")
+        + f" (first offending id: {bad_imp[0]})")
 
     # Duplicate impropers: same four atoms listed twice is double-counted energy.
     seen, dup = set(), 0
@@ -732,17 +705,6 @@ def report_improper_terms(logs, work):
     return None
 
 
-def report_improper_notes(logs, work):
-    """The NOTE lines of the improper step (harmonic-optimized on impropers LigParGen gives K = 0): imp_notes.log, or
-    round_trip.log of a chain from a bundle."""
-    for f in (logs / "imp_notes.log", work / "imp_notes.log", logs / "round_trip.log"):
-        if f.is_file():
-            notes = [ln.strip() for ln in f.read_text(errors="replace").splitlines() if ln.strip().startswith("NOTE:")]
-            if notes or f.name == "imp_notes.log":
-                return notes
-    return []
-
-
 def report_main():
     if len(sys.argv) != 2:
         print(__doc__.strip().split("\n\n")[0], file=sys.stderr)
@@ -797,19 +759,13 @@ def report_main():
       + (f"{IMPROPER_OPTIONS[_imp][1]} (improper_style {IMPROPER_OPTIONS[_imp][0]})" if _imp in IMPROPER_OPTIONS
          else "no atom in this molecule has exactly three neighbours, so there is no improper to define"
          if _imp == "none"
-         else "names two options: plan again with harmonic-converted or harmonic-optimized"
-         if _imp == "harmonic" else str(_imp))
+         else str(_imp))
       + " |")
     _terms = report_improper_terms(logs, work)
     if _terms:
         A(f"| improper terms | {_terms} |")
-    _notes = report_improper_notes(logs, work)
     A(f"| BOSS opt level | {plan['opt']} |")
     A("")
-    for n in _notes:
-        A(f"{n}  ")
-    if _notes:
-        A("")
 
     if plan["route"] == "fragmented":
         A("### Fragments")

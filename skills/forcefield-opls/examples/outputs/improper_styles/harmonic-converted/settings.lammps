@@ -1,3 +1,0 @@
-# forcefield-opls improper option: harmonic-converted (LigParGen's impropers converted to improper_style harmonic: K = K_cvff n^2/2, chi0 = 180 with the centre on the hinge, else 0)
-# the improper_style the coefficients of final.lmp are for; lammps-run reads this file beside it
-improper_style harmonic

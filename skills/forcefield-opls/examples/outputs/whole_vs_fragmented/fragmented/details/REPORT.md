@@ -2,7 +2,7 @@
 
 **STATE: DONE** — final.lmp passed every check (charge leftover spread on the user's request)
 
-Generated 2026-12-03 14:09 UTC by the `forcefield-opls` skill.
+Generated 2026-12-03 18:48 UTC by the `forcefield-opls` skill.
 
 ## What was asked for
 
@@ -14,8 +14,8 @@ Generated 2026-12-03 14:09 UTC by the `forcefield-opls` skill.
 | mode | AS-IS — the input file was parameterized exactly as given |
 | route | FRAGMENTED — --force-fragment was given, fragment cap 120; designer said: fragment + bridge |
 | charge model | CM1A-LBCC (molagent.json) |
-| improper style | harmonic-optimized — custom optimized parametrization (unpublished; reference to follow) (improper_style harmonic) |
-| improper terms | 36 impropers, 15 reordered, 0 ambiguous (left as-is) |
+| improper style | cvff — LigParGen's impropers: K [1 + d cos(n phi)], d = -1, n = 2, LigParGen's K (improper_style cvff) |
+| improper terms | 36 impropers on C and N in LigParGen's order (first atom 22), VMD's on other centres left out: none; option cvff |
 | BOSS opt level | 0 |
 
 ### Fragments
@@ -46,7 +46,7 @@ VERDICT: PASS
   charges: signs            ok    78 H positive, 2 O negative, 2 F negative
   no missed instances       ok    no MISSES file
   box contains atoms        ok    all atoms inside the declared box
-  improper centres          ok    all 36 have the central atom at position 1
+  improper centres          ok    all 36 have their central atom at position 2 (LigParGen's order)
   no duplicate impropers    ok    none
 ```
 
@@ -61,7 +61,7 @@ SPREAD  written: <OUTDIR>/work/final.lmp, <OUTDIR>/work/final.mol2
 
 | path | size | status |
 |---|---:|---|
-| `<OUTDIR>/final.lmp` | 44.9 KB | ok |
+| `<OUTDIR>/final.lmp` | 45.0 KB | ok |
 | `<OUTDIR>/details/final.mol2` | 17.6 KB | ok |
 | `<OUTDIR>/details/final.FF.txt` | 19.3 KB | ok |
 
@@ -71,7 +71,7 @@ SPREAD  written: <OUTDIR>/work/final.lmp, <OUTDIR>/work/final.mol2
 read_data <OUTDIR>/final.lmp
 ```
 
-Its coefficients are for pair_style lj/cut/coul/long, bond_style harmonic, angle_style harmonic, dihedral_style nharmonic and improper_style harmonic (the option harmonic-optimized; `settings.lammps` beside final.lmp gives lammps-run that improper_style). The charges are CM1A-LBCC computed per fragment, with the leftover spread evenly on the user's request. DFT (CM5) charges come from the `dft-charges-v2` skill.
+Its coefficients are for pair_style lj/cut/coul/long, bond_style harmonic, angle_style harmonic, dihedral_style nharmonic and improper_style cvff (the option cvff; `settings.lammps` beside final.lmp gives lammps-run that improper_style). The charges are CM1A-LBCC computed per fragment, with the leftover spread evenly on the user's request. DFT (CM5) charges come from the `dft-charges-v2` skill.
 
 ## Logs
 
@@ -82,25 +82,24 @@ Its coefficients are for pair_style lj/cut/coul/long, bond_style harmonic, angle
 - `<OUTDIR>/details/logs/dedupe_imp.log` (59 B)
 - `<OUTDIR>/details/logs/design.log` (598 B)
 - `<OUTDIR>/details/logs/expand.log` (115 B)
-- `<OUTDIR>/details/logs/finalize.log` (383 B)
-- `<OUTDIR>/details/logs/fix_imp.log` (80 B)
+- `<OUTDIR>/details/logs/finalize.log` (526 B)
+- `<OUTDIR>/details/logs/fix_imp.log` (139 B)
 - `<OUTDIR>/details/logs/fragJ1.validate.log` (272 B)
 - `<OUTDIR>/details/logs/fragK1.validate.log` (238 B)
 - `<OUTDIR>/details/logs/fragK2.validate.log` (238 B)
 - `<OUTDIR>/details/logs/identity.txt` (230 B)
 - `<OUTDIR>/details/logs/imp_harmonic.log` (236 B)
-- `<OUTDIR>/details/logs/imp_notes.log` (0 B)
 - `<OUTDIR>/details/logs/job.log` (2.8 KB)
 - `<OUTDIR>/details/logs/ligpargen_fragJ1.log` (95 B)
 - `<OUTDIR>/details/logs/ligpargen_fragK1.log` (95 B)
 - `<OUTDIR>/details/logs/ligpargen_fragK2.log` (95 B)
-- `<OUTDIR>/details/logs/named_mol2.log` (162 B)
-- `<OUTDIR>/details/logs/neutralize.log` (364 B)
+- `<OUTDIR>/details/logs/named_mol2.log` (164 B)
+- `<OUTDIR>/details/logs/neutralize.log` (368 B)
 - `<OUTDIR>/details/logs/preflight_cuts.log` (924 B)
 - `<OUTDIR>/details/logs/rdkit_env.log` (0 B)
 - `<OUTDIR>/details/logs/sanitize.log` (51 B)
-- `<OUTDIR>/details/logs/skeleton.data.vmd.log` (8.8 KB)
-- `<OUTDIR>/details/logs/stitch.log` (725 B)
-- `<OUTDIR>/details/logs/verify.log` (820 B)
-- `<OUTDIR>/details/logs/vmd.log` (161 B)
+- `<OUTDIR>/details/logs/skeleton.data.vmd.log` (8.7 KB)
+- `<OUTDIR>/details/logs/stitch.log` (729 B)
+- `<OUTDIR>/details/logs/verify.log` (842 B)
+- `<OUTDIR>/details/logs/vmd.log` (163 B)
 

@@ -6,7 +6,7 @@ from collections import OrderedDict, defaultdict, Counter
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "structure-convert" / "scripts"))
 from molio import fmt_mol2, lammps_full, model, write_text  # noqa: E402
-# OPLS_DIHEDRALS=nharmonic: the input's Dihedral Coeffs are already nharmonic ("4 C1 C2 C3 C4"),
+# OPLS_DIHEDRALS=nharmonic: the input's Dihedral Coeffs are already nharmonic ("4 C1 C2 C3 C4" or "5 C1 .. C5"),
 # as in a stitched or assembled file; they are kept as they are. Unset: LigParGen's OPLS form,
 # converted to nharmonic.
 NHARMONIC_IN = os.environ.get("OPLS_DIHEDRALS") == "nharmonic"
@@ -48,12 +48,12 @@ def parse_lammps(text):
     data.pairs = OrderedDict((t, (v[0], v[1])) for t, v in coeffs("Pair Coeffs"))
     data.bondc = OrderedDict((t, (v[0], v[1])) for t, v in coeffs("Bond Coeffs"))
     data.anglec = OrderedDict((t, (v[0], v[1])) for t, v in coeffs("Angle Coeffs"))
-    # Dihedral Coeffs: OPLS (A1..A4), or nharmonic (C1..C4) kept as they are
+    # Dihedral Coeffs: OPLS (A1..A4), or nharmonic (C1..Cn) kept as they are
     data.dihedc = OrderedDict()
     for t, toks in coeffs("Dihedral Coeffs"):
         if NHARMONIC_IN:
             if len(toks) >= 5:
-                amps = toks[1:5]   # drop the leading "4" (n-terms flag)
+                amps = toks[1:1 + int(toks[0])]   # after the leading term count n
             elif len(toks) == 4:
                 amps = toks
             else:
@@ -97,17 +97,19 @@ def detect_element(mass):
 # NEW FUNCTION: TRANSFORM OPLS ? NHARMONIC
 # ============================================
 def opls_to_nharm(A1, A2, A3, A4):
+    """nharmonic C1..C4 (sum C_i cos^(i-1) phi) of OPLS A1..A4; with A4 != 0 also C5 = -4 A4, the cos^4 term of
+    A4's 1 - cos 4phi."""
     C1 = A1/2 + A2 + A3/2
     C2 = 0.5*A1 - 1.5*A3
     C3 = -A2 + 4*A4
     C4 = 2*A3
-    return (C1, C2, C3, C4)
+    return (C1, C2, C3, C4) if A4 == 0 else (C1, C2, C3, C4, -4*A4)
 # ============================================
 # INITIAL ATOM TYPE MERGE
 # ============================================
 
 def nharm_of(coeffs):
-    """nharmonic C1..C4 of a dihedral type: converted from OPLS A1..A4, or kept when the
+    """nharmonic C1..Cn of a dihedral type: converted from OPLS A1..A4, or kept when the
     input was nharmonic already."""
     return tuple(coeffs) if NHARMONIC_IN else opls_to_nharm(*coeffs)
 
@@ -456,8 +458,9 @@ def write_reduced_lammps(outfile, data,
     d.set_lines("Pair Coeffs", [f"{g} {eps} {sig}  # {label_map[g]}" for g, (eps, sig) in new_pairs.items()])
     d.set_lines("Bond Coeffs", [f"{t} {k} {r0}  # {names(bond_ex[t])}" for t, (k, r0) in sorted(new_bonds.items())])
     d.set_lines("Angle Coeffs", [f"{t} {k} {a0}  # {names(ang_ex[t])}" for t, (k, a0) in sorted(new_ang.items())])
-    # nharmonic: 4 C1 C2 C3 C4, 6 decimals
-    d.set_lines("Dihedral Coeffs", [f"{t} 4 " + " ".join(f"{c:.6f}" for c in nharm_of(new_dih_opls[t]))
+    # nharmonic: n C1 .. Cn (n = 4, or 5 with an OPLS A4), 6 decimals
+    d.set_lines("Dihedral Coeffs", [f"{t} {len(nharm_of(new_dih_opls[t]))} "
+                                    + " ".join(f"{c:.6f}" for c in nharm_of(new_dih_opls[t]))
                                     + f"  # {names(dih_ex[t])}" for t in sorted(new_dih_opls)])
     d.set_lines("Improper Coeffs", [f"{t} {c1} {c2} {c3}  # {names(imp_ex[t])}"
                                     for t, (c1, c2, c3) in sorted(new_imp.items())])
@@ -497,14 +500,10 @@ def store_global_coeffs(filename, label_map,
     # ============================================
     global_diheds[filename] = OrderedDict()
     for t in sorted(new_dih_opls):
-        C1, C2, C3, C4 = nharm_of(new_dih_opls[t])
-        C1s = f"{C1:.6f}"
-        C2s = f"{C2:.6f}"
-        C3s = f"{C3:.6f}"
-        C4s = f"{C4:.6f}"
+        cs = nharm_of(new_dih_opls[t])
         ex = dih_ex[t][2:]
         nm = "-".join(atoms_to_names(ex, data, amap, label_map))
-        global_diheds[filename][nm] = ("4", C1s, C2s, C3s, C4s)
+        global_diheds[filename][nm] = (str(len(cs)),) + tuple(f"{c:.6f}" for c in cs)
 
     # Improper coeffs
     global_improps[filename] = OrderedDict()
@@ -588,17 +587,13 @@ def write_global_ff(script_dir):
             if not block:
                 ff.write("\n")
                 continue
-            # Dihedrals have format: ("4", C1, C2, C3, C4)
+            # Dihedrals have format: ("n", C1, .., Cn), n = 4 or 5
             name_col = max(len(name) for name in block.keys())
             coef_width = 14
             for name, vals in block.items():
-                # vals = ("4", "C1", "C2", "C3", "C4")
                 line = (
-                    vals[0].ljust(2) + " " +
-                    vals[1].rjust(coef_width) + " " +
-                    vals[2].rjust(coef_width) + " " +
-                    vals[3].rjust(coef_width) + " " +
-                    vals[4].rjust(coef_width) +
+                    vals[0].ljust(2) +
+                    "".join(" " + v.rjust(coef_width) for v in vals[1:]) +
                     " # " + name.ljust(name_col)
                 )
                 ff.write(line + "\n")

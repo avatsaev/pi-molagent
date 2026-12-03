@@ -2,7 +2,7 @@
 
 **STATE: DONE** — final.lmp passed every check (charge leftover spread on the user's request)
 
-Generated 2026-12-03 14:10 UTC by the `forcefield-opls` skill.
+Generated 2026-12-03 18:48 UTC by the `forcefield-opls` skill.
 
 ## What was asked for
 
@@ -16,8 +16,8 @@ Generated 2026-12-03 14:10 UTC by the `forcefield-opls` skill.
 | parameterized | 782 atoms, C340H382F10O10S40 |
 | route | STANDIN — 782 atoms; 2 whole-molecule stand-ins match every term to 3 bonds |
 | charge model | CM1A-LBCC (molagent.json) |
-| improper style | harmonic-optimized — custom optimized parametrization (unpublished; reference to follow) (improper_style harmonic) |
-| improper terms | 180 impropers, 75 reordered, 0 ambiguous (left as-is) |
+| improper style | cvff — LigParGen's impropers: K [1 + d cos(n phi)], d = -1, n = 2, LigParGen's K (improper_style cvff) |
+| improper terms | 180 impropers on C and N in LigParGen's order (first atom 346), VMD's on other centres left out: none; option cvff |
 | BOSS opt level | 0 |
 
 ### Stand-ins
@@ -47,7 +47,7 @@ VERDICT: PASS
   charges: signs            ok    382 H positive, 10 O negative, 10 F negative
   no missed instances       ok    no MISSES file
   box contains atoms        ok    all atoms inside the declared box
-  improper centres          ok    all 180 have the central atom at position 1
+  improper centres          ok    all 180 have their central atom at position 2 (LigParGen's order)
   no duplicate impropers    ok    none
 ```
 
@@ -62,7 +62,7 @@ SPREAD  written: <OUTDIR>/work/final.lmp, <OUTDIR>/work/final.mol2
 
 | path | size | status |
 |---|---:|---|
-| `<OUTDIR>/final.lmp` | 168.1 KB | ok |
+| `<OUTDIR>/final.lmp` | 168.2 KB | ok |
 | `<OUTDIR>/details/final.mol2` | 86.8 KB | ok |
 | `<OUTDIR>/details/final.FF.txt` | 19.3 KB | ok |
 
@@ -72,37 +72,35 @@ SPREAD  written: <OUTDIR>/work/final.lmp, <OUTDIR>/work/final.mol2
 read_data <OUTDIR>/final.lmp
 ```
 
-Its coefficients are for pair_style lj/cut/coul/long, bond_style harmonic, angle_style harmonic, dihedral_style nharmonic and improper_style harmonic (the option harmonic-optimized; `settings.lammps` beside final.lmp gives lammps-run that improper_style). The charges are CM1A-LBCC from the stand-ins, with the leftover spread evenly on the user's request. DFT (CM5) charges come from the `dft-charges-v2` skill.
+Its coefficients are for pair_style lj/cut/coul/long, bond_style harmonic, angle_style harmonic, dihedral_style nharmonic and improper_style cvff (the option cvff; `settings.lammps` beside final.lmp gives lammps-run that improper_style). The charges are CM1A-LBCC from the stand-ins, with the leftover spread evenly on the user's request. DFT (CM5) charges come from the `dft-charges-v2` skill.
 
 ## Logs
 
-- `<OUTDIR>/details/logs/assemble.log` (516 B)
+- `<OUTDIR>/details/logs/assemble.log` (518 B)
 - `<OUTDIR>/details/logs/carve.log` (68 B)
 - `<OUTDIR>/details/logs/charge_S1.txt` (76 B)
 - `<OUTDIR>/details/logs/charge_S2.txt` (76 B)
-- `<OUTDIR>/details/logs/dedupe_imp.log` (60 B)
+- `<OUTDIR>/details/logs/dedupe_imp.log` (61 B)
 - `<OUTDIR>/details/logs/expand.log` (118 B)
-- `<OUTDIR>/details/logs/finalize.log` (285 B)
-- `<OUTDIR>/details/logs/finalize_S1.log` (275 B)
-- `<OUTDIR>/details/logs/finalize_S2.log` (275 B)
-- `<OUTDIR>/details/logs/fix_imp.log` (81 B)
+- `<OUTDIR>/details/logs/finalize.log` (430 B)
+- `<OUTDIR>/details/logs/finalize_S1.log` (418 B)
+- `<OUTDIR>/details/logs/finalize_S2.log` (417 B)
+- `<OUTDIR>/details/logs/fix_imp.log` (141 B)
 - `<OUTDIR>/details/logs/identity.txt` (230 B)
 - `<OUTDIR>/details/logs/identity_S1.txt` (273 B)
 - `<OUTDIR>/details/logs/identity_S2.txt` (347 B)
-- `<OUTDIR>/details/logs/imp_harmonic.log` (222 B)
-- `<OUTDIR>/details/logs/imp_notes.log` (0 B)
-- `<OUTDIR>/details/logs/job.log` (2.8 KB)
-- `<OUTDIR>/details/logs/ligpargen_S1.log` (391 B)
-- `<OUTDIR>/details/logs/ligpargen_S2.log` (391 B)
-- `<OUTDIR>/details/logs/named_mol2.log` (148 B)
-- `<OUTDIR>/details/logs/neutralize.log` (336 B)
+- `<OUTDIR>/details/logs/job.log` (3.0 KB)
+- `<OUTDIR>/details/logs/ligpargen_S1.log` (393 B)
+- `<OUTDIR>/details/logs/ligpargen_S2.log` (393 B)
+- `<OUTDIR>/details/logs/named_mol2.log` (150 B)
+- `<OUTDIR>/details/logs/neutralize.log` (340 B)
 - `<OUTDIR>/details/logs/polymer_build.log` (4.0 KB)
 - `<OUTDIR>/details/logs/rdkit_env.log` (0 B)
 - `<OUTDIR>/details/logs/relax_target.log` (1.8 KB)
-- `<OUTDIR>/details/logs/relax_target.plan.log` (156 B)
+- `<OUTDIR>/details/logs/relax_target.plan.log` (158 B)
 - `<OUTDIR>/details/logs/sanitize.log` (51 B)
 - `<OUTDIR>/details/logs/skeleton.data.vmd.log` (8.8 KB)
 - `<OUTDIR>/details/logs/standin_design.log` (194 B)
-- `<OUTDIR>/details/logs/verify.log` (826 B)
-- `<OUTDIR>/details/logs/vmd.log` (147 B)
+- `<OUTDIR>/details/logs/verify.log` (848 B)
+- `<OUTDIR>/details/logs/vmd.log` (149 B)
 

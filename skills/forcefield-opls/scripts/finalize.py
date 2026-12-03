@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """finalize.py <workdir> [--R N] [--best-available] [--zero-fill-missing]
-                         [--improper-style cvff|harmonic-converted|harmonic-optimized] [--assembled]
-finalize.py chain <named.mol2> <FF.txt> <out.lmp> [--improper-style cvff|harmonic-converted|harmonic-optimized]
-                  [--masses <ref.lmp>] [--basis <bundle>]
+                         [--improper-style cvff|harmonic] [--assembled]
+finalize.py chain <named.mol2> <FF.txt> <out.lmp> [--improper-style cvff|harmonic] [--masses <ref.lmp>]
 finalize.py export-ff <final.lmp> <FF.txt>
 
 Builds final.lmp, final.mol2, final.FF.txt and final.data in <workdir> from the LigParGen
@@ -15,21 +14,18 @@ output of every fragment of <workdir>/design.json (<name>.lammps.lmp, <name>.mol
   fragmented route  compress each fragment, stitch the molecule's terms from them onto the VMD
                     topology, re-compress the result
   --assembled       final.lmp is the stand-in assembly: re-compress it
-then on every route the improper option (cvff, the default; harmonic-converted; harmonic-optimized), one type
-per distinct improper, the named mol2 and FF.txt:
-  cvff                every improper whose four atoms LigParGen has: LigParGen's order and K, d, n, taken from the
-                      LigParGen output that gave the route its coefficients (the molecule's file, a fragment's, a
-                      stand-in's, or a bundle's basis); the others: VMD's order with the centre moved first
-  harmonic-converted  cvff's atoms and order, K_h = K n^2/2, chi0 = 180 with the centre on the hinge, else 0
-  harmonic-optimized  VMD's order with the centre exchanged with position 1, K = 136.4 with an O, else 86.6, chi0 = 0
+then on every route the impropers of the mol2 VMD read, one type per distinct improper, the named mol2 and FF.txt.
+The impropers are LigParGen's: one on each C and N with three neighbours, its atoms in the order LigParGen's own
+rule gives (ff_steps.ligpargen_improper_lines), its K by the four atom names from FF.txt; VMD's impropers on other
+centres are left out and counted. The improper option:
+  cvff       K [1 + d cos(n phi)], d = -1, n = 2 (improper_style cvff), the default
+  harmonic   K_h (chi - 180)^2 with K_h = 2 K (improper_style harmonic)
 final.lmp names the option in a comment line after its title and the LAMMPS style after "Improper Coeffs".
 
 chain: a structure whose atoms are named with chemical-environment types (a chain built from a
 stored polymer force field) gets the coefficients of <FF.txt>: VMD builds the topology, the
-coefficients are applied, the improper option applied (LigParGen's impropers of the basis come from
-<bundle>/ligpargen_impropers.json: by the place of each atom in the unit blocks of <bundle>/roles.json, by the atom
-names of <bundle>/basis.mol2 around a junction; cvff and harmonic-converted need them), and the masses taken from
-<ref.lmp> (LigParGen's atomic weights) when it is given.
+coefficients are applied, the impropers written as above, and the masses taken from <ref.lmp>
+(LigParGen's atomic weights) when it is given.
 
 export-ff: the name-keyed FF.txt of a final.lmp, as the whole route writes final.FF.txt.
 
@@ -38,8 +34,8 @@ Only --zero-fill-missing, given by the user, lets the stitch write zeros (listed
 final.lmp.MISSES.txt, which verification fails).
 
 Every step writes its log into <workdir>. Exit 0 when final.lmp is written; the exit code of
-the step that failed otherwise (1 for a failed stitch, 3 for terms without coefficients or an improper
-harmonic-converted cannot convert); 2 on a usage error, also for --improper-style harmonic, which names two options.
+the step that failed otherwise (1 for a failed stitch; 3 for terms without coefficients, for C and N centres of
+LigParGen's rule other than VMD's, and for a K d n harmonic cannot convert); 2 on a usage error.
 """
 
 import argparse
@@ -56,8 +52,8 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from ff_steps import (STEPS, lammps_full, IMPROPER_OPTIONS, IMPROPER_OLD, improper_header,  # noqa: E402
-                      imp_centres_find_center, imp_centres_nearest_within)
+from ff_steps import (STEPS, lammps_full, IMPROPER_OPTIONS, improper_header,  # noqa: E402
+                      imp_centres_nearest_within)
 OPTIONS = tuple(IMPROPER_OPTIONS)
 
 
@@ -159,14 +155,6 @@ def cvff_integers(lmp):
     lammps_full.write(d, lmp)
 
 
-def refuse_old_harmonic(argv):
-    """The option value harmonic stops with one ERROR line (exit 2): it names two options."""
-    for k, a in enumerate(argv):
-        if a == "--improper-style=harmonic" or (a == "--improper-style" and argv[k + 1:k + 2] == ["harmonic"]):
-            print(f"ERROR: {IMPROPER_OLD}", file=sys.stderr)
-            sys.exit(2)
-
-
 def xyz_map(src, dst, tol=0.01):
     """{src atom id: dst atom id} of the dst atom nearest each src atom within tol A (3-decimal cells and their 26
     neighbours, as step 17 maps atoms); an atom without one, or two on one dst atom, is left out."""
@@ -202,133 +190,6 @@ def lpg_atom_map(raw, fin):
     return m, "coordinates"
 
 
-def source_whole(raw_lmp, final_lmp, out_json):
-    """The whole route's LigParGen impropers in final.lmp's atom ids: LigParGen's own file of the molecule, its
-    atoms mapped by lpg_atom_map."""
-    raw, fin = lammps_full.read(raw_lmp), lammps_full.read(final_lmp)
-    m, how = lpg_atom_map(raw, fin)
-    coef = {int(t): r.partition("#")[0].split() for t, r in raw.coeffs("Improper Coeffs")}
-    imps, unmapped = [], 0
-    for _, t, ids, _ in raw.rows("Impropers"):
-        if all(i in m for i in ids):
-            imps.append([[m[i] for i in ids], coef[int(t)]])
-        else:
-            unmapped += 1
-    Path(out_json).write_text(json.dumps({"source": f"LigParGen's own file of the molecule, atoms by {how}",
-                                          "impropers": imps, "unmapped": unmapped, "by_rule": 0}) + "\n")
-    return out_json
-
-
-def basis_position(roles, n_atoms):
-    """{chain atom id: basis atom id} by the unit blocks of a chain built from the bundle (polymer.py names_for): the
-    first and the last unit's atoms to the basis's first and last unit, an interior unit's to the basis's second."""
-    u, nb = roles["unit_atoms"], roles["n_basis"]
-    n = (n_atoms - 2) // u
-    out = {}
-    for k in range(n_atoms):
-        if k < u + 1:
-            f = k
-        elif k >= (n - 1) * u + 1:
-            f = k - (n - 1) * u + (nb - 1) * u
-        else:
-            f = (k - u - 1) % u + u + 1
-        out[k + 1] = f + 1
-    return out
-
-
-def source_basis(bundle, chain_lmp, chain_mol2, out_json):
-    """LigParGen's impropers of a chain from a bundle: the basis's (<bundle>/ligpargen_impropers.json, in the atom
-    ids of <bundle>/basis.mol2). An improper of <chain_lmp> whose four atoms, taken to the basis by the unit blocks
-    (basis_position), are a LigParGen improper of the basis takes its order and K, d, n (by position). Any other
-    (around a junction) takes those of the basis's LigParGen improper whose centre and three neighbours have the same
-    names (<chain_mol2>'s; by name): on every place the neighbour of that name, of two the lower atom id (counted
-    when that decides which atoms are on the hinge); basis impropers of the same names in different orders: the most
-    frequent, a tie the first (counted)."""
-    from collections import Counter
-    from molio.mol2_rows import rows as mol2_rows
-
-    def names_bonds(mol2):
-        A, B = mol2_rows(mol2)
-        adj = {}
-        for b in B:
-            adj.setdefault(b["a"], set()).add(b["b"])
-            adj.setdefault(b["b"], set()).add(b["a"])
-        return {a["id"]: a["name"] for a in A}, adj
-
-    bnm, badj = names_bonds(Path(bundle) / "basis.mol2")
-    patterns, exact = {}, {}
-    for ids, coef in json.loads((Path(bundle) / "ligpargen_impropers.json").read_text())["impropers"]:
-        exact[frozenset(ids)] = (ids, coef)
-        c = imp_centres_find_center(ids, badj)
-        if c is None:
-            continue
-        key = (bnm[c], tuple(sorted(bnm[x] for x in ids if x != c)))
-        patterns.setdefault(key, []).append((ids.index(c), tuple(bnm[x] for x in ids), tuple(coef)))
-    cnm, _ = names_bonds(chain_mol2)
-    cd = lammps_full.read(chain_lmp)
-    cadj = {}
-    for _, _, (a, b), _ in cd.rows("Bonds"):
-        cadj.setdefault(a, set()).add(b)
-        cadj.setdefault(b, set()).add(a)
-    roles = Path(bundle) / "roles.json"
-    pos = basis_position(json.loads(roles.read_text()), len(cd.atoms)) if roles.is_file() else {}
-    imps, by_rule, disagree, none, by_pos = [], 0, 0, 0, 0
-    for _, _, ids, _ in cd.rows("Impropers"):
-        mapped = [pos.get(x) for x in ids]
-        hit = exact.get(frozenset(mapped)) if None not in mapped and len(set(mapped)) == 4 else None
-        if hit is not None:
-            back = dict(zip(mapped, ids))
-            imps.append([[back[x] for x in hit[0]], list(hit[1])])
-            by_pos += 1
-            continue
-        c = imp_centres_find_center(ids, cadj)
-        key = None if c is None else (cnm[c], tuple(sorted(cnm[x] for x in ids if x != c)))
-        if key not in patterns:
-            none += 1
-            continue
-        count = Counter(patterns[key])
-        disagree += len(count) > 1
-        top = max(count.values())
-        pc, names, coef = next(p for p in patterns[key] if count[p] == top)
-        order, free = [None] * 4, sorted(x for x in ids if x != c)
-        order[pc] = c
-        for pos in [k for k in (1, 2, 0, 3) if k != pc]:
-            cand = [x for x in free if cnm[x] == names[pos]]
-            order[pos] = cand[0]
-            free.remove(cand[0])
-        on = [x for x in order[1:3] if x != c]
-        off = [x for x in (order[0], order[3]) if x != c]
-        by_rule += any(cnm[x] == cnm[y] for x in on for y in off)
-        imps.append([order, list(coef)])
-    Path(out_json).write_text(json.dumps({
-        "source": f"the bundle's basis: {by_pos} by position in the unit blocks, {len(imps) - by_pos} by atom names",
-        "impropers": imps, "by_rule": by_rule, "rule": "two neighbours of the same name: the lower atom id",
-        "basis_orders_differ": disagree, "no_basis_improper": none}) + "\n")
-    return out_json
-
-
-def zero_k_notes(lmp, source_json):
-    """harmonic-optimized: NOTE lines naming every improper of <lmp> whose four atoms LigParGen gives K = 0
-    (<source_json>), with its names, LigParGen's K and the K written; none when there is none."""
-    if not source_json or not Path(source_json).is_file():
-        return []
-    k_of = {frozenset(o): float(c[0]) for o, c in json.loads(Path(source_json).read_text())["impropers"]}
-    d = lammps_full.read(lmp)
-    names = {int(t): rest.split("#", 1)[1].split()[0] for t, rest in d.coeffs("Pair Coeffs")
-             if "#" in rest and rest.split("#", 1)[1].split()}
-    name = {a.id: names.get(int(a.type), f"T{a.type}") for a in d.atoms}
-    coef = {t: rest.partition("#")[0].split() for t, rest in d.coeffs("Improper Coeffs")}
-    rows = d.rows("Impropers")
-    hits = [(ids, coef[t][0]) for _, t, ids, _ in rows if k_of.get(frozenset(ids)) == 0.0]
-    if not hits:
-        return []
-    out = [f"NOTE: harmonic-optimized puts K = 86.6 or 136.4 on every improper: {len(hits)} of {len(rows)} have "
-           f"K = 0 in LigParGen's output and are held flat (chi0 = 0) here:"]
-    out += [f"NOTE:   {'-'.join(map(str, ids))} ({'-'.join(name[a] for a in ids)}): LigParGen K 0, written K {k}"
-            for ids, k in hits]
-    return out
-
-
 def record_option(lmp, option):
     """final.lmp names its improper option: the LAMMPS style after "Improper Coeffs" (read_data checks it against
     improper_style) and a comment line after the title with the option and its label. The last write of final.lmp."""
@@ -341,24 +202,14 @@ def record_option(lmp, option):
     Path(lmp).write_text("\n".join(lines[:1] + [improper_header(option)] + lines[1:]))
 
 
-def impropers_and_names(work, src_mol2, style, source):
-    """The improper option on work/final.lmp (its impropers VMD's, their coefficients by name from FF.txt); <source>
-    (final.lmp.lpg_impropers.json) holds LigParGen's impropers in final.lmp's atom ids: cvff and harmonic-converted
-    take their order and coefficients from it; harmonic-optimized names those with K = 0 (imp_notes.log)."""
+def impropers_and_names(work, src_mol2, style):
+    """The impropers of <src_mol2> by LigParGen's rule on work/final.lmp (VMD's, their K by name from FF.txt), the
+    option <style>, one type per distinct improper, the option recorded, the named mol2."""
     lmp = work / "final.lmp"
-    if style == "harmonic-optimized":
-        replace_if_ok("17_fix_improper_centers.py", work / "fix_imp.log", [src_mol2, lmp, f"{lmp}.tmp"], lmp)
-        run("18_apply_harmonic_impropers.py", work / "imp_harmonic.log", [lmp])
-        replace_if_ok("23_dedupe_impropers.py", work / "dedupe_imp.log", [lmp, f"{lmp}.tmp"], lmp)
-        notes = zero_k_notes(lmp, source)
-        (work / "imp_notes.log").write_text("".join(n + "\n" for n in notes))
-        for n in notes:
-            print(f"  {n}")
-    else:
-        run("17_ligpargen_impropers.py", work / "fix_imp.log",
-            [src_mol2, lmp, f"{lmp}.tmp", "--source", source, "--option", style])
-        Path(f"{lmp}.tmp").replace(lmp)
-        replace_if_ok("23_dedupe_impropers.py", work / "dedupe_imp.log", [lmp, f"{lmp}.tmp", "--bonded-centre"], lmp)
+    run("17_ligpargen_impropers.py", work / "fix_imp.log", [src_mol2, lmp, f"{lmp}.tmp", "--option", style])
+    Path(f"{lmp}.tmp").replace(lmp)
+    print("  " + (work / "fix_imp.log").read_text().strip().splitlines()[-1])
+    replace_if_ok("23_dedupe_impropers.py", work / "dedupe_imp.log", [lmp, f"{lmp}.tmp", "--bonded-centre"], lmp)
     record_option(lmp, style)
     run("13_write_named_mol2.py", work / "named_mol2.log", [lmp, src_mol2, work / "final.mol2"])
 
@@ -373,7 +224,7 @@ def recompress(work, src_mol2, style):
     shutil.copy(rc / "lammps" / "whole_reduced.lmp", work / "final.lmp")
     shutil.copy(rc / "FF.txt", work / "final.FF.txt")
     cvff_integers(work / "final.lmp")
-    impropers_and_names(work, src_mol2, style, work / "final.lmp.lpg_impropers.json")
+    impropers_and_names(work, src_mol2, style)
     shutil.copy(work / "skeleton.data", work / "final.data")
 
 
@@ -384,8 +235,7 @@ def whole(work, src_mol2, style):
     ref = comp / "lammps" / "whole_reduced.lmp"
     replace_if_ok("16_fix_masses.py", work / "fix_masses.log", [lmp, ref, f"{lmp}.tmp"], lmp)
     replace_if_ok("16b_fix_charges.py", work / "fix_charges.log", [lmp, ref, f"{lmp}.tmp"], lmp)
-    source = source_whole(work / "whole.lammps.lmp", lmp, work / "final.lmp.lpg_impropers.json")
-    impropers_and_names(work, src_mol2, style, source)
+    impropers_and_names(work, src_mol2, style)
     run("18_export_FF_from_lmp.py", work / "export_ff.log", [lmp, work / "final.FF.txt"])
 
 
@@ -415,40 +265,24 @@ def chain(argv):
     ap.add_argument("out_lmp")
     ap.add_argument("--improper-style", choices=OPTIONS, default="cvff")
     ap.add_argument("--masses", default=None)
-    ap.add_argument("--basis", default=None,
-                    help="the bundle: its basis.mol2 and ligpargen_impropers.json (LigParGen's impropers of the basis)")
-    refuse_old_harmonic(argv)
     a = ap.parse_args(argv)
     named, out = Path(a.named_mol2).resolve(), Path(a.out_lmp).resolve()
     ref = Path(a.masses).resolve() if a.masses else None
-    bundle = Path(a.basis).resolve() if a.basis else None
-    has_lpg = bundle is not None and (bundle / "ligpargen_impropers.json").is_file() and (bundle / "basis.mol2").is_file()
-    if a.improper_style != "harmonic-optimized" and not has_lpg:
-        print(f"ERROR: --improper-style {a.improper_style} takes LigParGen's improper order from the basis the "
-              f"bundle was made from: give --basis <bundle> with basis.mol2 and ligpargen_impropers.json",
-              file=sys.stderr)
-        return 2
     import tempfile
     tmp = Path(tempfile.mkdtemp())
     try:
         vmd(tmp / "vmd.log", [named, tmp / "skel.data", named])
         run("11_apply_ff.py", tmp / "apply.log", [tmp / "skel.data", a.ff_txt, out])
-        src = source_basis(bundle, out, named, tmp / "lpg_impropers.json") if has_lpg else None
-        if a.improper_style == "harmonic-optimized":
-            replace_if_ok("17_fix_improper_centers.py", tmp / "fix_imp.log", [named, out, f"{out}.tmp"], out)
-            run("18_apply_harmonic_impropers.py", tmp / "imp_harmonic.log", [out])
-            print((tmp / "fix_imp.log").read_text().strip())
-            for n in zero_k_notes(out, src):
-                print(n)
-        else:
-            run("17_ligpargen_impropers.py", tmp / "fix_imp.log",
-                [named, out, f"{out}.tmp", "--source", src, "--option", a.improper_style])
-            Path(f"{out}.tmp").replace(out)
-            print((tmp / "fix_imp.log").read_text().strip())
+        run("17_ligpargen_impropers.py", tmp / "fix_imp.log",
+            [named, out, f"{out}.tmp", "--option", a.improper_style])
+        Path(f"{out}.tmp").replace(out)
+        print((tmp / "fix_imp.log").read_text().strip())
+        replace_if_ok("23_dedupe_impropers.py", tmp / "dedupe_imp.log", [out, f"{out}.tmp", "--bonded-centre"], out)
         if ref is not None and ref.is_file() and ref != out:
             replace_if_ok("16_fix_masses.py", tmp / "fix_mass.log", [out, ref, f"{out}.tmp"], out)
         record_option(out, a.improper_style)
     except StepFailed as e:
+        out.unlink(missing_ok=True)
         miss = missing_lines(e.log)
         err = missing_lines(e.log, ("ERROR",))
         if err:
@@ -490,7 +324,6 @@ def main(argv=None):
     ap.add_argument("--zero-fill-missing", action="store_true")
     ap.add_argument("--improper-style", choices=OPTIONS, default="cvff")
     ap.add_argument("--assembled", action="store_true")
-    refuse_old_harmonic(argv)
     a = ap.parse_args(argv)
     work = Path(a.workdir).resolve()
     if not work.is_dir():

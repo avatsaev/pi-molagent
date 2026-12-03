@@ -5,7 +5,7 @@ Every output was made by forcefield-opls with these commands:
 ```bash
 S="$MOLAGENT_PKG_ROOT/skills/forcefield-opls/scripts/opls.sh"
 bash "$S" prep <input> <outdir>                                      # pdb input only
-bash "$S" plan <input> <outdir> --improper-style harmonic-optimized <options>
+bash "$S" plan <input> <outdir> <options>
 bash "$S" run <outdir>
 bash "$S" neutralize <outdir>                                        # runs that ended NEEDS_DECISION
 ```
@@ -16,8 +16,7 @@ Each folder keeps `final.lmp`, `settings.lammps`, `details/final.mol2` and `deta
 |---|---|---|---|---|
 | `whole_vs_fragmented/whole` | `pm6.mol2`, 158 atoms | — | WHOLE | — |
 | `whole_vs_fragmented/fragmented` | `pm6.mol2` | `--force-fragment --max-fragment-atoms 120` | FRAGMENTED, bridge radius 7: 80, 80, 134 atoms | −0.0214 e |
-| `improper_styles/harmonic-optimized` | `pm6.mol2` | — | WHOLE | — |
-| `improper_styles/harmonic-converted` | `pm6.mol2` | `--improper-style harmonic-converted` | WHOLE | — |
+| `improper_styles/harmonic` | `pm6.mol2` | `--improper-style harmonic` | WHOLE | — |
 | `improper_styles/cvff` | `pm6.mol2` | `--improper-style cvff` | WHOLE | — |
 | `input_formats/from_mol2` | `pm6.mol2` | — | WHOLE | — |
 | `input_formats/from_pdb` | `inputs/pm6_derived.pdb` | `prep`, then `--confirm-perceived` | WHOLE | — |
@@ -37,10 +36,10 @@ Every `final.lmp` passes the verification shown in its `REPORT.md`.
 
 | comparison | result |
 |---|---|
-| whole vs fragmented route | every atom, bond, angle, dihedral and improper instance has the same parameters (`TOTAL_INSTANCE_MISMATCHES=0` from `scripts/finish.py bench`, pm6 and y6); charges differ by up to 0.05 e, as they are computed per fragment; single points with `whole_vs_fragmented/sp.in` (`lmp -in sp.in -var datafile <final.lmp> -var logtag <tag>`) differ in E_coul only: pm6 9.78154653 vs 9.36447482, y6 10.70694323 vs 10.45488533 kcal/mol |
+| whole vs fragmented route | the same impropers, atoms, order and coefficients; every atom, bond, angle, dihedral and improper instance has the same parameters (`TOTAL_INSTANCE_MISMATCHES=0` from `scripts/finish.py bench`, pm6 and y6); charges differ by up to 0.05 e, as they are computed per fragment; single points with `whole_vs_fragmented/sp.in` (`lmp -in sp.in -var datafile <final.lmp> -var logtag <tag>`) differ in E_coul only: pm6 9.78154653 vs 9.36447482, y6 10.70694323 vs 10.45488533 kcal/mol |
 | chain length 1, 2, 3, 5 | the same coefficient sets as the whole run of the monomer: 24 atom, 41 bond, 82 angle, 141 dihedral, 22 improper types |
-| mol2 vs pdb input | the same atoms, types, charges, coefficients, bonds, angles and dihedrals; the coordinates and the box agree to the pdb's 3 decimals; 5 of the 36 impropers list their atoms in another order (VMD's order, which harmonic-optimized keeps); the type names start with `PM_` and `IN_`; OpenBabel perceived the pdb's bond orders, the user confirmed them with `--confirm-perceived`, and `prep.json` records `"bond_orders": "perceived"` |
-| `cvff`, `harmonic-converted`, `harmonic-optimized` impropers | `cvff`: LigParGen's impropers, its order and K, d, n, E_imp 0.583999 kcal/mol, as LigParGen's own file at these coordinates; `harmonic-converted`: the same atoms and order, K = 2 K, χ0 = 180°, E_imp 0.585887; `harmonic-optimized`, the custom optimized parametrization (unpublished; reference to follow): VMD's impropers with the centre exchanged with position 1, K = 86.6, or 136.4 when one of the four atoms is O, χ0 = 0, E_imp 2.328495 (LAMMPS run 0 of each `final.lmp`, `references/impropers.md`) |
+| mol2 vs pdb input | the same atoms, types, charges, coefficients, bonds, angles and dihedrals; the coordinates and the box agree to the pdb's 3 decimals; the same 36 impropers in the same order; the type names start with `PM_` and `IN_`; OpenBabel perceived the pdb's bond orders, the user confirmed them with `--confirm-perceived`, and `prep.json` records `"bond_orders": "perceived"` |
+| `cvff`, `harmonic` impropers | the same 36 impropers, in LigParGen's order; `cvff`: LigParGen's K, d = −1, n = 2, E_imp 0.583999 kcal/mol, as LigParGen's own file at these coordinates; `harmonic`: K = 2 K, χ0 = 180°, E_imp 0.585887 (LAMMPS run 0 of each `final.lmp`, `references/impropers.md`) |
 
 ## Bridge radius
 

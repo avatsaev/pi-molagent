@@ -38,7 +38,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'structure-convert'
 from molio.mol2_rows import rows as mol2_rows  # noqa: E402
 from molio import elements  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from ff_steps import IMPROPER_OPTIONS, IMPROPER_OLD  # noqa: E402
+from ff_steps import IMPROPER_OPTIONS  # noqa: E402
 
 SCHEMA = 1
 
@@ -192,11 +192,10 @@ def build_argparser():
                     choices=["CM1A", "CM1A-LBCC"])
     ap.add_argument("--opt", type=int, default=None, choices=[0, 1, 2, 3],
                     help="BOSS optimization level (default 0: single point)")
-    # cvff, LigParGen's own impropers, unless the user names another option
+    # cvff unless the user names harmonic
     ap.add_argument("--improper-style", default=None, choices=list(IMPROPER_OPTIONS),
-                    help="cvff (default: LigParGen's impropers, its order and K, d, n), harmonic-converted "
-                         "(LigParGen's converted to harmonic) or harmonic-optimized (custom optimized "
-                         "parametrization (unpublished; reference to follow))")
+                    help="cvff (default: LigParGen's impropers, K d n) or harmonic (the same impropers, "
+                         "K_h = 2 K, chi0 = 180)")
 
     # Polymer mode. All three are required together; RULE #3 means head and
     # tail have exactly one legitimate source, the user, so there is no
@@ -513,22 +512,20 @@ def is_water(atoms):
 
 
 def improper_sites(mol2):
-    """How many impropers this structure will have.
-
-    An improper needs a central atom with exactly three bonded neighbours, so
-    counting those counts the impropers. Verified against five parameterized
-    molecules: 36, 42, 68, 40 and 76 three-neighbour atoms, and 36, 42, 68, 40
-    and 76 impropers in the finished files -- identical, not merely correlated.
+    """How many impropers this structure will have: LigParGen puts one on every C and N with exactly three bonded
+    neighbours.
 
     Counted on the input rather than the built chain because polymerisation does
     not create such atoms: removing a terminal hydrogen and forming a bond in its
     place leaves the neighbour count where it was.
     """
+    atoms, bonds = mol2_rows(mol2)
+    element = {a["id"]: a["type"].split(".")[0] for a in atoms}
     deg = collections.Counter()
-    for b in mol2_rows(mol2)[1]:
+    for b in bonds:
         deg[b["a"]] += 1
         deg[b["b"]] += 1
-    return sum(1 for a in deg if deg[a] == 3)
+    return sum(1 for a in deg if deg[a] == 3 and element.get(a) in ("C", "N"))
 
 
 def resolve_improper_style(args, n_impropers=None):
@@ -1228,9 +1225,6 @@ def main():
         return carve_main(sys.argv[2:])
     if sys.argv[1:2] == ["redesign"]:
         return redesign_main(sys.argv[2:])
-    for k, a in enumerate(sys.argv):
-        if a == "--improper-style=harmonic" or (a == "--improper-style" and sys.argv[k + 1:k + 2] == ["harmonic"]):
-            die(2, f"ERROR: {IMPROPER_OLD}")
     args = build_argparser().parse_args()
     paths = resolve_skill_paths()
     cfg, cfg_path = load_config()
