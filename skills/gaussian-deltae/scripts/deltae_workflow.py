@@ -46,6 +46,8 @@ JOB_WORDS = [rf"{w}(?:[^a-z0-9_\-].*)?" for w in ("sp", "opt", "optfreq", "freq"
 IOP_WORD = re.compile(r"iop\s*(?:[(=]|$)", re.IGNORECASE)
 # The Geom and Guess words the Freq step of a two-step job replaces with Geom=AllCheck Guess=Read.
 GEOM_GUESS_WORD = re.compile(r"(?:geom|guess)\b", re.IGNORECASE)
+GUESS_NOTE = ("Guess=Read of the source route is left out of every job that writes a new checkpoint, which holds no wavefunction "
+              "to read (Gaussian stops with 'No data on chk file.').")
 IOP_NOTE = ("IOp words in the route: each Opt Freq job is an Opt step and a --Link1-- Freq step on its checkpoint (Geom=AllCheck "
             "Guess=Read) that repeats them, because Gaussian passes no route IOp to the Freq step of Opt Freq.")
 
@@ -139,6 +141,23 @@ def append_unique(route_body: str, keyword: str, pattern: str) -> str:
 
 def has_iop_word(route: str) -> bool:
     return any(IOP_WORD.match(tok) for tok in split_route_tokens(route))
+
+
+def without_guess_read(route: str) -> Tuple[str, bool]:
+    """(the route without the Read option of its Guess word, whether it had one): Guess=Read and Guess(Read) go,
+    Guess=(Read,Mix) becomes Guess=Mix."""
+    out: List[str] = []
+    found = False
+    for tok in split_route_tokens(route):
+        m = re.fullmatch(r"(guess)\s*(?:=\s*)?\(?\s*([^()]*?)\s*\)?", tok, re.IGNORECASE)
+        if m and re.search(r"\bread\b", m.group(2), re.IGNORECASE):
+            found = True
+            rest = [o for o in re.split(r"[,\s]+", m.group(2)) if o and o.lower() != "read"]
+            if rest:
+                out.append(f"{m.group(1)}=" + (rest[0] if len(rest) == 1 else f"({','.join(rest)})"))
+            continue
+        out.append(tok)
+    return " ".join(out), found
 
 
 def freq_step_route(freq_route: str) -> str:
@@ -840,30 +859,40 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     )
     written_files: List[str] = []
 
-    def route_of(job: str, counterpoise_n: Optional[int] = None) -> Tuple[str, str]:
-        return make_route(base_route=base_route, method=args.method, basis=args.basis, job=job, solvent=args.solvent,
-                          scrf_model=args.scrf_model, eps=args.eps, extra_keywords=args.extra_keyword, counterpoise_n=counterpoise_n)
+    # A Guess=Read of the source route reads the source's checkpoint: a job that writes a new one goes without it.
+    route_src = template if template and template.route else complex_mol
+    src_chk = Path(route_src.link0.get("chk", "")).name
+    route_noguess, has_guess_read = without_guess_read(base_route)
+
+    def route_of(job: str, chk: str, counterpoise_n: Optional[int] = None) -> Tuple[str, str]:
+        drop = has_guess_read and Path(chk).name != src_chk
+        if drop and GUESS_NOTE not in notes:
+            notes.append(GUESS_NOTE)
+        return make_route(base_route=route_noguess if drop else base_route, method=args.method, basis=args.basis, job=job,
+                          solvent=args.solvent, scrf_model=args.scrf_model, eps=args.eps, extra_keywords=args.extra_keyword,
+                          counterpoise_n=counterpoise_n)
 
     def job_post(mol: MoleculeData, scrf_post: str) -> str:
         return join_post_sections(split_connectivity(mol.post_text)[0] or tpl_table, shared_post, scrf_post)
 
-    def job_routes(job: str, mol: MoleculeData, context: str) -> Tuple[str, str, Optional[Tuple[str, str]], List[str]]:
-        """(route, blocks, the Freq step (route, blocks) after --Link1-- or None, the job's notes): an Opt Freq job
-        whose route has IOp words is an Opt step and a Freq step on its checkpoint that repeats them."""
-        route, scrf_post = route_of(job)
+    def job_routes(job: str, mol: MoleculeData, context: str, chk: str) -> Tuple[str, str, Optional[Tuple[str, str]], List[str]]:
+        """(route, blocks, the Freq step (route, blocks) after --Link1-- or None, the job's notes) of the job that writes
+        the checkpoint chk: an Opt Freq job whose route has IOp words is an Opt step and a Freq step on its checkpoint
+        that repeats them."""
+        route, scrf_post = route_of(job, chk)
         two_steps = job == "Opt Freq" and has_iop_word(route)
         if two_steps:
-            route, scrf_post = route_of("Opt")
+            route, scrf_post = route_of("Opt", chk)
         route, post = finalize_route_and_post(route, len(mol.atoms), job_post(mol, scrf_post), notes, context)
         if not two_steps:
             return route, post, None, []
-        freq = (freq_step_route(route_of("Freq")[0]), join_post_sections(shared_post, scrf_post))
+        freq = (freq_step_route(route_of("Freq", chk)[0]), join_post_sections(shared_post, scrf_post))
         if IOP_NOTE not in notes:
             notes.append(IOP_NOTE)
         return route, post, freq, [f"Freq is a second job step after --Link1-- on the Opt step's checkpoint: {freq[0]}"]
 
     if args.mode == "counterpoise":
-        cp_route, scrf_post = route_of("SP", len(fragments))
+        cp_route, scrf_post = route_of("SP", f"{base}_counterpoise.chk", len(fragments))
         cp_route, cp_post = finalize_route_and_post(cp_route, len(complex_mol.atoms), job_post(complex_mol, scrf_post), notes, "counterpoise complex")
         out_file = Path(f"{base}_counterpoise.com")
         if args.write:
@@ -877,8 +906,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
     else:
         complex_job = job_from_mode(args.mode, args.thermo, args.freq_fragments_only, "complex")
-        complex_route, complex_post, complex_freq, complex_notes = job_routes(complex_job, complex_mol, "complex job")
         complex_suffix = "complex_sp" if complex_job == "SP" else "complex_opt"
+        complex_route, complex_post, complex_freq, complex_notes = job_routes(complex_job, complex_mol, "complex job", f"{base}_{complex_suffix}.chk")
         out_file = Path(f"{base}_deltaE_{complex_suffix}.com")
         if args.write:
             write_input(out_file, complex_mol, complex_route, f"{base} {complex_job} for DeltaE complex", f"{base}_{complex_suffix}.chk",
@@ -917,8 +946,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
         for spec, fm, factor, frag_job, rep_note in frag_jobs_to_write:
             # a fragment cut from the complex has no connectivity table of its own: geom=connectivity goes
-            frag_route, frag_post, frag_freq, freq_notes = job_routes(frag_job, fm, f"fragment {spec.label}")
             suffix = "sp" if frag_job == "SP" else "opt"
+            frag_route, frag_post, frag_freq, freq_notes = job_routes(frag_job, fm, f"fragment {spec.label}", f"{base}_{spec.label}_{suffix}.chk")
             frag_file = Path(f"{base}_deltaE_{spec.label}_{suffix}.com")
             if args.write:
                 write_input(frag_file, fm, frag_route, f"{base} fragment {spec.label} {frag_job} for DeltaE", f"{base}_{spec.label}_{suffix}.chk",

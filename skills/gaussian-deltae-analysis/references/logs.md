@@ -1,8 +1,8 @@
 # gaussian-deltae-analysis — what is read from a log, and the messages
 
-Source: `scripts/deltae_analysis.py`; every row ran in `test_folder/gaussian-deltae-analysis` (120 cases on made-up
-Gaussian 16 logs of every kind below, 14 of the user's logs and 3 counterpoise logs of Gaussian 16 itself), and its
-readers were compared on the user's 400 logs and Gaussian's 1155 test logs.
+Source: `scripts/deltae_analysis.py`; every row ran in `test_folder/gaussian-deltae-analysis` (122 cases on made-up
+Gaussian 16 logs of every kind below, 14 of the user's logs and 5 logs of Gaussian 16 itself: 3 counterpoise, 2 Opt
+Freq with IOp words), and its readers were compared on the user's 400 logs and Gaussian's 1155 test logs.
 
 ## The values of a log
 
@@ -25,7 +25,10 @@ A two-step log (an `Opt` job, then a `--Link1--` `Freq … Geom=AllCheck Guess=R
 `Opt Freq` job whose route has IOp words) is read as one: the route card is the Opt job's, the electronic energy the
 Freq job's `SCF Done` (at the optimized geometry), the frequencies and thermochemistry the Freq job's, and
 `normal_termination` the last termination line. A Freq job cut without a termination line leaves the Opt job's
-`Normal termination` last: `True`, with `NA` thermochemistry and frequencies.
+`Normal termination` last: `True`, with `NA` thermochemistry and frequencies. An older `Opt Freq` run in one route with
+IOp words ran its Freq step without them (Gaussian's own run: the Freq job's SCF energy −75.3152911703 against the
+Opt's −75.3143544734; the two-step form gives −75.3143544734 in both), so its energy, frequencies and thermochemistry
+are those of the default IOps.
 
 ## Finding the logs
 

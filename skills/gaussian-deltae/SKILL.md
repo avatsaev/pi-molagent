@@ -85,6 +85,7 @@ Writes the inputs of ΔE = E(complex) − Σ factor × E(fragment) and the manif
 | `IOp words in the route: each Opt Freq job is an Opt step and a --Link1-- Freq step …` under `Notes` | report it: the frequencies run with the route's IOp words (a tuned ω), which Gaussian passes to no automatic Freq step |
 | `--eps <e> replaces the SCRF Read block of the <source> (<lines>) …` under `Notes` | report it: those lines (`EpsInf=`, …) are not written |
 | `<file>: left out its ModRedundant lines, which no job here reads: …` under `Notes` | report it: the source was made for a scan or a constrained optimization; these jobs neither scan nor freeze |
+| `Guess=Read of the source route is left out of every job that writes a new checkpoint …` under `Notes` | report it: those jobs start from Gaussian's own guess; the Freq step after `--Link1--` reads the Opt step's checkpoint |
 | `Warning: same-geometry fragment frequencies …`, `Warning: complex-opt-fragment-sp with thermochemistry …`, `Warning: --freq-fragments-only is not sufficient …` | report it; a ΔG/ΔH cycle needs `--mode optimized-fragments --thermo <set>` |
 | `factor: <n>` above 1 | identical optimized fragments share one job; the analysis multiplies its energy |
 

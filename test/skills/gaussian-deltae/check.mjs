@@ -41,6 +41,7 @@ writeFileSync(join(tmp, "cm00.com"), com("#P B3LYP/6-31G(d) Opt", atoms(given)).
 writeFileSync(join(tmp, "isocp.com"), cpcom("0 1 0 1 0 1", ["O(Fragment=1)", "H(Iso=2,Fragment=1)", "H(Fragment=1,Iso=2)", "O(Fragment=2)", "H(Fragment=2)", "H(Fragment=2)"]));
 writeFileSync(join(tmp, "modred.com"), com("#P B3LYP/6-31G(d) Opt=ModRedundant", atoms(given)) + "B 1 4 S 10 0.1\n\n");
 writeFileSync(join(tmp, "gennum.com"), com("#P B3LYP/Gen Opt", atoms(given)) + "1 2 3 4 5 6 0\n6-31G(d)\n****\n\n");
+writeFileSync(join(tmp, "guess.com"), com(`#P wB97XD/6-31G(d) Guess=Read ${IOPS} Opt`, atoms(given)));
 const F = ["--fragment", "A:1-3", "--fragment", "B:4-6"];
 const de = (args) => run("bash", ["-c", `cd "${tmp}" && python3 -B "${S}" "$@"`, "x", ...args]);
 const text = (f) => readFileSync(join(tmp, f), "utf8");
@@ -170,6 +171,17 @@ try {
     assert(r.code === 1 && /^ERROR: the basis set section of gennum\.com gives its atoms by center number \('1 2 3 4 5 6 0'\)/m.test(r.err),
       `exit ${r.code} ${r.err.trim() || r.out.split("\n").filter((l) => /dangling/.test(l)).join(" ")}`);
     assert(!readdirSync(tmp).some((f) => f.startsWith("r6d_")), "files were written");
+  });
+  check("gaussian-deltae-16", "1024: a Guess=Read of the source route is left out of every job that writes a new checkpoint (Gaussian stops on it: No data on chk file.), with a note; the Freq step after --Link1-- keeps its Guess=Read on the Opt step's checkpoint", () => {
+    const r = de(["--complex-input", "guess.com", ...F, "--thermo", "gibbs", "--output-prefix", "r10", "--confirm-fragments", "--write"]);
+    assert(r.code === 0, `exit ${r.code} ${r.err.trim()}`);
+    const steps = text("r10_deltaE_complex_opt.com").split("\n--Link1--\n").map((s) => s.split("\n").find((l) => l.startsWith("#")));
+    assert(steps[0] === `#P wB97XD/6-31G(d) ${IOPS} Opt`, `Opt step: ${steps[0]}`);
+    assert(steps[1] === `#P wB97XD/6-31G(d) ${IOPS} Freq Geom=AllCheck Guess=Read`, `Freq step: ${steps[1]}`);
+    for (const f of ["r10_deltaE_A_sp.com", "r10_deltaE_B_sp.com"]) {
+      assert(route(f) === `#P wB97XD/6-31G(d) ${IOPS} SP`, `${f}: ${route(f)}`);
+    }
+    assert(/Guess=Read of the source route is left out of every job that writes a new checkpoint/.test(r.out), "no note");
   });
 } finally {
   report();
