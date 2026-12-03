@@ -123,12 +123,14 @@ try {
     const c = text("wcg_td_singlets_n30_vertical.com");
     assert(!/^ 1 2 1\.0 3 1\.0$/m.test(c) && /\n0 1\n\nO 0\n6-31G\(d\)/.test(c), c);
   });
-  check("gaussian-tddft-11", "6990: --eps replaces the source's SCRF Read block (Gaussian reads only the first PCM block), so Eps=7 is the one written", () => {
+  check("gaussian-tddft-11", "6990: --eps replaces the source's SCRF Read block (Gaussian reads only the first PCM block), so Eps=7 is the one written, and a note says EpsInf is then Gaussian's default for the route's solvent and how to give it", () => {
     comR("ws.com", "#P B3LYP/6-31G(d) Opt SCRF=(PCM,Read)", "0 1", WAT, ["Eps=5.62\nEpsInf=2.32"]);
     const r = td(["--input-com", "ws.com", "--no-related-output", "--eps", "7.0", ...UV]);
     assert(r.code === 0, `exit ${r.code} ${r.err.trim()}`);
     const c = text("ws_td_singlets_n30_vertical.com");
     assert(/^Eps=7$/m.test(c) && !/Eps=5\.62|EpsInf/.test(c), c);
+    const note = /EpsInf: --eps writes only Eps=7, so EpsInf, the optical dielectric that affects excitation energies, is Gaussian's default for the route's solvent .*a template or source with its own EpsInf line/;
+    assert(note.test(r.out) && note.test(text("ws_excited_state_summary.txt")), `EpsInf note: ${r.out.split("\n").filter((l) => /EpsInf/.test(l)).join(" / ")}`);
   });
   check("gaussian-tddft-12", "844b: a source's ModRedundant lines are left out of a TD input (its Opt is plain), so Gaussian does not read 'B 1 2 F' as the PCM input of --eps", () => {
     comR("wm.com", "#P B3LYP/6-31G(d) Opt=ModRedundant", "0 1", WAT, ["B 1 2 F"]);

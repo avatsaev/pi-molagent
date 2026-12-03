@@ -42,7 +42,10 @@ optimization finished and none of `--method`, `--basis`, `--solvent`, `--scrf-mo
   left out, with a note.
 - Blocks of ModRedundant lines only are left out, with a note (the job written reads none; Gaussian would read them as
   the next section, e.g. the basis or the PCM input). With `--eps` the source's SCRF Read block is left out, with a
-  note: Gaussian reads only the first PCM block.
+  note: Gaussian reads only the first PCM block. `--eps` writes only `Eps=<e>`: a note says that EpsInf, the optical
+  dielectric that affects excitation energies, is then Gaussian's default for the route's solvent (water, as the route
+  names none; gaussian.com/scrf: unspecified parameters default to the solvent's values); EpsInf of its own comes from
+  a template or source with its own EpsInf line in its SCRF Read block, without `--eps`.
 - Charge line: a counterpoise or Guess=Fragment `.com` (`0 1 0 1 0 1`): the whole line when the route written keeps
   Counterpoise= or Guess=Fragment (one pair would make every fragment neutral), else the system's pair, with a note
   (Guess=Fragment becomes Guess=Read in checkpoint mode). Such a route stops on atoms without `Fragment=` numbers (a

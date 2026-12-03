@@ -912,6 +912,11 @@ def build_excited_route(
     body, solvent_notes, read_blocks = apply_solvent_override(body, args.scrf_model, args.solvent, args.eps, args.scrf)
     notes.extend(solvent_notes)
     post_blocks_extra.extend(read_blocks)
+    if read_blocks:
+        notes.append(f"EpsInf: --eps writes only {read_blocks[0]}, so EpsInf, the optical dielectric that affects "
+                     "excitation energies, is Gaussian's default for the route's solvent (water, as the route names "
+                     "none); to give EpsInf, use a template or source with its own EpsInf line in its SCRF Read block, "
+                     "and no --eps.")
 
     # Checkpoint geometry mode.
     if args.oldchk or source.source_kind == "oldchk" or (args.use_checkpoint_if_available and detect_existing_chk(source)):
@@ -1236,6 +1241,7 @@ def is_important_note(note: str) -> bool:
         "left out",
         "--link1--",
         "charge line",
+        "epsinf:",
     ]
     return any(k in low for k in important_keys)
 
