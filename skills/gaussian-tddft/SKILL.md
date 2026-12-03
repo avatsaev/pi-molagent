@@ -41,7 +41,7 @@ Writes one `.com` per excited-state job (and for an adiabatic energy a ground-st
    python3 $MOLAGENT_PKG_ROOT/skills/gaussian-tddft/scripts/excited_state.py <source flags> <flags>
    ```
 
-   Check in `EXCITED-STATE WORKFLOW`: `Charge/mult :` two integers; `Atoms :` above 0 or checkpoint mode; one `- <label>` per job; every `route :` starts with `#P`, has one `TD=(` or `TDA=(` and `NoSymm`; opt and optfreq routes have `Grid=UltraFine` and `XQC`; vertical routes no Opt or Freq; with `--tuned-omega` both IOPs. A wrong route: fix the flags of step 3; a route is never edited by hand.
+   Check in `EXCITED-STATE WORKFLOW`: `Charge/mult :` two integers; `Atoms :` above 0 or checkpoint mode; one `- <label>` per job; every `route :` starts with `#P`, has one `TD=(` or `TDA=(` and `NoSymm`; opt and optfreq routes have `Grid=UltraFine` and `XQC`; vertical routes no Opt or Freq; with `--tuned-omega` both IOPs. An optfreq route with IOp words is the Opt step: its `note   : IOp words in the route: …` names the Freq step written after `--Link1--` (Gaussian passes no route IOp to the Freq step of Opt Freq). Each `note   : Left out …` is a word or block the input cannot carry (`references/jobs.md`, Routes). A wrong route: fix the flags of step 3; a route is never edited by hand.
 5. `ERROR: Source frequency output contains N imaginary frequency/frequencies (most negative <f> cm^-1). …`: ask "The source has N imaginary frequencies (most negative <f> cm^-1); it is not a minimum. (a) fix it with gaussian-fix-imag, re-optimize, re-check, then TDDFT, or (b) go on anyway for a test?" and wait; a → gaussian-fix-imag and stop; b → `--allow-imaginary-source` in every command.
 6. Show every planned label, route and file and ask "These are the excited-state jobs I will write: <list>. Write them?" and wait; no → step 3 with the correction. Files of the same name are replaced: existing `<base>_*.com` → ask "Files from a previous run exist (<names>). Overwrite them?"; no → `--output-prefix <new base>`.
 7. Write; cores and memory the user named go in at once (`--nprocshared <cores> --mem <gb>GB`):
@@ -51,8 +51,8 @@ Writes one `.com` per excited-state job (and for an adiabatic energy a ground-st
    ```
 
    Check one `note   : Wrote Gaussian input: <file>` per job and the summary file. `ERROR: %mem/%nprocshared: give …`: ask "How many cores and how much memory will these Gaussian jobs get? Reply as `<cores> <GB>`." and wait; then step 7 with them.
-8. Check each file: checkpoint mode has `Geom=Check Guess=Read` and no coordinate lines, else one line per atom after the charge and multiplicity; `--eps` an `Eps=` block; `tail -c 2 <file> | od -An -c` prints `\n  \n`.
-9. Report in one message: each file and route; every summary line with `Warning:`, `imaginary`, `B3LYP`, `checkpoint mode`, `adiabatic`, `tuned omega requested`, `No method found`, `No basis found`; that no job ran. Order: a freq job after its opt job; an adiabatic energy needs the GS Opt and the excited-state Opt both finished (E_ad = E(ES opt) − E(GS opt), same level). Next: the user's batch job, gaussian-parse-output (termination; an excited-state Freq with an imaginary mode below −20 cm⁻¹ → gaussian-fix-imag), gaussian-tddft-analysis (spectra, adiabatic energy).
+8. Check each file: checkpoint mode has `Geom=Check Guess=Read` and no coordinate lines, else one line per atom after the charge and multiplicity and no `Geom=Check` or `Guess=Read`; `--eps` one `Eps=` block; a `--Link1--` file: after it the same `%chk`, a route with `Freq`, the IOps and `Geom=AllCheck Guess=Read`, no title or atoms; `tail -c 2 <file> | od -An -c` prints `\n  \n`.
+9. Report in one message: each file and route; every summary line with `Warning:`, `imaginary`, `B3LYP`, `checkpoint mode`, `adiabatic`, `tuned omega requested`, `No method found`, `No basis found`, `Left out`, `--Link1--`, `Charge line`; that no job ran. Order: a freq job after its opt job; an adiabatic energy needs the GS Opt and the excited-state Opt both finished (E_ad = E(ES opt) − E(GS opt), same level). Next: the user's batch job, gaussian-parse-output (termination; an excited-state Freq with an imaginary mode below −20 cm⁻¹ → gaussian-fix-imag), gaussian-tddft-analysis (spectra, adiabatic energy).
 
 ## Results
 
@@ -66,6 +66,8 @@ Writes one `.com` per excited-state job (and for an adiabatic energy a ground-st
 | `ERROR: --oldchk mode requires --template-input or --input-com …` (exit 2) | add `--template-input <com>` |
 | `ERROR: a Z-matrix or a line that is no Cartesian atom: …` (exit 2) | structure-convert to Cartesian coordinates, then step 4 |
 | `ERROR: Route contains standalone Gen/GenECP but no clear Method/Basis token. …` (exit 2) | ask the user for a template with `Method/Gen` or `Method/GenECP` |
+| `ERROR: The route keeps <word>, which needs each atom's Fragment= number, …` (exit 2) | a counterpoise or Guess=Fragment job: `--oldchk <chk> --template-input <com>`, or a `.com` whose atoms are written `O(Fragment=1)` |
+| `ERROR: The route keeps <word>, which reads each fragment's charge and multiplicity; a log gives only …` (exit 2) | add `--template-input <com>` with the whole charge line |
 | `Warning: B3LYP is usually not recommended for long-range charge-transfer excited states …` | relay it; the functional stays the user's choice |
 | `Warning: --output <name> was ignored because multiple excited-state jobs are generated.` | `--output-prefix` |
 | any other `ERROR: <text>` (exit 2) | `references/jobs.md`, Errors |
@@ -91,7 +93,7 @@ Writes one `.com` per excited-state job (and for an adiabatic energy a ground-st
 
 | file | content |
 |---|---|
-| `<base>_<label>.com` | one job: `%OldChk` (checkpoint mode), `%chk=<base>_<label>.chk`, `%mem`, `%nprocshared`, the route, title, charge and multiplicity, the atoms (none in checkpoint mode), the template's blocks, `Eps=` |
+| `<base>_<label>.com` | one job: `%OldChk` (checkpoint mode), `%chk=<base>_<label>.chk`, `%mem`, `%nprocshared`, the route, title, charge and multiplicity (a counterpoise or Guess=Fragment route: the whole line), the atoms (none in checkpoint mode), the template's blocks, `Eps=`; an optfreq job with IOp words: the Opt step, then `--Link1--` and the Freq step on the same `%chk` |
 | `<base>_gs_reference_opt.com` | the ground-state Opt of an adiabatic workflow without a same-level GS reference |
 | `<base>_excited_state_summary.txt` | the source, every job (label, file, theory, family, root, NStates, route) and the important notes |
 | `--json-output <file>` | the source and the jobs |
@@ -109,3 +111,4 @@ Labels: `td_S1_opt`, `tda_T2_freq`, `td_singlets_n30_vertical`, `td_5050_n30_ver
 | change charge or multiplicity for triplets (triplet TDDFT runs from the `0 1` reference) | — |
 | write Gen/GenECP or ECP blocks | `--template-input` from gaussian-input-builder |
 | a Z-matrix source | structure-convert to Cartesian coordinates first |
+| an ONIOM input, or a counterpoise or Guess=Fragment job on a log's geometry | the input by hand, or `--oldchk <chk> --template-input <com>` |

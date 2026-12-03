@@ -1,7 +1,7 @@
 # gaussian-tddft — jobs, routes, names and messages
 
-Source: `scripts/excited_state.py`; every row ran in `test_folder/gaussian-tddft` (133 cases on 25 of the user's logs,
-their .com/.chk files, and small test inputs).
+Source: `scripts/excited_state.py`; every row ran in `test_folder/gaussian-tddft` (187 cases on 27 of the user's logs,
+their .com/.chk files, the user's tuned-omega inputs, and small test inputs).
 
 ## Jobs
 
@@ -30,7 +30,23 @@ optimization finished and none of `--method`, `--basis`, `--solvent`, `--scrf-mo
 - Every TD/TDA route: `NoSymm` (a Symmetry word removed). Opt and optfreq (or `--add-ultrafine`, `--add-xqc`):
   `Integral(Grid=UltraFine)` (other Integral options kept) and `SCF=XQC` (other SCF options kept, QC removed).
 - Checkpoint mode (`--oldchk`, a checkpoint source, or `--use-checkpoint-if-available` with an existing `%chk`):
-  `Geom=Check Guess=Read`, no coordinates.
+  `Geom=Check Guess=Read`, no coordinates. Coordinate mode (any other): the route's Geom=Check, AllCheck, Step and
+  Guess=Read, Checkpoint, TCheck are left out, with a note: the new `%chk` holds nothing to read (Gaussian stops: 'Atom
+  specifications unexpectedly found in input stream', 'No data on chk file').
+- Opt Freq (`--job optfreq`) with IOp words: the Opt step, then `--Link1--` and a Freq step on the same `%chk` (no
+  `%OldChk`), with no title or atoms: the same route words with Freq for Opt and `Geom=AllCheck Guess=Read` for the
+  Geom and Guess words (the IOps, TD option, UltraFine and XQC repeated), and the same blocks but a connectivity table.
+  Gaussian passes no route IOp to the Freq step of Opt Freq (gaussian.com/iop). Without IOp words: `Opt Freq`.
+- Geom=Connectivity stays only with a connectivity table written (a log carries none: else left out, with a note);
+  a source's connectivity table under a route without Geom=Connectivity (checkpoint mode, the GS reference Opt) is
+  left out, with a note.
+- Blocks of ModRedundant lines only are left out, with a note (the job written reads none; Gaussian would read them as
+  the next section, e.g. the basis or the PCM input). With `--eps` the source's SCRF Read block is left out, with a
+  note: Gaussian reads only the first PCM block.
+- Charge line: a counterpoise or Guess=Fragment `.com` (`0 1 0 1 0 1`): the whole line when the route written keeps
+  Counterpoise= or Guess=Fragment (one pair would make every fragment neutral), else the system's pair, with a note
+  (Guess=Fragment becomes Guess=Read in checkpoint mode). Such a route stops on atoms without `Fragment=` numbers (a
+  log's, or a fragment number written after the coordinates) and on a log's pair alone; an ONIOM charge line stops.
 - Solvent: `--scrf` as written (`SCRF=` added when missing); else `--eps` → `SCRF=(<model>,Read)` and an `Eps=<e>`
   block; else `--solvent` → `SCRF=(<model>,Solvent=<name>)`; model IEFPCM; the old SCRF word removed.
 - Duplicate words: the last one kept, IOP words all kept (tuned ω uses two).
@@ -43,7 +59,7 @@ optimization finished and none of `--method`, `--basis`, `--solvent`, `--scrf-mo
 | item | value |
 |---|---|
 | `--optimized-output` | gaussian-parse-output: the last geometry as given (Input, else Z-Matrix, else Standard orientation), the last `Charge = … Multiplicity = …`, the first route as printed, `%chk`/`%mem`/`%nprocshared`, every `Frequencies --` value (any below 0 stops, step 5); with `--template-input` the template's route and blocks, the log's Link 0 over the template's |
-| `--input-com` | the parts of the `.com` (gaussian-input-builder), its atoms by molio with the labels as written (freeze flags understood, a Z-matrix stops); the related `<stem>.log/.out`, `_opt`, `_optfreq` gives the geometry and `%OldChk` |
+| `--input-com` | the parts of the `.com` (gaussian-input-builder; its first job: a later job after `--Link1--` is left out, with a note; a counterpoise or Guess=Fragment charge line with each fragment's pair), its atoms by molio with the labels as written (freeze flags understood, a Z-matrix stops); the related `<stem>.log/.out`, `_opt`, `_optfreq` gives the geometry and `%OldChk` |
 | `--oldchk` | the route, title, charge and multiplicity of `--template-input` or `--input-com`; no atoms |
 | base | `--output-prefix`, else the source stem without `_final_geometry` |
 | files | `<base>_<label>.com`, `%chk=<base>_<label>.chk`; `--output <file>` for a single job |
@@ -59,7 +75,10 @@ optimization finished and none of `--method`, `--basis`, `--solvent`, `--scrf-mo
 | `Optimized output/log not found: <path>`, `Input .com not found: <path>` | the path |
 | `--oldchk mode requires --template-input or --input-com …` | `--template-input <com>` |
 | `Could not find Gaussian route section in <file>` | a Gaussian input with a `#` line |
-| `Could not find charge/multiplicity line in <file>` | the user's input has no `charge multiplicity` line (also a fragment line like `0 1 0 1`) |
+| `Could not find charge/multiplicity line in <file>` | the user's input has no `charge multiplicity` line (or is Geom=AllCheck) |
+| `The route keeps <word>, which needs each atom's Fragment= number, but the atoms written carry none (…)` | `--oldchk <chk> --template-input <com>`, or a `.com` of the geometry with each atom written `O(Fragment=1)` |
+| `The route keeps <word>, which reads each fragment's charge and multiplicity; a log gives only the whole system's: …` | `--template-input <com>` with the whole charge line |
+| `<file>: its charge line '<line>' gives the pairs of the ONIOM layers, …` | write the ONIOM input by hand |
 | `a Z-matrix or a line that is no Cartesian atom: …` | Cartesian coordinates (structure-convert) |
 | `Source frequency output contains N imaginary frequency/frequencies …` | step 5 |
 | `Route contains standalone Gen/GenECP but no clear Method/Basis token. …` | a template with `Method/Gen` |

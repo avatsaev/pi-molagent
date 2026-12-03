@@ -39,8 +39,8 @@ Reports the imaginary modes of a frequency log and writes `<log stem>_imag<f>_<p
    python3 $MOLAGENT_PKG_ROOT/skills/gaussian-fix-imag/scripts/fix_imaginary.py --freq-output <log> --write --details <flags of steps 2-3>
    ```
 
-   Check `Generated displaced Opt Freq input file(s):` and one `- <file>.com`. `ERROR: %mem/%nprocshared: give …`: ask "How many cores and how much memory will this Gaussian job get? Reply as `<cores> <GB>`." and wait; then step 4 with them.
-5. Check the file: `grep -m1 "^#P " <file>` has `Opt` and `Freq`; `grep -c "^%chk=" <file>` is 1; `tail -c 2 <file> | od -An -c` prints `\n  \n`. A wrong file: step 4 again; it is only ever rewritten by step 4 (no Geom=Check, %OldChk, Guess=Read or ChkBasis: the geometry is new).
+   Check `Generated displaced Opt Freq input file(s):` and one `- <file>.com`; report each line under `Notes:` (`Left out …`, `IOp words in the route: …`). `ERROR: %mem/%nprocshared: give …`: ask "How many cores and how much memory will this Gaussian job get? Reply as `<cores> <GB>`." and wait; then step 4 with them.
+5. Check the file: `grep "^#P " <file>` gives one route with `Opt` and `Freq`, or with IOp words two: the Opt step's with `Opt`, then after `--Link1--` the Freq step's with `Freq`, the same IOps and `Geom=AllCheck Guess=Read` (Gaussian passes no route IOp to the Freq step of Opt Freq); `grep -c "^%chk=" <file>` is the number of routes, one name; `tail -c 2 <file> | od -An -c` prints `\n  \n`. A wrong file: step 4 again; it is only ever rewritten by step 4 (the first step has no Geom=Check, %OldChk, Guess=Read or ChkBasis: the geometry is new).
 6. Report: the mode and its frequency, the direction, the file; next the user runs this Opt Freq job and brings back the new log.
 7. The new log, `<n>` = the displaced inputs made so far for this molecule: step 1 on the new log. No imaginary mode → done. Still imaginary and `<n>` 1 → step 4 on the original log with `--direction=-1` (a mode's sign is arbitrary). `<n>` 2 → ask "Both +1 and -1 still leave an imaginary mode of <F> cm^-1. Reply smaller (--max-displacement 0.20), next-mode (--imag-index 2, only with 2 or more significant modes), or stop." and wait; step 4 with that flag. `<n>` 5 → STOP; report every frequency tried. `--direction both` only when the user asks for both at once.
 
@@ -54,6 +54,7 @@ Reports the imaginary modes of a frequency log and writes `<log stem>_imag<f>_<p
 | `Generated displaced Opt Freq input file(s):` (exit 0) | step 5 |
 | `ERROR: %mem/%nprocshared: give --mem and --nprocshared …` (exit 1) | step 4, the question |
 | `ERROR: The route appears to use Gen/GenECP/Read-style external data. …` (exit 1) | step 3 |
+| `ERROR: The route keeps <word>, which needs each atom's Fragment= number, …` (exit 1) | ask "The route has <word> (counterpoise or fragment guess), which this skill cannot write for a displaced geometry. Rerun without it (a plain Opt Freq), or stop?" and wait; without → `--route "<route without the word>"` |
 | `ERROR: Could not determine charge/multiplicity. …` (exit 1) | ask "Charge and multiplicity? Reply as two integers." and wait; `--charge --multiplicity` |
 | `ERROR: --imag-index K is out of range; found N significant imaginary mode(s).` (exit 1) | an index up to N |
 | `ERROR: Could not parse any Gaussian frequency normal modes from the output.` (exit 1) | the log has no frequency job: gaussian-freq |
@@ -76,7 +77,7 @@ Reports the imaginary modes of a frequency log and writes `<log stem>_imag<f>_<p
 
 | file | content |
 |---|---|
-| `<log stem>_imag<f>_<plus|minus>_optfreq.com` (`<f>` with `p` for the point: `_imag86p0_`) | `%chk=<file stem>.chk`, the template's other Link 0 lines, `%mem`, `%nprocshared`; the route as `#P … Opt Freq`; title, charge and multiplicity; the displaced geometry in the frame of the normal modes; the template's blocks; an empty last line |
+| `<log stem>_imag<f>_<plus|minus>_optfreq.com` (`<f>` with `p` for the point: `_imag86p0_`) | `%chk=<file stem>.chk`, the template's other Link 0 lines, `%mem`, `%nprocshared`; the route as `#P … Opt Freq`; title, charge and multiplicity; the displaced geometry in the frame of the normal modes; the template's blocks (no connectivity table); an empty last line. With IOp words: the Opt step, then `--Link1--` and the Freq step on the same `%chk` (`references/fix.md`) |
 
 ## Limits
 
