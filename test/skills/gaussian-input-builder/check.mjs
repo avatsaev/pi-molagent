@@ -63,21 +63,25 @@ try {
     assert(r.code === 0 && r.out.trim() === "iop(3/107=0289700000,3/108=0289700000) opt M062X/6-31g(d) | iop(3/107=0289700000,3/108=0289700000) opt wb97xd/ChkBasis",
       `exit ${r.code} ${r.out}${r.err}`);
   });
-  check("gaussian-input-builder-7", "3c74: a 'q,m' charge line and a counterpoise line of several pairs are read (the system's pair, then the fragments'), and only the first job of an input with --Link1--", () => {
+  check("gaussian-input-builder-7", "3c74: a 'q,m' charge line is read; a line of several pairs (counterpoise, Guess=Fragment, a fragment's spin down as a negative multiplicity) gives the system's pair and the fragments' with fragments=True and stays a coordinate line without; only the first job of an input with --Link1-- is read", () => {
     const atoms = "O 0.0 0.0 0.1173\nH 0.0 0.7572 -0.4692\nH 0.0 -0.7572 -0.4692\n";
-    const comma = join(tmp, "comma.com"), cp = join(tmp, "cp.com"), two = join(tmp, "two.com");
+    const comma = join(tmp, "comma.com"), cp = join(tmp, "cp.com"), gf = join(tmp, "gf.com"), two = join(tmp, "two.com");
     writeFileSync(comma, "#p sp b3lyp/6-31g(d)\n\nwater\n\n0,1\n" + atoms + "\n");
     writeFileSync(cp, "#p sp b3lyp/6-31g(d) counterpoise=2\n\ndimer\n\n0 1 1 2 -1 2\nO(Fragment=1) 0.0 0.0 0.0\nH(Fragment=2) 0.0 0.0 1.0\n\n");
+    writeFileSync(gf, "#p ub3lyp/6-31g(d) guess=fragment=2\n\nafm\n\n0,1,0,7,0,-7\nFe(Fragment=1) 0.0 0.0 0.0\nFe(Fragment=2) 0.0 0.0 2.5\n\n");
     writeFileSync(two, "%chk=w.chk\n#p opt b3lyp/6-31g(d)\n\nwater\n\n0 1\n" + atoms + "\n--Link1--\n%chk=w.chk\n#p freq b3lyp/6-31g(d) geom=allcheck\n\n");
     const code = ["import sys", `sys.path.insert(0, ${JSON.stringify(join(PKG, "skills", "gaussian-input-builder", "scripts"))})`,
       "from gaussian_input import read_gaussian_input as r",
-      "for p in sys.argv[1:]:", "    g = r(p)", "    print(g.charge_mult, g.fragment_pairs, len(g.coordinates), g.post_blocks, g.link1_line)"].join("\n");
-    const res = run("python3", ["-B", "-c", code, comma, cp, two]);
+      "for p, f in zip(sys.argv[1::2], sys.argv[2::2]):", "    g = r(p, fragments=f == '1')",
+      "    print(g.charge_mult, g.fragment_pairs, len(g.coordinates), g.post_blocks, g.link1_line)"].join("\n");
+    const res = run("python3", ["-B", "-c", code, comma, "0", cp, "1", cp, "0", gf, "1", two, "0"]);
     assert(res.code === 0, `exit ${res.code} ${res.err}`);
     const out = res.out.trim().split("\n");
     assert(out[0] === "(0, 1) [] 3 [] None", `'0,1': ${out[0]}`);
-    assert(out[1] === "(0, 1) [(1, 2), (-1, 2)] 2 [] None", `counterpoise: ${out[1]}`);
-    assert(out[2] === "(0, 1) [] 3 [] 10", `--Link1--: ${out[2]}`);
+    assert(out[1] === "(0, 1) [(1, 2), (-1, 2)] 2 [] None", `counterpoise, fragments=True: ${out[1]}`);
+    assert(out[2] === "None [] 3 [] None", `counterpoise, default: ${out[2]}`);
+    assert(out[3] === "(0, 1) [(0, 7), (0, -7)] 2 [] None", `Guess=Fragment with a spin-down fragment: ${out[3]}`);
+    assert(out[4] === "(0, 1) [] 3 [] 10", `--Link1--: ${out[4]}`);
   });
   check("gaussian-input-builder-8", "bc97: a basis/ECP header of several symbols, in any case or with a minus sign ('Pt I Pb 0', 'PT 0', '-C 0') is a basis block; a ModRedundant or connectivity block is not", () => {
     const code = ["import sys", `sys.path.insert(0, ${JSON.stringify(join(PKG, "skills", "gaussian-input-builder", "scripts"))})`,

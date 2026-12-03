@@ -296,7 +296,7 @@ def parse_gaussian_input(path: Path) -> MoleculeData:
     counterpoise line: the system's pair, then the fragments'), the atoms (labels as written; molio's elements) and
     the blocks after them that source_blocks keeps, one blank line apart."""
     try:
-        ginp = read_gaussian_input(path)
+        ginp = read_gaussian_input(path, fragments=True)
     except ValueError:
         raise ValueError(f"No Gaussian route section found in {path}.")
     cm = ginp.charge_mult

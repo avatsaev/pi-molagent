@@ -78,13 +78,14 @@ def split_post_blocks(text: str) -> List[str]:
     return [b.strip() for b in re.split(r"\n\s*\n", text.strip()) if b.strip()]
 
 
-def read_gaussian_input(path: Path) -> GaussianInput:
+def read_gaussian_input(path: Path, fragments: bool = False) -> GaussianInput:
     """The parts of a Gaussian input: Link 0 (keys lower case), route, title, charge and multiplicity, the
     coordinate lines as written and the blocks after them; Geom=AllCheck: no title, charge or coordinates.
     Comment lines ('!') before the route are skipped. Only the first job is read: link1_line is the index in
-    raw_lines of its '--Link1--' line (a second job), None without one. A charge line of several pairs (a
-    counterpoise or Guess=Fragment job) gives charge_mult, the whole system's pair, and fragment_pairs; its numbers
-    may be separated by commas, and an inline '!' comment is no part of it."""
+    raw_lines of its '--Link1--' line (a second job), None without one. The numbers of a charge line may be separated
+    by commas, and an inline '!' comment is no part of it. A charge line of several pairs (a counterpoise or
+    Guess=Fragment job): with fragments, charge_mult is the whole system's pair and fragment_pairs the fragments';
+    without, charge_mult is None and the line stays the first coordinate line, for callers that write one pair."""
     raw = molio.read_text(str(path)).splitlines()
     link1 = next((n for n, ln in enumerate(raw) if LINK1_RE.fullmatch(ln)), None)
     lines = raw if link1 is None else raw[:link1]
@@ -126,7 +127,7 @@ def read_gaussian_input(path: Path) -> GaussianInput:
         i += 1
     if i < len(lines):
         found = charge_pairs(lines[i])
-        if found:
+        if found and (len(found) == 1 or fragments):
             charge_mult, pairs = found[0], found[1:]
             i += 1
     while i < len(lines) and lines[i].strip():
@@ -139,12 +140,13 @@ def read_gaussian_input(path: Path) -> GaussianInput:
 
 def charge_pairs(line: str) -> Optional[List[Tuple[int, int]]]:
     """The (charge, multiplicity) pairs of a charge and multiplicity line, the whole system's first: 'q m', 'q,m', a
-    counterpoise or Guess=Fragment line of several pairs; an inline '!' comment aside. None for any other line."""
+    counterpoise or Guess=Fragment line of several pairs (a fragment's multiplicity may be negative: its spin
+    down); an inline '!' comment aside. None for any other line."""
     text = line.split("!", 1)[0].strip()
     if not re.fullmatch(r"[-+]?\d+(?:\s*,\s*[-+]?\d+|\s+[-+]?\d+)*", text):
         return None
     v = [int(x) for x in re.split(r"\s*,\s*|\s+", text)]
-    if len(v) < 2 or len(v) % 2 or any(m < 1 for m in v[1::2]):
+    if len(v) < 2 or len(v) % 2 or v[1] < 1 or 0 in v[3::2]:
         return None
     return [(v[k], v[k + 1]) for k in range(0, len(v), 2)]
 
