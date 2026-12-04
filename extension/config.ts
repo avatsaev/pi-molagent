@@ -53,6 +53,7 @@ const SlurmSchema = Type.Object(
     default_partition:    Type.Optional(Type.String({ description: "Partition of every job; unset: the job names none and the scheduler's default applies, or the skill stops and names this key" })),
     qos:                  Type.Optional(Type.String()),
     fallback_partitions:  Type.Optional(Type.Array(Type.String())),
+    avoid_partitions:     Type.Optional(Type.Array(Type.String(), { description: "Partitions molagent never sends a job to; a submission that names one is blocked (guard G3c)" })),
     submitter:            Type.Optional(Type.String({ default: "sbatch" })),
     max_walltime_h:       Type.Optional(Type.Number({ description: "The longest walltime this site allows (h); unset: no cap" })),
     request_walltime_h:   Type.Optional(Type.Number({ default: 220 })),
@@ -560,6 +561,20 @@ function validateCrossFields(cfg: Record<string, any>, path: string): string[] {
       `partition "${chosen}" has requires_qos: true but runner.slurm.qos is empty. ` +
       `Set runner.slurm.qos to the QOS your site requires for that partition.`,
     ));
+  }
+
+  // A partition never to use cannot be the default or a fallback one.
+  const avoid: string[] = Array.isArray(slurm.avoid_partitions) ? slurm.avoid_partitions : [];
+  if (chosen && avoid.includes(chosen)) {
+    out.push(at(
+      `runner.slurm.default_partition "${chosen}" is also in runner.slurm.avoid_partitions, so every job ` +
+      `without a partition of its own is blocked. Remove it from one of the two.`,
+    ));
+  }
+  for (const f of Array.isArray(slurm.fallback_partitions) ? slurm.fallback_partitions : []) {
+    if (avoid.includes(f)) {
+      out.push(at(`runner.slurm.fallback_partitions names "${f}", which runner.slurm.avoid_partitions says never to use.`));
+    }
   }
 
   // The chosen account must be one the site knows about.

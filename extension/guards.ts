@@ -21,6 +21,8 @@
  *         G1-G4 are not configurable: they protect correctness, not policy.
  */
 
+import { readFileSync, statSync } from "node:fs";
+import { isAbsolute, resolve } from "node:path";
 import type { MolagentConfig } from "./config.js";
 import type { EnvironmentProbe } from "./env-check.js";
 import { scriptSkill } from "./paths.js";
@@ -32,6 +34,8 @@ export interface GuardContext {
   preflightDone: boolean;
   /** The verdict it returned. FULL and UNPARSEABLE block submission outright. */
   preflightVerdict?: string | null;
+  /** The folder the command runs in: a job script named by a relative path is read from here (G3c). */
+  cwd?: string;
 }
 
 export interface GuardVerdict {
@@ -205,6 +209,151 @@ function checkAccountRequired(cmd: string, ctx: GuardContext): GuardVerdict | nu
   };
 }
 
+// ─── G3c — a partition the user never uses ────────────────────────────────────
+//
+// runner.slurm.avoid_partitions lists partitions molagent must never send a job to (/molagent:init asks it). The
+// partition a submission names is read the way sbatch does: its -p/--partition option, else SBATCH_PARTITION in front
+// of it, else the #SBATCH lines of the job script it submits (a heredoc in the same command, else the file). srun is
+// read by its option only. A comma list names each of its partitions.
+
+/** The simple commands of a shell text, each as its words; heredoc bodies left out, quotes and backslashes read. */
+function shellCommands(text: string): string[][] {
+  const lines: string[] = [];
+  let end: string | null = null;
+  for (const line of text.split("\n")) {
+    if (end !== null) { if (line.replace(/^\t+/, "").trim() === end) end = null; continue; }
+    const m = line.match(/(?<!<)<<(?!<)-?\s*(['"]?)([A-Za-z_][A-Za-z0-9_]*)\1/);
+    if (m) end = m[2];
+    lines.push(line);
+  }
+  const src = lines.join("\n");
+  const out: string[][] = [];
+  let cur: string[] = [], word = "", inWord = false, i = 0;
+  const endWord = () => { if (inWord) cur.push(word); word = ""; inWord = false; };
+  const endCmd = () => { endWord(); if (cur.length) out.push(cur); cur = []; };
+  while (i < src.length) {
+    const c = src[i];
+    if (c === "'") { const j = src.indexOf("'", i + 1); word += src.slice(i + 1, j < 0 ? src.length : j); inWord = true; i = j < 0 ? src.length : j + 1; continue; }
+    if (c === '"') {
+      let j = i + 1;
+      while (j < src.length && src[j] !== '"') { if (src[j] === "\\" && j + 1 < src.length) { word += src[j + 1]; j += 2; continue; } word += src[j]; j++; }
+      inWord = true; i = j + 1; continue;
+    }
+    if (c === "\\" && i + 1 < src.length) { if (src[i + 1] !== "\n") { word += src[i + 1]; inWord = true; } i += 2; continue; }
+    if (c === "#" && !inWord) { const j = src.indexOf("\n", i); i = j < 0 ? src.length : j; continue; }
+    if (c === "\n" || c === ";" || c === "&" || c === "|" || c === "(" || c === ")" || c === "`") { endCmd(); i++; continue; }
+    if (/\s/.test(c)) { endWord(); i++; continue; }
+    word += c; inWord = true; i++;
+  }
+  endCmd();
+  return out;
+}
+
+const SBATCH_FLAGS = new Set(["--exclusive", "--requeue", "--no-requeue", "--parsable", "-H", "--hold", "-W", "--wait",
+  "--test-only", "-O", "--overcommit", "-Q", "--quiet", "-v", "--verbose", "-s", "--oversubscribe", "--spread-job",
+  "--use-min-nodes", "--contiguous", "--ignore-pbs", "-h", "--help", "-V", "--version", "--usage", "-l", "--label",
+  "-u", "--unbuffered", "-k", "--no-kill", "-X", "--disable-status", "-Z", "--no-allocate", "--pty"]);
+
+/** The partitions an option list names, and the first word after the options (the job script of sbatch). */
+function readOptions(words: string[]): { partitions: string[] | null; script: string | null } {
+  let partitions: string[] | null = null;
+  let i = 0;
+  while (i < words.length) {
+    const w = words[i];
+    let val: string | null = null;
+    if (w === "-p" || w === "--partition") { val = words[i + 1] ?? ""; i += 2; }
+    else if (w.startsWith("--partition=")) { val = w.slice("--partition=".length); i += 1; }
+    else if (/^-p./.test(w)) { val = w.slice(2); i += 1; }
+    else if (w === "--") { i += 1; break; }
+    else if (w.startsWith("--")) { i += w.includes("=") || SBATCH_FLAGS.has(w) ? 1 : 2; continue; }
+    else if (/^-[A-Za-z]$/.test(w)) { i += SBATCH_FLAGS.has(w) ? 1 : 2; continue; }
+    else if (/^-[A-Za-z]./.test(w)) { i += 1; continue; }
+    else break;
+    if (val !== null) partitions = val.split(",").map(x => x.trim()).filter(Boolean);
+  }
+  return { partitions, script: i < words.length ? words[i] : null };
+}
+
+/** The partition of the #SBATCH lines of a job script text (the last one wins), read before its first command. */
+function directivePartitions(text: string): string[] | null {
+  let found: string[] | null = null;
+  for (const line of text.split("\n")) {
+    const t = line.trim();
+    if (!t || (t.startsWith("#") && !t.startsWith("#SBATCH"))) continue;
+    if (!t.startsWith("#SBATCH")) {
+      if (/^#!/.test(t)) continue;
+      break;
+    }
+    const words = t.slice("#SBATCH".length).replace(/\s#.*$/, "").trim().split(/\s+/).filter(Boolean);
+    const r = readOptions(words);
+    if (r.partitions) found = r.partitions;
+  }
+  return found;
+}
+
+/** The #SBATCH partition lines of the heredocs of a command text: what a script written in the same command asks. */
+function heredocPartitions(cmd: string): string[] | null {
+  let found: string[] | null = null;
+  for (const m of cmd.matchAll(/^[ \t]*#SBATCH\b(.*)$/gm)) {
+    const r = readOptions(m[1].replace(/\s#.*$/, "").trim().split(/\s+/).filter(Boolean));
+    if (r.partitions) found = r.partitions;
+  }
+  return found;
+}
+
+/** Each partition a submission in this command names, with where it is named. */
+export function submittedPartitions(cmd: string, cwd?: string): { name: string; where: string }[] {
+  const out: { name: string; where: string }[] = [];
+  for (let words of shellCommands(cmd)) {
+    let envPart: string[] | null = null;
+    while (words.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[0])) {
+      if (words[0].startsWith("SBATCH_PARTITION=")) envPart = words[0].slice("SBATCH_PARTITION=".length).split(",").filter(Boolean);
+      words = words.slice(1);
+    }
+    if (words.length >= 3 && /^(ba)?sh$/.test(words[0].split("/").pop() ?? "") && words[1] === "-c") {
+      out.push(...submittedPartitions(words[2], cwd));
+      continue;
+    }
+    const prog = (words[0] ?? "").split("/").pop();
+    if (prog !== "sbatch" && prog !== "srun" && prog !== "salloc") continue;
+    const r = readOptions(words.slice(1));
+    if (r.partitions) { for (const p of r.partitions) out.push({ name: p, where: `the ${prog} option` }); continue; }
+    if (envPart) { for (const p of envPart) out.push({ name: p, where: "SBATCH_PARTITION" }); continue; }
+    if (prog !== "sbatch") continue;
+    const here = heredocPartitions(cmd);
+    if (here) { for (const p of here) out.push({ name: p, where: "an #SBATCH line of this command" }); continue; }
+    if (r.script && !r.script.startsWith("-")) {
+      const file = isAbsolute(r.script) ? r.script : resolve(cwd ?? process.cwd(), r.script);
+      try {
+        if (statSync(file).isFile() && statSync(file).size <= 1024 * 1024) {
+          const fp = directivePartitions(readFileSync(file, "utf8"));
+          if (fp) for (const p of fp) out.push({ name: p, where: `an #SBATCH line of ${r.script}` });
+        }
+      } catch { /* not there yet: nothing to read */ }
+    }
+  }
+  return out;
+}
+
+function checkAvoidedPartition(cmd: string, ctx: GuardContext): GuardVerdict | null {
+  // a looser test than SUBMIT_RE: bash -c 'sbatch …' names sbatch after a quote
+  if (!/\b(sbatch|srun|salloc)\b/.test(cmd)) return null;
+  const avoid = (ctx.cfg.runner?.slurm as any)?.avoid_partitions;
+  if (!Array.isArray(avoid) || avoid.length === 0) return null;
+  const hit = submittedPartitions(cmd, ctx.cwd).find(p => avoid.includes(p.name));
+  if (!hit) return null;
+  const dflt = (ctx.cfg.runner?.slurm as any)?.default_partition;
+  return {
+    guard: "G3c",
+    reason:
+      `This job names the partition "${hit.name}" (${hit.where}), and runner.slurm.avoid_partitions in molagent.json ` +
+      `says never to send a job there (it lists: ${avoid.join(", ")}).\n\n` +
+      `Do not submit it there. Use runner.slurm.default_partition` +
+      `${dflt ? ` (${dflt})` : " (not set)"} or another partition the user allows, and ask the user if none fits. ` +
+      `Do not change runner.slurm.avoid_partitions yourself.`,
+  };
+}
+
 // ─── G4 — polymer HEAD/TAIL ───────────────────────────────────────────────────
 //
 // HEAD and TAIL come from the user. Always. There is no other source, and this
@@ -288,7 +437,7 @@ function checkPolymerHeadTail(cmd: string): GuardVerdict | null {
 // ─── Entry point ──────────────────────────────────────────────────────────────
 
 /**
- * Evaluate G1-G4 against a bash command. G5 (login-node compute) stays in
+ * Evaluate G1-G4 (and G3b, G3c) against a bash command. G5 (login-node compute) stays in
  * index.ts because it is policy-configurable and needs the confirm dialog.
  *
  * Returns the first verdict, or null when the command is allowed.
@@ -297,6 +446,7 @@ export function evaluateGuards(cmd: string, ctx: GuardContext): GuardVerdict | n
   return (
     checkPolymerHeadTail(cmd) ??   // most consequential, and silent — check first
     checkBlockedSkill(cmd, ctx) ??
+    checkAvoidedPartition(cmd, ctx) ??
     checkPreflight(cmd, ctx) ??
     checkAccountRequired(cmd, ctx) ??
     checkPlaceholder(cmd)

@@ -1,17 +1,17 @@
 /**
  * molagent — commands.ts
  *
- * Registers four /molagent:* slash commands (/molagent:onboarding is in onboarding.ts):
+ * Registers three /molagent:* slash commands (/molagent:onboarding is in onboarding.ts, /molagent:init in
+ * init.ts):
  *
  *   /molagent:doctor   — environment status table
- *   /molagent:init     — write a starter molagent.json
  *   /molagent:config   — show / open effective config
  *   /molagent:test     — run a skill smoke-test
  */
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { writeFileSync, existsSync, mkdirSync, readFileSync, mkdtempSync } from "node:fs";
-import { join, dirname } from "node:path";
+import { writeFileSync, existsSync, readFileSync, mkdtempSync } from "node:fs";
+import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { execFileSync } from "node:child_process";
 import type { EnvironmentProbe } from "./env-check.js";
@@ -317,51 +317,6 @@ export function renderValueSources(cfg: MolagentConfig, src: ConfigSources, want
   return out;
 }
 
-// ─── init template ───────────────────────────────────────────────────────────
-
-/** Strip null values so the generated JSON is cleaner. */
-function prune<T extends Record<string, unknown>>(obj: T): Partial<T> {
-  const out: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(obj)) {
-    if (v !== null && v !== undefined) out[k] = v;
-  }
-  return out as Partial<T>;
-}
-
-/**
- * Build a starter config from what was actually MEASURED (§5, R5.2).
- *
- * A value that could not be measured is OMITTED, never written as a placeholder. Writing
- * `"account": "<your-slurm-account>"` makes the key look configured: /molagent:doctor cannot flag it
- * as missing, the injected context renders it as a site fact, and the failure only surfaces when the
- * scheduler rejects the job. An absent key is flagged immediately and cannot be mistaken for an answer.
- *
- * No package default is copied either (walltimes, lammps_defaults, the ligpargen defaults, the
- * login-node policy, the module command): the package's defaults are a layer of their own, and a copy
- * in the user's file would never get a later fix of them. Only what this machine showed is written:
- * the programs found and whether a scheduler answers. `fromOtherFile(key)` is true for a key that another
- * config file than the one being written sets: it is left out (a project's init must not repeat the user's
- * paths or runner.mode: the copy would hide a later change of the user's file in that folder).
- */
-export function buildInitConfig(probe: EnvironmentProbe, fromOtherFile: (key: string) => boolean = () => false): Record<string, unknown> {
-  const slurmAvailable = probe.slurmAvailable;
-  // Each program found here whose main config key is binaries.<name>: its path. apptainer usually lives only on
-  // compute nodes, so a login-node probe that does not find it is no evidence of absence: it is left out and
-  // the doctor asks.
-  const binaries: Record<string, string> = {};
-  for (const t of probe.tools ?? []) {
-    const key = t.fix?.config;
-    if (t.state !== "found" || !t.path || !key?.startsWith("binaries.") || fromOtherFile(key)) continue;
-    binaries[key.slice("binaries.".length)] = t.path;
-  }
-  return {
-    $schema: "https://molagent.dev/schema/v1.json",
-    binaries,
-    ...(fromOtherFile("runner.mode")       ? {} : { runner:  { mode: slurmAvailable ? "slurm" : "local" } }),
-    ...(fromOtherFile("cluster.scheduler") ? {} : { cluster: { scheduler: slurmAvailable ? "slurm" : "none" } }),
-  };
-}
-
 // ─── smoke tests ─────────────────────────────────────────────────────────────
 
 export async function runSmokeTest(
@@ -506,61 +461,6 @@ export function registerCommands(
         { deliverAs: "nextTurn" },
       );
       ctx.ui.notify("Doctor report injected into context ↑", "info");
-    },
-  });
-
-  // ── /molagent:init ────────────────────────────────────────────────────────
-  pi.registerCommand("molagent:init", {
-    description: "Write a starter molagent.json — '--global' for every directory, default is this project's .pi/",
-    getArgumentCompletions: (prefix: string) => {
-      const opts = ["--global", "--project"];
-      const filtered = opts.filter(o => o.startsWith(prefix));
-      return filtered.length > 0 ? filtered.map(v => ({ value: v, label: v })) : null;
-    },
-    handler: async (args, ctx) => {
-      const state = getProbe();
-      const probe = state?.probe ?? (await probeEnvironment({}, pkgRoot));
-
-      // Global writes to the same path loadConfig falls back to, so an
-      // initialized config is actually found from every working directory.
-      const isGlobal = (args ?? "").trim() === "--global";
-
-      let dest: string;
-      if (isGlobal) {
-        dest = userConfigPath(agentDir);
-        mkdirSync(dirname(dest), { recursive: true });
-      } else {
-        const dotPi = join(ctx.cwd, ".pi");
-        if (!existsSync(dotPi)) {
-          mkdirSync(dotPi, { recursive: true });
-        }
-        dest = join(dotPi, "molagent.json");
-      }
-
-      if (existsSync(dest)) {
-        const overwrite = await ctx.ui.confirm(
-          "molagent:init",
-          `${dest} already exists. Overwrite?`,
-        );
-        if (!overwrite) return;
-      }
-
-      const sources: Record<string, Source> = (state as any)?.sources ?? {};
-      const initCfg = buildInitConfig(probe as EnvironmentProbe,
-                                      key => !!sources[key] && sources[key].layer !== "package" && sources[key].file !== dest);
-      // The answers of /molagent:onboarding (profile, sharing) are the user's, not a starter value: an
-      // overwritten global file keeps them.
-      if (isGlobal && existsSync(dest)) {
-        try {
-          const had = JSON.parse(readFileSync(dest, "utf8"));
-          for (const k of ["profile", "sharing"]) if (had && typeof had === "object" && k in had) initCfg[k] = had[k];
-        } catch { /* not plain JSON: nothing to keep */ }
-      }
-      writeFileSync(dest, JSON.stringify(initCfg, null, 2) + "\n", "utf8");
-      const scope = isGlobal
-        ? "the user's file: applies from every directory"
-        : `applies under ${ctx.cwd} only, over the user's file key by key (it hides none of its keys) — use --global to cover every directory`;
-      ctx.ui.notify(`✅ Written to ${dest} (${scope}). Edit to fill in paths, then /reload.`, "info");
     },
   });
 
