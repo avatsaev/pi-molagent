@@ -121,6 +121,15 @@ export function renderDoctorReport(
     lines.push("");
   }
 
+  const leftOut = [...(probe.skillsError ? [probe.skillsError] : []), ...(probe.skillsProblems ?? [])];
+  if (leftOut.length > 0) {
+    lines.push("## Skills left out");
+    lines.push("");
+    lines.push("pi does not load these; fix the SKILL.md each line names.");
+    for (const m of leftOut) lines.push(`- ${m}`);
+    lines.push("");
+  }
+
   if (notReady.length > 0) {
     lines.push("## Skills not ready");
     lines.push("");

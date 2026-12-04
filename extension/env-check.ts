@@ -15,7 +15,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import type { MolagentConfig } from "./config.js";
-import { listSkills } from "../lib/skills_view.mjs";
+import { scanSkills } from "../lib/skills_view.mjs";
 
 export type SkillStatus = "ready" | "partial" | "blocked";
 
@@ -42,6 +42,7 @@ export interface EnvironmentProbe {
   agentsmdPath: string | null;
   probeTimestamp: number;
   skillsError?: string;   // the package's skills could not be listed (listSkills)
+  skillsProblems?: string[];  // skills left out of the package's list, one message each (scanSkills)
 }
 
 // Skills whose scripts go through lib/resolve_ligpargen.sh, which hard-aborts
@@ -205,7 +206,7 @@ export async function probeEnvironment(
 
   // Compute per-skill readiness
   // The programs each skill needs are the ids of `requires` under `metadata` in its SKILL.md
-  // frontmatter, read through listSkills. Keep them honest: a phantom dependency blocks a skill that
+  // frontmatter, read through scanSkills. Keep them honest: a phantom dependency blocks a skill that
   // would have run, and a missing one lets it report ready and then die at submission time. A program
   // reached only inside the batch job is no requirement: Gaussian, for one, is loaded there with
   // `module load <binaries.gaussian_module>`, so resolveBinary("g16") always fails on a login node and a
@@ -213,8 +214,11 @@ export async function probeEnvironment(
   // where its jobs run fine; the doctor checklist reports binaries.gaussian_module instead.
   let requirements: [string, string[]][] = [];
   let skillsError: string | undefined;
+  let skillsProblems: string[] = [];
   try {
-    requirements = listSkills(pkgRoot).map(s => [s.name, s.requires]);
+    const scan = scanSkills(pkgRoot);
+    requirements = scan.skills.map(s => [s.name, s.requires]);
+    skillsProblems = scan.problems;
   } catch (e) {
     skillsError = (e as Error).message;
   }
@@ -249,6 +253,7 @@ export async function probeEnvironment(
     agentsmdPath:   findAgentsMd(pkgRoot),
     probeTimestamp: Date.now(),
     ...(skillsError ? { skillsError } : {}),
+    ...(skillsProblems.length ? { skillsProblems } : {}),
   };
 }
 

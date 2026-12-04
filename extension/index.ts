@@ -33,7 +33,7 @@ import { evaluateGuards, isSubmission } from "./guards.js";
 import { loginGuardActive, judgeLoginCommand, budgetKillNote, BUDGET_MARK } from "./loginguard.js";
 import { runPreflight }      from "./preflight.js";
 import { getPkgRoot, scriptSkill } from "./paths.js";
-import { listSkills, buildView, viewDirFor } from "../lib/skills_view.mjs";
+import { listSkills, scanSkills, buildView, viewDirFor } from "../lib/skills_view.mjs";
 import { createJobWatch }    from "./jobwatch.js";
 import type { JobWatch }      from "./jobwatch.js";
 
@@ -68,6 +68,14 @@ export default function molagentExtension(pi: ExtensionAPI) {
   let skillNames: string[] = [];
   try { skillNames = listSkills(pkgRoot).map(s => s.name); } catch { /* reported at session start */ }
   let skillsView: string | null = null;
+  // Messages already shown this process: the view, the probe and resources_discover read the same
+  // skills, so a SKILL.md left out is said once.
+  const told = new Set<string>();
+  const tell = (ctx: any, m: string, level: "error" | "warning" = "error") => {
+    if (told.has(m) || !ctx?.ui) return;
+    told.add(m);
+    ctx.ui.notify(m, level);
+  };
 
   // Session-scoped state (reset on every session_start)
   let sessionState: {
@@ -88,6 +96,7 @@ export default function molagentExtension(pi: ExtensionAPI) {
   pi.on("session_start", async (_event, ctx) => {
     // Reset state
     sessionState = null;
+    told.clear();
 
     const { config: cfg, sourceFile, warnings, userConfig } = await loadConfig(ctx.cwd, agentDir);
 
@@ -121,6 +130,7 @@ export default function molagentExtension(pi: ExtensionAPI) {
       skillNames = listSkills(pkgRoot).map(s => s.name);
       process.env.MOLAGENT_SKILLS = view;
       skillsView = view;
+      for (const p of built.problems) tell(ctx, `molagent: skill left out: ${p}`);
       if (built.foreign.length > 0) {
         ctx.ui.notify(`molagent: ${view} holds entries that are no skill link, left alone: ${built.foreign.join(", ")}`, "warning");
       }
@@ -128,7 +138,8 @@ export default function molagentExtension(pi: ExtensionAPI) {
       delete process.env.MOLAGENT_SKILLS;
       ctx.ui.notify(`molagent: the skill view could not be made (${e?.message ?? e}); scripts find other skills in their own package.`, "error");
     }
-    if (probe.skillsError) ctx.ui.notify(`molagent: ${probe.skillsError}`, "error");
+    if (probe.skillsError) tell(ctx, `molagent: ${probe.skillsError}`);
+    for (const p of probe.skillsProblems ?? []) tell(ctx, `molagent: skill left out: ${p}`);
 
     // Handle MOLAGENT_PROFILE: read examples/about.<profile>.md so we can
     // append it to the system prompt in before_agent_start.
@@ -165,9 +176,11 @@ export default function molagentExtension(pi: ExtensionAPI) {
   // skills). Read from packs/ itself, so it does not depend on the view.
   pi.on("resources_discover", async (_event, ctx) => {
     try {
-      return { skillPaths: listSkills(pkgRoot).map(s => s.dir) };
+      const { skills, problems } = scanSkills(pkgRoot);
+      for (const p of problems) tell(ctx, `molagent: skill left out: ${p}`);
+      return { skillPaths: skills.map(s => s.dir) };
     } catch (e: any) {
-      if (ctx?.hasUI) ctx.ui.notify(`molagent: no skills loaded: ${e?.message ?? e}`, "error");
+      tell(ctx, `molagent: no skills loaded: ${e?.message ?? e}`);
       return {};
     }
   });

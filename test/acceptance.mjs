@@ -15,7 +15,7 @@
  * directory as .mts with rewritten imports, then imports from there.
  */
 
-import { mkdtempSync, mkdirSync, copyFileSync, writeFileSync, readFileSync, readdirSync, cpSync, rmSync, existsSync } from "node:fs";
+import { mkdtempSync, mkdirSync, copyFileSync, writeFileSync, readFileSync, readdirSync, cpSync, rmSync, existsSync, symlinkSync, chmodSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -1534,6 +1534,93 @@ check("A44", "routing that the model gets wrong is in the injected block", () =>
     }
     return `${ours.length} skill command forms watched (both ids each); 3 other commands not`;
   });
+}
+
+// ─── the extension itself, in a package of the test's making ─────────────────
+// extPackage(skills) writes a package: packs/<path>/SKILL.md for each [path, frontmatter name] (name null:
+// no SKILL.md), lib/ copied from this package, extension/ mirrored as .mts. extSession(pkg, agentDir) loads
+// its index.mts with a stand-in pi, runs session_start and gives emit(event) and the notes shown. The
+// variables the extension sets are put back by restore().
+function extPackage(skills) {
+  const root = mkdtempSync(join(tmpdir(), "molagent-ext-"));
+  cpSync(join(PKG, "lib"), join(root, "lib"), { recursive: true });
+  mkdirSync(join(root, "extension"));
+  for (const f of readdirSync(join(PKG, "extension")).filter(f => f.endsWith(".ts"))) {
+    writeFileSync(join(root, "extension", f.replace(/\.ts$/, ".mts")),
+      readFileSync(join(PKG, "extension", f), "utf8").replace(/from "\.\/([a-z-]+)\.js"/g, 'from "./$1.mts"'));
+  }
+  symlinkSync(join(PKG, "node_modules"), join(root, "node_modules"));
+  for (const [path, name] of skills) {
+    mkdirSync(join(root, "packs", path, "scripts"), { recursive: true });
+    if (name !== null) writeFileSync(join(root, "packs", path, "SKILL.md"), `---\nname: ${name}\ndescription: a test skill\n---\n\nBody.\n`);
+  }
+  return root;
+}
+const EXT_ENV = ["MOLAGENT_PKG_ROOT", "MOLAGENT_SKILLS", "MOLAGENT_EFFECTIVE_CONFIG", "PI_CODING_AGENT_DIR", "TMPDIR"];
+async function extSession(pkg, agentDir, { argv = null } = {}) {
+  const saved = Object.fromEntries(EXT_ENV.map(k => [k, process.env[k]]));
+  const savedArgv = process.argv;
+  process.env.PI_CODING_AGENT_DIR = agentDir;
+  if (argv) process.argv = argv;
+  const restore = () => {
+    for (const [k, v] of Object.entries(saved)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+    process.argv = savedArgv;
+  };
+  const handlers = {}, notes = [];
+  const pi = new Proxy({ on(ev, fn) { (handlers[ev] ??= []).push(fn); } }, { get: (t, k) => (k in t ? t[k] : () => {}) });
+  const ctx = { cwd: pkg, hasUI: true,
+                ui: new Proxy({ notify: (m, level) => notes.push(`${level}: ${m}`) }, { get: (t, k) => (k in t ? t[k] : () => {}) }) };
+  const emit = async (ev, event = {}) => { let r; for (const h of handlers[ev] ?? []) r = await h(event, ctx); return r; };
+  try {
+    const mod = await import(pathToFileURL(join(pkg, "extension", "index.mts")).href);
+    mod.default(pi);
+    await emit("session_start", { type: "session_start" });
+  } catch (e) { restore(); throw e; }
+  return { emit, notes, env: { ...process.env }, restore };
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// A49 — one bad SKILL.md leaves the others loaded
+// ─────────────────────────────────────────────────────────────────────────────
+{
+  const { scanSkills, buildView } = await import(pathToFileURL(join(PKG, "lib", "skills_view.mjs")).href);
+  const pkg = extPackage([["a/b/good-one", "good-one"], ["a/b/quoted-s", "'quoted-s'"], ["a/b/quoted-d", '"quoted-d"'],
+                          ["a/b/wrong", "other"], ["a/c/good-one", "good-one"], ["a/b/no-md", null]]);
+  const agent = mkdtempSync(join(tmpdir(), "molagent-agent-"));
+  let res = null, notes = [], err = null;
+  try {
+    const s = await extSession(pkg, agent);
+    try { res = await s.emit("resources_discover", { type: "resources_discover", cwd: pkg, reason: "startup" }); notes = s.notes; }
+    finally { s.restore(); }
+  } catch (e) { err = e; }
+  check("A49", "a SKILL.md whose name is wrong or taken is left out with a message; the other skills load", () => {
+    assert(!err, `the extension failed: ${err?.message}`);
+    const scan = scanSkills(pkg);
+    assert(scan.skills.map(x => x.name).join(",") === "good-one,quoted-d,quoted-s", `skills: ${scan.skills.map(x => x.name)}`);
+    assert(scan.skills.find(x => x.name === "good-one").dir === join(pkg, "packs", "a", "b", "good-one"),
+           "of two skills named good-one, the first in path order did not stay");
+    assert(scan.problems.length === 2 && /wrong\/SKILL\.md: name "other" is not the folder name "wrong"; left out/.test(scan.problems.join("\n")) &&
+           /two skills named good-one: .*a\/b\/good-one stays, .*a\/c\/good-one is left out/.test(scan.problems.join("\n")),
+           `problems: ${scan.problems.join(" | ")}`);
+    assert(res && Array.isArray(res.skillPaths) && res.skillPaths.length === 3, `resources_discover: ${JSON.stringify(res)}`);
+    const shown = notes.filter(n => /skill left out/.test(n));
+    assert(shown.length === 2, `notes: ${notes.join(" | ")}`);
+    const v = buildView(join(mkdtempSync(join(tmpdir(), "molagent-v-")), "v"), pkg);
+    assert(v.links === 3 && v.problems.length === 2, `view: ${v.links} links, ${v.problems.length} problems`);
+    return "3 of 5 SKILL.md load (quoted names read as YAML); 2 left out, each said once at start; the view has 3 links";
+  });
+  // env-check and the doctor carry the same messages
+  const cfgNone = (await withConfig(null)).config;
+  const probe = await probeEnvironment(cfgNone, pkg);
+  check("A49b", "env-check and the doctor list the skills left out", () => {
+    assert((probe.skillsProblems ?? []).length === 2, `probe.skillsProblems: ${JSON.stringify(probe.skillsProblems)}`);
+    assert(probe.skills.length === 3, `probe skills: ${probe.skills.length}`);
+    const doc = String(renderDoctorReport(cfgNone, probe, null, pkg, {}, agent));
+    assert(/## Skills left out/.test(doc) && doc.includes(probe.skillsProblems[0]) && doc.includes(probe.skillsProblems[1]),
+           "the doctor does not list them");
+    return "probe: 3 skills, 2 messages; doctor: a 'Skills left out' section with both";
+  });
+  rmSync(pkg, { recursive: true, force: true }); rmSync(agent, { recursive: true, force: true });
 }
 
 // ─── report ──────────────────────────────────────────────────────────────────
