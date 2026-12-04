@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """skill_feedback.py -- each user's own log of problems with skills.
 
-<log> is $MOLAGENT_FEEDBACK_DIR, else ~/.pi/agent/skill-feedback. One file per problem, fixed fields, one
+<log> is $MOLAGENT_FEEDBACK_DIR, else <agent folder>/skill-feedback, the agent folder being $PI_CODING_AGENT_DIR,
+else ~/.pi/agent. One file per problem, fixed fields, one
 "key: value" per line: <log>/<skill>/open/<id>.md while the problem is open, <log>/<skill>/done/<id>.md once it
 is closed. A command that changes a record rewrites only the lines of the fields it sets and keeps every other
 line where it stands. Ideas are lines of <log>/<skill>/ideas.md. After every change the script rewrites
@@ -32,6 +33,7 @@ Prints STATE=... lines. Exit 0 done, 2 usage error, 3 duplicate, 4 id not found,
 import argparse
 import datetime
 import errno
+import glob
 import getpass
 import hashlib
 import io
@@ -42,6 +44,15 @@ import secrets
 import subprocess
 import sys
 import time
+
+import os as _os, sys as _sys  # molagent lib/: the first folder above this file that holds lib/molagent_paths.py, else $MOLAGENT_PKG_ROOT
+_up = _os.path.dirname(_os.path.realpath(__file__))
+while _os.path.dirname(_up) != _up and not _os.path.isfile(_os.path.join(_up, "lib", "molagent_paths.py")):
+    _up = _os.path.dirname(_up)
+_sys.path.insert(0, _os.path.join(_up if _os.path.isfile(_os.path.join(_up, "lib", "molagent_paths.py"))
+                                  else _os.environ.get("MOLAGENT_PKG_ROOT", ""), "lib"))
+from molagent_paths import skill_dir  # noqa: E402
+import molagent_paths  # noqa: E402
 
 try:
     import fcntl
@@ -54,7 +65,7 @@ TYPES = ["bug", "wrong", "unclear", "missing", "workaround"]
 FOUND = ["use", "test"]
 PLACES = {"open": "open", "done": "closed"}  # folder of a record: its status
 REASONS = ["not-a-problem", "duplicate"]
-PKG = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+PKG = str(molagent_paths.PKG)  # the package that holds the lib/ found above
 FIXES = "FIXES.md"
 FIX_HEADER = ["fix", "date", "skill", "problem ids", "error removed", "change"]
 FIXES_HEAD = ("# Fixes\n\nOne row per fix of logged problems, written by `skill_feedback.py fixed`. After an update, "
@@ -81,8 +92,13 @@ class Usage(Exception):
     pass
 
 
+def agent_dir():
+    """pi's agent folder: $PI_CODING_AGENT_DIR with ~ expanded, else ~/.pi/agent."""
+    return os.path.expanduser(os.environ.get("PI_CODING_AGENT_DIR") or "~/.pi/agent")
+
+
 def log_dir():
-    return os.path.expanduser(os.environ.get("MOLAGENT_FEEDBACK_DIR") or "~/.pi/agent/skill-feedback")
+    return os.path.expanduser(os.environ.get("MOLAGENT_FEEDBACK_DIR") or os.path.join(agent_dir(), "skill-feedback"))
 
 
 LOCK = {"fd": None, "path": None, "error": None, "write": True}
@@ -430,7 +446,12 @@ def new_id(taken):
 
 
 def skill_exists(pkg, skill):
-    return os.path.isfile(os.path.join(pkg, "skills", skill, "SKILL.md"))
+    """The resolver's rule (lib/molagent_paths.py): $MOLAGENT_SKILLS/<skill>, else the one
+    packs/<field>/<pack>/<skill> of pkg."""
+    view = os.environ.get("MOLAGENT_SKILLS")
+    if view and os.path.isfile(os.path.join(view, skill, "SKILL.md")):
+        return True
+    return len(glob.glob(os.path.join(glob.escape(pkg), "packs", "*", "*", glob.escape(skill), "SKILL.md"))) == 1
 
 
 # ---------------- FIXES.md and sweep ----------------
@@ -481,9 +502,18 @@ def seen_with_fix(pkg, row, rec):
     return rec.get("last", "")[:10] > row["date"]
 
 
+# a file of a skill, named before the move (skills/<name>/<rest>) or after it (packs/<field>/<pack>/<name>/<rest>):
+# read as <name>/<rest>, the same file
+SKILL_FILE = re.compile(r"(?:\bskills|\bpacks/[\w-]+/[\w-]+)/([a-z0-9]+(?:-[a-z0-9]+)*)/")
+
+
+def same_files(text):
+    return SKILL_FILE.sub(r"\1/", text)
+
+
 def hits(row, rec):
     return rec["id"] in row["ids"] or bool(
-        row["error"] and rec.get("error") and row["error"].lower() in rec["error"].lower())
+        row["error"] and rec.get("error") and same_files(row["error"].lower()) in same_files(rec["error"].lower()))
 
 
 def fix_for(pkg, rec):

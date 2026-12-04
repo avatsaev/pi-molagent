@@ -24,7 +24,7 @@ Writes `<output>`: the molecules of `<input>` listed in `<mols>`, with atom ids 
 1. List the molecules of `<input>`: each run of consecutive molecule ids with the same atom count and formula, with their charge, then the atom total, the image flags, the Velocities section and a tilted box.
 
    ```bash
-   python3 $MOLAGENT_PKG_ROOT/skills/extract-molecules/scripts/extract.py list "<input>"
+   python3 $MOLAGENT_SKILLS/extract-molecules/scripts/extract.py list "<input>"
    ```
 
    The user gave explicit ids: use them. Otherwise show the list and ask "Which molecule ids should I extract? Give a comma-separated list in the order you want them numbered 1..K (e.g. `2,3,6,7,10`)." and wait. Each id must be in the list, each once; otherwise show the list and ask again. Then act on the last line:
@@ -39,14 +39,14 @@ Writes `<output>`: the molecules of `<input>` listed in `<mols>`, with atom ids 
 2. Make the molecules whole and give them image flags with wrap-unwrap, then use `<unwrapped>` as `<input>` from step 1 on:
 
    ```bash
-   python3 $MOLAGENT_PKG_ROOT/skills/wrap-unwrap/scripts/unwrap.py "<input>" -o "<unwrapped>"
+   python3 $MOLAGENT_SKILLS/wrap-unwrap/scripts/unwrap.py "<input>" -o "<unwrapped>"
    ```
 
    `UNWRAP done:` (exit 0): step 1 with `<unwrapped>`. Any other line: act as the Results of wrap-unwrap say.
 3. Extract. Add `--net-charge <net_charge>` or `--min-h-charge <value>` only after the user answered the NEED question that names it (Results).
 
    ```bash
-   python3 $MOLAGENT_PKG_ROOT/skills/extract-molecules/scripts/extract.py "<input>" -m "<mols>" -o "<output>"
+   python3 $MOLAGENT_SKILLS/extract-molecules/scripts/extract.py "<input>" -m "<mols>" -o "<output>"
    ```
 
    The command reads no config and needs no batch job. Check `EXTRACT done:`, the line `renumbered: atoms 1..<N>, mols 1..<K>` with `<K>` the number of ids in `<mols>`, and `VERDICT=PASS` at the end of the charge check (`CHARGE CHECK` …): every molecule and the selection add up to a whole number, the selection to `<net_charge>`, H positive, O and F negative. Go to step 4.
@@ -62,7 +62,7 @@ Writes `<output>`: the molecules of `<input>` listed in `<mols>`, with atom ids 
 5. Check the energy against LAMMPS's own extraction before `<output>` goes into a production run; the user says the file is only for viewing: skip this step. No `<lammps_input>`: ask the user "I need a LAMMPS input script (pair/bond/angle/dihedral/improper styles) to verify the extraction. Provide the path, or answer `skip` to accept the file without the energy check." and wait for a path or `skip`. Then:
 
    ```bash
-   python3 $MOLAGENT_PKG_ROOT/skills/extract-molecules/scripts/extract.py check "<input>" "<output>" -m "<mols>" --lammps-input "<lammps_input>" --dir "<check_dir>"
+   python3 $MOLAGENT_SKILLS/extract-molecules/scripts/extract.py check "<input>" "<output>" -m "<mols>" --lammps-input "<lammps_input>" --dir "<check_dir>"
    ```
 
    It waits for its batch job (`runner.mode` `slurm`) or runs in the shell (`local`), then prints each energy term of both and `ENERGY CHECK: …`.

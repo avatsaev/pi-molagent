@@ -32,7 +32,7 @@ Writes `<title>.com` (and with `--json` `<title>.step2_decision.json`) in `<work
 3. Preview, nothing written:
 
    ```bash
-   python3 $MOLAGENT_PKG_ROOT/skills/gaussian-input-builder/scripts/prepare_input.py --input <structure> <flags> --out-dir <workdir>
+   python3 $MOLAGENT_SKILLS/gaussian-input-builder/scripts/prepare_input.py --input <structure> <flags> --out-dir <workdir>
    ```
 
    SMILES: `--smiles "<smiles>" --name <name>` in place of `--input`. Check `STEP 1 VALIDATION SUMMARY` with `Status : PASS` or `WARNING` and a route line starting with `#` in the preview.

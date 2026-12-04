@@ -36,8 +36,13 @@ OUTDIR=$(cd -- "$OUTDIR" 2>/dev/null && pwd) || {
 PREPD="$OUTDIR/prepared"; LOGS="$OUTDIR/logs"
 SCRIPTS="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)" || {
     echo "ERROR: cannot resolve the skill's script directory." >&2; exit 5; }
-SKILLS_ROOT="$(cd -- "$SCRIPTS/../.." && pwd)" || {
-    echo "ERROR: the skill package is not reachable from $(hostname): $SCRIPTS/../.." >&2
+# molagent lib/: the first folder above this script that holds lib/molagent_paths.py, else $MOLAGENT_PKG_ROOT
+_up=$(cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+while [ -n "$_up" ] && [ "$_up" != / ] && [ ! -f "$_up/lib/molagent_paths.py" ]; do _up=$(dirname -- "$_up"); done
+[ -f "$_up/lib/molagent_paths.py" ] || _up=${MOLAGENT_PKG_ROOT:-}
+. "$_up/lib/molagent_paths.sh" || true
+CONVERT=$(molagent_skill_dir structure-convert) || {
+    echo "ERROR: the skill package is not reachable from $(hostname)." >&2
     exit 5; }
 LIGPAR="$SCRIPTS"
 mkdir -p "$PREPD" "$LOGS" || { echo "ERROR: cannot write into $OUTDIR" >&2; exit 2; }
@@ -79,7 +84,7 @@ echo "format: $EXT   bond orders: $ORDERS"
 
 # A format without positions (structure-convert's list: SMILES, InChI, ...) has no 3D coordinates
 # and no hydrogens; every later step works on the 3D structure with all its hydrogens.
-NOPOS=$(python3 - "$SKILLS_ROOT/structure-convert/scripts" <<'PY'
+NOPOS=$(python3 - "$CONVERT/scripts" <<'PY'
 import sys
 sys.path.insert(0, sys.argv[1])
 import convert
@@ -112,7 +117,7 @@ c = json.load(open(sys.argv[1])); c.setdefault("runner", {})["mode"] = "local"
 json.dump(c, open(sys.argv[2], "w"), indent=2)
 PY
     MOLAGENT_EFFECTIVE_CONFIG="$PREPD/config.local.json" \
-        python3 "$SKILLS_ROOT/structure-convert/scripts/convert.py" "$IN" "$MOL2" --bonds "$BONDS" \
+        python3 "$CONVERT/scripts/convert.py" "$IN" "$MOL2" --bonds "$BONDS" \
         > "$LOGS/convert.log" 2>&1
     rc=$?
     sed 's/^/      /' "$LOGS/convert.log"
@@ -126,7 +131,7 @@ PY
     CONVERTED=yes
 fi
 
-read -r NATOMS NHEAVY NH <<<"$(python3 - "$SKILLS_ROOT/structure-convert/scripts" "$MOL2" <<'PY'
+read -r NATOMS NHEAVY NH <<<"$(python3 - "$CONVERT/scripts" "$MOL2" <<'PY'
 import sys
 sys.path.insert(0, sys.argv[1])
 from molio.mol2_rows import rows

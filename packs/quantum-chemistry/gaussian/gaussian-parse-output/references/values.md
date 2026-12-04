@@ -51,7 +51,7 @@ An explicit `--*-output` path is taken from the working directory.
 
 ## For other skills
 
-`import parse_output` (`sys.path.insert(0, "$MOLAGENT_PKG_ROOT/skills/gaussian-parse-output/scripts")`):
+`import parse_output` (`sys.path.insert(0, "$MOLAGENT_SKILLS/gaussian-parse-output/scripts")`):
 
 | function | gives |
 |---|---|

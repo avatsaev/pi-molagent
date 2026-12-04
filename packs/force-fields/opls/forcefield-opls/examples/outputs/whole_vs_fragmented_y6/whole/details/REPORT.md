@@ -8,7 +8,7 @@ Generated 2026-12-03 22:31 UTC by the `forcefield-opls` skill.
 
 | | |
 |---|---|
-| input | `$MOLAGENT_PKG_ROOT/skills/forcefield-opls/examples/inputs/y6.mol2` |
+| input | `$MOLAGENT_SKILLS/forcefield-opls/examples/inputs/y6.mol2` |
 | input size | 187 atoms (101 heavy), C82H86F4N8O2S5 |
 | input sha256 | `46985fafc22926a4…` |
 | mode | AS-IS — the input file was parameterized exactly as given |

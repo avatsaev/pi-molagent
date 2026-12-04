@@ -24,6 +24,14 @@ import sys
 import time
 from copy import deepcopy
 
+import os as _os, sys as _sys  # molagent lib/: the first folder above this file that holds lib/molagent_paths.py, else $MOLAGENT_PKG_ROOT
+_up = _os.path.dirname(_os.path.realpath(__file__))
+while _os.path.dirname(_up) != _up and not _os.path.isfile(_os.path.join(_up, "lib", "molagent_paths.py")):
+    _up = _os.path.dirname(_up)
+_sys.path.insert(0, _os.path.join(_up if _os.path.isfile(_os.path.join(_up, "lib", "molagent_paths.py"))
+                                  else _os.environ.get("MOLAGENT_PKG_ROOT", ""), "lib"))
+from molagent_paths import skill_dir  # noqa: E402
+
 import numpy as np
 
 from pack_io import read_frames, with_data_styles, write_single
@@ -418,8 +426,6 @@ def autodetect_lammps_cmd(n_tasks=None):
     `runner.local.mpirun -np <n_tasks>` when n_tasks > 1 (default
     $SLURM_NTASKS, else 1). None when neither is found.
     """
-    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                                    '..', '..', '..', 'lib'))
     import molagent_config
     try:
         cfg = molagent_config.config()

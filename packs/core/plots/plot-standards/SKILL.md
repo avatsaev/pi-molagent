@@ -55,7 +55,7 @@ Builds `figures_standard/<plot_name>/` (`<plot_name>.py`, `data.csv`, `info.txt`
    mkdir -p figures_standard/_templates figures_standard/all_plots
    ```
 
-   4.2 Copy the `rebuild_all.py` pattern, `cp "$MOLAGENT_PKG_ROOT/skills/plot-standards/scripts/rebuild_all_template.py" figures_standard/rebuild_all.py`, and fill the lines `references/rebuild_all.md` names; `<python> -m py_compile figures_standard/rebuild_all.py` exits 0 before the file runs. 4.3 For each figure copy the template, `cp "$MOLAGENT_PKG_ROOT/skills/plot-standards/scripts/plot_template.py" figures_standard/_templates/<plot_name>.py`, and fill the lines `references/template.md` names, by the rules of `references/figure_rules.md`. 4.4 Render everything:
+   4.2 Copy the `rebuild_all.py` pattern, `cp "$MOLAGENT_SKILLS/plot-standards/scripts/rebuild_all_template.py" figures_standard/rebuild_all.py`, and fill the lines `references/rebuild_all.md` names; `<python> -m py_compile figures_standard/rebuild_all.py` exits 0 before the file runs. 4.3 For each figure copy the template, `cp "$MOLAGENT_SKILLS/plot-standards/scripts/plot_template.py" figures_standard/_templates/<plot_name>.py`, and fill the lines `references/template.md` names, by the rules of `references/figure_rules.md`. 4.4 Render everything:
 
    ```bash
    <python> figures_standard/rebuild_all.py

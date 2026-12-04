@@ -30,14 +30,14 @@ Writes `<molecule>_cation_opt.com` and `<molecule>_anion_opt.com` from the optim
 2. A scan point is no minimum of the neutral: take the scan's lowest point, then an unconstrained neutral optimization at the scan's level:
 
    ```bash
-   python3 $MOLAGENT_PKG_ROOT/skills/gaussian-scan-analysis/scripts/scan_analysis.py --log <scan_log> --extract-geometry min --output-prefix <molecule>
+   python3 $MOLAGENT_SKILLS/gaussian-scan-analysis/scripts/scan_analysis.py --log <scan_log> --extract-geometry min --output-prefix <molecule>
    ```
 
    `<molecule>_minimum.xyz` goes to gaussian-input-builder as an Opt with the scan route's method, basis, IOPs and solvent; the user runs it; its log is `<neutral_log>` of step 1.
 3. Write the ion inputs; cores and memory the user named go in at once (`--nprocshared <cores> --mem <gb>GB`):
 
    ```bash
-   python3 $MOLAGENT_PKG_ROOT/skills/gaussian-adiabatic-ip-ea/scripts/adiabatic_ip_ea.py prepare --neutral-log <neutral_log> --prefix <molecule>
+   python3 $MOLAGENT_SKILLS/gaussian-adiabatic-ip-ea/scripts/adiabatic_ip_ea.py prepare --neutral-log <neutral_log> --prefix <molecule>
    ```
 
    Check the three `Wrote:` lines, then:
@@ -51,7 +51,7 @@ Writes `<molecule>_cation_opt.com` and `<molecule>_anion_opt.com` from the optim
 5. Compute IP_ad and EA_ad:
 
    ```bash
-   python3 $MOLAGENT_PKG_ROOT/skills/gaussian-adiabatic-ip-ea/scripts/adiabatic_ip_ea.py analyze --neutral-log <neutral_log> --cation-log <cation_log> --anion-log <anion_log> --output-prefix <molecule>
+   python3 $MOLAGENT_SKILLS/gaussian-adiabatic-ip-ea/scripts/adiabatic_ip_ea.py analyze --neutral-log <neutral_log> --cation-log <cation_log> --anion-log <anion_log> --output-prefix <molecule>
    ```
 
    Check `IP_ad = <ip> eV`, `EA_ad = <ea> eV` and the two `Wrote:` lines. A `WARNING: the <role> log … does not contain …` line: STOP; report that job as unfinished and the two numbers as not adiabatic, and wait. A `NOTE: the <role> log <log> is an Opt Freq whose route has IOp words, …` line: tell the user that the optimization's energy is used, not the Freq step's (both are in the line). A `NOTE: the <role> log <log> holds <n> jobs: …` line: tell the user which job's energy and route are used. A `WARNING: the logs differ in …` line (method/basis, IOp values, solvent or dispersion of the route of the job each energy comes from, an `R`, `U` or `RO` before the method aside): STOP; report that an IP/EA across levels of theory is invalid, and wait.

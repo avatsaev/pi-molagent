@@ -1,6 +1,8 @@
 ---
 name: forcefield-opls
 description: OPLS-AA force field for one organic molecule or one polymer chain, delivered as a LAMMPS data file (final.lmp) with CM1A-LBCC charges. Any size, any 3D structure format structure-convert reads; builds the N-mer itself from user-given HEAD/TAIL and chain length. Water is `opls.sh water <outdir>`. Use when the user says OPLS, OPLS-AA, LigParGen, parameterize this molecule or polymer, force field for my molecule, or asks for a LAMMPS data file of a molecule. Not for a polymer structure without a force field (use polymer-builder) or DFT charges (use dft-charges-v2).
+metadata:
+  requires: apptainer vmd
 ---
 
 # forcefield-opls
@@ -26,43 +28,43 @@ Turns one molecule, or one polymer chain it builds from a monomer, into an OPLS-
 1. Water: copy the ready model and its LAMMPS settings, and stop. `references/water.md` describes the two models and the settings they need.
 
    ```bash
-   S=$MOLAGENT_PKG_ROOT/skills/forcefield-opls/scripts/opls.sh; bash $S water <outdir>
+   S=$MOLAGENT_SKILLS/forcefield-opls/scripts/opls.sh; bash $S water <outdir>
    ```
 
 2. An input that is not `.mol2`: convert it with structure-convert and check that LigParGen reads it as the input molecule, in a short job. It prints `STATE=PREPARING` and `JOB=<job_id>`.
 
    ```bash
-   S=$MOLAGENT_PKG_ROOT/skills/forcefield-opls/scripts/opls.sh; bash $S prep <input> <outdir>
+   S=$MOLAGENT_SKILLS/forcefield-opls/scripts/opls.sh; bash $S prep <input> <outdir>
    ```
 
    Wait for the job, at most 20 minutes, then check that `status` prints `STATE=PREPARED`.
 
    ```bash
-   S=$MOLAGENT_PKG_ROOT/skills/forcefield-opls/scripts/opls.sh; for _ in $(seq 40); do squeue -h -j <job_id> | grep -q . || break; sleep 30; done; bash $S status <outdir>
+   S=$MOLAGENT_SKILLS/forcefield-opls/scripts/opls.sh; for _ in $(seq 40); do squeue -h -j <job_id> | grep -q . || break; sleep 30; done; bash $S status <outdir>
    ```
 
 3. Plan. It runs here in seconds (a long chain longer: 94 s for the 1152-atom PTB7-Th 10-mer on a compute node), decides the route and every value, and submits nothing. Pass the original input, also after `prep`. The impropers are `cvff`; add `--improper-style harmonic` when the user names that option (Options; `references/impropers.md`). A polymer adds `--head <head> --tail <tail> --n-monomers <n>`; ask for HEAD and TAIL as: "Give HEAD and TAIL as two 1-based atom ids of this monomer: the terminal H at each polymerization site, or the atom it is bonded to.", and for the chain length as: "How many repeat units should the chain have?", and wait for the answers.
 
    ```bash
-   S=$MOLAGENT_PKG_ROOT/skills/forcefield-opls/scripts/opls.sh; bash $S plan <input> <outdir>
+   S=$MOLAGENT_SKILLS/forcefield-opls/scripts/opls.sh; bash $S plan <input> <outdir>
    ```
 
 4. Show the printed plan block to the user verbatim, then submit. It prints `STATE=SUBMITTED` and `JOB=<job_id>`.
 
    ```bash
-   S=$MOLAGENT_PKG_ROOT/skills/forcefield-opls/scripts/opls.sh; bash $S run <outdir>
+   S=$MOLAGENT_SKILLS/forcefield-opls/scripts/opls.sh; bash $S run <outdir>
    ```
 
 5. Wait for the job, at most 60 minutes, then read the state.
 
    ```bash
-   S=$MOLAGENT_PKG_ROOT/skills/forcefield-opls/scripts/opls.sh; for _ in $(seq 120); do squeue -h -j <job_id> | grep -q . || break; sleep 30; done; bash $S status <outdir>
+   S=$MOLAGENT_SKILLS/forcefield-opls/scripts/opls.sh; for _ in $(seq 120); do squeue -h -j <job_id> | grep -q . || break; sleep 30; done; bash $S status <outdir>
    ```
 
 6. `STATE=NEEDS_DECISION`: ask the printed `NEED:` (spread a charge leftover of at most 0.5 e evenly) with ask_user_question, options yes and no. On yes:
 
    ```bash
-   S=$MOLAGENT_PKG_ROOT/skills/forcefield-opls/scripts/opls.sh; bash $S neutralize <outdir>
+   S=$MOLAGENT_SKILLS/forcefield-opls/scripts/opls.sh; bash $S neutralize <outdir>
    ```
 
 7. `STATE=DONE`: report from `<outdir>/details/REPORT.md` the route, the improper option, the net formal charge (the user confirms it is the intended protonation state), the verification table with its `warning:` lines, the `improper terms` row and the path of `final.lmp`.

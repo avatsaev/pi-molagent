@@ -20,7 +20,13 @@ import argparse, math, sys, os
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from io_lammps_ext import read, write
 from merge_core import merge, close_pairs, CONTACT
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "lib"))
+import os as _os, sys as _sys  # molagent lib/: the first folder above this file that holds lib/molagent_paths.py, else $MOLAGENT_PKG_ROOT
+_up = _os.path.dirname(_os.path.realpath(__file__))
+while _os.path.dirname(_up) != _up and not _os.path.isfile(_os.path.join(_up, "lib", "molagent_paths.py")):
+    _up = _os.path.dirname(_up)
+_sys.path.insert(0, _os.path.join(_up if _os.path.isfile(_os.path.join(_up, "lib", "molagent_paths.py"))
+                                  else _os.environ.get("MOLAGENT_PKG_ROOT", ""), "lib"))
+from molagent_paths import skill_dir  # noqa: E402
 from check_charges import gate
 
 VALUES = {"cvff": "3 values", "harmonic": "2 values"}   # the number of coefficients of an improper style

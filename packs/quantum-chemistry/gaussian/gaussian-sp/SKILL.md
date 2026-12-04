@@ -31,7 +31,7 @@ Writes one single-point input `<new>.com` and checks Gaussian inputs as single p
 2. `--input-com` only, the check first:
 
    ```bash
-   python3 $MOLAGENT_PKG_ROOT/skills/gaussian-sp/scripts/sp_workflow.py --input-com <com> --request "<request>"
+   python3 $MOLAGENT_SKILLS/gaussian-sp/scripts/sp_workflow.py --input-com <com> --request "<request>"
    ```
 
    `Status: PASS` or `WARNING` (exit 0): report every `Warnings` line. `Status: REVIEW_REQUIRED` (exit 2): the input is the `Detected job` (opt, freq, …); step 4 writes its single point.
@@ -53,7 +53,7 @@ Writes one single-point input `<new>.com` and checks Gaussian inputs as single p
 4. Write; cores and memory the user named go in at once (`--nprocshared <cores> --mem <gb>GB`):
 
    ```bash
-   python3 $MOLAGENT_PKG_ROOT/skills/gaussian-sp/scripts/sp_workflow.py <mode flags> <flags> --request "<request>" --output <new>.com --write
+   python3 $MOLAGENT_SKILLS/gaussian-sp/scripts/sp_workflow.py <mode flags> <flags> --request "<request>" --output <new>.com --write
    ```
 
    Check `Wrote Gaussian input: <new>.com`. `ERROR: %mem/%nprocshared: give …`: ask "How many cores and how much memory will this Gaussian job get? Reply as `<cores> <GB>`." and wait; then step 4 with them.
@@ -66,7 +66,7 @@ Writes one single-point input `<new>.com` and checks Gaussian inputs as single p
 6. Check the written file:
 
    ```bash
-   python3 $MOLAGENT_PKG_ROOT/skills/gaussian-sp/scripts/sp_workflow.py --input-com <new>.com --request "single point"
+   python3 $MOLAGENT_SKILLS/gaussian-sp/scripts/sp_workflow.py --input-com <new>.com --request "single point"
    tail -c 2 <new>.com | od -An -c
    ```
 

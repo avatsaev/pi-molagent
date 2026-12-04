@@ -41,8 +41,15 @@ sys.path.insert(0, HERE)
 from pack_io import (AVOGADRO, A3_TO_CM3,
                      compute_box_from_density, compute_count_from_density)
 import pack_io
-sys.path.insert(0, os.path.join(HERE, '..', '..', '..', 'lib'))
+import os as _os, sys as _sys  # molagent lib/: the first folder above this file that holds lib/molagent_paths.py, else $MOLAGENT_PKG_ROOT
+_up = _os.path.dirname(_os.path.realpath(__file__))
+while _os.path.dirname(_up) != _up and not _os.path.isfile(_os.path.join(_up, "lib", "molagent_paths.py")):
+    _up = _os.path.dirname(_up)
+_sys.path.insert(0, _os.path.join(_up if _os.path.isfile(_os.path.join(_up, "lib", "molagent_paths.py"))
+                                  else _os.environ.get("MOLAGENT_PKG_ROOT", ""), "lib"))
+from molagent_paths import skill_dir  # noqa: E402
 from check_charges import gate  # noqa: E402
+from molagent_paths import lib_root  # noqa: E402
 import molagent_config  # noqa: E402
 
 
@@ -57,7 +64,7 @@ def charge_gate_input(args):
                                      '(--molecule-charge <that charge> or --min-h-charge <value>).' if rc == 10 else ''))
 
 
-SPREAD = os.path.join(HERE, '..', '..', '..', 'lib', 'spread_charge.py')
+SPREAD = str(lib_root() / 'spread_charge.py')
 
 
 def spread_leftover(path, workdir):

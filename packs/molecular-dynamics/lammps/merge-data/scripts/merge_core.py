@@ -3,9 +3,14 @@ overlap-delete → assemble."""
 from __future__ import annotations
 import math, sys, os
 from pathlib import Path
-# Locate sibling wrap-unwrap skill: skills/merge-data/scripts/ -> ../../wrap-unwrap/scripts
-_HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(_HERE.parent.parent / "wrap-unwrap" / "scripts"))
+import os as _os, sys as _sys  # molagent lib/: the first folder above this file that holds lib/molagent_paths.py, else $MOLAGENT_PKG_ROOT
+_up = _os.path.dirname(_os.path.realpath(__file__))
+while _os.path.dirname(_up) != _up and not _os.path.isfile(_os.path.join(_up, "lib", "molagent_paths.py")):
+    _up = _os.path.dirname(_up)
+_sys.path.insert(0, _os.path.join(_up if _os.path.isfile(_os.path.join(_up, "lib", "molagent_paths.py"))
+                                  else _os.environ.get("MOLAGENT_PKG_ROOT", ""), "lib"))
+from molagent_paths import skill_dir  # noqa: E402
+sys.path.insert(0, str(skill_dir("wrap-unwrap") / "scripts"))
 from pbc_core import wrap_atoms, unwrap_atoms
 CONTACT = 5.0  # A: contacts between molecules counted by lost_contacts
 

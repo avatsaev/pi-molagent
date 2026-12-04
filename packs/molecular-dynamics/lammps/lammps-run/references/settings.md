@@ -12,6 +12,6 @@ A system that needs its own styles or constraints, such as TIP4P water, carries 
 
 A `.mol2` relax keeps the styles of its generic field.
 
-The package ships TIP4P water with its settings: `skills/forcefield-opls/data/water/tip4p.data` and `skills/forcefield-opls/data/water/settings.lammps` (`lj/cut/tip4p/long`, `pppm/tip4p`, `fix shake`).
+The package ships TIP4P water with its settings: `$MOLAGENT_SKILLS/forcefield-opls/data/water/tip4p.data` and `$MOLAGENT_SKILLS/forcefield-opls/data/water/settings.lammps` (`lj/cut/tip4p/long`, `pppm/tip4p`, `fix shake`).
 
 The plan prints an `ALERT` when the longest cutoff of the deck is longer than half the shortest box side; the run goes on. A shorter cutoff in the settings file, or a larger box, removes it.

@@ -90,14 +90,15 @@ if [ -z "$INPUT" ] || [ -z "$WORKDIR" ]; then
     exit 2
 fi
 
-# Resolve skill paths relative to this script's location inside the molagent
-# package: skills/forcefield-opls/scripts/09_run_pipeline.sh
-#   SCRIPTS       -> .
-#   SKILLS_ROOT   -> ../..  (the skills/ directory)
+# SCRIPTS: this script's folder; another skill through lib/molagent_paths.sh
 SCRIPTS="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-SKILLS_ROOT="$(cd "$SCRIPTS/../.." && pwd)"
+# molagent lib/: the first folder above this script that holds lib/molagent_paths.py, else $MOLAGENT_PKG_ROOT
+_up=$(cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+while [ -n "$_up" ] && [ "$_up" != / ] && [ ! -f "$_up/lib/molagent_paths.py" ]; do _up=$(dirname -- "$_up"); done
+[ -f "$_up/lib/molagent_paths.py" ] || _up=${MOLAGENT_PKG_ROOT:-}
+. "$_up/lib/molagent_paths.sh" || true
 LIGPAR_SKILL="$SCRIPTS"
-POLY_BUILDER="$SKILLS_ROOT/polymer-builder/scripts/build_polymer.py"
+POLY_BUILDER="$(molagent_skill_dir polymer-builder)/scripts/build_polymer.py"
 
 mkdir -p "$WORKDIR"
 INPUT_RAW=$(realpath "$INPUT")

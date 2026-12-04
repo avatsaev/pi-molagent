@@ -23,7 +23,7 @@ Everything of one skill's tests lives in `<task_dir>/test_folder/<name>/`:
 | kind | examples |
 |---|---|
 | the users' own files | the project's structures, logs and data files the skill will meet |
-| the package's examples | `skills/<name>/examples/` and the examples of the skills that call it |
+| the package's examples | `packs/<field>/<pack>/<name>/examples/` and the examples of the skills that call it |
 | made on purpose | every option value; small, large and empty inputs; every element, charge and isotope the skill claims; files written by other programs; the limits of the formats (field widths, counts, frames) |
 
 ## Reference outputs
@@ -81,11 +81,11 @@ git -C <work_dir> worktree add --detach <test_dir>/runs/old_copy HEAD && mkdir -
 Run the skill's checks there as a batch job, as in step 4, then remove the copy:
 
 ```bash
-cp $MOLAGENT_EFFECTIVE_CONFIG <test_dir>/runs/config.json && MOLAGENT_EFFECTIVE_CONFIG=<test_dir>/runs/config.json <submitter> --wait --account=<account> --partition=<partition> --qos=<qos> --time=00:30:00 --output=<test_dir>/runs/old_copy.job.out $MOLAGENT_PKG_ROOT/skills/skill-standard/scripts/pkgtests.sh <test_dir>/runs/old_copy <test_dir>/runs/old_copy.txt <name>; git -C <work_dir> worktree remove --force <test_dir>/runs/old_copy
+cp $MOLAGENT_EFFECTIVE_CONFIG <test_dir>/runs/config.json && MOLAGENT_EFFECTIVE_CONFIG=<test_dir>/runs/config.json <submitter> --wait --account=<account> --partition=<partition> --qos=<qos> --time=00:30:00 --output=<test_dir>/runs/old_copy.job.out $MOLAGENT_SKILLS/skill-standard/scripts/pkgtests.sh <test_dir>/runs/old_copy <test_dir>/runs/old_copy.txt <name>; git -C <work_dir> worktree remove --force <test_dir>/runs/old_copy
 ```
 
 With `runner.mode` `local`:
 
 ```bash
-bash $MOLAGENT_PKG_ROOT/skills/skill-standard/scripts/pkgtests.sh <test_dir>/runs/old_copy <test_dir>/runs/old_copy.txt <name>; git -C <work_dir> worktree remove --force <test_dir>/runs/old_copy
+bash $MOLAGENT_SKILLS/skill-standard/scripts/pkgtests.sh <test_dir>/runs/old_copy <test_dir>/runs/old_copy.txt <name>; git -C <work_dir> worktree remove --force <test_dir>/runs/old_copy
 ```

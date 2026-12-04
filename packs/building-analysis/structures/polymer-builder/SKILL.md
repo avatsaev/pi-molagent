@@ -25,7 +25,7 @@ Builds `<outdir>/polymer.mol2`: one chain of N repeat units joined at HEAD and T
 1. A `<monomer>` that is not a `.mol2`: convert it with structure-convert and build from `<outdir>/monomer.mol2`; the atom order stays, so HEAD and TAIL keep their ids. The monomer needs its bonds: act on structure-convert's Results.
 
    ```bash
-   mkdir -p <outdir> && python3 $MOLAGENT_PKG_ROOT/skills/structure-convert/scripts/convert.py <monomer> <outdir>/monomer.mol2
+   mkdir -p <outdir> && python3 $MOLAGENT_SKILLS/structure-convert/scripts/convert.py <monomer> <outdir>/monomer.mol2
    ```
 
 2. HEAD and TAIL: use the two ids the user gave in this conversation; otherwise ask, and wait for two integers:
@@ -49,7 +49,7 @@ Builds `<outdir>/polymer.mol2`: one chain of N repeat units joined at HEAD and T
 4. Build. The script is standard-library Python and runs on the login node.
 
    ```bash
-   mkdir -p <outdir> && set -o pipefail && python3 $MOLAGENT_PKG_ROOT/skills/polymer-builder/scripts/build_polymer.py <monomer_mol2> \
+   mkdir -p <outdir> && set -o pipefail && python3 $MOLAGENT_SKILLS/polymer-builder/scripts/build_polymer.py <monomer_mol2> \
        --head <head> --tail <tail> --n-monomers <n> --regio <regio> --seed 42 \
        --output-prefix <outdir>/polymer 2>&1 | tee <outdir>/build.log; echo "BUILD_EXIT=$?"
    ```
@@ -74,14 +74,14 @@ Builds `<outdir>/polymer.mol2`: one chain of N repeat units joined at HEAD and T
    `# close contacts: none`: go to step 7. `# WARNING: close contacts: <f> FUSED …, <c> CLASH …`: FUSED pairs sit at bonding distance, CLASH pairs inside 70 % of van der Waals contact; each line below names the two chain atoms, their distance, and the monomer atom and unit of each, closest first. Ask the user, with the two counts and the closest pair, whether to relax the chain now with OpenBabel UFF (a batch job of up to 4 h) or keep the built geometry. To relax, follow structure-convert's Results:
 
    ```bash
-   python3 $MOLAGENT_PKG_ROOT/skills/structure-convert/scripts/convert.py <outdir>/polymer.mol2 <outdir>/polymer_relaxed.mol2 --minimize
+   python3 $MOLAGENT_SKILLS/structure-convert/scripts/convert.py <outdir>/polymer.mol2 <outdir>/polymer_relaxed.mol2 --minimize
    ```
 
    `STATE=DONE`, or the answer `use it`: the relaxed chain replaces the built one, `mv <outdir>/polymer_relaxed.mol2 <outdir>/polymer.mol2`. `discard it`: delete `<outdir>/polymer_relaxed.mol2`. Relaxation moves the atoms, so the relaxed chain's torsions are UFF's, not `--torsion`. A chain kept with contacts goes into the report with "`<f>` FUSED and `<c>` CLASH pairs, the closest `<d>` Å between unit `<u1>` and unit `<u2>`; relax before use".
 7. Write the other formats: each one the user asked for, and the monomer's format when it was not `.mol2`. Act on the result as structure-convert's Results say.
 
    ```bash
-   python3 $MOLAGENT_PKG_ROOT/skills/structure-convert/scripts/convert.py <outdir>/polymer.mol2 <outdir>/polymer.<ext>
+   python3 $MOLAGENT_SKILLS/structure-convert/scripts/convert.py <outdir>/polymer.mol2 <outdir>/polymer.<ext>
    ```
 
 8. Report the paths of `polymer.mol2` and the other formats, the polymer type, the torsion and tacticity built, and the contact verdict: none, relaxed, or kept with the line of step 6. Run another skill only when the user asks.

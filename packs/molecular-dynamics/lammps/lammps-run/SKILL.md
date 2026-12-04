@@ -1,6 +1,8 @@
 ---
 name: lammps-run
 description: Run LAMMPS on one structure — minimise its geometry (relax), or equilibrate it at fixed volume (NVT) or pressure (NPT) — from a .mol2 (relax only, with a generic field) or a LAMMPS data file with its own force field; writes the deck and job script, submits it and checks the result. Use when the user says relax this, minimise, clean up the geometry, atoms are overlapping, run NVT, run NPT, equilibrate, run MD, or when a built polymer has atoms too close to parameterize. Not for a force field (use forcefield-opls), building a polymer (use polymer-builder) or packing a box (use solvent-pack).
+metadata:
+  requires: lammps
 ---
 
 # lammps-run
@@ -26,20 +28,20 @@ Writes the LAMMPS deck `in.lammps` and the job script `job.sh` of one relax, NVT
 1. Plan the one mode the user named. The scripts choose every value and write every file: run them as written, and add an option of Options only when the user asked for it. A settings file is used as it is (`references/settings.md`). A data file first goes through the charge check (`lib/check_charges.py`): every molecule and the whole system add up to a whole number, the system to `--net-charge`, H is positive, O and F are negative. A `.mol2` gets the generic field (`references/generic_field.md`): harmonic bonds at the summed covalent radii of their bond order, harmonic angles from the hybridisation, element Lennard-Jones, no charges, no dihedrals; the deck ramps a soft potential first, then minimises with that field.
 
    ```bash
-   bash $MOLAGENT_PKG_ROOT/skills/lammps-run/scripts/lammps.sh plan <structure> <outdir> --mode <mode>
+   bash $MOLAGENT_SKILLS/lammps-run/scripts/lammps.sh plan <structure> <outdir> --mode <mode>
    ```
 
 2. Show the printed plan, from `PLAN` to `lammps.sh run`, to the user word for word, with its `ALERT` lines; then go to step 3 at once.
 3. Submit the plan. Give the user the job id and end the turn; the session reports when the job has ended.
 
    ```bash
-   bash $MOLAGENT_PKG_ROOT/skills/lammps-run/scripts/lammps.sh run <outdir>
+   bash $MOLAGENT_SKILLS/lammps-run/scripts/lammps.sh run <outdir>
    ```
 
 4. Read the state of the run, and act on its `NEXT=` line.
 
    ```bash
-   bash $MOLAGENT_PKG_ROOT/skills/lammps-run/scripts/lammps.sh status <outdir>
+   bash $MOLAGENT_SKILLS/lammps-run/scripts/lammps.sh status <outdir>
    ```
 
 5. Report only what lammps-run printed: the `STATE`, the `FINAL` file and the verification lines of `results/REPORT.md`, word for word; then stop. A second mode runs only when the user asks for it, as a new run from step 1 on the `FINAL` file.

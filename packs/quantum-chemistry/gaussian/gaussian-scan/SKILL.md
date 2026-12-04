@@ -30,13 +30,13 @@ Writes one or many Gaussian `.com` scan inputs, `BASE_scan_workflow_summary.txt`
 7. Dry run, nothing written. Check that the summary ends with `Dry run: no files written because --write was not used.`, the `Jobs` block has 1 job (`--steps` jobs in the external modes), the `Scan/GIC lines` show the coordinate, and every `route:` line is the same. Show every line of the `Notes` block to the user.
 
    ```bash
-   python3 $MOLAGENT_PKG_ROOT/skills/gaussian-scan/scripts/scan_workflow.py --input <input_file> --scan-mode <mode> <scan_flags> <level_flags>
+   python3 $MOLAGENT_SKILLS/gaussian-scan/scripts/scan_workflow.py --input <input_file> --scan-mode <mode> <scan_flags> <level_flags>
    ```
 8. External modes and auto-gic-relaxed: show the `Fragments` block and ask "These are the fixed and moving fragment atom ranges I will use: <block>. Confirm they are correct?" and wait; `no` → step 6 with the user's ranges.
 9. Write, in the folder the files belong in, with the step-7 flags:
 
    ```bash
-   python3 $MOLAGENT_PKG_ROOT/skills/gaussian-scan/scripts/scan_workflow.py --input <input_file> --scan-mode <mode> <scan_flags> <level_flags> --mem <mem> --nprocshared <nprocshared> --write
+   python3 $MOLAGENT_SKILLS/gaussian-scan/scripts/scan_workflow.py --input <input_file> --scan-mode <mode> <scan_flags> <level_flags> --mem <mem> --nprocshared <nprocshared> --write
    ```
 
    Fragment modes add `--confirm-fragments`. Check `Wrote summary:`, `Wrote manifest:` and one `Wrote input:` line per job.
@@ -44,8 +44,8 @@ Writes one or many Gaussian `.com` scan inputs, `BASE_scan_workflow_summary.txt`
 11. Tell the user which `.com` files to run (external modes: every point before the analysis), each a batch job from molagent.json: submitted as `runner.mode` and `runner.slurm.*` say through `lib/molagent_runner.py`, Gaussian from `$MOLAGENT_PKG_ROOT/lib/resolve_binary.sh gaussian` (`binaries.gaussian`), `GAUSS_SCRDIR` from `cluster.scratch_dir`. When every log named by the manifest's `expected_output_file` exists, check each with gaussian-parse-output, then analyse with gaussian-scan-analysis:
 
     ```bash
-    python3 $MOLAGENT_PKG_ROOT/skills/gaussian-parse-output/scripts/parse_output.py <job>.log
-    python3 $MOLAGENT_PKG_ROOT/skills/gaussian-scan-analysis/scripts/scan_analysis.py --manifest BASE_scan_manifest.json --plot
+    python3 $MOLAGENT_SKILLS/gaussian-parse-output/scripts/parse_output.py <job>.log
+    python3 $MOLAGENT_SKILLS/gaussian-scan-analysis/scripts/scan_analysis.py --manifest BASE_scan_manifest.json --plot
     ```
 
 ## Results

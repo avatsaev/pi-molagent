@@ -24,7 +24,12 @@
 
 set -o pipefail
 
-SKILL_DIR="$MOLAGENT_PKG_ROOT/skills/gaussian-input-builder"
+# molagent lib/: the first folder above this script that holds lib/molagent_paths.py, else $MOLAGENT_PKG_ROOT
+_up=$(cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+while [ -n "$_up" ] && [ "$_up" != / ] && [ ! -f "$_up/lib/molagent_paths.py" ]; do _up=$(dirname -- "$_up"); done
+[ -f "$_up/lib/molagent_paths.py" ] || _up=${MOLAGENT_PKG_ROOT:-}
+. "$_up/lib/molagent_paths.sh" || true
+SKILL_DIR=$(molagent_skill_dir gaussian-input-builder) || exit 2
 PY="$("$MOLAGENT_PKG_ROOT/lib/resolve_binary.sh" python)"
 
 for v in STRUCT_IN OUT_DIR TITLE; do

@@ -14,6 +14,11 @@
 set -uo pipefail
 SCRIPTS="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" || {
     echo "ERROR: cannot resolve this script's own directory." >&2; exit 5; }
+# molagent lib/: the first folder above this script that holds lib/molagent_paths.py, else $MOLAGENT_PKG_ROOT
+_up=$(cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+while [ -n "$_up" ] && [ "$_up" != / ] && [ ! -f "$_up/lib/molagent_paths.py" ]; do _up=$(dirname -- "$_up"); done
+[ -f "$_up/lib/molagent_paths.py" ] || _up=${MOLAGENT_PKG_ROOT:-}
+. "$_up/lib/molagent_paths.sh" || true
 
 usage() {
     sed -n '2,12p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
@@ -484,7 +489,7 @@ cmd_neutralize() {
     { [ "$STATE" = "NEEDS_DECISION" ] && [ -f "$OUTDIR/.job/charge_leftover" ]; } || DIE_CODE=13 die \
         "ERROR: $OUTDIR is not waiting on a charge decision (STATE=$STATE)." \
         "       neutralize runs only after verification stopped on a charge leftover and the user said yes."
-    local LIB="${MOLAGENT_PKG_ROOT:-$SCRIPTS/../../..}/lib" W="$OUTDIR/work" LOGS="$OUTDIR/logs" f
+    local LIB="$MOLAGENT_LIB_PKG/lib" W="$OUTDIR/work" LOGS="$OUTDIR/logs" f
     local files=()
     # final.lmp and final.mol2 carry the force-field charges; final.data is the topology
     # skeleton (input charges) and is not delivered.

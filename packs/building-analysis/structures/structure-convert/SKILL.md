@@ -24,21 +24,21 @@ Writes `<output>` from `<input>` in the format its file name names, with the sam
 1. See which formats are built in, and what each holds. The format to write is the one the user or the calling skill named; none named: ask the user which, and wait.
 
    ```bash
-   python3 $MOLAGENT_PKG_ROOT/skills/structure-convert/scripts/convert.py formats
+   python3 $MOLAGENT_SKILLS/structure-convert/scripts/convert.py formats
    ```
 
 2. Positions from a Gaussian or ORCA output, a LAMMPS dump or an xyz file, when the user has the structure they belong to (the `.mol2` or `.data` the run started from): ask for that file and use it as `<template>`; the names, types, charges, bonds and force field come from it, the positions from `<input>`.
 3. Convert:
 
    ```bash
-   python3 $MOLAGENT_PKG_ROOT/skills/structure-convert/scripts/convert.py <input> <output>
+   python3 $MOLAGENT_SKILLS/structure-convert/scripts/convert.py <input> <output>
    ```
 
    With a template: add `--template <template>`. Another frame: add `--frame <n>`. Built-in pairs convert at once (`ROUTE=builtin`); other pairs run OpenBabel (`ROUTE=openbabel`) here when it finishes within 30 s, else as a batch job (`STATE=SUBMITTED`).
 4. After `STATE=SUBMITTED`: wait until the job `<job_id>` of the `JOB=` line has left the queue, which is when `squeue -h -j <job_id>` prints nothing; then read its result:
 
    ```bash
-   python3 $MOLAGENT_PKG_ROOT/skills/structure-convert/scripts/convert.py status <output>
+   python3 $MOLAGENT_SKILLS/structure-convert/scripts/convert.py status <output>
    ```
 
 5. Act on the printed lines as in Results. Details on each format are in `references/formats.md`.

@@ -29,7 +29,7 @@ Writes one frequency input `<new>.com` and checks Gaussian inputs as frequency j
 2. `--input-com` only, the check first:
 
    ```bash
-   python3 $MOLAGENT_PKG_ROOT/skills/gaussian-freq/scripts/freq_workflow.py --input-com <com> --request "<request>"
+   python3 $MOLAGENT_SKILLS/gaussian-freq/scripts/freq_workflow.py --input-com <com> --request "<request>"
    ```
 
    `Status : PASS` or `WARNING` (exit 0): report every `Warnings` line, also "Frequency-only job assumes the provided coordinates are already optimized …". `Status : REVIEW_REQUIRED` and `Route section does not contain Freq.` (exit 2): step 4 builds the frequency input from the finished optimization, or gaussian-input-builder `--job freq` / `--job optfreq` writes a new one.
@@ -49,7 +49,7 @@ Writes one frequency input `<new>.com` and checks Gaussian inputs as frequency j
 4. Write; cores and memory the user named go in at once (`--nprocshared <cores> --mem <gb>GB`):
 
    ```bash
-   python3 $MOLAGENT_PKG_ROOT/skills/gaussian-freq/scripts/freq_workflow.py <mode flags> <flags> --request "<request>" --output <new>.com --write
+   python3 $MOLAGENT_SKILLS/gaussian-freq/scripts/freq_workflow.py <mode flags> <flags> --request "<request>" --output <new>.com --write
    ```
 
    Check `Wrote frequency input: <new>.com`. `ERROR: %mem/%nprocshared: give …`: ask "How many cores and how much memory will this Gaussian job get? Reply as `<cores> <GB>`." and wait; then step 4 with them.
@@ -63,7 +63,7 @@ Writes one frequency input `<new>.com` and checks Gaussian inputs as frequency j
 6. Check the written file:
 
    ```bash
-   python3 $MOLAGENT_PKG_ROOT/skills/gaussian-freq/scripts/freq_workflow.py --input-com <new>.com --request "<request>"
+   python3 $MOLAGENT_SKILLS/gaussian-freq/scripts/freq_workflow.py --input-com <new>.com --request "<request>"
    tail -c 2 <new>.com | od -An -c
    ```
 

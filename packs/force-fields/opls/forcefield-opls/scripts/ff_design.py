@@ -19,9 +19,16 @@ from pathlib import Path
 HERE = Path(__file__).parent.resolve()
 # OPLS_RING_CUTS=allow: a bond inside a ring may be a cut (both ends capped with H). Unset: never.
 RING_CUTS = os.environ.get("OPLS_RING_CUTS") == "allow"
-sys.path.insert(0, str(HERE.parent.parent / 'structure-analyze' / 'scripts'))
+import os as _os, sys as _sys  # molagent lib/: the first folder above this file that holds lib/molagent_paths.py, else $MOLAGENT_PKG_ROOT
+_up = _os.path.dirname(_os.path.realpath(__file__))
+while _os.path.dirname(_up) != _up and not _os.path.isfile(_os.path.join(_up, "lib", "molagent_paths.py")):
+    _up = _os.path.dirname(_up)
+_sys.path.insert(0, _os.path.join(_up if _os.path.isfile(_os.path.join(_up, "lib", "molagent_paths.py"))
+                                  else _os.environ.get("MOLAGENT_PKG_ROOT", ""), "lib"))
+from molagent_paths import skill_dir  # noqa: E402
+sys.path.insert(0, str(skill_dir("structure-analyze") / "scripts"))
 import auto_detect  # noqa: E402
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'structure-convert' / 'scripts'))
+sys.path.insert(0, str(skill_dir("structure-convert") / "scripts"))
 from molio.mol2_rows import rows as mol2_rows, lines as mol2_lines  # noqa: E402
 
 

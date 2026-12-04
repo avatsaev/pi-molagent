@@ -1,6 +1,8 @@
 ---
 name: solvent-pack
 description: Pack copies of one molecule into an orthorhombic box from two of a count, a density and a box, every copy whole, in the format of the input. A LAMMPS atom_style full data file gives a data file with its force field, optionally packed from conformers of a vacuum LAMMPS run. A mol2, pdb or xyz gives the same format, geometry only. Use when the user says build a solvent box, pack 500 DME at 0.87 g/cm3, make a bulk box of this molecule, fill a 25 A cube with 100 water, a loose box of chains to compress with NPT, or an initial configuration for MD. Not for two species in one box (use merge-data).
+metadata:
+  requires: lammps
 ---
 
 # solvent-pack
@@ -24,7 +26,7 @@ Writes `<output>`: `<count>` copies of the molecule of `<input>`, whole, at rand
 2. Pack. With a box, give `--box-cubic <l>` or `--box "<lx>,<ly>,<lz>"` in place of the missing number; add `--conformers` only when the user asks for conformers, and `--molecule-charge` or `--min-h-charge` only after the user answered the NEED question that names it (Results).
 
    ```bash
-   python3 $MOLAGENT_PKG_ROOT/skills/solvent-pack/scripts/pack.py --input "<input>" --count <count> --density <density> --yes
+   python3 $MOLAGENT_SKILLS/solvent-pack/scripts/pack.py --input "<input>" --count <count> --density <density> --yes
    ```
 
    It prints the feasibility of the request (`FEASIBLE`, `SLOW`, `WILL STALL` or `IMPOSSIBLE`) and the audit of the run, then packs (`runner.mode` `local`) or submits the batch job (`slurm`).

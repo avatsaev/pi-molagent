@@ -13,7 +13,7 @@ git -C $MOLAGENT_PKG_ROOT worktree add <work_dir> -b skill/<name> skill/<other_n
 The same script in the shell. It runs `node --experimental-strip-types test/acceptance.mjs` and `node test/skills/run.mjs` in `<work_dir>`; step 10 writes `after.txt` in place of `baseline.txt`.
 
 ```bash
-mkdir -p <test_dir>/runs && bash $MOLAGENT_PKG_ROOT/skills/skill-standard/scripts/pkgtests.sh <work_dir> <test_dir>/runs/baseline.txt; echo "EXIT=$?"
+mkdir -p <test_dir>/runs && bash $MOLAGENT_SKILLS/skill-standard/scripts/pkgtests.sh <work_dir> <test_dir>/runs/baseline.txt; echo "EXIT=$?"
 ```
 
 ## A pull request or a patch (step 13)

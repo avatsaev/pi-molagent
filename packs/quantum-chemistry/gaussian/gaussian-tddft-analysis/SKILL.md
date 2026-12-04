@@ -24,7 +24,7 @@ Writes the excited-state tables, UV-Vis spectra and PNG plots of finished TDDFT/
 2. One log, in the working folder; `--uvvis --plot` writes the spectrum and its PNGs: the states only → leave out both, a spectrum or λmax without PNGs → leave out `--plot`; broadening flags only with the user's values:
 
    ```bash
-   python3 $MOLAGENT_PKG_ROOT/skills/gaussian-tddft-analysis/scripts/tddft_analysis.py <log> --uvvis --plot
+   python3 $MOLAGENT_SKILLS/gaussian-tddft-analysis/scripts/tddft_analysis.py <log> --uvvis --plot
    ```
 
    Check in `<stem>_tddft_summary.txt` before quoting a number: `Job type` is `vertical_tddft`, `td_opt`, `td_freq` or `td_optfreq`; `TD keyword` is `TD` or `TDA`; one state row or more; each line under `Warnings` handled by Results. `td_opt`, `td_freq`, `td_optfreq`: the table holds vertical excitation energies at the geometry of that job (an Opt: the optimized excited-state geometry), not at the S0 geometry; optimized energies come from step 5.
@@ -32,14 +32,14 @@ Writes the excited-state tables, UV-Vis spectra and PNG plots of finished TDDFT/
 4. Several logs (`--pairs <label1>:<label2>` to limit the pairs):
 
    ```bash
-   python3 $MOLAGENT_PKG_ROOT/skills/gaussian-tddft-analysis/scripts/tddft_analysis.py --compare <label1>=<log1> --compare <label2>=<log2> --uvvis --plot
+   python3 $MOLAGENT_SKILLS/gaussian-tddft-analysis/scripts/tddft_analysis.py --compare <label1>=<log1> --compare <label2>=<log2> --uvvis --plot
    ```
 
    Check: `grep -n "warning:" tddft_comparison_comparison_summary.txt` prints nothing, else handle each line (the label above it) as in Results. States are compared by order (S1 with S1): read `tddft_comparison_comparison_orbital_character.dat`; a state whose dominant transition differs between labels may be another excitation: say so with every shift quoted for it. `NA` in `tddft_comparison_comparison_aligned_states.dat`: that log has fewer states; report which. Shifts are label2 − label1: `deltaE_eV`, `delta_lambda_nm`, `delta_f`; `red-shift` when `delta_lambda_nm` > 0, `blue-shift` when < 0.
 5. Optimized states and adiabatic energies, one `--excited-opt` per state (one TD-Opt log: `<opt_log> --gs-reference <gs_log> --adiabatic --opt-label <state>`):
 
    ```bash
-   python3 $MOLAGENT_PKG_ROOT/skills/gaussian-tddft-analysis/scripts/tddft_analysis.py --excited-opt <state>=<opt_log> --gs-reference <gs_log> --adiabatic
+   python3 $MOLAGENT_SKILLS/gaussian-tddft-analysis/scripts/tddft_analysis.py --excited-opt <state>=<opt_log> --gs-reference <gs_log> --adiabatic
    ```
 
    Check: the last column of every row of `excited_opt_excited_opt_energy_summary.dat` is `OK`, and `excited_opt_excited_opt_summary.txt` has no `warning:` line left unhandled (Results). Then `grep -m1 "^ #" <opt_log> <gs_log>`: every route has the same functional, basis set and solvent; else stop and tell the user that the reference is at another level.

@@ -3,7 +3,7 @@
 Every output was made by forcefield-opls with these commands:
 
 ```bash
-S="$MOLAGENT_PKG_ROOT/skills/forcefield-opls/scripts/opls.sh"
+S="$MOLAGENT_SKILLS/forcefield-opls/scripts/opls.sh"
 bash "$S" prep <input> <outdir>                                      # pdb input only
 bash "$S" plan <input> <outdir> <options>
 bash "$S" run <outdir>

@@ -22,47 +22,47 @@ Writes Hirshfeld-CM5 charges from a Gaussian log into `<mol2>` and each `<target
 ## Steps
 
 1. Pick the mode: the user gave a finished Gaussian log → step 7; the user calls the structure a monomer or repeat unit, or wants charges for several chain lengths → polymer; otherwise molecule. Unclear: ask "Is this one finite molecule, or a polymer repeat unit whose charges must work at any chain length?" and wait.
-2. A `<structure>` that is no `.mol2`: convert it, then use `<workdir>/prep/prepared/input.converted.mol2` as `<mol2>` once `bash $MOLAGENT_PKG_ROOT/skills/forcefield-opls/scripts/opls.sh status "<workdir>/prep"` prints `STATE=PREPARED`. A `.mol2` is `<mol2>`.
+2. A `<structure>` that is no `.mol2`: convert it, then use `<workdir>/prep/prepared/input.converted.mol2` as `<mol2>` once `bash $MOLAGENT_SKILLS/forcefield-opls/scripts/opls.sh status "<workdir>/prep"` prints `STATE=PREPARED`. A `.mol2` is `<mol2>`.
 
    ```bash
-   bash $MOLAGENT_PKG_ROOT/skills/forcefield-opls/scripts/opls.sh prep "<structure>" "<workdir>/prep"
+   bash $MOLAGENT_SKILLS/forcefield-opls/scripts/opls.sh prep "<structure>" "<workdir>/prep"
    ```
 3. Polymer only. Ask "Give the HEAD and TAIL atom IDs of this monomer, as two integers." and wait; then size, build and relax the oligomer; report `N_UNITS`, `OLIGOMER_ATOMS` and `VERDICT`:
 
    ```bash
-   python3 $MOLAGENT_PKG_ROOT/skills/dft-charges-v2/scripts/dft_charges.py pick "<mol2>" --head-id <head> --tail-id <tail>
-   python3 $MOLAGENT_PKG_ROOT/skills/polymer-builder/scripts/build_polymer.py "<mol2>" --head <head> --tail <tail> --n-monomers <n_units> --regio ht --tacticity iso --output-prefix "<workdir>/gaussian/oligomer"
-   bash $MOLAGENT_PKG_ROOT/skills/lammps-run/scripts/lammps.sh plan "<workdir>/gaussian/oligomer.mol2" "<workdir>/gaussian/relax" --mode relax
-   bash $MOLAGENT_PKG_ROOT/skills/lammps-run/scripts/lammps.sh run "<workdir>/gaussian/relax"
+   python3 $MOLAGENT_SKILLS/dft-charges-v2/scripts/dft_charges.py pick "<mol2>" --head-id <head> --tail-id <tail>
+   python3 $MOLAGENT_SKILLS/polymer-builder/scripts/build_polymer.py "<mol2>" --head <head> --tail <tail> --n-monomers <n_units> --regio ht --tacticity iso --output-prefix "<workdir>/gaussian/oligomer"
+   bash $MOLAGENT_SKILLS/lammps-run/scripts/lammps.sh plan "<workdir>/gaussian/oligomer.mol2" "<workdir>/gaussian/relax" --mode relax
+   bash $MOLAGENT_SKILLS/lammps-run/scripts/lammps.sh run "<workdir>/gaussian/relax"
    ```
 
-   Wait until `bash $MOLAGENT_PKG_ROOT/skills/lammps-run/scripts/lammps.sh status "<workdir>/gaussian/relax"` prints `STATE=DONE`; `<oligomer>` is `<workdir>/gaussian/relax/results/relaxed.mol2`, the structure of step 4.
+   Wait until `bash $MOLAGENT_SKILLS/lammps-run/scripts/lammps.sh status "<workdir>/gaussian/relax"` prints `STATE=DONE`; `<oligomer>` is `<workdir>/gaussian/relax/results/relaxed.mol2`, the structure of step 4.
 4. Report the atom count of the structure to compute and the level `<method>/<basis> Opt pop=Hirshfeld`, gas phase, charge 0, multiplicity 1; ask the user to keep it or name another method or basis, and wait. Then write the Gaussian input: a batch job (`build_com.slurm`, gaussian-input-builder's `prepare_input.py`) that the command waits for:
 
    ```bash
-   python3 $MOLAGENT_PKG_ROOT/skills/dft-charges-v2/scripts/dft_charges.py com "<structure_to_compute>" "<workdir>/gaussian" --title <title> --method <method> --basis <basis>
+   python3 $MOLAGENT_SKILLS/dft-charges-v2/scripts/dft_charges.py com "<structure_to_compute>" "<workdir>/gaussian" --title <title> --method <method> --basis <basis>
    ```
 5. Submit the Gaussian job; wait until `squeue -h -j <jobid>` prints nothing. A job that runs for days with converged forces: `references/dft-charges.md`, stalled optimisation.
 
    ```bash
-   python3 $MOLAGENT_PKG_ROOT/skills/dft-charges-v2/scripts/dft_charges.py job "<workdir>/gaussian/<title>.com"
+   python3 $MOLAGENT_SKILLS/dft-charges-v2/scripts/dft_charges.py job "<workdir>/gaussian/<title>.com"
    ```
 6. Check the log: `LOG=OK`.
 
    ```bash
-   python3 $MOLAGENT_PKG_ROOT/skills/dft-charges-v2/scripts/dft_charges.py check "<workdir>/gaussian/<title>.log"
+   python3 $MOLAGENT_SKILLS/dft-charges-v2/scripts/dft_charges.py check "<workdir>/gaussian/<title>.log"
    ```
 7. Apply. Molecule, or a finished `<log>`: the charges go into `<mol2>`, and with `--target` into forcefield-opls's force field, which carries its own charges until then (run step 7 again after forcefield-opls). A log run from another numbering than `<mol2>`: add `--com <com>`, the `.com` it was run from, with `geom=connectivity`.
 
    ```bash
-   python3 $MOLAGENT_PKG_ROOT/skills/dft-charges-v2/scripts/dft_charges.py apply "<log>" "<mol2>" --target "<ff_dir>/final.lmp" --target "<ff_dir>/details/final.mol2"
+   python3 $MOLAGENT_SKILLS/dft-charges-v2/scripts/dft_charges.py apply "<log>" "<mol2>" --target "<ff_dir>/final.lmp" --target "<ff_dir>/details/final.mol2"
    ```
 
    Polymer: the three charge sets, then each chain built from this monomer with `--regio ht`, as a file that numbers its units 1 to N by substructure (polymer-builder's mol2) or molecule id (forcefield-opls's `final.lmp`, and its `details/final.mol2` when that numbers the units too):
 
    ```bash
-   python3 $MOLAGENT_PKG_ROOT/skills/dft-charges-v2/scripts/dft_charges.py split --oligomer "<oligomer>" --log "<workdir>/gaussian/<title>.log" --monomer "<mol2>" --head-id <head> --tail-id <tail> --n-units <n_units> --level "<method>/<basis> Opt pop=Hirshfeld gas" --out "<workdir>/<monomer>.charges.json" --write-monomer-mol2 "<workdir>/<monomer>.mol2"
-   python3 $MOLAGENT_PKG_ROOT/skills/dft-charges-v2/scripts/dft_charges.py sidecar --sidecar "<workdir>/<monomer>.charges.json" --target "<chain>" --n-units <chain_units> --out "<charged_chain>"
+   python3 $MOLAGENT_SKILLS/dft-charges-v2/scripts/dft_charges.py split --oligomer "<oligomer>" --log "<workdir>/gaussian/<title>.log" --monomer "<mol2>" --head-id <head> --tail-id <tail> --n-units <n_units> --level "<method>/<basis> Opt pop=Hirshfeld gas" --out "<workdir>/<monomer>.charges.json" --write-monomer-mol2 "<workdir>/<monomer>.mol2"
+   python3 $MOLAGENT_SKILLS/dft-charges-v2/scripts/dft_charges.py sidecar --sidecar "<workdir>/<monomer>.charges.json" --target "<chain>" --n-units <chain_units> --out "<charged_chain>"
    ```
 8. Report the mode, the structure computed and its atom count, the level, every file written, its total charge, and in polymer mode the three set sizes and `oligomer_n`.
 

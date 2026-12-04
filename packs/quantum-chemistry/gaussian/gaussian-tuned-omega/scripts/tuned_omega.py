@@ -27,11 +27,17 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Tuple
 
-_SKILLS = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(_SKILLS / "structure-convert" / "scripts"))
-sys.path.insert(0, str(_SKILLS / "gaussian-input-builder" / "scripts"))
-sys.path.insert(0, str(_SKILLS / "gaussian-parse-output" / "scripts"))
-sys.path.insert(0, str(_SKILLS / "gaussian-fix-imag" / "scripts"))
+import os as _os, sys as _sys  # molagent lib/: the first folder above this file that holds lib/molagent_paths.py, else $MOLAGENT_PKG_ROOT
+_up = _os.path.dirname(_os.path.realpath(__file__))
+while _os.path.dirname(_up) != _up and not _os.path.isfile(_os.path.join(_up, "lib", "molagent_paths.py")):
+    _up = _os.path.dirname(_up)
+_sys.path.insert(0, _os.path.join(_up if _os.path.isfile(_os.path.join(_up, "lib", "molagent_paths.py"))
+                                  else _os.environ.get("MOLAGENT_PKG_ROOT", ""), "lib"))
+from molagent_paths import skill_dir  # noqa: E402
+sys.path.insert(0, str(skill_dir("structure-convert") / "scripts"))
+sys.path.insert(0, str(skill_dir("gaussian-input-builder") / "scripts"))
+sys.path.insert(0, str(skill_dir("gaussian-parse-output") / "scripts"))
+sys.path.insert(0, str(skill_dir("gaussian-fix-imag") / "scripts"))
 import molio  # noqa: E402
 from gaussian_input import (com_text, input_atoms, is_gaussian_input_path, link0_lines,  # noqa: E402  (gaussian-input-builder)
                             normalize_route_prefix, read_gaussian_input, remove_job_tokens, resources, split_route_tokens,
@@ -39,7 +45,7 @@ from gaussian_input import (com_text, input_atoms, is_gaussian_input_path, link0
 import parse_output  # noqa: E402  (gaussian-parse-output: logs)
 import fix_imaginary  # noqa: E402  (gaussian-fix-imag: normal modes, the chosen mode, the displacement)
 
-EXCITED_SCRIPT = _SKILLS / "gaussian-tddft" / "scripts" / "excited_state.py"
+EXCITED_SCRIPT = skill_dir("gaussian-tddft") / "scripts" / "excited_state.py"
 
 
 @dataclass
@@ -664,7 +670,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--fix-imag", action="store_true", help="In --stage auto with --tuned-freq-output, generate displaced tuned Opt input if needed.")
 
     p.add_argument("--excited-script", default=str(EXCITED_SCRIPT),
-                   help="gaussian-tddft script used in the printed TDDFT command. Default: skills/gaussian-tddft/scripts/excited_state.py of this package.")
+                   help="gaussian-tddft script used in the printed TDDFT command. Default: scripts/excited_state.py of the gaussian-tddft skill ($MOLAGENT_SKILLS/gaussian-tddft, else this package's).")
     p.add_argument("--tddft-request", help="Request string for gaussian-tddft, e.g. 'UV spectrum' or 'optimize S1'.")
 
     p.add_argument("--output", help="Output .com for single-output stages.")

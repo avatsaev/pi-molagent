@@ -1,20 +1,20 @@
 # Skill standard
 
-Every skill in `skills/` follows this file. `skills/skill-standard/scripts/skill_check.py` checks it.
+Every skill in `packs/<field>/<pack>/` follows this file. skill-standard's `scripts/skill_check.py` checks it.
 
 ## Folder
 
 | path | content |
 |---|---|
-| `skills/<name>/SKILL.md` | the instructions, in the form below |
-| `skills/<name>/scripts/` | the code the instructions run: one script per job of the skill |
-| `skills/<name>/references/<topic>.md` | knowledge read only when a step names it: limits, what the skill was tested on, defaults and the source of each value |
+| `packs/<field>/<pack>/<name>/SKILL.md` | the instructions, in the form below |
+| `packs/<field>/<pack>/<name>/scripts/` | the code the instructions run: one script per job of the skill |
+| `packs/<field>/<pack>/<name>/references/<topic>.md` | knowledge read only when a step names it: limits, what the skill was tested on, defaults and the source of each value |
 | `FIXES.md`, at the package root | the logged problems the skills' changes fixed, one row per fix with its skill; written by `skill_feedback.py fixed` |
-| `skills/<name>/examples/` | example inputs and the outputs the skill made from them |
-| `skills/<name>/data/` | reference data the scripts read |
+| `packs/<field>/<pack>/<name>/examples/` | example inputs and the outputs the skill made from them |
+| `packs/<field>/<pack>/<name>/data/` | reference data the scripts read |
 | `test/skills/<name>/check.mjs` | the permanent checks of the skill, one per fixed problem (`references/sharpen.md` of skill-standard) |
 
-Register every skill in `extension/env-check.ts` → `SKILL_REQUIREMENTS`, with the programs it needs.
+A skill that needs outside programs names them in its frontmatter (`metadata`, below).
 
 ## Reuse
 
@@ -22,7 +22,7 @@ A skill is a building block. Each step that a skill of the package already does 
 
 | step | owner | call |
 |---|---|---|
-| read or write a structure file (mol2, sdf, pdb, xyz, LAMMPS data and dump, CIF, POSCAR, Gaussian, ORCA) | structure-convert | `molio` in Python (`sys.path.insert(0, "$MOLAGENT_PKG_ROOT/skills/structure-convert/scripts")`); a LAMMPS data file with its force field: `molio.lammps_full`; the atom and bond records of a mol2: `molio.mol2_rows`; `convert.py` from the shell; a step that works on an RDKit molecule reads it with RDKit's own reader |
+| read or write a structure file (mol2, sdf, pdb, xyz, LAMMPS data and dump, CIF, POSCAR, Gaussian, ORCA) | structure-convert | `molio` in Python (`sys.path.insert(0, "$MOLAGENT_SKILLS/structure-convert/scripts")`); a LAMMPS data file with its force field: `molio.lammps_full`; the atom and bond records of a mol2: `molio.mol2_rows`; `convert.py` from the shell; a step that works on an RDKit molecule reads it with RDKit's own reader |
 | rings, fused systems, backbone, side chains of a molecule | structure-analyze | `auto_detect.py`, `describe_molecule.py` |
 | a polymer chain from a monomer and HEAD/TAIL | polymer-builder | `build_polymer.py` |
 | wrap or unwrap under periodic boundaries | wrap-unwrap | `wrap.py`, `unwrap.py` |
@@ -88,7 +88,7 @@ description: <What it does>. Use when <trigger phrases>. Not for <case> (use <sk
 |---|---|
 | `name` | the folder name; lowercase letters, digits and single hyphens; at most 64 characters |
 | `description` | one line; at most 600 characters; starts with a letter; contains `Use when`; no `: ` or ` #` inside; `Not for` only when another skill covers the case |
-| other keys | only `disable-model-invocation: true`, for a skill that only other skills run |
+| other keys | only `disable-model-invocation: true`, for a skill that only other skills run; and `metadata:` with one line `  requires: <ids>` (lowercase program ids separated by spaces) for a skill that needs outside programs, not counted in the length |
 | sections | the six above, in this order, no others; `###` subheadings allowed; an empty section reads `None.`; Steps and Results are never empty |
 | Inputs `from` | `user`: the step asks the user · `config`: a `molagent.json` key · `file`: a file from the user or an earlier step · `run`: the command just run or its output · `default`: the value in the default column |
 | Results | every STATE, VERDICT and NEED value the scripts print, and every exit code they return |
@@ -99,7 +99,7 @@ description: <What it does>. Use when <trigger phrases>. Not for <case> (use <sk
 1. Write each fact once, as an instruction: what to do, not what to avoid.
 2. Leave out history, reasons, past runs and comparisons with earlier versions.
 3. Every command, script, option and default exists in the scripts.
-4. Write paths to a skill's files in full in every command: `$MOLAGENT_PKG_ROOT/skills/<name>/scripts/<file>`. Each code block runs on its own, so it defines every variable it uses.
+4. Write paths to a skill's files in full in every command: `$MOLAGENT_SKILLS/<name>/scripts/<file>`. Each code block runs on its own, so it defines every variable it uses.
 5. Placeholders in commands are `<lowercase_name>`; replace every one before running the command.
 6. Site values (account, partition, qos, program paths) stay in `molagent.json`; the scripts read them.
 7. The step that needs a `user` input asks for it and waits for the answer.

@@ -20,7 +20,7 @@ Prints a `Gaussian Output Summary` of one log and writes `<stem>_summary.txt` ne
 2. Parse; check `Wrote summary:` and `Gaussian Output Summary`:
 
    ```bash
-   python3 $MOLAGENT_PKG_ROOT/skills/gaussian-parse-output/scripts/parse_output.py <log>
+   python3 $MOLAGENT_SKILLS/gaussian-parse-output/scripts/parse_output.py <log>
    ```
 3. By `Termination`: `normal_termination` → step 4; `error_termination` → report every `Warnings / Flags` line, then step 4 with every value called a failed job's; `incomplete_or_still_running` → the job runs or the file is cut; every value is partial; step 4.
 4. Report as printed, never recomputed: `Calculation Type`, `Route`, `Calculation Method`, `Basis Set`, `Formula`, `Charge`, `Spin`, `Solvation`, `E(electronic)` (full precision), `Point Group`, `Final Geometry`; a counterpoise log also `Counterpoise corrected energy` and `BSSE energy`. `E(electronic)` `N/A`: the log has no `SCF Done:` line; no other energy stands in for it.
@@ -29,7 +29,7 @@ Prints a `Gaussian Output Summary` of one log and writes `<stem>_summary.txt` ne
 7. Only the files the user asks for, in one command; report each `Wrote …` path:
 
    ```bash
-   python3 $MOLAGENT_PKG_ROOT/skills/gaussian-parse-output/scripts/parse_output.py <log> --write-geometry --write-scf-energies --write-charges --json-output <stem>_parsed.json
+   python3 $MOLAGENT_SKILLS/gaussian-parse-output/scripts/parse_output.py <log> --write-geometry --write-scf-energies --write-charges --json-output <stem>_parsed.json
    ```
 
    A geometry as xyz: `--geometry-format xyz`; HOMO-n / LUMO+m: `--orbital-window <n>` or `--homo-offsets 0,1,2 --lumo-offsets 0,1,2`; scaled frequencies: `--frequency-scale <s>` (the thermochemistry stays unscaled: say so).

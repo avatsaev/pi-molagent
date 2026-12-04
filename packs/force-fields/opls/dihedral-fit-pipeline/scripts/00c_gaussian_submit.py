@@ -25,8 +25,9 @@ from data_file import parse_xyz_multi, write_xyz_frames  # noqa
 from dihedral_geom import compute_dihedral  # noqa
 from gates import pause_gate  # noqa
 from lammps_runner import submit_dirs, wait_jobs  # noqa
+from molagent_paths import skill_dir  # noqa  (data_file puts the package lib/ on the path)
 
-ANALYSIS = Path(__file__).resolve().parents[2] / "gaussian-scan-analysis" / "scripts" / "scan_analysis.py"
+ANALYSIS = skill_dir("gaussian-scan-analysis") / "scripts" / "scan_analysis.py"
 
 
 HARTREE_TO_KCAL = 627.509474

@@ -96,7 +96,7 @@ an empty line. Name `<title>.com` in `--out-dir`, `<title>` = `<name>_<job>`; an
 
 ## For other skills
 
-`from gaussian_input import …` (`sys.path.insert(0, "$MOLAGENT_PKG_ROOT/skills/gaussian-input-builder/scripts")`):
+`from gaussian_input import …` (`sys.path.insert(0, "$MOLAGENT_SKILLS/gaussian-input-builder/scripts")`):
 
 | function | gives |
 |---|---|

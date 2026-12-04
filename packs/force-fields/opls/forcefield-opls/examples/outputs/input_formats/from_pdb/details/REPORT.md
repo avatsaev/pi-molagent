@@ -8,7 +8,7 @@ Generated 2026-12-03 22:31 UTC by the `forcefield-opls` skill.
 
 | | |
 |---|---|
-| input | `$MOLAGENT_PKG_ROOT/skills/forcefield-opls/examples/inputs/pm6_derived.pdb` |
+| input | `$MOLAGENT_SKILLS/forcefield-opls/examples/inputs/pm6_derived.pdb` |
 | input size | 158 atoms (80 heavy), C68H78F2O2S8 |
 | input sha256 | `e62e11b3b3ea7919…` |
 | mode | AS-IS — the input file was parameterized exactly as given |

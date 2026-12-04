@@ -63,7 +63,14 @@ from itertools import combinations
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'structure-convert' / 'scripts'))
+import os as _os, sys as _sys  # molagent lib/: the first folder above this file that holds lib/molagent_paths.py, else $MOLAGENT_PKG_ROOT
+_up = _os.path.dirname(_os.path.realpath(__file__))
+while _os.path.dirname(_up) != _up and not _os.path.isfile(_os.path.join(_up, "lib", "molagent_paths.py")):
+    _up = _os.path.dirname(_up)
+_sys.path.insert(0, _os.path.join(_up if _os.path.isfile(_os.path.join(_up, "lib", "molagent_paths.py"))
+                                  else _os.environ.get("MOLAGENT_PKG_ROOT", ""), "lib"))
+from molagent_paths import skill_dir  # noqa: E402
+sys.path.insert(0, str(skill_dir("structure-convert") / "scripts"))
 from molio.mol2_rows import rows as mol2_rows  # noqa: E402
 
 
@@ -677,16 +684,16 @@ def fingerprint(mol2):
     return _sha(f"atoms:{els}|bonds:{bs}")
 
 
-def pipeline_signature(skills_root):
+def pipeline_signature():
     parts = []
     for rel in PIPELINE_FILES:
-        p = Path(skills_root) / rel
+        skill, _, rest = rel.partition("/")
+        p = skill_dir(skill) / rest
         parts.append(f"{rel}:{_sha(p.read_text()) if p.is_file() else 'absent'}")
     return _sha("|".join(parts))[:16]
 
 
-def make_key(monomer_mol2, head, tail, regio, improper_style, charge_model,
-             skills_root):
+def make_key(monomer_mol2, head, tail, regio, improper_style, charge_model):
     """Everything that must match for stored coefficients to still apply."""
     return {
         "monomer": fingerprint(monomer_mol2),
@@ -694,7 +701,7 @@ def make_key(monomer_mol2, head, tail, regio, improper_style, charge_model,
         "regio": regio,
         "improper_style": improper_style,
         "charge_model": charge_model,
-        "pipeline": pipeline_signature(skills_root),
+        "pipeline": pipeline_signature(),
     }
 
 

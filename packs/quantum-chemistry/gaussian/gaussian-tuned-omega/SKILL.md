@@ -34,7 +34,7 @@ Every command runs in the molecule's folder and writes there; every stage runs f
 3. The tuning single point (`references/stages.md`, prepare-tuning-input):
 
    ```bash
-   python3 $MOLAGENT_PKG_ROOT/skills/gaussian-tuned-omega/scripts/tuned_omega.py --stage prepare-tuning-input --source <opt_log> --xtune-script <xtune> --criterion Jn2 --omega-bound 0.0,0.3
+   python3 $MOLAGENT_SKILLS/gaussian-tuned-omega/scripts/tuned_omega.py --stage prepare-tuning-input --source <opt_log> --xtune-script <xtune> --criterion Jn2 --omega-bound 0.0,0.3
    ```
 
    Check `Stage: prepare-tuning-input` and the command `python <xtune> -c Jn2 -b 0.0,0.3 <opt_log stem>_wt.com`; after `--write`, `grep -m1 "^#P" <opt_log stem>_wt.com` has `SP` and no `Opt`, `Freq`, `TD` or `TDA`. `--method <m> --basis <b>` (both) only when the user asks for another level of theory. The xtune run makes the N+1 and N-1 inputs itself: charge and multiplicity stay those of the source.
@@ -48,14 +48,14 @@ Every command runs in the molecule's folder and writes there; every stage runs f
 5. The tuned ground-state Opt:
 
    ```bash
-   python3 $MOLAGENT_PKG_ROOT/skills/gaussian-tuned-omega/scripts/tuned_omega.py --stage prepare-tuned-opt --tuned-gjf <tuned_gjf> --source <opt_log> --output-prefix <molecule>_tuned_opt
+   python3 $MOLAGENT_SKILLS/gaussian-tuned-omega/scripts/tuned_omega.py --stage prepare-tuned-opt --tuned-gjf <tuned_gjf> --source <opt_log> --output-prefix <molecule>_tuned_opt
    ```
 
    `<tuned_opt_com>` is `<molecule>_tuned_opt.com`, `<tuned_opt_log>` its log. Check `grep -m1 "^#P" <tuned_opt_com>`: both IOPs with the values of step 4, `Opt`, no `Freq`. Relay `Removed Guess=Read because no matching checkpoint/--oldchk was available.` (no `.chk` beside the `*-tuned.gjf`; `--oldchk <chk>` keeps Guess=Read). The user runs `<tuned_opt_com>`.
 6. The tuned Freq, a separate job, once `grep -c "Normal termination" <tuned_opt_log>` is 1 or more:
 
    ```bash
-   python3 $MOLAGENT_PKG_ROOT/skills/gaussian-tuned-omega/scripts/tuned_omega.py --stage prepare-tuned-freq --tuned-opt-output <tuned_opt_log> --template-input <tuned_opt_com> --output-prefix <molecule>_tuned_freq
+   python3 $MOLAGENT_SKILLS/gaussian-tuned-omega/scripts/tuned_omega.py --stage prepare-tuned-freq --tuned-opt-output <tuned_opt_log> --template-input <tuned_opt_com> --output-prefix <molecule>_tuned_freq
    ```
 
    Check one note: `Prepared checkpoint-based tuned GS Freq input with Geom=Check and Guess=Read.` (no coordinate lines) or `Prepared explicit-coordinate tuned GS Freq input because no checkpoint was found.`; the route has `Freq`, both IOPs, no `Opt`. The user runs `<molecule>_tuned_freq.com`; `<tuned_freq_log>` is its log.
@@ -63,17 +63,17 @@ Every command runs in the molecule's folder and writes there; every stage runs f
 8. The displaced tuned Opt:
 
    ```bash
-   python3 $MOLAGENT_PKG_ROOT/skills/gaussian-tuned-omega/scripts/tuned_omega.py --stage fix-imag --tuned-freq-output <tuned_freq_log> --template-input <tuned_opt_com> --direction +1 --output-prefix <molecule>
+   python3 $MOLAGENT_SKILLS/gaussian-tuned-omega/scripts/tuned_omega.py --stage fix-imag --tuned-freq-output <tuned_freq_log> --template-input <tuned_opt_com> --direction +1 --output-prefix <molecule>
    ```
 
    Check `ls <molecule>_imag*_tuned_opt.com`: one `<molecule>_imag<f>_plus_tuned_opt.com`, its route `Opt` with both IOPs; relay `For tuned omega, the imaginary-frequency fix generated tuned Opt input only. …`. `No significant imaginary frequency found; …` → step 9. The user runs it; then step 6 with its log as `<tuned_opt_log>` and the same `<tuned_opt_com>`, and step 7. The same mode again: ask "The +1 displacement returned to the same imaginary mode. Try the opposite direction as well?" and wait; yes → this step with `--direction both`; no → STOP and report.
 9. The TDDFT command:
 
    ```bash
-   python3 $MOLAGENT_PKG_ROOT/skills/gaussian-tuned-omega/scripts/tuned_omega.py --stage tddft-command --tuned-freq-output <tuned_freq_log> --template-input <tuned_opt_com> --tddft-request "UV spectrum"
+   python3 $MOLAGENT_SKILLS/gaussian-tuned-omega/scripts/tuned_omega.py --stage tddft-command --tuned-freq-output <tuned_freq_log> --template-input <tuned_opt_com> --tddft-request "UV spectrum"
    ```
 
-   Check `Stage: tddft-command` and the command `python3 $MOLAGENT_PKG_ROOT/skills/gaussian-tddft/scripts/excited_state.py --optimized-output <tuned_freq_log> --template-input <tuned_opt_com> … --tuned-omega --write`. Go on in gaussian-tddft, in this folder, with these source flags and `--tuned-omega`; every route there keeps the IOP pair, a route without it → STOP and report.
+   Check `Stage: tddft-command` and the command `python3 $MOLAGENT_SKILLS/gaussian-tddft/scripts/excited_state.py --optimized-output <tuned_freq_log> --template-input <tuned_opt_com> … --tuned-omega --write`. Go on in gaussian-tddft, in this folder, with these source flags and `--tuned-omega`; every route there keeps the IOP pair, a route without it → STOP and report.
 
 ## Results
 

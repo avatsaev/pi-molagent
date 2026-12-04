@@ -25,9 +25,15 @@ from pathlib import Path
 import importlib.util
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parents[2] / "lib"))
+import os as _os, sys as _sys  # molagent lib/: the first folder above this file that holds lib/molagent_paths.py, else $MOLAGENT_PKG_ROOT
+_up = _os.path.dirname(_os.path.realpath(__file__))
+while _os.path.dirname(_up) != _up and not _os.path.isfile(_os.path.join(_up, "lib", "molagent_paths.py")):
+    _up = _os.path.dirname(_up)
+_sys.path.insert(0, _os.path.join(_up if _os.path.isfile(_os.path.join(_up, "lib", "molagent_paths.py"))
+                                  else _os.environ.get("MOLAGENT_PKG_ROOT", ""), "lib"))
+from molagent_paths import skill_dir  # noqa: E402
 import check_charges  # noqa: E402
-sys.path.insert(0, str(HERE.parents[1] / "structure-convert" / "scripts"))
+sys.path.insert(0, str(skill_dir("structure-convert") / "scripts"))
 from molio import lammps_full  # noqa: E402
 _spec = importlib.util.spec_from_file_location("stitch", HERE / "12_stitch_v2.py")
 stitch = importlib.util.module_from_spec(_spec)

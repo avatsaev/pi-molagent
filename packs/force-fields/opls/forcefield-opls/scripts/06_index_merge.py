@@ -4,7 +4,14 @@ import os
 import re
 from collections import OrderedDict, defaultdict, Counter
 from pathlib import Path
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "structure-convert" / "scripts"))
+import os as _os, sys as _sys  # molagent lib/: the first folder above this file that holds lib/molagent_paths.py, else $MOLAGENT_PKG_ROOT
+_up = _os.path.dirname(_os.path.realpath(__file__))
+while _os.path.dirname(_up) != _up and not _os.path.isfile(_os.path.join(_up, "lib", "molagent_paths.py")):
+    _up = _os.path.dirname(_up)
+_sys.path.insert(0, _os.path.join(_up if _os.path.isfile(_os.path.join(_up, "lib", "molagent_paths.py"))
+                                  else _os.environ.get("MOLAGENT_PKG_ROOT", ""), "lib"))
+from molagent_paths import skill_dir  # noqa: E402
+sys.path.insert(0, str(skill_dir("structure-convert") / "scripts"))
 from molio import fmt_mol2, lammps_full, model, write_text  # noqa: E402
 # OPLS_DIHEDRALS=nharmonic: the input's Dihedral Coeffs are already nharmonic ("4 C1 C2 C3 C4" or "5 C1 .. C5"),
 # as in a stitched or assembled file; they are kept as they are. Unset: LigParGen's OPLS form,

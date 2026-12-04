@@ -34,26 +34,26 @@ Writes a text report `structure_report.txt` and a JSON file `structure.json` of 
 2. Run the analysis. Add `--raw` when the user asks for the atoms of each ring, ring system, backbone bond, junction and arm.
 
    ```bash
-   python3 "$MOLAGENT_PKG_ROOT/skills/structure-analyze/scripts/describe_molecule.py" "<mol>" > "<outdir>/structure_report.txt" 2>&1; echo "EXIT=$?"; cat "<outdir>/structure_report.txt"
+   python3 "$MOLAGENT_SKILLS/structure-analyze/scripts/describe_molecule.py" "<mol>" > "<outdir>/structure_report.txt" 2>&1; echo "EXIT=$?"; cat "<outdir>/structure_report.txt"
    ```
 
    The report has `# atoms=<n>  bonds=<m>` with `<n>` equal to `file_atoms`, and the lines `Total rings:`, `Ring sizes:` (when there are rings), `Ring systems (fused clusters):`, `Junction atoms (sp3 C: ring → sidechain):`, `Sidechain arms:`, `Backbone bonds (` and `Backbone dihedrals:`. Each `WARNING` or `INFO` line at the top has its row in Results.
 3. Ask the user, and wait for the answer: "Does this molecule contain a ring of more than 7 atoms (an ethylenedioxy strap, a crown-ether ring, an 8-membered lactam)? Answer no, or give how many such rings it has and the number of atoms in the largest." On no, go to step 4. Otherwise run again with the largest size as `<max_ring_size>` and compare:
 
    ```bash
-   python3 "$MOLAGENT_PKG_ROOT/skills/structure-analyze/scripts/describe_molecule.py" "<mol>" --max-ring-size <max_ring_size> > "<outdir>/structure_report_ring<max_ring_size>.txt" 2>&1; echo "EXIT=$?"; diff "<outdir>/structure_report.txt" "<outdir>/structure_report_ring<max_ring_size>.txt"
+   python3 "$MOLAGENT_SKILLS/structure-analyze/scripts/describe_molecule.py" "<mol>" --max-ring-size <max_ring_size> > "<outdir>/structure_report_ring<max_ring_size>.txt" 2>&1; echo "EXIT=$?"; diff "<outdir>/structure_report.txt" "<outdir>/structure_report_ring<max_ring_size>.txt"
    ```
 
 4. Only for a data file whose step 3 answer was no (a molecule with a larger ring: Limits): ask the user, and wait for the answer: "Is this chain bonded to its own periodic image across the box edge? Answer no, or give the two atom ids of that bond." On no, go to step 5. With two ids as `<anchor_a>` and `<anchor_b>`, check that both are atoms of the file and count the dihedral of that bond:
 
    ```bash
-   awk -v a=<anchor_a> -v b=<anchor_b> '{sub(/\r$/,"")} /^ *Atoms/{f=1;next} f&&/^ *[A-Z]/{exit} f&&NF&&($1==a||$1==b){print "atom "$1" is in the file"}' "<mol>"; python3 "$MOLAGENT_PKG_ROOT/skills/structure-analyze/scripts/auto_detect.py" "<mol>" <anchor_a> <anchor_b> > "<outdir>/auto_detect_pbc.txt" 2>&1; echo "EXIT=$?"; cat "<outdir>/auto_detect_pbc.txt"
+   awk -v a=<anchor_a> -v b=<anchor_b> '{sub(/\r$/,"")} /^ *Atoms/{f=1;next} f&&/^ *[A-Z]/{exit} f&&NF&&($1==a||$1==b){print "atom "$1" is in the file"}' "<mol>"; python3 "$MOLAGENT_SKILLS/structure-analyze/scripts/auto_detect.py" "<mol>" <anchor_a> <anchor_b> > "<outdir>/auto_detect_pbc.txt" 2>&1; echo "EXIT=$?"; cat "<outdir>/auto_detect_pbc.txt"
    ```
 
 5. Write the JSON for a downstream skill; add `--max-ring-size <max_ring_size>` when step 3 kept the raised report.
 
    ```bash
-   python3 "$MOLAGENT_PKG_ROOT/skills/structure-analyze/scripts/describe_molecule.py" "<mol>" --json > "<outdir>/structure.json"; e=$?; echo "EXIT=$e"; [ $e -eq 0 ] && python3 -c "import json,sys;s=json.load(open(sys.argv[1]))['structure'];print('n_atoms=',s['n_atoms'],'rings_total=',s['rings_total'],'ring_systems=',s['ring_systems'],'arms=',s['sidechain_arm_sizes'],'ringfree_dih=',s['n_heavy_atom_backbone_dihedrals'])" "<outdir>/structure.json"
+   python3 "$MOLAGENT_SKILLS/structure-analyze/scripts/describe_molecule.py" "<mol>" --json > "<outdir>/structure.json"; e=$?; echo "EXIT=$e"; [ $e -eq 0 ] && python3 -c "import json,sys;s=json.load(open(sys.argv[1]))['structure'];print('n_atoms=',s['n_atoms'],'rings_total=',s['rings_total'],'ring_systems=',s['ring_systems'],'arms=',s['sidechain_arm_sizes'],'ringfree_dih=',s['n_heavy_atom_backbone_dihedrals'])" "<outdir>/structure.json"
    ```
 
 6. Report the atom and bond counts, the rings with the aromatic and non-aromatic split, the ring sizes, the ring-system sizes, the junction count, the arm lengths and the backbone bond and dihedral counts, each number copied from `structure_report_ring<max_ring_size>.txt` when step 3 kept it, else from `structure_report.txt`, or from `structure.json`, and the backbone dihedral count from step 4 when it ran, each read as `references/definitions.md` defines it. Then hand on:

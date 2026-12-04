@@ -1,6 +1,8 @@
 ---
 name: dihedral-fit-pipeline
 description: Fit OPLS-style LAMMPS nharmonic dihedral coefficients of one molecule to DFT torsion scans, stage by stage with a user review after each, every candidate replayed in LAMMPS and tested on the DFT conformer ordering; optionally writes, submits and reads the Gaussian relaxed scans first. Use when the user says fit the dihedral, fit torsion parameters, dihedral fit pipeline, refit the backbone dihedral, my LAMMPS torsion profile does not match DFT, get nharmonic coefficients from a Gaussian scan, or names a run root of this pipeline. Not for the base force field (use forcefield-opls).
+metadata:
+  requires: lammps
 ---
 
 # dihedral-fit-pipeline
@@ -33,54 +35,54 @@ Writes `nharmonic` coefficients for at most two dihedral families of one molecul
 3. Topology and proposed scans. Show `results_pipeline/00_topology/REPORT.md`; ask "Approve the proposed dihedral list, or edit `approved_dihedrals_for_scan` in dihedrals_proposed.json?" and wait. A molecule with rings gets an empty list: ask the user for the quartets, write them into `approved_dihedrals_for_scan`.
 
    ```bash
-   python3 $MOLAGENT_PKG_ROOT/skills/dihedral-fit-pipeline/scripts/00a_topology_report.py --mol-dir <mol_dir>
+   python3 $MOLAGENT_SKILLS/dihedral-fit-pipeline/scripts/00a_topology_report.py --mol-dir <mol_dir>
    ```
 4. Gaussian inputs: each quartet turned to 0.00 deg about its central bond, then gaussian-scan's relaxed scan `D a b c d S 36 10.0` (37 points, 10 deg apart, NoSymm). Ask "How much memory (%mem, e.g. 32GB) and how many CPU cores (%nprocshared) should each Gaussian scan use?" and wait. Check `results_pipeline/00_gaussian/manifest.json`: one job per quartet, each `starting_phi` within 0.05 of 0; show the `gaussian-scan note:` lines. Ask "Submit these <n> Gaussian jobs?" and wait.
 
    ```bash
-   python3 $MOLAGENT_PKG_ROOT/skills/dihedral-fit-pipeline/scripts/00b_gaussian_setup.py --mol-dir <mol_dir> --mem <mem> --nprocshared <nprocshared>
+   python3 $MOLAGENT_SKILLS/dihedral-fit-pipeline/scripts/00b_gaussian_setup.py --mol-dir <mol_dir> --mem <mem> --nprocshared <nprocshared>
    ```
 5. Submit, wait for the jobs of `results_pipeline/00_gaussian/job_ids.json`, collect (gaussian-scan-analysis reads each log into `<a-b-c-d>/analysis/`). Every job of `collect_summary.json` is `complete` with `n_steps` 37. Copy each `<a-b-c-d>/scan_pes.csv` to `<mol_dir>/dft_scans_raw/<scan>_pes.csv`, a distinct `<scan>` each; write `paths_meta.json` with each job's `scan_optimized.xyz` as `xyz_path`; ask the user for each scan's `family` and `conformer` and wait.
 
    ```bash
-   python3 $MOLAGENT_PKG_ROOT/skills/dihedral-fit-pipeline/scripts/00c_gaussian_submit.py --mol-dir <mol_dir> --mode submit
-   python3 $MOLAGENT_PKG_ROOT/skills/dihedral-fit-pipeline/scripts/00c_gaussian_submit.py --mol-dir <mol_dir> --mode collect
+   python3 $MOLAGENT_SKILLS/dihedral-fit-pipeline/scripts/00c_gaussian_submit.py --mol-dir <mol_dir> --mode submit
+   python3 $MOLAGENT_SKILLS/dihedral-fit-pipeline/scripts/00c_gaussian_submit.py --mol-dir <mol_dir> --mode collect
    ```
 6. Stage 00, the run root. A molecule with rings: ask the user for `<key_dihedrals>` and for the inter-ring `<hold_dihedrals>`, and wait; a ring-free molecule holds its backbone dihedrals already. Check `<mol_dir>/run/MANIFEST.json`: `key_dihedrals` not empty, `dft_scans` lists every CSV.
 
    ```bash
-   python3 $MOLAGENT_PKG_ROOT/skills/dihedral-fit-pipeline/scripts/00_topology.py --run-root <mol_dir>/run --data <mol_dir>/molecule.data --dft-scans <mol_dir>/dft_scans_raw --key-dihedrals <key_dihedrals> --paths-meta <mol_dir>/paths_meta.json --hold-dihedrals <hold_dihedrals>
+   python3 $MOLAGENT_SKILLS/dihedral-fit-pipeline/scripts/00_topology.py --run-root <mol_dir>/run --data <mol_dir>/molecule.data --dft-scans <mol_dir>/dft_scans_raw --key-dihedrals <key_dihedrals> --paths-meta <mol_dir>/paths_meta.json --hold-dihedrals <hold_dihedrals>
    ```
 7. Stage 01, DFT outlier audit and repair. Check one `.csv` per scan in `run/00_inputs/dft_scans_repaired/`. A `diagnosis_<scan>.md` with `drift_zone_overlap` `yes`: the DFT geometry rearranged; ask "accept repair, rerun dft, or skip repair?" and wait; `skip repair` → this step with `--no-repair-drift-zone`.
 
    ```bash
-   bash $MOLAGENT_PKG_ROOT/skills/dihedral-fit-pipeline/scripts/on_node.sh 01_dft_outlier_audit.py --run-root <mol_dir>/run
+   bash $MOLAGENT_SKILLS/dihedral-fit-pipeline/scripts/on_node.sh 01_dft_outlier_audit.py --run-root <mol_dir>/run
    ```
 8. Stage 02, the LAMMPS sweep of the zeroed baseline, 20 jobs per path: prepare, submit, wait for `run/02_lammps_initial_scan/job_ids.json`, collect. Each `[prepare] <scan>: … other-key-dihedral targets: [...]` list is non-empty; an empty one: ask "Which non-scanned dihedrals should every LAMMPS scan hold (step 6 with --hold-dihedrals), or continue with only the scanned dihedral restrained?" and wait. Check `best_choices.json`: one entry per path.
 
    ```bash
-   python3 $MOLAGENT_PKG_ROOT/skills/dihedral-fit-pipeline/scripts/02_lammps_initial_scan.py --run-root <mol_dir>/run --mode prepare
-   python3 $MOLAGENT_PKG_ROOT/skills/dihedral-fit-pipeline/scripts/02_lammps_initial_scan.py --run-root <mol_dir>/run --mode submit
-   bash $MOLAGENT_PKG_ROOT/skills/dihedral-fit-pipeline/scripts/on_node.sh 02_lammps_initial_scan.py --run-root <mol_dir>/run --mode collect
+   python3 $MOLAGENT_SKILLS/dihedral-fit-pipeline/scripts/02_lammps_initial_scan.py --run-root <mol_dir>/run --mode prepare
+   python3 $MOLAGENT_SKILLS/dihedral-fit-pipeline/scripts/02_lammps_initial_scan.py --run-root <mol_dir>/run --mode submit
+   bash $MOLAGENT_SKILLS/dihedral-fit-pipeline/scripts/on_node.sh 02_lammps_initial_scan.py --run-root <mol_dir>/run --mode collect
    ```
 9. Stage 03, the fit: two candidates per scan, half A and half B. Check `run/Fitting/candidates.json`: `2 x` the scans of each family. Show `plots/fit_overlay_<scan>.png` and `plots/rmse_vs_n_<scan>_half{A,B}.png`.
 
    ```bash
-   bash $MOLAGENT_PKG_ROOT/skills/dihedral-fit-pipeline/scripts/on_node.sh 03_fit.py --run-root <mol_dir>/run
+   bash $MOLAGENT_SKILLS/dihedral-fit-pipeline/scripts/on_node.sh 03_fit.py --run-root <mol_dir>/run
    ```
 10. Stage 04, verification, for `<phase>` 1 (terminal family), then 2 (internal family; only with two key dihedrals), then 3 (crosscheck): prepare, submit, wait for `run/04_verification/phase<phase>/job_ids.json`, collect. Copy the printed terminal and internal family lines to the user. Phases 1 and 2: `ranking.json` has a row with `is_winner` true. Phase 3: each row of `summary.json` with `max_diff_vs_phase1` above 0.5: ask "Internal candidate c<NN> shifts the terminal PES by <x> kcal/mol. Drop it from the winner set, or keep it?" and wait.
 
     ```bash
-    python3 $MOLAGENT_PKG_ROOT/skills/dihedral-fit-pipeline/scripts/04_verification.py --run-root <mol_dir>/run --phase <phase> --mode prepare
-    python3 $MOLAGENT_PKG_ROOT/skills/dihedral-fit-pipeline/scripts/04_verification.py --run-root <mol_dir>/run --phase <phase> --mode submit
-    bash $MOLAGENT_PKG_ROOT/skills/dihedral-fit-pipeline/scripts/on_node.sh 04_verification.py --run-root <mol_dir>/run --phase <phase> --mode collect
+    python3 $MOLAGENT_SKILLS/dihedral-fit-pipeline/scripts/04_verification.py --run-root <mol_dir>/run --phase <phase> --mode prepare
+    python3 $MOLAGENT_SKILLS/dihedral-fit-pipeline/scripts/04_verification.py --run-root <mol_dir>/run --phase <phase> --mode submit
+    bash $MOLAGENT_SKILLS/dihedral-fit-pipeline/scripts/on_node.sh 04_verification.py --run-root <mol_dir>/run --phase <phase> --mode collect
     ```
 11. Stage 05, the ordering test: prepare, submit, wait for `run/05_Ordering_test/job_ids.json`, collect. If at least one combo has terminal_match == true and internal_match == true -> that combo is the final answer (`ordering.json`); of several, the one whose terminal candidate has the lowest phase-1 `max_rmse`. If no combo matches in both families -> STOP; show `plots/DFT_<family>_ordering.png` next to `plots/LAMMPS_<combo>__<family>.png`, ask "No coefficient combination reproduces the DFT conformer ordering. Re-run with more DFT paths, accept an ordering-violating fit, or stop?" and wait.
 
     ```bash
-    python3 $MOLAGENT_PKG_ROOT/skills/dihedral-fit-pipeline/scripts/05_ordering_test.py --run-root <mol_dir>/run --mode prepare
-    python3 $MOLAGENT_PKG_ROOT/skills/dihedral-fit-pipeline/scripts/05_ordering_test.py --run-root <mol_dir>/run --mode submit
-    bash $MOLAGENT_PKG_ROOT/skills/dihedral-fit-pipeline/scripts/on_node.sh 05_ordering_test.py --run-root <mol_dir>/run --mode collect
+    python3 $MOLAGENT_SKILLS/dihedral-fit-pipeline/scripts/05_ordering_test.py --run-root <mol_dir>/run --mode prepare
+    python3 $MOLAGENT_SKILLS/dihedral-fit-pipeline/scripts/05_ordering_test.py --run-root <mol_dir>/run --mode submit
+    bash $MOLAGENT_SKILLS/dihedral-fit-pipeline/scripts/on_node.sh 05_ordering_test.py --run-root <mol_dir>/run --mode collect
     ```
 12. Report for each family: its name, quartet, `N`, the coefficients `A_0 … A_{N-1}` of the winning `family`, `scan` and `half` in `Fitting/candidates.json`, and its `Dihedral Coeffs` line. Write them into the production data file only when the user asks.
 

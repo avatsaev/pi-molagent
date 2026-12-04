@@ -33,6 +33,13 @@ from typing import Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from gaussian_input import com_text, route_line  # noqa: E402
+import os as _os, sys as _sys  # molagent lib/: the first folder above this file that holds lib/molagent_paths.py, else $MOLAGENT_PKG_ROOT
+_up = _os.path.dirname(_os.path.realpath(__file__))
+while _os.path.dirname(_up) != _up and not _os.path.isfile(_os.path.join(_up, "lib", "molagent_paths.py")):
+    _up = _os.path.dirname(_up)
+_sys.path.insert(0, _os.path.join(_up if _os.path.isfile(_os.path.join(_up, "lib", "molagent_paths.py"))
+                                  else _os.environ.get("MOLAGENT_PKG_ROOT", ""), "lib"))
+from molagent_paths import skill_dir  # noqa: E402
 
 
 UNCERTAIN_WORDS = {
@@ -72,15 +79,14 @@ GAUSSIAN_BASIS_SETS_URL = "https://gaussian.com/basissets/"
 BASIS_SET_EXCHANGE_URL = "https://www.basissetexchange.org/"
 
 # Skill-folder layout assumed here (set during pi-molagent integration):
-#   skills/gaussian-input-builder/scripts/prepare_input.py   <- this file
-#   skills/gaussian-input-builder/data/{basis_sets,functionals,solvents}.txt
-#   skills/gaussian-structure-check/scripts/check_structure.py
+#   <this skill>/scripts/prepare_input.py   <- this file
+#   <this skill>/data/{basis_sets,functionals,solvents}.txt
+#   gaussian-structure-check's scripts/check_structure.py, found by molagent_paths.skill_dir
 # All defaults remain env-var overridable for users on non-skill layouts.
 _THIS_DIR    = Path(__file__).resolve().parent
 _SKILL_DIR   = _THIS_DIR.parent
-_SKILLS_ROOT = _SKILL_DIR.parent
 _DATA_DIR    = _SKILL_DIR / "data"
-_STEP1_DEFAULT = str(_SKILLS_ROOT / "gaussian-structure-check" / "scripts" / "check_structure.py")
+_STEP1_DEFAULT = str(skill_dir("gaussian-structure-check") / "scripts" / "check_structure.py")
 
 DEFAULT_STEP1_SCRIPT  = os.environ.get("GAUSSIAN_STEP1_SCRIPT",   _STEP1_DEFAULT)
 DEFAULT_BASIS_DB      = os.environ.get("GAUSSIAN_BASIS_DB",       str(_DATA_DIR / "basis_sets.txt"))

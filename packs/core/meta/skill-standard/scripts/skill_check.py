@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""skill_check.py -- check skills against skills/skill-standard/references/standard.md.
+"""skill_check.py -- check skills against skill-standard's references/standard.md.
 
 Usage:
   skill_check.py SKILL_DIR [SKILL_DIR ...]
@@ -23,6 +23,7 @@ Stdlib only.
 
 import argparse
 import ast
+import glob
 import os
 import re
 import sys
@@ -37,7 +38,8 @@ HEADERS = {
 }
 NEVER_EMPTY = {"Steps", "Results"}
 FROM = {"user", "config", "file", "run", "default"}
-KEYS = {"name", "description", "disable-model-invocation"}
+KEYS = {"name", "description", "disable-model-invocation", "metadata"}
+REQUIRES = re.compile(r"^  requires: [a-z0-9][a-z0-9_-]*(?: [a-z0-9][a-z0-9_-]*)*$")
 MAX_LINES = 150
 MAX_DESC = 600
 MAX_INTRO = 3
@@ -51,7 +53,7 @@ NARRATIVE = re.compile(r"\b(earlier version|previously|used to|that was wrong|"
 PROHIBITION = re.compile(r"^\s*(?:[-*>]\s+|\d+\.\s+)?(?:\*\*)?(do not|don't|never)\b", re.I)
 SITE = re.compile(r"--(?:account|partition|qos)[= ][\"']?(?![$<\"'`])[\w.-]+")
 SITE_EQ = re.compile(r"--(?:account|partition|qos)=[\"']?(?![$<\"'`])[\w.-]+")
-SKILL_PATH = re.compile(r"\$\{?MOLAGENT_PKG_ROOT\}?/skills/([a-z0-9-]+)/([\w./-]*[\w-])")
+SKILL_PATH = re.compile(r"\$\{?MOLAGENT_SKILLS\}?/([a-z0-9-]+)/([\w./-]*[\w-])")
 BARE_SCRIPT = re.compile(r"(?<![\w/.$-])scripts/[\w.-]+")
 OPTION = re.compile(r"(?<![\w-])--[A-Za-z](?:[\w-]*\w)?")
 OPTION_REF = re.compile(r"(?<![\w-])(--[A-Za-z](?:[\w-]*\w)?)(-?\*)?")
@@ -60,7 +62,7 @@ QUOTED = re.compile(r"'[^'\n]*'")
 SHELL_VAR = re.compile(r"\$\{?([A-Za-z_][A-Za-z0-9_]*)")
 ASSIGN = re.compile(r"(?:^|[\s;(&|])(?:export\s+|local\s+)?([A-Za-z_][A-Za-z0-9_]*)=", re.M)
 LOOPVAR = re.compile(r"\b(?:for|read(?:\s+-\w+)*)\s+([A-Za-z_][A-Za-z0-9_]*)")
-ENV_OK = {"MOLAGENT_PKG_ROOT", "MOLAGENT_EFFECTIVE_CONFIG", "HOME", "USER", "PATH", "PWD", "TMPDIR", "SLURM_JOB_ID",
+ENV_OK = {"MOLAGENT_PKG_ROOT", "MOLAGENT_SKILLS", "MOLAGENT_EFFECTIVE_CONFIG", "HOME", "USER", "PATH", "PWD", "TMPDIR", "SLURM_JOB_ID",
           "SLURM_SUBMIT_DIR", "SLURM_CPUS_PER_TASK", "SLURM_NTASKS"}
 SHELL_LANGS = {"", "bash", "sh", "shell", "console"}
 CODE_EXT = (".py", ".sh", ".slurm", ".in", ".mjs", ".js", ".ts", ".bash", ".tcl")
@@ -198,13 +200,43 @@ class Index:
         for dp, dns, fns in os.walk(root):
             dns[:] = [x for x in dns if x not in ("node_modules", ".git", "__pycache__")]
             rel = os.path.relpath(dp, root).split(os.sep)
-            code = rel[0] in ("lib", "extension", "skills")
+            code = rel[0] in ("lib", "extension", "packs")
             for f in fns:
                 self.files.add(f)
                 if code and f.endswith(CODE_EXT):
                     parts.append(readable(os.path.join(dp, f)))
         self.text = "\n".join(parts)
         self.options = set(OPTION.findall(self.text))
+
+
+def package_root(start):
+    """The package of start: the first folder above it that holds lib/molagent_paths.py, else the package of
+    this script, else $MOLAGENT_PKG_ROOT."""
+    for d in (os.path.realpath(start), os.path.dirname(os.path.realpath(__file__))):
+        while True:
+            if os.path.isfile(os.path.join(d, "lib", "molagent_paths.py")):
+                return d
+            if os.path.dirname(d) == d:
+                break
+            d = os.path.dirname(d)
+    return os.environ.get("MOLAGENT_PKG_ROOT", "")
+
+
+def package_skills(root):
+    """[(name, folder)] of the package's skills, packs/<field>/<pack>/<name>/SKILL.md, sorted by name."""
+    if root not in SKILLS:
+        found = glob.glob(os.path.join(glob.escape(root), "packs", "*", "*", "*", "SKILL.md"))
+        SKILLS[root] = sorted((os.path.basename(os.path.dirname(p)), os.path.dirname(p)) for p in found)
+    return SKILLS[root]
+
+
+def skill_folder(root, name):
+    """The one folder of the skill name in the package root, or None."""
+    hits = [d for n, d in package_skills(root) if n == name]
+    return hits[0] if len(hits) == 1 else None
+
+
+SKILLS = {}
 
 
 def scripts_text(skill_dir):
@@ -356,13 +388,13 @@ def code_rules(label, blocks, probs, opts):
     for lang, blk in blocks:
         txt = "\n".join(blk)
         for logical in txt.replace("\\\n", " ").split("\n"):
-            if "MOLAGENT_PKG_ROOT/skills/" in logical:
+            if "MOLAGENT_SKILLS/" in logical:
                 opts.update(OPTION_REF.findall(logical))
         for ph in sorted(set(PLACEHOLDER.findall(txt))):
             if not re.match(r"^[a-z0-9_.-]+$", ph):
                 probs.append("%s: placeholder <%s>; write it as <lowercase_name>" % (label, ph))
         if BARE_SCRIPT.search(SKILL_PATH.sub(" ", txt)):
-            probs.append("%s: path to a skill file not in full ($MOLAGENT_PKG_ROOT/skills/<name>/...)" % label)
+            probs.append("%s: path to a skill file not in full ($MOLAGENT_SKILLS/<name>/...)" % label)
         if lang in SHELL_LANGS:
             defined = set(ASSIGN.findall(txt)) | set(LOOPVAR.findall(txt)) | ENV_OK
             for v in sorted(set(SHELL_VAR.findall(QUOTED.sub(" ", txt))) - defined):
@@ -627,7 +659,8 @@ def results_rules(name, skill_dir, root, alltext, results, files, probs):
     # the skill's own scripts, those of the skills its commands name, and the lib files it names
     pool = dict(files)
     for s in sorted(set(s for s, _ in SKILL_PATH.findall(alltext)) - {name}):
-        pool.update({s + "/" + k: v for k, v in skill_files(os.path.join(root, "skills", s)).items()})
+        sd = skill_folder(root, s)
+        pool.update({s + "/" + k: v for k, v in (skill_files(sd) if sd else {}).items()})
     for f in sorted(set(re.findall(r"\b([\w-]+\.(?:py|sh))\b", alltext + "\n".join(files.values())))):
         if os.path.isfile(os.path.join(root, "lib", f)):
             pool["lib/" + f] = readable(os.path.join(root, "lib", f))
@@ -676,8 +709,8 @@ def option_rules(name, skill_dir, root, blocks_all, spans, rows, pool, known, pr
         for logical in txt.replace("\\\n", " ").split("\n"):
             for m in SKILL_PATH.finditer(logical):
                 s, f = m.group(1), m.group(2)
-                sd = os.path.join(root, "skills", s)
-                if not os.path.isdir(sd):
+                sd = skill_dir if s == name else skill_folder(root, s)
+                if not sd or not os.path.isdir(sd):
                     continue
                 have = set(OPTION.findall("\n".join(skill_files(sd).values()) + libs))
                 for o in OPTION.findall(re.split(r"\s*(?:\||\|\||&&|;)\s*", logical[m.end():])[0]):
@@ -754,9 +787,7 @@ def reuse_rules(name, skill_dir, root, probs):
             if any(OBABEL.search(ln) for ln in code_lines(text)):
                 probs.append("reuse: %s runs OpenBabel; convert with %s's convert.py" % (rel, OWNER_IO))
     mine = {os.path.basename(r) for r in skill_files(skill_dir)}
-    skills = os.path.join(root, "skills")
-    for other in sorted(os.listdir(skills)) if os.path.isdir(skills) else []:
-        od = os.path.join(skills, other)
+    for other, od in package_skills(root):
         if other == name or not os.path.isdir(os.path.join(od, "scripts")):
             continue
         for f in sorted((mine & {os.path.basename(r) for r in skill_files(od)}) - SHARED_NAMES):
@@ -772,16 +803,32 @@ def check_skill(skill_dir, index):
     probs = []
     text = read(path)
     lines = text.rstrip("\n").split("\n")
-    if len(lines) > MAX_LINES:
-        probs.append("length: %d lines, at most %d" % (len(lines), MAX_LINES))
+    fm0 = lines[1:lines.index("---", 1)] if lines[0] == "---" and "---" in lines[1:] else []
+    meta = 2 if any(a == "metadata:" and REQUIRES.match(b) for a, b in zip(fm0, fm0[1:])) else 0
+    if len(lines) - meta > MAX_LINES:
+        probs.append("length: %d lines, at most %d" % (len(lines) - meta, MAX_LINES))
 
     # frontmatter
     if lines[0] != "---" or "---" not in lines[1:]:
         return name, probs + ["frontmatter: not enclosed in '---' lines"]
     end = lines.index("---", 1)
     keys = {}
-    for ln in lines[1:end]:
+    fm = lines[1:end]
+    for i, ln in enumerate(fm):
+        if i and fm[i - 1] == "metadata:" and REQUIRES.match(ln):
+            continue
+        if ln == "metadata:":
+            if "metadata" in keys:
+                probs.append("frontmatter: key 'metadata' twice")
+            elif i + 1 >= len(fm) or not REQUIRES.match(fm[i + 1]):
+                probs.append("frontmatter: metadata holds one line '  requires: <ids>', lowercase ids separated by spaces")
+            keys["metadata"] = ""
+            continue
         m = re.match(r"^([A-Za-z-]+): (\S.*)$", ln)
+        if m and m.group(1) == "metadata":
+            probs.append("frontmatter: metadata holds one line '  requires: <ids>', lowercase ids separated by spaces")
+            keys.setdefault("metadata", "")
+            continue
         if not m:
             probs.append("frontmatter: not one 'key: value' line: %r" % ln[:60])
         elif m.group(1) in keys:
@@ -905,11 +952,12 @@ def check_skill(skill_dir, index):
 
     # everything named exists
     alltext = text + "\n" + "\n".join(refs.values())
-    root = os.path.dirname(os.path.dirname(os.path.abspath(skill_dir)))
+    root = package_root(skill_dir)
     for s, f in sorted(set(SKILL_PATH.findall(alltext))):
         f = f.rstrip(".")
-        if not os.path.exists(os.path.join(root, "skills", s, f)):
-            probs.append("path not found: skills/%s/%s" % (s, f))
+        sd = skill_dir if s == name else skill_folder(root, s)
+        if not sd or not os.path.exists(os.path.join(sd, f)):
+            probs.append("path not found: $MOLAGENT_SKILLS/%s/%s" % (s, f))
     for opt, star in sorted(opts):
         found = any(o.startswith(opt) for o in index.options) if star else opt in index.options
         if not found:
@@ -1098,8 +1146,7 @@ def run(a):
         if not os.path.isfile(a.against):
             raise ReadError("cannot read %s: not a file" % a.against)
         old_text = read(a.against)
-    root = os.path.dirname(os.path.dirname(os.path.abspath(a.skills[0])))
-    index = Index(root)
+    index = Index(package_root(a.skills[0]))
     failed = 0
     for d in a.skills:
         name, probs = check_skill(d, index)

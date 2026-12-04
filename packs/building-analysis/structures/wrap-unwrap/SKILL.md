@@ -22,7 +22,7 @@ Writes `<output>`, the input with every atom folded into the box (wrap) or with 
 1. Check the box:
 
    ```bash
-   python3 $MOLAGENT_PKG_ROOT/skills/wrap-unwrap/scripts/validate_box.py <input>
+   python3 $MOLAGENT_SKILLS/wrap-unwrap/scripts/validate_box.py <input>
    ```
 
    `OK` → step 2. Any other line: act as Results say. For a pdb, also count the atom lines with an empty element column (columns 77–78):
@@ -36,14 +36,14 @@ Writes `<output>`, the input with every atom folded into the box (wrap) or with 
 3. Wrap:
 
    ```bash
-   python3 $MOLAGENT_PKG_ROOT/skills/wrap-unwrap/scripts/wrap.py <input> -o <output>
+   python3 $MOLAGENT_SKILLS/wrap-unwrap/scripts/wrap.py <input> -o <output>
    ```
 
    A file without a box (step 1 printed `caller must supply --box`): ask the user for the box and add `--box <lx,ly,lz>`, or `--box-lo=<ax,ay,az> --box-hi=<bx,by,bz>`. Report `<output>`.
 4. Unwrap:
 
    ```bash
-   python3 $MOLAGENT_PKG_ROOT/skills/wrap-unwrap/scripts/unwrap.py <input> -o <output>
+   python3 $MOLAGENT_SKILLS/wrap-unwrap/scripts/unwrap.py <input> -o <output>
    ```
 
    Add the box as in step 3. Bonds from another source: add `--bonds <bonds_file>` (Options). Compare the printed bond count with the input's: the `<n> bonds` line of a LAMMPS header, the second number on the second line of a mol2's `@<TRIPOS>MOLECULE`. Fewer printed: bonds were dropped; give `--bonds <bonds_file>`. Report `<output>` and the count.

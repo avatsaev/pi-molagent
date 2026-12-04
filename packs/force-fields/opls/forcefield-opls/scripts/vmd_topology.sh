@@ -28,7 +28,12 @@ if [ -z "${VMD:-}" ]; then
 fi
 [ -x "$VMD" ] || { echo "ERROR: VMD not found at $VMD" >&2; exit 2; }
 
-MOLIO="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../../structure-convert/scripts" && pwd)"
+# molagent lib/: the first folder above this script that holds lib/molagent_paths.py, else $MOLAGENT_PKG_ROOT
+_up=$(cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+while [ -n "$_up" ] && [ "$_up" != / ] && [ ! -f "$_up/lib/molagent_paths.py" ]; do _up=$(dirname -- "$_up"); done
+[ -f "$_up/lib/molagent_paths.py" ] || _up=${MOLAGENT_PKG_ROOT:-}
+. "$_up/lib/molagent_paths.sh" || true
+MOLIO="$(molagent_skill_dir structure-convert)/scripts"
 BOX=$(python3 - "$MOLIO" "$IN" <<'PYBOX'
 import math, sys
 sys.path.insert(0, sys.argv[1])

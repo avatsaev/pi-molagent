@@ -34,7 +34,14 @@ import subprocess
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'structure-convert' / 'scripts'))
+import os as _os, sys as _sys  # molagent lib/: the first folder above this file that holds lib/molagent_paths.py, else $MOLAGENT_PKG_ROOT
+_up = _os.path.dirname(_os.path.realpath(__file__))
+while _os.path.dirname(_up) != _up and not _os.path.isfile(_os.path.join(_up, "lib", "molagent_paths.py")):
+    _up = _os.path.dirname(_up)
+_sys.path.insert(0, _os.path.join(_up if _os.path.isfile(_os.path.join(_up, "lib", "molagent_paths.py"))
+                                  else _os.environ.get("MOLAGENT_PKG_ROOT", ""), "lib"))
+from molagent_paths import skill_dir  # noqa: E402
+sys.path.insert(0, str(skill_dir("structure-convert") / "scripts"))
 from molio.mol2_rows import rows as mol2_rows  # noqa: E402
 from molio import elements  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -238,11 +245,10 @@ def build_argparser():
 
 def resolve_skill_paths():
     here = Path(__file__).resolve().parent
-    skills_root = here.parent.parent
     p = {
         "skill": here.parent,
         "opls": here,
-        "poly": skills_root / "polymer-builder" / "scripts" / "build_polymer.py",
+        "poly": skill_dir("polymer-builder") / "scripts" / "build_polymer.py",
         "ligpargen": here / "parameterize.sh",
     }
     required = [
@@ -608,7 +614,6 @@ def step_polymer(paths, monomer, poly, work, logs, n_units, suffix=None):
     # The builder's own check is a flat 0.9 A on every pair, ignoring elements
     # and ignoring whether the pair is bonded. Run the element-aware one, which
     # separates "perception would call this a bond" from "this is merely tight".
-    sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "lib"))
     import check_contacts
     poly["contacts"] = check_contacts.check(built)
 
@@ -1359,10 +1364,9 @@ def main():
 
         sys.path.insert(0, str(Path(__file__).resolve().parent))
         import polymer as bundlemod
-        skills_root = paths["opls"].parent.parent
         key = bundlemod.make_key(sanitized, poly["head"], poly["tail"],
                                  poly["regio"], plan["improper_style"],
-                                 plan["charge_model"], skills_root)
+                                 plan["charge_model"])
         # A basis names every unit of a chain after the unit at the same place in the basis, which holds
         # for a chain of two or more units joined head to tail. Any other chain is parameterized itself.
         itself = ("a 1-unit chain is the monomer itself: it is parameterized as it is, without a basis"
@@ -1443,7 +1447,6 @@ def main():
         struct = sanitized
         # A structure the user supplied is never modified -- report and stop, so
         # they decide. Only chains this skill built itself are relaxed for them.
-        sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "lib"))
         import check_contacts
         # An alert, not a gate. Overlapping atoms are worth saying -- LigParGen
         # re-derives connectivity from coordinates and a fused pair becomes a

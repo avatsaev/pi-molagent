@@ -21,24 +21,24 @@ Writes and reads the user's problem log in `~/.pi/agent/skill-feedback/<skill>/`
 1. Each time this skill is used, first close the problems the installed package has fixed. A problem is closed as `verified` when a row of the package's `FIXES.md` names its id or its error and the problem was last seen on a version without that row; its file moves to `done/` with the proof `fixed by <fix> in the installed package`. `summary` does the same.
 
    ```bash
-   python3 $MOLAGENT_PKG_ROOT/skills/skill-feedback/scripts/skill_feedback.py sweep
+   python3 $MOLAGENT_SKILLS/skill-feedback/scripts/skill_feedback.py sweep
    ```
 
 2. Log a problem the moment it happens, before the work goes on: a skill's script fails or gives a wrong result, its SKILL.md is wrong, unclear or incomplete, a step has to be done by hand, the user corrects what a skill did, or a test of a change finds a problem (add `--found test`). A `NEED:` question or a wrong input from the user is part of normal work, not a problem of the skill.
 3. Look for the same problem in the log:
 
    ```bash
-   python3 $MOLAGENT_PKG_ROOT/skills/skill-feedback/scripts/skill_feedback.py summary <skill>
+   python3 $MOLAGENT_SKILLS/skill-feedback/scripts/skill_feedback.py summary <skill>
    ```
 
 4. The same problem is listed: count it again with `seen`; a closed problem that happens again moves back to `open/`. It is not listed: add it. An idea for a skill is no problem: `add <skill> --type idea --problem "<problem>"` writes it as one line of `ideas.md`, and no record.
 
    ```bash
-   python3 $MOLAGENT_PKG_ROOT/skills/skill-feedback/scripts/skill_feedback.py seen <id>
+   python3 $MOLAGENT_SKILLS/skill-feedback/scripts/skill_feedback.py seen <id>
    ```
 
    ```bash
-   python3 $MOLAGENT_PKG_ROOT/skills/skill-feedback/scripts/skill_feedback.py add <skill> --type <type> --found <found> --problem "<problem>" --fix "<fix>" --command "<command>" --error "<error>" --model <model>
+   python3 $MOLAGENT_SKILLS/skill-feedback/scripts/skill_feedback.py add <skill> --type <type> --found <found> --problem "<problem>" --fix "<fix>" --command "<command>" --error "<error>" --model <model>
    ```
 
 5. Tell the user in one line the id and the problem, then go on with the work.
@@ -46,31 +46,31 @@ Writes and reads the user's problem log in `~/.pi/agent/skill-feedback/<skill>/`
 7. The user wants to send the problems to the developers: write one file of the open problems, then give the user its path, to read before attaching it to a GitHub issue of the package or sending it to them. In the file the user name of each id and of `user` is a short hash, and each absolute path reads `<path>`.
 
    ```bash
-   python3 $MOLAGENT_PKG_ROOT/skills/skill-feedback/scripts/skill_feedback.py export --out <export_file>
+   python3 $MOLAGENT_SKILLS/skill-feedback/scripts/skill_feedback.py export --out <export_file>
    ```
 
 8. A developer received such a file: add its problems to the local log.
 
    ```bash
-   python3 $MOLAGENT_PKG_ROOT/skills/skill-feedback/scripts/skill_feedback.py import <export_file>
+   python3 $MOLAGENT_SKILLS/skill-feedback/scripts/skill_feedback.py import <export_file>
    ```
 
 9. Close a problem by hand, with one sentence of proof, and its file moves to `done/`: `--reason not-a-problem` when the skill works as it should, with why; `--reason duplicate` when another record holds the same problem, with the other record's id. An open problem the user reports working: when a delivered change fixed it, the developers record that change with `fixed` (skill-standard), and `sweep` closes it after the update; otherwise close it `not-a-problem`, with what the user saw.
 
    ```bash
-   python3 $MOLAGENT_PKG_ROOT/skills/skill-feedback/scripts/skill_feedback.py close <id> --reason <reason> --proof "<proof>"
+   python3 $MOLAGENT_SKILLS/skill-feedback/scripts/skill_feedback.py close <id> --reason <reason> --proof "<proof>"
    ```
 
 10. Keep the log clean: list stale or broken entries, of one skill (`<skill>`) or of the whole log (no `<skill>`), and repair the mechanical ones. After a skill change (skill-standard), `check <skill>` prints `STATE=CLEAN`.
 
     ```bash
-    python3 $MOLAGENT_PKG_ROOT/skills/skill-feedback/scripts/skill_feedback.py check <skill> --repair
+    python3 $MOLAGENT_SKILLS/skill-feedback/scripts/skill_feedback.py check <skill> --repair
     ```
 
 11. A command printed `STATE=OLD_LAYOUT`: the log holds records as `<skill>/<id>.md`. Move them once, then run the command again. Closed records go to `done/` as they are, open and fixed ones to `open/` and then through `sweep`, ideas to `ideas.md`.
 
     ```bash
-    python3 $MOLAGENT_PKG_ROOT/skills/skill-feedback/scripts/skill_feedback.py migrate
+    python3 $MOLAGENT_SKILLS/skill-feedback/scripts/skill_feedback.py migrate
     ```
 
 ## Results

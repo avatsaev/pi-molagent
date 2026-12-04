@@ -20,10 +20,16 @@ from dataclasses import dataclass, asdict, field
 from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Tuple
 
-_SKILLS = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(_SKILLS / "structure-convert" / "scripts"))
-sys.path.insert(0, str(_SKILLS / "gaussian-input-builder" / "scripts"))
-sys.path.insert(0, str(_SKILLS / "gaussian-parse-output" / "scripts"))
+import os as _os, sys as _sys  # molagent lib/: the first folder above this file that holds lib/molagent_paths.py, else $MOLAGENT_PKG_ROOT
+_up = _os.path.dirname(_os.path.realpath(__file__))
+while _os.path.dirname(_up) != _up and not _os.path.isfile(_os.path.join(_up, "lib", "molagent_paths.py")):
+    _up = _os.path.dirname(_up)
+_sys.path.insert(0, _os.path.join(_up if _os.path.isfile(_os.path.join(_up, "lib", "molagent_paths.py"))
+                                  else _os.environ.get("MOLAGENT_PKG_ROOT", ""), "lib"))
+from molagent_paths import skill_dir  # noqa: E402
+sys.path.insert(0, str(skill_dir("structure-convert") / "scripts"))
+sys.path.insert(0, str(skill_dir("gaussian-input-builder") / "scripts"))
+sys.path.insert(0, str(skill_dir("gaussian-parse-output") / "scripts"))
 from gaussian_input import normalize_route_prefix, split_route_tokens, strip_route_hash  # noqa: E402  (gaussian-input-builder)
 from parse_output import (  # noqa: E402  (gaussian-parse-output)
     parse_counterpoise, parse_frequencies, parse_route_cards, parse_termination, parse_thermochemistry, read_text, system_scf_energies)

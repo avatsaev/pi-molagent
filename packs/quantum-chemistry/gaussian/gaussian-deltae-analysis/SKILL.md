@@ -38,7 +38,7 @@ Writes the ΔE tables of a gaussian-deltae manifest from the finished logs; ΔE 
 3. Run:
 
    ```bash
-   python3 $MOLAGENT_PKG_ROOT/skills/gaussian-deltae-analysis/scripts/deltae_analysis.py --manifest <manifest> --output-prefix <prefix> <flags>
+   python3 $MOLAGENT_SKILLS/gaussian-deltae-analysis/scripts/deltae_analysis.py --manifest <manifest> --output-prefix <prefix> <flags>
    ```
 
    Check `Wrote summary: <prefix>_deltaE_summary.txt` (exit 0).

@@ -22,7 +22,7 @@ Prints a `STEP 1 SUMMARY` with the status `PASS`, `WARNING` or `REVIEW_REQUIRED`
 3. Run the check in `<workdir>`; check `exit=0` or `exit=2` and a `Status` row:
 
    ```bash
-   cd <workdir> && python3 $MOLAGENT_PKG_ROOT/skills/gaussian-structure-check/scripts/check_structure.py --input <structure> --state "<state>" --json; echo "exit=$?"
+   cd <workdir> && python3 $MOLAGENT_SKILLS/gaussian-structure-check/scripts/check_structure.py --input <structure> --state "<state>" --json; echo "exit=$?"
    ```
 
    SMILES: `--smiles "<smiles>" --name <name>` in place of `--input`.

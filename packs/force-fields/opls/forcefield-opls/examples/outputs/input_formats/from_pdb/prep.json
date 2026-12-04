@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "source": {
-    "path": "$MOLAGENT_PKG_ROOT/skills/forcefield-opls/examples/inputs/pm6_derived.pdb",
+    "path": "$MOLAGENT_SKILLS/forcefield-opls/examples/inputs/pm6_derived.pdb",
     "format": "pdb",
     "sha256": "e62e11b3b3ea79190b5b161dc834af8b471e215a7363ee852360263e430eaf80"
   },

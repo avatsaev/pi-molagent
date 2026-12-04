@@ -37,14 +37,14 @@ Writes the inputs of ΔE = E(complex) − Σ factor × E(fragment) and the manif
 4. Dry run, in the folder of the complex file:
 
    ```bash
-   python3 $MOLAGENT_PKG_ROOT/skills/gaussian-deltae/scripts/deltae_workflow.py <source_flags> --mode <mode> --fragment "<ranges_a>" --fragment "<ranges_b>" <flags>
+   python3 $MOLAGENT_SKILLS/gaussian-deltae/scripts/deltae_workflow.py <source_flags> --mode <mode> --fragment "<ranges_a>" --fragment "<ranges_b>" <flags>
    ```
 
    Check `No files written because --write was not used.`, two or more lines under `Fragments` and the same method, basis and solvent on every `route:` line. Show the `Fragments` block and ask "These are the fragment atom ranges I will use: <block>. Confirm they are correct?" and wait; corrected ranges → step 3.
 5. Write; cores and memory the user named go in at once:
 
    ```bash
-   python3 $MOLAGENT_PKG_ROOT/skills/gaussian-deltae/scripts/deltae_workflow.py <source_flags> --mode <mode> --fragment "<ranges_a>" --fragment "<ranges_b>" <flags> --nprocshared <cores> --mem <gb>GB --confirm-fragments --write
+   python3 $MOLAGENT_SKILLS/gaussian-deltae/scripts/deltae_workflow.py <source_flags> --mode <mode> --fragment "<ranges_a>" --fragment "<ranges_b>" <flags> --nprocshared <cores> --mem <gb>GB --confirm-fragments --write
    ```
 
    Check `Wrote summary:`, `Wrote manifest:` and one `Wrote input:` per planned job.
@@ -58,13 +58,13 @@ Writes the inputs of ΔE = E(complex) − Σ factor × E(fragment) and the manif
 7. Report the files, the route, the geometry source, `%mem` and `%nprocshared` and whose they are, and that no job ran. Next the user's Gaussian jobs; each finished log is checked:
 
    ```bash
-   python3 $MOLAGENT_PKG_ROOT/skills/gaussian-parse-output/scripts/parse_output.py <job_log>
+   python3 $MOLAGENT_SKILLS/gaussian-parse-output/scripts/parse_output.py <job_log>
    ```
 
    It must end normally; an `Opt Freq` log of the complex or of an optimized fragment must have no imaginary frequency below −20 cm⁻¹ (else gaussian-fix-imag, the `Opt Freq` again; a transition state only when the user says so). Fragment single points at the complex geometry get no frequency check. With every log finished:
 
    ```bash
-   python3 $MOLAGENT_PKG_ROOT/skills/gaussian-deltae-analysis/scripts/deltae_analysis.py --manifest <prefix>_deltaE_manifest.json
+   python3 $MOLAGENT_SKILLS/gaussian-deltae-analysis/scripts/deltae_analysis.py --manifest <prefix>_deltaE_manifest.json
    ```
 
 ## Results

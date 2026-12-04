@@ -38,6 +38,7 @@ from dihedral_geom import compute_dihedral, rotate_around_axis  # noqa
 from gates import pause_gate  # noqa
 from structure import side_of_bond  # noqa
 import molagent_config  # noqa
+from molagent_paths import skill_dir  # noqa
 
 
 def load_molecule_xyz(mol_dir):
@@ -63,7 +64,7 @@ def set_dihedral(coords, bonds, quad, target=0.0):
     return new, delta
 
 
-SCAN = Path(__file__).resolve().parents[2] / "gaussian-scan" / "scripts" / "scan_workflow.py"
+SCAN = skill_dir("gaussian-scan") / "scripts" / "scan_workflow.py"
 INPUT = "scan_relaxed_scan.com"   # gaussian-scan's name for --output-prefix scan
 LOG = "scan_relaxed_scan.log"
 

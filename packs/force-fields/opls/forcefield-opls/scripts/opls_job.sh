@@ -20,8 +20,11 @@ WORK="$OUTDIR/work"; LOGS="$OUTDIR/logs"; JOBD="$OUTDIR/.job"
 PLAN="$OUTDIR/.job/plan.json"
 SCRIPTS="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)" || {
     echo "ERROR: cannot resolve the skill's script directory." >&2; exit 5; }
-SKILLS_ROOT="$(cd -- "$SCRIPTS/../.." && pwd)" || {
-    echo "ERROR: the skill package is not reachable from $(hostname)." >&2; exit 5; }
+# molagent lib/: the first folder above this script that holds lib/molagent_paths.py, else $MOLAGENT_PKG_ROOT
+_up=$(cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+while [ -n "$_up" ] && [ "$_up" != / ] && [ ! -f "$_up/lib/molagent_paths.py" ]; do _up=$(dirname -- "$_up"); done
+[ -f "$_up/lib/molagent_paths.py" ] || _up=${MOLAGENT_PKG_ROOT:-}
+. "$_up/lib/molagent_paths.sh" || true
 OPLS="$SCRIPTS"
 LIGPAR="$SCRIPTS"
 
@@ -73,7 +76,7 @@ echo "improper option: $IMPROPER ($(jq_get "d.get('improper_label', '')"))"
 # Relax a structure this skill built, in this job, using lammps-run. Not a new
 # scheduler job: lammps-run's planner and payload are ordinary scripts, and this
 # is already on a compute node.
-LMR="$(cd -- "$SCRIPTS/../../lammps-run/scripts" 2>/dev/null && pwd)"
+LMR=$(molagent_skill_dir lammps-run 2>/dev/null)/scripts || LMR=
 relax_here() {   # <in.mol2> <tag>; echoes the relaxed mol2 on success
     # Every failure says which step failed and where to look. A helper that just
     # returns 1 leaves the caller reporting "could not relax" with nothing to read.
@@ -82,8 +85,8 @@ relax_here() {   # <in.mol2> <tag>; echoes the relaxed mol2 on success
     local in=$1 tag=$2
     local rd="$WORK/relax_$tag"
     if [ -z "${LMR:-}" ] || [ ! -f "$LMR/plan.py" ]; then
-        echo "the lammps-run skill was not found next to this one" >&2
-        echo "looked in ${LMR:-$SCRIPTS/../../lammps-run/scripts}" >&2
+        echo "the lammps-run skill was not found" >&2
+        molagent_skill_dir lammps-run >/dev/null
         return 1
     fi
     if ! python3 "$LMR/plan.py" "$in" "$rd" --mode relax \
@@ -244,7 +247,7 @@ PYUP
     # FUSED), which LigParGen reads as bonded: the identity check of each stand-in of a chain stops on it
     standin_contacts() {   # <name> <mol2>; the check goes into logs/identity_<name>.txt, the stop message to stdout
         local log="$LOGS/identity_$1.txt" rc n first
-        python3 "$SKILLS_ROOT/../lib/check_contacts.py" "$2" >> "$log" 2>&1
+        python3 "$MOLAGENT_LIB_PKG/lib/check_contacts.py" "$2" >> "$log" 2>&1
         rc=$?
         [ "$rc" -eq 0 ] && return 0
         n=$(sed -n 's/^# contacts: [0-9]* atoms, \([0-9]*\) fused.*/\1/p' "$log" | tail -1)

@@ -30,7 +30,7 @@ npm-debug.log*
 # documentation: a user compares their own run against them. This blanket
 # *.log is why examples/outputs/*/build.log went missing while the README
 # still promised it was there.
-!skills/*/examples/**/*.log
+!packs/*/*/*/examples/**/*.log
 
 # Local scratch / checkpoints
 checkpoint_*.md

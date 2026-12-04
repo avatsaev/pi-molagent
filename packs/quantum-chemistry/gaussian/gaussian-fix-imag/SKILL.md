@@ -21,7 +21,7 @@ Reports the imaginary modes of a frequency log and writes `<log stem>_imag<f>_<p
 1. In the folder of `<log>`, check only, nothing written:
 
    ```bash
-   python3 $MOLAGENT_PKG_ROOT/skills/gaussian-fix-imag/scripts/fix_imaginary.py --freq-output <log>
+   python3 $MOLAGENT_SKILLS/gaussian-fix-imag/scripts/fix_imaginary.py --freq-output <log>
    ```
 
    Check `Normal modes     :` and `Imaginary modes  :`; report the `Imag frequencies` list. By stdout: `No imaginary frequency found.` → STOP, no fix needed; `Only small imaginary frequency/frequencies were found` → step 2; `Selected mode    : mode M, F cm^-1` → step 3.
@@ -36,7 +36,7 @@ Reports the imaginary modes of a frequency log and writes `<log stem>_imag<f>_<p
 4. Write; cores and memory the user named go in at once (`--nprocshared <cores> --mem <gb>GB`):
 
    ```bash
-   python3 $MOLAGENT_PKG_ROOT/skills/gaussian-fix-imag/scripts/fix_imaginary.py --freq-output <log> --write --details <flags of steps 2-3>
+   python3 $MOLAGENT_SKILLS/gaussian-fix-imag/scripts/fix_imaginary.py --freq-output <log> --write --details <flags of steps 2-3>
    ```
 
    Check `Generated displaced Opt Freq input file(s):` and one `- <file>.com`; report each line under `Notes:` (`Left out …`, `IOp words in the route: …`). `ERROR: %mem/%nprocshared: give …`: ask "How many cores and how much memory will this Gaussian job get? Reply as `<cores> <GB>`." and wait; then step 4 with them.

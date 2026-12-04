@@ -23,7 +23,7 @@ Writes `<output>`, one LAMMPS data file (atom_style full, orthorhombic box) with
 1. Merge. Of the two files, the one with more atoms per molecule becomes A, in either order.
 
    ```bash
-   python3 $MOLAGENT_PKG_ROOT/skills/merge-data/scripts/merge.py <file_a> <file_b> -o <output>; echo "EXIT=$?"
+   python3 $MOLAGENT_SKILLS/merge-data/scripts/merge.py <file_a> <file_b> -o <output>; echo "EXIT=$?"
    ```
 
    A run prints the `A = ` and `B = ` lines, `overlap check: <n> B mol(s) to delete`, `merged: …`, `types: …`, the `CHARGE SUMMARY:` lines, `wrote <output>` and the charge check; act on each line as Results say. With a `WARN: atoms/mol ratio` line, check that the `A = ` line names the file to keep whole; when it names the other one, run the command again with the file to keep first and `--no-autoswap`.
@@ -38,7 +38,7 @@ Writes `<output>`, one LAMMPS data file (atom_style full, orthorhombic box) with
 5. A third species: merge `<output>` with it, `<output>` first, then steps 2 to 4 for it.
 
    ```bash
-   python3 $MOLAGENT_PKG_ROOT/skills/merge-data/scripts/merge.py <output> <file_c> -o <output_2> --no-autoswap; echo "EXIT=$?"
+   python3 $MOLAGENT_SKILLS/merge-data/scripts/merge.py <output> <file_c> -o <output_2> --no-autoswap; echo "EXIT=$?"
    ```
 
 6. Report `<output>`, the counts of step 2, the box, and the `types:` line: A's types come first, B's after them (Outputs).
@@ -60,7 +60,7 @@ Writes `<output>`, one LAMMPS data file (atom_style full, orthorhombic box) with
 | `ValueError: Polymer (A) box not inside solvent (B) box in axis <axes>` (`EXIT=1`) | ask the user "The polymer box is not inside the solvent box in axis <axes>. Is the polymer inside the solvent (the first `--box` printed: the solvent's lengths, the polymer wrapped into them, the solvent around it deleted) or beside it (the second `--box`: the union of the two boxes, the two systems side by side)? (inside / beside)"; run step 1 again with the `--box` of the answer |
 | `ValueError: Solvent (B) box smaller than polymer (A) box in axis <axes>` (`EXIT=1`) | ask the user "The solvent box is smaller than the polymer box in axis <axis> (<l_b> < <l_a>). Re-run solvent-pack with a box at least <l_a> in that axis? (yes / no)"; on yes, pack the solvent again with solvent-pack at that size |
 | `ValueError: --box shorter than an input box in axis <axes>` (`EXIT=1`) | give a `--box` at least as long as both boxes in each axis |
-| `ValueError: <n> atom pair(s) closer than 0.5 A in the merged structure, nothing written; two atoms of A: …` (`EXIT=1`) | molecules of A that cross the walls of its box meet across the walls of the longer merged box: ask the user "Pack the solvent again in a box of the polymer's lengths, <l_x,l_y,l_z>? (yes / no)"; on yes, ask for the solvent molecule file and its density if not known, run `python3 $MOLAGENT_PKG_ROOT/skills/solvent-pack/scripts/pack.py --input <solvent_molecule> --box "<l_x>,<l_y>,<l_z>" --density <rho> --yes --output <solvent_box>` (solvent-pack's steps), then step 1 again with `<solvent_box>` as `<file_b>` |
+| `ValueError: <n> atom pair(s) closer than 0.5 A in the merged structure, nothing written; two atoms of A: …` (`EXIT=1`) | molecules of A that cross the walls of its box meet across the walls of the longer merged box: ask the user "Pack the solvent again in a box of the polymer's lengths, <l_x,l_y,l_z>? (yes / no)"; on yes, ask for the solvent molecule file and its density if not known, run `python3 $MOLAGENT_SKILLS/solvent-pack/scripts/pack.py --input <solvent_molecule> --box "<l_x>,<l_y>,<l_z>" --density <rho> --yes --output <solvent_box>` (solvent-pack's steps), then step 1 again with `<solvent_box>` as `<file_b>` |
 | `… nothing written; an atom of A and one of B: …` (`EXIT=1`) | the cutoff is below 0.5 Å: run step 1 again with `--overlap-cutoff` 0.5 or more |
 | `… nothing written; two atoms of B: …` (`EXIT=1`) | molecules of B that cross the walls of its box meet across the walls of a longer `--box`: run step 1 again with a `--box` of B's lengths |
 | `ValueError: <n> bond(s) change length in the merged box, nothing written; bond <k> of A: …` or `… of B: …` (`EXIT=1`) | a molecule of that file is bonded to its own image through the walls of its box, which is shorter than the merged box: for A, act as the row `two atoms of A` says; for B, run step 1 again with a `--box` of B's lengths |
@@ -103,7 +103,7 @@ Writes `<output>`, one LAMMPS data file (atom_style full, orthorhombic box) with
 | atom styles other than full | — |
 | PairIJ or class2 Coeffs | inputs with Pair Coeffs and class1 styles |
 | inputs whose Pair Coeffs need different mixing rules | — : the merged file holds one Pair Coeffs line per type, mixed by one `pair_modify mix` |
-| keep, in a merged box longer than an input's box, contacts that image flags join across that box's walls | unwrap that input with wrap-unwrap first, `python3 $MOLAGENT_PKG_ROOT/skills/wrap-unwrap/scripts/unwrap.py <input> -o <unwrapped>`, and merge `<unwrapped>` |
+| keep, in a merged box longer than an input's box, contacts that image flags join across that box's walls | unwrap that input with wrap-unwrap first, `python3 $MOLAGENT_SKILLS/wrap-unwrap/scripts/unwrap.py <input> -o <unwrapped>`, and merge `<unwrapped>` |
 | keep, in a merged box longer than an input's box, contacts that pass through the walls of that input's own periodic box: they are lost or change length, unwrapped or not | a solvent packed at that input's lengths with solvent-pack, merged with `--box <those lengths>` |
 | keep whole a chain bonded to its own image through the wall, in a merged box longer than its own: the run stops (Results) | a merged box of that input's lengths |
 | more than two files in one run | step 5, one file at a time |

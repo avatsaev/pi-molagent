@@ -38,7 +38,7 @@ Writes one `.com` per excited-state job (and for an adiabatic energy a ground-st
 4. Dry run, nothing written:
 
    ```bash
-   python3 $MOLAGENT_PKG_ROOT/skills/gaussian-tddft/scripts/excited_state.py <source flags> <flags>
+   python3 $MOLAGENT_SKILLS/gaussian-tddft/scripts/excited_state.py <source flags> <flags>
    ```
 
    Check in `EXCITED-STATE WORKFLOW`: `Charge/mult :` two integers; `Atoms :` above 0 or checkpoint mode; one `- <label>` per job; every `route :` starts with `#P`, has one `TD=(` or `TDA=(` and `NoSymm`; opt and optfreq routes have `Grid=UltraFine` and `XQC`; vertical routes no Opt or Freq; with `--tuned-omega` both IOPs. An optfreq route with IOp words is the Opt step: its `note   : IOp words in the route: …` names the Freq step written after `--Link1--` (Gaussian passes no route IOp to the Freq step of Opt Freq). Each `note   : Left out …` is a word or block the input cannot carry (`references/jobs.md`, Routes). A wrong route: fix the flags of step 3; a route is never edited by hand.
@@ -47,7 +47,7 @@ Writes one `.com` per excited-state job (and for an adiabatic energy a ground-st
 7. Write; cores and memory the user named go in at once (`--nprocshared <cores> --mem <gb>GB`):
 
    ```bash
-   python3 $MOLAGENT_PKG_ROOT/skills/gaussian-tddft/scripts/excited_state.py <source flags> <flags> --write
+   python3 $MOLAGENT_SKILLS/gaussian-tddft/scripts/excited_state.py <source flags> <flags> --write
    ```
 
    Check one `note   : Wrote Gaussian input: <file>` per job and the summary file. `ERROR: %mem/%nprocshared: give …`: ask "How many cores and how much memory will these Gaussian jobs get? Reply as `<cores> <GB>`." and wait; then step 7 with them.
