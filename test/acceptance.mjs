@@ -1845,16 +1845,16 @@ check("A55", "catalog.json names every pack folder as a field, its choices in or
   check("A56", "the profile loads the always fields and the chosen ones; none, everything, a broken file: every skill", () => {
     const n = st => ONB.loadedSkills(ALL, st).length;
     assert(none.all && n(none) === ALL.length && none.warnings.length === 0, `no profile: ${n(none)} skills, ${none.warnings}`);
-    assert(namesOf(ONB.loadedSkills(ALL, md)) === fieldNames("core", "building-analysis", "molecular-dynamics", "force-fields") && n(md) === 15,
+    assert(namesOf(ONB.loadedSkills(ALL, md)) === fieldNames("core", "building-analysis", "molecular-dynamics", "force-fields") && n(md) === 16,
            `molecular dynamics: ${n(md)}: ${namesOf(ONB.loadedSkills(ALL, md))}`);
-    assert(namesOf(ONB.loadedSkills(ALL, qc)) === fieldNames("core", "building-analysis", "quantum-chemistry") && n(qc) === 23 && qc.profile.other === "polymer crystals",
+    assert(namesOf(ONB.loadedSkills(ALL, qc)) === fieldNames("core", "building-analysis", "quantum-chemistry") && n(qc) === 24 && qc.profile.other === "polymer crystals",
            `quantum chemistry + other: ${n(qc)}`);
     assert(ev.all && n(ev) === ALL.length, `everything: ${n(ev)}`);
-    assert(n(unk) === 15 && unk.unknown.join() === "astrology" && unk.warnings.length === 1 && /"astrology", which catalog\.json does not know; ignored/.test(unk.warnings[0]),
+    assert(n(unk) === 16 && unk.unknown.join() === "astrology" && unk.warnings.length === 1 && /"astrology", which catalog\.json does not know; ignored/.test(unk.warnings[0]),
            `unknown id: ${n(unk)} ${unk.warnings}`);
     assert(bad.all && bad.warnings.length === 1 && broken.all && broken.warnings.length === 1 && /not plain JSON/.test(broken.warnings[0]),
            `malformed: ${bad.warnings} | ${broken.warnings}`);
-    assert(n(cg) === 7, `coarse-grained (no folder yet): ${n(cg)}`);
+    assert(n(cg) === 8, `coarse-grained (no folder yet): ${n(cg)}`);
     assert(ONB.notLoadedKinds(ALL, md).join() === "Quantum chemistry (molecules and solids)" && ONB.notLoadedKinds(ALL, none).length === 0,
            `not loaded: ${ONB.notLoadedKinds(ALL, md)}`);
     return `none ${n(none)}, molecular dynamics ${n(md)}, quantum chemistry + other ${n(qc)}, everything ${n(ev)}, coarse-grained ${n(cg)}; ` +
@@ -2072,14 +2072,14 @@ async function onbRun(pkg, agentDir, answers, { hasUI = true, cwd = pkg, mode = 
   const block = String(buildContextBlock({}, probe, PKG, null, {}, undefined, VIEW, { loaded, notLoaded: ONB.notLoadedKinds(ALL, st) }));
   check("A61", "the doctor shows the profile and the loaded fields; the schema knows profile and sharing", () => {
     assert(/## Work profile/.test(doc) && /\*\*Work:\*\* Molecular dynamics, Something else \(polymer crystals\) \(chosen 2026-12-04\)/.test(doc) &&
-           /\*\*Loaded fields:\*\* core, building-analysis, molecular-dynamics, force-fields — 15 of 31 skills/.test(doc) &&
+           /\*\*Loaded fields:\*\* core, building-analysis, molecular-dynamics, force-fields — 16 of 32 skills/.test(doc) &&
            /\*\*Not loaded:\*\* Quantum chemistry \(molecules and solids\)/.test(doc), `doctor:\n${doc.slice(doc.indexOf("## Work profile"), doc.indexOf("## Work profile") + 600)}`);
-    assert(/No work profile in .*: every skill loads\. Run `\/molagent:onboarding`/.test(none) && /every skill \(31\)/.test(none), "doctor without a profile");
+    assert(/No work profile in .*: every skill loads\. Run `\/molagent:onboarding`/.test(none) && /every skill \(32\)/.test(none), "doctor without a profile");
     assert(valid.warnings.length === 0, `a valid profile warns: ${valid.warnings}`);
     assert(invalid.warnings.some(w => /profile\.color/.test(w)) && invalid.warnings.some(w => /sharing\.telemetry/.test(w)), `unknown keys not named: ${invalid.warnings}`);
     const n = block.split("\n").length;
     assert(n <= LINE_BUDGET && /not loaded, by the user's choice/.test(block) && !/gaussian-/.test(block.slice(block.indexOf("SKILLS ready"))), `context: ${n} lines`);
-    return `doctor: work, date, 4 fields, 15 of 31, not loaded; no profile: every skill; schema: valid file clean, unknown keys named; context ${n}/${LINE_BUDGET} lines, no gaussian skill`;
+    return `doctor: work, date, 4 fields, 16 of 32, not loaded; no profile: every skill; schema: valid file clean, unknown keys named; context ${n}/${LINE_BUDGET} lines, no gaussian skill`;
   });
   rmSync(T, { recursive: true, force: true });
 }
@@ -2319,25 +2319,25 @@ print(json.dumps(m.slurm_defaults())); r.render_slurm(${JSON.stringify(tmpl)}, $
 // ─────────────────────────────────────────────────────────────────────────────
 // A72 — the shipped rules: one AGENTS.md at the package root, injected whole
 // ─────────────────────────────────────────────────────────────────────────────
-check("A72", "AGENTS.md at the package root is a real file in five sections, one rule a line, injected whole; steering/, prompts/ and agents/ are gone", () => {
+check("A72", "AGENTS.md at the package root is a real file that lib/rules_check.py passes as the package's file, injected whole; steering/, prompts/ and agents/ are gone", () => {
   const path = join(PKG, "AGENTS.md");
   assert(existsSync(path) && !lstatSync(path).isSymbolicLink(), "AGENTS.md is missing or a link");
   const text = readFileSync(path, "utf8");
-  assert(!/<!--|MOLAGENT:RULES/.test(text), "AGENTS.md holds markers or comments");
+  // the form of the file is the checker's (packs/core/meta/rules-standard/references/standard.md); no site's config here
+  const env = { ...process.env };
+  delete env.MOLAGENT_EFFECTIVE_CONFIG;
+  const rc = spawnSync("python3", ["-B", join(PKG, "lib", "rules_check.py"), path], { encoding: "utf8", env });
+  assert(rc.status === 0 && rc.stdout.includes("(the package's file)") && /^VERDICT=PASS /m.test(rc.stdout) && /^SUMMARY pass=1 fail=0$/m.test(rc.stdout),
+         `rules_check.py: exit ${rc.status}\n${rc.stdout}${rc.stderr}`);
   const heads = [...text.matchAll(/^## (.*)$/gm)].map(m => m[1]);
-  assert(JSON.stringify(heads) === JSON.stringify(["Machine", "Jobs", "Programs", "Files", "Reporting"]), `sections: ${heads.join(", ")}`);
-  const body = text.split("\n").filter(l => l.trim() && !/^#{1,2} /.test(l));
-  const loose = body.filter(l => !l.startsWith("- "));
-  assert(loose.length === 0, `lines that are no rule: ${loose.join(" | ")}`);
-  const dup = body.filter((l, i) => body.indexOf(l) !== i);
-  assert(dup.length === 0, `a rule twice: ${dup.join(" | ")}`);
+  const body = text.split("\n").filter(l => l.startsWith("- "));
   const block = String(buildContextBlock({}, { skills: [] }, PKG, "", {}));
   assert(block.startsWith(text.trim() + "\n"), "the injected block does not start with AGENTS.md, whole");
   for (const d of ["steering", "prompts", "agents"]) assert(!existsSync(join(PKG, d)), `${d}/ is still there`);
   const pj = JSON.parse(readFileSync(join(PKG, "package.json"), "utf8"));
   assert(pj.files.includes("AGENTS.md") && !pj.files.some(f => /^(steering|prompts|agents)\//.test(f)) && !pj.pi.prompts,
          `package.json: files ${pj.files.join(", ")}; pi ${JSON.stringify(pj.pi)}`);
-  return `${heads.length} sections, ${body.length} rules, ${text.trim().split("\n").length} lines, the block starts with it; no steering/, prompts/, agents/; package.json names AGENTS.md, no prompts`;
+  return `rules_check.py: VERDICT=PASS as the package's file; ${heads.length} sections, ${body.length} rules, ${text.trim().split("\n").length} lines, the block starts with it; no steering/, prompts/, agents/; package.json names AGENTS.md, no prompts`;
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -2548,6 +2548,56 @@ check("A72", "AGENTS.md at the package root is a real file in five sections, one
   rmSync(T, { recursive: true, force: true }); rmSync(pkgE, { recursive: true, force: true });
   if (savedCfg === undefined) delete process.env.MOLAGENT_CONFIG; else process.env.MOLAGENT_CONFIG = savedCfg;
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// A83-A85 — rules-standard: the one way to add or change a rule, and its checker (P4b)
+// ─────────────────────────────────────────────────────────────────────────────
+check("A83", "AGENTS.md names rules-standard in Programs, right after the skill-standard line", () => {
+  const lines = readFileSync(join(PKG, "AGENTS.md"), "utf8").split("\n");
+  const i = lines.indexOf("- Add or change a rule only through rules-standard.");
+  const k = lines.indexOf("- Create or change a skill only through skill-standard.");
+  const section = lines.slice(0, i + 1).filter(l => l.startsWith("## ")).pop();
+  assert(i > 0 && i === k + 1 && section === "## Programs", `line ${i + 1}, the skill-standard line ${k + 1}, section ${section}`);
+  return `line ${i + 1}, after the skill-standard line, in Programs`;
+});
+
+{
+  const T = mkdtempSync(join(tmpdir(), "molagent-a84-"));
+  check("A84", "rules-standard is a core skill (packs/core/meta) with no script and no requires line, loaded for every work profile; 32 skills; catalog.json names no skill", () => {
+    const s = ALL.find(x => x.name === "rules-standard");
+    assert(s && s.field === "core" && s.pack === "meta" && s.requires.length === 0 && !existsSync(join(s.dir, "scripts")),
+           `rules-standard: ${s ? `${s.field}/${s.pack}, requires ${s.requires}, scripts/ ${existsSync(join(s.dir, "scripts"))}` : "missing"}`);
+    assert(ALL.length === 32, `${ALL.length} skills`);
+    const c = ONB.readCatalog(PKG);
+    const ids = c.choices.map(x => x.id);
+    for (const id of ids) {
+      const d = join(T, id);
+      mkdirSync(d);
+      writeFileSync(join(d, "molagent.json"), JSON.stringify({ profile: { work: [id], ...(id === "other" ? { other: "polymer crystals" } : {}) } }));
+      const st = ONB.readProfile(d, PKG);
+      assert(ONB.loadedSkills(ALL, st).some(x => x.name === "rules-standard"), `not loaded for the profile ${id}`);
+    }
+    const cat = readFileSync(join(PKG, "catalog.json"), "utf8");
+    const named = ALL.filter(x => cat.includes(`"${x.name}"`)).map(x => x.name);
+    assert(c.fields.find(f => f.id === "core")?.always === true && !named.length, `core is not always loaded, or catalog.json names skills: ${named}`);
+    return `core/meta, no scripts/, no requires; loaded for ${ids.length} profiles (${ids.join(", ")}); 32 skills; catalog.json unchanged`;
+  });
+  rmSync(T, { recursive: true, force: true });
+}
+
+check("A85", "lib/rules_check.py imports only modules of Python's standard library", () => {
+  const src = readFileSync(join(PKG, "lib", "rules_check.py"), "utf8");
+  const mods = [...new Set([...src.matchAll(/^\s*(?:import|from)\s+([\w.]+)/gm)].map(m => m[1].split(".")[0]))];
+  const code = ["import importlib.util, sys, sysconfig", "std = sysconfig.get_paths()['stdlib']", "bad = []",
+    "for n in sys.argv[1:]:",
+    "    if hasattr(sys, 'stdlib_module_names'):", "        ok = n in sys.stdlib_module_names",
+    "    else:", "        s = importlib.util.find_spec(n); o = (s and s.origin) or ''",
+    "        ok = bool(s) and (o in ('built-in', 'frozen') or (o.startswith(std) and 'site-packages' not in o))",
+    "    if not ok:", "        bad.append(n)", "print(' '.join(bad))"].join("\n");
+  const r = spawnSync("python3", ["-B", "-c", code, ...mods], { encoding: "utf8" });
+  assert(r.status === 0 && mods.length > 0 && r.stdout.trim() === "", `not standard: ${r.stdout}${r.stderr}`);
+  return mods.join(", ");
+});
 
 // ─── report ──────────────────────────────────────────────────────────────────
 console.log("\nmolagent acceptance suite (§6)\n" + "─".repeat(72));

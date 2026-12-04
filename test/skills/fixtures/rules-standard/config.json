@@ -1,0 +1,44 @@
+{
+  "binaries": {
+    "vmd": "/opt/vmd-1.9/bin/vmd",
+    "lammps": "lmp_mpi",
+    "lammps_module": "lammps/2Aug2023",
+    "gaussian": "g16",
+    "apptainer": "apptainer",
+    "python": "python3"
+  },
+  "runner": {
+    "mode": "slurm",
+    "slurm": {
+      "account": "alphalab",
+      "qos": "qos_alpha_fast",
+      "default_partition": "express",
+      "fallback_partitions": ["long_gpu"],
+      "submitter": "sbatch",
+      "max_walltime_h": 96,
+      "request_walltime_h": 90
+    },
+    "local": { "ntasks": 4, "mpirun": "mpirun" }
+  },
+  "cluster": {
+    "name": "lynx",
+    "accounts": [
+      { "name": "alphalab", "partitions": ["express", "long_gpu", "standard"], "qos": { "express": "qos_alpha_fast" } }
+    ],
+    "partitions": {
+      "express": { "cpu_limit": 512, "max_walltime_h": 96 },
+      "long_gpu": { "gpu_limit": 8, "max_walltime_h": 90 },
+      "standard": { "cpu_limit": 2048 }
+    },
+    "preflight": { "allocation_cmd": "acctcheck", "limits_cmd": "grouplimits {account}", "queue_cmd": "squeue -A {account}" },
+    "login_node_cpu_seconds": 600,
+    "login_node_reserve_mb": 300,
+    "scratch_dir": "/scratch/alphalab/tmp",
+    "module_load_cmd": "module load",
+    "extra_modules": ["gnu-tools"]
+  },
+  "ligpargen": {
+    "container": "/data/containers/lpg.sif",
+    "conda_env": "lpgenv"
+  }
+}

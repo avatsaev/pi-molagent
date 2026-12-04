@@ -1,0 +1,260 @@
+// rules-standard: lib/rules_check.py on the package's AGENTS.md, one fixture per rule of references/standard.md, the
+// site values of a config, the files pi loads, the repeat threshold and the history and P8 rows of the rewrite's
+// leftovers.md (fixtures/rules-standard/leftovers.json).
+import { chmodSync, mkdirSync, readFileSync, writeFileSync, rmSync, symlinkSync } from "node:fs";
+import { join } from "node:path";
+import { PKG, check, assert, run, tempDir, fixture, report, skillDir } from "../lib.mjs";
+
+const CHECKER = join(PKG, "lib", "rules_check.py");
+const FX = fixture("rules-standard");
+const CONFIG = join(FX, "config.json");
+const tmp = tempDir("rules-standard");
+// no site's config and no user's agent folder reach these runs unless a check gives one
+delete process.env.MOLAGENT_EFFECTIVE_CONFIG;
+process.env.PI_CODING_AGENT_DIR = join(tmp, "agent-unset");
+mkdirSync(process.env.PI_CODING_AGENT_DIR);
+
+const rc = (args, env = {}) => run("python3", ["-B", CHECKER, ...args], env);
+const fails = out => out.split("\n").filter(l => l.startsWith("  FAIL  ")).map(l => {
+  const m = l.match(/^  FAIL  line (\d+): rule (\d) /);
+  return { line: m ? +m[1] : 0, rule: m ? +m[2] : 0, text: l };
+});
+const put = (path, text) => { mkdirSync(join(path, ".."), { recursive: true }); writeFileSync(path, text); return path; };
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const SOURCE = readFileSync(CHECKER, "utf8");
+
+// each fixture: the rule it breaks and the lines that break it (with the config for r5_config)
+const FIXTURES = [
+  ["r1_title.md", 1, [1]],
+  ["r2_sections.md", 2, [3, 8, 11, 14, 16]],
+  ["r3_form.md", 3, [5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18]],
+  ["r4_history.md", 4, [4, 5, 6, 9, 10, 13]],
+  ["r5_patterns.md", 5, [4, 5, 6, 7, 8, 9, 12, 15, 16]],
+  ["r5_config.md", 5, [4, 5, 6, 7, 8, 11, 12]],
+  ["r6_repeat.md", 6, [8, 9]],
+  ["r7_shipped.md", 7, [4, 5]],
+];
+
+try {
+  check("rules-standard-1", "the package's AGENTS.md passes as the package's file, with no config and with a site's config", () => {
+    for (const args of [[], ["--config", CONFIG]]) {
+      const r = rc([join(PKG, "AGENTS.md"), ...args]);
+      assert(r.code === 0 && r.out.includes("(the package's file)") && /^VERDICT=PASS .*AGENTS\.md$/m.test(r.out) &&
+             r.out.includes("SUMMARY pass=1 fail=0"), `${args.join(" ") || "no config"}: exit ${r.code}\n${r.out}${r.err}`);
+    }
+    const n = readFileSync(join(PKG, "AGENTS.md"), "utf8").split("\n").filter(l => l.startsWith("- ")).length;
+    return `${n} rules, VERDICT=PASS twice`;
+  });
+
+  check("rules-standard-2", "each fixture fails for its own rule only, on the lines that break it, with and without a config; pass.md passes", () => {
+    const out = [];
+    for (const [name, rule, lines] of FIXTURES) {
+      for (const cfg of name === "r5_config.md" ? [true] : [false, true]) {
+        const r = rc([join(FX, name), ...(cfg ? ["--config", CONFIG] : [])]);
+        const f = fails(r.out);
+        assert(r.code === 1 && f.every(x => x.rule === rule) && same(f.map(x => x.line), lines),
+               `${name}${cfg ? " with the config" : ""}: exit ${r.code}, want rule ${rule} on lines ${lines}:\n${r.out}${r.err}`);
+      }
+      out.push(`${name} rule ${rule} x${lines.length}`);
+    }
+    const plain = rc([join(FX, "r5_config.md")]);
+    assert(plain.code === 0 && plain.out.includes("CONFIG none: site values by their patterns only"), `r5_config.md without a config:\n${plain.out}`);
+    for (const args of [[], ["--config", CONFIG]]) {
+      const p = rc([join(FX, "pass.md"), ...args]);
+      assert(p.code === 0 && fails(p.out).length === 0, `pass.md ${args.join(" ")}:\n${p.out}${p.err}`);
+    }
+    return `${out.join(", ")}; r5_config.md passes without its config; pass.md passes`;
+  });
+
+  check("rules-standard-3", "a site value of the config is named by its key, from --config or $MOLAGENT_EFFECTIVE_CONFIG; a common word without its kind, or a number in another unit, passes", () => {
+    const viaEnv = rc([join(FX, "r5_config.md")], { MOLAGENT_EFFECTIVE_CONFIG: CONFIG });
+    const viaOpt = rc([join(FX, "r5_config.md"), "--config", CONFIG], { MOLAGENT_EFFECTIVE_CONFIG: join(tmp, "none.json") });
+    for (const [tag, r] of [["environment", viaEnv], ["--config over the environment", viaOpt]]) {
+      assert(r.code === 1 && r.out.includes(`CONFIG ${CONFIG} (`), `${tag}: exit ${r.code}\n${r.out}${r.err}`);
+      const f = fails(r.out).map(x => x.text);
+      for (const key of ["runner.slurm.account", "runner.slurm.default_partition", "runner.slurm.qos", "cluster.preflight.allocation_cmd",
+                         "cluster.name", "cluster.extra_modules", "ligpargen.conda_env"]) {
+        assert(f.some(l => l.includes(`the value of ${key}`)), `${tag}: ${key} is not named:\n${f.join("\n")}`);
+      }
+    }
+    const pat = fails(rc([join(FX, "r5_patterns.md"), "--config", CONFIG]).out).map(x => x.text);
+    for (const want of ["'96 h', the value of runner.slurm.max_walltime_h", "'/scratch/alphalab/tmp', the value of cluster.scratch_dir",
+                        "'lammps/2Aug2023', the value of binaries.lammps_module"]) {
+      assert(pat.some(l => l.includes(want)), `not named: ${want}\n${pat.join("\n")}`);
+    }
+    const calm = put(join(tmp, "calm", "rules.md"), "# Rules\n\n## Reporting\n- Write an express summary of each run.\n" +
+      "- Follow the standard layout of skill-standard.\n- Plot each figure at 96 dpi.\n- Name the account of each result.\n" +
+      "- Check the queue of open questions with the user.\n");
+    const c = rc([calm, "--config", CONFIG]);
+    assert(c.code === 0, `common words were taken for site values:\n${c.out}`);
+    const loud = put(join(tmp, "calm", "loud.md"), "# Rules\n\n## Jobs\n- Keep the express partition for short tests.\n" +
+      "- Run grouplimits before a submit.\n- Keep each login command under 600 s.\n");
+    const l = fails(rc([loud, "--config", CONFIG]).out);
+    assert(same(l.map(x => x.line), [4, 5, 6]) && l[1].text.includes("cluster.preflight.limits_cmd") &&
+           l[2].text.includes("cluster.login_node_cpu_seconds"), `the same words with their kind:\n${l.map(x => x.text).join("\n")}`);
+    return "7 keys named from the environment and from --config; values found by pattern named by key; 5 common words pass, 3 with their kind fail";
+  });
+
+  check("rules-standard-4", "rules of 6 words or more at a word-level ratio of 0.75 or more are a repeat, shorter rules only when equal; the examples of the threshold", () => {
+    const NEAR = [
+      ["Log a failing skill script, a wrong or unclear SKILL.md, or a workaround at once with skill-feedback.",
+       "Log a failing skill script, a wrong SKILL.md or a workaround with skill-feedback at once."],
+      ["Run here: files, conversions, input decks, inspecting data, short python (numpy/rdkit too), a seconds-long LAMMPS test.",
+       "Light work runs here: files, conversions, input decks, inspecting data, short python including numpy/rdkit, a seconds-long LAMMPS test."],
+      ["A tool is missing or a module fails to load -> report the exact error and ASK. Do not work around it.",
+       "If a module fails to load, report the exact error and ASK; do not work around it."],
+      ["Create or change a skill only through skill-standard.", "Change or create a skill only through skill-standard."],
+      ["A continued run gets its own subfolder (run1/run2/...).", "Each continued run gets its own subfolder (run1, run2, ...)."],
+      ["Always submit long jobs to the batch queue.", "Never submit long jobs to the batch queue."],
+      ["Use short names.", "use short names!"],
+    ];
+    const FAR = [
+      ["Create or change a skill only through skill-standard.", "Add or change a rule only through rules-standard."],
+      ["Never edit the user's input data to suit a tool. If a tool cannot read a valid input, fix the tool.",
+       "Never edit the user's job scripts to suit a skill."],
+      ["Submit to SLURM, without asking: anything long, multi-core or memory-heavy.",
+       "Submit to SLURM only after the user's yes: anything that runs longer than a day."],
+      ["Log a failing skill script, a wrong or unclear SKILL.md, or a workaround at once with skill-feedback.",
+       "Log a wrong rule or an unclear rule at once with rules-standard."],
+      ["Use short names.", "Use long names."],
+    ];
+    const ratios = [];
+    const pair = (k, [a, b]) => {
+      const f = put(join(tmp, "pairs", `${k}.md`), `# Rules\n\n## Files\n- ${a}\n- ${b}\n`);
+      return fails(rc([f, "--shipped", put(join(tmp, "pairs", "none.md"), "# None\n")]).out);
+    };
+    NEAR.forEach((p, k) => {
+      const f = pair(`near${k}`, p);
+      assert(f.length === 1 && f[0].rule === 6 && f[0].line === 5 && /line 4/.test(f[0].text), `not a repeat: ${p[1]}\n${f.map(x => x.text)}`);
+      ratios.push((f[0].text.match(/ratio (\d\.\d\d)/) || [0, "1.00"])[1]);
+    });
+    FAR.forEach((p, k) => {
+      const f = pair(`far${k}`, p);
+      assert(f.length === 0, `distinct rules taken for a repeat: ${p.join(" || ")}\n${f.map(x => x.text)}`);
+    });
+    assert(/^NEAR = 0\.75\b/m.test(SOURCE) && /^NEAR_WORDS = 6\b/m.test(SOURCE), "NEAR or NEAR_WORDS of rules_check.py changed: change the examples too");
+    return `${NEAR.length} repeats caught (ratios ${ratios.join(", ")}), ${FAR.length} look-alikes pass`;
+  });
+
+  check("rules-standard-5", "a user's or a project's file is checked against --shipped, by default the package's AGENTS.md; the package's file (AGENTS.md with lib/rules_check.py next to it) needs all five sections", () => {
+    const own = put(join(tmp, "shipped.md"), "# Shipped\n\n## Jobs\n- Name every job after the folder it runs in.\n");
+    const r = rc([join(FX, "pass.md"), "--shipped", own]);
+    const f = fails(r.out);
+    assert(r.code === 1 && r.out.includes(`SHIPPED ${own} (1 rules)`) && f.length === 1 && f[0].rule === 7 && f[0].line === 7,
+           `--shipped:\n${r.out}${r.err}`);
+    const d = rc([join(FX, "r7_shipped.md")]);
+    assert(d.out.includes(`SHIPPED ${join(PKG, "AGENTS.md")} (`), `the default shipped file:\n${d.out}`);
+    const body = "# Rules\n\n## Machine\n- Keep the editor as the only program open on the login node.\n\n## Jobs\n- Name every job after its folder.\n";
+    const pkg = join(tmp, "pkg");
+    put(join(pkg, "lib", "rules_check.py"), "");
+    const p = rc([put(join(pkg, "AGENTS.md"), body)]);
+    const pf = fails(p.out);
+    assert(p.code === 1 && p.out.includes("(the package's file)") && same(pf.map(x => x.rule), [2, 2, 2]) &&
+           ["Programs", "Files", "Reporting"].every(s => pf.some(x => x.text.includes(`lacks '## ${s}'`))), `a package's file of 2 sections:\n${p.out}`);
+    const u = rc([put(join(tmp, "user", "AGENTS.md"), body)]);
+    assert(u.code === 0 && u.out.includes("(a user's or a project's file)"), `the same file as a user's:\n${u.out}`);
+    return "--shipped used, the default named; a package's file of 2 sections: 3 lacking; the same text as a user's file passes";
+  });
+
+  check("rules-standard-6", "--loaded lists the files pi 1.4.0 loads (agent folder, then / down to the folder): the first readable of AGENTS.override.md, AGENTS.md, AGENTS.MD, CLAUDE.md, CLAUDE.MD; none names the file to create", () => {
+    const names = (SOURCE.match(/^CONTEXT_NAMES = \[(.*)\]/m) || [, ""])[1].replace(/"/g, "").split(", ");
+    assert(same(names, ["AGENTS.override.md", "AGENTS.md", "AGENTS.MD", "CLAUDE.md", "CLAUDE.MD"]), `CONTEXT_NAMES: ${names}`);
+    const R = "# Rules\n\n## Files\n- Keep each project's notes in its notes.md.\n";
+    const loaded = (agent, start) => {
+      const r = rc(["--loaded", start], { PI_CODING_AGENT_DIR: agent });
+      return { r, lines: r.out.split("\n").filter(l => l.startsWith("LOADED") && l.includes(tmp)).map(l => l.split(tmp).join("<tmp>")) };
+    };
+    // the agent folder: override first; a CLAUDE.md alone; a folder named AGENTS.md and an unreadable file skipped; a link followed
+    const a1 = join(tmp, "a1"); put(join(a1, "AGENTS.override.md"), R); put(join(a1, "AGENTS.md"), R);
+    const a2 = join(tmp, "a2"); put(join(a2, "CLAUDE.md"), R);
+    const a3 = join(tmp, "a3"); mkdirSync(join(a3, "AGENTS.md"), { recursive: true }); put(join(a3, "CLAUDE.md"), R);
+    const root = process.getuid?.() === 0;   // root reads a file of mode 000
+    if (!root) { put(join(a3, "AGENTS.MD"), R); chmodSync(join(a3, "AGENTS.MD"), 0o000); }
+    const a4 = join(tmp, "a4"); put(join(tmp, "shared.md"), R); mkdirSync(a4); symlinkSync(join(tmp, "shared.md"), join(a4, "AGENTS.md"));
+    const a5 = join(tmp, "a5"); mkdirSync(a5);
+    const work = join(tmp, "w"); mkdirSync(work);
+    const want = {
+      a1: "LOADED <tmp>/a1/AGENTS.override.md (agent folder)", a2: "LOADED <tmp>/a2/CLAUDE.md (agent folder)",
+      a3: "LOADED <tmp>/a3/CLAUDE.md (agent folder)", a4: "LOADED <tmp>/a4/AGENTS.md (agent folder)",
+      a5: "LOADED none in the agent folder <tmp>/a5: a rule for all the user's work goes to <tmp>/a5/AGENTS.md",
+    };
+    for (const [tag, agent] of [["a1", a1], ["a2", a2], ["a3", a3], ["a4", a4], ["a5", a5]]) {
+      const { r, lines } = loaded(agent, work);
+      assert(lines[0] === want[tag] && lines[1] === "LOADED none in <tmp>/w: a rule for this project goes to <tmp>/w/AGENTS.md",
+             `${tag}: ${lines.join(" | ")}\n${r.out}${r.err}`);
+    }
+    if (!root) chmodSync(join(a3, "AGENTS.MD"), 0o644);
+    // the project chain, root first; a session in the agent folder lists its file once
+    const p = join(tmp, "p"), deep = join(p, "sub", "deep");
+    put(join(p, "AGENTS.md"), R); put(join(p, "sub", "CLAUDE.md"), R); mkdirSync(deep, { recursive: true });
+    const c = loaded(a2, deep);
+    assert(same(c.lines, ["LOADED <tmp>/a2/CLAUDE.md (agent folder)", "LOADED <tmp>/p/AGENTS.md (project)", "LOADED <tmp>/p/sub/CLAUDE.md (project)",
+                          "LOADED none in <tmp>/p/sub/deep: a rule for this project goes to <tmp>/p/sub/deep/AGENTS.md"]) &&
+           ["a2/CLAUDE.md", "p/AGENTS.md", "p/sub/CLAUDE.md"].every(f => c.r.out.includes(`VERDICT=PASS ${join(tmp, f)}`)),
+           `the chain: ${c.lines.join(" | ")}\n${c.r.out}`);
+    const once = loaded(a2, a2);
+    assert(once.lines.length === 1 && once.lines[0] === "LOADED <tmp>/a2/CLAUDE.md (agent folder)", `in the agent folder: ${once.lines.join(" | ")}`);
+    return "override first, CLAUDE.md alone, a folder and an unreadable file skipped, a link followed, none named; the chain root first; the agent file once";
+  });
+
+  check("rules-standard-7", "exit 0 when every file passes, 1 when one fails, 2 with ERROR: for a file or config it cannot read; usage errors exit 2", () => {
+    const two = rc([join(FX, "pass.md"), join(FX, "r1_title.md")]);
+    assert(two.code === 1 && two.out.trim().endsWith("SUMMARY pass=1 fail=1"), `two files:\n${two.out}`);
+    const missing = rc([join(tmp, "no_such.md")]);
+    assert(missing.code === 2 && /^ERROR: cannot read the file /m.test(missing.err), `a missing file: exit ${missing.code} ${missing.err}`);
+    const badCfg = rc([join(FX, "pass.md"), "--config", put(join(tmp, "broken.json"), "{ not json")]);
+    assert(badCfg.code === 2 && /^ERROR: cannot read the config /m.test(badCfg.err), `a broken config: exit ${badCfg.code} ${badCfg.err}`);
+    const noCfg = rc([join(FX, "pass.md")], { MOLAGENT_EFFECTIVE_CONFIG: join(tmp, "absent.json") });
+    assert(noCfg.code === 2 && /^ERROR: cannot read the config /m.test(noCfg.err), `an absent config: exit ${noCfg.code} ${noCfg.err}`);
+    const empty = rc([put(join(tmp, "empty.md"), "\n")]);
+    assert(empty.code === 1 && fails(empty.out).length === 1 && fails(empty.out)[0].rule === 1, `an empty file:\n${empty.out}`);
+    for (const args of [[], ["--loaded", join(FX, "pass.md")], ["--short"]]) {
+      const u = rc(args);
+      assert(u.code === 2 && /usage: /.test(u.err), `${args.join(" ") || "no argument"}: exit ${u.code} ${u.err}`);
+    }
+    return "0 and 1 by the verdicts; ERROR: and 2 for a missing file, a broken or absent config; 2 and usage for no file, --loaded on a file, an unknown option";
+  });
+
+  check("rules-standard-8", "references/standard.md names each check as the checker prints it; SKILL.md names the five sections and the five file names in the checker's order", () => {
+    const std = readFileSync(join(skillDir("rules-standard"), "references", "standard.md"), "utf8");
+    const md = readFileSync(join(skillDir("rules-standard"), "SKILL.md"), "utf8");
+    const rules = Object.fromEntries([...SOURCE.matchAll(/^    (\d): "([^"]+)",$/gm)].map(m => [m[1], m[2]]));
+    const numbered = std.split("\n").filter(l => /^\d\. /.test(l));
+    assert(numbered.length === Object.keys(rules).length && Object.keys(rules).length === 7, `${numbered.length} rules in standard.md, ${Object.keys(rules).length} in RULE`);
+    numbered.forEach((l, k) => assert(l.includes(`check \`rule ${k + 1} ${rules[k + 1]}\``), `standard.md rule ${k + 1} does not name 'rule ${k + 1} ${rules[k + 1]}'`));
+    assert(std.includes("0.75") && std.includes("6 words"), "standard.md does not give the threshold 0.75 and the 6 words");
+    const sections = (SOURCE.match(/^SECTIONS = \[(.*)\]/m) || [, ""])[1].replace(/"/g, "").split(", ");
+    assert(std.includes(sections.map(s => `\`## ${s}\``).join(", ")), "standard.md does not list the sections in order");
+    const order = sections.map(s => md.indexOf(`${s} (`));
+    assert(order.every((x, k) => x > 0 && (k === 0 || x > order[k - 1])), `SKILL.md step 5 does not name the sections in order: ${order}`);
+    const names = ["AGENTS.override.md", "AGENTS.md", "AGENTS.MD", "CLAUDE.md", "CLAUDE.MD"].map(n => `\`${n}\``).join(", ");
+    assert(md.includes(names), "SKILL.md step 4 does not list the five file names in the checker's order");
+    return "7 rules each naming its check; 0.75 and 6 words; the sections and the file names in order";
+  });
+
+  check("rules-standard-9", "the history and P8 rows of leftovers.md: each caught as the fixture says, or listed with why not", () => {
+    const fx = JSON.parse(readFileSync(join(FX, "leftovers.json"), "utf8"));
+    const cfg = put(join(tmp, "leftovers_config.json"), JSON.stringify(fx.config));
+    const out = [];
+    for (const set of ["history", "p8"]) {
+      const rows = fx.rows.filter(r => r.set === set), rule = set === "history" ? 4 : 5;
+      const file = put(join(tmp, `${set}.md`), ["# Rows", ...rows.map(r => r.text)].join("\n") + "\n");
+      for (const withCfg of [false, true]) {
+        const f = fails(rc([file, ...(withCfg ? ["--config", cfg] : [])]).out).filter(x => x.rule === rule);
+        let caught = 0;
+        rows.forEach((r, k) => {
+          const hit = f.some(x => x.line === k + 2), want = withCfg ? (r.caught_with_config ?? r.caught) : r.caught;
+          assert(hit === want, `row ${r.row} (${set}${withCfg ? ", config" : ""}): ${hit ? "caught" : "not caught"}, the fixture says ${want}`);
+          assert(want || r.why, `row ${r.row} is not caught and has no why`);
+          caught += hit;
+        });
+        out.push(`${set}${withCfg ? " with the config" : ""} ${caught} of ${rows.length}`);
+      }
+    }
+    return out.join(", ");
+  });
+} finally {
+  try { chmodSync(join(tmp, "a3", "AGENTS.MD"), 0o644); } catch { /* not made */ }
+  rmSync(tmp, { recursive: true, force: true });
+}
+report();
