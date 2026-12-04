@@ -262,6 +262,34 @@ try {
                      "-o", out, "--no-autoswap", "--box", "10,10,10"]);
     assert(r.code === 0 && /^Improper Coeffs\s+# cvff$/m.test(readFileSync(out, "utf8")), `the same style: exit ${r.code}: ${last(r)}`);
   });
+  check("merge-data-19", "fa5e: each atom with molecule id 0 is deleted alone, and the kept ones keep molecule id 0", () => {
+    // B: one 2-atom molecule (id 1) far from A, and three atoms of molecule id 0: Na+ and Cl- far from A, a neutral
+    // Ar 1.5 A from atom 1 of A
+    const b = put("b_mol0.data", ["B", "", "5 atoms", "1 bonds", "", "5 atom types", "1 bond types", "", "0 20 xlo xhi",
+      "0 20 ylo yhi", "0 20 zlo zhi", "", "Masses", "", "1 15.999", "2 1.008", "3 22.990", "4 35.453", "5 39.948", "",
+      "Pair Coeffs", "", "1 0.1553 3.166", "2 0.0 0.0", "3 0.35 2.41", "4 0.71 4.02", "5 0.24 3.40", "", "Bond Coeffs", "",
+      "1 450.0 1.0", "", "Atoms # full", "", "1 1 1 -0.4 15 15 5 0 0 0", "2 1 2 0.4 15 15 6 0 0 0",
+      "3 0 3 1.0 15 15 15 0 0 0", "4 0 4 -1.0 15 5 15 0 0 0", "5 0 5 0.0 4 6.5 5 0 0 0", "", "Bonds", "", "1 1 1 2", ""].join("\n"));
+    const out = join(tmp, "mol0.data");
+    const r = merge([aFile, b, "-o", out, "--no-autoswap"]);
+    assert(r.code === 0 && /B mols deleted: 1\b/.test(r.out), `exit ${r.code}: ${(r.out.match(/B mols deleted: \d+/) || [last(r)])[0]}`);
+    const zero = atomLines(out).filter((a) => a[1] === 0).map((a) => a[3]);
+    assert(zero.join(" ") === "1 -1", `atoms of molecule id 0 in the merged file, by charge: ${JSON.stringify(zero)}, want 1 -1`);
+  });
+  check("merge-data-20", "6714: a chain bonded to its own image through the walls stops the merge into a longer box, nothing written", () => {
+    // A: one 8-atom chain along x in a 10 A box, bonds 1-2 ... 7-8 and 8-1 through the x wall, 1.25 A each; made
+    // whole along its bonds, one of them spans the 10 A box: 8.75 A in the 20 A box of B
+    const xs = [0, 1, 2, 3, 4, 5, 6, 7].map((k) => 0.625 + 1.25 * k);
+    const a = ["A", "", "8 atoms", "8 bonds", "", "1 atom types", "1 bond types", "", "0 10 xlo xhi", "0 10 ylo yhi",
+      "0 10 zlo zhi", "", "Masses", "", "1 12.011", "", "Pair Coeffs", "", "1 0.066 3.5", "", "Bond Coeffs", "", "1 268.0 1.25", "",
+      "Atoms # full", "", ...xs.map((x, k) => `${k + 1} 1 1 0.0 ${x} 5.0 5.0 0 0 0`), "",
+      "Bonds", "", ...xs.map((_, k) => `${k + 1} 1 ${k + 1} ${(k + 1) % 8 + 1}`), ""].join("\n");
+    const out = join(tmp, "ring.data");
+    const r = merge([put("a_ring.data", a), bFile, "-o", out, "--no-autoswap"]);
+    assert(r.code === 1 && /1 bond\(s\) change length in the merged box, nothing written; bond \d+ of A: 1\.250 A in its own box 10\.0,10\.0,10\.0, 8\.750 A in the merged box/.test(last(r)),
+           `exit ${r.code}: ${last(r)}`);
+    assert(!existsSync(out) && !existsSync(out + ".QUARANTINE"), "a merged file was written");
+  });
 } finally {
   rmSync(tmp, { recursive: true, force: true });
 }

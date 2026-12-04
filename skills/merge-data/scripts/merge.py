@@ -161,6 +161,26 @@ def main():
                 kinds.append(f"{label}: {len(these)} (atoms {i + 1} and {j + 1} at {d:.3f} A)")
         raise ValueError(f"{len(new)} atom pair(s) closer than 0.5 A in the merged structure, nothing written; "
                          + "; ".join(kinds))
+    if not args.no_wrap:
+        # each bond as long as in its input, minimum image in each box: a molecule bonded to its own image through
+        # the walls of a box shorter than the merged box has a bond that no placement in the merged box keeps
+        Lm = [merged["box_hi"][d] - merged["box_lo"][d] for d in range(3)]
+        xyz = [(a["x"], a["y"], a["z"]) for a in merged["atoms"]]
+        cut = []
+        for b in merged["bonds"]:
+            i, j = b["i"] - 1, b["j"] - 1
+            (x, ii), (_, jj) = src(i), src(j)
+            d0 = dist_as_read(x, ii, jj)
+            d1 = math.sqrt(sum(((xyz[j][d] - xyz[i][d]) - Lm[d] * round((xyz[j][d] - xyz[i][d]) / Lm[d])) ** 2
+                               for d in range(3)))
+            if abs(d1 - d0) > 1e-6:
+                cut.append((b["id"], x, d0, d1))
+        if cut:
+            k, x, d0, d1 = cut[0]
+            raise ValueError(f"{len(cut)} bond(s) change length in the merged box, nothing written; "
+                             f"bond {k} of {'AB'[x]}: {d0:.3f} A in its own box {','.join(repr(v) for v in L0[x])}, "
+                             f"{d1:.3f} A in the merged box: a molecule bonded to its own periodic image through "
+                             f"the walls of a box shorter than the merged box")
     write(merged, args.output)
     print(f"  wrote {args.output}")
     return gate(args.output, args.net_charge, min_h_charge=args.min_h_charge)
