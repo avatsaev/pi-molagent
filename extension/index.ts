@@ -194,7 +194,7 @@ export default function molagentExtension(pi: ExtensionAPI) {
         .map((c: any) => c?.type === "text" ? String(c.text ?? "") : "")
         .join("\n");
       if (!jobWatch) {
-        jobWatch = createJobWatch(pi, m => { if (ctx.hasUI) ctx.ui.notify(m, "info"); });
+        jobWatch = createJobWatch(pi, m => { if (ctx.hasUI) ctx.ui.notify(m, "info"); }, () => skillNames);
       }
       jobWatch.noteResult(cmd, output);
       // A command the login-node budget stopped is not a skill fault: say what

@@ -22,7 +22,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { execFileSync } from "node:child_process";
 // test/skills/lib.mjs builds a fresh view of this package in a temporary folder and sets
 // MOLAGENT_PKG_ROOT and MOLAGENT_SKILLS for every child, whatever the calling shell has set.
-import { skillDir, inPacks, VIEW } from "./skills/lib.mjs";
+import { skillDir, inPacks, VIEW, skillNames } from "./skills/lib.mjs";
 
 const PKG = join(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -1505,6 +1505,34 @@ check("A44", "routing that the model gets wrong is in the injected block", () =>
     const src = readFileSync(join(PKG, "extension", "index.ts"), "utf8");
     assert(!/ui\.confirm\(/.test(src), "index.ts still opens a confirm dialog");
     return "low memory / busy python go to SLURM, ls still runs; off in jobs, no scheduler, policy off";
+  });
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// A48 — the job watch knows a skill's command in every path form
+// ─────────────────────────────────────────────────────────────────────────────
+{
+  const { createJobWatch } = await import(join(MIRROR, "jobwatch.mts"));
+  check("A48", "the job watch follows a skill's job whatever path runs its script, and no other job", () => {
+    const names = [...new Set(["lammps-run", "forcefield-opls", "solvent-pack", ...skillNames()])];
+    const watched = cmd => {
+      const w = createJobWatch({ sendMessage() {} }, undefined, () => names);
+      w.noteResult(cmd, "Submitted batch job 4242\nJOB=4243\n");
+      const n = w.pending(); w.stop(); return n;
+    };
+    const ours = [
+      "bash $MOLAGENT_SKILLS/lammps-run/scripts/lammps.sh submit run1",
+      'bash "${MOLAGENT_SKILLS}/forcefield-opls/scripts/opls.sh" run x.mol2 out',
+      `bash ${VIEW}/lammps-run/scripts/lammps.sh submit run1`,
+      `bash ${skillDir("lammps-run")}/scripts/lammps.sh submit run1`,
+      "bash ~/my-skills/lammps-run/scripts/lammps.sh submit run1",
+      "bash $MOLAGENT_PKG_ROOT/lib/molagent_runner.sh job.sh",
+    ];
+    for (const c of ours) assert(watched(c) === 2, `not watched: ${c}`);
+    for (const c of ["sbatch job.sh", "bash ~/tools/scripts/run.sh", "cd /x/lammps-runs/scripts && sbatch a.sh"]) {
+      assert(watched(c) === 0, `watched though it runs no skill script: ${c}`);
+    }
+    return `${ours.length} skill command forms watched (both ids each); 3 other commands not`;
   });
 }
 
