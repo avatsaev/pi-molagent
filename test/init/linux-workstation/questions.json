@@ -60,16 +60,6 @@
   ]
  },
  {
-  "id": "program:rdkit",
-  "method": "select",
-  "title": "molagent did not find RDKit here, and forcefield-opls needs it. Where do your jobs get it?",
-  "options": [
-   "Type the paths",
-   "Not installed here",
-   "Leave unset"
-  ]
- },
- {
   "id": "program:vmd",
   "method": "select",
   "title": "molagent did not find VMD here, and forcefield-opls needs it. Where do your jobs get it?",

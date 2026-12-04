@@ -78,9 +78,5 @@
       "max_walltime_h": 240,
       "request_walltime_h": 0.5
     }
-  },
-  "ligpargen": {
-    "conda_env": "ligpargen",
-    "conda_profile": "/home/user1/miniconda3/etc/profile.d/conda.sh"
   }
 }

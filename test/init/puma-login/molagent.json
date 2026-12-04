@@ -78,17 +78,15 @@
       "qos": "user_qos_account1"
     }
   },
-  "ligpargen": {
-    "conda_env": "ligpargen",
-    "conda_profile": "/home/user1/miniconda3/etc/profile.d/conda.sh",
-    "boss_dir": "/home/user1/boss",
-    "conda_python": "/home/user1/miniconda3/envs/ligpargen/bin/python",
-    "container": "/home/user1/boss_runtime.sif",
-    "src_dir": "/home/user1/ligpargen"
-  },
   "binaries": {
     "apptainer": "/usr/bin/apptainer",
     "lammps_module": "lammps/7Feb2024",
     "vmd": "/home/user1/vmd/bin/vmd"
+  },
+  "ligpargen": {
+    "boss_dir": "/home/user1/boss",
+    "conda_python": "/home/user1/miniconda3/envs/ligpargen/bin/python",
+    "container": "/home/user1/boss_runtime.sif",
+    "src_dir": "/home/user1/ligpargen"
   }
 }

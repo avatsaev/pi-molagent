@@ -16,9 +16,5 @@
   },
   "runner": {
     "mode": "local"
-  },
-  "ligpargen": {
-    "conda_env": "rdkit",
-    "conda_profile": "/Users/user1/miniforge3/etc/profile.d/conda.sh"
   }
 }

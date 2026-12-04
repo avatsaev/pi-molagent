@@ -88,7 +88,8 @@
     "cluster": null,
     "version": null,
     "slurm": null,
-    "source": "PATH"
+    "source": "PATH",
+    "outside_path": []
   },
   "modules": {
     "system": "none",

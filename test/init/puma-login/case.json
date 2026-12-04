@@ -55,6 +55,9 @@
    "value": "/home/user1/ligpargen"
   },
   {
+   "pick": "Leave unset"
+  },
+  {
    "pick": "Type a path"
   },
   {

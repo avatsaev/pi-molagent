@@ -76,6 +76,17 @@
           "waiting_for": { "type": "array", "items": { "type": "string" } }
         }
       }
+    },
+    "last_check": {
+      "type": "object",
+      "description": "The last check of the programs where the jobs run (/molagent:init): its date and cluster, whether this cluster uses it, and why not.",
+      "required": ["date", "cluster", "used", "why"],
+      "properties": {
+        "date": { "type": ["string", "null"] },
+        "cluster": { "type": ["string", "null"] },
+        "used": { "type": "boolean" },
+        "why": { "type": ["string", "null"] }
+      }
     }
   }
 }

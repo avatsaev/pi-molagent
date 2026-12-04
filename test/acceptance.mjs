@@ -3108,7 +3108,7 @@ check("A85", "lib/rules_check.py imports only modules of Python's standard libra
     assert(JSON.stringify([...(INIT.MACHINE_FACTS ?? [])].sort()) === JSON.stringify([...MF].sort()), `MACHINE_FACTS: ${INIT.MACHINE_FACTS}`);
     const t = said(h);
     assert(t.includes("Not written here: runner.slurm.max_walltime_h: the user's file <T>/agent/molagent.json sets it by hand (100), and a measured value does not override it.") &&
-           t.includes("Your file <T>/agent/molagent.json has no cluster.scheduler, cluster.name, cluster.accounts, cluster.login_node_cpu_seconds, cluster.login_node_max_busy_python, cluster.login_node_reserve_mb, ligpargen.conda_env, ligpargen.conda_profile: /molagent:init on your file measures them."),
+           t.includes("Your file <T>/agent/molagent.json has no cluster.scheduler, cluster.name, cluster.accounts, cluster.login_node_cpu_seconds, cluster.login_node_max_busy_python, cluster.login_node_reserve_mb: /molagent:init on your file measures them."),
            `the messages: ${t.split("\n").filter(l => /Not written here|measures them/.test(l)).join(" | ")}`);
     assert(!/measures them/.test(said(p)), "the summary sends to init a user whose file has the facts");
     return "over a file written by hand (runner.mode local, max_walltime_h 100): only the partition answered; the 6 facts and the 2 measured RDKit keys the file lacks named for /molagent:init on it; its max_walltime_h not overridden. " +
@@ -3365,6 +3365,13 @@ case "$(cat "${F}/mode")" in
 esac
 echo "Submitted batch job 4242"
 `, 0o755);
+  // a stand-in sbatch that drops --test-only (as a wrapper that rebuilds the command line could), and its scancel
+  const DROP = put(join(BIN, "dropping-sbatch"), `#!/bin/bash
+args=(); for a in "$@"; do [ "$a" = "--test-only" ] || args+=("$a"); done
+echo "REAL SUBMISSION: \${args[*]}" >> "${F}/calls"
+echo "Submitted batch job 999"
+`, 0o755);
+  put(join(BIN, "scancel"), `#!/bin/bash\necho "$*" >> "${F}/scancel_calls"\nexit 0\n`, 0o755);
   put(join(F, "fake_job.py"), `import json, os, sys, time
 d = sys.argv[1]
 plan = json.load(open(os.path.join(d, "plan.json")))
@@ -3389,7 +3396,7 @@ for x in plan.get("discover") or []:
     m = x["prefixes"][0] + "/9.9-test"
     checks.append(one(dict(x, kind="program", exe=None), "module", "the module %s, seen on this node" % m, {x["module_key"]: m}))
 res = {"check_job": 1, "plan": "plan.json", "started": now, "ended": now, "host": "fake-node", "job": {"scheduler": "slurm", "id": "4242"},
-       "where": "job", "probe": None, "checks": checks, "stopped": None}
+       "where": "job", "probe": None, "checks": checks, "stopped": None, "cluster": plan.get("cluster"), "package": plan.get("package")}
 tmp = os.path.join(d, ".result.tmp")
 json.dump(res, open(tmp, "w"), indent=1)
 os.replace(tmp, os.path.join(d, "result.json"))
@@ -3398,6 +3405,11 @@ os.replace(tmp, os.path.join(d, "result.json"))
                                     writeFileSync(join(F, "mode"), mode); writeFileSync(join(F, "fail"), fail.join("\n")); };
   const calls = () => (existsSync(join(F, "calls")) ? readFileSync(join(F, "calls"), "utf8").trim().split("\n").filter(Boolean) : []);
   const FENV = { PATH: `${BIN}:${process.env.PATH}` };
+  // the recorded login node's cluster, as the session start of that cluster would read it (a SLURM config's ClusterName)
+  const probeOf = name => JSON.parse(readFileSync(join(PKG, "test", "probe", "fixtures", name, "expected.json"), "utf8"));
+  const CLUSTER_P = probeOf("puma-login").scheduler.cluster;
+  const HERE_P = { cluster: CLUSTER_P, host: null };
+  const CONF_P = put(join(F, "slurm.conf"), `ClusterName=${CLUSTER_P}\n`);
 
   // the puma login node, with the stand-in submitter in the file and a configured apptainer that is not there
   const startP = (() => { const o = JSON.parse(caseOf("puma-login").start);
@@ -3420,7 +3432,7 @@ os.replace(tmp, os.path.join(d, "result.json"))
     setFake(mode, fail);
     try {
       const run = await FIX.runCase({ ...caseOf("puma-login"), start: startP, env: FENV, answers: [] },
-        { loadConfig, pkg: PKG, keep: true, ui: ruleUi(picks), extra: { checkWaitS: 2, pollMs: 200, checkProbe: false, ...extra } });
+        { loadConfig, pkg: PKG, keep: true, ui: ruleUi(picks), extra: { checkWaitS: 2, pollMs: 200, checkProbe: false, sbatch: SUB, ...extra } });
       return { run, calls: calls() };
     } catch (e) { return { err: e }; }
   };
@@ -3435,6 +3447,13 @@ os.replace(tmp, os.path.join(d, "result.json"))
     assert(r.result.status === "written", `status: ${r.result.status}`);
     const subs = inTime.calls.filter(c => !c.startsWith("--test-only"));
     assert(subs.length === 1 && /checks\/\d{8}-\d{6}\/check\.sh$/.test(subs[0]), `submissions: ${JSON.stringify(inTime.calls)}`);
+    // the base settings are tried with --test-only before the job; the question names the partition the job goes to
+    const first = inTime.calls.findIndex(c => !c.startsWith("--test-only"));
+    assert(first >= 1 && /--test-only .*dryrun\/base\.sh$/.test(inTime.calls[0]) && r.result.baseDryRun?.lines?.[0]?.ok, `the base try before the job: ${JSON.stringify(inTime.calls.slice(0, 2))}`);
+    const jq = r.asked.find(a => a.id === "check_job");
+    const pv = k => r.result.proposals.find(p => p.key === k)?.value;
+    assert(jq && jq.title.includes(`: account ${pv("runner.slurm.account")}, partition ${pv("runner.slurm.default_partition")} (runner.slurm.default_partition), qos ${pv("runner.slurm.qos")}, 1 core`),
+           `the job question: ${jq?.title}`);
     const dirs = checkDirs(r);
     const dir = join(r.agent, "molagent", "checks", dirs[0]);
     assert(dirs.length === 1 && ["announced", "check.sh", "job_id", "plan.json", "result.json"].every(f => existsSync(join(dir, f))), `the check folder: ${dirs} / ${existsSync(dir) ? readdirSync(dir) : ""}`);
@@ -3477,13 +3496,13 @@ os.replace(tmp, os.path.join(d, "result.json"))
         const notes = [], sent = [];
         const tools = await STI.toolStates(PKG, cfg, { env: { PATH: "" }, elsewhere: true });
         const pi = { sendMessage: (m, o) => sent.push({ m, o }) };
-        await startChecks(pi, { reason }, { hasUI: true, ui: { notify: (t, l) => notes.push(`${l}: ${t}`) } }, { pkgRoot: PKG, agentDir: late.run.agent, cfg, probe: { tools, skills: [] } });
+        await startChecks(pi, { reason }, { hasUI: true, ui: { notify: (t, l) => notes.push(`${l}: ${t}`) } }, { pkgRoot: PKG, agentDir: late.run.agent, cfg, probe: { tools, skills: [] }, here: HERE_P });
         await sleepMs(20);
         return { notes, sent, tools };
       };
       lateStart = { first: await session("startup"), second: await session("startup"), dir };
       const cli = spawnSync(process.execPath, [join(PKG, "lib", "status.mjs"), "write", "--config", late.run.userFile, "--agent", late.run.agent, "--pkg", PKG],
-                            { encoding: "utf8", env: { ...process.env, PATH: process.env.PATH } });
+                            { encoding: "utf8", env: { ...process.env, PATH: process.env.PATH, SLURM_CONF: CONF_P } });
       lateStart.cli = { status: cli.status, err: cli.stderr, text: existsSync(join(late.run.agent, "molagent", "status.json")) ? readFileSync(join(late.run.agent, "molagent", "status.json"), "utf8") : "" };
     }
   } catch (e) { lateErr = e; }
@@ -3514,9 +3533,9 @@ os.replace(tmp, os.path.join(d, "result.json"))
     assert(sOf(failed) === sOf(no), "a failed job changed the states");
     assert(no.run.result.status === "written" && no.calls.every(c => c.startsWith("--test-only")) && !checkDirs(no).length && !no.run.result.checkJob,
            `No: ${JSON.stringify(no.calls)} / ${checkDirs(no)}`);
-    assert(esc.run.result.status === "stopped" && !esc.calls.length && !checkDirs(esc).length && esc.run.after === startP &&
+    assert(esc.run.result.status === "stopped" && esc.calls.every(c => c.startsWith("--test-only")) && !checkDirs(esc).length && esc.run.after === startP &&
            !esc.run.backups.length && /nothing was written/.test(esc.run.messages.at(-1).text), `Escape: ${esc.run.result.status}, ${esc.calls.length} calls`);
-    return `failed after ${failed.run.result.checkJob.wait.seconds} s, its job.out line said, the states as after No; No: ${no.calls.length} calls, all --test-only (the dry run), no check folder; Escape: stopped, no call, the file as it was`;
+    return `failed after ${failed.run.result.checkJob.wait.seconds} s, its job.out line said, the states as after No; No: ${no.calls.length} calls, all --test-only (the dry runs), no check folder; Escape: stopped, ${esc.calls.length} --test-only call (the base settings) and no job, the file as it was`;
   });
   for (const x of [inTime, late, failed, no, esc]) if (x.run) rmSync(x.run.root, { recursive: true, force: true });
 
@@ -3589,6 +3608,24 @@ fi
     const changes = CHK.applyChecks({ result, toolDefs: TOOLS.listTools(PKG), cfg: { binaries: { apptainer: "/x/apptainer" } }, states });
     return { app: states[0], lig: states[1], changes };
   })();
+  // a scheduler outside PATH (the commands in /opt/slurm/bin, added by a login profile): lib/check_job.py in a copy of
+  // lib/ whose signs of lib/job_env.json are under a test folder, with PATH lacking sbatch and no job variable
+  const SG = join(T, "signs"), SGL = join(SG, "pkg", "lib"), NB = join(SG, "bin");
+  mkdirSync(SGL, { recursive: true }); mkdirSync(NB, { recursive: true });
+  cpSync(join(PKG, "lib", "check_job.py"), join(SGL, "check_job.py"));
+  const je = JSON.parse(readFileSync(join(PKG, "lib", "job_env.json"), "utf8"));
+  const rebase = root => ({ ...je, scheduler_signs: (je.scheduler_signs ?? []).map(e => (e.path ? { ...e, path: root + e.path } : e.glob ? { ...e, glob: root + e.glob } : e)) });
+  for (const [n, pth] of [["bash", "/usr/bin/bash"], ["python3", "/usr/bin/python3"], ["echo", "/usr/bin/echo"], ["true", "/usr/bin/true"]]) { try { symlinkSync(pth, join(NB, n)); } catch { /* there */ } }
+  const sgPlan = { check_job: 1, probe: false, cluster: "c-test", package: { version: "0", commit: "abc" }, checks: [{ tool: "t", from: "path", label: "true", set: {}, kind: "program", exe: null, commands: ["true"], check: "echo v1", version: "v([0-9])" }] };
+  const sgRun = (sub, withSign) => {
+    const root = join(SG, sub);
+    writeFileSync(join(SGL, "job_env.json"), JSON.stringify(rebase(root)));
+    if (withSign) put(join(root, "opt", "slurm", "bin", "sbatch"), "#!/bin/bash\nexit 1\n", 0o755);
+    const d = join(SG, `${sub}-run`); put(join(d, "plan.json"), JSON.stringify(sgPlan));
+    const p = spawnSync("/usr/bin/python3", ["-B", "-I", join(SGL, "check_job.py"), join(d, "plan.json")], { encoding: "utf8", env: { PATH: NB, HOME: d } });
+    return { p, res: existsSync(join(d, "result.json")) ? JSON.parse(readFileSync(join(d, "result.json"), "utf8")) : null, root };
+  };
+  const sgOpt = sgRun("opt", true), sgNone = sgRun("none", false);
   const wh = Object.fromEntries(["puma-login", "puma-compute", "linux-workstation", "pbs-login"].map(n =>
     [n, CHK.checkWhere(JSON.parse(readFileSync(join(PKG, "test", "probe", "fixtures", n, "expected.json"), "utf8")))]));
   check("A115", "lib/check_job.py never checks on a login node (a scheduler answers and no job runs: it stops before any check); inside a job it runs each kind of check: a program's version, a path not there, a failing check, a command not found, an import, a missing folder, LAMMPS's build with a style it lacks named with its package; a route through a program found broken breaks; init runs it here only where the jobs run here", () => {
@@ -3607,70 +3644,121 @@ fi
     assert(route.lig.state === "broken" && /its route needs apptainer \(broken\)/.test(route.lig.note) && route.app.state === "broken" && route.changes.length === 2,
            `the route: ${JSON.stringify(route)}`);
     assert(wh["puma-login"] === "job" && wh["puma-compute"] === "here" && wh["linux-workstation"] === "here" && wh["pbs-login"] === "none", `checkWhere: ${JSON.stringify(wh)}`);
-    return `on a stand-in login node (sbatch on PATH, no job): exit 3, no check run; in a job: ${inJob.res.checks.length} checks, each as expected; LAMMPS: 3 packages, ${Object.keys(l.build.styles).length} style kinds, nharmonic named as lacking (EXTRA-MOLECULE); ` +
+    // the critic's case: no sbatch on PATH, the scheduler's commands in /opt/slurm/bin: refused, no check run
+    assert(sgOpt.p.status === 3 && sgOpt.res?.checks.length === 0 && sgOpt.res.refused?.includes(join(sgOpt.root, "opt", "slurm", "bin", "sbatch")) && /start pi where the scheduler's commands are on PATH/.test(sgOpt.res.refused),
+           `/opt/slurm: exit ${sgOpt.p.status}, ${JSON.stringify(sgOpt.res)}`);
+    assert(sgNone.p.status === 0 && sgNone.res?.checks.length === 1 && !sgNone.res.refused && sgNone.res.cluster === "c-test" && sgNone.res.package?.commit === "abc", `no sign: exit ${sgNone.p.status} ${sgNone.p.stderr}`);
+    const lw = probeOf("linux-workstation"); lw.scheduler.outside_path = [{ scheduler: "slurm", sign: "/opt/slurm/bin/sbatch" }];
+    assert(CHK.checkWhere?.(lw) === "signs", `checkWhere with a sign outside PATH: ${CHK.checkWhere?.(lw)}`);
+    return `on a stand-in login node (sbatch on PATH, no job): exit 3, no check run; with sbatch only in /opt/slurm/bin: exit 3, refused naming it, no check run (without it: the check runs, the plan's cluster and package in the result); in a job: ${inJob.res.checks.length} checks, each as expected; LAMMPS: 3 packages, ${Object.keys(l.build.styles).length} style kinds, nharmonic named as lacking (EXTRA-MOLECULE); ` +
            `where: ${Object.entries(wh).map(([k, v]) => `${k} ${v}`).join(", ")}`;
   });
 
-  // RDKit: the keys it is found through
+  // RDKit: the keys it is found through are LigParGen's too, read by other skills
   const rdk = TOOLS.listTools(PKG).find(t => t.id === "rdkit");
   const rdkMd = readFileSync(join(PKG, "tools", "rdkit.md"), "utf8");
-  const lw = JSON.parse(readFileSync(join(PKG, "test", "init", "linux-workstation", "questions.json"), "utf8"));
-  const pl = JSON.parse(readFileSync(join(PKG, "test", "init", "puma-login", "init.json"), "utf8"));
-  const stR = await STI.toolStates(PKG, {}, { env: { PATH: "" }, elsewhere: true });
-  check("A116", "RDKit names the keys it is found through (ligpargen.conda_env, ligpargen.conda_profile): tools/rdkit.md, init's question where it is not found, the fix of its state, and the recorded login node's init writes them from the conda environment found", () => {
+  const readers = [join(PKG, "packs", "force-fields", "opls", "forcefield-opls", "scripts", "rdkit_env.sh"),
+                   join(PKG, "packs", "building-analysis", "structures", "structure-convert", "scripts", "convert.py")];
+  const fixW = Object.fromEntries(FIX.fixtureNames(PKG).map(n => { const d = join(PKG, "test", "init", n);
+    return [n, { written: existsSync(join(d, "molagent.json")) ? JSON.parse(readFileSync(join(d, "molagent.json"), "utf8")) : null,
+                 rec: JSON.parse(readFileSync(join(d, "init.json"), "utf8")), asked: JSON.parse(readFileSync(join(d, "questions.json"), "utf8")),
+                 start: (s => { try { return s ? JSON.parse(s) : null; } catch { return null; } })(JSON.parse(readFileSync(join(d, "case.json"), "utf8")).start) }]; }));
+  // the check job: RDKit's import passes in the conda environment found, not in the skills' Python; LigParGen not installed
+  const rdRules = (lig, failPy) => [...rules("Yes, submit", "Now, one by one"), [/^molagent did not find LigParGen/, lig]];
+  const rdPass = await runP("intime", ["rdkit:python"], rdRules("Not installed here"));
+  const rdFail = await runP("intime", ["rdkit:python", "rdkit:candidate"], rdRules("Not installed here"));
+  const rdLeft = await runP("intime", ["rdkit:python"], rdRules("Leave unset"));
+  const rdFound = await runP("intime", [], rdRules("Not installed here"));
+  // RDKit's keys this run wrote: set in the file after, and not with the same value in the file before
+  const condaKeys = (o, before) => ["conda_env", "conda_profile"].filter(k => o?.ligpargen?.[k] !== undefined && JSON.stringify(o.ligpargen[k]) !== JSON.stringify(before?.ligpargen?.[k]));
+  const rdQ = r => r.run?.asked.find(a => a.id === "program:rdkit");
+  check("A116", "RDKit is found through LigParGen's conda keys (ligpargen.conda_env, ligpargen.conda_profile), which forcefield-opls's rdkit_env.sh and structure-convert's convert.py read too: init never writes them without a question, never after Leave unset to LigParGen's question, never when RDKit is found; its question offers only the conda environments where the import passed", () => {
     assert(JSON.stringify(rdk.config) === '["ligpargen.conda_env","ligpargen.conda_profile"]', `config: ${JSON.stringify(rdk.config)}`);
     assert(/\| `ligpargen\.conda_env` \|/.test(rdkMd) && /\| `ligpargen\.conda_profile` \|/.test(rdkMd), "tools/rdkit.md has no Config table of the two keys");
-    const k = INIT.keysOf(rdk);
-    assert(JSON.stringify((k.need ?? []).map(n => n.key).sort()) === '["ligpargen.conda_env","ligpargen.conda_profile"]', `keysOf: ${JSON.stringify(k)}`);
-    const q = (Array.isArray(lw) ? lw : lw.asked ?? []).find(a => a.id === "program:rdkit");
-    assert(q && q.options.includes("Type the paths") && q.options.includes("Leave unset"), `linux-workstation's rdkit question: ${JSON.stringify(q)}`);
-    assert(stateIn(stR, "rdkit").fix.config === "ligpargen.conda_env", `fix: ${JSON.stringify(stateIn(stR, "rdkit").fix)}`);
-    const keys = Object.values(pl.files)[0].keys;
-    assert(keys["ligpargen.conda_env"]?.value === "ligpargen" && /conda\.environments: ligpargen/.test(keys["ligpargen.conda_env"].source.facts[0]) &&
-           /etc\/profile\.d\/conda\.sh$/.test(keys["ligpargen.conda_profile"]?.value), "the puma login fixture does not write the two keys from the conda environment");
-    return "2 keys in tools/rdkit.md (front matter and Config table), asked as typed paths where RDKit is not found, its fix names ligpargen.conda_env; puma-login writes both from the ligpargen environment";
+    assert(readers.every(f => /conda_profile/.test(readFileSync(f, "utf8")) && /conda_env/.test(readFileSync(f, "utf8"))) &&
+           JSON.stringify(INIT.SHARED_KEYS) === '["ligpargen.conda_env","ligpargen.conda_profile"]', `the readers, the shared keys: ${JSON.stringify(INIT.SHARED_KEYS)}`);
+    // the recorded machines: the keys are written only from an answer to a question that was asked
+    for (const [n, f] of Object.entries(fixW)) {
+      const keys = condaKeys(f.written, f.start);
+      const recK = Object.values(f.rec.files)[0]?.keys ?? {};
+      for (const k of keys) {
+        const src = recK[`ligpargen.${k}`]?.source;
+        assert(!src || (src.kind === "answer" && f.asked.some(q => q.id === src.question)), `${n}: ligpargen.${k} written from ${JSON.stringify(src)}`);
+      }
+    }
+    assert(!condaKeys(fixW["macos-laptop"].written).length, `macos-laptop writes ${condaKeys(fixW["macos-laptop"].written)} without a question`);
+    const plQ = fixW["puma-login"].asked.find(q => q.id === "program:rdkit");
+    assert(plQ && !plQ.options.some(o => /conda environment/.test(o)), `puma-login (no check ran): the rdkit question offers ${plQ?.options?.join(" | ")}`);
+    for (const [k, x] of Object.entries({ rdPass, rdFail, rdLeft, rdFound })) assert(!x.err, `${k}: ${x.err?.stack}`);
+    const q1 = rdQ(rdPass);
+    assert(q1 && q1.options.some(o => /the conda environment .*; import rdkit passed there/.test(o)) && !condaKeys(JSON.parse(rdPass.run.after)).length,
+           `import passed: ${q1?.options?.join(" | ")}`);
+    const q2 = rdQ(rdFail);
+    assert(q2 && !q2.options.some(o => /conda environment/.test(o)), `import failed: ${q2?.options?.join(" | ")}`);
+    assert(!rdQ(rdLeft) && /Not asked: RDKit: found through LigParGen's conda keys/.test(said(rdLeft)) && !condaKeys(JSON.parse(rdLeft.run.after)).length, "after Leave unset to LigParGen");
+    const fnd = stateIn(rdFound.run.result.checkStates?.after ?? [], "rdkit");
+    assert(fnd?.state === "found" && !rdQ(rdFound) && !condaKeys(JSON.parse(rdFound.run.after)).length, `RDKit found: ${JSON.stringify(fnd)} / asked ${Boolean(rdQ(rdFound))}`);
+    return `2 keys, read by ${readers.length} other scripts too; ${Object.keys(fixW).length} recorded machines write them only from an answer (macos-laptop: none); ` +
+           "the question offers the environment only where the import passed in the job, none where it failed; not asked after Leave unset to LigParGen; nothing asked or written when the job found RDKit";
   });
+  for (const x of [rdPass, rdFail, rdLeft, rdFound]) if (x.run) rmSync(x.run.root, { recursive: true, force: true });
 
-  // the dry run, with the stand-in submitter
+  // the dry run, with the stand-in scheduler's sbatch (as the probe would find it); a submitter in the file is never run
   const skillsAll = scanSkills(PKG).skills;
   const loadedAll = skillsAll.map(s => ({ name: s.name, pack: s.pack, field: s.field }));
-  const dryOf = async (slurm, tag) => {
-    setFake("intime", []);
+  const NEVER = put(join(BIN, "never-submitter"), `#!/bin/bash\necho "$*" >> "${F}/never_calls"\necho "Submitted batch job 31"\n`, 0o755);
+  const ODD = put(join(BIN, "odd-sbatch"), `#!/bin/bash\necho "$*" >> "${F}/calls"\necho "OK"\nexit 0\n`, 0o755);
+  const dryOf = async (slurm, tag, sbatch = SUB) => {
+    setFake("intime", []); rmSync(join(F, "scancel_calls"), { force: true }); rmSync(join(F, "never_calls"), { force: true });
     const ag = join(T, `dry-${tag}`); mkdirSync(ag, { recursive: true });
-    const cfg = { runner: { mode: "slurm", slurm: { submitter: SUB, account: "acct-t", default_partition: "part-t", qos: "qos-t", request_walltime_h: 1.5, ...slurm } } };
-    try { return { d: await DRY.dryRun({ pkgRoot: PKG, agentDir: ag, cfg, loaded: loadedAll, env: { ...process.env, ...FENV } }), calls: calls(), ag }; } catch (e) { return { err: e }; }
+    const cfg = { runner: { mode: "slurm", slurm: { submitter: NEVER, account: "acct-t", default_partition: "part-t", qos: "qos-t", request_walltime_h: 1.5, ...slurm } } };
+    try { return { d: await DRY.dryRun({ pkgRoot: PKG, agentDir: ag, cfg, loaded: loadedAll, sbatch, env: { ...process.env, ...FENV } }), calls: calls(), ag,
+                   scancels: existsSync(join(F, "scancel_calls")) ? readFileSync(join(F, "scancel_calls"), "utf8").trim().split("\n") : [],
+                   never: existsSync(join(F, "never_calls")) }; } catch (e) { return { err: e }; }
   };
   const dOk = await dryOf({}, "ok"), dQos = await dryOf({ qos: "bad-qos" }, "qos"), dAcct = await dryOf({ account: "bad-acct" }, "acct");
+  const dDrop = await dryOf({}, "drop", DROP), dOdd = await dryOf({}, "odd", ODD);
   const hdr = JSON.parse(readFileSync(join(PKG, "lib", "dryrun_headers.json"), "utf8")).skills;
   const submits = skillsAll.filter(s => { let hit = false;
     const walk = d => { for (const e of readdirSync(d, { withFileTypes: true })) { const p = join(d, e.name);
       if (e.isDirectory()) { if (e.name !== "__pycache__" && e.name !== "tests") walk(p); }
       else if (!hit && e.isFile() && statSync(p).size < 2e6) { const t = readFileSync(p, "latin1"); if (/#SBATCH|\bsbatch\b/.test(t)) hit = true; } } };
     walk(s.dir); return hit; }).map(s => s.name);
-  check("A117", "the dry run: the settings (account, partition, qos, the default time, 1 core) and each job header the loaded skills render, each tried with sbatch --test-only; the skills whose header cannot be rendered without running them are named; a refusal names its key and changes nothing; every skill with a job header is in lib/dryrun_headers.json", () => {
-    for (const [k, x] of Object.entries({ dOk, dQos, dAcct })) assert(!x.err, `${k}: ${x.err?.stack}`);
+  check("A117", "the dry run makes no job, whatever the submitter: each script holds only its #SBATCH lines and exit 0, it runs with the scheduler's own sbatch (never runner.slurm.submitter, which it says was not tried), and only --test-only's answer counts as accepted; a \"Submitted batch job N\" is cancelled at once and the rest is not tried, as is any other answer; the settings and each rendered header are tried; a refusal names its key; every skill with a job header is in lib/dryrun_headers.json", () => {
+    for (const [k, x] of Object.entries({ dOk, dQos, dAcct, dDrop, dOdd })) assert(!x.err, `${k}: ${x.err?.stack}`);
     const d = dOk.d;
     assert(d.lines.length >= 1 && d.lines.every(l => l.ok) && /account acct-t, partition part-t, qos qos-t, time 01:30:00, 1 core/.test(d.lines[0].what), `lines: ${JSON.stringify(d.lines)}`);
     const rendered = Object.entries(hdr).filter(([, e]) => e.render).map(([n]) => n), notR = Object.entries(hdr).filter(([, e]) => e.not).map(([n]) => n);
     assert(rendered.every(n => d.lines.some(l => l.what.startsWith(`${n}'s job`))) && d.lines.length === rendered.length + 1, `rendered: ${d.lines.map(l => l.what)}`);
     assert(JSON.stringify(d.named.map(n => n.skill).sort()) === JSON.stringify(notR.sort()) && d.named.every(n => n.why), `named: ${JSON.stringify(d.named)}`);
     assert(dOk.calls.length === d.lines.length && dOk.calls.every(c => c.startsWith("--test-only")), `calls: ${JSON.stringify(dOk.calls)}`);
-    const scripts = readdirSync(d.dir).filter(f => f !== "config.json" && f !== "dryrun.json" && f !== "base.sh");
-    // the account, partition and qos reach each job, in its header or on the submitter's command line (dft-charges-v2's slurm_args)
-    assert(scripts.length === rendered.length && scripts.every(f => { const t = readFileSync(join(d.dir, f), "utf8"), c = dOk.calls.find(x => x.endsWith(join(d.dir, f))) ?? "";
-      return /^#SBATCH /m.test(t) && ["acct-t", "part-t"].some(v => t.includes(v) || c.includes(v)); }), `rendered scripts: ${scripts} / ${dOk.calls.join(" | ")}`);
+    assert(!dOk.never && !dDrop.never && d.sbatch === SUB && /runner\.slurm\.submitter \(.*never-submitter\) was not tried/.test(DRY.describeDryRun(d)), "the submitter was run, or not said to be left out");
+    const scripts = readdirSync(d.dir).filter(f => f.endsWith(".sh"));
+    // each script: the shebang, #SBATCH lines and exit 0 only; the account and partition reach it, in its header or on the command line
+    assert(scripts.length === rendered.length + 1 && scripts.every(f => { const t = readFileSync(join(d.dir, f), "utf8"), c = dOk.calls.find(x => x.endsWith(join(d.dir, f))) ?? "";
+      const body = t.trim().split("\n");
+      return body[0] === "#!/bin/bash" && body.at(-1) === "exit 0" && body.slice(1, -1).every(l => l.startsWith("#SBATCH ")) && ["acct-t", "part-t"].some(v => t.includes(v) || c.includes(v)); }),
+      `scripts: ${scripts.map(f => `${f}: ${readFileSync(join(d.dir, f), "utf8").split("\n").filter(l => !l.startsWith("#SBATCH")).join(" / ")}`).join(" | ")}`);
     assert(!dQos.d.lines[0].ok && dQos.d.lines[0].key === "runner.slurm.qos" && /Invalid qos specification/.test(dQos.d.lines[0].text), `qos: ${JSON.stringify(dQos.d.lines[0])}`);
     assert(!dAcct.d.lines[0].ok && /^runner\.slurm\.account/.test(dAcct.d.lines[0].key), `account: ${JSON.stringify(dAcct.d.lines[0])}`);
     assert(/refused \(sbatch: error: .*Invalid qos.*\)\. Change runner\.slurm\.qos/.test(DRY.describeDryRun(dQos.d)), "the refusal does not name its key");
     assert(!existsSync(join(dQos.ag, "molagent.json")), "the dry run wrote a config");
+    // a stand-in sbatch that drops --test-only: its one job is cancelled at once, nothing more is tried
+    const dd = dDrop.d;
+    assert(dd.lines.length === 1 && dd.lines[0].made === "999" && dd.lines[0].cancel?.ok && JSON.stringify(dDrop.scancels) === '["999"]' &&
+           dDrop.calls.filter(c => c.startsWith("REAL SUBMISSION")).length === 1 && /made job 999 .*cancelled.*the other requests were not tried/.test(dd.stopped) &&
+           rendered.every(n => dd.named.some(x => x.skill === n && /stopped before it/.test(x.why))) && /NOT a test: the scheduler made job 999/.test(DRY.describeDryRun(dd)),
+           `dropping: ${JSON.stringify({ lines: dd.lines, stopped: dd.stopped, scancels: dDrop.scancels, calls: dDrop.calls })}`);
+    assert(dOdd.d.lines.length === 1 && !dOdd.d.lines[0].ok && /not of --test-only's form: OK/.test(dOdd.d.lines[0].text) && dOdd.d.stopped && !dOdd.scancels.length,
+           `an answer of another form: ${JSON.stringify(dOdd.d.lines)}`);
     const KR = [["Invalid qos specification", "runner.slurm.qos"], ["Invalid account or account/partition combination specified", "runner.slurm.account (or runner.slurm.default_partition)"],
                 ["Invalid account", "runner.slurm.account"], ["invalid partition specified: x", "runner.slurm.default_partition"],
                 ["Requested time limit is invalid (missing or exceeds some limit)", "runner.slurm.request_walltime_h"], ["Unable to contact slurm controller", null]];
     for (const [msg, key] of KR) assert(DRY.keyOfRefusal(msg) === key, `keyOfRefusal(${msg}) = ${DRY.keyOfRefusal(msg)}`);
     const out = submits.filter(n => !hdr[n]), stale = Object.keys(hdr).filter(n => !skillsAll.some(s => s.name === n));
     assert(!out.length && !stale.length, `skills with a job header not in lib/dryrun_headers.json: ${out}; entries of no skill: ${stale}`);
-    return `${d.lines.length} requests accepted (the settings and ${rendered.length} rendered headers: ${rendered.join(", ")}), ${d.named.length} skills named; ${dOk.calls.length} calls, all --test-only; ` +
-           `a wrong qos refused naming runner.slurm.qos, a wrong account naming runner.slurm.account; ${submits.length} of ${skillsAll.length} skills have a job header or sbatch line, all in the table; ${KR.length} messages mapped`;
+    return `${d.lines.length} requests accepted (the settings and ${rendered.length} rendered headers: ${rendered.join(", ")}), ${d.named.length} skills named; ${dOk.calls.length} calls of the scheduler's sbatch, all --test-only, the submitter never; ` +
+           `each script: #SBATCH lines and exit 0 only; a dropping sbatch: 1 call, job 999 cancelled, ${rendered.length} not tried; an answer "OK": failed, stopped; a wrong qos and account named by key; ${submits.length} of ${skillsAll.length} skills in the table`;
   });
 
   // the LAMMPS styles the skills use, and the evidence: a shell script without a scheduler line, a folder, LAMMPS inputs
@@ -3734,7 +3822,9 @@ fi
   const wArgs = (extra) => ({ agentDir: W, file: WF, key: "runner.slurm.qos", value: "std", question: "Which qos does the standard partition need?", answer: "std", source: "site/rules.md line 1", ...extra });
   const wNo = await INIT.writeConfigValue(wArgs({ confirm: async () => false }));
   const tNo = readFileSync(WF, "utf8");
-  const wBad = await INIT.writeConfigValue(wArgs({ confirm: async () => true, check: async () => [`${WF}: a test warning`] }));
+  // a warning the write adds (none before, one after) puts the file back
+  let nCheck = 0;
+  const wBad = await INIT.writeConfigValue(wArgs({ confirm: async () => true, check: async () => (nCheck++ ? [`${WF}: a test warning`] : []) }));
   const tBad = readFileSync(WF, "utf8"), bBad = existsSync(join(W, "molagent", "backups")) ? readdirSync(join(W, "molagent", "backups")) : [];
   const wYes = await INIT.writeConfigValue(wArgs({ confirm: async () => true }));
   const wBlock = await INIT.writeConfigValue(wArgs({ key: "runner.slurm.account.x", confirm: async () => true }));
@@ -3765,13 +3855,345 @@ fi
     const tYes = readFileSync(WF, "utf8"), bk = readdirSync(join(W, "molagent", "backups"));
     const rec = JSON.parse(readFileSync(join(W, "molagent", "init.json"), "utf8")).files[WF].keys["runner.slurm.qos"];
     assert(wYes.status === "written" && JSON.parse(tYes).runner.slurm.qos === "std" && JSON.parse(tYes).runner.slurm.account === "a1" && bk.length === 1 && readFileSync(join(W, "molagent", "backups", bk[0]), "utf8") === tNo &&
-           rec.source.kind === "answer" && rec.source.question === "Which qos does the standard partition need?" && rec.source.found.text === "site/rules.md line 1", `yes: ${JSON.stringify(rec)}`);
+           rec.source.kind === "model" && rec.source.question === "Which qos does the standard partition need?" && rec.source.answer === "std" && /given by|the model/.test(rec.source.given_by) &&
+           rec.source.found.text === "site/rules.md line 1", `yes: ${JSON.stringify(rec)}`);
     assert(wBlock.status === "refused" && /runner\.slurm\.account is "a1", not an object/.test(wBlock.why), `blocked: ${JSON.stringify(wBlock)}`);
     assert(tool && /is not a key of molagent\.json/.test(tUnknown) && /^Written: cluster\.partitions\.standard\.max_walltime_h = 240/.test(tGood) && confirms.length === 1 &&
-           /You answered "240 hours"/.test(confirms[0]) && JSON.parse(readFileSync(join(TA, "molagent.json"), "utf8")).cluster.partitions.standard.max_walltime_h === 240 && /needs a dialog/.test(tNoUi),
+           !/240 hours|How long may a job run/.test(confirms[0]) && /^Key: cluster\.partitions\.standard\.max_walltime_h: /m.test(confirms[0]) && /^New value: 240\.$/m.test(confirms[0]) && JSON.parse(readFileSync(join(TA, "molagent.json"), "utf8")).cluster.partitions.standard.max_walltime_h === 240 && /needs a dialog/.test(tNoUi),
            `the tool: ${tUnknown} / ${tGood} / ${tNoUi}`);
     return `${items.length} items of 4 kinds (2 site documents with their rule lines), one message (${text.split("\n").length} lines) naming ask_user_question and molagent_config_write; nothing gives no item; init hands off once with a site document, never without; ` +
-           "the pending message sent once after the reload (triggerTurn), dropped at another start; the writer: No and a warning write nothing, yes writes with a backup and the answer as source; the tool refuses an unknown key and without a dialog";
+           "the pending message sent once after the reload (triggerTurn), dropped at another start; the writer: No and a warning it adds write nothing, yes writes with a backup and the model's question and answer as the model's; the tool's confirm is molagent's text (key, new value), never the model's words; it refuses an unknown key and without a dialog";
+  });
+
+  // ─── A140–A149: fix round 1 of P3e (the critic's findings 1 to 12, the orchestrator's Q1, Q2, Q4, Q5) ─────────────
+  const PART = await import(pathToFileURL(join(PKG, "lib", "partitions.mjs")).href).catch(() => ({}));
+  const KEYS = await import(pathToFileURL(join(PKG, "lib", "keys.mjs")).href).catch(() => ({}));
+  const plProbe = probeOf("puma-login");
+  const P_DEFAULT = plProbe.scheduler.slurm.partitions.find(p => p.default).name;
+  const P_X = plProbe.scheduler.slurm.partitions.find(p => !p.default).name;
+  // a ui by the dialog's title: rules [[regex, answers...]], each answer a pick (the start of an option), {typed}, or
+  // null (Escape); each rule's answers are used in turn, its last one again; a dialog with no rule: "Later" at the
+  // programs question, else its Leave option
+  const titleUi = (rulesT, hook = null) => (_answers, asked) => {
+    const used = new Map();
+    const next = title => { const r = rulesT.find(([re]) => re.test(title)); if (!r) return undefined;
+      const i = used.get(r) ?? 0; used.set(r, i + 1); return r[1 + Math.min(i, r.length - 2)]; };
+    let typed = null;
+    return {
+      async select(title, options) {
+        if (hook) hook(title);
+        let p = next(title);
+        if (p === undefined) p = /^molagent did not find \d+ of the programs/.test(title) ? "Later" : options.find(o => /^Leave/.test(o)) ?? options[0];
+        if (p && typeof p === "object" && "typed" in p) { typed = p.typed; p = "Type another"; }
+        asked.push({ method: "select", title, options, answer: p });
+        return p === null ? undefined : options.find(o => o === p) ?? options.find(o => o.startsWith(`${p} `)) ?? options.find(o => o.startsWith(p));
+      },
+      async input(title) { const t = typed ?? ""; typed = null; asked.push({ method: "input", title, answer: t }); return t; },
+      async confirm(title, message) { asked.push({ method: "confirm", title, message, answer: true }); return true; },
+    };
+  };
+  // the account and the partition the recorded login node's fixture answers (read from it, not written here)
+  const plCase = caseOf("puma-login"), plAsked = JSON.parse(readFileSync(join(PKG, "test", "init", "puma-login", "questions.json"), "utf8"));
+  const plPick = id => String(plCase.answers[plAsked.findIndex(q => q.id === id)]?.pick ?? "").trim();
+  const P_Q = plPick("partition");
+  const base = { evidence: [/^Where are the job scripts/, "Only the site folder"], account: [/paid for by an account/, plPick("account")],
+                 job: [/^May molagent check the programs/, "Yes, submit"] };
+  const runT = async (startObj, rulesT, { mode = "intime", fail = [], extra = {}, hook = null, site = null } = {}) => {
+    setFake(mode, fail); rmSync(join(F, "scancel_calls"), { force: true });
+    const o = JSON.parse(caseOf("puma-login").start);
+    for (const [k, v] of Object.entries(startObj)) o[k] = v;
+    try {
+      const run = await FIX.runCase({ ...caseOf("puma-login"), start: JSON.stringify(o, null, 2) + "\n", env: FENV, answers: [], ...(site ? { site } : {}) },
+        { loadConfig, pkg: PKG, keep: true, ui: titleUi(rulesT, hook), extra: { checkWaitS: 2, pollMs: 200, checkProbe: false, sbatch: SUB, ...extra } });
+      return { run, calls: calls(), scancels: existsSync(join(F, "scancel_calls")) ? readFileSync(join(F, "scancel_calls"), "utf8").trim().split("\n") : [] };
+    } catch (e) { return { err: e }; }
+  };
+  const subsOf = r => r.calls.filter(c => !c.startsWith("--test-only") && !c.startsWith("REAL"));
+  const jobQ = r => r.run.asked.find(a => /^May molagent check the programs/.test(a.title));
+  const shOf = r => { const d = checkDirs(r)[0]; const f = d && join(r.run.agent, "molagent", "checks", d, "check.sh"); return f && existsSync(f) ? readFileSync(f, "utf8") : ""; };
+
+  // finding 1: the check job's partition. A: the partition left unset, the scheduler's default and one more avoided;
+  // B: the file avoids P_X, P_X typed at the partition question; C: the file has P_X both as default and avoided;
+  // D: nothing avoided, no partition chosen: the job goes to the scheduler's default, named
+  const SUBF = { runner: { slurm: { submitter: SUB } } };
+  const e1A = await runT(SUBF, [base.evidence, base.account, base.job, [/^Which partition/, "Leave unset"], [/never send a job to/, P_DEFAULT, P_X, "Done"]]);
+  const e1B = await runT({ runner: { slurm: { submitter: SUB, avoid_partitions: [P_X] } } }, [base.evidence, base.account, base.job, [/^Which partition/, { typed: P_X }], [/never send a job to/, "Done"]]);
+  const e1C = await runT({ runner: { slurm: { submitter: SUB, default_partition: P_X, avoid_partitions: [P_X] } } }, [base.evidence, base.account, base.job, [/^Which partition/, P_X], [/never send a job to/, "Done"]]);
+  const e1D = await runT(SUBF, [base.evidence, base.account, base.job, [/^Which partition/, "Leave unset"], [/never send a job to/, "Leave unset"]]);
+  const cfgC = { runner: { mode: "slurm", slurm: { default_partition: P_X, avoid_partitions: [P_X] } }, cluster: { scheduler: "slurm" } };
+  const docC = (() => { try { return String(renderDoctorReport(cfgC, { tools: [], skills: [], slurmAvailable: true }, "x.json", PKG, cfgC, join(T, "agentC"))); } catch (e) { return `doctor failed: ${e.message}`; } })();
+  const g3c = evaluateGuards("sbatch --partition=p-avoid job.sh", { cfg: { runner: { mode: "slurm", slurm: { avoid_partitions: ["p-avoid"] } } }, probe: { tools: [], skills: [] }, preflightDone: true, cwd: T });
+  const src1 = ["extension/guards.ts", "extension/config.ts", "lib/init.mjs"].map(f => [f, readFileSync(join(PKG, f), "utf8")]);
+  check("A140", "the check job always names its partition (the one answered, else the scheduler's default as the probe found it) and never goes to one of runner.slurm.avoid_partitions: with none allowed there is no job and init says why; the question names the partition; a default partition also avoided is named by init and by the doctor; init, G3c and the config's check share lib/partitions.mjs", () => {
+    for (const [k, x] of Object.entries({ e1A, e1B, e1C, e1D })) assert(!x.err, `${k}: ${x.err?.stack}`);
+    for (const [k, x] of Object.entries({ A: e1A, B: e1B, C: e1C })) {
+      assert(!subsOf(x).length && !jobQ(x) && !checkDirs(x).length, `${k}: ${subsOf(x).length} submissions, job question ${Boolean(jobQ(x))}`);
+      assert(/no check job: .*runner\.slurm\.avoid_partitions/.test(said(x)), `${k}: why not said`);
+    }
+    assert(said(e1A).includes(`the scheduler's default partition ${P_DEFAULT} is in runner.slurm.avoid_partitions`), "A: the default partition not named");
+    for (const [k, x] of Object.entries({ B: e1B, C: e1C })) {
+      assert(said(x).includes(`runner.slurm.default_partition is ${P_X}, which runner.slurm.avoid_partitions also lists: no job of molagent goes there`), `${k}: the summary does not name the avoided default`);
+    }
+    const cq = e1C.run.asked.find(a => /^Which partition/.test(a.title));
+    assert(cq.options.some(o => o.startsWith(P_X) && /also in runner\.slurm\.avoid_partitions/.test(o)), `C: the option of the current value: ${cq.options.join(" | ")}`);
+    assert(/## ❌ Default partition avoided/.test(docC) && docC.includes(`runner.slurm.default_partition is \`${P_X}\``), "the doctor does not name it");
+    const sh = shOf(e1D);
+    assert(subsOf(e1D).length === 1 && sh.split("\n").includes(`#SBATCH --partition=${P_DEFAULT}`) && jobQ(e1D).title.includes(`partition ${P_DEFAULT} (the scheduler's default, as the probe found it)`),
+           `D: ${subsOf(e1D).length} submissions, ${sh.split("\n").filter(l => /partition/.test(l))} / ${jobQ(e1D)?.title}`);
+    assert(PART.isAvoided?.({ runner: { slurm: { avoid_partitions: ["a"] } } }, "a") && !PART.isAvoided({ runner: { slurm: { avoid_partitions: ["a"] } } }, "b") &&
+           PART.jobPartition({}, plProbe).partition === P_DEFAULT && PART.jobPartition({ runner: { slurm: { avoid_partitions: [P_DEFAULT] } } }, plProbe).partition === null, "lib/partitions.mjs");
+    assert(g3c?.guard === "G3c" && src1.every(([, t]) => /isAvoided/.test(t) && /lib\/partitions\.mjs|\.\/partitions\.mjs/.test(t)), `G3c ${g3c?.guard}; the shared rule in ${src1.filter(([, t]) => !/isAvoided/.test(t)).map(([f]) => f)}`);
+    return `A (default and one more avoided, none chosen), B (an avoided one typed), C (default and avoided both in the file): no job, no question, why said; B and C named in the summary, C in the doctor and marked in the question; ` +
+           "D: one job, its check.sh names the scheduler's default and so does the question; G3c, config.ts and init use isAvoided";
+  });
+  for (const x of [e1A, e1B, e1C, e1D]) if (x.run) rmSync(x.run.root, { recursive: true, force: true });
+
+  // finding 2 and Q5 in init: the base settings tried before the check job, with the scheduler's sbatch
+  const q5Bad = await runT(SUBF, [base.evidence, base.account, base.job, [/^Which partition/, P_Q], [/quality of service/, { typed: "bad-qos" }], [/never send a job to/, "Leave unset"]]);
+  const q5Drop = await runT(SUBF, [base.evidence, base.account, base.job, [/^Which partition/, P_Q], [/never send a job to/, "Leave unset"]], { extra: { sbatch: DROP } });
+  check("A141", "init tries the base settings with the scheduler's own sbatch --test-only before the check job: a refusal names its key and no job is asked for or submitted; a stand-in sbatch that makes a job instead: the job is cancelled at once, nothing more is tried, no check job, and init says so", () => {
+    for (const [k, x] of Object.entries({ q5Bad, q5Drop })) assert(!x.err, `${k}: ${x.err?.stack}`);
+    const b = q5Bad.run.result.baseDryRun;
+    assert(b && !b.lines[0].ok && b.lines[0].key === "runner.slurm.qos" && !jobQ(q5Bad) && !subsOf(q5Bad).length && /no check job: the settings were not accepted .*Invalid qos.*change runner\.slurm\.qos/.test(said(q5Bad)),
+           `a bad qos: ${JSON.stringify(b?.lines?.[0])} / job question ${Boolean(jobQ(q5Bad))}`);
+    const ix = q5Bad.run.asked.findIndex(a => /quality of service/.test(a.title));
+    assert(q5Bad.calls[0]?.startsWith("--test-only") && ix >= 0, "the try is not the first call");
+    const real = q5Drop.calls.filter(c => c.startsWith("REAL SUBMISSION")).length;
+    assert(real >= 1 && q5Drop.scancels.filter(x => x === "999").length === real && !jobQ(q5Drop) && !subsOf(q5Drop).length &&
+           /NOT a test: the scheduler made job 999.*cancelled/.test(said(q5Drop)) && /The dry run stopped: .*made job 999/.test(said(q5Drop)), `dropping: ${real} made, cancels ${q5Drop.scancels}`);
+    return `a wrong qos refused before the job question (runner.slurm.qos named, no job); a dropping sbatch: ${real} job(s) made, each cancelled at once (scancel 999), no check job, said`;
+  });
+  for (const x of [q5Bad, q5Drop]) if (x.run) rmSync(x.run.root, { recursive: true, force: true });
+
+  // finding 3: __proto__, prototype and constructor in a dotted key
+  const protoBefore = Object.getOwnPropertyNames(Object.prototype).sort().join();
+  const PT = join(T, "proto"), PTF = put(join(PT, "molagent.json"), '{\n  "cluster": { "partitions": { "p1": { "notes": "x" } } }\n}\n');
+  const ptText = readFileSync(PTF, "utf8");
+  const toolsP = {}, confP = [];
+  registerInit(new Proxy({ registerTool: t => { toolsP[t.name] = t; } }, { get: (t, k) => (k in t ? t[k] : () => {}) }), PKG, PT);
+  const ctxP = { hasUI: true, cwd: PT, ui: { confirm: async (t, m) => { confP.push(m); return true; } } };
+  const pCalls = [];
+  for (const key of ["cluster.partitions.__proto__.requires_qos", "cluster.partitions.constructor.prototype.x", "cluster.prototype"]) {
+    try { pCalls.push((await toolsP.molagent_config_write.execute("id", { key, value: "true", question: "q", answer: "a" }, null, null, ctxP)).content[0].text); }
+    catch (e) { pCalls.push(`threw: ${e.message}`); }
+  }
+  const protoAfter = Object.getOwnPropertyNames(Object.prototype).sort().join();
+  const pWrite = await INIT.writeConfigValue({ agentDir: PT, file: PTF, key: "runner.__proto__.x", value: 1, question: "q", answer: "a", confirm: async () => true });
+  const pThrows = ["a.__proto__.b", "a.constructor", "prototype.a"].map(k => { try { INIT.setKeyPaths('{"a": {}}', { [k]: 1 }); return false; } catch { return true; } });
+  const PLF = join(T, "protoload"); put(join(PLF, "molagent.json"), '{ "__proto__": { "polluted": 1 }, "runner": { "constructor": { "x": 1 } } }\n');
+  const pLoad = await loadConfig(join(PLF, "work"), PLF).catch(e => ({ error: e }));
+  check("A142", "a dotted key with a segment __proto__, prototype or constructor is refused everywhere: the tool answers so, Object.prototype is unchanged and the file untouched (the critic's call); init's writer and setKeyPaths refuse it; the config's key paths never read through it", () => {
+    assert(protoAfter === protoBefore && ({}).requires_qos === undefined && ({}).x === undefined, `Object.prototype changed: ${protoAfter}`);
+    assert(pCalls.every(t => /never writes|is not a key of molagent\.json/.test(t)) && !confP.length, `the tool: ${pCalls.join(" | ")}; ${confP.length} confirms`);
+    assert(readFileSync(PTF, "utf8") === ptText && !existsSync(join(PT, "molagent", "backups")) && !existsSync(join(PT, "molagent", "init.json")), "the file, a backup or init.json changed");
+    assert(pWrite.status === "refused" && /__proto__/.test(pWrite.why) && pThrows.every(Boolean), `the writer: ${JSON.stringify(pWrite)} setKeyPaths ${pThrows}`);
+    assert(KEYS.unsafeKey?.("a.constructor.b") === "constructor" && KEYS.unsafeKey("a.b") === null, "lib/keys.mjs");
+    assert(!isConfigured({}, "constructor.name") && !isConfigured({ a: {} }, "a.__proto__"), "isConfigured reads through the prototype");
+    assert(!pLoad.error && pLoad.config.polluted === undefined && Object.getPrototypeOf(pLoad.config) === Object.prototype && ({}).polluted === undefined &&
+           Object.getPrototypeOf(pLoad.config.runner ?? {}) === Object.prototype, `loadConfig: ${pLoad.error?.message ?? JSON.stringify(Object.keys(pLoad.config))}`);
+    return `3 keys refused by the tool without a dialog; Object.prototype as before; the file, backups and init.json untouched; writeConfigValue and setKeyPaths refuse; isConfigured and loadConfig never walk into a prototype`;
+  });
+
+  // findings 4, 8 and 9: the tool's confirm, in molagent's words
+  const toolCase = async (fileText, params, project = null) => {
+    const ag = mkdtempSync(join(T, "tool-")), cwd = join(ag, "work"); mkdirSync(cwd, { recursive: true });
+    if (fileText !== null) put(join(ag, "molagent.json"), fileText);
+    if (project) put(join(cwd, ".pi", "molagent.json"), project);
+    const tl = {}, cf = [];
+    registerInit(new Proxy({ registerTool: t => { tl[t.name] = t; } }, { get: (t, k) => (k in t ? t[k] : () => {}) }), PKG, ag);
+    const r = (await tl.molagent_config_write.execute("id", params, null, null, { hasUI: true, cwd, ui: { confirm: async (t, m) => { cf.push(m); return true; } } })).content[0].text;
+    const after = existsSync(join(ag, "molagent.json")) ? readFileSync(join(ag, "molagent.json"), "utf8") : null;
+    const rec = existsSync(join(ag, "molagent", "init.json")) ? JSON.parse(readFileSync(join(ag, "molagent", "init.json"), "utf8")) : null;
+    return { r, confirm: cf[0] ?? "", after, before: fileText, rec };
+  };
+  const t1 = await toolCase('{\n  "cluster": { "scheduler": "slurm" }\n}\n', { key: "cluster.login_node_compute_policy", value: "off", question: "Should molagent follow your site's login-node rule?", answer: "Yes", source: "site/rules.md line 2" });
+  const t2 = await toolCase('{\n  "runner": { "slurm": { "avoid_partitions": ["p-x"] } }\n}\n', { key: "runner.slurm.avoid_partitions", value: "[]", question: "Keep the list up to date?", answer: "Yes" });
+  const t2b = await toolCase('{\n  "runner": { "slurm": { "avoid_partitions": ["p-x", "p-y"] } }\n}\n', { key: "runner.slurm.avoid_partitions", value: '["p-x"]', question: "q", answer: "a" });
+  const t2c = await toolCase('{\n  "runner": { "slurm": { "avoid_partitions": ["p-x"] } }\n}\n', { key: "runner.slurm.avoid_partitions", value: '["p-x", "p-y"]', question: "q", answer: "a" });
+  const t2d = await toolCase('{}\n', { key: "cluster.login_node_cpu_seconds", value: "600", question: "q", answer: "a" });
+  const t3 = await toolCase('{}\n', { key: "runner.slurm.submitter", value: "/opt/site/bin/sbatch-wrap", question: "q", answer: "a" });
+  const t3b = await toolCase('{}\n', { key: "binaries.vmd", value: "/opt/vmd/bin/vmd", question: "q", answer: "a" });
+  const t4 = await toolCase('{\n  "runner": { "slurm": { "account": "a1" } }\n}\n', { key: "runner.slurm.qos", value: "std", question: "Which qos?", answer: "std" }, '{ "runner": { "slurm": { "qos": "projq" } } }\n');
+  const t5 = await toolCase('{\n  "runner": { "slurm": { "account": "a1", "nosuch": 1 } }\n}\n', { key: "runner.slurm.qos", value: "std", question: "Which qos?", answer: "std" });
+  const t6 = await toolCase('{\n  "runner": { "slurm": { "account": "a1" } }\n}\n', { key: "runner.slurm.max_walltime_h", value: '"abc"', question: "q", answer: "a" });
+  const gk = (INIT.GUARD_KEYS ?? []).map(g => g.key);
+  check("A143", "the tool's confirm is molagent's own text: the file, the key and its meaning (the schema's description), the value in effect now with its source, the new value; a guard key first, saying whether the change turns the guard off, makes it weaker or stricter; a line when molagent will run the value; the model's question and answer never shown as the user's (init.json keeps them, marked as the model's); a value a project file sets stays in effect there, and both the confirm and the answer say so; only a warning the write adds rolls it back", () => {
+    const first = t => t.confirm.split("\n")[0];
+    assert(/^GUARD: This change turns it OFF: G5/.test(first(t1)) && /In effect now: "auto" \(from the package's default\)\./.test(t1.confirm) && /^New value: "off"\.$/m.test(t1.confirm) &&
+           /^Key: cluster\.login_node_compute_policy: .*login-node budget/m.test(t1.confirm) && !/login-node rule\?|"Yes"|answered/.test(t1.confirm), `scenario 1:\n${t1.confirm}`);
+    assert(t1.rec && Object.values(t1.rec.files)[0].keys["cluster.login_node_compute_policy"].source.kind === "model" &&
+           Object.values(t1.rec.files)[0].keys["cluster.login_node_compute_policy"].source.question === "Should molagent follow your site's login-node rule?", "init.json does not keep the model's question as the model's");
+    assert(/^GUARD: This change turns it OFF: G3c/.test(first(t2)) && /In effect now: \["p-x"\] \(from the user file /.test(t2.confirm) && /never sends a job to/.test(t2.confirm), `scenario 2:\n${t2.confirm}`);
+    assert(/^GUARD: This change makes it WEAKER: G3c/.test(first(t2b)) && /^GUARD: This change makes it stricter: G3c/.test(first(t2c)) && /^GUARD: This change makes it WEAKER: G5/.test(first(t2d)), `weaker/stricter: ${first(t2b)} / ${first(t2c)} / ${first(t2d)}`);
+    assert(/^RUN: molagent will run this value: "\/opt\/site\/bin\/sbatch-wrap"/.test(first(t3)) && /^RUN: molagent will run this value: "\/opt\/vmd\/bin\/vmd"/.test(first(t3b)), `run lines: ${first(t3)} / ${first(t3b)}`);
+    assert(/In effect now: "projq" \(from the project file .*\.pi\/molagent\.json\)/.test(t4.confirm) && /stays in effect in this project after this write/.test(t4.confirm) &&
+           /^Written: .*In this project the project file .* sets runner\.slurm\.qos to "projq", and that value stays in effect here\./.test(t4.r), `the project file:\n${t4.confirm}\n${t4.r}`);
+    assert(/^Written: runner\.slurm\.qos = "std"/.test(t5.r) && JSON.parse(t5.after).runner.slurm.qos === "std", `an old warning: ${t5.r}`);
+    assert(/^Not written: the config would not load cleanly/.test(t6.r) && t6.after === t6.before, `a wrong type: ${t6.r}`);
+    const need = ["cluster.login_node_compute_policy", "cluster.login_node_cpu_seconds", "cluster.login_node_reserve_mb", "cluster.login_node_max_busy_python", "cluster.login_node_python_stdlib_only",
+                  "cluster.preflight.limits_cmd", "cluster.preflight.allocation_cmd", "cluster.preflight.queue_cmd", "runner.slurm.avoid_partitions", "cluster.scheduler", "runner.mode", "cluster.accounts"];
+    assert(need.every(k => gk.includes(k)), `guard keys missing: ${need.filter(k => !gk.includes(k))}`);
+    return `scenario 1: "${first(t1).slice(0, 60)}…"; scenario 2: G3c off; weaker and stricter said; RUN lines for the submitter and binaries.vmd; the project's qos stays (confirm and answer); ` +
+           `an old warning does not roll back, a wrong type does; ${gk.length} guard keys in the table; the model's words never in the confirm, kept in init.json as kind model`;
+  });
+
+  // finding 5, init's side: a scheduler outside PATH
+  const lwS = probeOf("linux-workstation"); lwS.scheduler.outside_path = [{ scheduler: "slurm", sign: "/opt/slurm/bin/sbatch" }];
+  let sgInit = null;
+  try { sgInit = await FIX.runCase({ ...caseOf("linux-workstation"), answers: [] }, { loadConfig, pkg: PKG, keep: true, ui: titleUi([base.evidence]), extra: { probe: lwS } }); } catch (e) { sgInit = { err: e }; }
+  const PR = join(T, "probe-signs");
+  put(join(PR, "opt", "slurm", "bin", "sbatch"), "#!/bin/bash\n", 0o755); put(join(PR, "etc", "pbs.conf"), "PBS_EXEC=/opt/pbs\n");
+  const prSig = spawnSync("/usr/bin/python3", ["-B", "-I", "-c",
+    `import sys, json; sys.path.insert(0, ${JSON.stringify(join(PKG, "lib"))}); import probe; ` +
+    `probe.SCHEDULER_SIGNS = tuple(dict(e, path=${JSON.stringify(PR)} + e["path"]) if e.get("path") else dict(e, glob=${JSON.stringify(PR)} + e["glob"]) if e.get("glob") else e for e in probe.SCHEDULER_SIGNS); ` +
+    `print(json.dumps(probe.scheduler_signs({"LSF_ENVDIR": "/x/lsf"})))`], { encoding: "utf8", env: { PATH: "/usr/bin:/bin" } });
+  check("A144", "the probe also looks for a scheduler outside PATH (lib/job_env.json scheduler_signs: $SLURM_CONF, /etc/slurm/slurm.conf, /etc/slurm-*/slurm.conf, /etc/slurm-llnl, /opt/slurm/bin, /etc/pbs.conf, $LSF_ENVDIR, ...); on any sign init runs no check on this machine, says what it found and to start pi where the scheduler's commands are on PATH", () => {
+    assert(!sgInit?.err, `init failed: ${sgInit?.err?.stack}`);
+    const m = said(sgInit);
+    assert(/Scheduler: no scheduler command on PATH, but a scheduler is here: \/opt\/slurm\/bin\/sbatch/.test(m) && /no check of the programs runs on this machine: .*\/opt\/slurm\/bin\/sbatch.*Start pi where the scheduler's commands are on PATH/.test(m) &&
+           !checkDirs(sgInit).length, `init: ${checkDirs(sgInit)} / ${m.split("\n").filter(l => /scheduler/i.test(l)).join(" | ")}`);
+    const signs = prSig.status === 0 ? JSON.parse(prSig.stdout) : null;
+    assert(signs && signs.some(x => x.sign === join(PR, "opt", "slurm", "bin", "sbatch") && x.scheduler === "slurm") && signs.some(x => x.sign === join(PR, "etc", "pbs.conf") && x.scheduler === "pbs") &&
+           signs.some(x => x.sign === "$LSF_ENVDIR=/x/lsf" && x.scheduler === "lsf"), `probe.py scheduler_signs: ${prSig.stdout} ${prSig.stderr}`);
+    const list = JSON.parse(readFileSync(join(PKG, "lib", "job_env.json"), "utf8")).scheduler_signs.map(e => e.env ? `$${e.env}` : e.path ?? e.glob);
+    assert(["$SLURM_CONF", "/etc/slurm/slurm.conf", "/etc/slurm-llnl", "/opt/slurm/bin/sbatch", "/etc/pbs.conf", "$LSF_ENVDIR"].every(x => list.includes(x)), `the signs: ${list}`);
+    return `init with a sign outside PATH: no check, said with the sign and where to start pi; the probe finds /opt/slurm/bin/sbatch, /etc/pbs.conf and $LSF_ENVDIR (under a test root); ${list.length} signs: ${list.join(", ")}`;
+  });
+  if (sgInit?.root) rmSync(sgInit.root, { recursive: true, force: true });
+
+  // finding 6: a result of another cluster, a year old
+  const foreign = async (cluster, here, announced = true) => {
+    const ag = mkdtempSync(join(T, "foreign-")), d = join(ag, "molagent", "checks", "20251201-000000");
+    const cfg = { binaries: { vmd: "/opt/vmd/bin/vmd" } };
+    put(join(d, "plan.json"), "{}\n"); if (announced) put(join(d, "announced"), "x\n");
+    put(join(d, "result.json"), JSON.stringify({ check_job: 1, plan: "plan.json", started: "2025-12-01T00:00:00+0000", ended: "2025-12-01T00:01:00+0000",
+      host: "other-node-n17", job: { scheduler: "slurm", id: "1" }, where: "job", probe: null, stopped: null, ...(cluster ? { cluster } : {}), package: { version: "0", commit: null },
+      checks: [{ tool: "vmd", from: "config", label: "x", set: { "binaries.vmd": "/opt/vmd/bin/vmd" }, kind: "program", ok: true, exe: "/opt/vmd/bin/vmd", version: "1.9.4" }] }));
+    const states = await STI.toolStates(PKG, cfg, { env: { PATH: "" }, elsewhere: true });
+    const before = JSON.stringify(stateIn(states, "vmd")), notes = [], probe = { tools: states, skills: [] };
+    await startChecks({ sendMessage: () => {} }, { reason: "startup" }, { hasUI: true, ui: { notify: t => notes.push(t) } }, { pkgRoot: PKG, agentDir: ag, cfg, probe, here });
+    const st = STI.buildStatus({ pkgRoot: PKG, tools: states, skills: [], lastCheck: probe.lastCheck ?? null });
+    const doc = String(renderDoctorReport({ runner: { mode: "local" }, cluster: { scheduler: "none" } }, { ...probe, slurmAvailable: false }, "x.json", PKG, {}, ag));
+    const conf = put(join(ag, "slurm.conf"), `ClusterName=${here.cluster}\n`), cfgF = put(join(ag, "cfg.json"), JSON.stringify(cfg));
+    const cli = spawnSync(process.execPath, [join(PKG, "lib", "status.mjs"), "write", "--config", cfgF, "--agent", ag, "--pkg", PKG], { encoding: "utf8", env: { ...process.env, SLURM_CONF: conf } });
+    const stCli = existsSync(join(ag, "molagent", "status.json")) ? JSON.parse(readFileSync(join(ag, "molagent", "status.json"), "utf8")) : null;
+    return { before, after: JSON.stringify(stateIn(states, "vmd")), notes, lc: probe.lastCheck, st, doc, cli, stCli };
+  };
+  const fOther = await foreign("other-cluster", { cluster: "c-here", host: "h-here" }), fNoName = await foreign(null, { cluster: "c-here", host: "h-here" }, false);
+  const fSame = await foreign("c-here", { cluster: "c-here", host: "h-here" });
+  check("A145", "a check's result records the cluster as the probe names it (else the login host) and the package; the session start and lib/status.mjs fold in only a result of this cluster; another cluster's is ignored, the doctor says why and gives its date, status.json shows it too; nothing expires", () => {
+    assert(fOther.before === fOther.after && fOther.lc && fOther.lc.used === false && /made on the cluster other-cluster, and this is c-here/.test(fOther.lc.why) && fOther.lc.date === "2025-12-01T00:01:00+0000",
+           `another cluster: ${fOther.after} ${JSON.stringify(fOther.lc)}`);
+    assert(fOther.doc.includes("**Last check of the programs:** 2025-12-01T00:01:00+0000 on other-cluster — not used here: it was made on the cluster other-cluster"), "the doctor does not say it");
+    assert(fOther.st.last_check?.used === false && fOther.st.last_check.date === "2025-12-01T00:01:00+0000" && !checkStatusText(JSON.stringify(fOther.st)).length, `status.json: ${JSON.stringify(fOther.st.last_check)}`);
+    assert(fOther.cli.status === 0 && /NOTE: the last check of the programs .* is not used: it was made on the cluster other-cluster/.test(fOther.cli.stderr) &&
+           fOther.stCli?.last_check?.used === false && stateIn(fOther.stCli.tools, "vmd").version !== "1.9.4", `lib/status.mjs: ${fOther.cli.stderr} ${JSON.stringify(fOther.stCli?.last_check)}`);
+    assert(fNoName.lc?.used === false && /names no cluster/.test(fNoName.lc.why) && fNoName.notes.length === 1 && /is not used here/.test(fNoName.notes[0]), `no cluster named: ${JSON.stringify(fNoName.lc)} ${fNoName.notes}`);
+    assert(fSame.lc?.used === true && JSON.parse(fSame.after).state === "found" && JSON.parse(fSame.after).version === "1.9.4" && fSame.stCli?.last_check?.used === true &&
+           fSame.doc.includes("on c-here — used here"), `this cluster, a year old: ${fSame.after}`);
+    return "another cluster's result (a year old): states unchanged, the doctor and status.json give its date and why; one naming no cluster ignored with a notice; this cluster's, as old, folded in (nothing expires); lib/status.mjs the same";
+  });
+
+  // finding 11: at most 10 open items in one message
+  const OF = join(T, "many");
+  for (let i = 0; i < 40; i++) put(join(OF, `run${i}`, "README.md"), `# run ${i}\nThe partition must be the one named here.\n`);
+  put(join(OF, "a", "notes.txt"), "plain\n");
+  const ofEv = JSON.parse(spawnSync("python3", ["-B", "-I", join(PKG, "lib", "jobscripts.py"), "--json", "--tools", join(PKG, "tools"), "--folder", OF], { encoding: "utf8" }).stdout || "{}");
+  const ofItems = OI.openItems({ ev: ofEv });
+  const ofList = OI.writeAllItems ? OI.writeAllItems(join(T, "many-agent"), ofItems) : null;
+  const ofText = OI.openItemsText(ofItems, { listFile: ofList });
+  const handM = [];
+  let manyRun = null;
+  try {
+    const siteM = Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`doc${i}.md`, `Jobs must name a qos ${i}.\n`]));
+    manyRun = await FIX.runCase({ ...caseOf("puma-login"), site: siteM }, { loadConfig, pkg: PKG, keep: true, extra: { handOff: t => handM.push(t) } });
+  } catch (e) { manyRun = { err: e }; }
+  check("A146", "at most 10 open items go in one message, one item per document; the others are counted, with the file that lists them all, and the model offers them after the first ten (the critic's 41 files)", () => {
+    const numbered = t => (t.match(/^\d+\. /gm) ?? []).length;
+    assert(ofEv.documents?.length === 41 && ofItems.length === 41 && new Set(ofItems.map(i => i.path)).size === 41, `documents ${ofEv.documents?.length}, items ${ofItems.length}`);
+    assert(numbered(ofText) === 10 && /31 more open items are listed in .*open_items\.txt \(items 11 to 41\)\. After the first 10, offer the user to go through them/.test(ofText) && ofText.length < 8000,
+           `the message: ${numbered(ofText)} items, ${ofText.length} chars`);
+    assert(ofList && numbered(readFileSync(ofList, "utf8")) === 41, "the list of all items");
+    assert(!manyRun?.err && handM.length === 1 && numbered(handM[0]) === 10 && /2 more open items are listed in .*open_items\.txt/.test(handM[0]) &&
+           /Open items \(12\): .*, and 2 more \(listed in .*open_items\.txt\); the model asks you about the first 10, then offers the others/.test(manyRun.messages.at(-1).text), `init: ${manyRun?.err?.stack ?? handM[0]?.slice(0, 200)}`);
+    return `41 documents: 41 items, the message holds 10 (${ofText.length} chars) and counts 31 more in open_items.txt; init with 12 site documents: 10 in the message, 2 counted, the summary says so`;
+  });
+  if (manyRun?.root) rmSync(manyRun.root, { recursive: true, force: true });
+
+  // finding 12: a check job already submitted
+  const escLate = await runT(SUBF, [base.evidence, base.account, base.job, [/^Which partition/, P_Q], [/never send a job to/, "Leave unset"], [/^molagent (did not find|found) /, null]], { mode: "late" });
+  let escStart = null;
+  try {
+    if (escLate.run) {
+      const dir = join(escLate.run.agent, "molagent", "checks", checkDirs(escLate)[0] ?? "none");
+      for (let i = 0; i < 50 && !existsSync(join(dir, "result.json")); i++) await sleepMs(200);
+      const notes = [], tools = await STI.toolStates(PKG, {}, { env: { PATH: "" }, elsewhere: true });
+      await startChecks({ sendMessage: () => {} }, { reason: "startup" }, { hasUI: true, ui: { notify: t => notes.push(t) } }, { pkgRoot: PKG, agentDir: escLate.run.agent, cfg: {}, probe: { tools, skills: [] }, here: HERE_P });
+      escStart = { notes, dir };
+    }
+  } catch (e) { escStart = { err: e }; }
+  // a second init while the first one's job is still queued: it is cancelled before its folder goes
+  put(join(BIN, "scancel"), `#!/bin/bash\np=$(cat "${F}/oldpath" 2>/dev/null)\nif [ -n "$p" ] && [ -d "$p" ]; then w=present; else w=gone; fi\necho "$* $w" >> "${F}/scancel_calls"\nexit 0\n`, 0o755);
+  let oldDir = null;
+  const again = await runT(SUBF, [base.evidence, base.account, base.job, [/^Which partition/, P_Q], [/never send a job to/, "Leave unset"]], {
+    hook: title => { if (oldDir || !/^Where are the job scripts/.test(title)) return;
+      oldDir = join(process.env.PI_CODING_AGENT_DIR, "molagent", "checks", "20000101-000000"); put(join(oldDir, "job_id"), "4141\n"); put(join(oldDir, "plan.json"), "{}\n");
+      writeFileSync(join(F, "oldpath"), oldDir); writeFileSync(join(F, "state"), "PENDING\n"); } });
+  put(join(BIN, "scancel"), `#!/bin/bash\necho "$*" >> "${F}/scancel_calls"\nexit 0\n`, 0o755); rmSync(join(F, "oldpath"), { force: true });
+  check("A147", "a check job already submitted goes on after Escape later in init, and init says so; its result is read at the next session start; a new check cancels the previous check job, still queued or running, before its folder is removed", () => {
+    for (const [k, x] of Object.entries({ escLate, again })) assert(!x.err, `${k}: ${x.err?.stack}`);
+    assert(!escStart?.err, `the start: ${escStart?.err?.stack}`);
+    const last = escLate.run.messages.at(-1).text;
+    assert(escLate.run.result.status === "stopped" && /nothing was written\. The check job 4242, submitted before, goes on \(its files: .*\); its result holds only what it measured, and the next session start reads it/.test(last) &&
+           !escLate.run.backups.length && escLate.run.result.checkJob?.wait?.state === "waiting", `Escape: ${escLate.run.result.status} ${last}`);
+    assert(existsSync(join(escStart.dir, "result.json")) && escStart.notes.length === 1 && /The check job 4242 .*ended/.test(escStart.notes[0]), `after Escape, the next start: ${escStart.notes}`);
+    assert(again.scancels.length === 1 && again.scancels[0] === "4141 present" && !existsSync(oldDir) && /the check job 4141 of the last init \(PENDING\) is cancelled/.test(said(again)) && subsOf(again).length === 1,
+           `the second init: ${again.scancels} / ${existsSync(oldDir)}`);
+    return "Escape after the submission: stopped, nothing written, the job said to go on; the next start read its result; a second init cancelled the queued job 4141 (its folder still there at the scancel), then replaced the folder";
+  });
+  for (const x of [escLate, again]) if (x.run) rmSync(x.run.root, { recursive: true, force: true });
+
+  // Q1 and Q2
+  const fixQ = Object.fromEntries(FIX.fixtureNames(PKG).map(n => [n, JSON.parse(readFileSync(join(PKG, "test", "init", n, "questions.json"), "utf8"))]));
+  const q2States = [{ id: "lammps", state: "configured", path: null, module: null, note: "" }];
+  const q2Res = { check_job: 1, ended: "2026-12-04T13:00:00", host: "n1", where: "job", job: { id: "5" }, cluster: "c", checks: [
+    { tool: "lammps", from: "config", set: { "binaries.lammps": "lmp_mpi" }, kind: "program", ok: false, exe: null, why: "not found: lmp_mpi" },
+    { tool: "lammps", from: "module", set: { "binaries.lammps_module": "lammps/A1" }, kind: "program", ok: true, exe: "/x/lmp", version: "1" },
+    { tool: "lammps", from: "module", set: { "binaries.lammps_module": "lammps/B2" }, kind: "program", ok: true, exe: "/y/lmp", version: "2" }] };
+  CHK.applyChecks({ result: q2Res, toolDefs: TOOLS.listTools(PKG), cfg: { binaries: { lammps: "lmp_mpi" } }, states: q2States });
+  const ctxQ1 = buildContextBlock({ runner: { mode: "local" }, cluster: { scheduler: "none" } }, { tools: [], skills: [{ skill: "s1", status: "blocked", missing: ["lammps"], requires: ["lammps"] }] }, PKG, null, {});
+  check("A148", "Q1: the now-or-later question is asked only with 2 or more programs not found, Later first (one program not found gets its own question), and the NOT ready header names molagent_config_write; Q2: a failing default value is broken, its reason naming the modules the check job found and binaries.lammps_module", () => {
+    for (const [n, qs] of Object.entries(fixQ)) {
+      for (const q of qs.filter(x => x.id === "programs_now")) {
+        const cnt = Number(/did not find (\d+) of the programs/.exec(q.title)?.[1]);
+        assert(cnt >= 2 && q.options[0] === "Later", `${n}: the gate with ${cnt} programs, options ${q.options}`);
+      }
+    }
+    assert(Object.values(fixQ).some(qs => qs.some(x => x.id === "programs_now")), "no fixture asks the gate");
+    assert(/NOT ready — [^\n]*molagent_config_write/.test(ctxQ1), "the NOT ready header does not name molagent_config_write");
+    const l = q2States[0];
+    assert(l.state === "broken" && /not found: lmp_mpi .*; the job found the modules lammps\/A1, lammps\/B2: set binaries\.lammps_module$/.test(l.note), `lammps: ${JSON.stringify(l)}`);
+    return `${Object.values(fixQ).filter(qs => qs.some(x => x.id === "programs_now")).length} fixtures ask the gate, each with 2 or more programs and Later first; the NOT ready header names the tool; lammps: "${l.note.slice(0, 120)}"`;
+  });
+
+  // Q4: ask_user_question where no tool of that name is loaded
+  const handlers = [], regd = {};
+  const piQ = all => ({ on: (ev, fn) => { if (ev === "session_start") handlers.push(fn); }, getAllTools: () => all.map(name => ({ name })),
+                        registerTool: t => { regd[t.name] = t; all.push(t.name); }, registerCommand: () => {}, sendMessage: () => {} });
+  registerInit(piQ([]), PKG, join(T, "q4a"));
+  for (const h of handlers.splice(0)) await h({ reason: "startup" }, {});
+  const ownAsk = regd.ask_user_question; delete regd.ask_user_question;
+  registerInit(piQ(["ask_user_question"]), PKG, join(T, "q4b"));
+  for (const h of handlers.splice(0)) await h({ reason: "startup" }, {});
+  const askRun = async (pick, typed) => ownAsk ? (await ownAsk.execute("id", { question: "Which qos?", options: ["std", "high"] }, null, null,
+    { hasUI: true, ui: { select: async (t, o) => (pick === null ? undefined : o.find(x => x.startsWith(pick))), input: async () => typed } })).content[0].text : null;
+  const aPick = await askRun("std"), aType = await askRun("Type another", "low"), aEsc = await askRun(null);
+  const plainText = OI.openItemsText([{ kind: "link", file: "https://docs.example.org/hpc", why: "a link", question: "Read it." }], { ask: "text" });
+  check("A149", "Q4: where no tool named ask_user_question is loaded, the extension registers a select-based one at the session start (pi checks a clash of tool names only among the tools registered while the extensions load); with one loaded, it registers none; without the tool, the open-item message asks in plain text, one question at a time with its options", () => {
+    assert(ownAsk && !regd.ask_user_question, `registered: ${Boolean(ownAsk)} without one, ${Boolean(regd.ask_user_question)} with one`);
+    assert(aPick === "The user answered: std" && aType === "The user answered (typed): low" && /closed the question/.test(aEsc), `answers: ${aPick} / ${aType} / ${aEsc}`);
+    assert(/in plain text, one question at a time, each with its options numbered/.test(plainText) && !/ask_user_question/.test(plainText), `plain text: ${plainText.split("\n")[0]}`);
+    return "registered at the session start without one, not with one; it returns the pick, the typed answer, or no answer on Escape; the plain-text message names no tool";
   });
 
   rmSync(T, { recursive: true, force: true });

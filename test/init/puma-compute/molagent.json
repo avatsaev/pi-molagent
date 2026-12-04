@@ -67,10 +67,6 @@
       "request_walltime_h": 48
     }
   },
-  "ligpargen": {
-    "conda_env": "ligpargen",
-    "conda_profile": "/home/user1/miniconda3/etc/profile.d/conda.sh"
-  },
   "binaries": {
     "apptainer": "/usr/bin/apptainer",
     "lammps_module": "lammps/7Feb2024"
