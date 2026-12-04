@@ -194,7 +194,7 @@ export async function run({ check, assert, PKG }) {
       assert(up.kind === "update" && up.from.commit === A && up.to.commit === B && afterUp.package.commit === B && /^\d{4}-\d\d-\d\d$/.test(afterUp.update), `update ${up.kind}`);
       assert(up.sweep.rec.closed === 1 && afterUp.sweep.commit === B && afterUp.sweep.closed === 1, `sweep ${JSON.stringify(up.sweep)}`);
       assert(existsSync(recFile(id1, "done")) && read(recFile(id1, "done")).includes("proof: fixed by F-"), "id1 not closed");
-      assert(up.text.includes("The update fixed 1 of your logged problem") && up.text.includes(id1), `text: ${up.text}`);
+      assert(up.text.includes("The update fixed one of your logged problems, now closed") && up.text.includes(id1), `text: ${up.text}`);
       assert(again.kind === "same" && again.text === null && afterAgain.sweep.time === afterUp.sweep.time, `again ${again.kind}`);
       assert(existsSync(recFile(id2, "open")) && !existsSync(recFile(id2, "done")), "id2 was swept at the second session");
       return `first, update (closed ${id1}), same (${id2} stays open)`;
