@@ -606,8 +606,7 @@ def main():
         print(f"ZERO-FILL: {zero_fills}")
         # Record WHICH instances were faked before the counter is consumed —
         # zero-filled coefficients are physically meaningless and must stay
-        # auditable. (Previously this report was lost: the counter was cleared
-        # before the writer below could fire.)
+        # auditable.
         diag = args.output + '.MISSES.txt'
         write_misses_report(diag)
         print(f"DIAGNOSTIC={diag}  (zero-filled instances listed — patch them "

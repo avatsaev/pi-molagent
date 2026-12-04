@@ -1182,8 +1182,8 @@ def render(plan):
     L.append(f"  charge model   {plan['charge_model']}  {render_tag(plan.get('charge_model_source'))}")
     imp = plan.get("improper_style")
     if imp == "none":
-        L.append("  impropers      none — no atom in this molecule has exactly three")
-        L.append("                 neighbours, so there is no improper to define")
+        L.append("  impropers      none — no C or N atom in this molecule has exactly")
+        L.append("                 three neighbours, so there is no improper to define")
     else:
         n = plan.get("impropers")
         L.append(f"  improper style {imp}  {render_tag(plan.get('improper_style_source', 'user'))}  "
@@ -1308,7 +1308,7 @@ def main():
     plan["improper_style"] = improper_style
     plan["improper_style_source"] = improper_source
     plan["improper_label"] = (IMPROPER_OPTIONS[improper_style][1] if improper_style in IMPROPER_OPTIONS
-                              else "no atom has exactly three neighbours")
+                              else "no C or N atom has exactly three neighbours")
     plan["impropers"] = improper_sites(mol2_src)
     plan["charge_model"] = (args.charge_model
                             or dig(cfg, "ligpargen", "charge_model")

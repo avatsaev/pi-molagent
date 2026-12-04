@@ -139,7 +139,7 @@ design_BRIDGE_HARDCAP = 150
 # A bridge stops growing once it holds more than this many atoms: BOSS, inside LigParGen,
 # returns empty output for inputs of about 180 atoms and more.
 #
-# Three thresholds are kept separate — do not collapse them into one:
+# Three thresholds, each with its own role:
 #   FRAG_HARDCAP    — cut-selection gate; max keep-fragment size in atoms+caps.
 #                      If exceeded, design fails. Ceiling for the design.
 #   BRIDGE_MERGE_LIMIT — merge-prevention; if union of two overlapping bridges
@@ -337,12 +337,8 @@ def design_grow_bridge(u, v, adj, bonds_by_key, ring_systems, radius=8,
     # Final boundary pass: if any boundary bond is still aromatic/amide/triple,
     # extend through that ring system.
     #
-    # This runs to completion regardless of size. It used to stop once the bridge
-    # reached BRIDGE_HARDCAP, which meant a bridge that overshot during BFS was
-    # handed to bridge_to_cuts still open; that raises RuntimeError and kills the
-    # whole design for this cut, even when closing it would have produced a valid
-    # bridge that preflight could then judge on size. Size is preflight's call --
-    # closure is not optional, because an aromatic ring cannot be capped.
+    # This runs to completion regardless of size: bridge_to_cuts raises RuntimeError on a bridge left open, and
+    # an aromatic ring cannot be capped, so the bridge is closed first and preflight judges its size.
     changed = True
     while changed:
         changed = False
@@ -463,7 +459,7 @@ def design_design_fragmented(input_mol2, atoms, adj, bonds_by_key, result,
     # 1. Collect candidates
     alkyl = design_rank_alkyl_cuts(result, adj, bonds_by_key, R, R_ring_adj)
     backbone = design_rank_backbone_cuts(result, bonds_by_key)
-    # Never offer a ring bond as a cut, whatever its label says.
+    # A ring bond is no cut candidate, whatever its label says.
     alkyl = [c for c in alkyl
              if frozenset({c['u'], c['v']}) not in ring_bonds]
     backbone = [c for c in backbone

@@ -24,7 +24,7 @@ impropers on every route.
 | numbering | LigParGen's: the heavy atom closest to the mean of the heavy-atom coordinates first (of equal distances the lower id); then passes over the heavy atoms in input order, each adding every atom bonded to one already numbered, until all are numbered; then the hydrogens the same way | LigParGen 2.1 as `ligpargen.src_dir` holds it, whose renumbering keeps the bonds: tools/utilities.py buildProperOrderAtomIndexLst |
 | lines | one on every C and N with exactly three neighbours: n0, centre, n1, n2, the neighbours in that numbering; the lines in the numbering of their centres | tools/geometry.py generateImproperDihedrals |
 | K | the K of the four atom names in FF.txt, LigParGen's K of that chemical environment | 11_apply_ff |
-| other centres | an improper VMD puts on another atom with three neighbours (S, P) is left out; the job log and REPORT.md count them | `17_ligpargen_impropers` line, `logs/fix_imp.log` |
+| other centres | an improper VMD puts on another atom with three neighbours (S, P) is left out on the WHOLE route and for a chain from a stored basis; the job log and REPORT.md count them. On the FRAGMENTED and STANDIN routes the stitch and the stand-in assembly need a coefficient for it, which LigParGen does not write: the build stops, naming that improper | `17_ligpargen_impropers` line, `logs/fix_imp.log`; `logs/stitch.log`, `logs/assemble.log` |
 | C and N centres of the rule other than VMD's | the build stops with an ERROR (exit 3) naming the atoms | test forcefield-opls-40 |
 | the rule against LigParGen | LigParGen's own files line for line: pm6.mol2 36 of 36 and y6 42 of 42 from the mol2 alone, in LigParGen's listing order | test forcefield-opls-35 |
 

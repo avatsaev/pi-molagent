@@ -222,9 +222,9 @@ def recompress(work, src_mol2, style):
     run("06_index_merge.py", rc / "compress.log", ["whole.lmp"], cwd=rc,
         env={"OPLS_OUTDIR": str(rc), "OPLS_DIHEDRALS": "nharmonic"})
     shutil.copy(rc / "lammps" / "whole_reduced.lmp", work / "final.lmp")
-    shutil.copy(rc / "FF.txt", work / "final.FF.txt")
     cvff_integers(work / "final.lmp")
     impropers_and_names(work, src_mol2, style)
+    run("18_export_FF_from_lmp.py", work / "export_ff.log", [work / "final.lmp", work / "final.FF.txt"])
     shutil.copy(work / "skeleton.data", work / "final.data")
 
 

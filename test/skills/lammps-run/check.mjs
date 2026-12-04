@@ -394,4 +394,16 @@ check("lammps-run-20", "43d0: a data file without the comment gets the improper_
   assert(none.imp === "cvff", `no impropers: exit ${none.r.code}, improper_style ${none.imp}\n${(none.r.out + none.r.err).slice(-300)}`);
 });
 
+check("lammps-run-21", "b3b8: an atom outside the box of the result is named as outside the box; the check fails and quarantines the result", () => {
+  const dir = runFolder("nvt", ["   Step   Temp   PotEng", "   100   300   -10.5", "Loop time of 1 on 1 procs", ""].join("\n"));
+  const res = join(dir, "results", "nvt.data");
+  writeFileSync(res, readFileSync(res, "utf8").replace("3 1 2 0.4 5 5.9 5", "3 1 2 0.4 10.4 5 5"));
+  const r = run("python3", [join(S, "verify_run.py"), dir]);
+  const line = (r.out.match(/atoms inside the box.*$/m) || [""])[0];
+  const quarantined = existsSync(`${res}.QUARANTINE`);
+  rmSync(dir, { recursive: true, force: true });
+  assert(r.code === 1 && /FAIL\s+1 outside the box$/.test(line) && !/refuse/.test(r.out) && quarantined,
+         `exit ${r.code}, quarantined ${quarantined}: ${line}`);
+});
+
 report();

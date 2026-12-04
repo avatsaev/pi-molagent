@@ -477,7 +477,7 @@ def analyze_tddft_output(path: Path, transition_factor: float, min_percent: floa
     if alpha is None or beta is None:
         warnings.append("Could not find alpha/beta electron count; orbital labels use raw orbital numbers.")
     elif alpha != beta:
-        warnings.append("Open-shell output detected (alpha electrons != beta electrons); HOMO/LUMO labels use alpha-electron indexing and should be checked manually.")
+        warnings.append("Open-shell output detected (alpha electrons != beta electrons); its alpha and beta transitions (50A -> 51A) are not read.")
     if any(st.family == "Triplet" for st in states) and not any(st.family == "Singlet" for st in states):
         warnings.append("Triplet-only output detected; ordinary UV/Vis spectrum will not be generated unless singlet states are present.")
     if job_type in ("td_opt", "td_optfreq") and not parse_output.parse_optimization(text)["optimization_completed"]:

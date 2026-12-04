@@ -284,9 +284,8 @@ cmd_run() {
           "       Read $OUTDIR/.job/STATE.detail, ask that question, then re-run plan."
     fi
 
-    # A plan describes one exact input. If the file changed since, every atom id
-    # in the carved fragments may now point somewhere else. Fail closed: an
-    # unreadable file or an unreadable hash is not evidence that nothing changed.
+    # A plan describes one exact input, whose hash it recorded: an input file that is gone, changed or cannot be
+    # hashed stops the run.
     local SRC WANT GOT
     SRC=$(planval "$PLAN" input.path)
     WANT=$(planval "$PLAN" input.sha256)
