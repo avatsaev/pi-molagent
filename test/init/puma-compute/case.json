@@ -1,0 +1,49 @@
+{
+ "about": "inside a SLURM job on a puma compute node, no file before (every skill loads): several modules and runtimes found",
+ "probe": "puma-compute",
+ "start": null,
+ "answers": [
+  {
+   "pick": "No"
+  },
+  {
+   "pick": "account1 "
+  },
+  {
+   "pick": "standard "
+  },
+  {
+   "pick": "Leave unset"
+  },
+  {
+   "pick": "gpu_high_priority"
+  },
+  {
+   "pick": "Done"
+  },
+  {
+   "pick": "Type another"
+  },
+  {
+   "value": "48"
+  },
+  {
+   "pick": "/usr/bin/apptainer "
+  },
+  {
+   "pick": "Leave unset"
+  },
+  {
+   "pick": "lammps/7Feb2024 "
+  },
+  {
+   "pick": "Not installed here"
+  },
+  {
+   "pick": "Not installed here"
+  },
+  {
+   "value": true
+  }
+ ]
+}

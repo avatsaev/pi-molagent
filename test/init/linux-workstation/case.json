@@ -1,0 +1,31 @@
+{
+ "about": "a workstation, no scheduler, no file before: a job script in site/ gives LAMMPS",
+ "probe": "linux-workstation",
+ "start": null,
+ "site": {
+  "run_lammps.slurm": "#!/bin/bash\n#SBATCH --job-name=melt\n#SBATCH --ntasks=8\n#SBATCH --time=04:00:00\nmpirun -np 8 /opt/lammps/bin/lmp_mpi -in in.melt\n"
+ },
+ "answers": [
+  {
+   "pick": "No"
+  },
+  {
+   "pick": "Not installed here"
+  },
+  {
+   "pick": "Leave unset"
+  },
+  {
+   "pick": "Leave unset"
+  },
+  {
+   "pick": "Type a path"
+  },
+  {
+   "value": "/usr/local/bin/vmd"
+  },
+  {
+   "value": true
+  }
+ ]
+}

@@ -1,0 +1,74 @@
+{
+  "cluster": {
+    "scheduler": "slurm",
+    "name": "puma",
+    "accounts": [
+      {
+        "name": "account1",
+        "partitions": [
+          "gpu_standard",
+          "high_priority",
+          "standard"
+        ]
+      },
+      {
+        "name": "account2",
+        "partitions": [
+          "gpu_standard",
+          "standard"
+        ]
+      },
+      {
+        "name": "account3",
+        "partitions": [
+          "gpu_standard",
+          "standard"
+        ]
+      },
+      {
+        "name": "account4",
+        "partitions": [
+          "gpu_standard",
+          "standard"
+        ]
+      },
+      {
+        "name": "user1",
+        "partitions": [
+          "gpu_standard",
+          "standard"
+        ]
+      },
+      {
+        "name": "account5",
+        "partitions": [
+          "gpu_standard",
+          "standard"
+        ]
+      },
+      {
+        "name": "windfall",
+        "partitions": [
+          "gpu_windfall",
+          "windfall"
+        ]
+      }
+    ]
+  },
+  "runner": {
+    "mode": "slurm",
+    "slurm": {
+      "account": "account1",
+      "default_partition": "standard",
+      "avoid_partitions": [
+        "gpu_high_priority"
+      ],
+      "max_walltime_h": 240,
+      "request_walltime_h": 48
+    }
+  },
+  "binaries": {
+    "apptainer": "/usr/bin/apptainer",
+    "lammps_module": "lammps/7Feb2024"
+  }
+}

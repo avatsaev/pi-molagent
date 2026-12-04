@@ -1,0 +1,169 @@
+[
+ {
+  "id": "home_scan",
+  "method": "select",
+  "title": "May molagent look for your job scripts in your home folder? It reads only files with #SBATCH or #PBS lines, at most 4 folders deep and 256 KB each, skips hidden folders and the agent folder, and changes nothing.",
+  "options": [
+   "No",
+   "Yes, look in my home folder"
+  ]
+ },
+ {
+  "id": "account",
+  "method": "select",
+  "title": "Your jobs are paid for by an account, and you may use several here: 7 found. Which one should molagent's jobs use?",
+  "options": [
+   "user1 — may use gpu_standard, standard; your default account",
+   "account1 — may use gpu_standard, high_priority, standard",
+   "account2 — may use gpu_standard, standard",
+   "account3 — may use gpu_standard, standard",
+   "account4 — may use gpu_standard, standard",
+   "account5 — may use gpu_standard, standard",
+   "windfall — may use gpu_windfall, windfall",
+   "Type another",
+   "Leave unset"
+  ]
+ },
+ {
+  "id": "partition",
+  "method": "select",
+  "title": "Which partition (the queue a job waits in) should molagent's jobs go to when a skill does not name one? 3 found that account account1 may use.",
+  "options": [
+   "gpu_standard — longest job no limit, default time 96 h",
+   "high_priority — longest job no limit, default time 96 h",
+   "standard — longest job no limit, default time 96 h",
+   "Type another",
+   "Leave unset"
+  ]
+ },
+ {
+  "id": "qos",
+  "method": "select",
+  "title": "Jobs of account account1 in partition high_priority may ask for a quality of service (qos), which sets their priority and limits. Which should molagent's jobs ask for? Leave it unset if your own job scripts have no --qos line.",
+  "options": [
+   "part_qos_standard — the scheduler lets account1 use it in high_priority",
+   "qual_qos_account1 — the scheduler lets account1 use it in high_priority",
+   "user_qos_account1 — the scheduler lets account1 use it in high_priority",
+   "Type another",
+   "Leave unset"
+  ]
+ },
+ {
+  "id": "avoid_partitions",
+  "method": "select",
+  "title": "Are there partitions molagent must never send a job to, for example one your group may not use? Pick one at a time, then Done.",
+  "options": [
+   "windfall",
+   "gpu_windfall",
+   "standard",
+   "gpu_standard",
+   "gpu_high_priority",
+   "Type another",
+   "Leave unset"
+  ]
+ },
+ {
+  "id": "time",
+  "method": "select",
+  "title": "How many hours may one of molagent's jobs run when a skill does not say?",
+  "options": [
+   "96 hours — the default time of high_priority",
+   "Type another",
+   "Leave unset"
+  ]
+ },
+ {
+  "id": "program:apptainer",
+  "method": "select",
+  "title": "molagent did not find Apptainer here, and forcefield-opls needs it. Where do your jobs get it?",
+  "options": [
+   "Type a path",
+   "Not installed here",
+   "Leave unset"
+  ]
+ },
+ {
+  "id": "program:apptainer",
+  "method": "input",
+  "title": "Type the value of binaries.apptainer: the path or command name of the container runtime.",
+  "placeholder": ""
+ },
+ {
+  "id": "program:boss",
+  "method": "select",
+  "title": "molagent did not find BOSS here, and forcefield-opls needs it. Where do your jobs get it?",
+  "options": [
+   "Type the paths",
+   "Not installed here",
+   "Leave unset"
+  ]
+ },
+ {
+  "id": "program:boss",
+  "method": "input",
+  "title": "Type the value of ligpargen.boss_dir: the BOSS folder, bound into the LigParGen container and passed as BOSSdir. Leave it empty to leave it unset.",
+  "placeholder": ""
+ },
+ {
+  "id": "program:lammps",
+  "method": "select",
+  "title": "molagent did not find LAMMPS here, and dihedral-fit-pipeline, lammps-run, solvent-pack need it. Where do your jobs get it?",
+  "options": [
+   "Type a path",
+   "Type a module name",
+   "Not installed here",
+   "Leave unset"
+  ]
+ },
+ {
+  "id": "program:lammps",
+  "method": "input",
+  "title": "Type the module name that provides LAMMPS (binaries.lammps_module), as your job scripts write it after module load.",
+  "placeholder": ""
+ },
+ {
+  "id": "program:ligpargen",
+  "method": "select",
+  "title": "molagent did not find LigParGen here, and forcefield-opls needs it. Where do your jobs get it?",
+  "options": [
+   "/home/user1/miniconda3/envs/ligpargen/bin/python — the Python of the conda environment ligpargen (/home/user1/miniconda3/envs/ligpargen/bin/python), not checked",
+   "Type the paths",
+   "Not installed here",
+   "Leave unset"
+  ]
+ },
+ {
+  "id": "program:ligpargen",
+  "method": "input",
+  "title": "Type the value of ligpargen.container: the Apptainer image (.sif) LigParGen and BOSS run in. Leave it empty to leave it unset.",
+  "placeholder": ""
+ },
+ {
+  "id": "program:ligpargen",
+  "method": "input",
+  "title": "Type the value of ligpargen.src_dir: the LigParGen source folder (the git clone), bound into the container and put on PYTHONPATH. Leave it empty to leave it unset.",
+  "placeholder": ""
+ },
+ {
+  "id": "program:vmd",
+  "method": "select",
+  "title": "molagent did not find VMD here, and forcefield-opls needs it. Where do your jobs get it?",
+  "options": [
+   "Type a path",
+   "Not installed here",
+   "Leave unset"
+  ]
+ },
+ {
+  "id": "program:vmd",
+  "method": "input",
+  "title": "Type the value of binaries.vmd: the path of the vmd start script.",
+  "placeholder": ""
+ },
+ {
+  "id": "write",
+  "method": "confirm",
+  "title": "molagent:init",
+  "message": "Write these changes to <T>/agent/molagent.json? The file as it is now is copied to <T>/agent/molagent/backups first."
+ }
+]

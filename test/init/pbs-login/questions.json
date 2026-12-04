@@ -1,0 +1,17 @@
+[
+ {
+  "id": "home_scan",
+  "method": "select",
+  "title": "May molagent look for your job scripts in your home folder? It reads only files with #SBATCH or #PBS lines, at most 4 folders deep and 256 KB each, skips hidden folders and the agent folder, and changes nothing.",
+  "options": [
+   "No",
+   "Yes, look in my home folder"
+  ]
+ },
+ {
+  "id": "write",
+  "method": "confirm",
+  "title": "molagent:init",
+  "message": "Write these changes to <T>/agent/molagent.json? The file as it is now is copied to <T>/agent/molagent/backups first."
+ }
+]

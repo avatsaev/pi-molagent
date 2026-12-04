@@ -1,0 +1,19 @@
+{
+  "profile": {
+    "work": [
+      "quantum-chemistry"
+    ],
+    "date": "2026-12-01"
+  },
+  "sharing": {
+    "profile": false,
+    "feedback": false,
+    "skills": false,
+    "records": false
+  },
+  "cluster": {
+    "login_node_cpu_seconds": 480,
+    "login_node_max_busy_python": 16,
+    "login_node_reserve_mb": 1200
+  }
+}

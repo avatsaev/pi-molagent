@@ -1,0 +1,63 @@
+[
+ {
+  "id": "home_scan",
+  "method": "select",
+  "title": "May molagent look for your job scripts in your home folder? It reads only files with #SBATCH or #PBS lines, at most 4 folders deep and 256 KB each, skips hidden folders and the agent folder, and changes nothing.",
+  "options": [
+   "No",
+   "Yes, look in my home folder"
+  ]
+ },
+ {
+  "id": "program:apptainer",
+  "method": "select",
+  "title": "molagent did not find Apptainer here, and forcefield-opls needs it. Where do your jobs get it?",
+  "options": [
+   "Type a path",
+   "Not installed here",
+   "Leave unset"
+  ]
+ },
+ {
+  "id": "program:boss",
+  "method": "select",
+  "title": "molagent did not find BOSS here, and forcefield-opls needs it. Where do your jobs get it?",
+  "options": [
+   "Type the paths",
+   "Not installed here",
+   "Leave unset"
+  ]
+ },
+ {
+  "id": "program:ligpargen",
+  "method": "select",
+  "title": "molagent did not find LigParGen here, and forcefield-opls needs it. Where do your jobs get it?",
+  "options": [
+   "Type the paths",
+   "Not installed here",
+   "Leave unset"
+  ]
+ },
+ {
+  "id": "program:vmd",
+  "method": "select",
+  "title": "molagent did not find VMD here, and forcefield-opls needs it. Where do your jobs get it?",
+  "options": [
+   "Type a path",
+   "Not installed here",
+   "Leave unset"
+  ]
+ },
+ {
+  "id": "program:vmd",
+  "method": "input",
+  "title": "Type the value of binaries.vmd: the path of the vmd start script.",
+  "placeholder": ""
+ },
+ {
+  "id": "write",
+  "method": "confirm",
+  "title": "molagent:init",
+  "message": "Write these changes to <T>/agent/molagent.json? The file as it is now is copied to <T>/agent/molagent/backups first."
+ }
+]

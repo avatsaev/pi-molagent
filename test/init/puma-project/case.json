@@ -1,0 +1,304 @@
+{
+ "about": "/molagent:init --project on the puma login node: the user's file is the first init's; this folder's jobs go to another partition and run 48 hours. Only the keys that differ from the user's file are written.",
+ "probe": "puma-login",
+ "target": "project",
+ "start": "{\n  \"profile\": {\n    \"work\": [\n      \"molecular-dynamics\"\n    ],\n    \"date\": \"2026-12-01\"\n  },\n  \"sharing\": {\n    \"profile\": false,\n    \"feedback\": false,\n    \"skills\": false,\n    \"records\": false\n  },\n  \"cluster\": {\n    \"scheduler\": \"slurm\",\n    \"name\": \"puma\",\n    \"accounts\": [\n      {\n        \"name\": \"account1\",\n        \"partitions\": [\n          \"gpu_standard\",\n          \"high_priority\",\n          \"standard\"\n        ]\n      },\n      {\n        \"name\": \"account2\",\n        \"partitions\": [\n          \"gpu_standard\",\n          \"standard\"\n        ]\n      },\n      {\n        \"name\": \"account3\",\n        \"partitions\": [\n          \"gpu_standard\",\n          \"standard\"\n        ]\n      },\n      {\n        \"name\": \"account4\",\n        \"partitions\": [\n          \"gpu_standard\",\n          \"standard\"\n        ]\n      },\n      {\n        \"name\": \"user1\",\n        \"partitions\": [\n          \"gpu_standard\",\n          \"standard\"\n        ]\n      },\n      {\n        \"name\": \"account5\",\n        \"partitions\": [\n          \"gpu_standard\",\n          \"standard\"\n        ]\n      },\n      {\n        \"name\": \"windfall\",\n        \"partitions\": [\n          \"gpu_windfall\",\n          \"windfall\"\n        ]\n      }\n    ],\n    \"login_node_cpu_seconds\": 60,\n    \"login_node_max_busy_python\": 2,\n    \"login_node_reserve_mb\": 300\n  },\n  \"runner\": {\n    \"mode\": \"slurm\",\n    \"slurm\": {\n      \"account\": \"account1\",\n      \"default_partition\": \"high_priority\",\n      \"qos\": \"user_qos_account1\"\n    }\n  },\n  \"binaries\": {\n    \"apptainer\": \"/usr/bin/apptainer\",\n    \"lammps_module\": \"lammps/7Feb2024\",\n    \"vmd\": \"/home/user1/vmd/bin/vmd\"\n  },\n  \"ligpargen\": {\n    \"boss_dir\": \"/home/user1/boss\",\n    \"conda_python\": \"/home/user1/miniconda3/envs/ligpargen/bin/python\",\n    \"container\": \"/home/user1/boss_runtime.sif\",\n    \"src_dir\": \"/home/user1/ligpargen\"\n  }\n}\n",
+ "init": {
+  "init": 1,
+  "files": {
+   "<T>/agent/molagent.json": {
+    "keys": {
+     "cluster.scheduler": {
+      "value": "slurm",
+      "source": {
+       "kind": "probe",
+       "facts": [
+        "scheduler.kind = slurm (/usr/local/bin/sbatch)"
+       ]
+      },
+      "date": "2026-12-01"
+     },
+     "runner.mode": {
+      "value": "slurm",
+      "source": {
+       "kind": "probe",
+       "facts": [
+        "scheduler.kind = slurm: jobs go through SLURM"
+       ]
+      },
+      "date": "2026-12-01"
+     },
+     "cluster.name": {
+      "value": "puma",
+      "source": {
+       "kind": "probe",
+       "facts": [
+        "scheduler.cluster = puma (scontrol show config)"
+       ]
+      },
+      "date": "2026-12-01"
+     },
+     "cluster.accounts": {
+      "value": [
+       {
+        "name": "account1",
+        "partitions": [
+         "gpu_standard",
+         "high_priority",
+         "standard"
+        ]
+       },
+       {
+        "name": "account2",
+        "partitions": [
+         "gpu_standard",
+         "standard"
+        ]
+       },
+       {
+        "name": "account3",
+        "partitions": [
+         "gpu_standard",
+         "standard"
+        ]
+       },
+       {
+        "name": "account4",
+        "partitions": [
+         "gpu_standard",
+         "standard"
+        ]
+       },
+       {
+        "name": "user1",
+        "partitions": [
+         "gpu_standard",
+         "standard"
+        ]
+       },
+       {
+        "name": "account5",
+        "partitions": [
+         "gpu_standard",
+         "standard"
+        ]
+       },
+       {
+        "name": "windfall",
+        "partitions": [
+         "gpu_windfall",
+         "windfall"
+        ]
+       }
+      ],
+      "source": {
+       "kind": "probe",
+       "facts": [
+        "scheduler.slurm.associations: 7 accounts (sacctmgr show associations)"
+       ]
+      },
+      "date": "2026-12-01"
+     },
+     "cluster.login_node_cpu_seconds": {
+      "value": 60,
+      "source": {
+       "kind": "probe",
+       "facts": [
+        "limits.cgroup.effective.cpu_cores = 0.5 (/user.slice/user-1001.slice)",
+        "limits.rlimit_cpu_s.soft = 7200"
+       ],
+       "rule": "120 CPU seconds per core of your share, at most half of ulimit -t, at least 10"
+      },
+      "date": "2026-12-01"
+     },
+     "cluster.login_node_max_busy_python": {
+      "value": 2,
+      "source": {
+       "kind": "probe",
+       "facts": [
+        "limits.cgroup.effective.cpu_cores = 0.5 (/user.slice/user-1001.slice)"
+       ],
+       "rule": "4 busy python processes per core of your share, at least 1"
+      },
+      "date": "2026-12-01"
+     },
+     "cluster.login_node_reserve_mb": {
+      "value": 300,
+      "source": {
+       "kind": "probe",
+       "facts": [
+        "limits.cgroup.effective.memory_mb = 2048 (/user.slice/user-1001.slice)"
+       ],
+       "rule": "15 % of your memory share, rounded down to 50 MB"
+      },
+      "date": "2026-12-01"
+     },
+     "runner.slurm.account": {
+      "value": "account1",
+      "source": {
+       "kind": "answer",
+       "question": "account",
+       "picked": "account1",
+       "from": "found"
+      },
+      "date": "2026-12-01"
+     },
+     "runner.slurm.default_partition": {
+      "value": "high_priority",
+      "source": {
+       "kind": "answer",
+       "question": "partition",
+       "picked": "high_priority",
+       "from": "found"
+      },
+      "date": "2026-12-01"
+     },
+     "runner.slurm.qos": {
+      "value": "user_qos_account1",
+      "source": {
+       "kind": "answer",
+       "question": "qos",
+       "picked": "user_qos_account1",
+       "from": "found"
+      },
+      "date": "2026-12-01"
+     },
+     "binaries.apptainer": {
+      "value": "/usr/bin/apptainer",
+      "source": {
+       "kind": "answer",
+       "question": "program:apptainer",
+       "picked": "/usr/bin/apptainer",
+       "from": "typed"
+      },
+      "date": "2026-12-01"
+     },
+     "ligpargen.boss_dir": {
+      "value": "/home/user1/boss",
+      "source": {
+       "kind": "answer",
+       "question": "program:boss",
+       "picked": "/home/user1/boss",
+       "from": "typed"
+      },
+      "date": "2026-12-01"
+     },
+     "binaries.lammps_module": {
+      "value": "lammps/7Feb2024",
+      "source": {
+       "kind": "answer",
+       "question": "program:lammps",
+       "picked": "lammps/7Feb2024",
+       "from": "typed"
+      },
+      "date": "2026-12-01"
+     },
+     "ligpargen.conda_python": {
+      "value": "/home/user1/miniconda3/envs/ligpargen/bin/python",
+      "source": {
+       "kind": "answer",
+       "question": "program:ligpargen",
+       "picked": "/home/user1/miniconda3/envs/ligpargen/bin/python",
+       "from": "the Python of the conda environment ligpargen (/home/user1/miniconda3/envs/ligpargen/bin/python), not checked",
+       "found": {
+        "kind": "probe",
+        "facts": [
+         "conda.environments: ligpargen /home/user1/miniconda3/envs/ligpargen"
+        ]
+       }
+      },
+      "date": "2026-12-01"
+     },
+     "ligpargen.container": {
+      "value": "/home/user1/boss_runtime.sif",
+      "source": {
+       "kind": "answer",
+       "question": "program:ligpargen",
+       "picked": "/home/user1/boss_runtime.sif",
+       "from": "typed"
+      },
+      "date": "2026-12-01"
+     },
+     "ligpargen.src_dir": {
+      "value": "/home/user1/ligpargen",
+      "source": {
+       "kind": "answer",
+       "question": "program:ligpargen",
+       "picked": "/home/user1/ligpargen",
+       "from": "typed"
+      },
+      "date": "2026-12-01"
+     },
+     "binaries.vmd": {
+      "value": "/home/user1/vmd/bin/vmd",
+      "source": {
+       "kind": "answer",
+       "question": "program:vmd",
+       "picked": "/home/user1/vmd/bin/vmd",
+       "from": "typed"
+      },
+      "date": "2026-12-01"
+     }
+    },
+    "answers": {
+     "program:apptainer": {
+      "answer": "typed",
+      "date": "2026-12-01"
+     },
+     "program:boss": {
+      "answer": "typed",
+      "date": "2026-12-01"
+     },
+     "program:lammps": {
+      "answer": "typed",
+      "date": "2026-12-01"
+     },
+     "program:ligpargen": {
+      "answer": "picked",
+      "date": "2026-12-01"
+     },
+     "program:vmd": {
+      "answer": "typed",
+      "date": "2026-12-01"
+     },
+     "home_scan": {
+      "answer": "No",
+      "date": "2026-12-01"
+     }
+    },
+    "time": "2026-12-01T09:00:00.000Z"
+   }
+  }
+ },
+ "project": null,
+ "answers": [
+  {
+   "pick": "No"
+  },
+  {
+   "pick": "account1 "
+  },
+  {
+   "pick": "standard "
+  },
+  {
+   "pick": "Leave as it is"
+  },
+  {
+   "pick": "Leave unset"
+  },
+  {
+   "pick": "Type another"
+  },
+  {
+   "value": "48"
+  },
+  {
+   "value": true
+  }
+ ],
+ "expect": {
+  "status": "written",
+  "backups": 0
+ }
+}

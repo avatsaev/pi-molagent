@@ -1,0 +1,64 @@
+{
+ "init": 1,
+ "files": {
+  "<T>/agent/molagent.json": {
+   "keys": {
+    "cluster.scheduler": {
+     "value": "none",
+     "source": {
+      "kind": "probe",
+      "facts": [
+       "scheduler.kind = none: no scheduler command on PATH"
+      ]
+     },
+     "date": "<date>"
+    },
+    "runner.mode": {
+     "value": "local",
+     "source": {
+      "kind": "probe",
+      "facts": [
+       "scheduler.kind = none: jobs run on this machine"
+      ]
+     },
+     "date": "<date>"
+    },
+    "binaries.lammps": {
+     "value": "/opt/lammps/bin/lmp_mpi",
+     "source": {
+      "kind": "evidence",
+      "file": "<T>/agent/molagent/site/run_lammps.slurm",
+      "line": 5,
+      "text": "mpirun -np 8 /opt/lammps/bin/lmp_mpi -in in.melt"
+     },
+     "date": "<date>"
+    },
+    "binaries.vmd": {
+     "value": "/usr/local/bin/vmd",
+     "source": {
+      "kind": "answer",
+      "question": "program:vmd",
+      "picked": "/usr/local/bin/vmd",
+      "from": "typed"
+     },
+     "date": "<date>"
+    }
+   },
+   "answers": {
+    "program:apptainer": {
+     "answer": "Not installed here",
+     "date": "<date>"
+    },
+    "program:vmd": {
+     "answer": "typed",
+     "date": "<date>"
+    },
+    "home_scan": {
+     "answer": "No",
+     "date": "<date>"
+    }
+   },
+   "time": "<time>"
+  }
+ }
+}

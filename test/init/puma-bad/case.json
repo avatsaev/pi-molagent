@@ -1,0 +1,11 @@
+{
+ "about": "a user's file that is not plain JSON (a trailing comma): init stops before any dialog and writes nothing",
+ "probe": "puma-login",
+ "start": "{\n  \"runner\": {\"mode\": \"slurm\",}\n}\n",
+ "answers": [],
+ "expect": {
+  "status": "refused",
+  "backups": 0,
+  "unchanged": true
+ }
+}

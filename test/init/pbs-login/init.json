@@ -1,0 +1,50 @@
+{
+ "init": 1,
+ "files": {
+  "<T>/agent/molagent.json": {
+   "keys": {
+    "cluster.login_node_cpu_seconds": {
+     "value": 480,
+     "source": {
+      "kind": "probe",
+      "facts": [
+       "limits.cgroup.effective.cpu_cores = 4 (/user.slice/user-1001.slice)",
+       "limits.rlimit_cpu_s.soft = 1800"
+      ],
+      "rule": "120 CPU seconds per core of your share, at most half of ulimit -t, at least 10"
+     },
+     "date": "<date>"
+    },
+    "cluster.login_node_max_busy_python": {
+     "value": 16,
+     "source": {
+      "kind": "probe",
+      "facts": [
+       "limits.cgroup.effective.cpu_cores = 4 (/user.slice/user-1001.slice)"
+      ],
+      "rule": "4 busy python processes per core of your share, at least 1"
+     },
+     "date": "<date>"
+    },
+    "cluster.login_node_reserve_mb": {
+     "value": 1200,
+     "source": {
+      "kind": "probe",
+      "facts": [
+       "limits.cgroup.effective.memory_mb = 8192 (/user.slice/user-1001.slice)"
+      ],
+      "rule": "15 % of your memory share, rounded down to 50 MB"
+     },
+     "date": "<date>"
+    }
+   },
+   "answers": {
+    "home_scan": {
+     "answer": "No",
+     "date": "<date>"
+    }
+   },
+   "time": "<time>"
+  }
+ }
+}

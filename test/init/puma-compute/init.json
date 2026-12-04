@@ -1,0 +1,207 @@
+{
+ "init": 1,
+ "files": {
+  "<T>/agent/molagent.json": {
+   "keys": {
+    "cluster.scheduler": {
+     "value": "slurm",
+     "source": {
+      "kind": "probe",
+      "facts": [
+       "scheduler.kind = slurm (/usr/bin/sbatch)"
+      ]
+     },
+     "date": "<date>"
+    },
+    "runner.mode": {
+     "value": "slurm",
+     "source": {
+      "kind": "probe",
+      "facts": [
+       "scheduler.kind = slurm: jobs go through SLURM"
+      ]
+     },
+     "date": "<date>"
+    },
+    "cluster.name": {
+     "value": "puma",
+     "source": {
+      "kind": "probe",
+      "facts": [
+       "scheduler.cluster = puma (scontrol show config)"
+      ]
+     },
+     "date": "<date>"
+    },
+    "cluster.accounts": {
+     "value": [
+      {
+       "name": "account1",
+       "partitions": [
+        "gpu_standard",
+        "high_priority",
+        "standard"
+       ]
+      },
+      {
+       "name": "account2",
+       "partitions": [
+        "gpu_standard",
+        "standard"
+       ]
+      },
+      {
+       "name": "account3",
+       "partitions": [
+        "gpu_standard",
+        "standard"
+       ]
+      },
+      {
+       "name": "account4",
+       "partitions": [
+        "gpu_standard",
+        "standard"
+       ]
+      },
+      {
+       "name": "user1",
+       "partitions": [
+        "gpu_standard",
+        "standard"
+       ]
+      },
+      {
+       "name": "account5",
+       "partitions": [
+        "gpu_standard",
+        "standard"
+       ]
+      },
+      {
+       "name": "windfall",
+       "partitions": [
+        "gpu_windfall",
+        "windfall"
+       ]
+      }
+     ],
+     "source": {
+      "kind": "probe",
+      "facts": [
+       "scheduler.slurm.associations: 7 accounts (sacctmgr show associations)"
+      ]
+     },
+     "date": "<date>"
+    },
+    "runner.slurm.account": {
+     "value": "account1",
+     "source": {
+      "kind": "answer",
+      "question": "account",
+      "picked": "account1",
+      "from": "found"
+     },
+     "date": "<date>"
+    },
+    "runner.slurm.default_partition": {
+     "value": "standard",
+     "source": {
+      "kind": "answer",
+      "question": "partition",
+      "picked": "standard",
+      "from": "found"
+     },
+     "date": "<date>"
+    },
+    "runner.slurm.avoid_partitions": {
+     "value": [
+      "gpu_high_priority"
+     ],
+     "source": {
+      "kind": "answer",
+      "question": "avoid_partitions",
+      "picked": "gpu_high_priority",
+      "from": "picked"
+     },
+     "date": "<date>"
+    },
+    "runner.slurm.max_walltime_h": {
+     "value": 240,
+     "source": {
+      "kind": "probe",
+      "facts": [
+       "partition standard: no MaxTime; its qos part_qos_standard: MaxWall 240 h (sacctmgr show qos)"
+      ]
+     },
+     "date": "<date>"
+    },
+    "runner.slurm.request_walltime_h": {
+     "value": 48,
+     "source": {
+      "kind": "answer",
+      "question": "time",
+      "picked": "48",
+      "from": "typed"
+     },
+     "date": "<date>"
+    },
+    "binaries.apptainer": {
+     "value": "/usr/bin/apptainer",
+     "source": {
+      "kind": "answer",
+      "question": "program:apptainer",
+      "picked": "/usr/bin/apptainer",
+      "from": "/usr/bin/apptainer (version 1.5.4-1.el9), seen by the probe",
+      "found": {
+       "kind": "probe",
+       "facts": [
+        "containers.found: apptainer /usr/bin/apptainer"
+       ]
+      }
+     },
+     "date": "<date>"
+    },
+    "binaries.lammps_module": {
+     "value": "lammps/7Feb2024",
+     "source": {
+      "kind": "answer",
+      "question": "program:lammps",
+      "picked": "lammps/7Feb2024",
+      "from": "the module lammps/7Feb2024, seen by the probe",
+      "found": {
+       "kind": "probe",
+       "facts": [
+        "modules.found.lammps includes lammps/7Feb2024 (module avail)"
+       ]
+      }
+     },
+     "date": "<date>"
+    }
+   },
+   "answers": {
+    "program:apptainer": {
+     "answer": "picked",
+     "date": "<date>"
+    },
+    "program:lammps": {
+     "answer": "picked",
+     "date": "<date>"
+    },
+    "program:ligpargen": {
+     "answer": "Not installed here",
+     "date": "<date>"
+    },
+    "program:vmd": {
+     "answer": "Not installed here",
+     "date": "<date>"
+    },
+    "home_scan": {
+     "answer": "No",
+     "date": "<date>"
+    }
+   },
+   "time": "<time>"
+  }
+ }
+}
