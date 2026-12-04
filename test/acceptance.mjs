@@ -1804,6 +1804,9 @@ check("A53", "lib/skills_view.mjs imports under an unusual process.argv (a missi
 }
 function lstatOk(p) { try { lstatSync(p); return true; } catch { return false; } }
 
+// A120-A137 — the user's own versions of shipped skills and the first session after an update (test/updates/p6.mjs)
+try { await (await import("./updates/p6.mjs")).run({ check, assert, PKG, renderDoctorReport }); } catch (e) { check("A120-A137", "the update tests ran", () => { throw e; }); }
+
 // ─────────────────────────────────────────────────────────────────────────────
 // A55-A60 — onboarding: catalog.json, the profile, loading by profile (extension/onboarding.ts)
 // ─────────────────────────────────────────────────────────────────────────────

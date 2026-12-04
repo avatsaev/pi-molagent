@@ -645,6 +645,86 @@ try {
     const after = fbIn(l, "summary", "--package", pkg);
     assert(after.code === 0 && after.out.includes("STATE=SUMMARY SKILLS=1 OPEN=1 DONE=3"), `summary after: ${after.out}${after.err}`);
   });
+  check("skill-feedback-41", "the log's place: $MOLAGENT_FEEDBACK_DIR, else <agent folder>/molagent/feedback, else <agent folder>/skill-feedback while it holds the log and the new folder does not; SKILL.md names the new place", () => {
+    const placeOf = (agent, env = {}) => {
+      const r = run("python3", ["-c", "import runpy, sys\nsys.argv = sys.argv[1:]\nm = runpy.run_path(sys.argv[0])\nprint(m['log_dir']())", SCRIPT],
+                    { PI_CODING_AGENT_DIR: agent, MOLAGENT_FEEDBACK_DIR: "", ...env });
+      return r.out.trim();
+    };
+    const ag = join(root, "c41");
+    mkdirSync(ag, { recursive: true });
+    const fresh = placeOf(ag);
+    mkdirSync(join(ag, "skill-feedback"));
+    const oldOnly = placeOf(ag);
+    mkdirSync(join(ag, "molagent", "feedback"), { recursive: true });
+    const both = placeOf(ag);
+    const env = placeOf(ag, { MOLAGENT_FEEDBACK_DIR: join(root, "elsewhere") });
+    assert(fresh === join(ag, "molagent", "feedback") && oldOnly === join(ag, "skill-feedback") && both === join(ag, "molagent", "feedback") &&
+           env === join(root, "elsewhere"), `fresh ${fresh}, old only ${oldOnly}, both ${both}, env ${env}`);
+    const md = readFileSync(join(skillDir(SK), "SKILL.md"), "utf8");
+    assert(md.includes("`<agent folder>/molagent/feedback`") && !md.includes("~/.pi/agent/skill-feedback"), "SKILL.md names the old place");
+  });
+  check("skill-feedback-42", "move: once, <agent folder>/skill-feedback to <agent folder>/molagent/feedback after a backup archive; the archive and the new folder hold each file with the same name and bytes, the old folder goes; summary of the new place counts the same SKILLS, OPEN and DONE; a second move has nothing to move; a file only in the old folder: nothing moves or goes (exit 2), and no advice to delete either", () => {
+    const ag = join(root, "c42");
+    const old = join(ag, "skill-feedback");
+    mkdirSync(old, { recursive: true });   // the log in the old place: add writes there while the new one is absent
+    const env = { PI_CODING_AGENT_DIR: ag, MOLAGENT_FEEDBACK_DIR: "" };
+    const ids = [1, 2, 3].map(k => idOf(run("python3", [SCRIPT, "add", SK, "--type", "bug", "--problem", `Move ${k}.`, "--fix", "Fix it."], env).out));
+    run("python3", [SCRIPT, "close", ids[2], "--reason", "not-a-problem", "--proof", "It works as it should."], env);
+    run("python3", [SCRIPT, "add", SK, "--type", "idea", "--problem", "An idea."], env);
+    const counts = r => (/STATE=SUMMARY (SKILLS=\d+ OPEN=\d+ DONE=\d+)/.exec(r.out) ?? [])[1] ?? `none: ${r.out}${r.err}`;
+    const before = counts(run("python3", [SCRIPT, "summary"], env));
+    assert(before === "SKILLS=1 OPEN=2 DONE=1" && existsSync(join(old, SK, "done", `${ids[2]}.md`)), `the old log: ${before}`);
+    const files = {};
+    const walk = (d, r) => { for (const n of readdirSync(d).sort()) { const p = join(d, n), q = r ? `${r}/${n}` : n; if (existsSync(join(p, "."))) { try { readdirSync(p); walk(p, q); continue; } catch { /* a file */ } } files[q] = readFileSync(p, "utf8"); } };
+    walk(old, "");
+    const r = run("python3", [SCRIPT, "move"], env);
+    const n = Object.keys(files).length;
+    assert(r.code === 0 && new RegExp(`^STATE=MOVED FROM=\\S+ TO=\\S+ FILES=${n} RECORDS=3 BACKUP=\\S+\\.tar\\.gz$`, "m").test(r.out), `move: ${r.code} ${r.out}${r.err}`);
+    const nw = join(ag, "molagent", "feedback");
+    for (const [f, x] of Object.entries(files)) assert(readFileSync(join(nw, f), "utf8") === x, `${f} differs`);
+    assert(!existsSync(old), "the old folder is still there");
+    const arch = /BACKUP=(\S+)/.exec(r.out)[1];
+    const listed = run("tar", ["-tzf", arch]).out.split("\n").filter(l => l && !l.endsWith("/"));
+    assert(listed.sort().join() === Object.keys(files).map(f => `skill-feedback/${f}`).sort().join(), `archive ${listed}`);
+    const after = counts(run("python3", [SCRIPT, "summary"], env));
+    assert(after === before, `summary of the new place: ${after}, before the move ${before}`);
+    const again = run("python3", [SCRIPT, "move"], env);
+    assert(again.code === 0 && again.out.includes("STATE=NOTHING_TO_MOVE"), `again: ${again.out}${again.err}`);
+    mkdirSync(join(old, "s2"), { recursive: true }); writeFileSync(join(old, "s2", "ideas.md"), "- other\n");
+    const two = run("python3", [SCRIPT, "move"], env);
+    assert(two.code === 2 && two.err.includes("s2/ideas.md") && two.err.includes("Nothing was moved or removed") && !/delete|keep one/i.test(two.err) &&
+           existsSync(join(old, "s2", "ideas.md")) && !existsSync(join(nw, "s2")), `two: ${two.code} ${two.err}`);
+    return `${n} files, ${before} before and after`;
+  });
+
+  check("skill-feedback-43", "move cut short: the new folder holds every file of the old one with the same bytes and more (a record added since): a second move finishes it, the old folder goes after a complete backup archive; with $MOLAGENT_FEEDBACK_DIR set, move moves nothing (exit 2); sweep --lock-wait gives up on a held lock within its wait", () => {
+    const ag = join(root, "c43");
+    const old = join(ag, "skill-feedback"), nw = join(ag, "molagent", "feedback");
+    mkdirSync(old, { recursive: true });
+    const env = { PI_CODING_AGENT_DIR: ag, MOLAGENT_FEEDBACK_DIR: "" };
+    const ids = [1, 2].map(k => idOf(run("python3", [SCRIPT, "add", SK, "--type", "bug", "--problem", `Cut ${k}.`, "--fix", "Fix it."], env).out));
+    // the move stopped part way: the new folder in place, the old one partly removed; then a record added (to the new place)
+    mkdirSync(join(ag, "molagent"), { recursive: true }); run("cp", ["-a", old, nw]);
+    rmSync(join(old, SK, "open", `${ids[0]}.md`));
+    const id3 = idOf(run("python3", [SCRIPT, "add", SK, "--type", "bug", "--problem", "Cut 3.", "--fix", "Fix it."], env).out);
+    assert(id3 && existsSync(join(nw, SK, "open", `${id3}.md`)) && !existsSync(join(old, SK, "open", `${id3}.md`)), "record 3 is not in the new place");
+    const set = run("python3", [SCRIPT, "move"], { ...env, MOLAGENT_FEEDBACK_DIR: old });
+    assert(set.code === 2 && set.err.includes("MOLAGENT_FEEDBACK_DIR is set") && existsSync(old), `with the variable: ${set.code} ${set.err}`);
+    const r = run("python3", [SCRIPT, "move"], env);
+    assert(r.code === 0 && r.out.includes("STATE=MOVED") && r.out.includes("cut short before is finished") && !existsSync(old), `finish: ${r.code} ${r.out}${r.err}`);
+    const arch = /BACKUP=(\S+)/.exec(r.out)[1];
+    const listed = run("tar", ["-tzf", arch]).out.split("\n");
+    assert(listed.includes(`skill-feedback/${SK}/open/${ids[1]}.md`) && !listed.includes(`skill-feedback/${SK}/open/${ids[0]}.md`), `archive ${listed}`);
+    assert(/OPEN=3 /.test(run("python3", [SCRIPT, "summary"], env).out + " "), "summary does not count 3 open problems");
+    // a held lock: sweep --lock-wait 1 gives up after about 1 s with the lock error
+    const lock = join(ag, "molagent", "feedback.lock");
+    const t0 = Date.now();
+    const held = run("flock", [lock, "python3", SCRIPT, "sweep", "--lock-wait", "1"], env);   // flock holds it, the sweep waits for it
+    const ms = Date.now() - t0;
+    assert(held.code === 2 && held.err.includes("another command has held") && held.err.includes("for 1 s") && ms < 20000, `held lock: ${held.code} ${held.err} ${ms} ms`);
+    return `finished with ${id3} added since; the lock given up in ${ms} ms`;
+  });
 } finally {
   rmSync(root, { recursive: true, force: true });
 }
