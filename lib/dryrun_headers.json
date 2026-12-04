@@ -1,0 +1,17 @@
+{
+  "dryrun_headers": 1,
+  "about": "For each skill whose scripts write or submit a batch job: how /molagent:init's dry run (sbatch --test-only) gets its job header. render: lib/dryrun_headers.py renders it as the skill renders it, from molagent.json, with test values for the job's own fields; not: the header is written only while the skill runs, so the dry run names the skill instead (the runner, P8, will render every header); none: the skill submits no job. A skill whose scripts hold an #SBATCH line or submit a job is listed here (test A116).",
+  "skills": {
+    "dft-charges-v2": { "render": "dft_charges_com", "what": "scripts/build_com.slurm, submitted with the account, partition and qos of molagent.json (dft_charges.py slurm_args)" },
+    "dihedral-fit-pipeline": { "render": "dihedral_lammps", "what": "the LAMMPS stage's submit.slurm (scripts/lib/lammps_runner.py SLURM_TEMPLATE with its partition and module blocks)" },
+    "lammps-run": { "not": "scripts/lammps.sh writes the header while it runs, with the run's own cores, memory and time" },
+    "forcefield-opls": { "not": "scripts/opls.sh writes the header while it runs, with the run's own memory and time" },
+    "solvent-pack": { "not": "scripts/pack.py writes the header (job_script) with the run's folder and sizes, and pack.py imports NumPy, which is not imported on a login node" },
+    "extract-molecules": { "not": "scripts/extract.py writes the header of its check job while it runs" },
+    "structure-convert": { "not": "scripts/convert.py writes the header of its job while it runs" },
+    "gaussian-scan": { "not": "its step 11 submits through lib/molagent_runner.py, which has no command line" },
+    "skill-standard": { "none": "its checker reads #SBATCH lines in other skills; it submits no job" },
+    "rules-standard": { "none": "its references name #SBATCH lines; it submits no job" },
+    "plot-standards": { "none": "its references name #SBATCH lines; it submits no job" }
+  }
+}

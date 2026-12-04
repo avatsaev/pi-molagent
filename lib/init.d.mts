@@ -13,6 +13,7 @@ export interface InitOptions {
   loadConfig: () => Promise<{ config: unknown; userConfig: Record<string, unknown> }>;
   ui: InitUi; say: (text: string, level?: "info" | "warning" | "error") => void;
   env?: NodeJS.ProcessEnv; reload?: (() => Promise<void>) | null; python?: string; now?: Date; probe?: unknown;
+  handOff?: ((text: string) => void | Promise<void>) | null; checkWaitS?: number; pollMs?: number; checkProbe?: boolean;
 }
 export interface InitResult {
   status: "written" | "unchanged" | "stopped" | "refused"; file: string; backup: string | null;
@@ -30,3 +31,8 @@ export function initPath(agentDir: string): string;
 export function siteDir(agentDir: string): string;
 export function sameValue(a: unknown, b: unknown): boolean;
 export function blockedPath(obj: unknown, key: string): { at: string; value: unknown } | null;
+export function parseValue(text: string): unknown;
+export function writeConfigValue(o: {
+  agentDir: string; file: string; key: string; value: unknown; question: string; answer: string; source?: string | null;
+  confirm: (title: string, message: string) => Promise<boolean>; check?: (() => Promise<string[]>) | null; now?: Date;
+}): Promise<{ status: "written" | "unchanged" | "stopped" | "refused"; why?: string; backup?: string | null }>;

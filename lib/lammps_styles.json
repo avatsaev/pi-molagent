@@ -1,0 +1,25 @@
+{
+  "lammps_styles": 1,
+  "about": "The LAMMPS styles molagent's skills write into their inputs, each with the package it comes from (https://docs.lammps.org/Commands_all.html and the style's own page; core: built into every LAMMPS). lib/checkjob.mjs looks for them in the loaded skills' scripts and templates (a line that starts with the command) and in the user's own LAMMPS inputs; the check of LAMMPS (lib/check_job.py) compares them with the styles its build lists (lmp -h). A style of a user's input that is not here is compared too, with its package not known. not_styles: lines of the skills that start with a style command but are prose.",
+  "commands": {
+    "atom_style": "atom",
+    "pair_style": "pair",
+    "bond_style": "bond",
+    "angle_style": "angle",
+    "dihedral_style": "dihedral",
+    "improper_style": "improper",
+    "kspace_style": "kspace"
+  },
+  "styles": {
+    "atom": { "full": "MOLECULE", "molecular": "MOLECULE", "atomic": "core", "charge": "core" },
+    "pair": { "lj/cut": "core", "lj/cut/coul/cut": "core", "lj/cut/coul/long": "KSPACE", "soft": "core",
+              "lj/cut/coul/long/soft": "FEP", "coul/long": "KSPACE", "zero": "core", "hybrid": "core", "hybrid/overlay": "core" },
+    "bond": { "harmonic": "MOLECULE", "zero": "core" },
+    "angle": { "harmonic": "MOLECULE", "zero": "core" },
+    "dihedral": { "nharmonic": "EXTRA-MOLECULE", "opls": "MOLECULE", "multi/harmonic": "MOLECULE", "charmm": "MOLECULE",
+                  "harmonic": "MOLECULE", "fourier": "EXTRA-MOLECULE", "zero": "core" },
+    "improper": { "cvff": "MOLECULE", "harmonic": "MOLECULE", "umbrella": "MOLECULE", "zero": "core" },
+    "kspace": { "pppm": "KSPACE", "ewald": "KSPACE", "pppm/disp": "KSPACE" }
+  },
+  "not_styles": ["pair_style puts"]
+}

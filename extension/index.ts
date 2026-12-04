@@ -41,6 +41,7 @@ import { createJobWatch }    from "./jobwatch.js";
 import type { JobWatch }      from "./jobwatch.js";
 import { readProfile, loadedSkills, notLoadedKinds, registerOnboarding } from "./onboarding.js";
 import { registerInit }       from "./init.js";
+import { startChecks }        from "./startchecks.js";
 import type { ProfileState }  from "./onboarding.js";
 
 // ─── failed skill scripts ─────────────────────────────────────────────────────
@@ -118,6 +119,7 @@ export default function molagentExtension(pi: ExtensionAPI) {
     }
 
     const probe = await probeEnvironment(cfg, pkgRoot);
+    await startChecks(pi, _event, ctx, { pkgRoot, agentDir, cfg, probe });   // /molagent:init's last check, its open items
 
     // Write effective config to tempfile so Python scripts can read it
     const tmpDir  = mkdtempSync(join(tmpdir(), "molagent-"));

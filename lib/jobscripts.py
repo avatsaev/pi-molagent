@@ -13,9 +13,15 @@ scheduler lines; the module lines in their order; the conda lines; the environme
 each program, matched to tools/<id>.md by its commands. Every value keeps its line and text. A line this reader does
 not understand is kept and listed under "unread" with the reason.
 
-In a folder given as PATH, a file with no scheduler line is a document: listed, not read.
+In a folder given as PATH, a file with no scheduler line is read as a shell script when it is one (a #! line of a
+shell, or a .sh, .bash, .zsh or .csh name): its module, conda, environment and program lines, as a job script's; a
+LAMMPS input (an in.* or *.in name, or two or more lines that start with a LAMMPS command) is listed under
+lammps_inputs with the styles it names; any other file is a document: listed, not read.
 The home scan reads files with a scheduler line in their first 4 KB only, at most --depth folders deep, files of at
 most 256 KB, skipping hidden folders, links to folders, the --skip folders and folders of installed software.
+  python3 lib/jobscripts.py --json --folder DIR [--skip DIR]... [--depth N]
+reads a folder the user names with the home scan's limits; there a file is a job script, a shell script or a LAMMPS
+input as above, a document only by its name (.md, .txt, .html, .htm, .rst, .pdf), and anything else is passed over.
 """
 
 import json
@@ -86,6 +92,14 @@ SHELL = {"cd", "cp", "mv", "rm", "mkdir", "rmdir", "echo", "printf", "cat", "ln"
          "diff", "cmp", "md5sum", "sha256sum", "stat", "file", "realpath", "readlink", "mktemp", "whoami", "id",
          "env", "printenv", "which", "type", "hash", "nproc", "free", "uptime", "squeue", "sacct", "scontrol",
          "sinfo", "qstat", "scancel", "qdel", "sbatch", "qsub", "srun_wait", "module_list", "eval"}
+
+SHELL_NAMES = (".sh", ".bash", ".zsh", ".csh", ".ksh")
+SHEBANG = re.compile(r"^#!\s*(\S*/)?(env\s+)?(ba|z|k|da|c|tc)?sh\b")
+DOC_NAMES = (".md", ".txt", ".html", ".htm", ".rst", ".pdf")
+LAMMPS_START = re.compile(r"^\s*(units|atom_style|pair_style|bond_style|angle_style|dihedral_style|improper_style|"
+                          r"kspace_style|read_data|read_restart|boundary|run|minimize|fix|velocity|thermo|timestep)\s")
+LAMMPS_STYLE = re.compile(r"^\s*(atom_style|pair_style|bond_style|angle_style|dihedral_style|improper_style|"
+                          r"kspace_style)\s+([A-Za-z][A-Za-z0-9/._-]*)")
 
 ASSIGN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 HEREDOC = re.compile(r"(?<!<)<<(?!<)-?\s*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\1")
@@ -736,17 +750,50 @@ def read_paths(paths, tools, out):
 def one_file(path, tools, out, documents):
     text, why = read_file(path)
     if text is None:
-        if documents and why in ("a binary file",) or (documents and why.startswith("larger")):
+        named = documents is True or (documents and path.lower().endswith(DOC_NAMES))
+        if named and (why == "a binary file" or why.startswith("larger")):
             out["documents"].append({"file": path, "size": os.path.getsize(path), "note": why})
         else:
             out["skipped"].append({"file": path, "why": why})
         return
     if is_job_script(text):
         out["scripts"].append(read_script(path, text, tools))
-    elif documents:
+    elif documents and is_shell_script(path, text):
+        s = read_script(path, text, tools)
+        s["kind"] = "shell"
+        out["scripts"].append(s)
+    elif documents and is_lammps_input(path, text):
+        out.setdefault("lammps_inputs", []).append(lammps_input(path, text))
+    elif documents and (documents is True or path.lower().endswith(DOC_NAMES)):
         out["documents"].append({"file": path, "size": len(text.encode("utf-8"))})
+    elif documents:
+        out.setdefault("passed_over", 0)
+        out["passed_over"] += 1
     else:
         out["skipped"].append({"file": path, "why": "no scheduler line"})
+
+
+def is_shell_script(path, text):
+    """A shell script with no scheduler line: a #! line of a shell, or a shell script's name."""
+    first = text.split("\n", 1)[0]
+    return bool(SHEBANG.match(first)) or path.lower().endswith(SHELL_NAMES)
+
+
+def is_lammps_input(path, text):
+    name = os.path.basename(path)
+    if name.startswith("in.") or name.endswith(".in"):
+        return any(LAMMPS_START.match(l) for l in text.split("\n")[:400])
+    return sum(1 for l in text.split("\n")[:400] if LAMMPS_START.match(l)) >= 2
+
+
+def lammps_input(path, text):
+    """The styles a LAMMPS input names, each with its line: {file, styles: [{command, name, line, text}]}."""
+    styles = []
+    for no, ln in enumerate(text.replace("\r", "").split("\n"), 1):
+        m = LAMMPS_STYLE.match(ln)
+        if m and "$" not in m.group(2):
+            styles.append({"command": m.group(1), "name": m.group(2), "line": no, "text": ln.strip()[:200]})
+    return {"file": path, "styles": styles}
 
 
 def holds_software(path, names):
@@ -754,14 +801,20 @@ def holds_software(path, names):
     return "conda-meta" in names or "pyvenv.cfg" in names
 
 
-def scan_home(home, skips, depth, tools, out):
+def scan_home(home, skips, depth, tools, out, folder=False):
+    """The home scan (folder=False: only files with a scheduler line in their first 4 KB), or a folder the user named
+    (folder=True: with the same limits, every file read as read_paths reads a folder's files, documents by name)."""
     t0 = time.monotonic()
     home = os.path.abspath(home)
     skips = [os.path.abspath(s) for s in skips]
     scan = {"root": home, "depth": depth, "max_kb": MAX_BYTES // 1024, "head_bytes": HEAD_BYTES,
             "max_files": MAX_FILES, "budget_s": BUDGET_S, "files_seen": 0, "folders_seen": 0,
             "folders_skipped": 0, "stopped": None}
-    out["scan"] = scan
+    if folder:
+        scan["folder"] = True
+        out.setdefault("folders", []).append(scan)
+    else:
+        out["scan"] = scan
     stack = [(home, 0)]
     while stack:
         d, level = stack.pop()
@@ -807,11 +860,11 @@ def scan_home(home, skips, depth, tools, out):
                     continue
                 with open(e.path, "rb") as f:
                     head = f.read(HEAD_BYTES)
-                if b"\0" in head or not HAS_DIRECTIVE.search(head):
+                if b"\0" in head or (not folder and not HAS_DIRECTIVE.search(head)):
                     continue
             except OSError:
                 continue
-            one_file(e.path, tools, out, documents=False)
+            one_file(e.path, tools, out, documents="named" if folder else False)
         if scan["stopped"]:
             break
         stack.extend(reversed(subdirs))
@@ -821,17 +874,18 @@ def scan_home(home, skips, depth, tools, out):
 def main(argv):
     args = argv[1:]
     usage = ("usage: jobscripts.py --json [--tools DIR] PATH...\n"
-             "       jobscripts.py --json --home DIR [--skip DIR]... [--depth N] [--tools DIR]")
+             "       jobscripts.py --json --home DIR [--skip DIR]... [--depth N] [--tools DIR]\n"
+             "       jobscripts.py --json --folder DIR [--folder DIR]... [--skip DIR]... [--depth N] [--tools DIR]")
     if "--json" not in args:
         print(usage, file=sys.stderr)
         return 2
     args.remove("--json")
     tools_dir = os.path.join(own_package(), "tools")
-    home, skips, depth, paths = None, [], DEFAULT_DEPTH, []
+    home, skips, depth, paths, folders = None, [], DEFAULT_DEPTH, [], []
     i = 0
     while i < len(args):
         a = args[i]
-        if a in ("--tools", "--home", "--skip", "--depth"):
+        if a in ("--tools", "--home", "--skip", "--depth", "--folder"):
             if i + 1 >= len(args):
                 print(usage, file=sys.stderr)
                 return 2
@@ -842,6 +896,8 @@ def main(argv):
                 home = v
             elif a == "--skip":
                 skips.append(v)
+            elif a == "--folder":
+                folders.append(v)
             else:
                 try:
                     depth = int(v)
@@ -855,7 +911,7 @@ def main(argv):
             return 2
         paths.append(a)
         i += 1
-    if home is None and not paths:
+    if home is None and not paths and not folders:
         print(usage, file=sys.stderr)
         return 2
     tools = read_tools(tools_dir)
@@ -865,6 +921,11 @@ def main(argv):
         out["errors"].append("no program commands read from %s" % tools_dir)
     if paths:
         read_paths(paths, tools, out)
+    for f in folders:
+        if os.path.isdir(f):
+            scan_home(f, skips, depth, tools, out, folder=True)
+        else:
+            out["errors"].append("%s is not a folder" % f)
     if home is not None:
         if os.path.isdir(home):
             scan_home(home, skips, depth, tools, out)
