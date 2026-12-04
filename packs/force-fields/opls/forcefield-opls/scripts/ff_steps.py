@@ -16,8 +16,9 @@ import os as _os, sys as _sys  # molagent lib/: the first folder above this file
 _up = _os.path.dirname(_os.path.realpath(__file__))
 while _os.path.dirname(_up) != _up and not _os.path.isfile(_os.path.join(_up, "lib", "molagent_paths.py")):
     _up = _os.path.dirname(_up)
-_sys.path.insert(0, _os.path.join(_up if _os.path.isfile(_os.path.join(_up, "lib", "molagent_paths.py"))
-                                  else _os.environ.get("MOLAGENT_PKG_ROOT", ""), "lib"))
+if not _os.path.isfile(_os.path.join(_up, "lib", "molagent_paths.py")):
+    _up = _os.environ.get("MOLAGENT_PKG_ROOT") or _sys.exit("ERROR: no lib/molagent_paths.py above %s and MOLAGENT_PKG_ROOT is not set" % __file__)
+_sys.path.insert(0, _os.path.join(_up, "lib"))
 from molagent_paths import skill_dir  # noqa: E402
 sys.path.insert(0, str(skill_dir("structure-convert") / "scripts"))
 from molio.mol2_rows import rows as mol2_rows  # noqa: E402
