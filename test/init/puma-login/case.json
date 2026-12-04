@@ -4,7 +4,7 @@
  "start": "{\n  \"profile\": {\n    \"work\": [\n      \"molecular-dynamics\"\n    ],\n    \"date\": \"2026-12-01\"\n  },\n  \"sharing\": {\n    \"profile\": false,\n    \"feedback\": false,\n    \"skills\": false,\n    \"records\": false\n  }\n}\n",
  "answers": [
   {
-   "pick": "No"
+   "pick": "Only the site folder"
   },
   {
    "pick": "account1 "
@@ -20,6 +20,12 @@
   },
   {
    "pick": "Leave unset"
+  },
+  {
+   "pick": "No, use"
+  },
+  {
+   "pick": "Now, one by one"
   },
   {
    "pick": "Type a path"

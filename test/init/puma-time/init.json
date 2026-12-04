@@ -181,11 +181,41 @@
       }
      },
      "date": "<date>"
+    },
+    "ligpargen.conda_env": {
+     "value": "ligpargen",
+     "source": {
+      "kind": "replay",
+      "folder": "<PKG>/test/probe/fixtures/puma-login/record",
+      "facts": [
+       "conda.environments: ligpargen /home/user1/miniconda3/envs/ligpargen"
+      ]
+     },
+     "date": "<date>"
+    },
+    "ligpargen.conda_profile": {
+     "value": "/home/user1/miniconda3/etc/profile.d/conda.sh",
+     "source": {
+      "kind": "replay",
+      "folder": "<PKG>/test/probe/fixtures/puma-login/record",
+      "facts": [
+       "conda.environments: ligpargen /home/user1/miniconda3/envs/ligpargen"
+      ]
+     },
+     "date": "<date>"
     }
    },
    "answers": {
-    "home_scan": {
-     "answer": "No",
+    "evidence": {
+     "answer": "site",
+     "date": "<date>"
+    },
+    "check_job": {
+     "answer": "No, use this login node's view",
+     "date": "<date>"
+    },
+    "programs_now": {
+     "answer": "Now, one by one",
      "date": "<date>"
     }
    },

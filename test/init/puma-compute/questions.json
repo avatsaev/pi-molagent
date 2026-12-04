@@ -1,11 +1,12 @@
 [
  {
-  "id": "home_scan",
+  "id": "evidence",
   "method": "select",
-  "title": "May molagent look for your job scripts in your home folder? To find job scripts, molagent looks at the first 4 KB of each file at most 4 folders deep, 256 KB at most each, skipping hidden folders and the agent folder. It reads only the files with #SBATCH or #PBS lines, and changes nothing.",
+  "title": "Where are the job scripts that worked for you? molagent reads them, and your site's documents, to learn the account, the partition, the modules and how each program starts. It reads only, and changes nothing.",
   "options": [
-   "No",
-   "Yes, look in my home folder"
+   "Only the site folder <T>/agent/molagent/site",
+   "Also a folder I name, or a link to my site's documentation",
+   "Also search my home folder <T>/home: the first 4 KB of each file at most 4 folders deep, 256 KB at most each, skipping hidden folders and the agent folder; only the files with #SBATCH or #PBS lines are read"
   ]
  },
  {
@@ -90,6 +91,15 @@
   "method": "input",
   "title": "Type the hours, such as 24 or 0.5.",
   "placeholder": ""
+ },
+ {
+  "id": "programs_now",
+  "method": "select",
+  "title": "molagent did not find 3 of the programs the loaded skills need: BOSS (for forcefield-opls), LigParGen (for forcefield-opls), VMD (for forcefield-opls). Set them now, one by one, or later? Later asks nothing now; /molagent:doctor and each skill that needs one name its config key and its guide.",
+  "options": [
+   "Later",
+   "Now, one by one"
+  ]
  },
  {
   "id": "program:apptainer",

@@ -7,10 +7,19 @@
  },
  "answers": [
   {
-   "pick": "No"
+   "pick": "Only the site folder"
+  },
+  {
+   "pick": "Leave unset"
+  },
+  {
+   "pick": "Now, one by one"
   },
   {
    "pick": "Not installed here"
+  },
+  {
+   "pick": "Leave unset"
   },
   {
    "pick": "Leave unset"

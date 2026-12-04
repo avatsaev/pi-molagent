@@ -4,7 +4,7 @@
  "start": null,
  "answers": [
   {
-   "pick": "No"
+   "pick": "Only the site folder"
   },
   {
    "pick": "account1 "
@@ -26,6 +26,9 @@
   },
   {
    "value": "48"
+  },
+  {
+   "pick": "Now, one by one"
   },
   {
    "pick": "/usr/bin/apptainer "

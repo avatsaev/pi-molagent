@@ -7,7 +7,7 @@
 //   { "probe": "<test/probe/fixtures/<name>>", "start": <the user's file as text, or null>,
 //     "target": "user" (the default) or "project", "project": <this folder's .pi/molagent.json as text, or null>,
 //     "init": <init.json before, the temporary folder as <T>>, "site": { "<file>": "<text>" },
-//     "home": { "<path under HOME>": "<text>" }, "answers": [ ... ],
+//     "home": { "<path under HOME>": "<text>" }, "env": { more environment }, "answers": [ ... ],
 //     "expect": { "status": "written", "backups": 1, "unchanged": true, "changed": ["<key>"] } }
 // answers, in the order the dialogs come: {"pick": "<start of an option>"}, {"value": "<text>" or true/false},
 // {"cancel": true} (Escape). Saved next to it: questions.json (every dialog: id, method, title, options),
@@ -62,7 +62,7 @@ const ENV_KEYS = ["HOME", "MOLAGENT_CONFIG", "MOLAGENT_INIT_REPLAY", "PI_CODING_
  * One fixture through runInit. opts: loadConfig (config.ts's, (cwd, agentDir) => LoadResult), pkg, keep (leave the
  * temporary folder). Returns { result, asked, written (text or null), record (normalized), messages, root }.
  */
-export async function runCase(c, { loadConfig, pkg = PKG, keep = false, now = new Date() } = {}) {
+export async function runCase(c, { loadConfig, pkg = PKG, keep = false, now = new Date(), ui = null, extra = {} } = {}) {
   const { runInit, readRecord } = await import(pathToFileURL(join(pkg, "lib", "init.mjs")).href);
   const root = mkdtempSync(join(tmpdir(), "molagent-init-"));
   const agent = join(root, "agent"), home = join(root, "home"), cwd = join(root, "work");
@@ -95,8 +95,8 @@ export async function runCase(c, { loadConfig, pkg = PKG, keep = false, now = ne
     result = await runInit({
       pkgRoot: pkg, agentDir: agent, cwd, target: c.target ?? "user", userFile,
       loadConfig: () => loadConfig(cwd, agent),
-      ui: scriptedUi(answers, asked), say: (text, level = "info") => messages.push({ level, text }),
-      env: { ...process.env }, reload: null, now,
+      ui: (ui ?? scriptedUi)(answers, asked), say: (text, level = "info") => messages.push({ level, text }),
+      env: { ...process.env, ...(c.env ?? {}) }, reload: null, now, ...extra,
     });
   } finally {
     for (const [k, v] of Object.entries(saved)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }

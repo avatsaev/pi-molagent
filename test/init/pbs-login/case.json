@@ -4,7 +4,7 @@
  "start": "{\n  \"profile\": {\n    \"work\": [\n      \"quantum-chemistry\"\n    ],\n    \"date\": \"2026-12-01\"\n  },\n  \"sharing\": {\n    \"profile\": false,\n    \"feedback\": false,\n    \"skills\": false,\n    \"records\": false\n  }\n}\n",
  "answers": [
   {
-   "pick": "No"
+   "pick": "Only the site folder"
   },
   {
    "value": true

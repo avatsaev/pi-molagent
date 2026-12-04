@@ -47,16 +47,20 @@
     }
    },
    "answers": {
+    "evidence": {
+     "answer": "site",
+     "date": "<date>"
+    },
+    "programs_now": {
+     "answer": "Now, one by one",
+     "date": "<date>"
+    },
     "program:apptainer": {
      "answer": "Not installed here",
      "date": "<date>"
     },
     "program:vmd": {
      "answer": "typed",
-     "date": "<date>"
-    },
-    "home_scan": {
-     "answer": "No",
      "date": "<date>"
     }
    },

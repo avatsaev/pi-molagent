@@ -271,7 +271,7 @@
  },
  "answers": [
   {
-   "pick": "No"
+   "pick": "Only the site folder"
   },
   {
    "pick": "account1 "
@@ -287,6 +287,9 @@
   },
   {
    "pick": "Leave as it is"
+  },
+  {
+   "pick": "No, use"
   },
   {
    "value": true

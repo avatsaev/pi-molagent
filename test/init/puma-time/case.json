@@ -7,7 +7,7 @@
  },
  "answers": [
   {
-   "pick": "No"
+   "pick": "Only the site folder"
   },
   {
    "pick": "account1 "
@@ -23,6 +23,12 @@
   },
   {
    "pick": "0.5 h"
+  },
+  {
+   "pick": "No, use"
+  },
+  {
+   "pick": "Now, one by one"
   },
   {
    "pick": "Leave unset"

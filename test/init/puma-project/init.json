@@ -298,8 +298,16 @@
     }
    },
    "answers": {
-    "home_scan": {
-     "answer": "No",
+    "evidence": {
+     "answer": "site",
+     "date": "<date>"
+    },
+    "check_job": {
+     "answer": "No, use this login node's view",
+     "date": "<date>"
+    },
+    "programs_now": {
+     "answer": "Later",
      "date": "<date>"
     }
    },

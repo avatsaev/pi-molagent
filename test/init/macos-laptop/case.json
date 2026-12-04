@@ -8,7 +8,13 @@
  },
  "answers": [
   {
-   "pick": "Yes"
+   "pick": "Also search my home folder"
+  },
+  {
+   "pick": "Leave unset"
+  },
+  {
+   "pick": "Now, one by one"
   },
   {
    "pick": "Not installed here"

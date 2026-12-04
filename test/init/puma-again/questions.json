@@ -1,11 +1,12 @@
 [
  {
-  "id": "home_scan",
+  "id": "evidence",
   "method": "select",
-  "title": "May molagent look for your job scripts in your home folder? To find job scripts, molagent looks at the first 4 KB of each file at most 4 folders deep, 256 KB at most each, skipping hidden folders and the agent folder. It reads only the files with #SBATCH or #PBS lines, and changes nothing.",
+  "title": "Where are the job scripts that worked for you? molagent reads them, and your site's documents, to learn the account, the partition, the modules and how each program starts. It reads only, and changes nothing.",
   "options": [
-   "No",
-   "Yes, look in my home folder"
+   "Only the site folder <T>/agent/molagent/site",
+   "Also a folder I name, or a link to my site's documentation",
+   "Also search my home folder <T>/home: the first 4 KB of each file at most 4 folders deep, 256 KB at most each, skipping hidden folders and the agent folder; only the files with #SBATCH or #PBS lines are read"
   ]
  },
  {
@@ -71,6 +72,15 @@
    "96 h, the default time of high_priority",
    "Type another",
    "Leave as it is"
+  ]
+ },
+ {
+  "id": "check_job",
+  "method": "select",
+  "title": "May molagent check the programs on a compute node? Some modules and containers exist only there. It submits one job with sbatch: account account1, partition high_priority, qos user_qos_account1, 1 core, 5 minutes at most. The job runs lib/probe.py and each program's check, and writes only into <T>/agent/molagent/checks/, in a folder named by the date and time (only the last check is kept). Init waits up to 3 minutes for it.",
+  "options": [
+   "No, use this login node's view",
+   "Yes, submit the check job"
   ]
  },
  {

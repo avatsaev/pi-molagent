@@ -151,6 +151,28 @@
      },
      "date": "<date>"
     },
+    "ligpargen.conda_env": {
+     "value": "ligpargen",
+     "source": {
+      "kind": "replay",
+      "folder": "<PKG>/test/probe/fixtures/puma-compute/record",
+      "facts": [
+       "conda.environments: ligpargen /home/user1/miniconda3/envs/ligpargen"
+      ]
+     },
+     "date": "<date>"
+    },
+    "ligpargen.conda_profile": {
+     "value": "/home/user1/miniconda3/etc/profile.d/conda.sh",
+     "source": {
+      "kind": "replay",
+      "folder": "<PKG>/test/probe/fixtures/puma-compute/record",
+      "facts": [
+       "conda.environments: ligpargen /home/user1/miniconda3/envs/ligpargen"
+      ]
+     },
+     "date": "<date>"
+    },
     "binaries.apptainer": {
      "value": "/usr/bin/apptainer",
      "source": {
@@ -187,6 +209,14 @@
     }
    },
    "answers": {
+    "evidence": {
+     "answer": "site",
+     "date": "<date>"
+    },
+    "programs_now": {
+     "answer": "Now, one by one",
+     "date": "<date>"
+    },
     "program:apptainer": {
      "answer": "picked",
      "date": "<date>"
@@ -201,10 +231,6 @@
     },
     "program:vmd": {
      "answer": "Not installed here",
-     "date": "<date>"
-    },
-    "home_scan": {
-     "answer": "No",
      "date": "<date>"
     }
    },

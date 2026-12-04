@@ -24,19 +24,45 @@
       ]
      },
      "date": "<date>"
+    },
+    "ligpargen.conda_env": {
+     "value": "rdkit",
+     "source": {
+      "kind": "replay",
+      "folder": "<PKG>/test/probe/fixtures/macos-laptop/record",
+      "facts": [
+       "conda.environments: rdkit /Users/user1/miniforge3/envs/rdkit"
+      ]
+     },
+     "date": "<date>"
+    },
+    "ligpargen.conda_profile": {
+     "value": "/Users/user1/miniforge3/etc/profile.d/conda.sh",
+     "source": {
+      "kind": "replay",
+      "folder": "<PKG>/test/probe/fixtures/macos-laptop/record",
+      "facts": [
+       "conda.environments: rdkit /Users/user1/miniforge3/envs/rdkit"
+      ]
+     },
+     "date": "<date>"
     }
    },
    "answers": {
+    "evidence": {
+     "answer": "home",
+     "date": "<date>"
+    },
+    "programs_now": {
+     "answer": "Now, one by one",
+     "date": "<date>"
+    },
     "program:apptainer": {
      "answer": "Not installed here",
      "date": "<date>"
     },
     "program:lammps": {
      "answer": "Not installed here",
-     "date": "<date>"
-    },
-    "home_scan": {
-     "answer": "Yes, look in my home folder",
      "date": "<date>"
     }
    },

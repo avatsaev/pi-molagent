@@ -89,6 +89,8 @@
     "boss_dir": "/home/user1/boss",
     "conda_python": "/home/user1/miniconda3/envs/ligpargen/bin/python",
     "container": "/home/user1/boss_runtime.sif",
-    "src_dir": "/home/user1/ligpargen"
+    "src_dir": "/home/user1/ligpargen",
+    "conda_env": "ligpargen",
+    "conda_profile": "/home/user1/miniconda3/etc/profile.d/conda.sh"
   }
 }

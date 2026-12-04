@@ -15,7 +15,7 @@
  * directory as .mts with rewritten imports, then imports from there.
  */
 
-import { mkdtempSync, mkdirSync, copyFileSync, writeFileSync, readFileSync, readdirSync, cpSync, rmSync, existsSync, symlinkSync, chmodSync, realpathSync, lutimesSync, lstatSync } from "node:fs";
+import { mkdtempSync, mkdirSync, copyFileSync, writeFileSync, readFileSync, readdirSync, cpSync, rmSync, existsSync, symlinkSync, chmodSync, realpathSync, lutimesSync, lstatSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -1973,7 +1973,7 @@ const initVia = (args, answers, probe, file) => async (c, x) => {
         content: [{ type: "text", text: "Command exited with code 1" }], isError: true }) });
     // /molagent:init --global over the onboarded file keeps profile and sharing (a recorded workstation: no scheduler)
     const a7 = agent("init"); copyFileSync(join(a2, "molagent.json"), join(a7, "molagent.json"));
-    r.init = await onbRun(pkg, a7, null, { then: initVia("--global", ["No", true], "linux-workstation", join(a7, "molagent.json")) });
+    r.init = await onbRun(pkg, a7, null, { then: initVia("--global", ["Only the site folder", "Leave unset", true], "linux-workstation", join(a7, "molagent.json")) });
     r.init.dir = a7; r.init.before = readFileSync(join(a2, "molagent.json"), "utf8");
     r.projNone = await onbRun(pkg, agent("none"), null, { cwd: proj });
   } catch (e) { err = e; }
@@ -2222,7 +2222,7 @@ const initVia = (args, answers, probe, file) => async (c, x) => {
   copyFileSync(join(PKG, "catalog.json"), join(pkgI, "catalog.json"));
   const agentI = join(T, "agentI");
   put(join(agentI, "molagent.json"), { runner: { mode: "local", slurm: { account: "acct-i", qos: "q-i" } }, ligpargen: { boss_dir: "/i/boss" }, binaries: { vmd: "/i/vmd" } });
-  const ruleI = (t, o) => (o === null ? true : /home folder\?/.test(t) ? "No" : /paid for by an account/.test(t) ? "acct-i " : /^Which partition/.test(t) ? "standard "
+  const ruleI = (t, o) => (o === null ? true : /^Where are the job scripts/.test(t) ? "Only the site folder" : /^May molagent check the programs/.test(t) ? "No, use" : /^molagent did not find \d+ of the programs/.test(t) ? "Later" : /paid for by an account/.test(t) ? "acct-i " : /^Which partition/.test(t) ? "standard "
     : /quality of service/.test(t) ? "Leave as it is" : /never send a job to/.test(t) ? "Leave unset" : /^How many hours/.test(t) ? "Leave unset" : undefined);
   let initRun = null, initErr = null;
   try {
@@ -2718,8 +2718,8 @@ check("A85", "lib/rules_check.py imports only modules of Python's standard libra
     assert(!fxErr && fx, "no fixture runs");
     const Q = JSON.parse(readFileSync(join(PKG, "lib", "init_questions.json"), "utf8"));
     const ids = Q.questions.map(q => q.id);
-    assert(Q.init_questions === 1 && ids.join() === "account,partition,qos,avoid_partitions,time,program" &&
-           Q.permissions.map(p => p.id).join() === "home_scan,write", `ids: ${ids} / ${Q.permissions.map(p => p.id)}`);
+    assert(Q.init_questions === 1 && ids.join() === "account,partition,qos,avoid_partitions,time,ntasks,program" &&
+           Q.permissions.map(p => p.id).join() === "evidence,check_job,programs_now,write", `ids: ${ids} / ${Q.permissions.map(p => p.id)}`);
     for (const q of Q.questions) {
       for (const f of ["text", "options_from", "default", "writes", "asked_when"]) {
         assert(q[f] !== undefined && q[f] !== "" && !(Array.isArray(q[f]) && !q[f].length), `${q.id}: no ${f}`);
@@ -2753,7 +2753,7 @@ check("A85", "lib/rules_check.py imports only modules of Python's standard libra
         assert(help[t.file]?.[key], `${key} has no help line in tools/${t.id}.md`);
       }
     }
-    return `6 questions and 2 permissions, each complete; ${selects} selects in ${fx.length} fixtures each offer a typed value and leave-unset; ` +
+    return `${ids.length} questions and ${Q.permissions.length} permissions, each complete; ${selects} selects in ${fx.length} fixtures each offer a typed value and leave-unset; ` +
            `${keys.size} keys written or asked, all in config.ts; 3 left out with the reason; ${progKeys.length} program keys, each with its help line`;
   });
 
@@ -2808,7 +2808,7 @@ check("A85", "lib/rules_check.py imports only modules of Python's standard libra
     const c = caseOf("linux-workstation");
     noRun = await FIX.runCase({ ...c, home: { "projects/run.sh": "#!/bin/bash\n#SBATCH --account=acct-home\n/opt/x/bin/lmp_mpi -in in.x\n" } }, { loadConfig, pkg: PKG });
   } catch (e) { noErr = e; }
-  check("A93", "the home scan (after a yes) reads only files with a scheduler line in the first 4 KB, at most 4 folders deep and 256 KB each; it skips hidden, agent, software and linked entries and changes nothing; after a No nothing in HOME is read", () => {
+  check("A93", "the home scan (after a yes) reads only files with a scheduler line in the first 4 KB, at most 4 folders deep and 256 KB each; it skips hidden, agent, software and linked entries and changes nothing; with the site folder alone nothing in HOME is read", () => {
     assert(hs.status === 0, `exit ${hs.status}: ${hs.stderr}`);
     const o = JSON.parse(hs.stdout);
     const found = o.scripts.map(s => s.file.slice(H.length + 1)).sort();
@@ -2817,8 +2817,9 @@ check("A85", "lib/rules_check.py imports only modules of Python's standard libra
            o.scan.folders_skipped >= 6, `scan: ${JSON.stringify(o.scan)}`);
     assert(hBefore === hAfter, "the test HOME changed");
     const Q = JSON.parse(readFileSync(join(PKG, "lib", "init_questions.json"), "utf8"));
-    const hp = Q.permissions.find(p => p.id === "home_scan");
-    assert(/\{depth\}/.test(hp.text) && /\{max_kb\}/.test(hp.text) && /\{head_kb\}/.test(hp.text) && hp.options[0] === "No", "the question names the limits; No comes first");
+    const hp = Q.permissions.find(p => p.id === "evidence");
+    const homeOpt = hp.options.find(o => o.includes("{home}")) ?? "";
+    assert(/\{depth\}/.test(homeOpt) && /\{max_kb\}/.test(homeOpt) && /\{head_kb\}/.test(homeOpt) && /^Only the site folder/.test(hp.options[0]), "the home option names the limits; the site folder alone comes first");
     assert(!noErr, `init failed: ${noErr?.stack}`);
     const saved = readFileSync(join(PKG, "test", "init", "linux-workstation", "molagent.json"), "utf8");
     assert(noRun.written === saved && /Your home folder was not searched \(your answer\)/.test(noRun.messages.map(m => m.text).join("\n")) &&
@@ -2911,23 +2912,27 @@ check("A85", "lib/rules_check.py imports only modules of Python's standard libra
   const esc = [];
   let escErr = null;
   try {
-    const c = caseOf("puma-login");
-    for (let i = 0; i < c.answers.length; i++) {
-      const answers = c.answers.slice(0, i).concat([i === c.answers.length - 1 ? { value: false } : { cancel: true }]);
-      const run = await FIX.runCase({ ...c, answers }, { loadConfig, pkg: PKG });
-      esc.push({ i, run, method: run.asked.at(-1)?.method });
+    for (const name of ["puma-login", "linux-workstation"]) {
+      const c = caseOf(name);
+      for (let i = 0; i < c.answers.length; i++) {
+        const answers = c.answers.slice(0, i).concat([i === c.answers.length - 1 ? { value: false } : { cancel: true }]);
+        const run = await FIX.runCase({ ...c, answers }, { loadConfig, pkg: PKG });
+        esc.push({ name, i, run, method: run.asked.at(-1)?.method, id: run.asked.at(-1)?.id });
+      }
     }
   } catch (e) { escErr = e; }
   check("A97", "Escape at any dialog of init, or No at the write, writes nothing: the file, the backups and init.json stay as they were", () => {
     assert(!escErr, `init failed: ${escErr?.stack}`);
-    const c = caseOf("puma-login");
-    for (const { i, run } of esc) {
+    for (const { name, i, run } of esc) {
+      const c = caseOf(name);
       assert(run.result.status === "stopped" && run.after === c.start && run.backups.length === 0 && !Object.keys(run.recordRaw.files).length &&
-             run.asked.length === i + 1 && /nothing was written/.test(run.messages.at(-1).text), `dialog ${i + 1}: ${run.result.status}, ${run.asked.length} dialogs`);
+             run.asked.length === i + 1 && /nothing was written/.test(run.messages.at(-1).text),
+             `${name} dialog ${i + 1}: ${run.result.status}, ${run.asked.length} dialogs`);
     }
     const m = {};
     for (const e of esc) m[e.method] = (m[e.method] ?? 0) + 1;
-    return `${esc.length} runs, stopped at dialog 1 to ${esc.length} (${Object.entries(m).map(([k, n]) => `${n} ${k}`).join(", ")}): nothing written each time`;
+    const ids = [...new Set(esc.map(e => String(e.id).split(":")[0]))];
+    return `${esc.length} runs over 2 recorded machines, each stopped at its dialog (${Object.entries(m).map(([k, n]) => `${n} ${k}`).join(", ")}; dialogs ${ids.join(", ")}): nothing written`;
   });
 
   // the command itself: no dialog (print mode), an unknown argument
@@ -3103,10 +3108,10 @@ check("A85", "lib/rules_check.py imports only modules of Python's standard libra
     assert(JSON.stringify([...(INIT.MACHINE_FACTS ?? [])].sort()) === JSON.stringify([...MF].sort()), `MACHINE_FACTS: ${INIT.MACHINE_FACTS}`);
     const t = said(h);
     assert(t.includes("Not written here: runner.slurm.max_walltime_h: the user's file <T>/agent/molagent.json sets it by hand (100), and a measured value does not override it.") &&
-           t.includes("Your file <T>/agent/molagent.json has no cluster.scheduler, cluster.name, cluster.accounts, cluster.login_node_cpu_seconds, cluster.login_node_max_busy_python, cluster.login_node_reserve_mb: /molagent:init on your file measures them."),
+           t.includes("Your file <T>/agent/molagent.json has no cluster.scheduler, cluster.name, cluster.accounts, cluster.login_node_cpu_seconds, cluster.login_node_max_busy_python, cluster.login_node_reserve_mb, ligpargen.conda_env, ligpargen.conda_profile: /molagent:init on your file measures them."),
            `the messages: ${t.split("\n").filter(l => /Not written here|measures them/.test(l)).join(" | ")}`);
     assert(!/measures them/.test(said(p)), "the summary sends to init a user whose file has the facts");
-    return "over a file written by hand (runner.mode local, max_walltime_h 100): only the partition answered; the 6 facts the file lacks named for /molagent:init on it; its max_walltime_h not overridden. " +
+    return "over a file written by hand (runner.mode local, max_walltime_h 100): only the partition answered; the 6 facts and the 2 measured RDKit keys the file lacks named for /molagent:init on it; its max_walltime_h not overridden. " +
            "Over the first init's file: the partition, its longest job (240 h, measured for it) and the time answered";
   });
 
@@ -3126,7 +3131,7 @@ check("A85", "lib/rules_check.py imports only modules of Python's standard libra
       return { result, asked, messages, record: JSON.parse(readFileSync(join(agR, "molagent", "init.json"), "utf8")) };
     } finally { process.env.HOME = realHome; }
   };
-  const same = () => ["No", "account1 ", "standard ", "Leave unset", "Leave unset", "Leave unset"].map(x => ({ pick: x })).concat([{ value: true }]);
+  const same = () => ["Only the site folder", "account1 ", "standard ", "Leave unset", "Leave unset", "Leave unset"].map(x => ({ pick: x })).concat([{ value: true }]);
   let rp = null, lv = null, rpErr = null;
   try {
     rp = await initR(same(), { env: { HOME: homeR, PATH: process.env.PATH, MOLAGENT_INIT_REPLAY: REC } });
@@ -3221,14 +3226,14 @@ check("A85", "lib/rules_check.py imports only modules of Python's standard libra
     return `the puma login fixture over its file in CRLF: ${t.split("\r\n").length - 1} lines, all CRLF, the same values as the LF run; the writer alone: CRLF kept, LF kept`;
   });
 
-  const HS = "May molagent look for your job scripts in your home folder? To find job scripts, molagent looks at the first 4 KB of each file at most 4 folders deep, 256 KB at most each, skipping hidden folders and the agent folder. It reads only the files with #SBATCH or #PBS lines, and changes nothing.";
-  check("A108", "the home-scan question says what is opened: the first 4 KB of each file at most 4 folders deep, 256 KB at most each, as lib/jobscripts.py reads them", () => {
-    const title = crlf.run?.asked?.[0]?.title;
-    assert(title === HS, `the question: ${title}`);
+  const HS = "Also search my home folder <T>/home: the first 4 KB of each file at most 4 folders deep, 256 KB at most each, skipping hidden folders and the agent folder; only the files with #SBATCH or #PBS lines are read";
+  check("A108", "the evidence question's home option says what is opened: the first 4 KB of each file at most 4 folders deep, 256 KB at most each, as lib/jobscripts.py reads them", () => {
+    const opts = crlf.run?.asked?.[0]?.options ?? [];
+    assert(crlf.run?.asked?.[0]?.id === "evidence" && opts.includes(HS), `the options: ${opts.join(" | ")}`);
     const js = readFileSync(join(PKG, "lib", "jobscripts.py"), "utf8");
     assert(/^MAX_BYTES = 256 \* 1024\b/m.test(js) && /^HEAD_BYTES = 4096\b/m.test(js) && /^DEFAULT_DEPTH = 4\b/m.test(js), "lib/jobscripts.py's limits differ from the text");
     assert(INIT.HOME_SCAN.head_kb * 1024 === 4096 && INIT.HOME_SCAN.max_kb === 256 && INIT.HOME_SCAN.depth === 4, `HOME_SCAN: ${JSON.stringify(INIT.HOME_SCAN)}`);
-    return "the question as asked names the 4 KB head, the 4 folders, the 256 KB cap and what is skipped; the numbers are lib/jobscripts.py's";
+    return "the home option as asked names the 4 KB head, the 4 folders, the 256 KB cap and what is skipped; the numbers are lib/jobscripts.py's";
   });
 
   // the readers of runner.slurm.request_walltime_h: lib/'s runner ({{ walltime }}), dft-charges-v2's job,
@@ -3299,11 +3304,11 @@ print(json.dumps([m.slurm_time(h) for h in (0.5, 1.5, 0.1667, 0.001, 1, 24, 220,
   const lu = [];
   lu.push({ tag: "the user's file sets the account and the partition",
             ...(await runOf("puma-project-hand", c => ({ ...c, start: handStart({ default_partition: "standard" }),
-              answers: [L("No"), L("Leave as it is"), L("Leave as it is"), L("Leave unset"), L("Leave unset"), L("Leave unset"), ...Array(5).fill(L("Leave unset")), { value: true }] }))),
+              answers: [L("Only the site folder"), L("Leave as it is"), L("Leave as it is"), L("Leave unset"), L("Leave unset"), L("Leave unset"), L("No, use"), L("Later"), { value: true }] }))),
             want: [] });
   lu.push({ tag: "the user's file sets the account only",
             ...(await runOf("puma-project-hand", c => ({ ...c,
-              answers: [L("No"), L("Leave as it is"), L("Leave unset"), L("Leave unset"), L("Leave unset"), ...Array(5).fill(L("Leave unset")), { value: true }] }))),
+              answers: [L("Only the site folder"), L("Leave as it is"), L("Leave unset"), L("Leave unset"), L("Leave unset"), L("No, use"), L("Later"), { value: true }] }))),
             want: ["Left unset: runner.slurm.default_partition; /molagent:doctor names them."] });
   check("A111", "/molagent:init --project: the Left unset line names only the keys a job needs that neither the project file nor the user's file sets", () => {
     for (const x of lu) {
@@ -3316,6 +3321,460 @@ print(json.dumps([m.slurm_time(h) for h in (0.5, 1.5, 0.1667, 0.001, 1, 24, 220,
   });
 
   rmSync(T, { recursive: true, force: true }); rmSync(pkgR, { recursive: true, force: true });
+  if (savedCfg === undefined) delete process.env.MOLAGENT_CONFIG; else process.env.MOLAGENT_CONFIG = savedCfg;
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// A112–A119 — /molagent:init: the check of the programs where the jobs run, the dry run, the evidence, the open items
+// ─────────────────────────────────────────────────────────────────────────────
+{
+  const INIT = await import(pathToFileURL(join(PKG, "lib", "init.mjs")).href);
+  const FIX = await import(pathToFileURL(join(PKG, "test", "init", "check.mjs")).href);
+  const CHK = await import(pathToFileURL(join(PKG, "lib", "checkjob.mjs")).href);
+  const DRY = await import(pathToFileURL(join(PKG, "lib", "dryrun.mjs")).href);
+  const OI = await import(pathToFileURL(join(PKG, "lib", "openitems.mjs")).href);
+  const STI = await import(pathToFileURL(join(PKG, "lib", "status.mjs")).href);
+  const TOOLS = await import(pathToFileURL(join(PKG, "lib", "tools.mjs")).href);
+  const { scanSkills } = await import(pathToFileURL(join(PKG, "lib", "skills_view.mjs")).href);
+  const { checkStatusText } = await import(pathToFileURL(join(PKG, "test", "status_check.mjs")).href);
+  const { startChecks } = await import(join(MIRROR, "startchecks.mts"));
+  const { registerInit } = await import(join(MIRROR, "init.mts"));
+  const savedCfg = process.env.MOLAGENT_CONFIG; delete process.env.MOLAGENT_CONFIG;
+  const T = mkdtempSync(join(tmpdir(), "molagent-p3e-"));
+  const put = (path, text, mode) => { mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, text); if (mode) chmodSync(path, mode); return path; };
+  const caseOf = name => JSON.parse(readFileSync(join(PKG, "test", "init", name, "case.json"), "utf8"));
+  const sleepMs = ms => new Promise(r => setTimeout(r, ms));
+
+  // the stand-in scheduler: a submitter that never reaches the real one (a check job is played by fake_job.py,
+  // --test-only answers as sbatch does), and an squeue that reads the state the submitter left
+  const F = join(T, "fake"), BIN = join(F, "bin");
+  put(join(BIN, "squeue"), `#!/bin/bash\ncat "${F}/state" 2>/dev/null\nexit 0\n`, 0o755);
+  const SUB = put(join(BIN, "fake-sbatch"), `#!/bin/bash
+echo "$*" >> "${F}/calls"
+for a in "$@"; do last=$a; done
+if [ "$1" = "--test-only" ]; then
+  if grep -q -- "--qos=bad-qos" "$last"; then echo "sbatch: error: Batch job submission failed: Invalid qos specification" >&2; exit 1; fi
+  if grep -q -- "--account=bad-acct" "$last"; then echo "sbatch: error: Batch job submission failed: Invalid account or account/partition combination specified" >&2; exit 1; fi
+  echo "sbatch: Job 4243 to start at 2026-12-04T13:00:00 using 1 processors on nodes r1u01n1 in partition high_priority" >&2; exit 0
+fi
+d=$(dirname "$last")
+case "$(cat "${F}/mode")" in
+  intime) echo RUNNING > "${F}/state"; python3 -I "${F}/fake_job.py" "$d" ;;
+  late) echo PENDING > "${F}/state"; (sleep 3; python3 -I "${F}/fake_job.py" "$d"; rm -f "${F}/state") >/dev/null 2>&1 & ;;
+  fail) echo RUNNING > "${F}/state"; (sleep 1; echo "slurmstepd: error: *** JOB 4242 CANCELLED AT 2026-12-04T13:05:00 DUE TO TIME LIMIT ***" > "$d/job.out"; rm -f "${F}/state") >/dev/null 2>&1 & ;;
+esac
+echo "Submitted batch job 4242"
+`, 0o755);
+  put(join(F, "fake_job.py"), `import json, os, sys, time
+d = sys.argv[1]
+plan = json.load(open(os.path.join(d, "plan.json")))
+fail = set(open(os.path.join(${JSON.stringify(F)}, "fail")).read().split())
+now = time.strftime("%Y-%m-%dT%H:%M:%S%z")
+def one(c, frm=None, label=None, st=None):
+    kind = c.get("kind") or ("import" if c.get("python") else "files" if c.get("files") else "program")
+    r = {"tool": c["tool"], "from": frm or c["from"], "label": label or c["label"], "set": c.get("set", {}) if st is None else st,
+         "kind": kind, "rc": 0, "seconds": 0.01, "output": []}
+    if kind == "import":
+        r.update(module=c["module"], python=c["python"])
+    exe = c.get("exe")
+    if exe and exe.startswith("/") and not os.path.exists(exe):
+        r.update(ok=False, exe=exe, version=None, why="%s does not exist or is not executable" % exe)
+    elif c["tool"] + ":*" in fail or "%s:%s" % (c["tool"], r["from"]) in fail:
+        r.update(ok=False, exe="/fake/bin/" + c["tool"], version=None, why="the check printed no version (exit 1): a stand-in failure")
+    else:
+        r.update(ok=True, exe=exe if exe and exe.startswith("/") else "/fake/bin/" + c["tool"], version="9.9-test")
+    return r
+checks = [one(c) for c in plan["checks"]]
+for x in plan.get("discover") or []:
+    m = x["prefixes"][0] + "/9.9-test"
+    checks.append(one(dict(x, kind="program", exe=None), "module", "the module %s, seen on this node" % m, {x["module_key"]: m}))
+res = {"check_job": 1, "plan": "plan.json", "started": now, "ended": now, "host": "fake-node", "job": {"scheduler": "slurm", "id": "4242"},
+       "where": "job", "probe": None, "checks": checks, "stopped": None}
+tmp = os.path.join(d, ".result.tmp")
+json.dump(res, open(tmp, "w"), indent=1)
+os.replace(tmp, os.path.join(d, "result.json"))
+`);
+  const setFake = (mode, fail) => { rmSync(join(F, "calls"), { force: true }); rmSync(join(F, "state"), { force: true });
+                                    writeFileSync(join(F, "mode"), mode); writeFileSync(join(F, "fail"), fail.join("\n")); };
+  const calls = () => (existsSync(join(F, "calls")) ? readFileSync(join(F, "calls"), "utf8").trim().split("\n").filter(Boolean) : []);
+  const FENV = { PATH: `${BIN}:${process.env.PATH}` };
+
+  // the puma login node, with the stand-in submitter in the file and a configured apptainer that is not there
+  const startP = (() => { const o = JSON.parse(caseOf("puma-login").start);
+    o.runner = { slurm: { submitter: SUB } }; o.binaries = { apptainer: "/no/such/apptainer" };
+    return JSON.stringify(o, null, 2) + "\n"; })();
+  const rules = (job, programs = "Later") => [[/^Where are the job scripts/, "Only the site folder"], [/paid for by an account/, "account1 "],
+    [/^Which partition/, "high_priority "], [/quality of service/, "user_qos_account1 "], [/never send a job to/, "Leave unset"],
+    [/^How many hours/, "Leave unset"], [/^May molagent check the programs/, job], [/^molagent did not find \d+ of the programs/, programs]];
+  const ruleUi = picks => (_answers, asked) => ({
+    async select(title, options) {
+      const r = picks.find(([re]) => re.test(title));
+      const p = r ? r[1] : options.find(o => /^Leave/.test(o));
+      asked.push({ method: "select", title, options, answer: p ?? null });
+      return p === null || p === undefined ? undefined : options.find(o => o.startsWith(p));
+    },
+    async input(title) { asked.push({ method: "input", title, answer: "" }); return ""; },
+    async confirm(title, message) { asked.push({ method: "confirm", title, message, answer: true }); return true; },
+  });
+  const runP = async (mode, fail, picks, extra = {}) => {
+    setFake(mode, fail);
+    try {
+      const run = await FIX.runCase({ ...caseOf("puma-login"), start: startP, env: FENV, answers: [] },
+        { loadConfig, pkg: PKG, keep: true, ui: ruleUi(picks), extra: { checkWaitS: 2, pollMs: 200, checkProbe: false, ...extra } });
+      return { run, calls: calls() };
+    } catch (e) { return { err: e }; }
+  };
+  const said = r => (r.run ?? r).messages.map(m => m.text).join("\n");
+  const checkDirs = r => { const d = join((r.run ?? r).agent, "molagent", "checks"); return existsSync(d) ? readdirSync(d) : []; };
+  const stateIn = (list, id) => list.find(t => t.id === id);
+
+  const inTime = await runP("intime", ["vmd:*", "lammps:config"], rules("Yes, submit", "Now, one by one"));
+  check("A112", "the check job on a SLURM login node, after a yes: one job (1 core, 5 minutes, the account, partition and qos answered) whose files go to <agent>/molagent/checks/<stamp>/; init waits, says the job id and state once, and folds the result in: a passing place found with its version, a configured path that is not there and a failing check broken with the reason, a module seen only there offered by the program question; status.json valid", () => {
+    assert(!inTime.err, `init failed: ${inTime.err?.stack}`);
+    const r = inTime.run;
+    assert(r.result.status === "written", `status: ${r.result.status}`);
+    const subs = inTime.calls.filter(c => !c.startsWith("--test-only"));
+    assert(subs.length === 1 && /checks\/\d{8}-\d{6}\/check\.sh$/.test(subs[0]), `submissions: ${JSON.stringify(inTime.calls)}`);
+    const dirs = checkDirs(r);
+    const dir = join(r.agent, "molagent", "checks", dirs[0]);
+    assert(dirs.length === 1 && ["announced", "check.sh", "job_id", "plan.json", "result.json"].every(f => existsSync(join(dir, f))), `the check folder: ${dirs} / ${existsSync(dir) ? readdirSync(dir) : ""}`);
+    const sh = readFileSync(join(dir, "check.sh"), "utf8");
+    for (const l of ["#SBATCH --account=account1", "#SBATCH --partition=high_priority", "#SBATCH --qos=user_qos_account1", "#SBATCH --ntasks=1", "#SBATCH --time=00:05:00",
+                     `#SBATCH --output=${join(dir, "job.out")}`, `#SBATCH --chdir=${dir}`]) assert(sh.split("\n").includes(l), `check.sh lacks ${l}`);
+    assert(/lib\/check_job\.py' '.*\/plan\.json'$/m.test(sh), "check.sh does not run lib/check_job.py on its plan");
+    const m = said(r);
+    assert((m.match(/the check job 4242 is submitted \(RUNNING\)/g) ?? []).length === 1, "the job id and state are not said once");
+    assert(/the programs on a compute node: check job 4242 on fake-node/.test(m), "the check's result is not said");
+    const { login, after } = r.result.checkStates;
+    const app = stateIn(after, "apptainer"), vmd = stateIn(after, "vmd"), lig = stateIn(after, "ligpargen"), lmp = stateIn(after, "lammps");
+    assert(app.state === "broken" && /\/no\/such\/apptainer does not exist/.test(app.note) && /fake-node/.test(app.note), `apptainer: ${JSON.stringify(app)}`);
+    assert(vmd.state === "broken" && /a stand-in failure/.test(vmd.note), `vmd: ${JSON.stringify(vmd)}`);
+    assert(lig.state === "broken" ? /its route needs .*apptainer \(broken\)/.test(lig.note) : lig.state === stateIn(login, "ligpargen").state, `ligpargen: ${JSON.stringify(lig)}`);
+    assert(lmp.state === "broken" && /binaries\.lammps = lmp_mpi|a stand-in failure/.test(lmp.note), `lammps (the default binaries.lammps fails in the stand-in job): ${JSON.stringify(lmp)}`);
+    const found = after.filter(t => t.state === "found" && t.version === "9.9-test" && t.checked_where === "job");
+    assert(found.length >= 1 && found.every(t => /checked on fake-node \(job 4242/.test(t.note)), `found by the job: ${found.map(t => t.id)}`);
+    const lq = r.asked.find(a => a.id === "program:lammps");
+    assert(lq && lq.options.some(o => o.startsWith("lammps/9.9-test") && /checked on a compute node \(fake-node\): version 9\.9-test/.test(o)), `the lammps question: ${lq?.options?.join(" | ")}`);
+    const st = readFileSync(join(r.agent, "molagent", "status.json"), "utf8");
+    const probs = checkStatusText(st);
+    assert(!probs.length, `status.json: ${probs.slice(0, 3).join(" | ")}`);
+    const sv = JSON.parse(st).tools.find(t => t.id === "vmd");
+    assert(sv.state === "broken", `status.json vmd: ${JSON.stringify(sv)}`);
+    return `1 job submitted (${inTime.calls.length - 1} more calls, all --test-only), check.sh with the 7 header lines; ${login.length} programs side by side: ` +
+           `${found.length} found by the job (${found.map(t => t.id).join(", ")}), apptainer (configured, not there) and vmd (its check fails) broken with the reason, ligpargen ${lig.state}, lammps broken (the default binaries.lammps fails there); ` +
+           "the lammps question offers the module seen only in the job; status.json valid";
+  });
+
+  // the job ends after init's wait: the next session start reads it and says what it changed, once
+  const late = await runP("late", ["vmd:*"], rules("Yes, submit"));
+  let lateStart = null, lateErr = null;
+  try {
+    if (late.run) {
+      const dir = join(late.run.agent, "molagent", "checks", checkDirs(late)[0] ?? "none");
+      for (let i = 0; i < 50 && !existsSync(join(dir, "result.json")); i++) await sleepMs(200);
+      const cfg = JSON.parse(readFileSync(late.run.userFile, "utf8"));
+      const session = async reason => {
+        const notes = [], sent = [];
+        const tools = await STI.toolStates(PKG, cfg, { env: { PATH: "" }, elsewhere: true });
+        const pi = { sendMessage: (m, o) => sent.push({ m, o }) };
+        await startChecks(pi, { reason }, { hasUI: true, ui: { notify: (t, l) => notes.push(`${l}: ${t}`) } }, { pkgRoot: PKG, agentDir: late.run.agent, cfg, probe: { tools, skills: [] } });
+        await sleepMs(20);
+        return { notes, sent, tools };
+      };
+      lateStart = { first: await session("startup"), second: await session("startup"), dir };
+      const cli = spawnSync(process.execPath, [join(PKG, "lib", "status.mjs"), "write", "--config", late.run.userFile, "--agent", late.run.agent, "--pkg", PKG],
+                            { encoding: "utf8", env: { ...process.env, PATH: process.env.PATH } });
+      lateStart.cli = { status: cli.status, err: cli.stderr, text: existsSync(join(late.run.agent, "molagent", "status.json")) ? readFileSync(join(late.run.agent, "molagent", "status.json"), "utf8") : "" };
+    }
+  } catch (e) { lateErr = e; }
+  check("A113", "a check job that ends after init's wait: init goes on with the login node's view and says so; the next session start folds its result in and says what it changed once; lib/status.mjs reads it too", () => {
+    assert(!late.err && !lateErr, `failed: ${(late.err ?? lateErr)?.stack}`);
+    const r = late.run;
+    assert(r.result.status === "written" && r.result.checkJob?.wait?.state === "waiting" && !r.result.checkStates, `init: ${r.result.status} ${JSON.stringify(r.result.checkJob)}`);
+    assert(/the check job 4242 has not ended after \d+ s \(PENDING\); init goes on with the login node's view, and the next session start reads its result/.test(said(r)), "the wait is not said");
+    const { first, second, dir } = lateStart;
+    assert(existsSync(join(dir, "result.json")) && existsSync(join(dir, "announced")), "the result was not read");
+    assert(first.notes.length === 1 && /^info: molagent: The check job 4242 on fake-node ended .*after \/molagent:init\. It changed: .*vmd: \w+ becomes broken/.test(first.notes[0]), `first start: ${first.notes.join(" | ")}`);
+    assert(second.notes.length === 0, `second start: ${second.notes.join(" | ")}`);
+    assert(stateIn(second.tools, "vmd").state === "broken" && first.sent.length === 0, "the second start lost the result, or a message was sent");
+    assert(lateStart.cli.status === 0 && !checkStatusText(lateStart.cli.text).length && JSON.parse(lateStart.cli.text).tools.find(t => t.id === "vmd").state === "broken",
+           `lib/status.mjs write: exit ${lateStart.cli.status} ${lateStart.cli.err}`);
+    return `init waited ${r.result.checkJob.wait.seconds} s (job PENDING) and went on; the result came later: the first start said "${first.notes[0].slice(6, 90)}…", the second nothing; lib/status.mjs write folds it in too (vmd broken, valid)`;
+  });
+
+  // the job leaves the queue without a result; the answer No; Escape at the job question
+  const failed = await runP("fail", [], rules("Yes, submit"), { checkWaitS: 30 });
+  const no = await runP("intime", [], rules("No, use"));
+  const esc = await runP("intime", [], rules(null));
+  check("A114", "a check job that ends without a result is said with its output's last line, and init goes on with the login node's view; after No no job is submitted and no check runs; Escape at the job question writes nothing and starts no job", () => {
+    for (const [k, x] of Object.entries({ failed, no, esc })) assert(!x.err, `${k}: ${x.err?.stack}`);
+    assert(failed.run.result.status === "written" && failed.run.result.checkJob?.wait?.state === "failed" &&
+           /the check job 4242 ended without a result \(its output: slurmstepd: error: \*\*\* JOB 4242 CANCELLED .* DUE TO TIME LIMIT \*\*\*\); init goes on/.test(said(failed.run)), `failed: ${JSON.stringify(failed.run.result.checkJob)}`);
+    const sOf = r => JSON.parse(readFileSync(join(r.run.agent, "molagent", "status.json"), "utf8")).tools.map(t => `${t.id}:${t.state}`).join();
+    assert(sOf(failed) === sOf(no), "a failed job changed the states");
+    assert(no.run.result.status === "written" && no.calls.every(c => c.startsWith("--test-only")) && !checkDirs(no).length && !no.run.result.checkJob,
+           `No: ${JSON.stringify(no.calls)} / ${checkDirs(no)}`);
+    assert(esc.run.result.status === "stopped" && !esc.calls.length && !checkDirs(esc).length && esc.run.after === startP &&
+           !esc.run.backups.length && /nothing was written/.test(esc.run.messages.at(-1).text), `Escape: ${esc.run.result.status}, ${esc.calls.length} calls`);
+    return `failed after ${failed.run.result.checkJob.wait.seconds} s, its job.out line said, the states as after No; No: ${no.calls.length} calls, all --test-only (the dry run), no check folder; Escape: stopped, no call, the file as it was`;
+  });
+  for (const x of [inTime, late, failed, no, esc]) if (x.run) rmSync(x.run.root, { recursive: true, force: true });
+
+  // lib/check_job.py itself: refused on a login node; inside a job, each kind of check
+  const CJ = join(T, "cj"), CB = join(CJ, "bin");
+  put(join(CB, "sbatch"), "#!/bin/bash\necho 'never'\nexit 1\n", 0o755);
+  put(join(CB, "fakeprog"), "#!/bin/bash\necho 'fakeprog version 1.2.3'\n", 0o755);
+  put(join(CB, "fakefail"), "#!/bin/bash\necho 'it broke' >&2\nexit 1\n", 0o755);
+  // a LAMMPS of the test's making: -h prints the version line, the info command its build (as LAMMPS's "info config styles")
+  put(join(CB, "lmp"), `#!/bin/bash
+if [ "$1" = "-h" ]; then printf '\\nLarge-scale Atomic/Molecular Massively Parallel Simulator - 7 Feb 2024 - Update 1\\n'; exit 0; fi
+if [ "$1" = "-nocite" ]; then cat > /dev/null; cat <<'END'
+LAMMPS (7 Feb 2024 - Update 1)
+
+Info-Info-Info-Info-Info-Info-Info-Info-Info-Info-Info
+
+Installed packages:
+
+KSPACE MANYBODY MOLECULE
+
+Styles information:
+
+Atom styles:
+
+angle           atomic          bond            full            molecular
+
+
+
+Integrate styles:
+
+respa           verlet
+
+Pair styles:
+
+born            lj/cut          lj/cut/coul/long
+
+Dihedral styles:
+
+charmm          harmonic        opls
+
+Command styles (add-on input script commands):
+
+info            run
+
+END
+fi
+`, 0o755);
+  const plan = { check_job: 1, probe: false, checks: [
+    { tool: "t-ok", from: "config", label: "fakeprog", set: { k: 1 }, kind: "program", exe: join(CB, "fakeprog"), check: "{exe} --version", version: "version ([0-9.]+)" },
+    { tool: "t-absent", from: "config", label: "absent", set: { k: 2 }, kind: "program", exe: "/no/such/prog", check: "{exe} --version", version: "version ([0-9.]+)" },
+    { tool: "t-fail", from: "path", label: "fakefail on PATH", set: {}, kind: "program", exe: null, commands: ["fakefail"], check: "{exe} --version", version: "version ([0-9.]+)" },
+    { tool: "t-none", from: "path", label: "nothing on PATH", set: {}, kind: "program", exe: null, commands: ["no-such-cmd-p3e"], check: "{exe} --version", version: "version ([0-9.]+)" },
+    { tool: "t-imp", from: "python", label: "import json", set: {}, kind: "import", python: "python3", module: "json" },
+    { tool: "t-noimp", from: "python", label: "import a module that is not there", set: {}, kind: "import", python: "python3", module: "no_such_module_p3e" },
+    { tool: "t-files", from: "config", label: "a folder", set: { d: "/no/such/dir" }, kind: "files", files: [{ key: "x.dir", path: "/no/such/dir", kind: "dir" }] },
+    { tool: "lammps", from: "config", label: "lmp", set: { "binaries.lammps": join(CB, "lmp") }, kind: "program", exe: join(CB, "lmp"), check: "{exe} -h | head -3",
+      version: "Simulator - ([0-9]+ [A-Za-z]+ [0-9]+)", lammps_help: true,
+      styles: [{ kind: "pair", name: "lj/cut/coul/long", package: "KSPACE" }, { kind: "dihedral", name: "nharmonic", package: "EXTRA-MOLECULE" }] },
+  ] };
+  const runCJ = (sub, env) => { const d = join(CJ, sub); put(join(d, "plan.json"), JSON.stringify(plan));
+    const p = spawnSync("python3", ["-B", "-I", join(PKG, "lib", "check_job.py"), join(d, "plan.json")], { encoding: "utf8", env });
+    return { p, res: existsSync(join(d, "result.json")) ? JSON.parse(readFileSync(join(d, "result.json"), "utf8")) : null }; };
+  const baseEnv = { PATH: `${CB}:/usr/bin:/bin`, HOME: CJ };
+  const onLogin = runCJ("login", baseEnv);
+  const inJob = runCJ("job", { ...baseEnv, SLURM_JOB_ID: "77" });
+  const route = (() => {
+    const states = [{ id: "apptainer", state: "configured", path: "/x/apptainer", note: "" }, { id: "ligpargen", state: "configured", note: "" }];
+    const result = { check_job: 1, ended: "2026-12-04T13:00:00", host: "n1", where: "job", job: { id: "5" },
+                     checks: [{ tool: "apptainer", from: "config", set: { "binaries.apptainer": "/x/apptainer" }, kind: "program", ok: false, exe: "/x/apptainer", why: "/x/apptainer does not exist or is not executable" }] };
+    const changes = CHK.applyChecks({ result, toolDefs: TOOLS.listTools(PKG), cfg: { binaries: { apptainer: "/x/apptainer" } }, states });
+    return { app: states[0], lig: states[1], changes };
+  })();
+  const wh = Object.fromEntries(["puma-login", "puma-compute", "linux-workstation", "pbs-login"].map(n =>
+    [n, CHK.checkWhere(JSON.parse(readFileSync(join(PKG, "test", "probe", "fixtures", n, "expected.json"), "utf8")))]));
+  check("A115", "lib/check_job.py never checks on a login node (a scheduler answers and no job runs: it stops before any check); inside a job it runs each kind of check: a program's version, a path not there, a failing check, a command not found, an import, a missing folder, LAMMPS's build with a style it lacks named with its package; a route through a program found broken breaks; init runs it here only where the jobs run here", () => {
+    assert(onLogin.p.status === 3 && onLogin.res?.refused && onLogin.res.checks.length === 0 && onLogin.res.probe === null, `login: exit ${onLogin.p.status} ${onLogin.p.stderr}`);
+    assert(inJob.p.status === 0 && inJob.res.where === "job" && inJob.res.job.id === "77", `job: exit ${inJob.p.status} ${inJob.p.stderr}`);
+    const by = Object.fromEntries(inJob.res.checks.map(c => [c.tool, c]));
+    assert(by["t-ok"].ok && by["t-ok"].version === "1.2.3" && by["t-ok"].exe === join(CB, "fakeprog"), `ok: ${JSON.stringify(by["t-ok"])}`);
+    assert(!by["t-absent"].ok && /\/no\/such\/prog does not exist or is not executable/.test(by["t-absent"].why), `absent: ${by["t-absent"].why}`);
+    assert(!by["t-fail"].ok && /printed no version \(exit 1\): it broke/.test(by["t-fail"].why), `fail: ${by["t-fail"].why}`);
+    assert(!by["t-none"].ok && /not found: no-such-cmd-p3e/.test(by["t-none"].why), `none: ${by["t-none"].why}`);
+    assert(by["t-imp"].ok && /json/.test(by["t-imp"].where ?? "") && !by["t-noimp"].ok && /the import fails: .*No module named/.test(by["t-noimp"].why), `imports: ${by["t-imp"].where} / ${by["t-noimp"].why}`);
+    assert(!by["t-files"].ok && /does not exist on this node: x\.dir = \/no\/such\/dir/.test(by["t-files"].why), `files: ${by["t-files"].why}`);
+    const l = by.lammps;
+    assert(l.version === "7 Feb 2024" && JSON.stringify(l.build.packages) === '["KSPACE","MANYBODY","MOLECULE"]' && l.build.styles.pair.includes("lj/cut/coul/long") &&
+           !l.ok && l.why === "its build lacks dihedral_style nharmonic (package EXTRA-MOLECULE)", `lammps: ${JSON.stringify({ v: l.version, b: l.build, why: l.why })}`);
+    assert(route.lig.state === "broken" && /its route needs apptainer \(broken\)/.test(route.lig.note) && route.app.state === "broken" && route.changes.length === 2,
+           `the route: ${JSON.stringify(route)}`);
+    assert(wh["puma-login"] === "job" && wh["puma-compute"] === "here" && wh["linux-workstation"] === "here" && wh["pbs-login"] === "none", `checkWhere: ${JSON.stringify(wh)}`);
+    return `on a stand-in login node (sbatch on PATH, no job): exit 3, no check run; in a job: ${inJob.res.checks.length} checks, each as expected; LAMMPS: 3 packages, ${Object.keys(l.build.styles).length} style kinds, nharmonic named as lacking (EXTRA-MOLECULE); ` +
+           `where: ${Object.entries(wh).map(([k, v]) => `${k} ${v}`).join(", ")}`;
+  });
+
+  // RDKit: the keys it is found through
+  const rdk = TOOLS.listTools(PKG).find(t => t.id === "rdkit");
+  const rdkMd = readFileSync(join(PKG, "tools", "rdkit.md"), "utf8");
+  const lw = JSON.parse(readFileSync(join(PKG, "test", "init", "linux-workstation", "questions.json"), "utf8"));
+  const pl = JSON.parse(readFileSync(join(PKG, "test", "init", "puma-login", "init.json"), "utf8"));
+  const stR = await STI.toolStates(PKG, {}, { env: { PATH: "" }, elsewhere: true });
+  check("A116", "RDKit names the keys it is found through (ligpargen.conda_env, ligpargen.conda_profile): tools/rdkit.md, init's question where it is not found, the fix of its state, and the recorded login node's init writes them from the conda environment found", () => {
+    assert(JSON.stringify(rdk.config) === '["ligpargen.conda_env","ligpargen.conda_profile"]', `config: ${JSON.stringify(rdk.config)}`);
+    assert(/\| `ligpargen\.conda_env` \|/.test(rdkMd) && /\| `ligpargen\.conda_profile` \|/.test(rdkMd), "tools/rdkit.md has no Config table of the two keys");
+    const k = INIT.keysOf(rdk);
+    assert(JSON.stringify((k.need ?? []).map(n => n.key).sort()) === '["ligpargen.conda_env","ligpargen.conda_profile"]', `keysOf: ${JSON.stringify(k)}`);
+    const q = (Array.isArray(lw) ? lw : lw.asked ?? []).find(a => a.id === "program:rdkit");
+    assert(q && q.options.includes("Type the paths") && q.options.includes("Leave unset"), `linux-workstation's rdkit question: ${JSON.stringify(q)}`);
+    assert(stateIn(stR, "rdkit").fix.config === "ligpargen.conda_env", `fix: ${JSON.stringify(stateIn(stR, "rdkit").fix)}`);
+    const keys = Object.values(pl.files)[0].keys;
+    assert(keys["ligpargen.conda_env"]?.value === "ligpargen" && /conda\.environments: ligpargen/.test(keys["ligpargen.conda_env"].source.facts[0]) &&
+           /etc\/profile\.d\/conda\.sh$/.test(keys["ligpargen.conda_profile"]?.value), "the puma login fixture does not write the two keys from the conda environment");
+    return "2 keys in tools/rdkit.md (front matter and Config table), asked as typed paths where RDKit is not found, its fix names ligpargen.conda_env; puma-login writes both from the ligpargen environment";
+  });
+
+  // the dry run, with the stand-in submitter
+  const skillsAll = scanSkills(PKG).skills;
+  const loadedAll = skillsAll.map(s => ({ name: s.name, pack: s.pack, field: s.field }));
+  const dryOf = async (slurm, tag) => {
+    setFake("intime", []);
+    const ag = join(T, `dry-${tag}`); mkdirSync(ag, { recursive: true });
+    const cfg = { runner: { mode: "slurm", slurm: { submitter: SUB, account: "acct-t", default_partition: "part-t", qos: "qos-t", request_walltime_h: 1.5, ...slurm } } };
+    try { return { d: await DRY.dryRun({ pkgRoot: PKG, agentDir: ag, cfg, loaded: loadedAll, env: { ...process.env, ...FENV } }), calls: calls(), ag }; } catch (e) { return { err: e }; }
+  };
+  const dOk = await dryOf({}, "ok"), dQos = await dryOf({ qos: "bad-qos" }, "qos"), dAcct = await dryOf({ account: "bad-acct" }, "acct");
+  const hdr = JSON.parse(readFileSync(join(PKG, "lib", "dryrun_headers.json"), "utf8")).skills;
+  const submits = skillsAll.filter(s => { let hit = false;
+    const walk = d => { for (const e of readdirSync(d, { withFileTypes: true })) { const p = join(d, e.name);
+      if (e.isDirectory()) { if (e.name !== "__pycache__" && e.name !== "tests") walk(p); }
+      else if (!hit && e.isFile() && statSync(p).size < 2e6) { const t = readFileSync(p, "latin1"); if (/#SBATCH|\bsbatch\b/.test(t)) hit = true; } } };
+    walk(s.dir); return hit; }).map(s => s.name);
+  check("A117", "the dry run: the settings (account, partition, qos, the default time, 1 core) and each job header the loaded skills render, each tried with sbatch --test-only; the skills whose header cannot be rendered without running them are named; a refusal names its key and changes nothing; every skill with a job header is in lib/dryrun_headers.json", () => {
+    for (const [k, x] of Object.entries({ dOk, dQos, dAcct })) assert(!x.err, `${k}: ${x.err?.stack}`);
+    const d = dOk.d;
+    assert(d.lines.length >= 1 && d.lines.every(l => l.ok) && /account acct-t, partition part-t, qos qos-t, time 01:30:00, 1 core/.test(d.lines[0].what), `lines: ${JSON.stringify(d.lines)}`);
+    const rendered = Object.entries(hdr).filter(([, e]) => e.render).map(([n]) => n), notR = Object.entries(hdr).filter(([, e]) => e.not).map(([n]) => n);
+    assert(rendered.every(n => d.lines.some(l => l.what.startsWith(`${n}'s job`))) && d.lines.length === rendered.length + 1, `rendered: ${d.lines.map(l => l.what)}`);
+    assert(JSON.stringify(d.named.map(n => n.skill).sort()) === JSON.stringify(notR.sort()) && d.named.every(n => n.why), `named: ${JSON.stringify(d.named)}`);
+    assert(dOk.calls.length === d.lines.length && dOk.calls.every(c => c.startsWith("--test-only")), `calls: ${JSON.stringify(dOk.calls)}`);
+    const scripts = readdirSync(d.dir).filter(f => f !== "config.json" && f !== "dryrun.json" && f !== "base.sh");
+    // the account, partition and qos reach each job, in its header or on the submitter's command line (dft-charges-v2's slurm_args)
+    assert(scripts.length === rendered.length && scripts.every(f => { const t = readFileSync(join(d.dir, f), "utf8"), c = dOk.calls.find(x => x.endsWith(join(d.dir, f))) ?? "";
+      return /^#SBATCH /m.test(t) && ["acct-t", "part-t"].some(v => t.includes(v) || c.includes(v)); }), `rendered scripts: ${scripts} / ${dOk.calls.join(" | ")}`);
+    assert(!dQos.d.lines[0].ok && dQos.d.lines[0].key === "runner.slurm.qos" && /Invalid qos specification/.test(dQos.d.lines[0].text), `qos: ${JSON.stringify(dQos.d.lines[0])}`);
+    assert(!dAcct.d.lines[0].ok && /^runner\.slurm\.account/.test(dAcct.d.lines[0].key), `account: ${JSON.stringify(dAcct.d.lines[0])}`);
+    assert(/refused \(sbatch: error: .*Invalid qos.*\)\. Change runner\.slurm\.qos/.test(DRY.describeDryRun(dQos.d)), "the refusal does not name its key");
+    assert(!existsSync(join(dQos.ag, "molagent.json")), "the dry run wrote a config");
+    const KR = [["Invalid qos specification", "runner.slurm.qos"], ["Invalid account or account/partition combination specified", "runner.slurm.account (or runner.slurm.default_partition)"],
+                ["Invalid account", "runner.slurm.account"], ["invalid partition specified: x", "runner.slurm.default_partition"],
+                ["Requested time limit is invalid (missing or exceeds some limit)", "runner.slurm.request_walltime_h"], ["Unable to contact slurm controller", null]];
+    for (const [msg, key] of KR) assert(DRY.keyOfRefusal(msg) === key, `keyOfRefusal(${msg}) = ${DRY.keyOfRefusal(msg)}`);
+    const out = submits.filter(n => !hdr[n]), stale = Object.keys(hdr).filter(n => !skillsAll.some(s => s.name === n));
+    assert(!out.length && !stale.length, `skills with a job header not in lib/dryrun_headers.json: ${out}; entries of no skill: ${stale}`);
+    return `${d.lines.length} requests accepted (the settings and ${rendered.length} rendered headers: ${rendered.join(", ")}), ${d.named.length} skills named; ${dOk.calls.length} calls, all --test-only; ` +
+           `a wrong qos refused naming runner.slurm.qos, a wrong account naming runner.slurm.account; ${submits.length} of ${skillsAll.length} skills have a job header or sbatch line, all in the table; ${KR.length} messages mapped`;
+  });
+
+  // the LAMMPS styles the skills use, and the evidence: a shell script without a scheduler line, a folder, LAMMPS inputs
+  const sty = CHK.skillStyles(PKG, skillsAll);
+  const EV = join(T, "ev"), SITE = join(EV, "site"), FOLD = join(EV, "mine");
+  put(join(SITE, "run_lmp.sh"), "#!/bin/bash\nmodule load lammps/7Feb2024\nsource ~/env.sh\nmpirun lmp_mpi -in in.x\n$LMP -in in.y\n");
+  put(join(SITE, "notes"), "module load gaussian\ng16 in.com\n");
+  put(join(SITE, "rules.md"), "# Our cluster\nNever run jobs on the login node.\nThe standard partition requires --qos=std.\nHave fun.\n");
+  put(join(FOLD, "sub", "job.slurm"), "#!/bin/bash\n#SBATCH -A acc-f\nsrun lmp -in in.melt\n");
+  put(join(FOLD, "in.melt"), "units real\natom_style full\npair_style lj/cut/coul/long 12.0\ndihedral_style nharmonic\nkspace_style pppm 1e-4\nimproper_style nosuch/style\n");
+  put(join(FOLD, "data.bin"), "\0\0binary");
+  put(join(FOLD, "a.xyz"), "1\nan atom\nC 0 0 0\n");
+  put(join(FOLD, ".hidden", "job.sh"), "#!/bin/bash\n#SBATCH -A hidden\n");
+  const evBefore = (() => { const out = []; const w = x => { for (const e of readdirSync(x, { withFileTypes: true })) { const p = join(x, e.name); out.push(`${p} ${statSync(p).mtimeMs}`); if (e.isDirectory()) w(p); } }; w(EV); return out.join("\n"); })();
+  const jsRun = args => { const p = spawnSync("python3", ["-B", "-I", join(PKG, "lib", "jobscripts.py"), "--json", "--tools", join(PKG, "tools"), ...args], { encoding: "utf8" });
+                          return { status: p.status, err: p.stderr, o: p.status === 0 ? JSON.parse(p.stdout) : null }; };
+  const jsSite = jsRun([SITE]), jsFold = jsRun(["--folder", FOLD]);
+  const evAfter = (() => { const out = []; const w = x => { for (const e of readdirSync(x, { withFileTypes: true })) { const p = join(x, e.name); out.push(`${p} ${statSync(p).mtimeMs}`); if (e.isDirectory()) w(p); } }; w(EV); return out.join("\n"); })();
+  check("A118", "the LAMMPS styles of the skills' scripts and templates are all in lib/lammps_styles.json with their package; the evidence reads a shell script without a scheduler line for its module, source and program lines, a folder the user names with the home scan's limits, and the styles of LAMMPS inputs; nothing changes", () => {
+    assert(!sty.unknown.length, `styles not in lib/lammps_styles.json: ${sty.unknown.slice(0, 5).map(u => `${u.file}:${u.line} ${u.text}`).join(" | ")}`);
+    assert(sty.styles.length > 0 && sty.styles.every(s => s.package && s.from.length), `styles: ${sty.styles.length}`);
+    assert(jsSite.status === 0 && jsFold.status === 0, `jobscripts: ${jsSite.err} ${jsFold.err}`);
+    const sh = jsSite.o.scripts.find(s => s.file.endsWith("run_lmp.sh"));
+    assert(sh && sh.kind === "shell" && sh.scheduler === null && sh.modules[0]?.names[0] === "lammps/7Feb2024" && sh.environment[0]?.source === "~/env.sh" &&
+           sh.programs[0]?.tool === "lammps" && sh.unread.some(u => u.line === 5 && /named by a variable/.test(u.why)), `run_lmp.sh: ${JSON.stringify(sh)}`);
+    assert(!jsSite.o.scripts.some(s => s.file.endsWith("/notes")), "a file without a #! line or a shell name was read as a script");
+    const f = jsFold.o;
+    assert(f.scripts.map(s => s.file.slice(FOLD.length + 1)).join() === "sub/job.slurm" && f.folders[0].depth === 4 && f.folders[0].max_kb === 256 && f.passed_over >= 1, `folder: ${JSON.stringify({ s: f.scripts.map(s => s.file), fo: f.folders, p: f.passed_over })}`);
+    const inp = f.lammps_inputs.find(i => i.file.endsWith("in.melt"));
+    assert(inp && inp.styles.map(s => `${s.command} ${s.name}`).join() === "atom_style full,pair_style lj/cut/coul/long,dihedral_style nharmonic,kspace_style pppm,improper_style nosuch/style", `input: ${JSON.stringify(inp)}`);
+    const merged = CHK.withInputStyles(PKG, [], f);
+    assert(merged.find(s => s.name === "nharmonic").package === "EXTRA-MOLECULE" && merged.find(s => s.name === "nosuch/style").package === null, `merged: ${JSON.stringify(merged)}`);
+    assert(evBefore === evAfter, "a file changed");
+    return `${sty.styles.length} styles in the skills, each with its package, none unknown; run_lmp.sh read as a shell script (module, source, lmp_mpi, $LMP unread), notes left; ` +
+           `the folder: 1 job script, ${f.passed_over} passed over, the hidden one skipped, in.melt's 5 styles (nharmonic: EXTRA-MOLECULE, an unknown one: no package); nothing changed`;
+  });
+
+  // the open items, the message, the pending file, the writer and the tool
+  const items = OI.openItems({ ev: jsSite.o, links: ["https://docs.example.org/hpc"], places: [{ tool: { name: "LAMMPS" }, skills: ["lammps-run"], keys: ["binaries.lammps_module"], offered: [{ label: "the module lammps/A" }, { label: "the module lammps/B" }] }] });
+  const text = OI.openItemsText(items);
+  const none = OI.openItems({ ev: { scripts: [], documents: [] } });
+  const hand = [];
+  let hoRuns = null, hoErr = null;
+  try {
+    const c = caseOf("puma-login");
+    hoRuns = { with: await FIX.runCase({ ...c, site: { "rules.md": "The standard partition requires --qos=std.\n" } }, { loadConfig, pkg: PKG, extra: { handOff: t => hand.push(t) } }),
+               none: await FIX.runCase(c, { loadConfig, pkg: PKG, extra: { handOff: t => hand.push(`none: ${t}`) } }) };
+  } catch (e) { hoErr = e; }
+  const PA = join(T, "pending");
+  OI.writePending(PA, "fresh text");
+  const fresh = OI.takePending(PA), gone = existsSync(OI.pendingPath(PA));
+  OI.writePending(PA, "old text", new Date(Date.now() - (OI.PENDING_MAX_S + 60) * 1000));
+  const stale = OI.takePending(PA);
+  const sendOf = async (reason, txt) => { const sent = []; const ag = join(T, `send-${reason}`); OI.writePending(ag, txt);
+    await startChecks({ sendMessage: (m, o) => sent.push({ m, o }) }, { reason }, { hasUI: false }, { pkgRoot: PKG, agentDir: ag, cfg: {}, probe: { tools: [] } });
+    await sleepMs(20); return { sent, left: existsSync(OI.pendingPath(ag)) }; };
+  const onReload = await sendOf("reload", text), onStart = await sendOf("startup", text);
+  // the writer, and the tool the extension registers
+  const W = join(T, "writer"), WF = put(join(W, "molagent.json"), '{\n  "runner": {\n    "slurm": { "account": "a1" }\n  }\n}\n');
+  const w0 = readFileSync(WF, "utf8");
+  const wArgs = (extra) => ({ agentDir: W, file: WF, key: "runner.slurm.qos", value: "std", question: "Which qos does the standard partition need?", answer: "std", source: "site/rules.md line 1", ...extra });
+  const wNo = await INIT.writeConfigValue(wArgs({ confirm: async () => false }));
+  const tNo = readFileSync(WF, "utf8");
+  const wBad = await INIT.writeConfigValue(wArgs({ confirm: async () => true, check: async () => [`${WF}: a test warning`] }));
+  const tBad = readFileSync(WF, "utf8"), bBad = existsSync(join(W, "molagent", "backups")) ? readdirSync(join(W, "molagent", "backups")) : [];
+  const wYes = await INIT.writeConfigValue(wArgs({ confirm: async () => true }));
+  const wBlock = await INIT.writeConfigValue(wArgs({ key: "runner.slurm.account.x", confirm: async () => true }));
+  const tools = {}, confirms = [];
+  const piT = new Proxy({ registerTool: t => { tools[t.name] = t; } }, { get: (t, k) => (k in t ? t[k] : () => {}) });
+  const TA = join(T, "toolagent"); put(join(TA, "molagent.json"), "{}\n");
+  registerInit(piT, PKG, TA);
+  const tool = tools.molagent_config_write;
+  const ctxT = { hasUI: true, cwd: TA, ui: { confirm: async (t, m) => { confirms.push(m); return true; } } };
+  const call = async p => (await tool.execute("id", p, null, null, ctxT)).content[0].text;
+  const tUnknown = tool ? await call({ key: "runner.slurm.nosuchkey", value: "x", question: "q", answer: "a" }) : null;
+  const tGood = tool ? await call({ key: "cluster.partitions.standard.max_walltime_h", value: "240", question: "How long may a job run on standard?", answer: "240 hours", source: "https://docs.example.org/hpc" }) : null;
+  const tNoUi = tool ? (await tool.execute("id", { key: "runner.slurm.qos", value: "x", question: "q", answer: "a" }, null, null, { hasUI: false })).content[0].text : null;
+  check("A119", "the open items (site documents with their rule lines, a link, job-script lines a program start depends on, a program in two places left unset) go to the model in one message that asks through ask_user_question and writes through molagent_config_write; no item, no message; after a reload the next session start sends it once; the tool writes through init's writer after a confirm (backup, init.json source) and refuses an unknown key", () => {
+    // site/notes has no #! line and no shell name: a document of the site, like rules.md
+    assert(JSON.stringify(items.map(i => i.kind)) === '["document","document","link","script-line","script-line","program-places"]', `items: ${items.map(i => `${i.kind} ${i.file}:${i.line ?? ""}`)}`);
+    assert(items[1].lines.map(l => l.line).join() === "2,3" && items[3].line === 5 && items[4].line === 3 && /source line before the program start at line 4/.test(items[4].why), `the items: ${JSON.stringify(items)}`);
+    assert(/ask_user_question/.test(text) && /molagent_config_write/.test(text) && /rules-standard/.test(text) && /Invent no value/.test(text) &&
+           /run_lmp\.sh line 5: the program is named by a variable/.test(text) && /Places found: the module lammps\/A; the module lammps\/B/.test(text), "the message");
+    assert(!none.length, `items from nothing: ${none.length}`);
+    assert(!hoErr, `init failed: ${hoErr?.stack}`);
+    assert(hand.length === 1 && !hand[0].startsWith("none:") && /rules\.md: a site document/.test(hand[0]) && /line 1: "The standard partition requires --qos=std\."/.test(hand[0]) &&
+           /Open items \(1\): .*rules\.md/.test(hoRuns.with.messages.at(-1).text) && !/Open items/.test(hoRuns.none.messages.at(-1).text), `hand-offs: ${hand.length}`);
+    assert(fresh === "fresh text" && !gone && stale === null, "the pending file");
+    assert(onReload.sent.length === 1 && onReload.sent[0].o?.triggerTurn === true && onReload.sent[0].m.content === text && !onReload.left && onStart.sent.length === 0 && !onStart.left,
+           `sent: ${onReload.sent.length} after the reload, ${onStart.sent.length} at a start`);
+    assert(wNo.status === "stopped" && tNo === w0 && wBad.status === "refused" && tBad === tNo && !bBad.length, `no / a warning: ${wNo.status} ${wBad.status} ${JSON.stringify(wBad)} backups ${bBad} ${tBad === tNo}`);
+    const tYes = readFileSync(WF, "utf8"), bk = readdirSync(join(W, "molagent", "backups"));
+    const rec = JSON.parse(readFileSync(join(W, "molagent", "init.json"), "utf8")).files[WF].keys["runner.slurm.qos"];
+    assert(wYes.status === "written" && JSON.parse(tYes).runner.slurm.qos === "std" && JSON.parse(tYes).runner.slurm.account === "a1" && bk.length === 1 && readFileSync(join(W, "molagent", "backups", bk[0]), "utf8") === tNo &&
+           rec.source.kind === "answer" && rec.source.question === "Which qos does the standard partition need?" && rec.source.found.text === "site/rules.md line 1", `yes: ${JSON.stringify(rec)}`);
+    assert(wBlock.status === "refused" && /runner\.slurm\.account is "a1", not an object/.test(wBlock.why), `blocked: ${JSON.stringify(wBlock)}`);
+    assert(tool && /is not a key of molagent\.json/.test(tUnknown) && /^Written: cluster\.partitions\.standard\.max_walltime_h = 240/.test(tGood) && confirms.length === 1 &&
+           /You answered "240 hours"/.test(confirms[0]) && JSON.parse(readFileSync(join(TA, "molagent.json"), "utf8")).cluster.partitions.standard.max_walltime_h === 240 && /needs a dialog/.test(tNoUi),
+           `the tool: ${tUnknown} / ${tGood} / ${tNoUi}`);
+    return `${items.length} items of 4 kinds (2 site documents with their rule lines), one message (${text.split("\n").length} lines) naming ask_user_question and molagent_config_write; nothing gives no item; init hands off once with a site document, never without; ` +
+           "the pending message sent once after the reload (triggerTurn), dropped at another start; the writer: No and a warning write nothing, yes writes with a backup and the answer as source; the tool refuses an unknown key and without a dialog";
+  });
+
+  rmSync(T, { recursive: true, force: true });
   if (savedCfg === undefined) delete process.env.MOLAGENT_CONFIG; else process.env.MOLAGENT_CONFIG = savedCfg;
 }
 
