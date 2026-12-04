@@ -1,10 +1,10 @@
 // lammps-run: one check per fixed problem of its scripts (the problem id is in each description).
 import { join } from "node:path";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync, chmodSync } from "node:fs";
-import { PKG, check, assert, run, report, tempDir } from "../lib.mjs";
+import { PKG, check, assert, run, report, tempDir, skillDir } from "../lib.mjs";
 
-const S = join(PKG, "skills", "lammps-run", "scripts");
-const WATER = join(PKG, "skills", "forcefield-opls", "data", "water");
+const S = join(skillDir("lammps-run"), "scripts");
+const WATER = join(skillDir("forcefield-opls"), "data", "water");
 // A folder with a molagent config (slurm, a partition), the shipped TIP4P water copied in as <name>, its settings beside.
 const setup = (tag, name, cfgExtra = {}) => {
   const dir = tempDir(`lr-${tag}`);
@@ -349,7 +349,7 @@ check("lammps-run-19", "6284: a data file that names its improper style after Im
   writeFileSync(cfg, JSON.stringify({ runner: { mode: "slurm", slurm: { default_partition: "p" } },
                                       lammps_defaults: { improper_style: "harmonic" } }));
   const env = { MOLAGENT_PKG_ROOT: PKG, MOLAGENT_EFFECTIVE_CONFIG: cfg, PYTHONDONTWRITEBYTECODE: "1" };
-  const src = join(PKG, "skills", "forcefield-opls", "examples", "outputs", "whole_vs_fragmented", "whole", "final.lmp");
+  const src = join(skillDir("forcefield-opls"), "examples", "outputs", "whole_vs_fragmented", "whole", "final.lmp");
   const text = readFileSync(src, "utf8");
   const style = (name, body, settings) => {
     const d = join(dir, name);
@@ -374,7 +374,7 @@ check("lammps-run-20", "43d0: a data file without the comment gets the improper_
   const cfg = join(dir, "molagent.json");
   writeFileSync(cfg, JSON.stringify({ runner: { mode: "slurm", slurm: { default_partition: "p" } } }));
   const env = { MOLAGENT_PKG_ROOT: PKG, MOLAGENT_EFFECTIVE_CONFIG: cfg, PYTHONDONTWRITEBYTECODE: "1" };
-  const ex = join(PKG, "skills", "forcefield-opls", "examples", "outputs");
+  const ex = join(skillDir("forcefield-opls"), "examples", "outputs");
   const bare = (p) => readFileSync(p, "utf8").replace(/^Improper Coeffs\s+#\s*\S+$/m, "Improper Coeffs");
   const style = (name, body) => {
     const d = join(dir, name);

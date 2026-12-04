@@ -3,9 +3,9 @@
 // counterpoise logs in the layout of Gaussian 16 (checks 4 to 7).
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { PKG, check, assert, run, tempDir, report } from "../lib.mjs";
+import { PKG, check, assert, run, tempDir, report, skillDir } from "../lib.mjs";
 
-const S = join(PKG, "skills", "gaussian-scan-analysis", "scripts", "scan_analysis.py");
+const S = join(skillDir("gaussian-scan-analysis"), "scripts", "scan_analysis.py");
 const tmp = tempDir("gaussian-scan-analysis");
 const atoms = [[6, 0, 0, 0], [6, 1.5, 0, 0], [6, 2.0, 1.4, 0], [6, 3.5, 1.4, 0.2]];
 const block = (dz) => ["                          Input orientation:", " ---------------------------------------------------------------------",

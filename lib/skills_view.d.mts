@@ -1,0 +1,8 @@
+// Types of skills_view.mjs, for the extension's TypeScript.
+export interface SkillEntry { name: string; dir: string; field: string; pack: string; requires: string[] }
+export interface ViewResult { viewDir: string; links: number; written: string[]; removed: string[]; foreign: string[] }
+export const PACKS: string;
+export function ownPackage(): string;
+export function listSkills(pkgRoot: string): SkillEntry[];
+export function viewDirFor(agentDir: string, pkgRoot: string): string;
+export function buildView(viewDir: string, pkgRoot: string): ViewResult;

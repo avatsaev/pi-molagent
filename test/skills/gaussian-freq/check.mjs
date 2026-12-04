@@ -3,9 +3,9 @@
 // orientation that differ (the molecule turned by 90 degrees), Optimization completed, Normal termination.
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { PKG, check, assert, run, tempDir, report } from "../lib.mjs";
+import { PKG, check, assert, run, tempDir, report, skillDir } from "../lib.mjs";
 
-const S = join(PKG, "skills", "gaussian-freq", "scripts", "freq_workflow.py");
+const S = join(skillDir("gaussian-freq"), "scripts", "freq_workflow.py");
 const tmp = tempDir("gaussian-freq");
 const given = [[8, 0, 0, 0.1173], [1, 0, 0.7572, -0.4692], [1, 0, -0.7572, -0.4692]];
 const turned = given.map(([z, x, y, w]) => [z, y, -x, w]);
@@ -96,11 +96,11 @@ try {
   });
   check("gaussian-freq-10", "c7fd: the checkpoint route's Gen/GenECP test is gaussian_input.has_gen_basis (a route word it calls Gen becomes ChkBasis), not the script's own '/gen' test", () => {
     // The building blocks' word-based test (wave 5) is put in place here, so the check shows the script asks them.
-    writeFileSync(join(tmp, "gen_driver.py"), ["import sys", `sys.path.insert(0, ${JSON.stringify(join(PKG, "skills", "gaussian-input-builder", "scripts"))})`,
+    writeFileSync(join(tmp, "gen_driver.py"), ["import sys", `sys.path.insert(0, ${JSON.stringify(join(skillDir("gaussian-input-builder"), "scripts"))})`,
       "import gaussian_input as gi", "w = lambda t: t.lower() in ('gen', 'genecp') or t.lower().endswith(('/gen', '/genecp'))",
       "gi.has_gen_basis = lambda route: any(w(t) for t in gi.split_route_tokens(route))",
       "gi.replace_basis_with_chkbasis = lambda toks: [('ChkBasis' if '/' not in t else t.split('/')[0] + '/ChkBasis') if w(t) else t for t in toks]",
-      `sys.path.insert(0, ${JSON.stringify(join(PKG, "skills", "gaussian-freq", "scripts"))})`, "import freq_workflow", "sys.exit(freq_workflow.main(sys.argv[1:]))", ""].join("\n"));
+      `sys.path.insert(0, ${JSON.stringify(join(skillDir("gaussian-freq"), "scripts"))})`, "import freq_workflow", "sys.exit(freq_workflow.main(sys.argv[1:]))", ""].join("\n"));
     com("genword.com", "#P B3LYP Gen Opt", "0 1", W3, ["O 0\n6-31G(d)\n****\nH 0\n6-31G\n****"]);
     const r = run("bash", ["-c", `cd "${tmp}" && python3 -B gen_driver.py "$@"`, "x", "--oldchk", "old.chk", "--template-input", "genword.com", "--output", "genword_freq.com", "--write"]);
     assert(r.code === 0, `exit ${r.code} ${r.err.trim()}`);

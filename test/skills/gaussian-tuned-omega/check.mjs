@@ -3,11 +3,11 @@
 // Made-up water files are written here: logs whose Input and Standard orientations differ (turned by 90 degrees
 // about z), a tuned frequency log with one imaginary mode of -150 cm^-1 given in the Standard frame, one with a real
 // 25 cm^-1 mode, a log without %mem/%nproc, a Z-matrix input and a tuned template.
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { PKG, check, assert, run, tempDir, report } from "../lib.mjs";
+import { PKG, check, assert, run, tempDir, report, skillDir } from "../lib.mjs";
 
-const S = join(PKG, "skills", "gaussian-tuned-omega", "scripts", "tuned_omega.py");
+const S = join(skillDir("gaussian-tuned-omega"), "scripts", "tuned_omega.py");
 const tmp = tempDir("gaussian-tuned-omega");
 const IOP = "IOP(3/107=0157300000) IOP(3/108=0157300000)";
 const given = [[8, 0, 0, 0.1173], [1, 0, 0.7572, -0.4692], [1, 0, -0.7572, -0.4692]];
@@ -43,7 +43,7 @@ try {
     const r = omega(["--stage", "tddft-command", "--tuned-freq-output", "w_freq.log", "--template-input", "wt.com"]);
     const cmd = command(r.out);
     const [py, script] = cmd.split(" ");
-    assert(r.code === 0 && py === "python3" && script === join(PKG, "skills", "gaussian-tddft", "scripts", "excited_state.py") && existsSync(script), `exit ${r.code}: ${cmd}`);
+    assert(r.code === 0 && py === "python3" && existsSync(script) && realpathSync(script) === realpathSync(join(skillDir("gaussian-tddft"), "scripts", "excited_state.py")), `exit ${r.code}: ${cmd}`);
     const help = run("python3", [script, "--help"]).out;
     const missing = (cmd.match(/--[a-z-]+/g) || []).filter((o) => !help.includes(o));
     assert(missing.length === 0 && !/2-4/.test(r.out + r.err), `options gaussian-tddft lacks: ${missing.join(" ")}; ${r.out.trim()}`);

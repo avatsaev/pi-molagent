@@ -4,9 +4,9 @@
 // about z), one imaginary mode of -150 cm^-1 given in the Standard frame.
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { PKG, check, assert, run, tempDir, report } from "../lib.mjs";
+import { PKG, check, assert, run, tempDir, report, skillDir } from "../lib.mjs";
 
-const S = join(PKG, "skills", "gaussian-fix-imag", "scripts", "fix_imaginary.py");
+const S = join(skillDir("gaussian-fix-imag"), "scripts", "fix_imaginary.py");
 const tmp = tempDir("gaussian-fix-imag");
 const given = [[8, 0, 0, 0.1173], [1, 0, 0.7572, -0.4692], [1, 0, -0.7572, -0.4692]];
 const turned = given.map(([z, x, y, w]) => [z, y, -x, w]);

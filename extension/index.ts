@@ -5,9 +5,11 @@
  *
  * Responsibilities
  * ────────────────
- * 1. resources_discover — add skills/ and prompts/ to pi's resource paths.
+ * 1. resources_discover — hand pi the folder of every skill of the package
+ *                         (packs/<field>/<pack>/<skill>, lib/skills_view.mjs).
  * 2. session_start      — load molagent.json, probe environment, write the
- *                         effective config to a tempfile, set env vars.
+ *                         effective config to a tempfile, build the skill view
+ *                         (MOLAGENT_SKILLS), set env vars.
  * 3. tool_call          — RULE #0 login-node budget (G5) and the G1-G4 guards.
  * 4. before_agent_start — inject a short context header so the LLM knows
  *                         which skills are ready and which slash commands exist;
@@ -16,7 +18,7 @@
  */
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { isToolCallEventType }  from "@earendil-works/pi-coding-agent";
+import { isToolCallEventType, getAgentDir } from "@earendil-works/pi-coding-agent";
 import { writeFileSync, mkdtempSync, existsSync, readFileSync } from "node:fs";
 import { join }   from "node:path";
 import { tmpdir } from "node:os";
@@ -30,7 +32,8 @@ import { buildContextBlock }  from "./context.js";
 import { evaluateGuards, isSubmission } from "./guards.js";
 import { loginGuardActive, judgeLoginCommand, budgetKillNote, BUDGET_MARK } from "./loginguard.js";
 import { runPreflight }      from "./preflight.js";
-import { getPkgRoot, getSkillsRoot } from "./paths.js";
+import { getPkgRoot, scriptSkill } from "./paths.js";
+import { listSkills, buildView, viewDirFor } from "../lib/skills_view.mjs";
 import { createJobWatch }    from "./jobwatch.js";
 import type { JobWatch }      from "./jobwatch.js";
 
@@ -38,19 +41,18 @@ import type { JobWatch }      from "./jobwatch.js";
 // A failing skill script is a problem worth keeping, so the result the model reads
 // says to log it while the details are at hand. Exit 10 is a NEED question, part of
 // normal work; skill-feedback and skill-standard fail as part of their own output.
-const SKILL_SCRIPT = /skills\/([a-z0-9-]+)\/scripts\//;
-
-function skillFailureNote(event: any, cmd: string, output: string) {
-  const m = SKILL_SCRIPT.exec(cmd);
-  if (!m || m[1] === "skill-feedback" || m[1] === "skill-standard") return undefined;
+// The skill is the first <name>/scripts/ of a known skill name, whatever path comes before it.
+function skillFailureNote(event: any, cmd: string, output: string, names: readonly string[]) {
+  const skill = scriptSkill(cmd, names);
+  if (!skill || skill === "skill-feedback" || skill === "skill-standard") return undefined;
   const code = /exited with code (\d+)/.exec(output)?.[1];
   if (code === "10" || !(event.isError || (code && code !== "0"))) return undefined;
   return {
     content: [...(event.content ?? []), {
       type: "text" as const,
-      text: `[molagent] a script of ${m[1]} failed. If the skill is at fault (not a NEED, ` +
-        `not a wrong input), log it now: python3 $MOLAGENT_PKG_ROOT/skills/skill-feedback/` +
-        `scripts/skill_feedback.py summary ${m[1]}, then seen or add (skill-feedback).`,
+      text: `[molagent] a script of ${skill} failed. If the skill is at fault (not a NEED, ` +
+        `not a wrong input), log it now: python3 $MOLAGENT_SKILLS/skill-feedback/` +
+        `scripts/skill_feedback.py summary ${skill}, then seen or add (skill-feedback).`,
     }],
   };
 }
@@ -60,6 +62,12 @@ function skillFailureNote(event: any, cmd: string, output: string) {
 export default function molagentExtension(pi: ExtensionAPI) {
 
   const pkgRoot = getPkgRoot();
+  // pi's agent folder: $PI_CODING_AGENT_DIR, else ~/.pi/agent
+  const agentDir = getAgentDir();
+  // every skill of the package, for the failure note's match
+  let skillNames: string[] = [];
+  try { skillNames = listSkills(pkgRoot).map(s => s.name); } catch { /* reported at session start */ }
+  let skillsView: string | null = null;
 
   // Session-scoped state (reset on every session_start)
   let sessionState: {
@@ -81,7 +89,7 @@ export default function molagentExtension(pi: ExtensionAPI) {
     // Reset state
     sessionState = null;
 
-    const { config: cfg, sourceFile, warnings, userConfig } = await loadConfig(ctx.cwd);
+    const { config: cfg, sourceFile, warnings, userConfig } = await loadConfig(ctx.cwd, agentDir);
 
     if (warnings.length > 0) {
       for (const w of warnings) ctx.ui.notify(`molagent: ${w}`, "error");
@@ -102,6 +110,25 @@ export default function molagentExtension(pi: ExtensionAPI) {
     // Publish env vars for shell/Python scripts
     process.env.MOLAGENT_EFFECTIVE_CONFIG = cfgPath;
     process.env.MOLAGENT_PKG_ROOT         = pkgRoot;
+
+    // The skill view: one link per skill, <view>/<name> -> its folder. Scripts find another skill
+    // through it ($MOLAGENT_SKILLS); a failure leaves MOLAGENT_SKILLS unset and the scripts fall
+    // back to their own package. It never stops the session.
+    skillsView = null;
+    try {
+      const view = viewDirFor(agentDir, pkgRoot);
+      const built = buildView(view, pkgRoot);
+      skillNames = listSkills(pkgRoot).map(s => s.name);
+      process.env.MOLAGENT_SKILLS = view;
+      skillsView = view;
+      if (built.foreign.length > 0) {
+        ctx.ui.notify(`molagent: ${view} holds entries that are no skill link, left alone: ${built.foreign.join(", ")}`, "warning");
+      }
+    } catch (e: any) {
+      delete process.env.MOLAGENT_SKILLS;
+      ctx.ui.notify(`molagent: the skill view could not be made (${e?.message ?? e}); scripts find other skills in their own package.`, "error");
+    }
+    if (probe.skillsError) ctx.ui.notify(`molagent: ${probe.skillsError}`, "error");
 
     // Handle MOLAGENT_PROFILE: read examples/about.<profile>.md so we can
     // append it to the system prompt in before_agent_start.
@@ -131,6 +158,18 @@ export default function molagentExtension(pi: ExtensionAPI) {
 
     // Footer status
     ctx.ui.setStatus("molagent", envSummary(probe, cfg));
+  });
+
+  // ── resources_discover ─────────────────────────────────────────────────────
+  // The folder of every skill of the package, one entry per skill (package.json lists no
+  // skills). Read from packs/ itself, so it does not depend on the view.
+  pi.on("resources_discover", async (_event, ctx) => {
+    try {
+      return { skillPaths: listSkills(pkgRoot).map(s => s.dir) };
+    } catch (e: any) {
+      if (ctx?.hasUI) ctx.ui.notify(`molagent: no skills loaded: ${e?.message ?? e}`, "error");
+      return {};
+    }
   });
 
   // ── tool_call — §3 correctness guards, then RULE #0 policy guard ──────────
@@ -167,7 +206,7 @@ export default function molagentExtension(pi: ExtensionAPI) {
           return { content: [...(event.content ?? []), { type: "text" as const, text: note }] };
         }
       }
-      return skillFailureNote(event, cmd, output);
+      return skillFailureNote(event, cmd, output, skillNames);
     } catch (e: any) {
       if (ctx.hasUI) ctx.ui.notify(`job watch hook failed: ${e?.message ?? e}`, "error");
     }
@@ -248,7 +287,7 @@ export default function molagentExtension(pi: ExtensionAPI) {
     // reach the model automatically. Everything a weak model needs in order to
     // act correctly must be in context BEFORE it acts; advertising a slash
     // command it will never invoke is not delivery.
-    const content = buildContextBlock(cfg, probe, pkgRoot, sourceFile, userConfig, _ctx?.cwd);
+    const content = buildContextBlock(cfg, probe, pkgRoot, sourceFile, userConfig, _ctx?.cwd, skillsView);
 
     // If MOLAGENT_PROFILE loaded a profile, append it to the system prompt
     // (parallel to AGENTS.md context — pi will not auto-discover .pi/about.md).
@@ -267,5 +306,5 @@ export default function molagentExtension(pi: ExtensionAPI) {
   });
 
   // ── Register commands ─────────────────────────────────────────────────────
-  registerCommands(pi, pkgRoot, getState);
+  registerCommands(pi, pkgRoot, getState, agentDir);
 }

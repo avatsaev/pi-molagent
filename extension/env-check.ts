@@ -15,6 +15,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import type { MolagentConfig } from "./config.js";
+import { listSkills } from "../lib/skills_view.mjs";
 
 export type SkillStatus = "ready" | "partial" | "blocked";
 
@@ -40,69 +41,8 @@ export interface EnvironmentProbe {
   slurmAvailable: boolean;
   agentsmdPath: string | null;
   probeTimestamp: number;
+  skillsError?: string;   // the package's skills could not be listed (listSkills)
 }
-
-// Binaries each skill needs (at minimum).
-// Keep these honest: a phantom dependency blocks a skill that would have run,
-// and a missing one lets it report ready and then die at submission time.
-const SKILL_REQUIREMENTS: Record<string, string[]> = {
-  // ── OPLS / LAMMPS workflow ────────────────────────────────────────────────
-  "structure-analyze":         [],
-  "polymer-builder":           [],
-  // OPLS: LigParGen/BOSS runs in apptainer, VMD perceives the topology.
-  // Without an entry here G2 finds no readiness record and treats it as ready
-  // (guards.ts), so a missing dependency would surface inside the scheduler job.
-  "forcefield-opls":           ["apptainer", "vmd"],
-  "solvent-pack":              ["lammps"],
-  // Relax and equilibrate. It needs LAMMPS and nothing else: a .mol2 is cleaned
-  // up with a field built from its own topology, so there is no LigParGen here.
-  "lammps-run":                ["lammps"],
-  "merge-data":                [],
-  "wrap-unwrap":               [],
-  "extract-molecules":         [],
-  // dft-charges-v2 DOES submit Gaussian, unlike the gaussian-* builders below.
-  // It is still declared with no binary dependency on purpose: Gaussian is
-  // reached inside the batch job via `module load <binaries.gaussian_module>`,
-  // so on a login/shell node (or any bastion that carries no module system)
-  // resolveBinary("g16") always fails and the skill would read NOT READY even
-  // though every job it submits runs fine. The real requirement is the config
-  // key binaries.gaussian_module, which the doctor checklist reports, not a
-  // binary this process can see on PATH.
-  "dft-charges-v2":            [],
-  // Gaussian is not listed for the same reason as dft-charges-v2 above: every
-  // scan stage reaches it inside the batch job via
-  // `module load <binaries.gaussian_module>`, so resolveBinary("g16") always
-  // fails on a login node and the skill read NOT READY on a cluster where the
-  // jobs run fine. lammps stays, since the replay stages need it resolved.
-  "dihedral-fit-pipeline":     ["lammps"],
-  "plot-standards":            [],
-  // Format conversion: the built-in pairs are stdlib; OpenBabel runs from
-  // ligpargen.conda_env, here within 30 s or else as a batch job; the script
-  // checks those keys itself.
-  "structure-convert":         [],
-  // Writing skills and logging their problems: stdlib python and git only.
-  "skill-standard":            [],
-  "skill-feedback":            [],
-  // ── Gaussian / quantum workflow (independent from above) ─────────────────
-  // All gaussian-* skills are pure input-builders / output-parsers; they do
-  // not execute Gaussian themselves, so no binary deps. The user is expected
-  // to submit the produced .gjf via their own SLURM/cluster setup.
-  "gaussian-structure-check":  [],
-  "gaussian-input-builder":    [],
-  "gaussian-sp":               [],
-  "gaussian-freq":             [],
-  "gaussian-fix-imag":         [],
-  "gaussian-tuned-omega":      [],
-  "gaussian-tddft":            [],
-  "gaussian-deltae":           [],
-  "gaussian-scan":             [],
-  "gaussian-parse-output":     [],
-  "gaussian-ir-raman":         [],
-  "gaussian-tddft-analysis":   [],
-  "gaussian-deltae-analysis":  [],
-  "gaussian-scan-analysis":    [],
-  "gaussian-adiabatic-ip-ea":  [],
-};
 
 // Skills whose scripts go through lib/resolve_ligpargen.sh, which hard-aborts
 // unless all four ligpargen.* config keys are set.
@@ -264,7 +204,21 @@ export async function probeEnvironment(
     .map(k => `ligpargen.${k}`);
 
   // Compute per-skill readiness
-  const skills: SkillReadiness[] = Object.entries(SKILL_REQUIREMENTS).map(
+  // The programs each skill needs are the ids of `requires` under `metadata` in its SKILL.md
+  // frontmatter, read through listSkills. Keep them honest: a phantom dependency blocks a skill that
+  // would have run, and a missing one lets it report ready and then die at submission time. A program
+  // reached only inside the batch job is no requirement: Gaussian, for one, is loaded there with
+  // `module load <binaries.gaussian_module>`, so resolveBinary("g16") always fails on a login node and a
+  // skill that submits Gaussian (dft-charges-v2, dihedral-fit-pipeline) would read NOT READY on a cluster
+  // where its jobs run fine; the doctor checklist reports binaries.gaussian_module instead.
+  let requirements: [string, string[]][] = [];
+  let skillsError: string | undefined;
+  try {
+    requirements = listSkills(pkgRoot).map(s => [s.name, s.requires]);
+  } catch (e) {
+    skillsError = (e as Error).message;
+  }
+  const skills: SkillReadiness[] = requirements.map(
     ([skill, deps]) => {
       const missing: string[] = [];
       const resolved: string[] = [];
@@ -294,6 +248,7 @@ export async function probeEnvironment(
     slurmAvailable: checkSlurm(),
     agentsmdPath:   findAgentsMd(pkgRoot),
     probeTimestamp: Date.now(),
+    ...(skillsError ? { skillsError } : {}),
   };
 }
 

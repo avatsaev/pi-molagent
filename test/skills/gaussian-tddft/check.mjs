@@ -3,9 +3,9 @@
 // %Mem, a frequency job with one imaginary mode), a .com with freeze flags, a Z-matrix .com, a .com without resources.
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { PKG, check, assert, run, tempDir, report } from "../lib.mjs";
+import { PKG, check, assert, run, tempDir, report, skillDir } from "../lib.mjs";
 
-const S = join(PKG, "skills", "gaussian-tddft", "scripts", "excited_state.py");
+const S = join(skillDir("gaussian-tddft"), "scripts", "excited_state.py");
 const tmp = tempDir("gaussian-tddft");
 const given = [[8, 0, 0, 0.1173], [1, 0, 0.7572, -0.4692], [1, 0, -0.7572, -0.4692]];
 const turned = given.map(([z, x, y, w]) => [z, y, -x, w]);

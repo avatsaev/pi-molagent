@@ -25,6 +25,7 @@ import { readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import type { MolagentConfig } from "./config.js";
 import type { EnvironmentProbe } from "./env-check.js";
+import { listSkills } from "../lib/skills_view.mjs";
 
 // The rules, the site facts and the skill list, carried on every turn. Acceptance
 // test A8 holds the block to this many lines.
@@ -131,7 +132,7 @@ function siteBlock(cfg: MolagentConfig, userCfg: Record<string, any>): string[] 
 }
 
 /** Part C — readiness, naming the exact key that blocks each skill. */
-function skillBlock(probe: EnvironmentProbe | null, skillsRoot: string): string[] {
+function skillBlock(probe: EnvironmentProbe | null, skillsView: string | null, pkgRoot: string): string[] {
   if (!probe) return ["SKILLS  environment not probed — run /molagent:doctor"];
   const ready   = probe.skills.filter(s => s.status === "ready").map(s => s.skill);
   const blocked = probe.skills.filter(s => s.status !== "ready");
@@ -142,7 +143,16 @@ function skillBlock(probe: EnvironmentProbe | null, skillsRoot: string): string[
   // is names only, so a model that has decided on one and wants to read it has
   // nowhere to go and falls back to `find /`, which walks the whole disk before
   // reaching an answer that was known all along.
-  out.push(`  each is ${skillsRoot}/<name-above>/SKILL.md — read it there, never search for it.`);
+  // The view's absolute path: the read tool does not expand $MOLAGENT_SKILLS.
+  if (skillsView) {
+    out.push(`  each is ${skillsView}/<name-above>/SKILL.md — read it there, never search for it.`);
+  } else {
+    // No view: name each ready skill's folder, since <field>/<pack> is not in its name.
+    let dirs = new Map<string, string>();
+    try { dirs = new Map(listSkills(pkgRoot).map(s => [s.name, s.dir])); } catch { /* the error is shown at session start */ }
+    out.push(`  each is <its folder below>/SKILL.md — read it there, never search for it (the skill view could not be made).`);
+    for (const name of ready) if (dirs.has(name)) out.push(`    ${name}: ${dirs.get(name)}`);
+  }
 
   // A bare name list is all the model has when a request arrives -- a skill's
   // own description is not read until it opens the file, which is after it has
@@ -220,6 +230,7 @@ export function buildContextBlock(
   configSource: string | null,
   userConfig: Record<string, unknown> = {},
   cwd?: string,
+  skillsView: string | null = null,
 ): string {
   const lines: string[] = [];
 
@@ -241,7 +252,7 @@ export function buildContextBlock(
   lines.push("  * = built-in default, NOT from this user's config. Verify before relying on it.");
 
   lines.push("");
-  lines.push(...skillBlock(probe, join(pkgRoot, "skills")));
+  lines.push(...skillBlock(probe, skillsView, pkgRoot));
 
   lines.push("");
   lines.push(...ASK_DIRECTIVE);

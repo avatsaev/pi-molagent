@@ -1,9 +1,9 @@
 // structure-convert: one check per fixed problem of its script (the problem id is in each description).
 import { writeFileSync, readFileSync, mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { PKG, check, assert, run, tempDir, report, fixture, readMol2 } from "../lib.mjs";
+import { PKG, check, assert, run, tempDir, report, fixture, readMol2, skillDir } from "../lib.mjs";
 
-const SCRIPTS = join(PKG, "skills", "structure-convert", "scripts");
+const SCRIPTS = join(skillDir("structure-convert"), "scripts");
 const CONVERT = join(SCRIPTS, "convert.py");
 const PS = fixture("ps.mol2");
 // No batch job may start from a check: without a config, any OpenBabel route stops with exit 4.

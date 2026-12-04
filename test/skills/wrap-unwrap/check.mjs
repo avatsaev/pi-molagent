@@ -1,9 +1,9 @@
 // wrap-unwrap: one check per fixed problem of its scripts (the problem id is in each description).
 import { writeFileSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { PKG, check, assert, run, tempDir, report } from "../lib.mjs";
+import { PKG, check, assert, run, tempDir, report, skillDir } from "../lib.mjs";
 
-const S = (f) => join(PKG, "skills", "wrap-unwrap", "scripts", f);
+const S = (f) => join(skillDir("wrap-unwrap"), "scripts", f);
 // -B: no __pycache__ is written into the package (-I ignores PYTHONDONTWRITEBYTECODE)
 const py = (args) => run("python3", ["-B", ...args]);
 const tmp = tempDir("wrap-unwrap");

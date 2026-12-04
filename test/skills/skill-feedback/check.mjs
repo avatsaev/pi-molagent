@@ -3,15 +3,15 @@ import { mkdirSync, writeFileSync, readFileSync, existsSync, readdirSync, rmSync
   chmodSync } from "node:fs";
 import { join } from "node:path";
 import { spawn } from "node:child_process";
-import { PKG, check, assert, run, tempDir, report } from "../lib.mjs";
+import { PKG, check, assert, run, tempDir, report, skillDir, skillNames } from "../lib.mjs";
 
-const SCRIPT = join(PKG, "skills", "skill-feedback", "scripts", "skill_feedback.py");
+const SCRIPT = join(skillDir("skill-feedback"), "scripts", "skill_feedback.py");
 const SK = "skill-feedback";
 const root = tempDir("feedback");
 const log = join(root, "log");
 const pkg = join(root, "pkg");
-mkdirSync(join(pkg, "skills", SK), { recursive: true });
-writeFileSync(join(pkg, "skills", SK, "SKILL.md"), "---\nname: skill-feedback\n---\n");
+mkdirSync(join(pkg, "packs", "core", "meta", SK), { recursive: true });
+writeFileSync(join(pkg, "packs", "core", "meta", SK, "SKILL.md"), "---\nname: skill-feedback\n---\n");
 writeFileSync(join(pkg, "package.json"), '{"version": "0.0.0"}');
 const git = (...a) => run("git", ["-C", pkg, "-c", "user.name=t", "-c", "user.email=t@t", ...a]);
 git("init", "-q"); git("add", "-A"); git("commit", "-qm", "base");
@@ -157,8 +157,8 @@ try {
     const mine = idOf(addIn(l, "A problem of this skill.").out);
     const other = idOf(fbIn(l, "add", "wrap-unwrap", "--type", "bug", "--problem", "A problem of another skill.",
       "--fix", "F.").out);
-    mkdirSync(join(pkg, "skills", "wrap-unwrap"), { recursive: true });
-    writeFileSync(join(pkg, "skills", "wrap-unwrap", "SKILL.md"), "---\nname: wrap-unwrap\n---\n");
+    mkdirSync(join(pkg, "packs", "building-analysis", "structures", "wrap-unwrap"), { recursive: true });
+    writeFileSync(join(pkg, "packs", "building-analysis", "structures", "wrap-unwrap", "SKILL.md"), "---\nname: wrap-unwrap\n---\n");
     writeFileSync(join(pkg, "FIXES.md"), readFileSync(join(pkg, "FIXES.md"), "utf8") +
       `| F-${other.slice(0, 8)}-abcd | ${other.slice(0, 4)}-${other.slice(4, 6)}-${other.slice(6, 8)} | wrap-unwrap | ${other} |  | c |\n`);
     git("add", "-A"); git("commit", "-qm", "fix of the other skill");
@@ -525,7 +525,7 @@ try {
       `exit ${r.code}: ${r.out}${r.err} lines ${JSON.stringify(lines)} records ${files}`);
   });
 
-  check("skill-feedback-37", "FIXES.md: fixed writes its row, with the skill, to the package's FIXES.md; the package holds FIXES.md and no skills/<skill>/fixes.md", () => {
+  check("skill-feedback-37", "FIXES.md: fixed writes its row, with the skill, to the package's FIXES.md; the package holds FIXES.md and no fixes.md in a skill's folder", () => {
     const l = logOf("c37");
     const id = idOf(addIn(l, "A row of FIXES.md.").out);
     const r = fbIn(l, "fixed", SK, "--change", "c37 change", "--ids", id, "--error", "c37 error", "--package", pkg);
@@ -533,14 +533,14 @@ try {
     const rows = (existsSync(join(pkg, "FIXES.md")) ? readFileSync(join(pkg, "FIXES.md"), "utf8") : "").split("\n")
       .filter(x => x.startsWith(`| ${fix} |`));
     assert(r.code === 0 && r.out.includes(`FILE=${join(pkg, "FIXES.md")}`) && rows.length === 1 &&
-      rows[0].endsWith(`| ${SK} | ${id} | c37 error | c37 change |`) && !existsSync(join(pkg, "skills", SK, "fixes.md")),
+      rows[0].endsWith(`| ${SK} | ${id} | c37 error | c37 change |`) && !existsSync(join(pkg, "packs", "core", "meta", SK, "fixes.md")),
       `exit ${r.code}: ${r.out}${r.err} rows ${rows}`);
     const real = existsSync(join(PKG, "FIXES.md")) ? readFileSync(join(PKG, "FIXES.md"), "utf8").split("\n") : [];
-    const perSkill = readdirSync(join(PKG, "skills")).filter(x => existsSync(join(PKG, "skills", x, "fixes.md")));
+    const perSkill = skillNames().filter(x => existsSync(join(skillDir(x), "fixes.md")));
     const bad = real.filter(x => x.startsWith("| F-") && x.split(/(?<!\\)\|/).length !== 8);
     assert(real.includes("| fix | date | skill | problem ids | error removed | change |") && perSkill.length === 0 &&
       bad.length === 0 && real.some(x => x.startsWith("| F-")), `package FIXES.md: ${real.length} lines, ` +
-      `rows with another cell count ${bad.length}; skills/<skill>/fixes.md in ${perSkill}`);
+      `rows with another cell count ${bad.length}; <skill>/fixes.md in ${perSkill}`);
   });
 
   check("skill-feedback-38", "sweep: an open problem whose id or error a FIXES.md row names, last seen on a version without the row, is closed as verified with the proof 'fixed by <fix> in the installed package' and moved to done/; one seen on a version with the row, or come back after it, stays open; summary sweeps too; SKILL.md runs sweep first", () => {
@@ -576,7 +576,7 @@ try {
     const m = fbIn(l, "summary", SK, "--package", pkg);
     assert(m.out.includes(`CLOSED ${viaSummary} | ${SK} | fixed by ${f3} in the installed package`) &&
       where(viaSummary, l).includes("/done/"), `summary: ${m.out}${m.err}`);
-    const steps = readFileSync(join(PKG, "skills", SK, "SKILL.md"), "utf8").split("\n## Steps")[1] || "";
+    const steps = readFileSync(join(skillDir(SK), "SKILL.md"), "utf8").split("\n## Steps")[1] || "";
     const first = (steps.match(/```bash\n([^`]*)```/) || [])[1] || "";
     assert(first.includes("skill_feedback.py sweep"), `the first command of Steps: ${first}`);
   });

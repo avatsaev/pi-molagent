@@ -18,8 +18,11 @@
 import { mkdtempSync, mkdirSync, copyFileSync, writeFileSync, readFileSync, readdirSync, cpSync, rmSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { execFileSync } from "node:child_process";
+// test/skills/lib.mjs builds a fresh view of this package in a temporary folder and sets
+// MOLAGENT_PKG_ROOT and MOLAGENT_SKILLS for every child, whatever the calling shell has set.
+import { skillDir, inPacks, VIEW } from "./skills/lib.mjs";
 
 const PKG = join(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -27,7 +30,8 @@ const PKG = join(dirname(fileURLToPath(import.meta.url)), "..");
 const MIRROR = mkdtempSync(join(tmpdir(), "molagent-acc-"));
 for (const f of readdirSync(join(PKG, "extension")).filter(f => f.endsWith(".ts"))) {
   const src = readFileSync(join(PKG, "extension", f), "utf8")
-    .replace(/from "\.\/([a-z-]+)\.js"/g, 'from "./$1.mts"');
+    .replace(/from "\.\/([a-z-]+)\.js"/g, 'from "./$1.mts"')
+    .replace(/from "\.\.\/lib\/skills_view\.mjs"/g, `from "${pathToFileURL(join(PKG, "lib", "skills_view.mjs")).href}"`);
   writeFileSync(join(MIRROR, f.replace(/\.ts$/, ".mts")), src);
 }
 cpSync(join(PKG, "node_modules"), join(MIRROR, "node_modules"), { recursive: true, dereference: false, force: true });
@@ -59,10 +63,11 @@ const assert = (cond, msg) => { if (!cond) throw new Error(msg); };
 /**
  * Write a config into a throwaway dir and load it from there.
  *
- * HOME is redirected for the duration: loadConfig's last candidate is
- * ~/.pi/agent/molagent.json, so on a machine that already has one, "no config"
- * scenarios would silently load the developer's real config and the test would
- * assert nothing. os.homedir() honours $HOME on POSIX.
+ * HOME is redirected for the duration, and the agent folder handed to loadConfig
+ * is one inside it: loadConfig's last candidate is <agent folder>/molagent.json,
+ * so with the developer's own folder "no config" scenarios would silently load
+ * their real config and the test would assert nothing. os.homedir() honours $HOME
+ * on POSIX, for the ~ expansion.
  */
 async function withConfig(obj) {
   const d = mkdtempSync(join(tmpdir(), "molagent-cfg-"));
@@ -70,7 +75,7 @@ async function withConfig(obj) {
   const realHome = process.env.HOME;
   process.env.HOME = mkdtempSync(join(tmpdir(), "molagent-home-"));
   try {
-    const r = await loadConfig(d);
+    const r = await loadConfig(d, join(process.env.HOME, ".pi", "agent"));
     return { ...r, dir: d };
   } finally {
     process.env.HOME = realHome;
@@ -88,7 +93,7 @@ const SLURM_CTX = cfg => ({ cfg, probe: null, preflightDone: true });
 
   check("A1", "no config: 09_run_pipeline.sh blocked and missing keys named", () => {
     const v = evaluateGuards(
-      `bash ${PKG}/skills/forcefield-opls/scripts/09_run_pipeline.sh in.mol2 /work`,
+      `bash ${skillDir("forcefield-opls")}/scripts/09_run_pipeline.sh in.mol2 /work`,
       { cfg: r.config, probe, preflightDone: true },
     );
     assert(v, "expected a block, got none");
@@ -101,7 +106,7 @@ const SLURM_CTX = cfg => ({ cfg, probe: null, preflightDone: true });
   });
 
   check("A1b", "no config: doctor gives a checklist with discovery hints", () => {
-    const rep = renderDoctorReport(r.config, probe, r.sourceFile, PKG, r.userConfig);
+    const rep = renderDoctorReport(r.config, probe, r.sourceFile, PKG, r.userConfig, mkdtempSync(join(tmpdir(), "molagent-agent-")));
     assert(rep.includes("No config file"), "doctor does not flag the absent config");
     assert(rep.includes("/molagent:init --global"), "doctor does not name the fix");
     assert(rep.includes("How to find it"), "checklist entries carry no discovery hint");
@@ -173,11 +178,11 @@ check("A3b", "G4 demands the ids come from the user and consults no detector", (
 check("A3c", "no head/tail detection survives anywhere in the package", () => {
   const out = execFileSync("bash", ["-lc",
     `cd ${PKG} && grep -rIl "detect_head_tail\\|head_atom\\|tail_atom\\|polymer_sites" ` +
-    `skills/structure-analyze skills/polymer-builder ` +
-    `skills/forcefield-opls extension 2>/dev/null || true`],
+    `${skillDir("structure-analyze")} ${skillDir("polymer-builder")} ` +
+    `${skillDir("forcefield-opls")} extension 2>/dev/null || true`],
     { encoding: "utf8" }).trim();
   assert(out === "", `head/tail detection still present in:\n${out}`);
-  assert(!existsSync(join(PKG, "skills/structure-analyze/scripts/detect_head_tail.py")),
+  assert(!existsSync(join(skillDir("structure-analyze"), "scripts/detect_head_tail.py")),
          "detect_head_tail.py still exists");
   return "no detector, no head_atom/tail_atom, no polymer_sites in the five skills or the extension";
 });
@@ -343,7 +348,7 @@ check("A6", "shipped site profile still produces a valid SLURM job script", () =
     writeFileSync(cfgFile, JSON.stringify(base));
     try {
       const out = execFileSync("bash", [
-        join(PKG, "skills", "forcefield-opls", "scripts", "parameterize.sh"),
+        join(skillDir("forcefield-opls"), "scripts", "parameterize.sh"),
         "--smiles", "CCO", "--molname", "a10", "--resname", "ETH",
         "--formats", "lammps", "--outdir", mkdtempSync(join(tmpdir(), "a10-")),
       ], { encoding: "utf8", timeout: 30000, stdio: ["ignore", "pipe", "pipe"],
@@ -403,7 +408,7 @@ check("A6", "shipped site profile still produces a valid SLURM job script", () =
 // ─────────────────────────────────────────────────────────────────────────────
 // A14-A18 — forcefield-opls: the single deterministic OPLS entry point
 // ─────────────────────────────────────────────────────────────────────────────
-const FFO = join(PKG, "skills/forcefield-opls");
+const FFO = skillDir("forcefield-opls");
 const FFS = join(FFO, "scripts");
 
 check("A14", "G4 covers forcefield-opls: partial polymer blocked, AS-IS allowed", () => {
@@ -453,7 +458,7 @@ check("A16", "plan is deterministic: same input twice gives byte-identical plan.
   const env = { ...process.env,
     MOLAGENT_PKG_ROOT: PKG,
     MOLAGENT_EFFECTIVE_CONFIG: join(cfgDir, "molagent.json") };
-  const input = join(PKG, "skills/forcefield-opls/examples/inputs/pm6.mol2");
+  const input = join(skillDir("forcefield-opls"), "examples/inputs/pm6.mol2");
   const runPlan = () => execFileSync("python3",
     [join(FFS, "opls_plan.py"), input, join(out, "d"), "--improper-style", "harmonic"],
     { env, encoding: "utf8" });
@@ -478,7 +483,7 @@ check("A16", "plan is deterministic: same input twice gives byte-identical plan.
 check("A17", "the verification gate passes known-good output and catches damage", () => {
   const d = mkdtempSync(join(tmpdir(), "molagent-ffo-ver-"));
   mkdirSync(join(d, "work"), { recursive: true });
-  const ref = join(PKG, "skills/forcefield-opls/examples/outputs/whole_vs_fragmented/whole/final.lmp");
+  const ref = join(skillDir("forcefield-opls"), "examples/outputs/whole_vs_fragmented/whole/final.lmp");
   const good = readFileSync(ref, "utf8");
   mkdirSync(join(d, ".job"), { recursive: true });
   writeFileSync(join(d, ".job", "plan.json"), JSON.stringify({ structure: { atoms: 158 } }));
@@ -517,11 +522,11 @@ check("A17", "the verification gate passes known-good output and catches damage"
 
 check("A18", "forcefield-opls is the only user-facing OPLS entry point", () => {
   const desc = f => {
-    const t = readFileSync(join(PKG, "skills", f, "SKILL.md"), "utf8");
+    const t = readFileSync(join(skillDir(f), "SKILL.md"), "utf8");
     return (t.match(/^description: (.*)$/m) || [])[1] || "";
   };
   for (const old of ["ligpargen-from-mol", "opls-pipeline"]) {
-    assert(!existsSync(join(PKG, "skills", old)), `${old} still exists; its scripts live in forcefield-opls`);
+    assert(inPacks(old).length === 0, `${old} still exists; its scripts live in forcefield-opls`);
   }
   const nu = desc("forcefield-opls");
   for (const phrase of ["OPLS-AA", "parameterize this molecule", "LigParGen"]) {
@@ -552,7 +557,7 @@ check("A19", "the improper style is cvff unless one is given; cvff and harmonic 
   const out = mkdtempSync(join(tmpdir(), "molagent-imp-out-"));
   const env = { ...process.env, MOLAGENT_PKG_ROOT: PKG,
                 MOLAGENT_EFFECTIVE_CONFIG: join(cfgDir, "molagent.json") };
-  const input = join(PKG, "skills/forcefield-opls/examples/inputs/pm6.mol2");
+  const input = join(skillDir("forcefield-opls"), "examples/inputs/pm6.mol2");
 
   // cvff unless the user names harmonic
   execFileSync("python3", [join(FFS, "opls_plan.py"), input, join(out, "d")], { env, encoding: "utf8" });
@@ -585,7 +590,7 @@ check("A20", "whole and fragmented routes produce the same force field", () => {
     assert(cw[k] === cf[k], `${k} type count differs: whole ${cw[k]} vs fragmented ${cf[k]}`);
 
   const out = execFileSync("python3",
-    [join(PKG, "skills/forcefield-opls/scripts/finish.py"), "bench",
+    [join(skillDir("forcefield-opls"), "scripts/finish.py"), "bench",
      "--whole", W, "--fragmented", F], { encoding: "utf8" });
   const m = out.match(/TOTAL_INSTANCE_MISMATCHES=(\d+)/);
   assert(m, "the comparator printed no total");
@@ -622,7 +627,7 @@ check("A22", "--force-fragment on a small molecule refuses instead of crashing",
   const out = mkdtempSync(join(tmpdir(), "molagent-ff-out-"));
   const env = { ...process.env, MOLAGENT_PKG_ROOT: PKG,
                 MOLAGENT_EFFECTIVE_CONFIG: join(cfgDir, "molagent.json") };
-  const input = join(PKG, "skills/forcefield-opls/examples/inputs/pm6.mol2");
+  const input = join(skillDir("forcefield-opls"), "examples/inputs/pm6.mol2");
   const run = extra => {
     try { return { rc: 0, out: execFileSync("python3",
       [join(FFS, "opls_plan.py"), input, join(out, extra.length ? "b" : "a"),
@@ -664,7 +669,7 @@ function runPlanRaw(env, argv) {
 check("A23", "a non-mol2 input must go through prep, and the prep must match it", () => {
   const { cfgDir, env } = ffEnv();
   const out = mkdtempSync(join(tmpdir(), "molagent-prep-"));
-  const mol2 = join(PKG, "skills/forcefield-opls/examples/inputs/pm6.mol2");
+  const mol2 = join(skillDir("forcefield-opls"), "examples/inputs/pm6.mol2");
   // a stand-in for a user's non-mol2 file
   const fake = join(out, "thing.pdb");
   writeFileSync(fake, "REMARK not really a pdb\nEND\n");
@@ -714,7 +719,7 @@ check("A24", "perceived bond orders are not used until the user confirms them", 
   writeFileSync(fake, "REMARK not really a pdb\nEND\n");
   mkdirSync(join(d, "prepared"), { recursive: true });
   const conv = join(d, "prepared", "input.converted.mol2");
-  writeFileSync(conv, readFileSync(join(PKG, "skills/forcefield-opls/examples/inputs/pm6.mol2"), "utf8"));
+  writeFileSync(conv, readFileSync(join(skillDir("forcefield-opls"), "examples/inputs/pm6.mol2"), "utf8"));
   const sha = execFileSync("python3", ["-c",
     "import hashlib,sys;print(hashlib.sha256(open(sys.argv[1],'rb').read()).hexdigest())",
     fake], { encoding: "utf8" }).trim();
@@ -745,7 +750,7 @@ check("A24", "perceived bond orders are not used until the user confirms them", 
 check("A25", "every bridge radius is scanned and the largest that passes is used", () => {
   const { cfgDir, env } = ffEnv();
   const out = mkdtempSync(join(tmpdir(), "molagent-rad-"));
-  const input = join(PKG, "skills/forcefield-opls/examples/inputs/SF-PDI2.mol2");
+  const input = join(skillDir("forcefield-opls"), "examples/inputs/SF-PDI2.mol2");
 
   let r = runPlanRaw(env, [input, join(out, "a"), "--improper-style", "harmonic"]);
   assert(r.rc === 0, `plan failed: ${r.out}`);
@@ -812,7 +817,7 @@ check("A26", "the config is staged into the outdir, not referenced where it live
   const out = mkdtempSync(join(tmpdir(), "molagent-stage-out-"));
   const env = { ...process.env, MOLAGENT_PKG_ROOT: PKG,
                 MOLAGENT_EFFECTIVE_CONFIG: join(cfgDir, "config.json") };
-  const input = join(PKG, "skills/forcefield-opls/examples/inputs/pm6.mol2");
+  const input = join(skillDir("forcefield-opls"), "examples/inputs/pm6.mol2");
 
   let r = sh(["plan", input, join(out, "d"), "--improper-style", "harmonic"], env);
   assert(r.rc === 0, `plan failed: ${r.out}`);
@@ -841,7 +846,7 @@ check("A27", "a node-local output directory is refused before anything is submit
   const cfgDir = ffCfg();
   const env = { ...process.env, MOLAGENT_PKG_ROOT: PKG,
                 MOLAGENT_EFFECTIVE_CONFIG: join(cfgDir, "config.json") };
-  const input = join(PKG, "skills/forcefield-opls/examples/inputs/pm6.mol2");
+  const input = join(skillDir("forcefield-opls"), "examples/inputs/pm6.mol2");
   const bad = join(tmpdir(), "molagent-nodelocal-test");
   mkdirSync(bad, { recursive: true });
   const r = sh(["prep", input, bad], env);
@@ -925,7 +930,7 @@ check("A31", "dry-run leaves a state the caller can act on", () => {
   const out = mkdtempSync(join(tmpdir(), "molagent-dry-"));
   const env = { ...process.env, MOLAGENT_PKG_ROOT: PKG,
                 MOLAGENT_EFFECTIVE_CONFIG: join(cfgDir, "config.json") };
-  const input = join(PKG, "skills/forcefield-opls/examples/inputs/pm6.mol2");
+  const input = join(skillDir("forcefield-opls"), "examples/inputs/pm6.mol2");
   sh(["plan", input, join(out, "d"), "--improper-style", "harmonic"], env);
   const r = sh(["run", join(out, "d")], env);
   assert(/STATE=DRY_RUN/.test(r.out), "dry-run does not report its own state");
@@ -964,7 +969,7 @@ check("A33", "the bridge radius can be pinned, for reproducing a run", () => {
   const out = mkdtempSync(join(tmpdir(), "molagent-pin-"));
   const env = { ...process.env, MOLAGENT_PKG_ROOT: PKG,
                 MOLAGENT_EFFECTIVE_CONFIG: join(cfgDir, "config.json") };
-  const input = join(PKG, "skills/forcefield-opls/examples/inputs/SF-PDI2.mol2");
+  const input = join(skillDir("forcefield-opls"), "examples/inputs/SF-PDI2.mol2");
   const run = (extra) => runPlanRaw(env, [input, join(out, extra.length ? "b" : "a"),
                                           "--improper-style", "harmonic", ...extra]);
 
@@ -1106,7 +1111,7 @@ check("A36", "a molecule no single bridge can cover is covered by several", () =
   // though no individual term needs them all: an angle needs two of the hub's
   // neighbours, never four. 08b_multibridge.py rebuilds those as several
   // smaller fragments.
-  const mb = join(PKG, "skills/forcefield-opls/scripts/ff_design.py");
+  const mb = join(skillDir("forcefield-opls"), "scripts/ff_design.py");
   assert(/^def multibridge_main\(/m.test(readFileSync(mb, "utf8")), "the multi-bridge pass is missing");
   const src = readFileSync(join(FFS, "opls_plan.py"), "utf8");
   assert(/_try_multibridge/.test(src), "opls_plan.py does not call it");
@@ -1130,7 +1135,7 @@ check("A36", "a molecule no single bridge can cover is covered by several", () =
 });
 
 check("A38", "lammps-run asks for CPUs and refuses invented dynamics", () => {
-  const LR = join(PKG, "skills/lammps-run/scripts");
+  const LR = join(skillDir("lammps-run"), "scripts");
   assert(existsSync(join(LR, "lammps.sh")), "the skill is missing");
   const cfgDir = mkdtempSync(join(tmpdir(), "molagent-lr-"));
   writeFileSync(join(cfgDir, "config.json"), JSON.stringify({
@@ -1139,7 +1144,7 @@ check("A38", "lammps-run asks for CPUs and refuses invented dynamics", () => {
   const out = mkdtempSync(join(tmpdir(), "molagent-lr-out-"));
   const env = { ...process.env, MOLAGENT_PKG_ROOT: PKG,
                 MOLAGENT_EFFECTIVE_CONFIG: join(cfgDir, "config.json") };
-  const mol2 = join(PKG, "skills/forcefield-opls/examples/inputs/pm6.mol2");
+  const mol2 = join(skillDir("forcefield-opls"), "examples/inputs/pm6.mol2");
   const run = (...a) => {
     try { return { rc: 0, out: execFileSync("python3", [join(LR, "plan.py"), ...a],
                                             { env, encoding: "utf8" }) }; }
@@ -1202,7 +1207,7 @@ check("A39", "a molecule with no impropers is not asked which improper style", (
   assert(pl.impropers === 0, `expected 0 impropers, got ${pl.impropers}`);
 
   // A molecule that does have impropers gets the default, cvff.
-  r = runPlanRaw(env, [join(PKG, "skills/forcefield-opls/examples/inputs/pm6.mol2"),
+  r = runPlanRaw(env, [join(skillDir("forcefield-opls"), "examples/inputs/pm6.mol2"),
                        join(out, "p")]);
   assert(r.rc === 0 && JSON.parse(readFileSync(join(out, "p", ".job", "plan.json"), "utf8")).improper_style === "cvff",
          "a molecule with impropers did not get cvff");
@@ -1378,7 +1383,7 @@ check("A43", "a system's own settings are used without being asked for", () => {
   const r = (() => {
     try {
       return { rc: 0, out: execFileSync("python3",
-        [join(PKG, "skills/lammps-run/scripts/plan.py"), join(out, "tip4p.data"),
+        [join(skillDir("lammps-run"), "scripts/plan.py"), join(out, "tip4p.data"),
          join(out, "run"), "--mode", "nvt", "--cpus", "1"],
         { env, encoding: "utf8" }) };
     } catch (e) { return { rc: e.status, out: (e.stdout || "") + (e.stderr || "") }; }
@@ -1408,7 +1413,7 @@ check("A44", "routing that the model gets wrong is in the injected block", () =>
   // The routing has to sit in the block that arrives before the prompt.
   const probe = { skills: [{ skill: "forcefield-opls", status: "ready" },
                            { skill: "lammps-run", status: "ready" }] };
-  const block = String(buildContextBlock({}, probe, "/tmp/molagent.json", "", {}));
+  const block = String(buildContextBlock({}, probe, "/tmp/molagent.json", "", {}, undefined, VIEW));
   const i = block.indexOf("SKILLS ready");
   assert(i !== -1, "no skill list in the injected block");
   const after = block.slice(i);

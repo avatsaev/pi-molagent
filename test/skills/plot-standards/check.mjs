@@ -6,9 +6,9 @@
 import { spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { PKG, check, assert, run, tempDir, report } from "../lib.mjs";
+import { PKG, check, assert, run, tempDir, report, skillDir } from "../lib.mjs";
 
-const SK = join(PKG, "skills", "plot-standards");
+const SK = skillDir("plot-standards");
 const HAVE = run("python3", ["-c", "import numpy, pandas, matplotlib"]).code === 0;
 const NO_PY = "python3 has no numpy, pandas or matplotlib";
 const SKIPPED = `skipped: ${NO_PY}`;

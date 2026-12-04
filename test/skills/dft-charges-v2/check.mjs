@@ -2,9 +2,9 @@
 // Fixtures: test/skills/fixtures/dft-charges-v2 (methanol and its renumbered copies, an ethane "polymer").
 import { copyFileSync, readFileSync, writeFileSync, existsSync, rmSync, chmodSync, mkdirSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { PKG, check, assert, run, tempDir, report, fixture } from "../lib.mjs";
+import { PKG, check, assert, run, tempDir, report, fixture, skillDir } from "../lib.mjs";
 
-const S = join(PKG, "skills", "dft-charges-v2", "scripts", "dft_charges.py");
+const S = join(skillDir("dft-charges-v2"), "scripts", "dft_charges.py");
 const tmp = tempDir("dft-charges-v2");
 for (const f of readdirSync(fixture("dft-charges-v2"))) copyFileSync(join(fixture("dft-charges-v2"), f), join(tmp, f));
 const T = (f) => join(tmp, f);

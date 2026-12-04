@@ -4,9 +4,9 @@
 // SCF Done, the optimization table, an archive entry, Normal termination.
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { PKG, check, assert, run, tempDir, report } from "../lib.mjs";
+import { PKG, check, assert, run, tempDir, report, skillDir } from "../lib.mjs";
 
-const S = join(PKG, "skills", "gaussian-tddft-analysis", "scripts", "tddft_analysis.py");
+const S = join(skillDir("gaussian-tddft-analysis"), "scripts", "tddft_analysis.py");
 const tmp = tempDir("gaussian-tddft-analysis");
 const HA_EV = 27.211386245988;
 const echo = (route) => {
