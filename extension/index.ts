@@ -186,8 +186,11 @@ export default function molagentExtension(pi: ExtensionAPI) {
 
   // ── resources_discover ─────────────────────────────────────────────────────
   // The folder of every skill of the package, one entry per skill (package.json lists no
-  // skills). Read from packs/ itself, so it does not depend on the view.
+  // skills). Read from packs/ itself, so it does not depend on the view. None under --no-skills.
   pi.on("resources_discover", async (_event, ctx) => {
+    // pi --no-skills (-ns) loads no skill it finds itself; these are found by the extension, so it
+    // leaves them out too. The event does not carry the flag; pi's command line does.
+    if (process.argv.slice(2).some(a => a === "--no-skills" || a === "-ns")) return {};
     try {
       const { skills, problems } = scanSkills(pkgRoot);
       for (const p of problems) tell(ctx, `molagent: skill left out: ${p}`);

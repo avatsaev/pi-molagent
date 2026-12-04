@@ -1662,6 +1662,28 @@ async function extSession(pkg, agentDir, { argv = null, env = {} } = {}) {
   for (const d of [pkg, agent, t1, t2]) rmSync(d, { recursive: true, force: true });
 }
 
+// ─────────────────────────────────────────────────────────────────────────────
+// A51 — pi --no-skills: the extension adds no skill either
+// ─────────────────────────────────────────────────────────────────────────────
+{
+  const pkg = extPackage([["a/b/good-one", "good-one"], ["a/b/other-one", "other-one"]]);
+  const agent = mkdtempSync(join(tmpdir(), "molagent-agent-"));
+  const found = {}; let err = null;
+  try {
+    for (const [tag, extra] of [["plain", []], ["--no-skills", ["--no-skills"]], ["-ns", ["-ns", "--mode", "rpc"]]]) {
+      const s = await extSession(pkg, agent, { argv: [process.argv[0], process.argv[1], ...extra] });
+      try { found[tag] = (await s.emit("resources_discover", { type: "resources_discover", cwd: pkg, reason: "startup" }))?.skillPaths?.length ?? 0; }
+      finally { s.restore(); }
+    }
+  } catch (e) { err = e; }
+  check("A51", "under pi --no-skills (-ns) resources_discover returns no skill; without it, every skill", () => {
+    assert(!err, `the extension failed: ${err?.message}`);
+    assert(found.plain === 2 && found["--no-skills"] === 0 && found["-ns"] === 0, `skills returned: ${JSON.stringify(found)}`);
+    return `plain 2, --no-skills 0, -ns 0`;
+  });
+  for (const d of [pkg, agent]) rmSync(d, { recursive: true, force: true });
+}
+
 // ─── report ──────────────────────────────────────────────────────────────────
 console.log("\nmolagent acceptance suite (§6)\n" + "─".repeat(72));
 for (const r of results) {
