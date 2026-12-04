@@ -43,11 +43,12 @@ export interface Higher { layer: string; file: string | null; value: unknown }
 export function writeConfigValue(o: {
   agentDir: string; file: string; key: string; value: unknown; question: string; answer: string; source?: string | null;
   confirm: (title: string, message: string) => Promise<boolean>; check?: (() => Promise<string[]>) | null; now?: Date;
-  meaning?: string | null; effective?: { value: unknown; layer: string | null; file: string | null } | null; higher?: Higher | null;
+  meaning?: string | null; effective?: { value: unknown; layer: string | null; file: string | null } | null; higher?: Higher | null; packageDefault?: unknown;
 }): Promise<{ status: "written" | "unchanged" | "stopped" | "refused"; why?: string; backup?: string | null; higher?: Higher | null }>;
 export const SHARED_KEYS: string[];
 export const GUARD_KEYS: Array<{ key: string; guard: string; dir: (a: unknown, b: unknown) => string | null }>;
 export const RUN_KEYS: RegExp[];
 export function guardEffects(key: string, old: unknown, value: unknown): Array<{ key: string; guard: string; dir: string; text: string }>;
 export function configChangeText(o: { file: string; key: string; value: unknown; meaning?: string | null;
-  effective?: { value: unknown; layer: string | null; file: string | null } | null; higher?: Higher | null; backups: string }): string;
+  effective?: { value: unknown; layer: string | null; file: string | null } | null; higher?: Higher | null; backups: string;
+  base?: { value: unknown; layer: string | null; file: string | null } | null }): string;

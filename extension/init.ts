@@ -23,7 +23,7 @@
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import { ConfigSchema, LAYER_ORDER, loadConfig, userConfigPath } from "./config.js";
+import { ConfigSchema, DEFAULTS, LAYER_ORDER, loadConfig, userConfigPath } from "./config.js";
 import { parseValue, runInit, writeConfigValue } from "../lib/init.mjs";
 import { unsafeKey } from "../lib/keys.mjs";
 
@@ -169,6 +169,7 @@ export function registerInit(pi: ExtensionAPI, pkgRoot: string, agentDir: string
       const r = await writeConfigValue({
         agentDir, file, key, value, question: String(params.question), answer: String(params.answer),
         source: params.source ? String(params.source) : null, meaning: node.description ?? null, effective, higher,
+        packageDefault: key.split(".").reduce((n: any, k: string) => (n && typeof n === "object" && Object.hasOwn(n, k) ? n[k] : undefined), DEFAULTS as any),
         confirm: (title: string, message: string) => ctx.ui.confirm(title, message),
         check: async () => (await loadConfig(cwd, agentDir)).warnings,
       });

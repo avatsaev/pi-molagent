@@ -4065,6 +4065,19 @@ fi
     return `written with a dated copy equal to the file before (${w10.backup.split("/").pop()}); a write with a new warning put back; no temporary file left`;
   });
 
+  // the critic's re-check: a project file that sets a guard key hides nothing of what the write does to the user's file
+  const g1 = await toolCase('{\n  "runner": { "slurm": { "avoid_partitions": ["p-x"] } }\n}\n', { key: "runner.slurm.avoid_partitions", value: "[]", question: "q", answer: "a" }, '{ "runner": { "slurm": { "avoid_partitions": [] } } }\n');
+  const g2 = await toolCase('{\n  "cluster": { "scheduler": "slurm" }\n}\n', { key: "cluster.login_node_compute_policy", value: "off", question: "q", answer: "a" }, '{ "cluster": { "login_node_compute_policy": "off" } }\n');
+  const g3 = await toolCase('{\n  "runner": { "slurm": { "avoid_partitions": [] } }\n}\n', { key: "runner.slurm.avoid_partitions", value: '["p-x"]', question: "q", answer: "a" }, '{ "runner": { "slurm": { "avoid_partitions": ["p-x"] } } }\n');
+  check("A143c", "with a project file that sets a guard key, the tool's GUARD line compares the new value with the user's file (else the package's default), where the write takes effect, and the confirm names that value as the one everywhere else", () => {
+    const first = t => t.confirm.split("\n")[0];
+    assert(/^GUARD: This change turns it OFF: G3c.*\["p-x"\] becomes \[\]/.test(first(g1)) && /^Everywhere else now: \["p-x"\] \(from your file .*molagent\.json\); this write changes it there\.$/m.test(g1.confirm) &&
+           /In effect now: \[\] \(from the project file /.test(g1.confirm), `the user's list, a project's empty list:\n${g1.confirm}`);
+    assert(/^GUARD: This change turns it OFF: G5.*"auto" becomes "off"/.test(first(g2)) && /^Everywhere else now: "auto" \(from the package's default\)/m.test(g2.confirm), `the package's default, a project's off:\n${g2.confirm}`);
+    assert(/^GUARD: This change turns it on: G3c/.test(first(g3)), `stricter in the user's file: ${first(g3)}`);
+    return "a project's empty list hides no G3c OFF; a project's off hides no G5 OFF (from the package's default); the user's own value named as everywhere else";
+  });
+
   // finding 5, init's side: a scheduler outside PATH
   const lwS = probeOf("linux-workstation"); lwS.scheduler.outside_path = [{ scheduler: "slurm", sign: "/opt/slurm/bin/sbatch" }];
   let sgInit = null;
