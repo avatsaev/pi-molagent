@@ -3,3 +3,7 @@ export function lastCheck(agentDir: string): { dir: string; stamp: string; plan:
 export function applyChecks(o: { result: unknown; toolDefs: unknown[]; cfg: unknown; states: any[] }): Array<{ id: string; before: any; after: any }>;
 export function changeText(c: { id: string; before: any; after: any }): string;
 export function markAnnounced(dir: string): void;
+export function schedulerSigns(probe: unknown): Array<{ scheduler: string; sign: string }>;
+export function probeCluster(probe: unknown): string | null;
+export function thisMachine(env?: NodeJS.ProcessEnv): { cluster: string | null; host: string | null };
+export function sameCluster(result: unknown, here: { cluster: string | null; host: string | null }): { same: boolean; why?: string };

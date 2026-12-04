@@ -12,6 +12,8 @@ import { Errors } from "typebox/value";
 import { readFileSync, existsSync } from "node:fs";
 import { resolve, join } from "node:path";
 import { homedir } from "node:os";
+import { unsafeKey } from "../lib/keys.mjs";
+import { isAvoided } from "../lib/partitions.mjs";
 
 // ─── Schema ───────────────────────────────────────────────────────────────────
 
@@ -383,6 +385,7 @@ function expandPathsDeep(node: unknown, home: string): unknown {
 function deepMerge(base: Record<string, unknown>, override: Record<string, unknown>): Record<string, unknown> {
   const result: Record<string, unknown> = { ...base };
   for (const [key, val] of Object.entries(override)) {
+    if (unsafeKey(key)) continue;   // __proto__, prototype, constructor: never a key of molagent.json (lib/keys.mjs)
     if (
       val !== null &&
       typeof val === "object" &&
@@ -563,16 +566,15 @@ function validateCrossFields(cfg: Record<string, any>, path: string): string[] {
     ));
   }
 
-  // A partition never to use cannot be the default or a fallback one.
-  const avoid: string[] = Array.isArray(slurm.avoid_partitions) ? slurm.avoid_partitions : [];
-  if (chosen && avoid.includes(chosen)) {
+  // A partition never to use cannot be the default or a fallback one (the rule: lib/partitions.mjs isAvoided).
+  if (chosen && isAvoided(cfg, chosen)) {
     out.push(at(
       `runner.slurm.default_partition "${chosen}" is also in runner.slurm.avoid_partitions, so every job ` +
       `without a partition of its own is blocked. Remove it from one of the two.`,
     ));
   }
   for (const f of Array.isArray(slurm.fallback_partitions) ? slurm.fallback_partitions : []) {
-    if (avoid.includes(f)) {
+    if (isAvoided(cfg, f)) {
       out.push(at(`runner.slurm.fallback_partitions names "${f}", which runner.slurm.avoid_partitions says never to use.`));
     }
   }
@@ -713,9 +715,10 @@ export async function loadConfig(cwd: string, agentDir: string): Promise<LoadRes
  * on that distinction, so it lives here rather than being reimplemented in each.
  */
 export function isConfigured(userCfg: Record<string, any>, path: string): boolean {
+  if (unsafeKey(path)) return false;
   let node: any = userCfg;
   for (const seg of path.split(".")) {
-    if (node == null || typeof node !== "object" || !(seg in node)) return false;
+    if (node == null || typeof node !== "object" || !Object.hasOwn(node, seg)) return false;
     node = node[seg];
   }
   return node !== undefined && node !== null && node !== "";

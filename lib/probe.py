@@ -42,7 +42,24 @@ ENV_KEYS = (
 # The job variables of every scheduler, from the one list of them (lib/job_env.json; G5 reads it too):
 # (scheduler, variable, the variable that must also be set or None).
 with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "job_env.json"), encoding="utf-8") as _fh:
-    JOB_VARS = tuple((j["scheduler"], j["var"], j.get("with")) for j in json.load(_fh)["job_vars"])
+    _JOB_ENV = json.load(_fh)
+    JOB_VARS = tuple((j["scheduler"], j["var"], j.get("with")) for j in _JOB_ENV["job_vars"])
+    SCHEDULER_SIGNS = tuple(_JOB_ENV.get("scheduler_signs") or ())
+
+
+def scheduler_signs(env):
+    """The signs of a scheduler that is not on PATH (lib/job_env.json scheduler_signs): a variable set, a file or
+    folder there, a glob that matches; [{scheduler, sign}] in the list's order."""
+    import glob as _glob
+    out = []
+    for e in SCHEDULER_SIGNS:
+        if e.get("env") and env.get(e["env"]):
+            out.append({"scheduler": e["scheduler"], "sign": "$%s=%s" % (e["env"], env[e["env"]])})
+        elif e.get("path") and os.path.exists(e["path"]):
+            out.append({"scheduler": e["scheduler"], "sign": e["path"]})
+        elif e.get("glob"):
+            out.extend({"scheduler": e["scheduler"], "sign": m} for m in sorted(_glob.glob(e["glob"]))[:3])
+    return out
 SCHED_COMMANDS = (
     "sbatch", "sinfo", "scontrol", "sacctmgr", "squeue",
     "qsub", "qstat", "pbsnodes", "qmgr", "qconf", "qhost",
@@ -1014,6 +1031,11 @@ class Probe:
         kind = d["kind"]
         if kind is None:
             d["kind"] = "none"
+            # a scheduler whose commands are not on PATH (a login profile adds them, pi started without it)
+            try:
+                d["outside_path"] = s.value("scheduler_signs", lambda: scheduler_signs(dict(os.environ)))
+            except NotRecorded:
+                d["outside_path"] = []
             d["_node_role"] = self.node_role(job, {"kind": None, "commands": cmds}, None)
             return d
         submit = {"slurm": "sbatch", "lsf": "bsub", "sge": "qsub", "pbs": "qsub", "htcondor": "condor_submit",
@@ -1407,6 +1429,8 @@ def summary(f):
             accts = sorted({a["account"] for a in sl.get("associations") or []})
             line += "; %d accounts (default %s), %d partitions, %d qos" % (
                 len(accts), sl.get("default_account"), len(sl.get("partitions") or []), len(sl.get("qos") or []))
+    elif sc.get("outside_path"):
+        line += "; a scheduler outside PATH: %s" % ", ".join("%s (%s)" % (x["sign"], x["scheduler"]) for x in sc["outside_path"])
     lines.append(line)
     m = f.get("modules") or {}
     found = "; ".join("%s: %s" % (k, ", ".join(v) if v else ("none" if v == [] else "not searched"))

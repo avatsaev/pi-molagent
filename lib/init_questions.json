@@ -36,7 +36,7 @@
       ],
       "default": "the answer given last time, else No",
       "writes": null,
-      "asked_when": "on a SLURM login node (the jobs run on other nodes), after the account, partition, qos and time questions and before the programs. Where the jobs run on this machine the same checks run here, without a question."
+      "asked_when": "on a SLURM login node (the jobs run on other nodes), after the account, partition, qos and time questions and before the programs, once the base settings passed sbatch --test-only (the scheduler's own sbatch). The job always names its partition: runner.slurm.default_partition, else the scheduler's default as the probe found it, never one of runner.slurm.avoid_partitions; with none allowed there is no job and init says why. Where the jobs run on this machine the same checks run here, without a question; where a scheduler is here but not on PATH, no check runs here."
     },
     {
       "id": "programs_now",
@@ -45,9 +45,9 @@
         "Later",
         "Now, one by one"
       ],
-      "default": "Later",
+      "default": "Later, always first",
       "writes": null,
-      "asked_when": "when a program the loaded skills need was not found (or only in a place in doubt), before the program questions. A program found in two or more places is a choice: asked whatever this answer is."
+      "asked_when": "when two or more programs the loaded skills need were not found (or only in a place in doubt), before the program questions; Later is first. One program not found gets its own question. A program found in two or more places is a choice: asked whatever this answer is."
     },
     {
       "id": "write",

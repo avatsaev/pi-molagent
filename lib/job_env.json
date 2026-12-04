@@ -1,5 +1,5 @@
 {
-  "about": "The environment variables that mean: this process runs inside a batch job, one per scheduler. The one list of them: lib/probe.py (the job fact) and extension/loginguard.ts (G5 is off inside a job) read it. \"with\": the variable counts only when this one is set too.",
+  "about": "The environment variables that mean: this process runs inside a batch job, one per scheduler. The one list of them: lib/probe.py (the job fact) and extension/loginguard.ts (G5 is off inside a job) read it. \"with\": the variable counts only when this one is set too. \"scheduler_signs\": the signs of a scheduler outside PATH (an environment variable, a file or folder, a glob), read by lib/probe.py (scheduler.outside_path, where no scheduler command is on PATH) and lib/check_job.py (it refuses to check outside a job on any sign).",
   "job_vars": [
     { "scheduler": "slurm",    "var": "SLURM_JOB_ID" },
     { "scheduler": "pbs",      "var": "PBS_JOBID" },
@@ -8,5 +8,30 @@
     { "scheduler": "htcondor", "var": "_CONDOR_JOB_AD" },
     { "scheduler": "flux",     "var": "FLUX_JOB_ID" },
     { "scheduler": "pjm",      "var": "PJM_JOBID" }
+  ],
+  "scheduler_signs": [
+    { "scheduler": "slurm", "env": "SLURM_CONF" },
+    { "scheduler": "slurm", "path": "/etc/slurm/slurm.conf" },
+    { "scheduler": "slurm", "glob": "/etc/slurm-*/slurm.conf" },
+    { "scheduler": "slurm", "path": "/etc/slurm-llnl" },
+    { "scheduler": "slurm", "path": "/usr/local/etc/slurm.conf" },
+    { "scheduler": "slurm", "path": "/opt/slurm/bin/sbatch" },
+    { "scheduler": "slurm", "path": "/usr/local/slurm/bin/sbatch" },
+    { "scheduler": "slurm", "path": "/usr/bin/sbatch" },
+    { "scheduler": "slurm", "path": "/usr/local/bin/sbatch" },
+    { "scheduler": "slurm", "path": "/run/slurm/conf/slurm.conf" },
+    { "scheduler": "slurm", "glob": "/var/spool/slurm*/conf-cache/slurm.conf" },
+    { "scheduler": "pbs", "env": "PBS_CONF_FILE" },
+    { "scheduler": "pbs", "path": "/etc/pbs.conf" },
+    { "scheduler": "pbs", "path": "/opt/pbs/bin/qsub" },
+    { "scheduler": "pbs", "path": "/usr/bin/qsub" },
+    { "scheduler": "lsf", "env": "LSF_ENVDIR" },
+    { "scheduler": "lsf", "env": "LSF_BINDIR" },
+    { "scheduler": "lsf", "path": "/etc/lsf.conf" },
+    { "scheduler": "lsf", "path": "/usr/bin/bsub" },
+    { "scheduler": "sge", "env": "SGE_ROOT" },
+    { "scheduler": "htcondor", "env": "CONDOR_CONFIG" },
+    { "scheduler": "htcondor", "path": "/etc/condor/condor_config" },
+    { "scheduler": "flux", "env": "FLUX_URI" }
   ]
 }

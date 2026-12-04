@@ -41,6 +41,7 @@ export function statusPath(agentDir: string): string;
 export function readStatus(agentDir: string): StatusFile | null;
 export function buildStatus(o: { pkgRoot: string; tools: ToolState[]; skills: SkillEntry[]; loaded?: string[] | null;
                                  work?: string[] | null; previous?: unknown; time?: string;
-                                 versions?: Record<string, { version: string; checked: string }> | null }): StatusFile;
+                                 versions?: Record<string, { version: string; checked: string }> | null;
+                                 lastCheck?: { date: string | null; cluster: string | null; used: boolean; why: string | null } | null }): StatusFile;
 export function writeStatus(agentDir: string, status: StatusFile): string;
 export function loadedByWork(pkgRoot: string, skills: SkillEntry[], work: string[] | null): string[] | null;

@@ -185,7 +185,8 @@ export default function molagentExtension(pi: ExtensionAPI) {
     // atomically (a reader sees the old file or the new one). It never stops the session.
     try {
       writeStatus(agentDir, buildStatus({ pkgRoot, tools: probe.tools, skills: scanSkills(pkgRoot).skills, loaded,
-                                          work: profile.profile?.work ?? null, previous: readStatus(agentDir) }));
+                                          work: profile.profile?.work ?? null, previous: readStatus(agentDir),
+                                          lastCheck: (probe as any).lastCheck ?? null }));
     } catch (e: any) {
       tell(ctx, `molagent: ${statusPath(agentDir)} could not be written (${e?.message ?? e}).`, "warning");
     }

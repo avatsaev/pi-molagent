@@ -26,6 +26,7 @@ import { join } from "node:path";
 import type { MolagentConfig, Source } from "./config.js";
 import type { EnvironmentProbe } from "./env-check.js";
 import { listSkills } from "../lib/skills_view.mjs";
+import { unsafeKey } from "../lib/keys.mjs";
 
 // The rules, the site facts and the skill list, carried on every turn. Acceptance
 // test A8 holds the block to this many lines.
@@ -77,9 +78,10 @@ function markOf(path: string, userCfg: Record<string, any>, src: ConfigSources |
 
 /** Was this dotted path present in the user's own file (not the defaults)? */
 function isSet(userCfg: Record<string, any>, path: string): boolean {
+  if (unsafeKey(path)) return false;
   let node: any = userCfg;
   for (const seg of path.split(".")) {
-    if (node == null || typeof node !== "object" || !(seg in node)) return false;
+    if (node == null || typeof node !== "object" || !Object.hasOwn(node, seg)) return false;
     node = node[seg];
   }
   return node !== undefined && node !== "";
@@ -169,7 +171,7 @@ function skillBlock(probe: EnvironmentProbe | null, skillsView: string | null, p
     out.push(`  not loaded, by the user's choice: the skills for ${loading.notLoaded.join(", ")} — /molagent:onboarding adds them.`);
   }
   if (blocked.length) {
-    out.push("  NOT ready — do not invoke these; report the missing key and ask the user:");
+    out.push("  NOT ready — do not invoke these; report the missing key and ask the user; a value the user gives is set only with the tool molagent_config_write, after the user's yes in its dialog:");
     // each program it waits for with its config key (tools/<id>.md), so the key the header asks for is there to report
     const key = new Map((probe?.tools ?? []).map(t => [t.id, t.fix?.config ?? null] as [string, string | null]));
     for (const s of blocked.slice(0, 6)) {

@@ -4,8 +4,8 @@
  * The session start's part of /molagent:init's check of the programs (lib/checkjob.mjs) and its open items
  * (lib/openitems.mjs), called from one line of extension/index.ts, after the probe and before status.json is written:
  *
- * 1. The last check (<agent folder>/molagent/checks/<stamp>/result.json) is folded into this session's program states,
- *    for the config as it is now: a place that passed its check where the jobs run is found, with its version, where
+ * 1. The last check (<agent folder>/molagent/checks/<stamp>/result.json) is folded into this session's program states
+ *    when it was made on this cluster (lib/checkjob.mjs sameCluster), for the config as it is now: a place that passed its check where the jobs run is found, with its version, where
  *    and the date; one that failed is broken, with the reason. status.json, the doctor and G2 then use it.
  * 2. A check job that ended after init (its result not yet said): the changes are said once, as a notice.
  * 3. After the reload that ends an init, its open items are handed to the model in one message (triggerTurn).
@@ -17,13 +17,27 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { listTools } from "../lib/tools.mjs";
 import { skillStates } from "../lib/status.mjs";
 import { scanSkills } from "../lib/skills_view.mjs";
-import { applyChecks, changeText, lastCheck, markAnnounced } from "../lib/checkjob.mjs";
+import { applyChecks, changeText, lastCheck, markAnnounced, sameCluster, thisMachine } from "../lib/checkjob.mjs";
 import { takePending } from "../lib/openitems.mjs";
 
-export async function startChecks(pi: ExtensionAPI, event: any, ctx: any, o: { pkgRoot: string; agentDir: string; cfg: any; probe: any }): Promise<void> {
+export async function startChecks(pi: ExtensionAPI, event: any, ctx: any,
+                                  o: { pkgRoot: string; agentDir: string; cfg: any; probe: any; here?: { cluster: string | null; host: string | null } }): Promise<void> {
   try {
     const last = lastCheck(o.agentDir);
-    if (last?.result && Array.isArray(o.probe?.tools)) {
+    // only a check of this cluster is folded in (the agent folder may be shared by several clusters); its date is
+    // kept for the doctor and status.json (probe.lastCheck); nothing expires
+    const sc = last?.result ? sameCluster(last.result, o.here ?? thisMachine()) : null;
+    if (last?.result && o.probe) {
+      o.probe.lastCheck = { date: last.result.ended ?? null, cluster: last.result.cluster ?? null, host: last.result.host ?? null,
+                            where: last.result.where ?? null, job: last.result.job?.id ?? last.jobId ?? null, used: Boolean(sc?.same),
+                            why: sc?.same ? null : sc?.why ?? null, dir: last.dir };
+    }
+    if (last?.result && sc && !sc.same) {
+      if (!last.announced) {
+        if (ctx?.hasUI) ctx.ui.notify(`molagent: the last check of the programs (${last.result.ended}) is not used here: ${sc.why}. /molagent:init on this cluster makes a new one.`, "info");
+        markAnnounced(last.dir);
+      }
+    } else if (last?.result && Array.isArray(o.probe?.tools)) {
       const changes = applyChecks({ result: last.result, toolDefs: listTools(o.pkgRoot), cfg: o.cfg ?? {}, states: o.probe.tools });
       if (changes.length) {
         // the skills' readiness from the new states (as env-check computes it)

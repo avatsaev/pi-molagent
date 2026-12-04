@@ -23,11 +23,13 @@
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import { ConfigSchema, loadConfig, userConfigPath } from "./config.js";
+import { ConfigSchema, LAYER_ORDER, loadConfig, userConfigPath } from "./config.js";
 import { parseValue, runInit, writeConfigValue } from "../lib/init.mjs";
+import { unsafeKey } from "../lib/keys.mjs";
 
 /** The schema node of a dotted key of molagent.json, or null when the schema has no such key. */
 export function schemaNode(key: string): any {
+  if (unsafeKey(key)) return null;
   let n: any = ConfigSchema;
   for (const k of key.split(".")) {
     if (!n) return null;
@@ -43,6 +45,7 @@ export function schemaNode(key: string): any {
 export const INIT_ARGS = ["--global", "--project"];
 
 export function registerInit(pi: ExtensionAPI, pkgRoot: string, agentDir: string): void {
+  let askToolOk = true;
   pi.registerCommand("molagent:init", {
     description: "Measure this machine, read your job scripts, find the programs; write molagent.json after a yes (--project: this folder's .pi/molagent.json)",
     getArgumentCompletions: (prefix: string) => {
@@ -82,6 +85,8 @@ export function registerInit(pi: ExtensionAPI, pkgRoot: string, agentDir: string
           say,
           env: process.env,
           reload: typeof ctx.reload === "function" ? () => ctx.reload() : null,
+          // the open items are asked through ask_user_question when a tool of that name is loaded, else in plain text
+          askTool: askToolOk && (() => { try { return pi.getAllTools().some((t: any) => t.name === "ask_user_question"); } catch { return false; } })(),
           // the open items, when the session does not reload first: one message that starts the model's turn
           handOff: (text: string) => {
             pi.sendMessage({ customType: "molagent-init-open", content: text, display: true }, { triggerTurn: true });
@@ -91,6 +96,40 @@ export function registerInit(pi: ExtensionAPI, pkgRoot: string, agentDir: string
         say(`molagent:init failed: ${e?.message ?? e}. Nothing more was written.`, "error");
       }
     },
+  });
+
+  // ask_user_question, for init's open items: pi itself has none, and another extension may give one (pi-studio's
+  // rpiv-ask-user-question). This select-based one is registered at the session start only when no tool of that name
+  // is loaded then (pi.getAllTools()): pi checks a clash of tool names only among the tools registered while the
+  // extensions load, so a tool registered at the session start never clashes; with another one there, that one is
+  // used. When it cannot be registered, init's open-item message asks in plain text instead.
+  pi.on("session_start", async () => {
+    try {
+      if (pi.getAllTools().some((t: any) => t.name === "ask_user_question")) return;
+      pi.registerTool({
+        name: "ask_user_question",
+        label: "Ask the user",
+        description: "Ask the user one question with 2 to 4 options in a dialog, and get the answer. The user may also " +
+          "type another answer. One question per call; ask the next after the answer.",
+        parameters: Type.Object({
+          question: Type.String({ description: "the question, with what was found first" }),
+          options: Type.Array(Type.String(), { minItems: 1, maxItems: 4, description: "the answers to pick from, 2 to 4" }),
+        }),
+        async execute(_id: string, params: any, _signal: any, _onUpdate: any, ctx: any) {
+          const text = (t: string) => ({ content: [{ type: "text" as const, text: t }], details: undefined });
+          if (!ctx?.hasUI) return text("No dialog here: ask the user this question in plain text, with its options numbered, and wait for the answer.");
+          const other = "Type another answer";
+          const options = [...(params.options ?? []).map(String).slice(0, 4), other];
+          const a = await ctx.ui.select(String(params.question), options);
+          if (a === undefined || a === null) return text("The user closed the question without an answer (Escape). Do not act on it.");
+          if (a !== other) return text(`The user answered: ${a}`);
+          const t = await ctx.ui.input(String(params.question), "");
+          if (t === undefined || t === null || String(t).trim() === "") return text("The user gave no answer. Do not act on it.");
+          return text(`The user answered (typed): ${String(t).trim()}`);
+        },
+      } as any);
+      askToolOk = true;
+    } catch { askToolOk = false; }
   });
 
   // A value of molagent.json the model asked the user about (init's open items): shown in a confirm, then written
@@ -112,19 +151,31 @@ export function registerInit(pi: ExtensionAPI, pkgRoot: string, agentDir: string
     async execute(_id: string, params: any, _signal: any, _onUpdate: any, ctx: any) {
       const text = (t: string) => ({ content: [{ type: "text" as const, text: t }], details: undefined });
       if (!ctx?.hasUI) return text("molagent_config_write needs a dialog for the user's yes; nothing was written. Tell the user the key and value to set.");
-      const node = schemaNode(String(params.key));
-      if (!node) return text(`${params.key} is not a key of molagent.json (extension/config.ts); nothing was written.`);
+      const key = String(params.key);
+      const bad = unsafeKey(key);
+      if (bad) return text(`${key} has the segment "${bad}", which molagent never writes; nothing was written.`);
+      const node = schemaNode(key);
+      if (!node) return text(`${key} is not a key of molagent.json (extension/config.ts); nothing was written.`);
       const value = parseValue(params.value);
       const file = userConfigPath(agentDir);
+      const cwd = ctx.cwd ?? process.cwd();
+      // the value in effect now and the layer it comes from (the layered loader); a higher layer keeps its value
+      const lc = await loadConfig(cwd, agentDir);
+      const effValue = key.split(".").reduce((n: any, k: string) => (n && typeof n === "object" && Object.hasOwn(n, k) ? n[k] : undefined), lc.config as any);
+      const srcs = Object.entries(lc.sources).filter(([k]) => k === key || k.startsWith(key + ".")).map(([, v]) => v);
+      const top = srcs.sort((x, y) => LAYER_ORDER.indexOf(y.layer) - LAYER_ORDER.indexOf(x.layer))[0] ?? null;
+      const effective = { value: effValue, layer: top?.layer ?? null, file: top?.file ?? null };
+      const higher = top && LAYER_ORDER.indexOf(top.layer) > LAYER_ORDER.indexOf("user") ? { layer: top.layer, file: top.file, value: effValue } : null;
       const r = await writeConfigValue({
-        agentDir, file, key: String(params.key), value, question: String(params.question), answer: String(params.answer),
-        source: params.source ? String(params.source) : null,
+        agentDir, file, key, value, question: String(params.question), answer: String(params.answer),
+        source: params.source ? String(params.source) : null, meaning: node.description ?? null, effective, higher,
         confirm: (title: string, message: string) => ctx.ui.confirm(title, message),
-        check: async () => (await loadConfig(ctx.cwd ?? process.cwd(), agentDir)).warnings.filter((w: string) => w.includes(file)),
+        check: async () => (await loadConfig(cwd, agentDir)).warnings,
       });
-      if (r.status === "written") return text(`Written: ${params.key} = ${JSON.stringify(value)} in ${file}${r.backup ? `; the file as it was is in ${r.backup}` : ""}. Run /reload to use it.`);
-      if (r.status === "unchanged") return text(`${params.key} is already ${JSON.stringify(value)}; nothing was written.`);
-      if (r.status === "stopped") return text(`The user said no in the dialog; ${params.key} was not written.`);
+      const stays = r.higher ? ` In this project the ${r.higher.layer} file ${r.higher.file} sets ${key} to ${JSON.stringify(r.higher.value)}, and that value stays in effect here.` : "";
+      if (r.status === "written") return text(`Written: ${key} = ${JSON.stringify(value)} in ${file}${r.backup ? `; the file as it was is in ${r.backup}` : ""}. Run /reload to use it.${stays}`);
+      if (r.status === "unchanged") return text(`${key} is already ${JSON.stringify(value)} in ${file}; nothing was written.${stays}`);
+      if (r.status === "stopped") return text(`The user said no in the dialog; ${key} was not written.`);
       return text(`Not written: ${r.why}.`);
     },
   } as any);

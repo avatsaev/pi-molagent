@@ -27,6 +27,7 @@ import type { MolagentConfig } from "./config.js";
 import type { EnvironmentProbe } from "./env-check.js";
 import { scriptSkill } from "./paths.js";
 import { SUBMIT_OPTIONS } from "../lib/submit_options.mjs";
+import { isAvoided } from "../lib/partitions.mjs";
 
 export interface GuardContext {
   cfg:           MolagentConfig;
@@ -636,7 +637,7 @@ function checkAvoidedPartition(cmd: string, ctx: GuardContext): GuardVerdict | n
   if (!/\b(sbatch|srun|salloc)\b/.test(cmd)) return null;
   const avoid = (ctx.cfg.runner?.slurm as any)?.avoid_partitions;
   if (!Array.isArray(avoid) || avoid.length === 0) return null;
-  const hit = submittedPartitions(cmd, ctx.cwd).find(p => avoid.includes(p.name));
+  const hit = submittedPartitions(cmd, ctx.cwd).find(p => isAvoided(ctx.cfg, p.name));
   if (!hit) return null;
   const dflt = (ctx.cfg.runner?.slurm as any)?.default_partition;
   return {

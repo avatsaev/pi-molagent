@@ -9,7 +9,9 @@ check of its tools/<id>.md for each place (the config, a module, a conda environ
 module or activating that environment; a file or folder a program's route needs; for a Python package, an import in
 each Python the skills use; for LAMMPS, also the packages and styles its build lists (its info command), compared with the
 styles the plan names. It writes only result.json (by rename) into the plan's folder, and never runs on a login node:
-where a scheduler answers and this process is not inside a job, it stops before any check.
+where there is any sign of a scheduler (a command on PATH, or lib/job_env.json's scheduler_signs: $SLURM_CONF,
+/etc/slurm/slurm.conf, /etc/slurm-*/slurm.conf, /etc/slurm-llnl, /opt/slurm/bin, /etc/pbs.conf, $LSF_ENVDIR, ...) and
+this process is not inside a job, it stops before any check. The plan's cluster and package go into the result.
 """
 
 import json
@@ -50,12 +52,31 @@ def inside_job(env):
     return None
 
 
-def on_login_node(env):
-    """A scheduler answers here and this process is not inside a job: the jobs run on other nodes."""
-    if inside_job(env):
-        return False
+def scheduler_signs(env):
+    """Each sign of a scheduler on this machine, on PATH or not: a scheduler command on PATH, then the signs of
+    lib/job_env.json's scheduler_signs (a variable set, a file or folder there, a glob that matches)."""
+    import glob as _glob
     path = env.get("PATH", "")
-    return any(shutil.which(c, path=path) for c in ("sbatch", "squeue", "qsub", "bsub"))
+    out = ["%s on PATH (%s)" % (c, shutil.which(c, path=path)) for c in ("sbatch", "squeue", "qsub", "bsub")
+           if shutil.which(c, path=path)]
+    with open(os.path.join(HERE, "job_env.json"), encoding="utf-8") as fh:
+        signs = json.load(fh).get("scheduler_signs") or []
+    for e in signs:
+        if e.get("env") and env.get(e["env"]):
+            out.append("$%s=%s" % (e["env"], env[e["env"]]))
+        elif e.get("path") and os.path.exists(e["path"]):
+            out.append(e["path"])
+        elif e.get("glob"):
+            out.extend(sorted(_glob.glob(e["glob"]))[:3])
+    return out
+
+
+def on_login_node(env):
+    """A sign of a scheduler here (on PATH or not) and this process is not inside a job: the jobs run on other
+    nodes. The signs, or [] when the checks may run here."""
+    if inside_job(env):
+        return []
+    return scheduler_signs(env)
 
 
 def q(s):
@@ -280,8 +301,13 @@ def main(argv):
     if kind:
         res["where"] = "job"
         res["job"] = {"scheduler": kind, "id": env.get("SLURM_JOB_ID") or env.get("PBS_JOBID") or env.get("LSB_JOBID")}
-    if on_login_node(env):
-        res["refused"] = "this is a login node (a scheduler answers and no job runs here): the checks run only in a job"
+    for k in ("cluster", "package"):
+        if k in plan:
+            res[k] = plan[k]
+    signs = on_login_node(env)
+    if signs:
+        res["refused"] = ("a scheduler is here (%s) and no job runs here: the checks run only in a job; start pi where "
+                          "the scheduler's commands are on PATH" % ", ".join(signs))
         res["ended"] = now()
         write(folder, res)
         sys.stderr.write("check_job.py: %s\n" % res["refused"])

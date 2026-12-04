@@ -22,6 +22,7 @@ import { probeEnvironment } from "./env-check.js";
 import type { PreflightResult } from "./preflight.js";
 import { listSkills } from "../lib/skills_view.mjs";
 import { keyHelp, neededBy, ROUTES } from "../lib/status.mjs";
+import { isAvoided } from "../lib/partitions.mjs";
 import type { ProfileState } from "./onboarding.js";
 import { workLabels } from "./onboarding.js";
 
@@ -168,6 +169,16 @@ export function renderDoctorReport(
     lines.push("");
   }
 
+  // a default partition that is also avoided (the rule: lib/partitions.mjs)
+  const dpart = (cfg.runner?.slurm as any)?.default_partition;
+  if (isAvoided(cfg, dpart)) {
+    lines.push("## ❌ Default partition avoided");
+    lines.push("");
+    lines.push(`runner.slurm.default_partition is \`${dpart}\`, and runner.slurm.avoid_partitions also lists it: no job of molagent goes there, ` +
+               "and a job without a partition of its own is blocked. Remove it from one of the two (`/molagent:init` asks the partition again).");
+    lines.push("");
+  }
+
   const leftOut = [...(probe.skillsError ? [probe.skillsError] : []), ...(probe.skillsProblems ?? [])];
   if (leftOut.length > 0) {
     lines.push("## Skills left out");
@@ -201,6 +212,12 @@ export function renderDoctorReport(
   lines.push(`**Jobs run:** ${probe.jobsElsewhere ? "on other nodes (this is a login node): a program the jobs start is checked inside a job (/molagent:init)" : "here"}`);
   lines.push(`**Rules injected from:** ${probe.agentsmdPath ? `✅ \`${probe.agentsmdPath}\`` : "❌ AGENTS.md not found at the package root — sessions lose RULE #0/#1/#2"}`);
   lines.push(`**RULE #0 policy:** ${cfg.cluster?.login_node_compute_policy ?? "auto"}`);
+  // the last check of the programs where the jobs run (/molagent:init): used only on the cluster it was made on
+  const lcheck = (probe as any).lastCheck;
+  if (lcheck) {
+    lines.push(`**Last check of the programs:** ${lcheck.date ?? "date not known"}${lcheck.cluster ? ` on ${lcheck.cluster}` : ""} — ` +
+               (lcheck.used ? "used here" : `not used here: ${lcheck.why}. Run \`/molagent:init\` on this cluster for a new one`));
+  }
   lines.push("");
 
   if (src) {
