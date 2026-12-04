@@ -1557,10 +1557,11 @@ function extPackage(skills) {
   return root;
 }
 const EXT_ENV = ["MOLAGENT_PKG_ROOT", "MOLAGENT_SKILLS", "MOLAGENT_EFFECTIVE_CONFIG", "PI_CODING_AGENT_DIR", "TMPDIR"];
-async function extSession(pkg, agentDir, { argv = null } = {}) {
+async function extSession(pkg, agentDir, { argv = null, env = {} } = {}) {
   const saved = Object.fromEntries(EXT_ENV.map(k => [k, process.env[k]]));
   const savedArgv = process.argv;
   process.env.PI_CODING_AGENT_DIR = agentDir;
+  Object.assign(process.env, env);
   if (argv) process.argv = argv;
   const restore = () => {
     for (const [k, v] of Object.entries(saved)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
@@ -1621,6 +1622,44 @@ async function extSession(pkg, agentDir, { argv = null } = {}) {
     return "probe: 3 skills, 2 messages; doctor: a 'Skills left out' section with both";
   });
   rmSync(pkg, { recursive: true, force: true }); rmSync(agent, { recursive: true, force: true });
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// A50 — no view in the agent folder: a temporary one; no view at all: the folder in the command
+// ─────────────────────────────────────────────────────────────────────────────
+{
+  const pkg = extPackage([["a/b/good-one", "good-one"], ["a/b/other-one", "other-one"]]);
+  const user = (await import("node:os")).userInfo().username;
+  const agent = mkdtempSync(join(tmpdir(), "molagent-agent-")); chmodSync(agent, 0o500);
+  const t1 = mkdtempSync(join(tmpdir(), "molagent-t1-")), t2 = mkdtempSync(join(tmpdir(), "molagent-t2-"));
+  mkdirSync(join(t2, `molagent-views-${user}`), { mode: 0o500 });
+  let a = null, b = null, cmdOut = null, err = null;
+  try {
+    const s1 = await extSession(pkg, agent, { env: { TMPDIR: t1 } });
+    a = { env: s1.env, notes: s1.notes }; s1.restore();
+    const s2 = await extSession(pkg, agent, { env: { TMPDIR: t2 } });
+    try {
+      const ev = { type: "tool_call", toolName: "bash", toolCallId: "a50",
+                   input: { command: 'ls $MOLAGENT_SKILLS/good-one/scripts "${MOLAGENT_SKILLS}/other-one/SKILL.md" $MOLAGENT_SKILLS/nope/x' } };
+      await s2.emit("tool_call", ev);
+      cmdOut = ev.input.command; b = { env: s2.env, notes: s2.notes };
+    } finally { s2.restore(); }
+  } catch (e) { err = e; }
+  check("A50", "a view the agent folder cannot hold goes to a temporary folder of the user; with neither, commands get each skill's folder", () => {
+    assert(!err, `the extension failed: ${err?.message}`);
+    const v = a.env.MOLAGENT_SKILLS ?? "";
+    assert(v.startsWith(join(t1, `molagent-views-${user}`) + "/") && existsSync(join(v, "good-one", "SKILL.md")),
+           `agent folder not writable: MOLAGENT_SKILLS=${v || "(unset)"}`);
+    assert(a.notes.some(n => /could not be made in the agent folder .*; it is in /.test(n)), `no notice: ${a.notes.join(" | ")}`);
+    assert(b.env.MOLAGENT_SKILLS === undefined, `both unwritable: MOLAGENT_SKILLS=${b.env.MOLAGENT_SKILLS}`);
+    assert(b.notes.some(n => /could not be made .*\$MOLAGENT_SKILLS\/<name> in a command is replaced by that skill's folder/.test(n)),
+           `no notice: ${b.notes.join(" | ")}`);
+    const want = `ls ${join(pkg, "packs", "a", "b", "good-one")}/scripts "${join(pkg, "packs", "a", "b", "other-one")}/SKILL.md" $MOLAGENT_SKILLS/nope/x`;
+    assert(cmdOut === want, `command: ${cmdOut}\n        want: ${want}`);
+    return "agent folder read-only: view in <tmp>/molagent-views-<user>/, said; both read-only: unset, said, $MOLAGENT_SKILLS/<name> and ${MOLAGENT_SKILLS}/<name> replaced, an unknown name left";
+  });
+  chmodSync(agent, 0o700); chmodSync(join(t2, `molagent-views-${user}`), 0o700);
+  for (const d of [pkg, agent, t1, t2]) rmSync(d, { recursive: true, force: true });
 }
 
 // ─── report ──────────────────────────────────────────────────────────────────

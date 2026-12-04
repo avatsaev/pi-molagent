@@ -40,3 +40,12 @@ export function scriptSkill(cmd: string, names: readonly string[]): string | nul
   const m = new RegExp(`(?<![A-Za-z0-9_-])(${alt})/scripts/`).exec(cmd);
   return m ? m[1] : null;
 }
+
+/**
+ * A command with each $MOLAGENT_SKILLS/<name> and ${MOLAGENT_SKILLS}/<name> of a known skill replaced
+ * by that skill's folder: what the shell would have read had the view been made.
+ */
+export function expandSkillsVar(cmd: string, dirs: ReadonlyMap<string, string>): string {
+  return cmd.replace(/\$(?:\{MOLAGENT_SKILLS\}|MOLAGENT_SKILLS)\/([a-z0-9][a-z0-9-]*)(?![a-z0-9-])/g,
+                     (all, name: string) => dirs.get(name) ?? all);
+}

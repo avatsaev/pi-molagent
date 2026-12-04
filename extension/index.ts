@@ -32,8 +32,8 @@ import { buildContextBlock }  from "./context.js";
 import { evaluateGuards, isSubmission } from "./guards.js";
 import { loginGuardActive, judgeLoginCommand, budgetKillNote, BUDGET_MARK } from "./loginguard.js";
 import { runPreflight }      from "./preflight.js";
-import { getPkgRoot, scriptSkill } from "./paths.js";
-import { listSkills, scanSkills, buildView, viewDirFor } from "../lib/skills_view.mjs";
+import { getPkgRoot, scriptSkill, expandSkillsVar } from "./paths.js";
+import { listSkills, scanSkills, ensureView } from "../lib/skills_view.mjs";
 import { createJobWatch }    from "./jobwatch.js";
 import type { JobWatch }      from "./jobwatch.js";
 
@@ -68,6 +68,8 @@ export default function molagentExtension(pi: ExtensionAPI) {
   let skillNames: string[] = [];
   try { skillNames = listSkills(pkgRoot).map(s => s.name); } catch { /* reported at session start */ }
   let skillsView: string | null = null;
+  // with no view: each skill's folder, put in place of $MOLAGENT_SKILLS/<name> in bash commands
+  let skillDirs = new Map<string, string>();
   // Messages already shown this process: the view, the probe and resources_discover read the same
   // skills, so a SKILL.md left out is said once.
   const told = new Set<string>();
@@ -121,22 +123,33 @@ export default function molagentExtension(pi: ExtensionAPI) {
     process.env.MOLAGENT_PKG_ROOT         = pkgRoot;
 
     // The skill view: one link per skill, <view>/<name> -> its folder. Scripts find another skill
-    // through it ($MOLAGENT_SKILLS); a failure leaves MOLAGENT_SKILLS unset and the scripts fall
-    // back to their own package. It never stops the session.
+    // through it ($MOLAGENT_SKILLS). It goes in the agent folder, else in a temporary folder of this
+    // user; with neither, MOLAGENT_SKILLS stays unset, the scripts use their own package, and the
+    // tool_call hook puts each skill's folder in place of $MOLAGENT_SKILLS/<name>. It never stops the session.
     skillsView = null;
+    skillDirs = new Map();
     try {
-      const view = viewDirFor(agentDir, pkgRoot);
-      const built = buildView(view, pkgRoot);
+      const r = ensureView(agentDir, pkgRoot);
       skillNames = listSkills(pkgRoot).map(s => s.name);
-      process.env.MOLAGENT_SKILLS = view;
-      skillsView = view;
-      for (const p of built.problems) tell(ctx, `molagent: skill left out: ${p}`);
-      if (built.foreign.length > 0) {
-        ctx.ui.notify(`molagent: ${view} holds entries that are no skill link, left alone: ${built.foreign.join(", ")}`, "warning");
+      if (r.view && r.built) {
+        process.env.MOLAGENT_SKILLS = r.view;
+        skillsView = r.view;
+        for (const p of r.built.problems) tell(ctx, `molagent: skill left out: ${p}`);
+        if (r.place === "temp") {
+          tell(ctx, `molagent: the skill view could not be made in the agent folder (${r.errors.join("; ")}); it is in ${r.view} instead.`, "warning");
+        }
+        if (r.built.foreign.length > 0) {
+          tell(ctx, `molagent: ${r.view} holds entries that are no skill link, left alone: ${r.built.foreign.join(", ")}`, "warning");
+        }
+      } else {
+        delete process.env.MOLAGENT_SKILLS;
+        skillDirs = new Map(listSkills(pkgRoot).map(s => [s.name, s.dir] as [string, string]));
+        tell(ctx, `molagent: the skill view could not be made (${r.errors.join("; ")}); scripts find other skills in ` +
+                  `their own package, and $MOLAGENT_SKILLS/<name> in a command is replaced by that skill's folder.`);
       }
     } catch (e: any) {
       delete process.env.MOLAGENT_SKILLS;
-      ctx.ui.notify(`molagent: the skill view could not be made (${e?.message ?? e}); scripts find other skills in their own package.`, "error");
+      tell(ctx, `molagent: the skill view could not be made (${e?.message ?? e}); scripts find other skills in their own package.`);
     }
     if (probe.skillsError) tell(ctx, `molagent: ${probe.skillsError}`);
     for (const p of probe.skillsProblems ?? []) tell(ctx, `molagent: skill left out: ${p}`);
@@ -230,6 +243,7 @@ export default function molagentExtension(pi: ExtensionAPI) {
     // background is still run on the login node).
     if ((event as any).toolName === "bg_start") {
       const input = (event as any).input ?? {};
+      if (!skillsView && skillDirs.size && typeof input.command === "string") input.command = expandSkillsVar(input.command, skillDirs);
       if (!sessionState || !loginGuardActive(sessionState.cfg)) return;
       const v = judgeLoginCommand(String(input.command ?? ""), sessionState.cfg);
       if (v.block) return { block: true, reason: v.reason };
@@ -239,6 +253,9 @@ export default function molagentExtension(pi: ExtensionAPI) {
 
     if (!isToolCallEventType("bash", event)) return;
 
+    if (!skillsView && skillDirs.size && event.input.command) {
+      event.input.command = expandSkillsVar(event.input.command, skillDirs);
+    }
     const cmd = event.input.command ?? "";
 
       // The allocation check, run once per session before the first

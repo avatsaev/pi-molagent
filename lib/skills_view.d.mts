@@ -7,3 +7,5 @@ export function scanSkills(pkgRoot: string): { skills: SkillEntry[]; problems: s
 export function listSkills(pkgRoot: string): SkillEntry[];
 export function viewDirFor(agentDir: string, pkgRoot: string): string;
 export function buildView(viewDir: string, pkgRoot: string): ViewResult;
+export function tempViewDir(agentDir: string, pkgRoot: string): string;
+export function ensureView(agentDir: string, pkgRoot: string): { view: string | null; place: "agent" | "temp" | null; built: ViewResult | null; errors: string[] };
