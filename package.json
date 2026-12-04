@@ -23,6 +23,7 @@
   "files": [
     "extension/",
     "packs/",
+    "tools/",
     "lib/",
     "steering/",
     "prompts/",
