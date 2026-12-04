@@ -1443,7 +1443,8 @@ def summary(f):
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(prog="probe.py", description="Measure this machine for molagent init.")
+    ap = argparse.ArgumentParser(prog="probe.py", description="Measure this machine for molagent init.",
+                                 allow_abbrev=False)
     ap.add_argument("--json", action="store_true", help="print the facts as JSON")
     ap.add_argument("--record", metavar="DIR", help="also save each command's output and each file read into DIR")
     ap.add_argument("--replay", metavar="DIR", help="compute the facts from a record folder; run nothing")
