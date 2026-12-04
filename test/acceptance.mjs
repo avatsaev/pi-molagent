@@ -4040,6 +4040,31 @@ fi
            `an old warning does not roll back, a wrong type does; ${gk.length} guard keys in the table; the model's words never in the confirm, kept in init.json as kind model`;
   });
 
+  // finding 10: molagent_config_write's writer uses init's backupFile and writeAtomic
+  const W10 = join(T, "write10"), W10f = join(W10, "molagent.json"), raw10 = '{\n  "runner": { "slurm": { "account": "a1" } }\n}\n';
+  put(W10f, raw10);
+  let w10 = null, w10b = null;
+  try {
+    w10 = await INIT.writeConfigValue({ agentDir: W10, file: W10f, key: "runner.slurm.qos", value: "std", question: "Which qos?", answer: "std", confirm: async () => true, check: async () => [] });
+    const mid = readFileSync(W10f, "utf8");
+    let n = 0;
+    w10b = await INIT.writeConfigValue({ agentDir: W10, file: W10f, key: "runner.slurm.qos", value: "other", question: "Which qos?", answer: "other", confirm: async () => true,
+                                        check: async () => (n++ ? ["a new warning"] : []) });
+    w10b.mid = mid;
+  } catch (e) { w10 = { err: e }; }
+  check("A143b", "molagent_config_write's writer copies the file first with init's backupFile (the copy checked against the file before, as init's own write is) and writes through writeAtomic (a temporary file renamed into place); a rollback is written the same way; no temporary file is left", () => {
+    assert(!w10.err, `the writer failed: ${w10.err?.stack}`);
+    assert(w10.status === "written" && w10.backup && readFileSync(w10.backup, "utf8") === raw10 && /\/molagent\.\d{8}-\d{6}(-\d+)?\.json$/.test(w10.backup), `the backup: ${JSON.stringify(w10)}`);
+    assert(JSON.parse(w10b.mid).runner.slurm.qos === "std" && w10b.status === "refused" && readFileSync(W10f, "utf8") === w10b.mid, `the rollback: ${JSON.stringify(w10b)}`);
+    const left = readdirSync(W10).filter(f => /\.tmp-/.test(f));
+    assert(!left.length, `temporary files left: ${left}`);
+    const src = readFileSync(join(PKG, "lib", "init.mjs"), "utf8"), body = src.slice(src.indexOf("export async function writeConfigValue"));
+    const fn = body.slice(0, body.indexOf("\n}\n"));
+    assert(/backupFile\(agentDir, file, at\.raw, "molagent", stamp\)/.test(fn) && /writeAtomic\(file, text\)/.test(fn) && /writeAtomic\(file, at\.raw\)/.test(fn) && !/copyFileSync|writeFileSync\(file/.test(fn),
+           "writeConfigValue does not use backupFile and writeAtomic");
+    return `written with a dated copy equal to the file before (${w10.backup.split("/").pop()}); a write with a new warning put back; no temporary file left`;
+  });
+
   // finding 5, init's side: a scheduler outside PATH
   const lwS = probeOf("linux-workstation"); lwS.scheduler.outside_path = [{ scheduler: "slurm", sign: "/opt/slurm/bin/sbatch" }];
   let sgInit = null;

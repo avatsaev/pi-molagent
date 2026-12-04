@@ -41,7 +41,7 @@ export async function startChecks(pi: ExtensionAPI, event: any, ctx: any,
       const changes = applyChecks({ result: last.result, toolDefs: listTools(o.pkgRoot), cfg: o.cfg ?? {}, states: o.probe.tools });
       if (changes.length) {
         // the skills' readiness from the new states (as env-check computes it)
-        const states = skillStates(scanSkills(o.pkgRoot).skills, o.probe.tools);
+        const states = skillStates(scanSkills(o.pkgRoot, o.agentDir).skills, o.probe.tools);
         o.probe.skills = states.map((s: any) => ({
           skill: s.name, status: s.state === "ready" ? "ready" : "blocked", missing: s.waiting_for,
           resolved: s.requires.filter((id: string) => !s.waiting_for.includes(id) && !s.unknown.includes(id)),
