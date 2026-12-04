@@ -3,7 +3,7 @@ id: rdkit
 name: RDKit
 kind: python-package
 licence: free
-config: none
+config: ligpargen.conda_env ligpargen.conda_profile
 commands: none
 modules: none
 conda: rdkit
@@ -20,8 +20,9 @@ from the conda environment `ligpargen.conda_env` of `ligpargen.conda_profile` (t
 2. Conda environments: the Python of `ligpargen.conda_env`, then of any environment that holds the conda-forge package
    `rdkit`.
 
-molagent.json has no key of its own for RDKit. Instead, the user can name the conda environment
-(`ligpargen.conda_env` with its `ligpargen.conda_profile`), or say that RDKit is not installed.
+molagent.json has no key of its own for RDKit: it is found through `ligpargen.conda_env` and
+`ligpargen.conda_profile`, the environment LigParGen uses. Instead, the user can name that conda environment and its
+`conda.sh`, or say that RDKit is not installed.
 
 ## Check
 
@@ -51,4 +52,10 @@ For the LigParGen environment, LigParGen's own steps install RDKit there (tools/
 
 ## Config
 
-molagent.json has no key for RDKit; it comes with the Python or the conda environment that holds it.
+RDKit has no key of its own; it comes with the Python that imports it. These keys name the conda environment it is
+also looked for in:
+
+| key | holds | example |
+|---|---|---|
+| `ligpargen.conda_env` | the conda environment whose Python imports RDKit (the one LigParGen uses) | `ligpargen` |
+| `ligpargen.conda_profile` | the `conda.sh` of the conda that holds that environment | `/shared/sw/miniconda3/etc/profile.d/conda.sh` |
