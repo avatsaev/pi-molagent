@@ -1,14 +1,15 @@
 // rules-standard: lib/rules_check.py on the package's AGENTS.md, one fixture per rule of references/standard.md, the
-// site values of a config, the files pi loads, the repeat threshold and the history and P8 rows of the rewrite's
-// leftovers.md (fixtures/rules-standard/leftovers.json).
-import { chmodSync, mkdirSync, readFileSync, writeFileSync, rmSync, symlinkSync } from "node:fs";
+// site values of a config, the user's own folders and job sizes, the files pi loads (git worktrees too), the repeat
+// threshold and the history and P8 rows of the rewrite's leftovers.md (fixtures/rules-standard/leftovers.json).
+import { chmodSync, mkdirSync, readFileSync, realpathSync, writeFileSync, rmSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { PKG, check, assert, run, tempDir, fixture, report, skillDir } from "../lib.mjs";
 
 const CHECKER = join(PKG, "lib", "rules_check.py");
 const FX = fixture("rules-standard");
 const CONFIG = join(FX, "config.json");
-const tmp = tempDir("rules-standard");
+// its real path: a session's folder is the real path, as process.cwd() gives it to pi
+const tmp = realpathSync(tempDir("rules-standard"));
 // no site's config and no user's agent folder reach these runs unless a check gives one
 delete process.env.MOLAGENT_EFFECTIVE_CONFIG;
 process.env.PI_CODING_AGENT_DIR = join(tmp, "agent-unset");
@@ -29,8 +30,8 @@ const FIXTURES = [
   ["r2_sections.md", 2, [3, 8, 11, 14, 16]],
   ["r3_form.md", 3, [5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18]],
   ["r4_history.md", 4, [4, 5, 6, 9, 10, 13]],
-  ["r5_patterns.md", 5, [4, 5, 6, 7, 8, 9, 12, 15, 16]],
-  ["r5_config.md", 5, [4, 5, 6, 7, 8, 11, 12]],
+  ["r5_patterns.md", 5, [4, 5, 6, 7, 8, 9, 12]],
+  ["r5_config.md", 5, [4, 5, 6, 7, 8, 9, 12, 13, 16]],
   ["r6_repeat.md", 6, [8, 9]],
   ["r7_shipped.md", 7, [4, 5]],
 ];
@@ -73,15 +74,12 @@ try {
       assert(r.code === 1 && r.out.includes(`CONFIG ${CONFIG} (`), `${tag}: exit ${r.code}\n${r.out}${r.err}`);
       const f = fails(r.out).map(x => x.text);
       for (const key of ["runner.slurm.account", "runner.slurm.default_partition", "runner.slurm.qos", "cluster.preflight.allocation_cmd",
-                         "cluster.name", "cluster.extra_modules", "ligpargen.conda_env"]) {
+                         "cluster.name", "runner.slurm.max_walltime_h", "cluster.extra_modules", "ligpargen.conda_env", "cluster.scratch_dir"]) {
         assert(f.some(l => l.includes(`the value of ${key}`)), `${tag}: ${key} is not named:\n${f.join("\n")}`);
       }
     }
     const pat = fails(rc([join(FX, "r5_patterns.md"), "--config", CONFIG]).out).map(x => x.text);
-    for (const want of ["'96 h', the value of runner.slurm.max_walltime_h", "'/scratch/alphalab/tmp', the value of cluster.scratch_dir",
-                        "'lammps/2Aug2023', the value of binaries.lammps_module"]) {
-      assert(pat.some(l => l.includes(want)), `not named: ${want}\n${pat.join("\n")}`);
-    }
+    assert(pat.some(l => l.includes("'lammps/2Aug2023', the value of binaries.lammps_module")), `the module of the config is not named:\n${pat.join("\n")}`);
     const calm = put(join(tmp, "calm", "rules.md"), "# Rules\n\n## Reporting\n- Write an express summary of each run.\n" +
       "- Follow the standard layout of skill-standard.\n- Plot each figure at 96 dpi.\n- Name the account of each result.\n" +
       "- Check the queue of open questions with the user.\n");
@@ -92,7 +90,7 @@ try {
     const l = fails(rc([loud, "--config", CONFIG]).out);
     assert(same(l.map(x => x.line), [4, 5, 6]) && l[1].text.includes("cluster.preflight.limits_cmd") &&
            l[2].text.includes("cluster.login_node_cpu_seconds"), `the same words with their kind:\n${l.map(x => x.text).join("\n")}`);
-    return "7 keys named from the environment and from --config; values found by pattern named by key; 5 common words pass, 3 with their kind fail";
+    return "9 keys named from the environment and from --config; a module found by pattern named by key; 5 common words pass, 3 with their kind fail";
   });
 
   check("rules-standard-4", "rules of 6 words or more at a word-level ratio of 0.75 or more are a repeat, shorter rules only when equal; the examples of the threshold", () => {
@@ -194,7 +192,39 @@ try {
            `the chain: ${c.lines.join(" | ")}\n${c.r.out}`);
     const once = loaded(a2, a2);
     assert(once.lines.length === 1 && once.lines[0] === "LOADED <tmp>/a2/CLAUDE.md (agent folder)", `in the agent folder: ${once.lines.join(" | ")}`);
-    return "override first, CLAUDE.md alone, a folder and an unreadable file skipped, a link followed, none named; the chain root first; the agent file once";
+    // a session started through a link walks the real path; the agent folder as pi's getAgentDir resolves it
+    symlinkSync(join(p, "sub"), join(tmp, "link"));
+    const viaLink = loaded(a2, join(tmp, "link")).lines.filter(l => l.endsWith("(project)"));
+    assert(same(viaLink, ["LOADED <tmp>/p/AGENTS.md (project)", "LOADED <tmp>/p/sub/CLAUDE.md (project)"]), `through a link: ${viaLink.join(" | ")}`);
+    for (const [form, env] of [["~/a2", { PI_CODING_AGENT_DIR: "~/a2", HOME: tmp }], ["file://", { PI_CODING_AGENT_DIR: `file://${a2}` }],
+                               ["a relative a2", { PI_CODING_AGENT_DIR: "a2" }], ["unset", { PI_CODING_AGENT_DIR: "", HOME: a1 }]]) {
+      const r = rc(["--loaded", form === "a relative a2" ? tmp : work], env);
+      const first = r.out.split("\n").find(l => l.startsWith("LOADED")) ?? "";
+      const want = form === "unset" ? `LOADED none in the agent folder ${join(a1, ".pi", "agent")}:` : `LOADED ${join(a2, "CLAUDE.md")} (agent folder)`;
+      assert(first.startsWith(want), `PI_CODING_AGENT_DIR ${form}: ${first}\n${r.err}`);
+    }
+    // a git worktree nested in its main repository, as git writes it (<main>/.git/worktrees/wt with HEAD and commondir,
+    // <main>/wt/.git naming it): the worktree's own file stands in for the main repository's file of the same name
+    const nest = (tag, mainFile, ownFile) => {
+      const m = join(tmp, tag), gd = join(m, ".git", "worktrees", "wt");
+      put(join(m, ".git", "HEAD"), "ref: refs/heads/main\n"); put(join(gd, "HEAD"), "ref: refs/heads/wt\n"); put(join(gd, "commondir"), "../..\n");
+      put(join(m, "wt", ".git"), `gitdir: ${gd}\n`); mkdirSync(join(m, "wt", "src"), { recursive: true });
+      if (mainFile) put(join(m, mainFile), R);
+      if (ownFile === "link") symlinkSync(join(m, mainFile), join(m, "wt", mainFile));
+      else if (ownFile) put(join(m, "wt", ownFile), R);
+      return join(m, "wt", "src");
+    };
+    const proj = start => loaded(a2, start).lines.filter(l => l.endsWith("(project)"));
+    const trees = [
+      ["the same name", nest("g1", "AGENTS.md", "AGENTS.md"), ["LOADED <tmp>/g1/wt/AGENTS.md (project)"]],
+      ["another name", nest("g2", "CLAUDE.md", "AGENTS.md"), ["LOADED <tmp>/g2/CLAUDE.md (project)", "LOADED <tmp>/g2/wt/AGENTS.md (project)"]],
+      ["no own file", nest("g3", "AGENTS.md", null), ["LOADED <tmp>/g3/AGENTS.md (project)"]],
+      ["a link to the main file", nest("g4", "AGENTS.md", "link"), ["LOADED <tmp>/g4/wt/AGENTS.md (project)"]],
+      ["the main repository itself", join(tmp, "g1"), ["LOADED <tmp>/g1/AGENTS.md (project)"]],
+    ];
+    for (const [tag, start, want] of trees) assert(same(proj(start), want), `worktree, ${tag}: ${proj(start).join(" | ")}`);
+    return "override first, CLAUDE.md alone, a folder and an unreadable file skipped, a link followed, none named; the chain root first; " +
+      "the agent file once; the real path of a linked folder; 4 forms of PI_CODING_AGENT_DIR; 5 worktree layouts";
   });
 
   check("rules-standard-7", "exit 0 when every file passes, 1 when one fails, 2 with ERROR: for a file or config it cannot read; usage errors exit 2", () => {
@@ -232,13 +262,14 @@ try {
     return "7 rules each naming its check; 0.75 and 6 words; the sections and the file names in order";
   });
 
-  check("rules-standard-9", "the history and P8 rows of leftovers.md: each caught as the fixture says, or listed with why not", () => {
+  check("rules-standard-9", "the history and P8 rows of leftovers.md, lines of the package's files, checked as the package's file: each caught as the fixture says, or listed with why not", () => {
     const fx = JSON.parse(readFileSync(join(FX, "leftovers.json"), "utf8"));
     const cfg = put(join(tmp, "leftovers_config.json"), JSON.stringify(fx.config));
     const out = [];
     for (const set of ["history", "p8"]) {
       const rows = fx.rows.filter(r => r.set === set), rule = set === "history" ? 4 : 5;
-      const file = put(join(tmp, `${set}.md`), ["# Rows", ...rows.map(r => r.text)].join("\n") + "\n");
+      put(join(tmp, `rows-${set}`, "lib", "rules_check.py"), "");
+      const file = put(join(tmp, `rows-${set}`, "AGENTS.md"), ["# Rows", ...rows.map(r => r.text)].join("\n") + "\n");
       for (const withCfg of [false, true]) {
         const f = fails(rc([file, ...(withCfg ? ["--config", cfg] : [])]).out).filter(x => x.rule === rule);
         let caught = 0;
@@ -252,6 +283,32 @@ try {
       }
     }
     return out.join(", ");
+  });
+
+  check("rules-standard-10", "the user's and a project's file keep their own folders and job sizes: a path or a number fails there only as a value of the config, in a job script line or in a scheduler option; the same lines fail in the package's file", () => {
+    const own = join(FX, "r5_own.md");
+    for (const args of [[], ["--config", CONFIG]]) {
+      const r = rc([own, ...args]);
+      assert(r.code === 0 && r.out.includes("(a user's or a project's file)"), `r5_own.md as a user's file ${args.join(" ")}: exit ${r.code}\n${r.out}${r.err}`);
+    }
+    put(join(tmp, "pkg-own", "lib", "rules_check.py"), "");
+    const asPkg = put(join(tmp, "pkg-own", "AGENTS.md"), readFileSync(own, "utf8"));
+    for (const args of [[], ["--config", CONFIG]]) {
+      const r = rc([asPkg, ...args]);
+      const f = fails(r.out);
+      assert(r.code === 1 && r.out.includes("(the package's file)") && same(f.map(x => [x.line, x.rule]), [[7, 5], [8, 5], [14, 5], [15, 5]]) &&
+             f.slice(0, 2).every(x => x.text.includes("a number of cores, memory or hours")) && f.slice(2).every(x => x.text.includes(": a path '")),
+             `the same lines as the package's file ${args.join(" ")}:\n${r.out}${r.err}`);
+    }
+    const cfg = fails(rc([join(FX, "r5_config.md"), "--config", CONFIG]).out);
+    assert(cfg.some(x => x.line === 16 && x.text.includes("'/scratch/alphalab/tmp', the value of cluster.scratch_dir")) &&
+           cfg.some(x => x.line === 9 && x.text.includes("'96 h', the value of runner.slurm.max_walltime_h")),
+           `a path and a number of the config in a user's file:\n${cfg.map(x => x.text).join("\n")}`);
+    const pat = fails(rc([join(FX, "r5_patterns.md")]).out);
+    assert(pat.some(x => x.line === 8 && x.text.includes("a scheduler option '--mem=4G'")) && pat.some(x => x.line === 9 && x.text.includes("a job script line")),
+           `a number in a scheduler option and a path in a job script line, in a user's file:\n${pat.map(x => x.text).join("\n")}`);
+    return "r5_own.md passes as a user's file with and without the config and fails on lines 7, 8, 14, 15 as the package's file; " +
+      "a path and hours of the config fail in a user's file; --mem=4G and a #SBATCH path fail there without a config";
   });
 } finally {
   try { chmodSync(join(tmp, "a3", "AGENTS.MD"), 0o644); } catch { /* not made */ }

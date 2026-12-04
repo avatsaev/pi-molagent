@@ -11,12 +11,15 @@ sections it needs and repeats no rule of the package's file (--shipped, by defau
 that holds this script).
 
 Site values: with --config, else $MOLAGENT_EFFECTIVE_CONFIG when set, a line that holds the value of a site key of
-molagent.json fails and names the key; patterns (#SBATCH lines, --account=, module load <name>, absolute paths,
-cores, memory and hours) run with or without a config.
+molagent.json fails and names the key; patterns (#SBATCH lines, --account=, module load <name>, a key with its value)
+run with or without a config, and in the package's file also absolute and home paths and numbers of cores, memory
+or hours (the user's and a project's file keep their own folders and job sizes).
 
 --loaded [DIR] checks the files pi loads for a session started in DIR (default: the current folder): the first of
 AGENTS.override.md, AGENTS.md, AGENTS.MD, CLAUDE.md, CLAUDE.MD that is a readable file in the agent folder
-($PI_CODING_AGENT_DIR, else ~/.pi/agent), then the same in every folder from / down to DIR.
+($PI_CODING_AGENT_DIR, else ~/.pi/agent), then the same in every folder from / down to DIR, without the main
+repository's file that the own file of the same name of a git worktree nested in it stands in for (pi 1.4.0,
+dist/core/resource-loader.js, loadProjectContextFiles).
 
 Prints one line per problem (its line number and the rule of the standard it breaks), VERDICT=PASS or
 VERDICT=FAIL per file and a SUMMARY line. Exit 0 when every file passes, 1 when one fails, 2 on a usage error or a
@@ -30,6 +33,7 @@ import json
 import os
 import re
 import sys
+import urllib.parse
 
 SECTIONS = ["Machine", "Jobs", "Programs", "Files", "Reporting"]
 # pi 1.4.0, dist/core/resource-loader.js, loadContextFileFromDir: the first of these that is a readable file
@@ -275,8 +279,10 @@ def scheduler_words(text):
     return None
 
 
-def site_patterns(text):
-    """What of a site's setup a line holds by its form alone, with the key it belongs to; or None."""
+def site_patterns(text, package):
+    """What of a site's setup a line holds by its form alone, with the key it belongs to; or None. Paths and numbers of
+    cores, memory or hours count in the package's file only: the user's and a project's file keep their own folders
+    and job sizes, which no key of molagent.json holds."""
     m = DIRECTIVE.search(text)
     if m:
         return "a job script line '%s': job settings come from molagent.json (runner.slurm); working job scripts go to " \
@@ -296,6 +302,8 @@ def site_patterns(text):
     m = KEY_VALUE.search(text)
     if m:
         return "a key of molagent.json with its value '%s': it belongs in molagent.json" % m.group(0).strip().rstrip(".,;:")
+    if not package:
+        return None
     m = ABS_PATH.search(text) or HOME_PATH.search(text)
     if m:
         return "a path '%s': program paths belong in molagent.json (binaries.*, ligpargen.*)" % m.group(1).rstrip(".,;:")
@@ -306,8 +314,9 @@ def site_patterns(text):
     return None
 
 
-def site_value(text, matchers):
-    """The site values of the config that a line holds, named by their keys; else what its form shows; or None."""
+def site_value(text, matchers, package):
+    """The site values of the config that a line holds, named by their keys; else what its form shows (site_patterns,
+    package: a line of the package's file); or None."""
     hits = {}
     for key, v, kind, rx, cue in matchers:
         m = rx.search(text)
@@ -318,7 +327,7 @@ def site_value(text, matchers):
     if hits:
         return "holds %s: it belongs in molagent.json" % "; ".join(
             "'%s', the value of %s" % (found, ", ".join(keys)) for found, keys in hits.items())
-    return site_patterns(text)
+    return site_patterns(text, package)
 
 
 def words(text):
@@ -402,7 +411,7 @@ def check_text(text, package, shipped_rules, matchers):
         what = history(ln)
         if what:
             probs.append((i, 4, what + ": the reason for a rule lives in its commit message or its test"))
-        what = site_value(ln, matchers)
+        what = site_value(ln, matchers, package)
         if what:
             probs.append((i, 5, what))
     for (i, name), n in rules_in.items():
@@ -435,37 +444,131 @@ def closest(a, others):
     return best
 
 
-def agent_dir():
-    """pi's agent folder: $PI_CODING_AGENT_DIR with ~ expanded, else ~/.pi/agent (pi's getAgentDir)."""
-    return os.path.abspath(os.path.expanduser(os.environ.get("PI_CODING_AGENT_DIR") or "~/.pi/agent"))
+# ---- --loaded: pi 1.4.0's own steps, function by function -----------------------------------------------------------
+# the white space JavaScript's trim() removes
+JS_SPACE = "\t\n\v\f\r \u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029" \
+           "\u202f\u205f\u3000\ufeff"
+
+
+def resolve(base, p):
+    """node's path.resolve(base, p) on POSIX: p from the absolute folder base, '.', '..' and repeated '/' resolved."""
+    parts = []
+    for seg in (p if p.startswith("/") else base + "/" + p).split("/"):
+        if seg == "..":
+            parts = parts[:-1]
+        elif seg not in ("", "."):
+            parts.append(seg)
+    return "/" + "/".join(parts)
+
+
+def canonical(p):
+    """dist/utils/paths.js canonicalizePath: the real path, links followed; the path as given when it cannot be resolved."""
+    try:
+        os.stat(p)
+    except (OSError, ValueError):
+        return p
+    return os.path.realpath(p)
+
+
+def normalize(p):
+    """dist/utils/paths.js normalizePath: '~' and '~/' from the home folder, a file:// URL as its path."""
+    home = os.path.expanduser("~")
+    if p == "~":
+        return home
+    if p.startswith("~/"):
+        return os.path.normpath(home + "/" + p[2:])
+    if p.startswith("file://"):
+        u = urllib.parse.urlsplit(p)
+        if u.netloc in ("", "localhost"):
+            return urllib.parse.unquote(u.path)
+    return p
+
+
+def agent_dir(cwd):
+    """dist/config.js getAgentDir, resolved as a session in cwd resolves it: $PI_CODING_AGENT_DIR, else ~/.pi/agent."""
+    env = os.environ.get("PI_CODING_AGENT_DIR")
+    return resolve(cwd, normalize(normalize(env) if env else os.path.join(os.path.expanduser("~"), ".pi", "agent")))
 
 
 def context_file(folder):
-    """The context file pi loads in one folder: the first name of CONTEXT_NAMES that is a readable file; or None."""
+    """loadContextFileFromDir: the first name of CONTEXT_NAMES that is a file pi can read; or None."""
     for name in CONTEXT_NAMES:
         p = os.path.join(folder, name)
-        if os.path.isfile(p) and os.access(p, os.R_OK):
-            return p
+        if os.path.exists(p) and os.path.isfile(p):
+            try:
+                with open(p, "rb"):
+                    return p
+            except OSError:
+                continue
     return None
 
 
+def git_paths(cwd):
+    """dist/core/footer-data-provider.js findGitPaths: (the folder of the nearest .git from cwd up, the repository's
+    common git folder); None when there is none or its HEAD is missing."""
+    d = cwd
+    while True:
+        g = os.path.join(d, ".git")
+        if os.path.exists(g):
+            try:
+                if os.path.isfile(g):
+                    with open(g, encoding="utf-8", errors="replace") as fh:
+                        content = fh.read().strip(JS_SPACE)
+                    if content.startswith("gitdir: "):
+                        gitdir = resolve(d, content[8:].strip(JS_SPACE))
+                        if not os.path.exists(os.path.join(gitdir, "HEAD")):
+                            return None
+                        common = os.path.join(gitdir, "commondir")
+                        if not os.path.exists(common):
+                            return d, gitdir
+                        with open(common, encoding="utf-8", errors="replace") as fh:
+                            return d, resolve(gitdir, fh.read().strip(JS_SPACE))
+                elif os.path.isdir(g):
+                    return (d, g) if os.path.exists(os.path.join(g, "HEAD")) else None
+            except (OSError, ValueError):
+                return None
+        parent = os.path.dirname(d)
+        if parent == d:
+            return None
+        d = parent
+
+
+def shadowed_file(cwd):
+    """findShadowedContextFile: the main repository's context file that the own file of the same name of a linked
+    worktree nested in it stands in for, as a real path; or None."""
+    g = git_paths(cwd)
+    if not g:
+        return None
+    common, root = canonical(g[1]), canonical(g[0])
+    main = os.path.dirname(common)
+    if not root.startswith(main + os.sep) or canonical(os.path.join(main, ".git")) != common:
+        return None
+    own = context_file(root)
+    return os.path.join(main, os.path.basename(own)) if own else None
+
+
 def loaded_files(start):
-    """[(path, 'agent folder' or 'project')] that pi loads for a session started in start, in pi's order;
-    and the lines that say where a new file would go."""
-    out, notes = [], []
-    agent = agent_dir()
+    """loadProjectContextFiles for a session started in start (its cwd the real path, as process.cwd() gives it):
+    [(path, 'agent folder' or 'project')] in pi's order; and the lines that say where a new file would go."""
+    cwd = os.path.realpath(start)
+    agent = agent_dir(cwd)
+    out, notes, seen = [], [], set()
     f = context_file(agent)
     if f:
         out.append((f, "agent folder"))
+        seen.add(f)
     else:
         notes.append("LOADED none in the agent folder %s: a rule for all the user's work goes to %s" %
                      (agent, os.path.join(agent, "AGENTS.md")))
-    cwd = os.path.abspath(start)
+    shadowed = shadowed_file(cwd)
     chain, d = [], cwd
     while True:
         f = context_file(d)
-        if f and f not in [p for p, _ in out]:
+        hidden = shadowed is not None and f is not None and \
+            os.path.join(canonical(d), os.path.basename(f)) == shadowed
+        if f and not hidden and f not in seen:
             chain.insert(0, (f, "project"))
+            seen.add(f)
         parent = os.path.dirname(d)
         if parent == d:
             break

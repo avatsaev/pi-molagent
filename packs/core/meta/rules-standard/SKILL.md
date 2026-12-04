@@ -34,12 +34,12 @@ Writes one rule, after the user's yes, into the file where it belongs, in the fo
    ```bash
    python3 $MOLAGENT_SKILLS/skill-feedback/scripts/skill_feedback.py add rules-standard --type idea --problem "<rule_text>"
    ```
-4. List the rule files pi loads for `<work_dir>`. pi's agent folder is `$PI_CODING_AGENT_DIR`, else `~/.pi/agent`; in it and in each folder from `/` down to `<work_dir>`, pi loads the first of `AGENTS.override.md`, `AGENTS.md`, `AGENTS.MD`, `CLAUDE.md`, `CLAUDE.MD` that is a file, and a rule goes into that file. The `(agent folder)` line is the user's file; the `(project)` line in `<work_dir>` is the project's file; a `LOADED none in` line names the file to create there.
+4. List the rule files pi loads for `<work_dir>`. pi's agent folder is `$PI_CODING_AGENT_DIR`, else `~/.pi/agent`; in it and in each folder from `/` down to `<work_dir>`, pi loads the first of `AGENTS.override.md`, `AGENTS.md`, `AGENTS.MD`, `CLAUDE.md`, `CLAUDE.MD` that is a file, and a rule goes into that file; in a git worktree inside its main repository, the worktree's own file stands in for the main repository's file of the same name. The `(agent folder)` line is the user's file; the `(project)` line in `<work_dir>` is the project's file; a `LOADED none in` line names the file to create there.
 
    ```bash
    python3 $MOLAGENT_PKG_ROOT/lib/rules_check.py --loaded <work_dir>
    ```
-5. Pick the section of the line: Machine (the login node and its budget), Jobs (batch jobs), Programs (programs, installs, skills), Files (folders, outputs, versions), Reporting (what to ask, what to report). Show the user the line, `<rules_file>` and the section, for a change also the old line, and wait for a yes (ask_user_question: write it, change it, drop it).
+5. Pick the section of the line: Machine (the login node and its budget), Jobs (batch jobs), Programs (programs, installs, skills), Files (folders, outputs, versions), Reporting (what to ask, what to report). Compare the line by meaning with the rules of the package's `AGENTS.md`, which every turn carries: a rule the package already has is not added; tell the user which package rule covers it, and stop. Show the user the line, `<rules_file>` and the section, for a change also the old line, and wait for a yes (ask_user_question: write it, change it, drop it).
 6. After the yes, add the line at the end of its section, or for a change put it in place of the old line. A section the file lacks goes where the order of the standard puts it; a new file starts with the line `# Rules` and the section.
 7. Check the file, and report its `VERDICT` line and each `FAIL` line. A `FAIL` line of the new rule: write the rule again (step 2), show it, and wait for a yes before the change.
 

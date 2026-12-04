@@ -6,7 +6,11 @@
 - Use qos_alpha_fast for short tests.
 - Run acctcheck before every submit.
 - Run the analysis on the lynx cluster only.
+- Ask for at most 96 h of walltime.
 
 ## Programs
 - Load gnu-tools before a build.
 - Activate lpgenv before a LigParGen run.
+
+## Files
+- Keep scratch files in /scratch/alphalab/tmp.
