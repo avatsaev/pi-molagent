@@ -44,7 +44,7 @@ Writes a text report `structure_report.txt` and a JSON file `structure.json` of 
    python3 "$MOLAGENT_PKG_ROOT/skills/structure-analyze/scripts/describe_molecule.py" "<mol>" --max-ring-size <max_ring_size> > "<outdir>/structure_report_ring<max_ring_size>.txt" 2>&1; echo "EXIT=$?"; diff "<outdir>/structure_report.txt" "<outdir>/structure_report_ring<max_ring_size>.txt"
    ```
 
-4. Only for a data file: ask the user, and wait for the answer: "Is this chain bonded to its own periodic image across the box edge? Answer no, or give the two atom ids of that bond." On no, go to step 5. With two ids as `<anchor_a>` and `<anchor_b>`, check that both are atoms of the file and count the dihedral of that bond:
+4. Only for a data file whose step 3 answer was no (a molecule with a larger ring: Limits): ask the user, and wait for the answer: "Is this chain bonded to its own periodic image across the box edge? Answer no, or give the two atom ids of that bond." On no, go to step 5. With two ids as `<anchor_a>` and `<anchor_b>`, check that both are atoms of the file and count the dihedral of that bond:
 
    ```bash
    awk -v a=<anchor_a> -v b=<anchor_b> '{sub(/\r$/,"")} /^ *Atoms/{f=1;next} f&&/^ *[A-Z]/{exit} f&&NF&&($1==a||$1==b){print "atom "$1" is in the file"}' "<mol>"; python3 "$MOLAGENT_PKG_ROOT/skills/structure-analyze/scripts/auto_detect.py" "<mol>" <anchor_a> <anchor_b> > "<outdir>/auto_detect_pbc.txt" 2>&1; echo "EXIT=$?"; cat "<outdir>/auto_detect_pbc.txt"
@@ -123,7 +123,7 @@ The molecule file is only read.
 |---|---|
 | polymerization HEAD and TAIL atoms | the user gives two atom ids |
 | find a ring of more than `--max-ring-size` atoms (default 7) | step 3 with the size of the largest ring |
-| count the periodic bond of step 4 against rings of more than 7 atoms: `auto_detect.py` searches rings of 3 to 7 atoms only | none; tell the user the step 4 count leaves those rings out |
+| count the periodic bond (step 4) of a molecule with a ring of more than 7 atoms: `auto_detect.py` finds rings of 3 to 7 atoms only, so it counts the bonds of a larger ring as chain bonds (a periodic chain of two 8-membered rings: 17 backbone dihedrals, where the cap-8 report has 1 backbone bond) | none; report the counts of step 3's report and tell the user that the periodic bond is not counted |
 | a packed box or a file of several molecules | extract-molecules, then one molecule per run |
 | a `.pdb`, `.xyz` or `.sdf`, or bonds guessed from distances | the user gives a `.mol2` with its bonds, or a data file |
 | a true SSSR, or aromaticity from electron counts | RDKit or OpenBabel |

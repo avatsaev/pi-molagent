@@ -7,7 +7,7 @@ The format comes from the extension of `<input>`.
 | LAMMPS data (`.data`, `.lmp`, `.lammps`) | the Bonds section |
 | xyz | found from the distances |
 | mol2 | the `BOND` section |
-| pdb | `CONECT` records, when the file has any: an atom in no `CONECT` bond then gets no bond, so a molecule without `CONECT` stays cut; a file without `CONECT`: found from the distances |
+| pdb | `CONECT` records, when the file has any, and for each atom in no `CONECT` bond the bonds found from the distances to an atom of its own residue (same chain, residue number and residue name) or to another atom in no `CONECT` bond; a file without `CONECT`: found from the distances |
 
 ## Written
 
@@ -16,7 +16,7 @@ Every format is read and written by structure-convert's `molio`.
 | format | positions and box | charges | the output holds |
 |---|---|---|---|
 | LAMMPS data | 10 decimals | as read: 6 decimals when they give the charge exactly, else the shortest exact form | every line of the input but the positions and image flags of the Atoms lines: the title, the header counts, the box (a zero `xy xz yz` line is left out), Type Labels, Masses, every Coeffs section with the comments after section names, `Atoms` with image flags and the atoms' inline comments, Velocities, Bonds, Angles, Dihedrals, Impropers; sections in the order LAMMPS writes them |
-| xyz | 10 decimals; the box as `Lattice="<9 numbers>" Properties=species:S:1:pos:R:3 pbc="T T T"` in place of the old comment line | the charges of an extended xyz that has them | the count, the comment line, then the element symbol and position of each atom (a label such as `HA` written as its element) |
+| xyz | 10 decimals; the box as `Lattice="<9 numbers>" Properties=species:S:1:pos:R:3 pbc="T T T"` in place of the input's comment line | the charges of an extended xyz that has them | the count, the comment line, then the element symbol and position of each atom (a label such as `HA` written as its element) |
 | mol2 | 4 decimals; no box | as read; a file marked `NO_CHARGES` is written without charges | the `MOLECULE` header as read, `ATOM`, `BOND` and a `CRYSIN` the input has; other sections and lines before the first section are dropped |
 | pdb | 3 decimals | — | `CRYST1` (when a box is known), one `ATOM` or `HETATM` line per atom with its name, residue, chain, occupancy, B-factor and element as read, `CONECT` for the bonds read from the input's `CONECT` records (none for bonds found from the distances or given with `--bonds`; none when an atom serial passes 99,999), `END`; serials past 99,999 in hybrid-36 |
 

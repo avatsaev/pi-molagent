@@ -111,6 +111,44 @@ try {
     const x = readFileSync(out, "utf8").split("\n").filter((l) => /^(ATOM  |HETATM)/.test(l)).map((l) => Number(l.slice(30, 38)));
     assert(Math.abs(x[1] - x[0]) < 10, `C-Br spans ${Math.abs(x[1] - x[0]).toFixed(2)} A`);
   });
+  const pdbXyz = (path) => readFileSync(path, "utf8").split("\n").filter((l) => /^(ATOM  |HETATM)/.test(l))
+    .map((l) => [30, 38, 46].map((c) => Number(l.slice(c, c + 8))));
+  const dist = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
+  const RING = [[1.39, 10, 10], [0.695, 11.204, 10], [19.305, 11.204, 10], [18.61, 10, 10], [19.305, 8.796, 10], [0.695, 8.796, 10]];
+  const hetatm = (k, name, res, n, [x, y, z], el) =>
+    `HETATM${String(k).padStart(5)} ${name.padEnd(4)} ${res} A${String(n).padStart(4)}    ${x.toFixed(3).padStart(8)}${y.toFixed(3).padStart(8)}${z.toFixed(3).padStart(8)}  1.00  0.00          ${el.padStart(2)}`;
+  const ringConect = ["CONECT    1    2    6", "CONECT    2    1    3", "CONECT    3    2    4", "CONECT    4    3    5", "CONECT    5    4    6", "CONECT    6    1    5"];
+  const CRYST = "CRYST1   20.000   20.000   20.000  90.00  90.00  90.00 P 1           1";
+  check("wrap-unwrap-8", "5f41: unwrap makes whole the atoms of a pdb that are in none of its CONECT records", () => {
+    // a ring across the x wall with CONECT for its C-C bonds only: its H and a 3-atom chain across the y wall have none
+    const H = [[2.468, 10, 10], [1.234, 12.137, 10], [18.766, 12.137, 10], [17.532, 10, 10], [18.766, 7.863, 10], [1.234, 7.863, 10]];
+    const inp = join(tmp, "partial.pdb");
+    writeFileSync(inp, [CRYST, ...RING.map((p, k) => hetatm(k + 1, `C${k + 1}`, "BNZ", 1, p, "C")),
+      ...H.map((p, k) => hetatm(k + 7, `H${k + 1}`, "BNZ", 1, p, "H")),
+      hetatm(13, "C1", "PRO", 2, [10, 0.5, 5], "C"), hetatm(14, "C2", "PRO", 2, [10, 19.0, 5], "C"),
+      hetatm(15, "C3", "PRO", 2, [10, 17.5, 5], "C"), ...ringConect, "END", ""].join("\n"));
+    const out = join(tmp, "partial_u.pdb");
+    const r = py([S("unwrap.py"), inp, "-o", out]);
+    assert(r.code === 0 && /\(pdb, 14 bonds\)/.test(r.out), `exit ${r.code}: ${r.out.trim()} ${r.err.trim().split("\n").pop()}`);
+    const x = pdbXyz(out);
+    for (let k = 0; k < 6; k++) assert(dist(x[k], x[k + 6]) < 1.2, `C${k + 1}-H${k + 1} spans ${dist(x[k], x[k + 6]).toFixed(2)} A`);
+    assert(dist(x[12], x[13]) < 2 && dist(x[13], x[14]) < 2, `chain bonds span ${dist(x[12], x[13]).toFixed(2)} and ${dist(x[13], x[14]).toFixed(2)} A`);
+  });
+  check("wrap-unwrap-9", "6460: an atom in no CONECT bond is bonded to its own residue or to atoms in no CONECT bond, not to a CONECT atom of another residue", () => {
+    // water 2 touches ring C4 (O-C 1.5 A); water 3 lies across the z wall; only the ring has CONECT
+    const inp = join(tmp, "water.pdb");
+    writeFileSync(inp, [CRYST, ...RING.map((p, k) => hetatm(k + 1, `C${k + 1}`, "BNZ", 1, p, "C")),
+      hetatm(7, "O", "HOH", 2, [17.11, 10, 10], "O"), hetatm(8, "H1", "HOH", 2, [16.524, 10.757, 10], "H"),
+      hetatm(9, "H2", "HOH", 2, [16.524, 9.243, 10], "H"), hetatm(10, "O", "HOH", 3, [10, 10, 19.7], "O"),
+      hetatm(11, "H1", "HOH", 3, [10.586, 10, 0.457], "H"), hetatm(12, "H2", "HOH", 3, [9.414, 10, 0.457], "H"),
+      ...ringConect, "END", ""].join("\n"));
+    const out = join(tmp, "water_u.pdb");
+    const r = py([S("unwrap.py"), inp, "-o", out]);
+    assert(r.code === 0 && /\(pdb, 10 bonds\)/.test(r.out), `exit ${r.code}: ${r.out.trim()} ${r.err.trim().split("\n").pop()}`);
+    const x = pdbXyz(out);
+    assert(Math.abs(x[6][0] - 17.11) < 1e-3, `water 2 moved from x 17.110 to ${x[6][0].toFixed(3)}`);
+    for (const k of [10, 11]) assert(dist(x[9], x[k]) < 1.0, `water 3 O-H spans ${dist(x[9], x[k]).toFixed(2)} A`);
+  });
 } finally {
   rmSync(tmp, { recursive: true, force: true });
 }

@@ -449,6 +449,16 @@ print("OK")`;
     const r = run("python3", ["-B", "-c", code, SCRIPTS, withKw, noKw]);
     assert(r.code === 0 && r.out.trim() === "4 (0, 1, '1')\n4 (0, 1, '1')", `exit ${r.code} ${r.out}${r.err}`);
   });
+  check("structure-convert-23", "66cb: a Masses comment that spells an element far from the mass (12.0 # CA) gives the element of the mass; one near it (40.0 # CA) or a united-atom mass (15.035 # C) keeps the comment's", () => {
+    const data = put("ff_comments.data", ["Masses with type-name comments", "", "3 atoms", "0 bonds", "3 atom types", "",
+      "0.0 20.0 xlo xhi", "0.0 20.0 ylo yhi", "0.0 20.0 zlo zhi", "", "Masses", "", "1 12.0 # CA", "2 40.0 # CA", "3 15.035 # C", "",
+      "Atoms # full", "", "1 1 1 0.0 1.0 1.0 1.0", "2 1 2 0.0 4.0 1.0 1.0", "3 1 3 0.0 7.0 1.0 1.0", ""].join("\n"));
+    const out = join(tmp, "ff_comments.xyz");
+    const r = convert([data, out]);
+    assert(r.code === 0 && r.out.includes("VERDICT=PASS"), `exit ${r.code} ${r.out.slice(-300)} ${r.err.slice(-200)}`);
+    const els = lines(out).slice(2, 5).map((l) => l.trim().split(/\s+/)[0]);
+    assert(els.join(" ") === "C Ca C", `elements ${els.join(" ")}, want C Ca C`);
+  });
 } finally {
   rmSync(tmp, { recursive: true, force: true });
 }

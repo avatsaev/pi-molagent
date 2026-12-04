@@ -58,7 +58,7 @@ Writes Hirshfeld-CM5 charges from a Gaussian log into `<mol2>` and each `<target
    python3 $MOLAGENT_PKG_ROOT/skills/dft-charges-v2/scripts/dft_charges.py apply "<log>" "<mol2>" --target "<ff_dir>/final.lmp" --target "<ff_dir>/details/final.mol2"
    ```
 
-   Polymer: the three charge sets, then each chain built from this monomer with `--regio ht` (its mol2, or forcefield-opls's `final.lmp` and `details/final.mol2`):
+   Polymer: the three charge sets, then each chain built from this monomer with `--regio ht`, as a file that numbers its units 1 to N by substructure (polymer-builder's mol2) or molecule id (forcefield-opls's `final.lmp`, and its `details/final.mol2` when that numbers the units too):
 
    ```bash
    python3 $MOLAGENT_PKG_ROOT/skills/dft-charges-v2/scripts/dft_charges.py split --oligomer "<oligomer>" --log "<workdir>/gaussian/<title>.log" --monomer "<mol2>" --head-id <head> --tail-id <tail> --n-units <n_units> --level "<method>/<basis> Opt pop=Hirshfeld gas" --out "<workdir>/<monomer>.charges.json" --write-monomer-mol2 "<workdir>/<monomer>.mol2"
@@ -94,6 +94,7 @@ Writes Hirshfeld-CM5 charges from a Gaussian log into `<mol2>` and each `<target
 | `ERROR: unit <u> … was not built with --regio ht, or HEAD/TAIL are wrong` (exit 1) | ask the user for HEAD and TAIL again; step 3 |
 | `ERROR: element mismatch at position` (split, exit 1) | STOP: the log is not of this oligomer |
 | `patched=<n> of <n> atoms` and `VERDICT=PASS` (sidecar, exit 0) | step 8 |
+| `ERROR: target has units [1], expected 1..<n>` for a mol2 (sidecar, exit 1) | the mol2 has every atom in substructure 1 (forcefield-opls's `details/final.mol2` of the chains it builds): the mol2 keeps its charges; step 7 with the same chain's `final.lmp` |
 | `ERROR: regio mismatch`, `target has units`, `unit <u> has <n> atoms, expected` (sidecar, exit 1) | STOP: the chain was not built from this monomer with `--regio ht`; report it |
 | `STATE=PREPARED` (step 2), `STATE=DONE` (step 3) | the next step; another `STATE`: act as forcefield-opls's or lammps-run's Results say |
 | `ERROR: <file>: no such file` (exit 1), an `error:` of the option parser (exit 2) | fix the path or the command |
