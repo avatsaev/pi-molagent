@@ -1,6 +1,6 @@
 // Shared helpers for the permanent checks of the skills (test/skills/<skill>/check.mjs).
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -12,6 +12,7 @@ export const PKG = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 // package's MOLAGENT_PKG_ROOT and MOLAGENT_SKILLS, whatever the calling shell has set.
 export const VIEW = join(mkdtempSync(join(tmpdir(), "molagent-view-")), "skills");
 buildView(VIEW, PKG);
+process.on("exit", () => rmSync(dirname(VIEW), { recursive: true, force: true }));
 process.env.MOLAGENT_PKG_ROOT = PKG;
 process.env.MOLAGENT_SKILLS = VIEW;
 const SKILL_DIRS = new Map(listSkills(PKG).map(s => [s.name, s.dir]));

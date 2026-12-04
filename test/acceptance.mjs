@@ -15,7 +15,7 @@
  * directory as .mts with rewritten imports, then imports from there.
  */
 
-import { mkdtempSync, mkdirSync, copyFileSync, writeFileSync, readFileSync, readdirSync, cpSync, rmSync, existsSync, symlinkSync, chmodSync, realpathSync } from "node:fs";
+import { mkdtempSync, mkdirSync, copyFileSync, writeFileSync, readFileSync, readdirSync, cpSync, rmSync, existsSync, symlinkSync, chmodSync, realpathSync, lutimesSync, lstatSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -1745,6 +1745,49 @@ check("A53", "lib/skills_view.mjs imports under an unusual process.argv (a missi
   assert(cli.status === 0 && JSON.parse(cli.stdout).length === skillNames().length, `as a command: exit ${cli.status}`);
   return `imported with argv[1] a missing absolute path, a missing relative path and absent; as a command it lists ${skillNames().length} skills`;
 });
+
+// ─────────────────────────────────────────────────────────────────────────────
+// A54 — symlinked folders, a crashed build's leftovers, the test view's folder
+// ─────────────────────────────────────────────────────────────────────────────
+{
+  const { scanSkills, buildView } = await import(pathToFileURL(join(PKG, "lib", "skills_view.mjs")).href);
+  const T = mkdtempSync(join(tmpdir(), "molagent-a54-"));
+  const md = (dir, name) => { mkdirSync(dir, { recursive: true }); writeFileSync(join(dir, "SKILL.md"), `---\nname: ${name}\n---\n`); };
+  md(join(T, "elsewhere", "field-x", "pack-y", "skill-a"), "skill-a");
+  md(join(T, "elsewhere", "pack-z", "skill-b"), "skill-b");
+  md(join(T, "elsewhere", "skill-c"), "skill-c");
+  md(join(T, "pkg", "packs", "f0", "p0", "skill-d"), "skill-d");
+  mkdirSync(join(T, "pkg", "packs", "f2"), { recursive: true }); mkdirSync(join(T, "pkg", "packs", "f3", "p3"), { recursive: true });
+  symlinkSync(join(T, "elsewhere", "field-x"), join(T, "pkg", "packs", "f1"));
+  symlinkSync(join(T, "elsewhere", "pack-z"), join(T, "pkg", "packs", "f2", "p2"));
+  symlinkSync(join(T, "elsewhere", "skill-c"), join(T, "pkg", "packs", "f3", "p3", "skill-c"));
+  check("A54", "listSkills follows a symlinked field, pack and skill folder", () => {
+    const names = scanSkills(join(T, "pkg")).skills.map(x => x.name).join(",");
+    assert(names === "skill-a,skill-b,skill-c,skill-d", `skills: ${names}`);
+    return "4 skills: one through a linked field, a linked pack, a linked skill, one plain";
+  });
+  check("A54b", "a build removes the temporary links a crashed build left more than 10 minutes ago, and keeps a new one", () => {
+    const V = join(T, "view"); buildView(V, PKG);
+    const old = join(V, ".wrap-unwrap.tmp-1-abcd0123"), young = join(V, ".lammps-run.tmp-2-beef4567");
+    symlinkSync(skillDir("wrap-unwrap"), old); symlinkSync(skillDir("lammps-run"), young);
+    const t = (Date.now() - 20 * 60 * 1000) / 1000; lutimesSync(old, t, t);
+    const r = buildView(V, PKG);
+    assert(!existsSync(old) && !lstatOk(old), "the 20-minute-old temporary link is still there");
+    assert(lstatOk(young), "the new temporary link was removed");
+    assert(r.foreign.length === 0 && r.removed.includes(".wrap-unwrap.tmp-1-abcd0123"), `result: ${JSON.stringify(r)}`);
+    return "20 minutes old: removed and reported; just made: kept";
+  });
+  check("A54c", "test/skills/lib.mjs removes its view's folder when the process ends", () => {
+    const code = `const m = await import(${JSON.stringify(pathToFileURL(join(PKG, "test", "skills", "lib.mjs")).href)}); console.log(m.VIEW);`;
+    const r = spawnSync(process.execPath, ["--input-type=module", "-e", code], { encoding: "utf8" });
+    const view = r.stdout.trim();
+    assert(r.status === 0 && view.endsWith("/skills"), `exit ${r.status}: ${r.stderr.trim().slice(-200)}`);
+    assert(!existsSync(dirname(view)), `${dirname(view)} is still there`);
+    return "the child's view folder is gone after it exits";
+  });
+  rmSync(T, { recursive: true, force: true });
+}
+function lstatOk(p) { try { lstatSync(p); return true; } catch { return false; } }
 
 // ─── report ──────────────────────────────────────────────────────────────────
 console.log("\nmolagent acceptance suite (§6)\n" + "─".repeat(72));
