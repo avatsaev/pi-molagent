@@ -368,7 +368,7 @@ export async function run({ check, assert, PKG }) {
     const handlers = {}, commands = {}, messages = [], notes = [];
     const pi = new Proxy({ on(ev, fn) { (handlers[ev] ??= []).push(fn); }, registerCommand(n, d) { commands[n] = d; }, sendMessage(m) { messages.push(m); } },
                          { get: (t, k) => (k in t ? t[k] : () => {}) });
-    const ctx = { cwd: E, hasUI: true, ui: new Proxy({ notify: (m, l) => notes.push(`${l}: ${m}`) }, { get: (t, k) => (k in t ? t[k] : () => {}) }) };
+    const ctx = { cwd: E, hasUI: true, mode: "rpc", ui: new Proxy({ notify: (m, l) => notes.push(`${l}: ${m}`) }, { get: (t, k) => (k in t ? t[k] : () => {}) }) };
     let err = null, discovered = null, eff = null, view = null;
     try {
       const mod = await import(pathToFileURL(join(E, "extension", "index.mts")).href);
@@ -380,11 +380,12 @@ export async function run({ check, assert, PKG }) {
     } catch (e) { err = e; }
     const status = (() => { try { return JSON.parse(read(join(a, "molagent", "status.json"))); } catch { return null; } })();
     for (const [k, v] of Object.entries(saved)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
-    check("A130", "the extension: its update session start runs before the config is loaded (a moved key is read under its new name), says it in one molagent-update message, registers /molagent:update; resources_discover leaves out the shipped skill the user has an own version of; $MOLAGENT_SKILLS/<name> is the own version", () => {
+    check("A130", "the extension: its update session start runs before the config is loaded (a moved key is read under its new name), says it in one molagent-update message (and, in rpc mode, one notification), registers /molagent:update; resources_discover leaves out the shipped skill the user has an own version of; $MOLAGENT_SKILLS/<name> is the own version", () => {
       assert(!err, `session: ${err?.stack}`);
       assert(eff?.runner?.mode === "local", `effective runner ${JSON.stringify(eff?.runner)}`);
       const m = messages.filter(x => x.customType === "molagent-update");
       assert(m.length === 1 && m[0].content.includes("runner.old_mode is now runner.mode") && m[0].display === true, JSON.stringify(messages));
+      assert(notes.filter(n => n.startsWith("info: ") && n.includes("runner.old_mode is now runner.mode")).length === 1, `rpc notify ${JSON.stringify(notes)}`);
       assert(typeof commands["molagent:update"]?.handler === "function", `commands ${Object.keys(commands)}`);
       const paths = discovered?.skillPaths ?? [];
       assert(!paths.some(p => p.endsWith("/structures/alpha")) && paths.some(p => p.endsWith("/structures/beta")), `skillPaths ${paths}`);

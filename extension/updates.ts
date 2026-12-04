@@ -5,7 +5,8 @@
  *
  *   session start      before the config is loaded: when state.json names another package commit, the sweep of the
  *                      problem log, the renamed config keys, what is new in CHANGELOG.md and the links into the
- *                      package that no longer exist, as one chat message that also names the questions waiting.
+ *                      package that no longer exist, as one chat message that also names the questions waiting
+ *                      (in RPC mode also as a notification: pi sends no session events before session_start ends).
  *   /molagent:update   asks them: each own version whose shipped skill changed (keep, take, merge), each own version
  *                      that equals the shipped one (drop), each such link (remove), the problem log's one move.
  *
@@ -21,7 +22,12 @@ export function registerUpdates(pi: ExtensionAPI, pkgRoot: string, agentDir: str
   pi.on("session_start", async (_event, ctx: any) => {
     try {
       const r = atSessionStart({ pkgRoot, agentDir, env: process.env });
-      if (r.text) pi.sendMessage({ customType: "molagent-update", content: r.text, display: true });
+      if (!r.text) return;
+      // Kept in the session, so the terminal shows it in the chat and an RPC client finds it with get_messages.
+      pi.sendMessage({ customType: "molagent-update", content: r.text, display: true });
+      // RPC mode starts writing session events to stdout only after session_start, so the message above is not
+      // sent live there; a notification is (extension_ui_request, method notify).
+      if (ctx?.mode === "rpc") { try { ctx.ui.notify(r.text, "info"); } catch { /* no UI */ } }
     } catch (e: any) {
       try { ctx.ui.notify(`molagent: the update check failed (${e?.message ?? e}).`, "warning"); } catch { /* no UI */ }
     }
