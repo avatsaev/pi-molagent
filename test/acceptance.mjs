@@ -15,11 +15,11 @@
  * directory as .mts with rewritten imports, then imports from there.
  */
 
-import { mkdtempSync, mkdirSync, copyFileSync, writeFileSync, readFileSync, readdirSync, cpSync, rmSync, existsSync, symlinkSync, chmodSync } from "node:fs";
+import { mkdtempSync, mkdirSync, copyFileSync, writeFileSync, readFileSync, readdirSync, cpSync, rmSync, existsSync, symlinkSync, chmodSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 // test/skills/lib.mjs builds a fresh view of this package in a temporary folder and sets
 // MOLAGENT_PKG_ROOT and MOLAGENT_SKILLS for every child, whatever the calling shell has set.
 import { skillDir, inPacks, VIEW, skillNames } from "./skills/lib.mjs";
@@ -1682,6 +1682,53 @@ async function extSession(pkg, agentDir, { argv = null, env = {} } = {}) {
     return `plain 2, --no-skills 0, -ns 0`;
   });
   for (const d of [pkg, agent]) rmSync(d, { recursive: true, force: true });
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// A52 — a view belongs to the package that built it
+// ─────────────────────────────────────────────────────────────────────────────
+{
+  const { buildView } = await import(pathToFileURL(join(PKG, "lib", "skills_view.mjs")).href);
+  const T = mkdtempSync(join(tmpdir(), "molagent-a52-"));
+  const marked = dir => {   // a copy of structure-convert whose molio says where it was loaded from
+    cpSync(skillDir("structure-convert"), dir, { recursive: true });
+    rmSync(join(dir, "scripts", "__pycache__"), { recursive: true, force: true });
+    rmSync(join(dir, "scripts", "molio", "__pycache__"), { recursive: true, force: true });
+    writeFileSync(join(dir, "scripts", "molio", "__init__.py"),
+      readFileSync(join(dir, "scripts", "molio", "__init__.py"), "utf8") + `\nimport sys as _s; _s.stderr.write("MARKER %s\\n" % __file__)\n`);
+  };
+  // a work copy: its own lib/, wrap-unwrap and a marked structure-convert
+  const B = join(T, "pkgB");
+  cpSync(join(PKG, "lib"), join(B, "lib"), { recursive: true });
+  cpSync(skillDir("wrap-unwrap"), join(B, "packs", "x", "y", "wrap-unwrap"), { recursive: true });
+  marked(join(B, "packs", "x", "y", "structure-convert"));
+  // a user's copy of wrap-unwrap outside any package, and a view of this package whose structure-convert is marked
+  cpSync(skillDir("wrap-unwrap"), join(T, "outside", "wrap-unwrap"), { recursive: true });
+  marked(join(T, "marked-sc"));
+  const VM = join(T, "vm"); buildView(VM, PKG);
+  rmSync(join(VM, "structure-convert")); symlinkSync(join(T, "marked-sc"), join(VM, "structure-convert"));
+  writeFileSync(join(T, "in.xyz"), "2\nt\nC 11.0 1.0 1.0\nC -1.0 2.0 2.0\n");
+  const wrap = (script, env, out) => spawnSync("python3", [script, join(T, "in.xyz"), "-o", join(T, out), "--box", "10,10,10"],
+                                               { encoding: "utf8", env: { ...process.env, ...env } });
+  const skdir = (lib, env) => spawnSync("bash", ["-c", `. "${lib}/molagent_paths.sh" && molagent_skill_dir structure-convert`],
+                                       { encoding: "utf8", env: { ...process.env, ...env } });
+  check("A52", "a script uses $MOLAGENT_SKILLS only when that view is its own package's; a skill copy outside any package uses the view", () => {
+    const owner = readFileSync(join(VIEW, ".package"), "utf8").trim();
+    assert(owner === realpathSync(PKG), `the view's .package: ${owner}`);
+    const a = wrap(join(B, "packs", "x", "y", "wrap-unwrap", "scripts", "wrap.py"), { MOLAGENT_SKILLS: VIEW, MOLAGENT_PKG_ROOT: PKG }, "a.xyz");
+    assert(a.status === 0 && a.stderr.includes(`MARKER ${join(realpathSync(B), "packs", "x", "y", "structure-convert")}`),
+           `a work copy with another package's view: exit ${a.status}, ${a.stderr.trim().slice(-300) || "no marker: it used the other package"}`);
+    const ab = skdir(join(B, "lib"), { MOLAGENT_SKILLS: VIEW });
+    assert(ab.stdout.trim() === join(realpathSync(B), "packs", "x", "y", "structure-convert"), `bash, work copy: ${ab.stdout}${ab.stderr}`);
+    const o = wrap(join(T, "outside", "wrap-unwrap", "scripts", "wrap.py"), { MOLAGENT_SKILLS: VM, MOLAGENT_PKG_ROOT: PKG }, "o.xyz");
+    assert(o.status === 0 && o.stderr.includes(`MARKER ${join(VM, "structure-convert")}`),
+           `a skill copy outside the package: exit ${o.status}, ${o.stderr.trim().slice(-300) || "no marker: it did not use the view"}`);
+    const ob = skdir(join(PKG, "lib"), { MOLAGENT_SKILLS: VM });
+    assert(ob.stdout.trim() === join(VM, "structure-convert"), `bash, the package's own view: ${ob.stdout}${ob.stderr}`);
+    assert(readFileSync(join(T, "a.xyz"), "utf8") === readFileSync(join(T, "o.xyz"), "utf8"), "the two outputs differ");
+    return "work copy + another package's view: its own structure-convert (python and bash); copy outside + the package's view: the view's";
+  });
+  rmSync(T, { recursive: true, force: true });
 }
 
 // ─── report ──────────────────────────────────────────────────────────────────

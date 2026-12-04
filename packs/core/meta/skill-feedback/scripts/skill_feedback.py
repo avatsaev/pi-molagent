@@ -447,10 +447,15 @@ def new_id(taken):
 
 
 def skill_exists(pkg, skill):
-    """The resolver's rule (lib/molagent_paths.py): $MOLAGENT_SKILLS/<skill>, else the one
-    packs/<field>/<pack>/<skill> of pkg."""
+    """The resolver's rule (lib/molagent_paths.py): $MOLAGENT_SKILLS/<skill> when the view's .package
+    names pkg, else the one packs/<field>/<pack>/<skill> of pkg."""
     view = os.environ.get("MOLAGENT_SKILLS")
-    if view and os.path.isfile(os.path.join(view, skill, "SKILL.md")):
+    try:
+        with open(os.path.join(view or "", ".package"), encoding="utf-8") as fh:
+            ours = os.path.realpath(fh.read().strip()) == os.path.realpath(pkg)
+    except OSError:
+        ours = False
+    if view and ours and os.path.isfile(os.path.join(view, skill, "SKILL.md")):
         return True
     return len(glob.glob(os.path.join(glob.escape(pkg), "packs", "*", "*", glob.escape(skill), "SKILL.md"))) == 1
 

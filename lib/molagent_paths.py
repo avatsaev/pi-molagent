@@ -2,8 +2,9 @@
 molagent_paths.py — where a skill of the package is.
 
 One rule finds a skill by its name:
-  1. $MOLAGENT_SKILLS/<name>, when MOLAGENT_SKILLS is set and that folder holds SKILL.md
-     (the view the extension builds at session start: one link per skill to the version in use);
+  1. $MOLAGENT_SKILLS/<name>, when MOLAGENT_SKILLS is set, its .package file names the package that
+     holds this lib/, and that folder holds SKILL.md (the view the extension builds at session start:
+     one link per skill to the version in use);
   2. else the one packs/<field>/<pack>/<name> of the package that holds this lib/;
   3. else stop with a message naming the skill and both places looked.
 
@@ -30,15 +31,30 @@ def lib_root() -> Path:
     return PKG / "lib"
 
 
-def skill_dir(skill_name: str) -> Path:
-    """The folder of the skill skill_name: the view's link, else its folder in this package."""
+def own_view():
+    """(view, where): $MOLAGENT_SKILLS when its .package names this package, else (None, why not)."""
     view = os.environ.get("MOLAGENT_SKILLS")
+    if not view:
+        return None, "$MOLAGENT_SKILLS (not set)"
+    try:
+        with open(os.path.join(view, ".package"), encoding="utf-8") as fh:
+            owner = fh.read().strip()
+    except OSError:
+        return None, "%s (no .package file)" % view
+    if os.path.realpath(owner) != os.path.realpath(str(PKG)):
+        return None, "%s (the view of %s)" % (view, owner)
+    return view, view
+
+
+def skill_dir(skill_name: str) -> Path:
+    """The folder of the skill skill_name: this package's view's link, else its folder in this package."""
+    view, where = own_view()
     if view and (Path(view) / skill_name / "SKILL.md").is_file():
         return Path(view) / skill_name
     found = sorted(p.parent for p in PKG.glob("packs/*/*/%s/SKILL.md" % skill_name))
     if len(found) == 1:
         return found[0]
-    looked = "%s/%s" % (view, skill_name) if view else "$MOLAGENT_SKILLS (not set)"
+    looked = "%s/%s" % (view, skill_name) if view else where
     raise SystemExit("ERROR: skill %r not found: looked in %s and in %s/packs/*/*/%s%s" % (
         skill_name, looked, PKG, skill_name, " (%d folders of that name)" % len(found) if found else ""))
 

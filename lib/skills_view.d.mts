@@ -2,6 +2,7 @@
 export interface SkillEntry { name: string; dir: string; field: string; pack: string; requires: string[] }
 export interface ViewResult { viewDir: string; links: number; written: string[]; removed: string[]; foreign: string[]; problems: string[] }
 export const PACKS: string;
+export const OWNER: string;
 export function ownPackage(): string;
 export function scanSkills(pkgRoot: string): { skills: SkillEntry[]; problems: string[] };
 export function listSkills(pkgRoot: string): SkillEntry[];
