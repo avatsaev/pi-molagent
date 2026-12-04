@@ -33,7 +33,7 @@
 
 ## Reporting
 - WHEN A VALUE IS MISSING — stop and ask, do not infer. If a value a skill needs is not in the config, not in a file you have read, and not given by the user in this conversation, ask ONE specific question and wait.
-- Do not derive it from the molecule name, a similar past case, your own training, or a default that seems reasonable. Never infer: account, partition, qos, file paths, chain length, charge state.
+- Do not derive it from the molecule name, a similar past case, your own training, or a default that seems reasonable. Never infer: account, partition, qos, file paths, chain length, charge state, force-field parameters.
 - RULE #3 — Polymerization HEAD and TAIL atom ids come from the user. Always. No tool here finds them and none will be added. Never derive them from charges, atom order, bond orders, symmetry, an analysis, or a polymer you recognise. Ask for two integers and wait.
 - Scope: RULE #3 and the skills' "never invent a value" lines cover HEAD/TAIL and numbers that must come from a real calculation -- energies, charges, paths. They do not ban chemistry you know: asked for a water molecule or a standard bond length, write it, say where it came from, move on.
 - A SKILL.md step that says STOP means stop. Do not proceed on a best guess and mention it afterwards. Reporting an assumption after acting is not asking, and neither is asking permission to run a command whose values you already invented.
