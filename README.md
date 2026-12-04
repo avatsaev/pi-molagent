@@ -74,8 +74,7 @@ ln -s /abs/path/to/pi-molagent/steering/AGENTS.md ~/.pi/agent/AGENTS.md
 |-------|---------|
 | `structure-analyze` | Mol2 / PDB structure analysis, ring detection, atom typing |
 | `polymer-builder` | Build oligomers and polymer chains from monomer mol2 |
-| `ligpargen-from-mol` | OPLS-AA parameterization via LigParGen + BOSS |
-| `opls-pipeline` | End-to-end OPLS-AA pipeline (param → data → validate) |
+| `forcefield-opls` | OPLS-AA force field of a molecule or polymer chain via LigParGen + BOSS, as a LAMMPS data file |
 | `solvent-pack` | Pack solvent boxes with Packmol + LAMMPS equilibration |
 | `merge-data` | Merge multiple LAMMPS data files into one |
 | `wrap-unwrap` | Wrap / unwrap LAMMPS trajectories across PBC |
@@ -222,11 +221,11 @@ Not shipped. Configure paths in `molagent.json`:
 
 | Dependency | Config key | Skills |
 |------------|------------|--------|
-| VMD 1.9.4+ TopoTools | `binaries.vmd` | `opls-pipeline` |
-| LigParGen 2.1 source | `ligpargen.src_dir` | `ligpargen-from-mol`, `opls-pipeline` |
-| BOSS 5.1 | `ligpargen.boss_dir` | `ligpargen-from-mol`, `opls-pipeline` |
-| BOSS apptainer image | `ligpargen.container` | `ligpargen-from-mol`, `opls-pipeline` |
-| LAMMPS | `binaries.lammps` | `solvent-pack`, `dihedral-fit-pipeline`, `opls-pipeline` |
+| VMD 1.9.4+ TopoTools | `binaries.vmd` | `forcefield-opls` |
+| LigParGen 2.1 source | `ligpargen.src_dir` | `forcefield-opls` |
+| BOSS 5.1 | `ligpargen.boss_dir` | `forcefield-opls` |
+| BOSS apptainer image | `ligpargen.container` | `forcefield-opls` |
+| LAMMPS | `binaries.lammps` | `solvent-pack`, `dihedral-fit-pipeline`, `lammps-run`, `forcefield-opls` |
 | Gaussian g16 | `binaries.gaussian` | `dft-charges`, `dihedral-fit-pipeline` |
 | SLURM | *(auto-detected)* | all compute skills |
 

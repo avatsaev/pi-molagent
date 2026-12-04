@@ -172,7 +172,7 @@ pi
 ```
 
 Now ask the agent something like *"parameterize this monomer with OPLS-AA and build a
-20-mer chain"* — it will load `ligpargen-from-mol` and `polymer-builder` on its own.
+20-mer chain"* — it will load `forcefield-opls` and `polymer-builder` on its own.
 </script>
 
 <script id="doc-quickstart" type="text/markdown">
@@ -301,13 +301,11 @@ atoms, regiochemistry, and chain lengths.
 
 ### Force-field parameterization
 
-#### ligpargen-from-mol
-OPLS-AA parameterization via LigParGen + BOSS. Wraps the apptainer container,
-binds host BOSS and LigParGen source trees, and emits LAMMPS / GROMACS-ready files.
-
-#### opls-pipeline ★
-End-to-end OPLS-AA pipeline: parameterize → build LAMMPS data → validate.
-The skill the agent reaches for when the user says "parameterize this".
+#### forcefield-opls ★
+OPLS-AA force field of a molecule or polymer chain via LigParGen + BOSS in its
+apptainer container: whole, fragments with stitching, or stand-ins, then a
+verified LAMMPS data file. The skill the agent reaches for when the user says
+"parameterize this".
 
 #### dihedral-fit-pipeline ★
 OPLS-AA dihedral fitting from a Gaussian DFT scan to LAMMPS coefficients.

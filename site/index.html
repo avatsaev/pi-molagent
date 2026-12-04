@@ -207,15 +207,10 @@
         <h3 class="text-[18px] font-semibold mb-2">polymer-builder</h3>
         <p class="text-[14px] text-muted">Build oligomers and polymer chains from monomer mol2.</p>
       </div>
-      <div class="card p-6">
-        <div class="font-mono text-[11px] text-accent mb-2">FORCE FIELD</div>
-        <h3 class="text-[18px] font-semibold mb-2">ligpargen-from-mol</h3>
-        <p class="text-[14px] text-muted">OPLS-AA parameterization via LigParGen + BOSS.</p>
-      </div>
       <div class="card p-6 ring-1 ring-accent/40">
-        <div class="font-mono text-[11px] text-accent mb-2">★ PIPELINE</div>
-        <h3 class="text-[18px] font-semibold mb-2">opls-pipeline</h3>
-        <p class="text-[14px] text-muted">End-to-end OPLS-AA pipeline: param → data → validate.</p>
+        <div class="font-mono text-[11px] text-accent mb-2">★ FORCE FIELD</div>
+        <h3 class="text-[18px] font-semibold mb-2">forcefield-opls</h3>
+        <p class="text-[14px] text-muted">OPLS-AA force field of a molecule or polymer chain via LigParGen + BOSS, as a LAMMPS data file.</p>
       </div>
       <div class="card p-6">
         <div class="font-mono text-[11px] text-accent mb-2">PACKING</div>
@@ -680,22 +675,22 @@ const PIPELINES = {
   solvent: {
     title: 'Small solvent → OPLS-AA → packed box → MD',
     summary: 'A solvent enters as a SMILES string or hand-drawn mol2. The goal: 500 molecules equilibrated at target density, ready for χ calculations or polymer solvation.',
-    skills: ['ligpargen-from-mol', 'opls-pipeline', 'dft-charges', 'solvent-pack'],
+    skills: ['forcefield-opls', 'dft-charges', 'solvent-pack'],
     decisions: [
-      'Heavy atoms > 200 → cannot use ligpargen-from-mol standalone; jump to pipeline 02.',
+      'More than 200 atoms → forcefield-opls parameterizes fragments, as in pipeline 02.',
       'Conjugated (donor–acceptor, NFAs) → upgrade charges to DFT CM5; else CM1A-LBCC.',
       'conformer_temp cap: min(500, 200 + 50√n_heavy) — confirm with user.',
     ],
     steps: [
       'Identify — canonical SMILES + InChI round-trip from both OpenBabel and RDKit. Stop on disagreement.',
       'Parameterize — SLURM-submit LigParGen + BOSS inside apptainer; emit .lmp.',
-      'Optionally finalize with forcefield-opls: VMD topology, impropers in LigParGen\'s own atom order.',
+      'Finalize with forcefield-opls: VMD topology, impropers in LigParGen\'s own atom order.',
       'Optional charge upgrade: DFT M06-2X / 6-31G** CM5 for conjugated systems.',
       'Pack — solvent-pack in count-density mode, conformer harvest ON.',
       'Equilibrate — LAMMPS NPT, 300 K / 1 atm, ~5 ns (canonical SLURM template).',
     ],
     diagram: `flowchart TD
-    A(["SMILES or<br/>solvent.mol2"]) --> B["<b>ligpargen-from-mol</b><br/><span style='color:#6b6b68'>dual-tool SMILES check<br/>InChI cross-validate</span>"]
+    A(["SMILES or<br/>solvent.mol2"]) --> B["<b>forcefield-opls</b> prep + plan<br/><span style='color:#6b6b68'>dual-tool SMILES check<br/>InChI cross-validate</span>"]
     B --> C["SLURM: LigParGen + BOSS<br/><span style='color:#6b6b68'>OPLS-AA .lmp output</span>"]
     C --> D["<b>forcefield-opls</b><br/><span style='color:#6b6b68'>compress + VMD + apply FF<br/>impropers in LigParGen's order</span>"]
     D -. optional<br/>conjugated .-> E["<b>dft-charges</b><br/><span style='color:#6b6b68'>M06-2X / 6-31G** CM5</span>"]
@@ -714,7 +709,7 @@ const PIPELINES = {
   polymer: {
     title: 'Conjugated polymer → trimer → multi-chain bulk → solvated → MD',
     summary: 'The full ONR-class pipeline: from a polymer monomer mol2 to a production-ready polymer + solvent system for χ calculations. Auto-fragmentation kicks in above 200 atoms.',
-    skills: ['structure-analyze', 'polymer-builder', 'opls-pipeline', 'dft-charges', 'solvent-pack', 'merge-data', 'dihedral-fit-pipeline'],
+    skills: ['structure-analyze', 'polymer-builder', 'forcefield-opls', 'dft-charges', 'solvent-pack', 'merge-data', 'dihedral-fit-pipeline'],
     decisions: [
       '> 200 atoms triggers automatic fragmentation: one SLURM job per fragment, VMD stitches results.',
       'Long polymer chains: conformers OFF in solvent-pack (vacuum collapses them to globules).',
@@ -723,7 +718,7 @@ const PIPELINES = {
     steps: [
       'Audit with structure-analyze: rings, side-chain arms, HEAD/TAIL atom IDs.',
       'Build chain (polymer-builder) — N-mer × 1 chain, isotactic.',
-      'Parameterize with opls-pipeline — fragmented when > 200 atoms.',
+      'Parameterize with forcefield-opls — fragmented when > 200 atoms.',
       'Optional CM5 charge upgrade via dft-charges.',
       'Pack polymer-only box (box-count mode, conformers OFF).',
       'Pack solvent box (count-density at target density).',
@@ -734,7 +729,7 @@ const PIPELINES = {
     diagram: `flowchart TD
     M(["monomer.mol2"]) --> SA["<b>structure-analyze</b><br/><span style='color:#6b6b68'>rings, sidechains, HEAD/TAIL</span>"]
     SA --> PB["<b>polymer-builder</b><br/><span style='color:#6b6b68'>iso/syn/atac, regio</span>"]
-    PB --> OP1["<b>opls-pipeline</b> (single chain)<br/><span style='color:#6b6b68'>fragmented &gt; 200 atoms<br/>auto_design → carve → SLURM per fragment</span>"]
+    PB --> OP1["<b>forcefield-opls</b> (single chain)<br/><span style='color:#6b6b68'>fragmented &gt; 200 atoms<br/>auto_design → carve → SLURM per fragment</span>"]
     OP1 -. optional .-> DC["<b>dft-charges</b><br/><span style='color:#6b6b68'>CM5 from Gaussian log</span>"]
     OP1 --> POL(["polymer.lmp<br/><span style='color:#6b6b68'>single chain, OPLS-AA</span>"])
     DC --> POL
@@ -829,15 +824,15 @@ const PIPELINES = {
   study: {
     title: 'Full study — 13 polymers × 10 solvents',
     summary: 'A real ONR-2026 study composed of every skill above. 13 polymers × 10 solvents = 130 systems, each ~50–100 k atoms, ~66 ns production runs. Without the toolchain, each cell is ~2 h of human work; with it, a handful of orchestration sessions per polymer family.',
-    skills: ['structure-analyze', 'polymer-builder', 'opls-pipeline', 'dft-charges', 'ligpargen-from-mol', 'solvent-pack', 'merge-data', 'dihedral-fit-pipeline', 'plot-standards'],
+    skills: ['structure-analyze', 'polymer-builder', 'forcefield-opls', 'dft-charges', 'solvent-pack', 'merge-data', 'dihedral-fit-pipeline', 'plot-standards'],
     decisions: [
       '130 merge-data jobs fan out in parallel SLURM arrays.',
-      'Per-polymer torsion refit loops back into opls-pipeline through polymer.lmp.',
+      'Per-polymer torsion refit loops back into forcefield-opls through polymer.lmp.',
       'All final analyses go through plot-standards — audience-friendly names, parity colors, single template.',
     ],
     steps: [
-      '13 polymer.mol2 → structure-analyze → polymer-builder → opls-pipeline → dft-charges.',
-      '10 solvent SMILES → ligpargen-from-mol → solvent.lmp.',
+      '13 polymer.mol2 → structure-analyze → polymer-builder → forcefield-opls → dft-charges.',
+      '10 solvent SMILES → forcefield-opls → solvent.lmp.',
       'Per polymer: solvent-pack (polymer-only). Per solvent: solvent-pack (count-density).',
       '130 combinations → merge-data → LAMMPS NPT (parallel SLURM).',
       'Analysis (χ, Rg, MSD, density) → plot-standards for the figures.',
@@ -850,10 +845,10 @@ const PIPELINES = {
     end
     M1 --> SA["<b>structure-analyze</b>"]
     SA --> PB["<b>polymer-builder</b>"]
-    PB --> OP["<b>opls-pipeline</b><br/><span style='color:#6b6b68'>fragmented</span>"]
+    PB --> OP["<b>forcefield-opls</b><br/><span style='color:#6b6b68'>fragmented</span>"]
     OP --> DC["<b>dft-charges</b><br/><span style='color:#6b6b68'>CM5 upgrade</span>"]
     DC --> POLS(["13 polymer.lmp"])
-    M2 --> LP["<b>ligpargen-from-mol</b>"]
+    M2 --> LP["<b>forcefield-opls</b>"]
     LP --> SOLS(["10 solvent.lmp"])
     POLS --> SP1["<b>solvent-pack</b><br/><span style='color:#6b6b68'>polymer-only</span>"]
     SOLS --> SP2["<b>solvent-pack</b><br/><span style='color:#6b6b68'>solvent box</span>"]
