@@ -1845,12 +1845,12 @@ check("A55", "catalog.json names every pack folder as a field, its choices in or
   check("A56", "the profile loads the always fields and the chosen ones; none, everything, a broken file: every skill", () => {
     const n = st => ONB.loadedSkills(ALL, st).length;
     assert(none.all && n(none) === ALL.length && none.warnings.length === 0, `no profile: ${n(none)} skills, ${none.warnings}`);
-    assert(namesOf(ONB.loadedSkills(ALL, md)) === fieldNames("core", "building-analysis", "molecular-dynamics", "force-fields") && n(md) === 14,
+    assert(namesOf(ONB.loadedSkills(ALL, md)) === fieldNames("core", "building-analysis", "molecular-dynamics", "force-fields") && n(md) === 15,
            `molecular dynamics: ${n(md)}: ${namesOf(ONB.loadedSkills(ALL, md))}`);
-    assert(namesOf(ONB.loadedSkills(ALL, qc)) === fieldNames("core", "building-analysis", "quantum-chemistry") && n(qc) === 22 && qc.profile.other === "polymer crystals",
+    assert(namesOf(ONB.loadedSkills(ALL, qc)) === fieldNames("core", "building-analysis", "quantum-chemistry") && n(qc) === 23 && qc.profile.other === "polymer crystals",
            `quantum chemistry + other: ${n(qc)}`);
     assert(ev.all && n(ev) === ALL.length, `everything: ${n(ev)}`);
-    assert(n(unk) === 14 && unk.unknown.join() === "astrology" && unk.warnings.length === 1 && /"astrology", which catalog\.json does not know; ignored/.test(unk.warnings[0]),
+    assert(n(unk) === 15 && unk.unknown.join() === "astrology" && unk.warnings.length === 1 && /"astrology", which catalog\.json does not know; ignored/.test(unk.warnings[0]),
            `unknown id: ${n(unk)} ${unk.warnings}`);
     assert(bad.all && bad.warnings.length === 1 && broken.all && broken.warnings.length === 1 && /not plain JSON/.test(broken.warnings[0]),
            `malformed: ${bad.warnings} | ${broken.warnings}`);
@@ -2072,14 +2072,14 @@ async function onbRun(pkg, agentDir, answers, { hasUI = true, cwd = pkg, mode = 
   const block = String(buildContextBlock({}, probe, PKG, null, {}, undefined, VIEW, { loaded, notLoaded: ONB.notLoadedKinds(ALL, st) }));
   check("A61", "the doctor shows the profile and the loaded fields; the schema knows profile and sharing", () => {
     assert(/## Work profile/.test(doc) && /\*\*Work:\*\* Molecular dynamics, Something else \(polymer crystals\) \(chosen 2026-12-04\)/.test(doc) &&
-           /\*\*Loaded fields:\*\* core, building-analysis, molecular-dynamics, force-fields — 14 of 29 skills/.test(doc) &&
+           /\*\*Loaded fields:\*\* core, building-analysis, molecular-dynamics, force-fields — 15 of 31 skills/.test(doc) &&
            /\*\*Not loaded:\*\* Quantum chemistry \(molecules and solids\)/.test(doc), `doctor:\n${doc.slice(doc.indexOf("## Work profile"), doc.indexOf("## Work profile") + 600)}`);
-    assert(/No work profile in .*: every skill loads\. Run `\/molagent:onboarding`/.test(none) && /every skill \(29\)/.test(none), "doctor without a profile");
+    assert(/No work profile in .*: every skill loads\. Run `\/molagent:onboarding`/.test(none) && /every skill \(31\)/.test(none), "doctor without a profile");
     assert(valid.warnings.length === 0, `a valid profile warns: ${valid.warnings}`);
     assert(invalid.warnings.some(w => /profile\.color/.test(w)) && invalid.warnings.some(w => /sharing\.telemetry/.test(w)), `unknown keys not named: ${invalid.warnings}`);
     const n = block.split("\n").length;
     assert(n <= LINE_BUDGET && /not loaded, by the user's choice/.test(block) && !/gaussian-/.test(block.slice(block.indexOf("SKILLS ready"))), `context: ${n} lines`);
-    return `doctor: work, date, 4 fields, 14 of 29, not loaded; no profile: every skill; schema: valid file clean, unknown keys named; context ${n}/${LINE_BUDGET} lines, no gaussian skill`;
+    return `doctor: work, date, 4 fields, 15 of 31, not loaded; no profile: every skill; schema: valid file clean, unknown keys named; context ${n}/${LINE_BUDGET} lines, no gaussian skill`;
   });
   rmSync(T, { recursive: true, force: true });
 }
