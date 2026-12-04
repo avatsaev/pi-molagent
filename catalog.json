@@ -14,7 +14,7 @@
       "description": "LAMMPS runs, solvent boxes, merged systems, OPLS-AA force fields and charges",
       "fields": ["molecular-dynamics", "force-fields"] },
     { "id": "quantum-chemistry", "label": "Quantum chemistry (molecules and solids)",
-      "description": "Gaussian inputs and results: optimizations, frequencies, scans, excited states, energies",
+      "description": "Gaussian inputs and results (optimizations, frequencies, scans, excited states, energies)",
       "fields": ["quantum-chemistry"] },
     { "id": "coarse-grained", "label": "Coarse-grained",
       "description": "coarse-grained models and their simulations",
@@ -25,8 +25,8 @@
     { "id": "other", "label": "Something else",
       "description": "you type what you do in a few words",
       "fields": [], "input": true },
-    { "id": "everything", "label": "Skip",
-      "description": "load every skill",
+    { "id": "everything", "label": "Everything",
+      "description": "skip the choice and load every skill",
       "fields": [], "all": true }
   ]
 }

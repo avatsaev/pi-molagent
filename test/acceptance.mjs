@@ -1809,6 +1809,9 @@ check("A55", "catalog.json names every pack folder as a field, its choices in or
   assert(ch["molecular-dynamics"].fields.join(",") === "molecular-dynamics,force-fields" && ch["quantum-chemistry"].fields.join(",") === "quantum-chemistry",
          "the fields of molecular-dynamics or quantum-chemistry are wrong");
   assert(ch.other.input === true && ch.other.fields.length === 0 && ch.everything.all === true, "other or everything is wrong");
+  assert(ch.everything.label === "Everything" && ch.everything.description === "skip the choice and load every skill" &&
+         ch["quantum-chemistry"].description === "Gaussian inputs and results (optimizations, frequencies, scans, excited states, energies)",
+         "the texts of everything or quantum-chemistry differ from the agreed ones");
   const pj = JSON.parse(readFileSync(join(PKG, "package.json"), "utf8"));
   assert(pj.files.includes("catalog.json"), "package.json files does not name catalog.json");
   return `${c.fields.length} fields (${folders.length} with a folder), ${c.choices.length} choices; package.json files names it`;
@@ -1988,6 +1991,7 @@ async function onbRun(pkg, agentDir, answers, { hasUI = true, cwd = pkg, mode = 
            /Saved now: Yes\./.test(g.dialogs[1].title), `titles: ${g.dialogs.map(d => d.title).join(" | ")}`);
     assert(j.profile.work.join() === "everything" && !("other" in j.profile) && j.sharing.profile === false && j.binaries.vmd === "/x/vmd" &&
            names(g.after) === "s-build,s-core,s-ff,s-md,s-qc", `second run: ${JSON.stringify(j)}`);
+    assert(/^Your work: Everything\.$/m.test(g.messages.at(-1)?.content ?? ""), `summary of everything: ${g.messages.at(-1)?.content}`);
     return "input asked and stored; coarse-grained and other: no skills yet; rerun: saved answers in both titles, everything -> 5 skills";
   });
 

@@ -150,7 +150,6 @@ export function workLabels(work: string[], other: string | undefined, catalog: C
   return work.map(w => {
     const c = byId.get(w);
     if (!c) return w;
-    if (c.all && c.description) return `${c.label}: ${c.description}`;
     return c.input && other ? `${c.label} (${other})` : c.label;
   });
 }
