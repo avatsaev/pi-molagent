@@ -1,7 +1,7 @@
 /**
  * molagent — commands.ts
  *
- * Registers the four /molagent:* slash commands:
+ * Registers four /molagent:* slash commands (/molagent:onboarding is in onboarding.ts):
  *
  *   /molagent:doctor   — environment status table
  *   /molagent:init     — write a starter molagent.json
@@ -20,6 +20,8 @@ import { globalConfigPath, isConfigured } from "./config.js";
 import { probeEnvironment } from "./env-check.js";
 import type { PreflightResult } from "./preflight.js";
 import { listSkills } from "../lib/skills_view.mjs";
+import type { ProfileState } from "./onboarding.js";
+import { workLabels } from "./onboarding.js";
 
 /** The folder of a skill of the package (listSkills), or null. */
 function skillFolder(pkgRoot: string, skill: string): string | null {
@@ -81,6 +83,7 @@ export function renderDoctorReport(
   pkgRoot: string,
   userCfg: Record<string, any>,
   agentDir: string,
+  work: { profile: ProfileState; loaded: string[] | null; notLoaded: string[] } | null = null,
 ): string {
   const lines: string[] = [];
   const applicable = REQUIRED_KEYS.filter(k => !k.when || k.when(cfg));
@@ -150,6 +153,26 @@ export function renderDoctorReport(
   lines.push(`**Rules injected from:** ${probe.agentsmdPath ? `✅ \`${probe.agentsmdPath}\`` : "❌ steering/AGENTS.md not found — sessions lose RULE #0/#1/#2"}`);
   lines.push(`**RULE #0 policy:** ${cfg.cluster?.login_node_compute_policy ?? "auto"}`);
   lines.push("");
+
+  // The work profile (/molagent:onboarding) and the fields it loads
+  if (work) {
+    const p = work.profile;
+    lines.push("## Work profile");
+    lines.push("");
+    if (!p.profile) {
+      lines.push(`No work profile in \`${p.file}\`: every skill loads. Run \`/molagent:onboarding\` to choose the skills for your work.`);
+    } else {
+      const labels = p.catalog ? workLabels(p.profile.work, p.profile.other, p.catalog) : p.profile.work;
+      lines.push(`**Work:** ${labels.join(", ") || "none chosen"}${p.profile.date ? ` (chosen ${p.profile.date})` : ""} — from \`${p.file}\``);
+    }
+    for (const w of p.warnings) lines.push(`- ${w}`);
+    const n = work.loaded ? `${work.loaded.length} of ${probe.skills.length} skills` : `every skill (${probe.skills.length})`;
+    lines.push(`**Loaded fields:** ${p.all ? "every field" : p.fields.join(", ")} — ${n}`);
+    if (work.notLoaded.length) lines.push(`**Not loaded:** ${work.notLoaded.join(", ")} — \`/molagent:onboarding\` adds them`);
+    const share = p.sharing && typeof p.sharing.profile === "boolean" ? (p.sharing.profile ? "yes" : "no") : "no (not asked yet)";
+    lines.push(`**Share the answers with the MolAgent team:** ${share}`);
+    lines.push("");
+  }
 
   // Binaries
   lines.push("## Resolved Binaries");
@@ -417,7 +440,9 @@ export function registerCommands(
         return;
       }
       const { cfg, probe, sourceFile } = state;
-      const report = renderDoctorReport(cfg, probe, sourceFile, pkgRoot, (state as any).userConfig ?? {}, agentDir);
+      const st = state as any;
+      const report = renderDoctorReport(cfg, probe, sourceFile, pkgRoot, st.userConfig ?? {}, agentDir,
+                                        st.profile ? { profile: st.profile, loaded: st.loaded ?? null, notLoaded: st.notLoaded ?? [] } : null);
       // Send as a user-visible message so the LLM can also see it
       pi.sendMessage(
         { customType: "molagent-doctor", content: report, display: true },
@@ -464,6 +489,14 @@ export function registerCommands(
       }
 
       const initCfg = buildInitConfig(probe as EnvironmentProbe);
+      // The answers of /molagent:onboarding (profile, sharing) are the user's, not a starter value: an
+      // overwritten global file keeps them.
+      if (isGlobal && existsSync(dest)) {
+        try {
+          const had = JSON.parse(readFileSync(dest, "utf8"));
+          for (const k of ["profile", "sharing"]) if (had && typeof had === "object" && k in had) initCfg[k] = had[k];
+        } catch { /* not plain JSON: nothing to keep */ }
+      }
       writeFileSync(dest, JSON.stringify(initCfg, null, 2) + "\n", "utf8");
       const scope = isGlobal
         ? "applies from every directory"

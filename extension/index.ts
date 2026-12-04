@@ -5,8 +5,9 @@
  *
  * Responsibilities
  * ────────────────
- * 1. resources_discover — hand pi the folder of every skill of the package
- *                         (packs/<field>/<pack>/<skill>, lib/skills_view.mjs).
+ * 1. resources_discover — hand pi the folder of each skill the work profile loads
+ *                         (packs/<field>/<pack>/<skill>, lib/skills_view.mjs; the profile
+ *                         and catalog.json, extension/onboarding.ts). No profile: every skill.
  * 2. session_start      — load molagent.json, probe environment, write the
  *                         effective config to a tempfile, build the skill view
  *                         (MOLAGENT_SKILLS), set env vars.
@@ -14,7 +15,7 @@
  * 4. before_agent_start — inject a short context header so the LLM knows
  *                         which skills are ready and which slash commands exist;
  *                         also append the MOLAGENT_PROFILE about.md to the system prompt.
- * 5. Commands           — /molagent:doctor, :init, :config, :test
+ * 5. Commands           — /molagent:doctor, :init, :config, :test, :onboarding
  */
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
@@ -36,6 +37,8 @@ import { getPkgRoot, scriptSkill, expandSkillsVar } from "./paths.js";
 import { listSkills, scanSkills, ensureView } from "../lib/skills_view.mjs";
 import { createJobWatch }    from "./jobwatch.js";
 import type { JobWatch }      from "./jobwatch.js";
+import { readProfile, loadedSkills, notLoadedKinds, registerOnboarding } from "./onboarding.js";
+import type { ProfileState }  from "./onboarding.js";
 
 // ─── failed skill scripts ─────────────────────────────────────────────────────
 // A failing skill script is a problem worth keeping, so the result the model reads
@@ -88,6 +91,9 @@ export default function molagentExtension(pi: ExtensionAPI) {
     userConfig:  Record<string, unknown>;  // pre-merge, to distinguish set values from defaults
     preflightDone: boolean;                // the allocation check has run; gates G3
     preflightVerdict: string | null;       // FULL / UNPARSEABLE block submission outright
+    profile:     ProfileState;              // the work profile of the global config (onboarding)
+    loaded:      string[] | null;           // the skills the profile loads; null: every skill
+    notLoaded:   string[];                  // the kinds of work whose skills do not load
   } | null = null;
 
   // Expose state to commands module via a getter
@@ -178,15 +184,29 @@ export default function molagentExtension(pi: ExtensionAPI) {
       }
     }
 
-    sessionState = { cfg, probe, sourceFile, profileText, userConfig, preflightDone: false, preflightVerdict: null };
+    // The work profile (/molagent:onboarding), from the global config whatever file the config came from.
+    const profile = readProfile(agentDir, pkgRoot);
+    for (const w of profile.warnings) tell(ctx, w, "warning");
+    let loaded: string[] | null = null, notLoaded: string[] = [];
+    try {
+      const all = listSkills(pkgRoot);
+      if (!profile.all) loaded = loadedSkills(all, profile).map(s => s.name);
+      notLoaded = notLoadedKinds(all, profile);
+    } catch { /* the skill list's error is shown above */ }
+    if (!profile.profile && ctx.hasUI) ctx.ui.notify("Run /molagent:onboarding to choose the skills for your work.", "info");
+
+    sessionState = { cfg, probe, sourceFile, profileText, userConfig, preflightDone: false, preflightVerdict: null,
+                     profile, loaded, notLoaded };
 
     // Footer status
     ctx.ui.setStatus("molagent", envSummary(probe, cfg));
   });
 
   // ── resources_discover ─────────────────────────────────────────────────────
-  // The folder of every skill of the package, one entry per skill (package.json lists no
-  // skills). Read from packs/ itself, so it does not depend on the view. None under --no-skills.
+  // The folder of each skill the work profile loads, one entry per skill (package.json lists no
+  // skills): the always fields of catalog.json and the chosen ones; no profile, or "everything",
+  // every skill. Read from packs/ itself, so it does not depend on the view. None under --no-skills.
+  // The profile is read here again, from the global config: a reload after onboarding sees the new one.
   pi.on("resources_discover", async (_event, ctx) => {
     // pi --no-skills (-ns) loads no skill it finds itself; these are found by the extension, so it
     // leaves them out too. The event does not carry the flag; pi's command line does.
@@ -194,7 +214,9 @@ export default function molagentExtension(pi: ExtensionAPI) {
     try {
       const { skills, problems } = scanSkills(pkgRoot);
       for (const p of problems) tell(ctx, `molagent: skill left out: ${p}`);
-      return { skillPaths: skills.map(s => s.dir) };
+      const profile = readProfile(agentDir, pkgRoot);
+      for (const w of profile.warnings) tell(ctx, w, "warning");
+      return { skillPaths: loadedSkills(skills, profile).map(s => s.dir) };
     } catch (e: any) {
       tell(ctx, `molagent: no skills loaded: ${e?.message ?? e}`);
       return {};
@@ -314,13 +336,14 @@ export default function molagentExtension(pi: ExtensionAPI) {
     const state = sessionState;
     if (!state) return;
 
-    const { cfg, probe, profileText, sourceFile, userConfig } = state;
+    const { cfg, probe, profileText, sourceFile, userConfig, loaded, notLoaded } = state;
 
     // §2 — the rules, the resolved site facts and the ask-don't-guess directive
     // reach the model automatically. Everything a weak model needs in order to
     // act correctly must be in context BEFORE it acts; advertising a slash
     // command it will never invoke is not delivery.
-    const content = buildContextBlock(cfg, probe, pkgRoot, sourceFile, userConfig, _ctx?.cwd, skillsView);
+    const content = buildContextBlock(cfg, probe, pkgRoot, sourceFile, userConfig, _ctx?.cwd, skillsView,
+                                      { loaded, notLoaded });
 
     // If MOLAGENT_PROFILE loaded a profile, append it to the system prompt
     // (parallel to AGENTS.md context — pi will not auto-discover .pi/about.md).
@@ -340,4 +363,5 @@ export default function molagentExtension(pi: ExtensionAPI) {
 
   // ── Register commands ─────────────────────────────────────────────────────
   registerCommands(pi, pkgRoot, getState, agentDir);
+  registerOnboarding(pi, pkgRoot, agentDir);
 }

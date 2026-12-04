@@ -131,11 +131,16 @@ function siteBlock(cfg: MolagentConfig, userCfg: Record<string, any>): string[] 
   return out;
 }
 
-/** Part C — readiness, naming the exact key that blocks each skill. */
-function skillBlock(probe: EnvironmentProbe | null, skillsView: string | null, pkgRoot: string): string[] {
+/** The skills the work profile loads (null: every skill), and the kinds of work it leaves out. */
+export interface Loading { loaded: string[] | null; notLoaded: string[] }
+
+/** Part C — readiness, naming the exact key that blocks each skill. Only the skills that load. */
+function skillBlock(probe: EnvironmentProbe | null, skillsView: string | null, pkgRoot: string, loading: Loading | null): string[] {
   if (!probe) return ["SKILLS  environment not probed — run /molagent:doctor"];
-  const ready   = probe.skills.filter(s => s.status === "ready").map(s => s.skill);
-  const blocked = probe.skills.filter(s => s.status !== "ready");
+  const loaded  = loading?.loaded ? new Set(loading.loaded) : null;
+  const skills  = loaded ? probe.skills.filter(s => loaded.has(s.skill)) : probe.skills;
+  const ready   = skills.filter(s => s.status === "ready").map(s => s.skill);
+  const blocked = skills.filter(s => s.status !== "ready");
 
   const out = [`SKILLS ready (${ready.length}): ${ready.join(", ") || "none"}`];
 
@@ -178,6 +183,9 @@ function skillBlock(probe: EnvironmentProbe | null, skillsView: string | null, p
     out.push("    Only when the SAME request also asks to parameterize it, or for a data");
     out.push("    file, use forcefield-opls with --head/--tail/--n-monomers instead: it");
     out.push("    builds and parameterizes in one go, so neither runs twice.");
+  }
+  if (loading?.notLoaded.length) {
+    out.push(`  not loaded, by the user's choice: the skills for ${loading.notLoaded.join(", ")} — /molagent:onboarding adds them.`);
   }
   if (blocked.length) {
     out.push("  NOT ready — do not invoke these; report the missing key and ask the user:");
@@ -231,6 +239,7 @@ export function buildContextBlock(
   userConfig: Record<string, unknown> = {},
   cwd?: string,
   skillsView: string | null = null,
+  loading: Loading | null = null,
 ): string {
   const lines: string[] = [];
 
@@ -252,7 +261,7 @@ export function buildContextBlock(
   lines.push("  * = built-in default, NOT from this user's config. Verify before relying on it.");
 
   lines.push("");
-  lines.push(...skillBlock(probe, skillsView, pkgRoot));
+  lines.push(...skillBlock(probe, skillsView, pkgRoot, loading));
 
   lines.push("");
   lines.push(...ASK_DIRECTIVE);

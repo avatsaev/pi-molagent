@@ -218,8 +218,30 @@ const SkillsSchema = Type.Object(
   { additionalProperties: false },
 );
 
+// The user's answers to /molagent:onboarding (extension/onboarding.ts); global config only.
+const ProfileSchema = Type.Object(
+  {
+    work:  Type.Array(Type.String(), { description: "Ids of the choices in catalog.json: the kinds of work the user does" }),
+    other: Type.Optional(Type.String({ description: "The text typed for the choice \"other\"" })),
+    date:  Type.Optional(Type.String({ description: "The day the answers were given, YYYY-MM-DD" })),
+  },
+  { additionalProperties: false },
+);
+
+const SharingSchema = Type.Object(
+  {
+    profile:  Type.Optional(Type.Boolean({ default: false, description: "Share the onboarding answers with the MolAgent team" })),
+    feedback: Type.Optional(Type.Boolean({ default: false })),
+    skills:   Type.Optional(Type.Boolean({ default: false })),
+    records:  Type.Optional(Type.Boolean({ default: false })),
+  },
+  { additionalProperties: false },
+);
+
 export const ConfigSchema = Type.Object(
   {
+    profile:         Type.Optional(ProfileSchema),
+    sharing:         Type.Optional(SharingSchema),
     binaries:        Type.Optional(BinariesSchema),
     ligpargen:       Type.Optional(LigpargenSchema),
     runner:          Type.Optional(RunnerSchema),
