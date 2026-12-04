@@ -32,7 +32,7 @@ Writes or changes one skill in a separate git working copy, tested against the o
    ```bash
    git -C $MOLAGENT_PKG_ROOT worktree add <work_dir> -b skill/<name> && ln -s $MOLAGENT_PKG_ROOT/node_modules <work_dir>/node_modules
    ```
-4. Run the package tests once before any change, into `<test_dir>/runs/baseline.txt`, and wait for the run to end before step 5. With `runner.mode` `slurm`, as a batch job that reads a copy of the session's config; leave out `--qos` when `runner.slurm.qos` is empty. With `runner.mode` `local`: `references/variants.md`.
+4. Run the package tests once before any change, into `<test_dir>/runs/baseline.txt`, and wait for the run to end before step 5. With `runner.mode` `slurm`, as a batch job that reads a copy of the session's config; leave out `--qos` when `runner.slurm.qos` is empty. With `runner.mode` `local`: `references/variants.md`. With `runner.mode` `dry-run`, ask "runner.mode is dry-run, which runs no job: run the tests of this change as batch jobs or in this shell?" and wait; then run them, here and in steps 7 and 10, as for `slurm` or as for `local`.
 
    ```bash
    mkdir -p <test_dir>/runs && cp $MOLAGENT_EFFECTIVE_CONFIG <test_dir>/runs/config.json && MOLAGENT_EFFECTIVE_CONFIG=<test_dir>/runs/config.json <submitter> --wait --account=<account> --partition=<partition> --qos=<qos> --time=00:30:00 --output=<test_dir>/runs/baseline.job.out $MOLAGENT_PKG_ROOT/skills/skill-standard/scripts/pkgtests.sh <work_dir> <test_dir>/runs/baseline.txt; echo "EXIT=$?"; tail -1 <test_dir>/runs/baseline.txt
