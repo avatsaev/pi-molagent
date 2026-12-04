@@ -21,6 +21,7 @@ import type { ConfigSources } from "./context.js";
 import { probeEnvironment } from "./env-check.js";
 import type { PreflightResult } from "./preflight.js";
 import { listSkills } from "../lib/skills_view.mjs";
+import { keyHelp, neededBy, ROUTES } from "../lib/status.mjs";
 import type { ProfileState } from "./onboarding.js";
 import { workLabels } from "./onboarding.js";
 
@@ -37,7 +38,9 @@ function skillFolder(pkgRoot: string, skill: string): string | null {
 // ─── doctor ──────────────────────────────────────────────────────────────────
 
 /**
- * Config keys the four OPLS skills need, each with a way to FIND its value (§5).
+ * The site's config keys, each with a way to FIND its value (§5). The programs' keys are not here: each program
+ * names its own in tools/<id>.md, and the checklist lists those of the programs a loaded skill waits for
+ * (programEntries).
  *
  * A checklist entry that only says "missing" leaves the user searching. Every
  * entry here answers "so how do I get it?", because the alternative is the user
@@ -49,20 +52,6 @@ const isSlurm = (c: MolagentConfig) =>
   (c.cluster as any)?.scheduler !== "none" && (c.runner as any)?.mode !== "local";
 
 const REQUIRED_KEYS: KeySpec[] = [
-  { key: "binaries.vmd", why: "forcefield-opls (topology perception)",
-    how: "`which vmd`, or `module avail vmd`, or the install path such as ~/vmd/bin/vmd" },
-  { key: "binaries.apptainer", why: "forcefield-opls (BOSS container)",
-    how: "`which apptainer` **on a compute node** — many sites have it only there, which is fine; the job re-resolves it at run time" },
-  { key: "ligpargen.container", why: "forcefield-opls",
-    how: "absolute path to your BOSS/LigParGen .sif image. Leave unset if you use a native conda install instead — see docs/INSTALL.md" },
-  { key: "ligpargen.boss_dir", why: "forcefield-opls",
-    how: "the BOSS installation directory (the one containing its scripts and parameter files)" },
-  { key: "ligpargen.src_dir", why: "forcefield-opls",
-    how: "the patched LigParGen source tree, used as PYTHONPATH inside the container" },
-  { key: "ligpargen.conda_python", why: "forcefield-opls",
-    how: "`conda run -n ligpargen which python` — must be the absolute path, not the env name" },
-  { key: "ligpargen.conda_profile", why: "molecule identity check (RDKit + OpenBabel)",
-    how: "usually <conda-root>/etc/profile.d/conda.sh; only needed if obabel/rdkit are not already on PATH" },
   { key: "runner.slurm.account", why: "every submitted job", when: isSlurm,
     how: "`sacctmgr show associations user=$USER format=Account` — omit the key entirely if your site does not use accounts" },
   { key: "runner.slurm.default_partition", why: "every submitted job", when: isSlurm,
@@ -77,6 +66,35 @@ const REQUIRED_KEYS: KeySpec[] = [
     how: "your site's usage tool, e.g. `job-limits {account}`. **Set it to null** if the site has no such command — the preflight then reports SKIPPED instead of guessing" },
 ];
 
+/** The skills that load: every one when loaded is null. */
+const isLoadedIn = (loaded: string[] | null) => (name: string) => loaded === null || loaded.includes(name);
+
+/**
+ * The programs a loaded skill waits for (missing or broken), each with the skills that wait for it and its
+ * config keys that the user's files do not set: one checklist entry each.
+ */
+export function programEntries(probe: EnvironmentProbe, userCfg: Record<string, any>, loaded: string[] | null) {
+  const on = isLoadedIn(loaded);
+  const out: Array<{ tool: EnvironmentProbe["tools"][number]; skills: string[]; unset: string[]; keys: string[] }> = [];
+  for (const t of probe.tools ?? []) {
+    const skills = probe.skills.filter(s => on(s.skill) && s.missing.includes(t.id)).map(s => s.skill);
+    if (!skills.length) continue;
+    const keys = toolKeys(t);
+    out.push({ tool: t, skills, keys, unset: keys.filter(k => !isConfigured(userCfg, k)) });
+  }
+  return out;
+}
+
+/** The config keys of a program's entry: tools/<id>.md's config line (fix.config first), from keyHelp's table. */
+function toolKeys(t: EnvironmentProbe["tools"][number]): string[] {
+  const all = Object.keys(KEY_HELP.get(t.fix.guide) ?? {});
+  return t.fix.config ? [t.fix.config, ...all.filter(k => k !== t.fix.config)] : all;
+}
+const KEY_HELP = new Map<string, Record<string, string>>();
+function loadKeyHelp(pkgRoot: string) {
+  try { for (const [guide, keys] of Object.entries(keyHelp(pkgRoot))) KEY_HELP.set(guide, keys); } catch { /* no tools/ */ }
+}
+
 export function renderDoctorReport(
   cfg: MolagentConfig,
   probe: EnvironmentProbe,
@@ -88,9 +106,13 @@ export function renderDoctorReport(
   src: ConfigSources | null = null,
 ): string {
   const lines: string[] = [];
+  loadKeyHelp(pkgRoot);
+  const loaded     = work?.loaded ?? null;
   const applicable = REQUIRED_KEYS.filter(k => !k.when || k.when(cfg));
   const missing    = applicable.filter(k => !isConfigured(userCfg, k.key));
+  const programs   = programEntries(probe, userCfg, loaded);
   const notReady   = probe.skills.filter(s => s.status !== "ready");
+  const tools      = new Map((probe.tools ?? []).map(t => [t.id, t]));
 
   lines.push("# molagent:doctor");
   lines.push("");
@@ -108,13 +130,14 @@ export function renderDoctorReport(
     lines.push("");
   }
 
-  if (missing.length === 0) {
+  const todo = missing.length + programs.reduce((n, p) => n + Math.max(1, (p.unset.length ? p.unset : p.keys).length), 0);
+  if (todo === 0) {
     lines.push("## ✅ Configuration complete");
     lines.push("");
-    lines.push("Every key the OPLS skills need is set. Run a skill.");
+    lines.push("Every site key is set and no loaded skill waits for a program. Run a skill.");
     lines.push("");
   } else {
-    lines.push(`## Next actions — ${missing.length} key${missing.length === 1 ? "" : "s"} to set`);
+    lines.push(`## Next actions — ${todo} item${todo === 1 ? "" : "s"}`);
     lines.push("");
     lines.push(`Edit \`${userConfigPath(agentDir)}\` (every folder) or this project's \`.pi/molagent.json\` (this folder only) and set each of these.`);
     lines.push("Do not invent a value: if you cannot determine one, ask the user.");
@@ -122,6 +145,25 @@ export function renderDoctorReport(
     for (const k of missing) {
       lines.push(`- [ ] **\`${k.key}\`** — needed by ${k.why}`);
       lines.push(`      *How to find it:* ${k.how}`);
+    }
+    // one entry per key of a program a loaded skill waits for; a program reached through keys that must all be
+    // set (ROUTES need) asks for each, any other for one of them; a Python package for its Python
+    for (const p of programs) {
+      const t = p.tool, help = KEY_HELP.get(t.fix.guide) ?? {};
+      const all = Array.isArray((ROUTES as any)[t.id]?.need);
+      const head = `${t.name} (\`${t.id}\`) is ${t.state}${t.note ? `: ${t.note}` : ""} — needed by ${p.skills.join(", ")}`;
+      const guide = `\`${t.fix.guide}\`, section Find; installing follows its section Install, only after the user's yes`;
+      if (!p.keys.length) {
+        lines.push(`- [ ] **${t.id}** — ${head}`);
+        lines.push(`      *How to find it:* it comes with the Python of \`binaries.python\`: install it there, or set \`binaries.python\` to a Python that has it; ${guide}.`);
+        continue;
+      }
+      const keys = p.unset.length ? p.unset : p.keys;
+      const one = !all && p.keys.length > 1 ? ` (one of ${p.keys.map(k => `\`${k}\``).join(", ")} is enough)` : "";
+      for (const k of keys) {
+        lines.push(`- [ ] **\`${k}\`** — ${head}${one}`);
+        lines.push(`      *How to find it:* ${help[k] ? `${help[k]}; ` : ""}${guide}.`);
+      }
     }
     lines.push("");
   }
@@ -136,10 +178,12 @@ export function renderDoctorReport(
   }
 
   if (notReady.length > 0) {
-    lines.push("## Skills not ready");
+    lines.push("## Skills waiting");
     lines.push("");
+    const on = isLoadedIn(loaded);
     for (const s of notReady) {
-      lines.push(`- \`${s.skill}\` — missing ${s.missing.join(", ")}`);
+      const what = s.missing.map(id => `${id} (${tools.get(id)?.state ?? "unknown"})`).join(", ");
+      lines.push(`- \`${s.skill}\`${on(s.skill) ? "" : " (not loaded)"} — waits for ${what}`);
     }
     lines.push("");
   }
@@ -154,6 +198,7 @@ export function renderDoctorReport(
   lines.push(`**Cluster:** ${cfg.cluster?.name ?? "unknown"} · scheduler ${(cfg.cluster as any)?.scheduler ?? "slurm"}`);
   lines.push(`**Runner mode:** ${cfg.runner?.mode ?? "?"}`);
   lines.push(`**Scheduler reachable:** ${probe.slurmAvailable ? "✅" : "❌ (sbatch/squeue not on PATH)"}`);
+  lines.push(`**Jobs run:** ${probe.jobsElsewhere ? "on other nodes (this is a login node): a program the jobs start is checked inside a job (/molagent:init)" : "here"}`);
   lines.push(`**Rules injected from:** ${probe.agentsmdPath ? `✅ \`${probe.agentsmdPath}\`` : "❌ AGENTS.md not found at the package root — sessions lose RULE #0/#1/#2"}`);
   lines.push(`**RULE #0 policy:** ${cfg.cluster?.login_node_compute_policy ?? "auto"}`);
   lines.push("");
@@ -183,27 +228,29 @@ export function renderDoctorReport(
     lines.push("");
   }
 
-  // Binaries
-  lines.push("## Resolved Binaries");
-  lines.push("| Binary | Status | Path | Source |");
-  lines.push("|--------|--------|------|--------|");
-  for (const [name, info] of Object.entries(probe.binaries)) {
-    const status = info.resolvedPath ? "✅" : "❌";
-    const path   = info.resolvedPath ?? "*(not found)*";
-    const source = info.source;
-    const ver    = info.version ? ` (${info.version})` : "";
-    lines.push(`| \`${name}\` | ${status} | \`${path}\`${ver} | ${source} |`);
+  // Programs: every tools/<id>.md with its state here
+  lines.push("## Programs");
+  lines.push("found = seen here and usable · configured = set in molagent.json, checked only inside a job · " +
+             "unchecked = seen only where the jobs run, nothing set · missing · broken. Only missing and broken block a skill.");
+  lines.push("");
+  lines.push("| Program | State | Path or module | Version | Source | Needed by |");
+  lines.push("|---------|-------|----------------|---------|--------|-----------|");
+  const on = isLoadedIn(loaded);
+  const needs = neededBy(probe.skills.map(s => ({ name: s.skill, requires: s.requires ?? [] })) as any, probe.tools ?? []);
+  for (const t of probe.tools ?? []) {
+    const mark  = t.state === "found" ? "✅" : t.state === "missing" || t.state === "broken" ? "❌" : "·";
+    const where = t.path ? `\`${t.path}\`` : t.module ? `module \`${t.module}\`` : "—";
+    const need  = (needs[t.id] ?? []).map(n => `${n.skill}${n.via ? ` (via ${n.via})` : ""}${on(n.skill) ? "" : " (not loaded)"}`);
+    lines.push(`| \`${t.id}\` ${t.name} | ${mark} ${t.state}${t.note ? ` — ${t.note}` : ""} | ${where} | ${t.version ?? "—"} | ${t.source ?? "—"} | ${need.join(", ") || "—"} |`);
   }
   lines.push("");
 
   // Skills
   lines.push("## Skill Readiness");
-  lines.push("| Skill | Status | Missing |");
-  lines.push("|-------|--------|---------|");
+  lines.push("| Skill | Status | Waits for |");
+  lines.push("|-------|--------|-----------|");
   for (const s of probe.skills) {
-    const emoji =
-      s.status === "ready"   ? "✅" :
-      s.status === "partial" ? "⚠️" : "❌";
+    const emoji = s.status === "ready" ? "✅" : "❌";
     const missing = s.missing.length > 0 ? s.missing.join(", ") : "—";
     lines.push(`| \`${s.skill}\` | ${emoji} ${s.status} | ${missing} |`);
   }
@@ -298,20 +345,18 @@ function prune<T extends Record<string, unknown>>(obj: T): Partial<T> {
  */
 export function buildInitConfig(probe: EnvironmentProbe, fromOtherFile: (key: string) => boolean = () => false): Record<string, unknown> {
   const slurmAvailable = probe.slurmAvailable;
-  const found = (probeName: string, key: string) =>
-    fromOtherFile(`binaries.${key}`) ? null : probe.binaries[probeName]?.resolvedPath ?? null;
+  // Each program found here whose main config key is binaries.<name>: its path. apptainer usually lives only on
+  // compute nodes, so a login-node probe that does not find it is no evidence of absence: it is left out and
+  // the doctor asks.
+  const binaries: Record<string, string> = {};
+  for (const t of probe.tools ?? []) {
+    const key = t.fix?.config;
+    if (t.state !== "found" || !t.path || !key?.startsWith("binaries.") || fromOtherFile(key)) continue;
+    binaries[key.slice("binaries.".length)] = t.path;
+  }
   return {
     $schema: "https://molagent.dev/schema/v1.json",
-    binaries: prune({
-      vmd:       found("vmd", "vmd"),
-      lammps:    found("lammps", "lammps"),
-      gaussian:  found("gaussian", "gaussian"),
-      // apptainer usually lives only on compute nodes, so a login-node probe
-      // failing is not evidence of absence — keep a discovered path, omit
-      // otherwise and let doctor ask.
-      apptainer: found("apptainer", "apptainer"),
-      python:    found("python3", "python"),
-    }),
+    binaries,
     ...(fromOtherFile("runner.mode")       ? {} : { runner:  { mode: slurmAvailable ? "slurm" : "local" } }),
     ...(fromOtherFile("cluster.scheduler") ? {} : { cluster: { scheduler: slurmAvailable ? "slurm" : "none" } }),
   };
@@ -332,10 +377,10 @@ export async function runSmokeTest(
     return { passed: false, message: `Unknown skill: ${skill}` };
   }
 
-  if (skillInfo.status === "blocked") {
+  if (skillInfo.status !== "ready") {
     return {
       passed: false,
-      message: `❌ Blocked — missing: ${skillInfo.missing.join(", ")}. Configure paths in molagent.json.`,
+      message: `❌ Blocked — waits for: ${skillInfo.missing.join(", ")}. /molagent:doctor names each one's config key and guide.`,
     };
   }
 
@@ -550,8 +595,10 @@ export function registerCommands(
         ctx.ui.notify("Effective config not available — reload session.", "error");
         return;
       }
+      loadKeyHelp(pkgRoot);
+      const programKeys = programEntries(state.probe, state.userConfig ?? {}, state.loaded ?? null).flatMap(p => p.keys);
       const lines = renderValueSources(state.cfg, { files: state.files ?? [], sources: state.sources },
-                                       REQUIRED_KEYS.filter(k => !k.when || k.when(state.cfg)).map(k => k.key));
+                                       [...REQUIRED_KEYS.filter(k => !k.when || k.when(state.cfg)).map(k => k.key), ...programKeys]);
       pi.sendMessage(
         {
           customType: "molagent-config",

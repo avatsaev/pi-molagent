@@ -94,12 +94,26 @@ function checkBlockedSkill(cmd: string, ctx: GuardContext): GuardVerdict | null 
   const skill = ctx.probe.skills.find(s => s.skill === name);
   if (!skill || skill.status === "ready") return null;
 
+  // each program it waits for: its state and why, its config key and its guide (tools/<id>.md)
+  const tools = new Map((ctx.probe.tools ?? []).map(t => [t.id, t]));
+  const each = skill.missing.map(id => {
+    const t = tools.get(id);
+    if (!t) return `  - ${id}`;
+    const key = t.fix.config ? `config key ${t.fix.config}` : "no config key of its own: it comes with binaries.python";
+    return `  - ${id} (${t.name}) is ${t.state}${t.note ? `: ${t.note}` : ""}. ${key[0].toUpperCase()}${key.slice(1)}. ` +
+           `Guide: ${t.fix.guide}`;
+  });
+
   return {
     guard: "G2",
     reason:
-      `The skill "${skill.skill}" is not ready: missing ${skill.missing.join(", ")}.\n\n` +
+      `The skill "${skill.skill}" is not ready: missing ${skill.missing.join(", ")}.\n` +
+      each.join("\n") + `\n\n` +
       `Running its scripts now would fail partway through, often after work has ` +
       `already been submitted.\n\n` +
+      `What the user can do: give the path or module of each program for the key named ` +
+      `(its guide, section Find, says where to look), install it as the guide's section ` +
+      `Install says (only after the user's yes), or say that it is not installed here.\n\n` +
       `Ask the user to set exactly those keys in molagent.json, then run ` +
       `/molagent:doctor to confirm. Do not guess the values, do not substitute ` +
       `paths of your own, and do not work around the missing dependency.`,

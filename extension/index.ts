@@ -10,7 +10,8 @@
  *                         and catalog.json, extension/onboarding.ts). No profile: every skill.
  * 2. session_start      — load molagent.json, probe environment, write the
  *                         effective config to a tempfile, build the skill view
- *                         (MOLAGENT_SKILLS), set env vars.
+ *                         (MOLAGENT_SKILLS), set env vars, write
+ *                         <agent folder>/molagent/status.json (lib/status.mjs).
  * 3. tool_call          — RULE #0 login-node budget (G5) and the G1-G4 guards.
  * 4. before_agent_start — inject the rules (AGENTS.md), the site facts and which
  *                         skills are ready (context.ts).
@@ -34,6 +35,7 @@ import { loginGuardActive, judgeLoginCommand, budgetKillNote, BUDGET_MARK, readJ
 import { runPreflight }      from "./preflight.js";
 import { getPkgRoot, scriptSkill, expandSkillsVar } from "./paths.js";
 import { listSkills, scanSkills, ensureView } from "../lib/skills_view.mjs";
+import { buildStatus, writeStatus, readStatus, statusPath } from "../lib/status.mjs";
 import { createJobWatch }    from "./jobwatch.js";
 import type { JobWatch }      from "./jobwatch.js";
 import { readProfile, loadedSkills, notLoadedKinds, registerOnboarding } from "./onboarding.js";
@@ -174,6 +176,15 @@ export default function molagentExtension(pi: ExtensionAPI) {
 
     sessionState = { cfg, probe, sourceFile, userConfig, userFile, files, sources,
                      preflightDone: false, preflightVerdict: null, profile, loaded, notLoaded };
+
+    // status.json: every program and skill with its state, for the app's tools window; rewritten at every start,
+    // atomically (a reader sees the old file or the new one). It never stops the session.
+    try {
+      writeStatus(agentDir, buildStatus({ pkgRoot, tools: probe.tools, skills: scanSkills(pkgRoot).skills, loaded,
+                                          work: profile.profile?.work ?? null, previous: readStatus(agentDir) }));
+    } catch (e: any) {
+      tell(ctx, `molagent: ${statusPath(agentDir)} could not be written (${e?.message ?? e}).`, "warning");
+    }
 
     // Footer status
     ctx.ui.setStatus("molagent", envSummary(probe, cfg));

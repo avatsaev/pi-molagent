@@ -2,7 +2,7 @@
 name: forcefield-opls
 description: OPLS-AA force field for one organic molecule or polymer chain as a LAMMPS data file (final.lmp) with CM1A-LBCC charges. Any size, any 3D format structure-convert reads; builds the N-mer itself from user-given HEAD/TAIL and chain length, no polymer-builder first. Water is `opls.sh water <outdir>` (TIP4P; ask nothing, write no water terms). Use when the user says OPLS, OPLS-AA, LigParGen, parameterize this molecule or polymer, force field for my molecule, or asks for a LAMMPS data file of a molecule. Not for a bare polymer structure (use polymer-builder) or DFT charges (use dft-charges-v2).
 metadata:
-  requires: apptainer vmd
+  requires: ligpargen boss vmd rdkit
 ---
 
 # forcefield-opls
