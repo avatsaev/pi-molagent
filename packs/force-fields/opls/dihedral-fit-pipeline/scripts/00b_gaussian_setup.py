@@ -121,8 +121,9 @@ def _job_env():
     """Allocation directives, module lines, walltime and scratch dir from config.
 
     A directive is emitted only when its value is non-empty, so a site without
-    accounting gets a partition line alone. Walltime keeps the pipeline's 220 h
-    request but is capped by runner.slurm.max_walltime_h when that is lower.
+    accounting gets a partition line alone. Walltime: the least of the pipeline's
+    220 h, runner.slurm.max_walltime_h and runner.slurm.request_walltime_h (each
+    when above 0), to the minute (molagent_config.slurm_time).
     """
     cfg = molagent_config.config()
     slurm = (cfg.get("runner") or {}).get("slurm") or {}
@@ -153,15 +154,15 @@ def _job_env():
     hours = 220
     cap = slurm.get("max_walltime_h")
     if isinstance(cap, (int, float)) and cap > 0:
-        hours = min(hours, int(cap))
+        hours = min(hours, cap)
     req = slurm.get("request_walltime_h")
     if isinstance(req, (int, float)) and req > 0:
-        hours = min(hours, int(req))
+        hours = min(hours, req)
 
     return {
         "alloc_block": "\n".join(alloc),
         "module_block": "\n".join(mods),
-        "walltime": "%d:00:00" % hours,
+        "walltime": molagent_config.slurm_time(hours),
         "scratch_dir": cluster.get("scratch_dir") or "/tmp/$SLURM_JOB_ID",
     }
 

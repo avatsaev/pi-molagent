@@ -88,7 +88,8 @@
       "writes": "runner.slurm.request_walltime_h",
       "ask": "always",
       "asked_when": "on every SLURM site: the time a job may run is a choice, so it is asked even when your job scripts show one time. The hours picked are written as they are, never rounded.",
-      "input": "Type the hours, such as 24 or 0.5."
+      "input": "Type the hours, such as 24 or 0.5.",
+      "input_again": "{typed} is not a number of hours above 0. Type the hours, such as 24 or 0.5."
     },
     {
       "id": "program",

@@ -2925,9 +2925,10 @@ check("A72", "AGENTS.md at the package root is a real file in five sections, one
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// A100–A108 — G3c and /molagent:init after the critic: every place a command starts, this cluster's option tables,
+// A100–A111 — G3c and /molagent:init after the critic: every place a command starts, this cluster's option tables,
 // the script submitted, --project, the replay said everywhere, the time always asked, a key through a value that is
-// not an object, a CRLF file, what the home scan opens
+// not an object, a CRLF file, what the home scan opens; a fraction of an hour in the job scripts, a typed time of 0
+// refused, --project's Left unset line
 // ─────────────────────────────────────────────────────────────────────────────
 {
   const INIT = await import(pathToFileURL(join(PKG, "lib", "init.mjs")).href);
@@ -3178,6 +3179,90 @@ check("A72", "AGENTS.md at the package root is a real file in five sections, one
     assert(/^MAX_BYTES = 256 \* 1024\b/m.test(js) && /^HEAD_BYTES = 4096\b/m.test(js) && /^DEFAULT_DEPTH = 4\b/m.test(js), "lib/jobscripts.py's limits differ from the text");
     assert(INIT.HOME_SCAN.head_kb * 1024 === 4096 && INIT.HOME_SCAN.max_kb === 256 && INIT.HOME_SCAN.depth === 4, `HOME_SCAN: ${JSON.stringify(INIT.HOME_SCAN)}`);
     return "the question as asked names the 4 KB head, the 4 folders, the 256 KB cap and what is skipped; the numbers are lib/jobscripts.py's";
+  });
+
+  // the readers of runner.slurm.request_walltime_h: lib/'s runner ({{ walltime }}), dft-charges-v2's job,
+  // dihedral-fit-pipeline's 00b; each through its own script, with the package's fixtures
+  const WT = join(T, "walltime");
+  const pyW = (args, env = {}) => spawnSync("python3", ["-B", ...args], { encoding: "utf8", env: { ...process.env, MOLAGENT_PKG_ROOT: PKG, ...env } });
+  const timeLine = text => (text.match(/^#SBATCH --time=.*$/m) ?? ["no --time line"])[0];
+  const LIBW = JSON.stringify(join(PKG, "lib"));
+  const helper = pyW(["-c", `import sys, json; sys.path.insert(0, ${LIBW}); import molagent_config as m
+print(json.dumps([m.slurm_time(h) for h in (0.5, 1.5, 0.1667, 0.001, 1, 24, 220, 24.0, 0)] + [m.slurm_time(h, pad=True) for h in (0.5, 1, 220)]))`]);
+  const tmplW = put(join(WT, "job.tmpl"), "#!/bin/bash\n#SBATCH --time={{ walltime }}\nhostname\n");
+  const runnerJob = h => {
+    const d = join(WT, `runner-${h}`), out = join(d, "job.sh");
+    const cfg = put(join(d, "config.json"), JSON.stringify({ runner: { mode: "slurm", slurm: { request_walltime_h: h } } }));
+    const r = pyW(["-c", `import sys; sys.path.insert(0, ${LIBW}); import molagent_runner as r; r.render_slurm(${JSON.stringify(tmplW)}, ${JSON.stringify(out)})`], { MOLAGENT_EFFECTIVE_CONFIG: cfg });
+    return r.status === 0 ? timeLine(readFileSync(out, "utf8")) : `exit ${r.status}: ${r.stderr.trim().split("\n").pop()}`;
+  };
+  const dftJob = h => {
+    const d = join(WT, `dft-${h}`);
+    put(join(d, "methanol.com"), readFileSync(join(PKG, "test", "skills", "fixtures", "dft-charges-v2", "methanol.com"), "utf8"));
+    const sub = put(join(d, "bin", "submit"), '#!/bin/bash\necho "Submitted batch job 4242"\n'); chmodSync(sub, 0o755);
+    const cfg = put(join(d, "config.json"), JSON.stringify({ runner: { mode: "slurm", slurm: { submitter: sub, default_partition: "p1", request_walltime_h: h } },
+      cluster: { module_load_cmd: "module load", scratch_dir: "/tmp/$SLURM_JOB_ID" }, binaries: { gaussian: "g16", gaussian_module: "gaussian/g16" } }));
+    const r = pyW([join(skillDir("dft-charges-v2"), "scripts", "dft_charges.py"), "job", join(d, "methanol.com")], { MOLAGENT_EFFECTIVE_CONFIG: cfg });
+    return r.status === 0 ? timeLine(readFileSync(join(d, "run_g16.slurm"), "utf8")) : `exit ${r.status}: ${(r.stdout + r.stderr).trim().split("\n").pop()}`;
+  };
+  const scanJob = (tag, slurm) => {
+    const d = join(WT, `00b-${tag}`);
+    put(join(d, "molecule.mol2"), readFileSync(join(PKG, "test", "skills", "fixtures", "dihedral-fit-pipeline", "dme.mol2"), "utf8"));
+    put(join(d, "gaussian_template.gjf"), "%chk=x.chk\n%nprocshared=4\n%mem=4GB\n#p opt=modredundant b3lyp/6-31g(d)\n\ndme\n\n0 1\n");
+    put(join(d, "results_pipeline", "00_topology", "dihedrals_proposed.json"), JSON.stringify({ proposed_dihedrals: [[1, 2, 5, 6]], approved_dihedrals_for_scan: [[1, 2, 5, 6]] }));
+    const cfg = put(join(d, "config.json"), JSON.stringify({ runner: { mode: "dry-run", slurm: { default_partition: "p", ...slurm } }, cluster: {}, binaries: {} }));
+    const r = pyW([join(skillDir("dihedral-fit-pipeline"), "scripts", "00b_gaussian_setup.py"), "--mol-dir", d, "--mem", "4GB", "--nprocshared", "2", "--no-interactive"],
+                  { MOLAGENT_EFFECTIVE_CONFIG: cfg, DIHFIT_ALLOW_AUTOPILOT: "yes-i-explicitly-authorized" });
+    const f = join(d, "results_pipeline", "00_gaussian", "1-2-5-6", "submit.slurm");
+    return r.status === 0 && existsSync(f) ? timeLine(readFileSync(f, "utf8")) : `exit ${r.status}: ${(r.stdout + r.stderr).trim().split("\n").pop()}`;
+  };
+  const wtGot = { runner: [0.5, 1.5, 0.1667, 24].map(runnerJob), dft: [0.5, 1.5, 0.1667, 24].map(dftJob),
+                  scan: [scanJob("req", { request_walltime_h: 0.1667, max_walltime_h: 240 }), scanJob("cap", { max_walltime_h: 0.5 }),
+                         scanJob("both", { request_walltime_h: 1.5, max_walltime_h: 100.5 }), scanJob("whole", { request_walltime_h: 48, max_walltime_h: 168 })] };
+  check("A109", "a fraction of an hour in runner.slurm.request_walltime_h reaches the job scripts to the minute, never as zero: lib/'s runner (HH:MM:SS), dft-charges-v2's job and dihedral-fit-pipeline's 00b (H:MM:SS, the least of 220 h, the cap and the request); a whole number of hours as each wrote it", () => {
+    assert(helper.status === 0, `molagent_config.slurm_time: ${helper.stderr.trim().split("\n").pop()}`);
+    const h = JSON.parse(helper.stdout.trim());
+    assert(JSON.stringify(h) === JSON.stringify(["0:30:00", "1:30:00", "0:10:00", "0:01:00", "1:00:00", "24:00:00", "220:00:00", "24:00:00", "0:00:00", "00:30:00", "01:00:00", "220:00:00"]),
+           `slurm_time: ${JSON.stringify(h)}`);
+    const want = { runner: ["00:30:00", "01:30:00", "00:10:00", "24:00:00"], dft: ["0:30:00", "1:30:00", "0:10:00", "24:00:00"], scan: ["0:10:00", "0:30:00", "1:30:00", "48:00:00"] };
+    for (const k of Object.keys(want)) {
+      assert(JSON.stringify(wtGot[k]) === JSON.stringify(want[k].map(t => `#SBATCH --time=${t}`)), `${k}: ${JSON.stringify(wtGot[k])}`);
+    }
+    return "0.5, 1.5 and 0.1667 h: the runner writes 00:30:00, 01:30:00, 00:10:00; dft_charges.py job 0:30:00, 1:30:00, 0:10:00; 00b takes the least of 220 h, the cap and the request unrounded (0.1667 under 240: 0:10:00; a cap of 0.5: 0:30:00; 1.5 under 100.5: 1:30:00); 24 and 48 h as before; 0.001 h is one minute";
+  });
+
+  // a typed time of 0 or less
+  const t0 = await runOf("puma-time", c => { const a = [...c.answers]; a.splice(5, 1, { pick: "Type another" }, { value: "0" }, { value: "-2" }, { value: "1.5" }); return { ...c, answers: a }; });
+  check("A110", "a typed time of 0 or less, or a text that is not a number of hours, is refused: the time question asks again and says why; the hours typed next are written", () => {
+    assert(!t0.err, `init failed: ${t0.err?.stack}`);
+    const ins = t0.run.asked.filter(a => a.id === "time" && a.method === "input").map(a => a.title);
+    const again = t => `"${t}" is not a number of hours above 0. Type the hours, such as 24 or 0.5.`;
+    assert(JSON.stringify(ins) === JSON.stringify(["Type the hours, such as 24 or 0.5.", again("0"), again("-2")]), `the time inputs: ${JSON.stringify(ins)}`);
+    const w = JSON.parse(t0.run.after);
+    assert(t0.run.result.status === "written" && w.runner.slurm.request_walltime_h === 1.5, `${t0.run.result.status}, written: ${w.runner?.slurm?.request_walltime_h}`);
+    return "0 typed, then -2: each refused, the next input says why; 1.5 typed next is written";
+  });
+
+  // --project: the Left unset line looks at the user's file too
+  const handStart = add => { const o = JSON.parse(caseOf("puma-project-hand").start); Object.assign(o.runner.slurm, add); return JSON.stringify(o, null, 2) + "\n"; };
+  const L = x => ({ pick: x });
+  const lu = [];
+  lu.push({ tag: "the user's file sets the account and the partition",
+            ...(await runOf("puma-project-hand", c => ({ ...c, start: handStart({ default_partition: "standard" }),
+              answers: [L("No"), L("Leave as it is"), L("Leave as it is"), L("Leave unset"), L("Leave unset"), L("Leave unset"), ...Array(5).fill(L("Leave unset")), { value: true }] }))),
+            want: [] });
+  lu.push({ tag: "the user's file sets the account only",
+            ...(await runOf("puma-project-hand", c => ({ ...c,
+              answers: [L("No"), L("Leave as it is"), L("Leave unset"), L("Leave unset"), L("Leave unset"), ...Array(5).fill(L("Leave unset")), { value: true }] }))),
+            want: ["Left unset: runner.slurm.default_partition; /molagent:doctor names them."] });
+  check("A111", "/molagent:init --project: the Left unset line names only the keys a job needs that neither the project file nor the user's file sets", () => {
+    for (const x of lu) {
+      assert(!x.err, `${x.tag}: init failed: ${x.err?.stack}`);
+      const step4 = x.run.messages.map(m => m.text).find(t => t.startsWith("molagent:init, step 4 of 4")) ?? "";
+      const got = step4.split("\n").filter(l => l.startsWith("Left unset:"));
+      assert(step4 && JSON.stringify(got) === JSON.stringify(x.want) && x.run.after === null, `${x.tag}: ${JSON.stringify(got)}; project file ${x.run.after === null ? "not written" : "written"}`);
+    }
+    return "the user's file sets both keys: no Left unset line; it sets the account only: Left unset names the partition alone; no project file written";
   });
 
   rmSync(T, { recursive: true, force: true }); rmSync(pkgR, { recursive: true, force: true });
