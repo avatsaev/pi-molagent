@@ -117,6 +117,7 @@ Writes or changes one skill in a separate git working copy, tested against the o
 | `CLOSED …` lines and `STATE=SWEPT …` (step 14) | each `CLOSED` line is a problem the change fixed, now closed; check the log |
 | `STATE=CLEAN` (step 14) | step 15 |
 | `STALE …` lines (exit 6, step 14) | act on each as skill-feedback's Results say, then check again |
+| `STATE=OLD_LAYOUT … NEXT=…` (exit 7) | run the `migrate` command it names, then the step again |
 | exit 2 and a usage line or `ERROR:` | fix the command, the path or the file as the line says |
 
 ## Options

@@ -1176,7 +1176,7 @@ def main():
         if a.cmd != "migrate":
             flat = old_layout()
             if flat:
-                print("STATE=OLD_LAYOUT COUNT=%d LOG=%s" % (len(flat), base))
+                print("STATE=OLD_LAYOUT COUNT=%d LOG=%s NEXT=python3 %s migrate" % (len(flat), base, os.path.abspath(__file__)))
                 return 7
         reads = a.cmd in ("check", "export", "summary", "sweep", "fixed") and not getattr(a, "repair", False)
         folders = [base] + [os.path.join(base, s, p) for s in skill_folders() for p in ("",) + tuple(PLACES)]

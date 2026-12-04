@@ -96,7 +96,7 @@ Writes and reads the user's problem log in `~/.pi/agent/skill-feedback/<skill>/`
 | `STALE` `open, but check … names it and no FIXES.md row does` (or `commit …`) | a delivered change fixed it without its `FIXES.md` row: report it to the user, for the developers to record with `fixed`; when the change fixed only a part, they log the part that stays with `add` and record this id with `fixed` |
 | `STALE` `… records have this id: …` | report it to the user; until one of them has a new id, `seen` and `close` of that id take `--skill` |
 | any other `STALE` line | a folder, file, field, line or proof of the log is wrong: report the line to the user |
-| `STATE=OLD_LAYOUT COUNT=… LOG=…` (exit 7) | step 11 |
+| `STATE=OLD_LAYOUT COUNT=… LOG=… NEXT=…` (exit 7) | step 11: run the `migrate` command it names |
 | `BEFORE RECORDS=…`, `MOVED OPEN=… DONE=… IDEAS=…` and `STATE=MIGRATED …` | report the counts: `RECORDS` equals the sum of the three `MOVED` numbers |
 | `STATE=FIX_ADDED FIX=… FILE=…` | commit `FIXES.md` with the change (skill-standard) |
 | `WARNING: … runs without the lock` | go on; tell the user once that commands run at the same time can lose updates |
