@@ -3,9 +3,9 @@
 // 'summed into heavy atoms' block; no Charge/Multiplicity line.
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { PKG, check, assert, run, tempDir, report } from "../lib.mjs";
+import { PKG, check, assert, run, tempDir, report, skillDir } from "../lib.mjs";
 
-const S = join(PKG, "skills", "gaussian-parse-output", "scripts", "parse_output.py");
+const S = join(skillDir("gaussian-parse-output"), "scripts", "parse_output.py");
 const tmp = tempDir("gaussian-parse-output");
 const atoms = [["C", 6, 0, 0, 0], ["O", 8, 1.43, 0, 0], ["H", 1, -0.36, 1.03, 0], ["H", 1, -0.36, -0.51, 0.89], ["H", 1, -0.36, -0.51, -0.89], ["H", 1, 1.75, 0.8, 0.4]];
 const orient = ["                          Input orientation:", " ---------------------------------------------------------------------",
@@ -146,7 +146,7 @@ try {
     const r = run("bash", ["-c", `cd "${tmp}" && python3 -B "${S}" ${name} --json-output ${name}.json --no-summary-file --quiet ${extra}`]);
     return [r, r.code === 0 ? JSON.parse(readFileSync(join(tmp, `${name}.json`), "utf8")) : null];
   };
-  const PO = ["import sys", `sys.path.insert(0, ${JSON.stringify(join(PKG, "skills", "gaussian-parse-output", "scripts"))})`,
+  const PO = ["import sys", `sys.path.insert(0, ${JSON.stringify(join(skillDir("gaussian-parse-output"), "scripts"))})`,
     "import parse_output as po", "from pathlib import Path"];
   const py = (lines, args) => run("python3", ["-B", "-c", [...PO, ...lines].join("\n"), ...args]);
   const conn = put("conn.log", [" Entering Gaussian System", " Initial command:", ...echo("#P M062X/6-31g** opt=modredundant geom=connectivity"),
@@ -230,8 +230,8 @@ try {
     assert(d.method === "RHF" && d.basis === "STO-5G", `the first job's: ${d.method} ${d.basis}`);
   });
   check("gaussian-parse-output-18", "8b55: values.md and Limits say what E(electronic) is for numerical-derivative, ONIOM, CASSCF and post-HF jobs and where the job's own energy is", () => {
-    const v = readFileSync(join(PKG, "skills", "gaussian-parse-output", "references", "values.md"), "utf8");
-    const s = readFileSync(join(PKG, "skills", "gaussian-parse-output", "SKILL.md"), "utf8");
+    const v = readFileSync(join(skillDir("gaussian-parse-output"), "references", "values.md"), "utf8");
+    const s = readFileSync(join(skillDir("gaussian-parse-output"), "SKILL.md"), "utf8");
     for (const row of ["| a numerical-derivative job", "| ONIOM | the SCF energy of the last sub-calculation", "| CASSCF |", "| post-HF (MP2"]) {
       assert(v.includes(row), `values.md lacks the row ${row}`);
     }

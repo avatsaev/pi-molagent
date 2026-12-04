@@ -5,9 +5,9 @@
 // an SCRF Read block, counterpoise charge lines and atom options) and .xyz files.
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { PKG, check, assert, run, tempDir, report } from "../lib.mjs";
+import { PKG, check, assert, run, tempDir, report, skillDir } from "../lib.mjs";
 
-const S = join(PKG, "skills", "gaussian-deltae", "scripts", "deltae_workflow.py");
+const S = join(skillDir("gaussian-deltae"), "scripts", "deltae_workflow.py");
 const tmp = tempDir("gaussian-deltae");
 const given = [["O", 8, -1.551007, -0.11452, 0.0], ["H", 1, -1.934259, 0.762503, 0.0], ["H", 1, -0.599677, 0.040712, 0.0],
   ["O", 8, 1.350625, 0.111469, 0.0], ["H", 1, 1.680398, -0.373741, -0.758561], ["H", 1, 1.680398, -0.373741, 0.758561]];
@@ -155,7 +155,7 @@ try {
     assert(r.code === 0, `exit ${r.code} ${r.err.trim()}`);
     const labels = text("rd6_counterpoise.com").split("\n").filter((l) => /^\S+\s+-?\d+\.\d+\s+-?\d+\.\d+\s+-?\d+\.\d+$/.test(l.trim())).map((l) => l.trim().split(/\s+/)[0]);
     assert(labels.join(" ") === "O(Fragment=1) H(Iso=2,Fragment=1) H(Iso=2,Fragment=1) O(Fragment=2) H(Fragment=2) H(Fragment=2)", `labels: ${labels.join(" ")}`);
-    const doc = ["SKILL.md", join("references", "workflow.md")].map((f) => readFileSync(join(PKG, "skills", "gaussian-deltae", f), "utf8")).join("\n");
+    const doc = ["SKILL.md", join("references", "workflow.md")].map((f) => readFileSync(join(skillDir("gaussian-deltae"), f), "utf8")).join("\n");
     assert(!/two options separated by a comma/.test(doc), "the docs still say an atom with two options separated by a comma cannot be read");
   });
   check("gaussian-deltae-14", "fe39: the ModRedundant lines of a source whose route has ModRedundant are left out of every job with a note, not written where Gaussian reads them as the PCM section of --eps", () => {

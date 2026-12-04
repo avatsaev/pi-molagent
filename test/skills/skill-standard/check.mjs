@@ -2,10 +2,10 @@
 import { cpSync, mkdirSync, readFileSync, writeFileSync, rmSync, symlinkSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { spawnSync } from "node:child_process";
-import { PKG, check, assert, run, tempDir, report } from "../lib.mjs";
+import { PKG, check, assert, run, tempDir, report, skillDir } from "../lib.mjs";
 
-const CHECKER = join(PKG, "skills", "skill-standard", "scripts", "skill_check.py");
-const PKGTESTS = join(PKG, "skills", "skill-standard", "scripts", "pkgtests.sh");
+const CHECKER = join(skillDir("skill-standard"), "scripts", "skill_check.py");
+const PKGTESTS = join(skillDir("skill-standard"), "scripts", "pkgtests.sh");
 const tmp = tempDir("skill-standard");
 
 // A small skill that passes every check: one script that counts the lines of a file.
@@ -30,7 +30,7 @@ Prints the line count of one file.
 2. Count the lines:
 
    \`\`\`bash
-   python3 $MOLAGENT_PKG_ROOT/skills/${name}/scripts/count.py <file> --n 3
+   python3 $MOLAGENT_SKILLS/${name}/scripts/count.py <file> --n 3
    \`\`\`
 ${step}
 ## Results
@@ -78,9 +78,11 @@ if __name__ == "__main__":
     sys.exit(main())
 `;
 
-/** Write skills/<name>/ of a package of its own; returns the skill folder. */
+/** Write packs/f/p/<name>/ of a package of its own (lib/molagent_paths.py marks its root); returns the skill folder. */
 function makeSkill(pkg, name, md, script = SCRIPT()) {
-  const dir = join(tmp, pkg, "skills", name);
+  const dir = join(tmp, pkg, "packs", "f", "p", name);
+  mkdirSync(join(tmp, pkg, "lib"), { recursive: true });
+  writeFileSync(join(tmp, pkg, "lib", "molagent_paths.py"), "");
   mkdirSync(join(dir, "scripts"), { recursive: true });
   writeFileSync(join(dir, "SKILL.md"), md);
   writeFileSync(join(dir, "scripts", "count.py"), script);
@@ -92,7 +94,7 @@ const fails = (out) => out.split("\n").filter(l => l.startsWith("  FAIL  "));
 try {
   check("skill-standard-1", "5bb3: --against does not report shell variables or emphasis words of the old text", () => {
     const dir = join(tmp, "skill-feedback");
-    cpSync(join(PKG, "skills", "skill-feedback"), dir, { recursive: true });
+    cpSync(skillDir("skill-feedback"), dir, { recursive: true });
     const old = join(tmp, "old_SKILL.md");
     writeFileSync(old, readFileSync(join(dir, "SKILL.md"), "utf8").replace("## Results",
       "IMPORTANT: keep this.\n\n```bash\nDIH=35; OUT=run1; python3 x.py --dih $DIH --out $OUT\n```\n\n## Results"));
@@ -142,11 +144,11 @@ try {
   });
 
   check("skill-standard-4", "911e: a default other than the script's, an option of another skill's script and a lib path that does not exist are reported", () => {
-    const other = join(tmp, "p4", "skills", "other", "scripts");
+    const other = join(tmp, "p4", "packs", "f", "p", "other", "scripts");
     mkdirSync(other, { recursive: true });
     writeFileSync(join(other, "other.py"), "import argparse\nargparse.ArgumentParser().add_argument('--only-in-other')\n");
     const dir = makeSkill("p4", "opts", SKILL("opts", { nDefault: "5", step:
-      "3. Check:\n\n   ```bash\n   python3 $MOLAGENT_PKG_ROOT/skills/opts/scripts/count.py <file> --only-in-other\n" +
+      "3. Check:\n\n   ```bash\n   python3 $MOLAGENT_SKILLS/opts/scripts/count.py <file> --only-in-other\n" +
       "   python3 $MOLAGENT_PKG_ROOT/lib/no_such_script.py <file>\n   ```\n" }));
     const f = fails(run("python3", [CHECKER, dir]).out);
     for (const want of ["Options: the default of --n is 5; scripts/count.py has 3",
@@ -157,7 +159,7 @@ try {
 
   check("skill-standard-5", "site values: an account, partition or qos given as -A, -p or -q, and one inside a script, are reported; a -p inside --wrap and an option of the program srun runs are not", () => {
     const dir = makeSkill("p5", "site", SKILL("site", { step:
-      "3. Submit:\n\n   ```bash\n   sbatch -A someaccount -p somepartition $MOLAGENT_PKG_ROOT/skills/site/scripts/count.py\n   ```\n" +
+      "3. Submit:\n\n   ```bash\n   sbatch -A someaccount -p somepartition $MOLAGENT_SKILLS/site/scripts/count.py\n   ```\n" +
       "4. Pack the results:\n\n   ```bash\n   sbatch --wait --wrap=\"mkdir -p out && echo done\"\n   ```\n" +
       "5. Run LAMMPS:\n\n   ```bash\n   srun lmp -sf omp -pk omp 4 -in in.lmp\n   ```\n" }),
       SCRIPT('\n\nACCOUNT = "--account=someaccount"\n'));
@@ -209,13 +211,13 @@ Prints the line count of one file.
 3. Count the lines, then run the count again after the fix; the value of \`--mode\` supersedes the one in the file:
 
    \`\`\`bash
-   timeout 60 python3 $MOLAGENT_PKG_ROOT/skills/${name}/scripts/count.py <file> --mode fast --steps 1000
+   timeout 60 python3 $MOLAGENT_SKILLS/${name}/scripts/count.py <file> --mode fast --steps 1000
    \`\`\`
 
 4. Write the job file:
 
    \`\`\`bash
-   bash $MOLAGENT_PKG_ROOT/skills/${name}/scripts/mkjob.sh <file>
+   bash $MOLAGENT_SKILLS/${name}/scripts/mkjob.sh <file>
    \`\`\`
 
 5. If it printed "skipped because the file is empty", ask for another file. Count the states with \`count.py <file> | grep --count STATE\`.
@@ -349,7 +351,7 @@ if __name__ == "__main__":
     }
     assert(f.filter(l => l.includes("runs OpenBabel")).length === 1, `obabel reported more than once:\n${f.join("\n")}`);
     writeFileSync(join(other, "scripts", "count.py"), SCRIPT());
-    rmSync(join(tmp, "p12", "skills", "other"), { recursive: true, force: true });
+    rmSync(join(tmp, "p12", "packs", "f", "p", "other"), { recursive: true, force: true });
     writeFileSync(join(dir, "scripts", "count.py"), SCRIPT());
     writeFileSync(join(dir, "scripts", "prep.sh"), '#!/bin/bash\necho "obabel is missing"\n');
     const clean = run("python3", [CHECKER, dir]).out;
@@ -357,14 +359,14 @@ if __name__ == "__main__":
   });
   check("skill-standard-12", "c350: every argparse parser of the skills' scripts and lib/ refuses abbreviated options (allow_abbrev=False): sp_workflow.py --input stops instead of reading --input-com", () => {
     const code = ["import pathlib, re, sys", "root = pathlib.Path(sys.argv[1])", "bad = []",
-      "for p in sorted(list(root.glob('skills/*/scripts/**/*.py')) + list(root.glob('lib/*.py'))):",
+      "for p in sorted(list(root.glob('packs/*/*/*/scripts/**/*.py')) + list(root.glob('lib/*.py'))):",
       "    if 'polymer-csp' in p.parts or p.name.endswith('_template.py'):", "        continue",
       "    for m in re.finditer(r'(ArgumentParser|\\.add_parser)\\(([^)]*)', p.read_text()):",
       "        if 'allow_abbrev=False' not in m.group(2):", "            bad.append(f'{p.relative_to(root)}: {m.group(1)}')",
       "print(len(bad)); print('\\n'.join(bad[:5]))"].join("\n");
     const s = run("python3", ["-B", "-c", code, PKG]);
     assert(s.code === 0 && s.out.split("\n")[0].trim() === "0", `parsers without allow_abbrev=False: ${s.out}${s.err}`);
-    const sp = join(PKG, "skills", "gaussian-sp", "scripts", "sp_workflow.py");
+    const sp = join(skillDir("gaussian-sp"), "scripts", "sp_workflow.py");
     const r = run("python3", ["-B", sp, "--input", join(tmp, "none.com")]);
     assert(r.code === 2 && /unrecognized arguments: --input/.test(r.err), `sp_workflow.py --input: exit ${r.code} ${r.err.slice(-200)}`);
   });
@@ -374,6 +376,14 @@ if __name__ == "__main__":
     assert(full.code === 0, `the skill does not pass by its path:\n${full.out}`);
     const r = spawnSync("python3", [CHECKER, "."], { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 120000 });
     assert(r.status === 0 && r.stdout.includes("VERDICT=PASS dotted"), `skill_check.py . gives exit ${r.status}:\n${r.stdout}${r.stderr}`);
+  });
+  check("skill-standard-14", "a line naming a skill's folder in the old form $MOLAGENT_PKG_ROOT/skills/<name>/ is reported with the new form", () => {
+    const dir = makeSkill("p14", "oldform", SKILL("oldform", { step:
+      "3. Count again with `python3 $MOLAGENT_PKG_ROOT/skills/oldform/scripts/count.py <file>`.\n" }));
+    const r = run("python3", [CHECKER, dir]);
+    assert(r.code !== 0 && r.out.includes("SKILL.md line ") &&
+           r.out.includes("$MOLAGENT_PKG_ROOT/skills/oldform/ is the old form: write $MOLAGENT_SKILLS/oldform/"),
+           `exit ${r.code}:\n${r.out}`);
   });
 } finally {
   rmSync(tmp, { recursive: true, force: true });

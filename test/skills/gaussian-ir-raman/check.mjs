@@ -3,9 +3,9 @@
 // Gaussian's F12.4 fields (asterisks when a value does not fit), Raman activities with their Depolar lines.
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { PKG, check, assert, run, tempDir, report } from "../lib.mjs";
+import { PKG, check, assert, run, tempDir, report, skillDir } from "../lib.mjs";
 
-const S = join(PKG, "skills", "gaussian-ir-raman", "scripts", "ir_spectrum.py");
+const S = join(skillDir("gaussian-ir-raman"), "scripts", "ir_spectrum.py");
 const tmp = tempDir("gaussian-ir-raman");
 const field = (v) => { const s = v.toFixed(4).padStart(12); return s.length > 12 ? "*".repeat(12) : s; };
 const vline = (label, vals) => ` ${label.padEnd(11)} --` + vals.map(field).join(" ".repeat(11));

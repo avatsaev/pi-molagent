@@ -1,10 +1,10 @@
 // forcefield-opls, engine scripts: one check per fixed problem of the scripts and examples (the problem id is in each description).
 import { readdirSync, readFileSync, writeFileSync, mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { PKG, check, assert, run, tempDir, fixture } from "../lib.mjs";
+import { PKG, check, assert, run, tempDir, fixture, skillDir } from "../lib.mjs";
 
-const SCRIPTS = join(PKG, "skills", "forcefield-opls", "scripts");
-const EX = join(PKG, "skills", "forcefield-opls", "examples");
+const SCRIPTS = join(skillDir("forcefield-opls"), "scripts");
+const EX = join(skillDir("forcefield-opls"), "examples");
 const PS = fixture("ps.mol2");   // polystyrene unit; its phenyl ring is written in Kekule form (bonds 1 and 2)
 const CROWN = fixture("crown18c6_C16.mol2");   // 18-crown-6 with a C16 tail: one 18-atom ring
 const tmp = tempDir("opls-pipeline");
@@ -79,7 +79,7 @@ try {
     }
   });
   check("opls-pipeline-5", "2acf: every example output passes forcefield-opls's verification", () => {
-    const verify = join(PKG, "skills", "forcefield-opls", "scripts", "finish.py");
+    const verify = join(skillDir("forcefield-opls"), "scripts", "finish.py");
     const outs = [];
     const walk = (d) => { for (const x of readdirSync(d, { withFileTypes: true })) {
       if (x.isDirectory()) walk(join(d, x.name)); else if (x.name === "final.lmp") outs.push(join(d, x.name)); } };

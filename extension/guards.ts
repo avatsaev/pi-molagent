@@ -23,6 +23,7 @@
 
 import type { MolagentConfig } from "./config.js";
 import type { EnvironmentProbe } from "./env-check.js";
+import { scriptSkill } from "./paths.js";
 
 export interface GuardContext {
   cfg:           MolagentConfig;
@@ -87,10 +88,10 @@ function checkPlaceholder(cmd: string): GuardVerdict | null {
 
 function checkBlockedSkill(cmd: string, ctx: GuardContext): GuardVerdict | null {
   if (!ctx.probe) return null;
-  const m = cmd.match(/skills\/([a-z0-9-]+)\/scripts\//);
-  if (!m) return null;
+  const name = scriptSkill(cmd, ctx.probe.skills.map(s => s.skill));
+  if (!name) return null;
 
-  const skill = ctx.probe.skills.find(s => s.skill === m[1]);
+  const skill = ctx.probe.skills.find(s => s.skill === name);
   if (!skill || skill.status === "ready") return null;
 
   return {

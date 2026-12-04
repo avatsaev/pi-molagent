@@ -23,6 +23,7 @@
 
 import { execFileSync } from "node:child_process";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { scriptSkill } from "./paths.js";
 
 const POLL_MS = 10_000;
 
@@ -39,9 +40,14 @@ const ID_PATTERNS = [
   /Submitted batch job (\d+)/g,
 ];
 
-/** Only commands that ran one of this package's entry points count. A bare
- *  sbatch typed by hand is someone else's job and stays untracked. */
-const OURS = /MOLAGENT_PKG_ROOT|\/skills\/[a-z-]+\/(scripts\/)?(lammps|opls)\.sh|pack\.py/;
+/** Only commands that ran one of this package's entry points count: they name
+ *  $MOLAGENT_PKG_ROOT or $MOLAGENT_SKILLS, or run <known skill>/scripts/ by any
+ *  path (the view, packs/..., a user's copy), as G2 reads them. A bare sbatch
+ *  typed by hand is someone else's job and stays untracked. */
+const OURS = /MOLAGENT_PKG_ROOT|MOLAGENT_SKILLS|pack\.py/;
+function isOurs(cmd: string, names: readonly string[]): boolean {
+  return OURS.test(cmd) || scriptSkill(cmd, names) !== null;
+}
 
 interface Job {
   id: string;
@@ -50,11 +56,11 @@ interface Job {
   announced: boolean;
 }
 
-function labelFor(cmd: string): string {
+function labelFor(cmd: string, names: readonly string[]): string {
   if (/lammps\.sh/.test(cmd)) return "lammps-run";
   if (/opls\.sh/.test(cmd))   return "forcefield-opls";
   if (/pack\.py/.test(cmd))   return "solvent-pack";
-  return "job";
+  return scriptSkill(cmd, names) ?? "job";
 }
 
 function run(bin: string, args: string[]): string {
@@ -98,7 +104,9 @@ export interface JobWatch {
   stop(): void;
 }
 
-export function createJobWatch(pi: ExtensionAPI, notify?: (m: string) => void): JobWatch {
+/** names: the package's skill names, read at each command (the view may be rebuilt). */
+export function createJobWatch(pi: ExtensionAPI, notify?: (m: string) => void,
+                               names: () => readonly string[] = () => []): JobWatch {
   const jobs = new Map<string, Job>();
   let timer: ReturnType<typeof setInterval> | null = null;
 
@@ -167,8 +175,8 @@ export function createJobWatch(pi: ExtensionAPI, notify?: (m: string) => void): 
 
   return {
     noteResult(cmd, output) {
-      if (!OURS.test(cmd)) return;
-      const what = labelFor(cmd);
+      if (!isOurs(cmd, names())) return;
+      const what = labelFor(cmd, names());
       for (const re of ID_PATTERNS) {
         re.lastIndex = 0;
         let m: RegExpExecArray | null;

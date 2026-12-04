@@ -2,9 +2,9 @@
 // Fixtures: test/skills/fixtures/dihedral-fit-pipeline (DME as mol2 and as LAMMPS data), fixtures/ps.mol2 and tri_cyclo_C40.mol2.
 import { copyFileSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { PKG, check, assert, run, tempDir, report, fixture, readMol2, dist } from "../lib.mjs";
+import { PKG, check, assert, run, tempDir, report, fixture, readMol2, dist, skillDir } from "../lib.mjs";
 
-const S = join(PKG, "skills", "dihedral-fit-pipeline", "scripts");
+const S = join(skillDir("dihedral-fit-pipeline"), "scripts");
 const tmp = tempDir("dihedral-fit-pipeline");
 const cfg = join(tmp, "config.json");
 writeFileSync(cfg, JSON.stringify({ runner: { mode: "dry-run", slurm: { default_partition: "p" } }, cluster: {}, binaries: {} }));
@@ -46,7 +46,7 @@ try {
     const d = molDir("rings", join(PKG, "test", "skills", "fixtures", "ps.mol2"), "mol2");
     const r = py("00a_topology_report.py", ["--mol-dir", d]);
     assert(r.code === 0, `exit ${r.code} ${last(r)}`);
-    const sa = run("python3", ["-B", join(PKG, "skills", "structure-analyze", "scripts", "describe_molecule.py"), join(d, "molecule.mol2"), "--json"]);
+    const sa = run("python3", ["-B", join(skillDir("structure-analyze"), "scripts", "describe_molecule.py"), join(d, "molecule.mol2"), "--json"]);
     const st = JSON.parse(sa.out).structure;
     const rep = readFileSync(join(d, "results_pipeline", "00_topology", "REPORT.md"), "utf8");
     assert(st.rings_total > 0 && rep.includes(`- Rings: ${st.rings_total} (`), `rings ${st.rings_total}: ${rep.split("\n").find((l) => l.startsWith("- Rings")) || "no Rings line"}`);
@@ -145,7 +145,7 @@ try {
   });
   check("dihedral-fit-pipeline-6", "da65: the scan deck takes the improper_style the data file names after Improper Coeffs (cvff, harmonic)", () => {
     // pm6 of forcefield-opls's examples; its largest atom-atom distance (32.2 A) needs a Coulomb cutoff above 30 A
-    const ex = join(PKG, "skills", "forcefield-opls", "examples", "outputs");
+    const ex = join(skillDir("forcefield-opls"), "examples", "outputs");
     const cvff = readFileSync(join(ex, "whole_vs_fragmented", "whole", "final.lmp"), "utf8");
     const dih = (t) => { const L = t.split("\n"); const k = L.findIndex((l) => l.split("#")[0].trim() === "Dihedrals");
       return L[k + 2].trim().split(/\s+/).slice(2, 6).map(Number); };
@@ -165,7 +165,7 @@ try {
     assert(b.r.code === 0 && b.imp === "harmonic", `harmonic: exit ${b.r.code}, improper_style ${b.imp} ${last(b.r)}`);
   });
   check("dihedral-fit-pipeline-7", "c55d: the scan deck of a data file without the comment takes the improper_style of its improper coefficient lines, 3 values cvff, 2 values harmonic; a file without impropers gets cvff", () => {
-    const ex = join(PKG, "skills", "forcefield-opls", "examples", "outputs");
+    const ex = join(skillDir("forcefield-opls"), "examples", "outputs");
     const bare = (p) => readFileSync(p, "utf8").replace(/^Improper Coeffs\s+#\s*\S+$/m, "Improper Coeffs");
     const deck = (name, text, quad) => {
       const d = join(tmp, `c55d_${name}`);

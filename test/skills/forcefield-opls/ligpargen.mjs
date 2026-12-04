@@ -1,11 +1,11 @@
 // forcefield-opls, LigParGen scripts: one check per fixed problem of the scripts (the problem id is in each description).
 import { join } from "node:path";
 import { writeFileSync, rmSync } from "node:fs";
-import { PKG, check, assert, run, fixture, tempDir } from "../lib.mjs";
+import { PKG, check, assert, run, fixture, tempDir, skillDir } from "../lib.mjs";
 
-const IDENTITY = join(PKG, "skills", "forcefield-opls", "scripts", "identity.py");
-const RDKIT_ENV = join(PKG, "skills", "forcefield-opls", "scripts", "rdkit_env.sh");
-const PARAM = join(PKG, "skills", "forcefield-opls", "scripts", "parameterize.sh");
+const IDENTITY = join(skillDir("forcefield-opls"), "scripts", "identity.py");
+const RDKIT_ENV = join(skillDir("forcefield-opls"), "scripts", "rdkit_env.sh");
+const PARAM = join(skillDir("forcefield-opls"), "scripts", "parameterize.sh");
 // identity.py run with RDKit from ligpargen.conda_profile / conda_env, as prep and the job run it
 const ident = (...args) => {
   const r = run("bash", ["-c", '. "$1" && rdkit_env && shift && python3 "$@"', "_", RDKIT_ENV, IDENTITY, ...args]);
@@ -29,7 +29,7 @@ const copyLines = (formats, files) => {
 };
 
 check("ligpargen-from-mol-1", "identity: a molecule LigParGen reads as given passes, with the formula and charge it gets", () => {
-  const pm6 = join(PKG, "skills", "forcefield-opls", "examples", "inputs", "pm6.mol2");
+  const pm6 = join(skillDir("forcefield-opls"), "examples", "inputs", "pm6.mol2");
   const r = ident(pm6);
   assert(r.code === 0 && /VERDICT: PASS/.test(r.out) && /USE_FORMULA: C68H78F2O2S8/.test(r.out) && /USE_CHARGE: 0/.test(r.out) && /ATOMS: 158/.test(r.out),
          `pm6.mol2: exit ${r.code}\n${r.out.slice(-300)}`);

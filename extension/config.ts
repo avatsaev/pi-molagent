@@ -306,17 +306,18 @@ export const DEFAULTS: MolagentConfig = {
 /**
  * Absolute path to the user-global config: the one that applies from every
  * working directory. `/molagent:init --global` writes here and loadConfig
- * falls back to it when no project config is present.
+ * falls back to it when no project config is present. agentDir is pi's agent
+ * folder (getAgentDir(): $PI_CODING_AGENT_DIR, else ~/.pi/agent).
  */
-export function globalConfigPath(): string {
-  return join(homedir(), ".pi", "agent", "molagent.json");
+export function globalConfigPath(agentDir: string): string {
+  return join(agentDir, "molagent.json");
 }
 
 /**
  * Candidate config file paths, in priority order (first found wins).
  * $MOLAGENT_CONFIG overrides all; the global config is the last resort.
  */
-function candidatePaths(cwd: string): string[] {
+function candidatePaths(cwd: string, agentDir: string): string[] {
   const candidates: string[] = [];
   if (process.env.MOLAGENT_CONFIG) {
     candidates.push(process.env.MOLAGENT_CONFIG);
@@ -325,7 +326,7 @@ function candidatePaths(cwd: string): string[] {
     join(cwd, ".molagent.json"),
     join(cwd, "molagent.json"),
     join(cwd, ".pi", "molagent.json"),
-    globalConfigPath(),
+    globalConfigPath(agentDir),
   );
   return candidates;
 }
@@ -538,12 +539,12 @@ function validateCrossFields(cfg: Record<string, any>, path: string): string[] {
  * Load, validate and merge molagent.json with built-in defaults.
  * Never throws — parse and validation errors are returned as warnings.
  */
-export async function loadConfig(cwd: string): Promise<LoadResult> {
+export async function loadConfig(cwd: string, agentDir: string): Promise<LoadResult> {
   const warnings: string[] = [];
   let userConfig: Record<string, unknown> = {};
   let sourceFile: string | null = null;
 
-  const candidates = candidatePaths(cwd);
+  const candidates = candidatePaths(cwd, agentDir);
   for (const candidate of candidates) {
     const path = resolve(candidate);
     if (existsSync(path)) {

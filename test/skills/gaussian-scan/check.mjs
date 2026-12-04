@@ -4,9 +4,9 @@
 // Fixture: test/skills/fixtures/dihedral-fit-pipeline/dme.mol2, written here as xyz files, Gaussian inputs and logs.
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { PKG, check, assert, run, tempDir, report, fixture, readMol2 } from "../lib.mjs";
+import { PKG, check, assert, run, tempDir, report, fixture, readMol2, skillDir } from "../lib.mjs";
 
-const S = join(PKG, "skills", "gaussian-scan", "scripts", "scan_workflow.py");
+const S = join(skillDir("gaussian-scan"), "scripts", "scan_workflow.py");
 const tmp = tempDir("gaussian-scan");
 const m = readMol2(join(fixture("dihedral-fit-pipeline"), "dme.mol2"));
 const Z = { H: 1, C: 6, O: 8 };

@@ -4,9 +4,9 @@
 // the same level, a Freq=HPModes log with one imaginary frequency, and a Counterpoise=2 log with Gaussian 16's step lines.
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { PKG, check, assert, run, tempDir, report } from "../lib.mjs";
+import { PKG, check, assert, run, tempDir, report, skillDir } from "../lib.mjs";
 
-const S = join(PKG, "skills", "gaussian-deltae-analysis", "scripts", "deltae_analysis.py");
+const S = join(skillDir("gaussian-deltae-analysis"), "scripts", "deltae_analysis.py");
 const tmp = tempDir("gaussian-deltae-analysis");
 const dash = " " + "-".repeat(70);
 const head = (route) => [" Entering Gaussian System, Link 0=g16", dash, ` ${route}`, dash, " 1/18=20,19=15,26=3,38=1/1,3;", " 99//99;", " ---", " wd", " ---",

@@ -1,11 +1,11 @@
 // polymer-builder: one check per fixed problem of its script (the problem id is in each description).
 import { writeFileSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { PKG, check, assert, run, tempDir, report, fixture, readMol2, dist, angle, volume } from "../lib.mjs";
+import { PKG, check, assert, run, tempDir, report, fixture, readMol2, dist, angle, volume, skillDir } from "../lib.mjs";
 
-const BUILD = join(PKG, "skills", "polymer-builder", "scripts", "build_polymer.py");
+const BUILD = join(skillDir("polymer-builder"), "scripts", "build_polymer.py");
 const PS = fixture("ps.mol2");   // polystyrene unit: HEAD 1 = H on C2, TAIL 4 = H on C3 (the stereocentre)
-const PM6 = join(PKG, "skills", "polymer-builder", "examples", "inputs", "pm6.mol2");   // HEAD 106, TAIL 1
+const PM6 = join(skillDir("polymer-builder"), "examples", "inputs", "pm6.mol2");   // HEAD 106, TAIL 1
 const tmp = tempDir("polymer-builder");
 
 function build(mono, head, tail, n, name, ...extra) {

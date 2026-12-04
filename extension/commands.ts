@@ -19,23 +19,17 @@ import type { MolagentConfig } from "./config.js";
 import { globalConfigPath, isConfigured } from "./config.js";
 import { probeEnvironment } from "./env-check.js";
 import type { PreflightResult } from "./preflight.js";
+import { listSkills } from "../lib/skills_view.mjs";
 
-// Skill names for /molagent:test autocomplete
-const ALL_SKILL_NAMES = [
-  "structure-analyze",
-  "polymer-builder",
-  "structure-convert",
-  "forcefield-opls",
-  "solvent-pack",
-  "merge-data",
-  "wrap-unwrap",
-  "extract-molecules",
-  "dft-charges-v2",
-  "dihedral-fit-pipeline",
-  "plot-standards",
-  "skill-standard",
-  "skill-feedback",
-];
+/** The folder of a skill of the package (listSkills), or null. */
+function skillFolder(pkgRoot: string, skill: string): string | null {
+  try {
+    return listSkills(pkgRoot).find(s => s.name === skill)?.dir ?? null;
+  } catch {
+    return null;
+  }
+}
+
 
 // ─── doctor ──────────────────────────────────────────────────────────────────
 
@@ -85,7 +79,8 @@ export function renderDoctorReport(
   probe: EnvironmentProbe,
   sourceFile: string | null,
   pkgRoot: string,
-  userCfg: Record<string, any> = {},
+  userCfg: Record<string, any>,
+  agentDir: string,
 ): string {
   const lines: string[] = [];
   const applicable = REQUIRED_KEYS.filter(k => !k.when || k.when(cfg));
@@ -103,7 +98,7 @@ export function renderDoctorReport(
     lines.push("and the LigParGen-backed skills cannot run at all.");
     lines.push("");
     lines.push("**Do this first:** `/molagent:init --global`");
-    lines.push(`It writes \`${globalConfigPath()}\`, which applies from every directory.`);
+    lines.push(`It writes \`${globalConfigPath(agentDir)}\`, which applies from every directory.`);
     lines.push("Then re-run `/molagent:doctor` and fill in what it lists below.");
     lines.push("");
   }
@@ -116,13 +111,22 @@ export function renderDoctorReport(
   } else {
     lines.push(`## Next actions — ${missing.length} key${missing.length === 1 ? "" : "s"} to set`);
     lines.push("");
-    lines.push(`Edit \`${sourceFile ?? globalConfigPath()}\` and set each of these.`);
+    lines.push(`Edit \`${sourceFile ?? globalConfigPath(agentDir)}\` and set each of these.`);
     lines.push("Do not invent a value: if you cannot determine one, ask the user.");
     lines.push("");
     for (const k of missing) {
       lines.push(`- [ ] **\`${k.key}\`** — needed by ${k.why}`);
       lines.push(`      *How to find it:* ${k.how}`);
     }
+    lines.push("");
+  }
+
+  const leftOut = [...(probe.skillsError ? [probe.skillsError] : []), ...(probe.skillsProblems ?? [])];
+  if (leftOut.length > 0) {
+    lines.push("## Skills left out");
+    lines.push("");
+    lines.push("pi does not load these; fix the SKILL.md each line names.");
+    for (const m of leftOut) lines.push(`- ${m}`);
     lines.push("");
   }
 
@@ -193,7 +197,7 @@ export function renderDoctorReport(
   lines.push("## Onboarding path");
   lines.push("");
   lines.push("```");
-  lines.push(`1. /molagent:init --global     write ${globalConfigPath()}`);
+  lines.push(`1. /molagent:init --global     write ${globalConfigPath(agentDir)}`);
   lines.push("2. /molagent:doctor            lists every key still unset, with how to find it");
   lines.push("3. edit the config             fill in what step 2 named");
   lines.push("4. /molagent:doctor            repeat until the checklist is empty");
@@ -302,13 +306,14 @@ export async function runSmokeTest(
   }
 
   // Verify the SKILL.md exists
-  const skillMd = join(pkgRoot, "skills", skill, "SKILL.md");
+  const folder = skillFolder(pkgRoot, skill) ?? join(pkgRoot, "packs", "*", "*", skill);
+  const skillMd = join(folder, "SKILL.md");
   if (!existsSync(skillMd)) {
     return { passed: false, message: `❌ SKILL.md not found at ${skillMd}` };
   }
 
   // Verify scripts/ directory exists for skills that have scripts
-  const scriptsDir = join(pkgRoot, "skills", skill, "scripts");
+  const scriptsDir = join(folder, "scripts");
   const hasScripts = existsSync(scriptsDir);
 
   const noScriptSkills: string[] = [];
@@ -352,7 +357,8 @@ function smokeLigpargen(pkgRoot: string): { passed: boolean; message: string } {
   }
 
   const outdir = mkdtempSync(join(tmpdir(), "molagent-smoke-out-"));
-  const script = join(pkgRoot, "skills", "forcefield-opls", "scripts", "parameterize.sh");
+  const script = join(skillFolder(pkgRoot, "forcefield-opls") ?? join(pkgRoot, "packs", "*", "*", "forcefield-opls"),
+                      "scripts", "parameterize.sh");
 
   try {
     const out = execFileSync("bash", [
@@ -390,7 +396,16 @@ export function registerCommands(
   pi: ExtensionAPI,
   pkgRoot: string,
   getProbe: () => { cfg: MolagentConfig; probe: EnvironmentProbe; sourceFile: string | null; userConfig?: Record<string, unknown> } | null,
+  agentDir: string,
 ): void {
+
+  // Skill names for /molagent:test autocomplete: every skill of the package
+  let ALL_SKILL_NAMES: string[] = [];
+  try {
+    ALL_SKILL_NAMES = listSkills(pkgRoot).map(s => s.name);
+  } catch {
+    // the session start reports a package whose skills cannot be listed
+  }
 
   // ── /molagent:doctor ──────────────────────────────────────────────────────
   pi.registerCommand("molagent:doctor", {
@@ -402,7 +417,7 @@ export function registerCommands(
         return;
       }
       const { cfg, probe, sourceFile } = state;
-      const report = renderDoctorReport(cfg, probe, sourceFile, pkgRoot, (state as any).userConfig ?? {});
+      const report = renderDoctorReport(cfg, probe, sourceFile, pkgRoot, (state as any).userConfig ?? {}, agentDir);
       // Send as a user-visible message so the LLM can also see it
       pi.sendMessage(
         { customType: "molagent-doctor", content: report, display: true },
@@ -430,7 +445,7 @@ export function registerCommands(
 
       let dest: string;
       if (isGlobal) {
-        dest = globalConfigPath();
+        dest = globalConfigPath(agentDir);
         mkdirSync(dirname(dest), { recursive: true });
       } else {
         const dotPi = join(ctx.cwd, ".pi");

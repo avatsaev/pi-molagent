@@ -2,9 +2,9 @@
 // The structures are written here: a methane with a ghost atom, a Kekule thiophene mol file, an acetate sdf.
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { PKG, check, assert, run, tempDir, report } from "../lib.mjs";
+import { PKG, check, assert, run, tempDir, report, skillDir } from "../lib.mjs";
 
-const S = join(PKG, "skills", "gaussian-structure-check", "scripts", "check_structure.py");
+const S = join(skillDir("gaussian-structure-check"), "scripts", "check_structure.py");
 const tmp = tempDir("gaussian-structure-check");
 const put = (name, text) => { const p = join(tmp, name); writeFileSync(p, text); return p; };
 // numpy, networkx and RDKit made unimportable: a structure file is checked with the standard library only

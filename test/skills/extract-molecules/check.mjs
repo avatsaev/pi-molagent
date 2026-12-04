@@ -1,9 +1,9 @@
 // extract-molecules: one check per fixed problem of its script (the problem id is in each description).
 import { writeFileSync, readFileSync, existsSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { PKG, check, assert, run, tempDir, report } from "../lib.mjs";
+import { PKG, check, assert, run, tempDir, report, skillDir } from "../lib.mjs";
 
-const S = join(PKG, "skills", "extract-molecules", "scripts", "extract.py");
+const S = join(skillDir("extract-molecules"), "scripts", "extract.py");
 // -B: no __pycache__ is written into the package
 const py = (args) => run("python3", ["-B", S, ...args]);
 const tmp = tempDir("extract-molecules");

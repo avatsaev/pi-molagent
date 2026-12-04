@@ -1,9 +1,9 @@
 // merge-data: one check per fixed problem of its scripts (the problem id is in each description).
 import { writeFileSync, readFileSync, existsSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { PKG, check, assert, run, tempDir, report } from "../lib.mjs";
+import { PKG, check, assert, run, tempDir, report, skillDir } from "../lib.mjs";
 
-const MERGE = join(PKG, "skills", "merge-data", "scripts", "merge.py");
+const MERGE = join(skillDir("merge-data"), "scripts", "merge.py");
 // -B: no __pycache__ is written into the package
 const merge = (args) => run("python3", ["-B", MERGE, ...args]);
 const tmp = tempDir("merge-data");
@@ -169,7 +169,7 @@ try {
       "1 1 1 -0.1 2.0 5.0 2.0 0 0 0", "2 1 2 0.1 3.0 5.0 2.0 0 0 0",
       "3 2 1 -0.1 9.5 5.0 2.0 -1 0 0", "4 2 2 0.1 0.5 5.0 2.0 0 0 0", "", "Bonds", "", "1 1 1 2", "2 1 3 4", ""].join("\n");
     const unw = join(tmp, "a_join_unwrapped.data");
-    const u = run("python3", ["-B", join(PKG, "skills", "wrap-unwrap", "scripts", "unwrap.py"), put("a_join.data", a), "-o", unw]);
+    const u = run("python3", ["-B", join(skillDir("wrap-unwrap"), "scripts", "unwrap.py"), put("a_join.data", a), "-o", unw]);
     assert(u.code === 0, `unwrap: exit ${u.code} ${(u.err || u.out).trim().split("\n").pop()}`);
     const out = join(tmp, "joined.data");
     const r = merge([unw, bFile, "-o", out, "--no-autoswap"]);
@@ -203,7 +203,7 @@ try {
     const r = merge([pa, bFile, "-o", join(tmp, "lost.data"), "--no-autoswap"]);
     assert(r.code === 0 && first.test(r.out), `flags: exit ${r.code}: ${(r.out.match(/WARN: \d+ of \d+ contacts[^\n]*/) || ["no contacts line"])[0]}`);
     const unw = join(tmp, "a_join16_unwrapped.data");
-    const u = run("python3", ["-B", join(PKG, "skills", "wrap-unwrap", "scripts", "unwrap.py"), pa, "-o", unw]);
+    const u = run("python3", ["-B", join(skillDir("wrap-unwrap"), "scripts", "unwrap.py"), pa, "-o", unw]);
     assert(u.code === 0, `unwrap: exit ${u.code}`);
     const second = /WARN: 2 of 7 contacts under 5\.0 A between molecules of A pass through the walls of its own periodic box; 2 of them are not kept in the longer merged box/;
     const r2 = merge([unw, bFile, "-o", join(tmp, "kept.data"), "--no-autoswap"]);

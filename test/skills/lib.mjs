@@ -1,11 +1,39 @@
 // Shared helpers for the permanent checks of the skills (test/skills/<skill>/check.mjs).
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
+import { listSkills, buildView } from "../../lib/skills_view.mjs";
 
 export const PKG = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+
+// A fresh view of the package under test, in a temporary folder of its own; every child runs with this
+// package's MOLAGENT_PKG_ROOT and MOLAGENT_SKILLS, whatever the calling shell has set.
+export const VIEW = join(mkdtempSync(join(tmpdir(), "molagent-view-")), "skills");
+buildView(VIEW, PKG);
+process.on("exit", () => rmSync(dirname(VIEW), { recursive: true, force: true }));
+process.env.MOLAGENT_PKG_ROOT = PKG;
+process.env.MOLAGENT_SKILLS = VIEW;
+const SKILL_DIRS = new Map(listSkills(PKG).map(s => [s.name, s.dir]));
+
+/** The folder of a skill of the package: packs/<field>/<pack>/<name>. */
+export function skillDir(name) {
+  const d = SKILL_DIRS.get(name);
+  if (!d) throw new Error(`no skill ${name} under ${join(PKG, "packs")}`);
+  return d;
+}
+
+/** The names of the package's skills. */
+export const skillNames = () => [...SKILL_DIRS.keys()];
+
+/** Every folder packs/<field>/<pack>/<name> of the package, with a SKILL.md or not. */
+export function inPacks(name) {
+  const root = join(PKG, "packs"), out = [];
+  const dirs = d => existsSync(d) ? readdirSync(d, { withFileTypes: true }).filter(e => e.isDirectory()).map(e => e.name) : [];
+  for (const f of dirs(root)) for (const p of dirs(join(root, f))) if (existsSync(join(root, f, p, name))) out.push(join(root, f, p, name));
+  return out;
+}
 const results = [];
 
 export function check(id, what, fn) {

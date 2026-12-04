@@ -2,9 +2,9 @@
 // The checks run pack_io and the batch route of pack.py, which are standard library; packing imports numpy.
 import { writeFileSync, readFileSync, existsSync, rmSync, chmodSync } from "node:fs";
 import { join } from "node:path";
-import { PKG, check, assert, run, tempDir, report } from "../lib.mjs";
+import { PKG, check, assert, run, tempDir, report, skillDir } from "../lib.mjs";
 
-const S = join(PKG, "skills", "solvent-pack", "scripts");
+const S = join(skillDir("solvent-pack"), "scripts");
 const tmp = tempDir("solvent-pack");
 const put = (name, text) => { const p = join(tmp, name); writeFileSync(p, text); return p; };
 // Python with pack_io imported; -B: no __pycache__ is written into the package
@@ -129,7 +129,7 @@ print(pack.spread_leftover(${JSON.stringify(put("whole.lmp", data()))}, ${JSON.s
     assert(readFileSync(inp, "utf8") === before, "the input file changed");
   });
   check("solvent-pack-12", "5516: the style a data file names after Improper Coeffs (Improper Coeffs  # cvff) goes on to the file solvent-pack writes and to the conformer run's improper_style; a file without it is written without it", () => {
-    const src = join(PKG, "skills", "forcefield-opls", "examples", "outputs", "whole_vs_fragmented", "whole", "final.lmp");
+    const src = join(skillDir("forcefield-opls"), "examples", "outputs", "whole_vs_fragmented", "whole", "final.lmp");
     const bare = put("bare.lmp", readFileSync(src, "utf8").replace(/^Improper Coeffs\s+#\s*cvff$/m, "Improper Coeffs"));
     const r = io(`styles = ['bond_style       harmonic', 'improper_style   harmonic']
 for path, out in ((${JSON.stringify(src)}, ${JSON.stringify(join(tmp, "named_out.lmp"))}), (${JSON.stringify(bare)}, ${JSON.stringify(join(tmp, "bare_out.lmp"))})):
@@ -142,7 +142,7 @@ print(pack_io.with_data_styles(styles, pack_io.read_lammps(${JSON.stringify(src)
     assert(header(join(tmp, "bare_out.lmp")).trim() === "Improper Coeffs", `written without the comment: ${header(join(tmp, "bare_out.lmp"))}`);
   });
   check("solvent-pack-13", "33af: the conformer run of an input without the comment takes the improper_style of its improper coefficient lines, 3 values cvff, 2 values harmonic; an input without impropers gets cvff", () => {
-    const ex = join(PKG, "skills", "forcefield-opls", "examples", "outputs");
+    const ex = join(skillDir("forcefield-opls"), "examples", "outputs");
     const bare = (name, p) => put(name, readFileSync(p, "utf8").replace(/^Improper Coeffs\s+#\s*\S+$/m, "Improper Coeffs"));
     const three = bare("three.lmp", join(ex, "whole_vs_fragmented", "whole", "final.lmp"));
     const two = bare("two.lmp", join(ex, "improper_styles", "harmonic", "final.lmp"));

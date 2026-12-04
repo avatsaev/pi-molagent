@@ -1,10 +1,10 @@
 // structure-analyze: one check per fixed problem of its scripts (the problem id is in each description).
 import { writeFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { PKG, check, assert, run, tempDir, report, fixture } from "../lib.mjs";
+import { PKG, check, assert, run, tempDir, report, fixture, skillDir } from "../lib.mjs";
 
-const DESCRIBE = join(PKG, "skills", "structure-analyze", "scripts", "describe_molecule.py");
-const Y6 = join(PKG, "skills", "forcefield-opls", "examples", "inputs", "y6.mol2");
+const DESCRIBE = join(skillDir("structure-analyze"), "scripts", "describe_molecule.py");
+const Y6 = join(skillDir("forcefield-opls"), "examples", "inputs", "y6.mol2");
 const tmp = tempDir("structure-analyze");
 
 /** A mol2 from element symbols and bonds; coordinates are not read by the analysis. */

@@ -7,9 +7,9 @@
 // Counterpoise and Guess=Fragment routes, counterpoise dimers, an Opt Freq with IOp words.
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { PKG, check, assert, run, tempDir, report } from "../lib.mjs";
+import { PKG, check, assert, run, tempDir, report, skillDir } from "../lib.mjs";
 
-const S = join(PKG, "skills", "gaussian-adiabatic-ip-ea", "scripts", "adiabatic_ip_ea.py");
+const S = join(skillDir("gaussian-adiabatic-ip-ea"), "scripts", "adiabatic_ip_ea.py");
 const tmp = tempDir("gaussian-adiabatic-ip-ea");
 const given = [[8, 0, 0, 0.1173], [1, 0, 0.7572, -0.4692], [1, 0, -0.7572, -0.4692]];
 const turned = given.map(([z, x, y, w]) => [z, y, -x, w]);

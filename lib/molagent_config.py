@@ -55,7 +55,7 @@ def config() -> dict[str, Any]:
 
 
 def pkg_root() -> Path:
-    """Absolute path to the molagent package root (skills/ is a subdir)."""
+    """Absolute path to the molagent package root (packs/ is a subdir)."""
     root = os.environ.get("MOLAGENT_PKG_ROOT") or _load().get("_pkgRoot")
     if not root:
         raise RuntimeError("MOLAGENT_PKG_ROOT is not set and _pkgRoot missing from config.")
@@ -166,7 +166,8 @@ def skill_script(skill: str, script: str) -> Path:
     -------
         describe = skill_script("structure-analyze", "describe_molecule.py")
     """
-    return pkg_root() / "skills" / skill / "scripts" / script
+    from molagent_paths import skill_dir
+    return skill_dir(skill) / "scripts" / script
 
 
 def ligpargen_cfg() -> dict[str, Any]:
