@@ -1,32 +1,39 @@
 #!/usr/bin/env python3
 """skill_feedback.py -- each user's own log of problems with skills.
 
-One file per problem: <log>/<skill>/<id>.md, fixed fields, one "key: value" per line; a command that changes
-a record rewrites only the lines of the fields it sets and keeps every other line where it stands. <log> is
-$MOLAGENT_FEEDBACK_DIR, else ~/.pi/agent/skill-feedback. After every change the script rewrites
-<log>/<skill>/INDEX.md and <log>/INDEX.md from the records. Each command holds an exclusive lock on <log>.lock
-while it runs; when that file cannot be opened, check without --repair, export, summary and fixed read the log
-without the lock and write nothing to it.
+<log> is $MOLAGENT_FEEDBACK_DIR, else ~/.pi/agent/skill-feedback. One file per problem, fixed fields, one
+"key: value" per line: <log>/<skill>/open/<id>.md while the problem is open, <log>/<skill>/done/<id>.md once it
+is closed. A command that changes a record rewrites only the lines of the fields it sets and keeps every other
+line where it stands. Ideas are lines of <log>/<skill>/ideas.md. After every change the script rewrites
+<log>/<skill>/INDEX.md and <log>/INDEX.md: the open problems and the count of closed ones. The fixes of the
+package are the rows of <package>/FIXES.md. Each command holds an exclusive lock on <log>.lock while it runs;
+when that file cannot be opened, check without --repair, export, summary, sweep and fixed read the log without
+the lock and write nothing to it.
 
+  sweep [<skill>] [--package DIR]     close as verified each open problem that a FIXES.md row fixes
   add <skill> --type T --problem P --fix F [--found use|test] [--command C] [--error E] [--project D] [--model M]
+  add <skill> --type idea --problem P [--fix F]   one line of ideas.md, no record
   seen <id> [--error E] [--skill S]   --skill: which record, when two records have the id
-  summary [<skill>] [--package DIR]   problems not closed; marks those the package has fixed
-  close <id> --reason R --proof P [--package DIR] [--skill S]   verified (fixed problems only), not-a-problem,
-                                      duplicate (the proof names the other record)
+  summary [<skill>] [--package DIR]   sweep, then the open problems
+  close <id> --reason R --proof P [--package DIR] [--skill S]   not-a-problem, or duplicate (the proof names
+                                      the other record)
   check [<skill>] [--repair] [--package DIR]   stale or broken entries, of one skill or all; changes
                                       nothing; --repair adds missing fields and rewrites INDEX.md
-  export --out FILE [<skill>] [--all]
+  export --out FILE [<skill>] [--all]   user names in ids and absolute paths replaced
   import FILE
-  fixed <skill> --change C --ids ID,ID [--error E] [--package DIR]   (developers)
+  migrate [--package DIR]             once: records of the layout <log>/<skill>/<id>.md to open/, done/ and
+                                      ideas.md, then sweep
+  fixed <skill> --change C --ids ID,ID [--error E] [--package DIR]   (developers) a row of FIXES.md
 
-Prints STATE=... lines. Exit 0 done, 2 usage error, 3 duplicate, 4 id not found,
-6 check found stale entries. Stdlib only.
+Prints STATE=... lines. Exit 0 done, 2 usage error, 3 duplicate, 4 id not found, 6 check found stale entries,
+7 the log holds records of the layout before open/ and done/. Stdlib only.
 """
 
 import argparse
 import datetime
 import errno
 import getpass
+import hashlib
 import io
 import json
 import os
@@ -43,23 +50,29 @@ except ImportError:
 
 FIELDS = ["id", "skill", "type", "found", "status", "seen", "first", "last", "user", "model", "version",
           "project", "command", "error", "problem", "fix", "fixed_by", "closed", "proof"]
-TYPES = ["bug", "wrong", "unclear", "missing", "workaround", "idea"]
+TYPES = ["bug", "wrong", "unclear", "missing", "workaround"]
 FOUND = ["use", "test"]
-STATUSES = ["came-back", "open", "fixed", "closed"]
-REASONS = ["verified", "confirmed", "not-a-problem", "duplicate"]
-ORDER = {"came-back": 0, "open": 1, "fixed": 2, "closed": 3}
+PLACES = {"open": "open", "done": "closed"}  # folder of a record: its status
+REASONS = ["not-a-problem", "duplicate"]
 PKG = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
-FIX_HEADER = ["fix", "date", "problem ids", "error removed", "change"]
+FIXES = "FIXES.md"
+FIX_HEADER = ["fix", "date", "skill", "problem ids", "error removed", "change"]
+FIXES_HEAD = ("# Fixes\n\nOne row per fix of logged problems, written by `skill_feedback.py fixed`. After an update, "
+              "`skill_feedback.py sweep` closes in each user's log the problems a row names.\n\n| %s |\n|%s\n"
+              % (" | ".join(FIX_HEADER), "---|" * len(FIX_HEADER)))
 LIMITS = {"problem": 400, "fix": 300, "error": 300, "command": 500, "proof": 300, "change": 400,
           "model": 120, "project": 300}
 ID_RE = re.compile(r"^\d{8}-[a-z0-9]+-[0-9a-f]{4}$")
 ID_IN_TEXT = re.compile(r"(?<![\w-])(\d{8}-[a-z0-9]+-[0-9a-f]{4}|[0-9a-f]{4})(?![\w-])")
+USER_IN_ID = re.compile(r"(?<![\w-])(\d{8})-([a-z0-9]+)-([0-9a-f]{4})(?![\w-])")
+ABS_PATH = re.compile(r"(?<![\w.~:/\\>}$-])/(?=[\w.~-])[^\s'\"`|;,()<>\[\]{}]*[^\s'\"`|;,()<>\[\]{}.:]")
 CHECK_IN_TEXT = re.compile(r"\b[Cc]hecks? ([a-z][a-z0-9]*(?:-[a-z0-9]+)*?)-(\d+)\b((?:\s*(?:,\s*and|,|and|or)\s+-\d+\b)*)")
 COMMIT_MARKED = re.compile(r"\(([0-9a-f]{7,40})\)|\bcommits? ([0-9a-f]{7,40})\b")
 CHECK_CALL = re.compile(r"""^\s*check\(\s*(["'`])([^"'`]+)\1\s*,\s*(["'`])((?:\\.|(?!\3).)*)\3""", re.M)
 CLOSED_RE = re.compile(r"^(verified|confirmed|not-a-problem|duplicate) (\d{4}-\d\d-\d\d)")
-TMP_RE = re.compile(r"^(INDEX\.md|\d{8}-[a-z0-9]+-[0-9a-f]{4}\.md)(\.[0-9a-f]{8})?\.tmp$")
+TMP_RE = re.compile(r"^(INDEX\.md|ideas\.md|\d{8}-[a-z0-9]+-[0-9a-f]{4}\.md)(\.[0-9a-f]{8})?\.tmp$")
 INDEX = "INDEX.md"
+IDEAS = "ideas.md"
 OPEN_DAYS = 30
 LOCK_WAIT = 120
 
@@ -121,16 +134,24 @@ def lock_log():
         os.close(fd)  # the lock file was removed or replaced while this command waited: lock the new one
 
 
+def lock_held(path):
+    """Refuse to write path when <log>.lock is no longer the file this command locked."""
+    if LOCK["fd"] is not None and not same_file(LOCK["fd"], LOCK["path"]):
+        raise Usage("the lock file %s was removed while this command ran; %s is not written, the files written "
+                    "before it stay: look at the record before you run the command again" % (LOCK["path"], path))
+
+
 def replace_file(path, text):
     """Write text to a temporary file of this process, then rename it to path, while the lock is still the
     one on <log>.lock."""
     tmp = "%s.%s.tmp" % (path, secrets.token_hex(4))
     with open(tmp, "w", encoding="utf-8", newline="") as fh:
         fh.write(text)
-    if LOCK["fd"] is not None and not same_file(LOCK["fd"], LOCK["path"]):
+    try:
+        lock_held(path)
+    except Usage:
         os.remove(tmp)
-        raise Usage("the lock file %s was removed while this command ran; %s is not written, the files written "
-                    "before it stay: look at the record before you run the command again" % (LOCK["path"], path))
+        raise
     os.replace(tmp, path)
 
 
@@ -160,6 +181,11 @@ def user():
     return u or "user"
 
 
+def alias(name):
+    """The short hash that stands for a user name in an export."""
+    return hashlib.sha256(name.encode("utf-8")).hexdigest()[:6]
+
+
 def git(pkg, *args):
     try:
         r = subprocess.run(["git", "-C", pkg] + list(args), stdout=subprocess.PIPE,
@@ -178,6 +204,15 @@ def version(pkg):
         pass
     rc, sha = git(pkg, "rev-parse", "--short", "HEAD")
     return "%s+%s" % (v, sha) if rc == 0 and sha else v
+
+
+_cache = {}
+
+
+def cached(key, fn):
+    if key not in _cache:
+        _cache[key] = fn()
+    return _cache[key]
 
 
 def eol(raw):
@@ -283,12 +318,43 @@ def render(rec):
     return "".join(t for t, _ in out)
 
 
-def write_record(rec, path=None):
-    path = path or rec["_path"]
-    os.makedirs(os.path.dirname(path), exist_ok=True)
+def place_of(rec):
+    """open or done: the folder of the record."""
+    return os.path.basename(os.path.dirname(rec["_path"]))
+
+
+def folder_of(rec):
+    """The skill folder of the record."""
+    return os.path.basename(os.path.dirname(os.path.dirname(rec["_path"])))
+
+
+def free(target, path):
+    """Refuse to move path to target when a file is there."""
+    if os.path.exists(target):
+        raise Usage("%s is there already: %s stays where it is" % (target, path))
+
+
+def move_file(path, target):
+    os.makedirs(os.path.dirname(target), exist_ok=True)
+    lock_held(target)
+    os.replace(path, target)
+
+
+def write_record(rec, place=None):
+    """Write rec to its file. With place (open or done): set its status, rewrite the file where it is, then
+    rename it into that folder of its skill."""
+    path = rec["_path"]
+    target = os.path.join(os.path.dirname(os.path.dirname(path)), place, os.path.basename(path)) if place else path
+    if target != path:
+        free(target, path)
+    if place:
+        rec["status"] = PLACES[place]
     text = render(rec)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
     replace_file(path, text)
-    adopt(rec, text, path)
+    if target != path:
+        move_file(path, target)
+    adopt(rec, text, target)
 
 
 def broken(rec):
@@ -298,10 +364,6 @@ def broken(rec):
 
 def name_of(rec):
     return rec.get("id") or os.path.basename(rec["_path"])[:-3]
-
-
-def folder_of(rec):
-    return os.path.basename(os.path.dirname(rec["_path"]))
 
 
 def seen_or_zero(rec):
@@ -320,15 +382,26 @@ def is_record_file(name):
     return name.endswith(".md") and bool(ID_RE.match(name[:-3]))
 
 
-def records(skill=None):
+def skill_folders():
     base = log_dir()
-    skills = [skill] if skill else (sorted(os.listdir(base)) if os.path.isdir(base) else [])
+    return sorted(n for n in os.listdir(base) if os.path.isdir(os.path.join(base, n))) if os.path.isdir(base) else []
+
+
+def records(skill=None):
+    """The records in open/ and done/ of one skill folder, or of all."""
     out = []
-    for s in skills:
-        d = os.path.join(base, s)
-        if os.path.isdir(d):
-            out.extend(read_record(os.path.join(d, f)) for f in sorted(os.listdir(d)) if is_record_file(f))
+    for s in [skill] if skill else skill_folders():
+        for place in PLACES:
+            d = os.path.join(log_dir(), s, place)
+            if os.path.isdir(d):
+                out.extend(read_record(os.path.join(d, f)) for f in sorted(os.listdir(d)) if is_record_file(f))
     return out
+
+
+def old_layout():
+    """The record files <log>/<skill>/<id>.md of the layout before open/ and done/."""
+    return [os.path.join(log_dir(), s, f) for s in skill_folders()
+            for f in sorted(os.listdir(os.path.join(log_dir(), s))) if is_record_file(f)]
 
 
 def find(rid, skill=None):
@@ -360,32 +433,51 @@ def skill_exists(pkg, skill):
     return os.path.isfile(os.path.join(pkg, "skills", skill, "SKILL.md"))
 
 
-def fixes(pkg, skill):
-    """Rows of <pkg>/skills/<skill>/fixes.md as dicts."""
-    path = os.path.join(pkg, "skills", skill, "fixes.md")
-    rows = []
-    if not os.path.isfile(path):
-        return rows
-    with open(path, encoding="utf-8") as fh:
-        for ln in fh:
+# ---------------- FIXES.md and sweep ----------------
+
+def fix_rows(pkg):
+    """Rows of <pkg>/FIXES.md as dicts."""
+    def read():
+        rows = []
+        try:
+            with open(os.path.join(pkg, FIXES), encoding="utf-8") as fh:
+                lines = fh.read().splitlines()
+        except (OSError, UnicodeDecodeError):
+            return rows
+        for ln in lines:
             if not ln.startswith("| F-"):
                 continue
             cells = [c.strip().replace("\\|", "|") for c in re.split(r"(?<!\\)\|", ln.strip().strip("|"))]
-            if len(cells) >= 5:
-                rows.append({"fix": cells[0], "date": cells[1],
-                             "ids": {i.strip() for i in cells[2].split(",") if i.strip()},
-                             "error": cells[3], "change": cells[4]})
-    return rows
+            if len(cells) >= 6:
+                rows.append({"fix": cells[0], "date": cells[1], "skill": cells[2],
+                             "ids": {i.strip() for i in cells[3].split(",") if i.strip()},
+                             "error": cells[4], "change": cells[5]})
+        return rows
+    return cached(("fixes", pkg), read)
 
 
-def seen_with_fix(pkg, skill, row, rec):
-    """True when the problem was last seen on a package version that already held the fix."""
+def rows_of(pkg, skill):
+    return [row for row in fix_rows(pkg) if row["skill"] == skill]
+
+
+def commit_exists(pkg, sha):
+    """True or False; None when pkg is not a git repository."""
+    if cached(("git", pkg), lambda: git(pkg, "rev-parse", "--git-dir")[0]) != 0:
+        return None
+    return cached(("commit", pkg, sha), lambda: git(pkg, "cat-file", "-e", sha + "^{commit}")[0] == 0)
+
+
+def seen_with_fix(pkg, row, rec):
+    """True when the problem was last seen on a package version that already held the row: in its FIXES.md,
+    or in its skills/<skill>/fixes.md for the versions before FIXES.md. When the version is no commit of pkg:
+    True when the problem was last seen after the day of the row."""
     m = re.search(r"\+([0-9a-f]{4,40})$", rec.get("version", ""))
-    rc, out = git(pkg, "log", "--format=%H", "-S", row["fix"], "--", "skills/%s/fixes.md" % skill)
-    if m and rc == 0 and out:
-        rc2, _ = git(pkg, "merge-base", "--is-ancestor", out.split("\n")[-1], m.group(1))
-        if rc2 in (0, 1):
-            return rc2 == 0
+    if m and commit_exists(pkg, m.group(1)):
+        for path in (FIXES, "skills/%s/fixes.md" % row["skill"]):
+            spec = "%s:%s" % (m.group(1), path)
+            if row["fix"] in cached(("show", pkg, spec), lambda: git(pkg, "show", spec)[1]):
+                return True
+        return False
     return rec.get("last", "")[:10] > row["date"]
 
 
@@ -394,51 +486,72 @@ def hits(row, rec):
         row["error"] and rec.get("error") and row["error"].lower() in rec["error"].lower())
 
 
-def apply_fixes(pkg, recs, write=True):
-    """Mark fixed each open record that a fixes.md row of pkg names; write it unless write is False."""
+def fix_for(pkg, rec):
+    """The FIXES.md row of pkg that fixes the open problem rec, or None: the row names its id or its error, is
+    not the fix the problem came back after, and the problem was last seen on a version without the row."""
+    for row in rows_of(pkg, rec["skill"]):
+        if row["fix"] != rec.get("fixed_by") and hits(row, rec) and not seen_with_fix(pkg, row, rec):
+            return row
+    return None
+
+
+def sweep(pkg, recs, write=True):
+    """Close as verified each open problem of recs that a FIXES.md row of pkg fixes, and move it to done/;
+    with write False only in memory. [(record, row)] of the problems closed."""
+    out = []
     for rec in recs:
-        if rec.get("status") not in ("open", "came-back") or broken(rec):
+        if place_of(rec) != "open" or broken(rec):
             continue
-        for row in fixes(pkg, rec["skill"]):
-            if row["fix"] == rec.get("fixed_by"):
-                continue
-            if hits(row, rec) and not seen_with_fix(pkg, rec["skill"], row, rec):
-                rec["status"], rec["fixed_by"] = "fixed", row["fix"]
-                if write:
-                    write_record(rec)
-                break
+        row = fix_for(pkg, rec)
+        if row:
+            rec["closed"], rec["fixed_by"] = "verified %s" % now(), row["fix"]
+            rec["proof"] = "fixed by %s in the installed package" % row["fix"]
+            if write:
+                write_record(rec, "done")
+            out.append((rec, row))
+    return out
 
 
-# ---------------- INDEX.md ----------------
+def print_swept(swept):
+    for rec, row in swept:
+        print("CLOSED %s | %s | %s" % (rec["id"], rec["skill"], rec["proof"]))
+
+
+# ---------------- INDEX.md and ideas.md ----------------
 
 def cell(text):
     return one_line(text).replace("|", "\\|")
 
 
+def index_row(r, *first):
+    return "| %s |" % " | ".join(list(first) + [name_of(r), r.get("first", "")[:10], r.get("type", ""),
+                                                 r.get("found", "use"), r.get("seen", ""), cell(r.get("problem"))])
+
+
+def open_sorted(recs):
+    return sorted((r for r in recs if place_of(r) == "open"), key=lambda r: (r.get("first", ""), name_of(r)))
+
+
 def render_index(skill, recs):
-    rs = sorted(recs, key=lambda r: (ORDER.get(r.get("status"), 9), r.get("first", ""), name_of(r)))
-    c = {s: sum(1 for r in rs if r.get("status") == s) for s in STATUSES}
-    lines = ["# %s: problem log" % skill, "",
-             "Written by skill_feedback.py from the records in this folder after every change.", "",
-             "%d problems: came-back %d, open %d, fixed %d, closed %d." % (
-                 len(rs), c["came-back"], c["open"], c["fixed"], c["closed"]), "",
-             "| id | first | type | found | status | seen | fix | problem |", "|---|---|---|---|---|---|---|---|"]
-    for r in rs:
-        lines.append("| %s | %s | %s | %s | %s | %s | %s | %s |" % (
-            name_of(r), r.get("first", "")[:10], r.get("type", ""), r.get("found", "use"), r.get("status", ""),
-            r.get("seen", ""), r.get("fixed_by", ""), cell(r.get("problem"))))
+    opens = open_sorted(recs)
+    lines = ["# %s: open problems" % skill, "", "Written by skill_feedback.py after every change.", "",
+             "| id | first | type | found | seen | problem |", "|---|---|---|---|---|---|"]
+    lines += [index_row(r) for r in opens]
+    lines += ["", "Closed problems in done/: %d." % (len(recs) - len(opens))]
     return "\n".join(lines) + "\n"
 
 
 def render_top(by_skill):
-    lines = ["# Skill problem log", "",
-             "Written by skill_feedback.py after every change: one folder per skill, one file per problem, "
-             "and an INDEX.md in each folder.", "",
-             "| skill | came-back | open | fixed | closed |", "|---|---|---|---|---|"]
+    rows, done = [], 0
     for skill in sorted(by_skill):
-        rs = by_skill[skill]
-        lines.append("| %s | %s |" % (skill, " | ".join(str(sum(1 for r in rs if r.get("status") == s))
-                                                         for s in STATUSES)))
+        opens = open_sorted(by_skill[skill])
+        rows += [index_row(r, skill) for r in opens]
+        done += len(by_skill[skill]) - len(opens)
+    lines = ["# Skill problem log: open problems", "",
+             "Written by skill_feedback.py after every change: one folder per skill, each with open/, done/, "
+             "ideas.md and INDEX.md.", "",
+             "| skill | id | first | type | found | seen | problem |", "|---|---|---|---|---|---|---|"]
+    lines += rows + ["", "Closed problems in the done/ folders: %d." % done]
     return "\n".join(lines) + "\n"
 
 
@@ -447,12 +560,9 @@ def wanted_indexes():
     base = log_dir()
     if not os.path.isdir(base):
         return {}
-    by_skill = {}
-    for name in sorted(os.listdir(base)):
-        if os.path.isdir(os.path.join(base, name)):
-            by_skill[name] = []
+    by_skill = {name: [] for name in skill_folders()}
     for rec in records():
-        by_skill.setdefault(os.path.basename(os.path.dirname(rec["_path"])), []).append(rec)
+        by_skill.setdefault(folder_of(rec), []).append(rec)
     out = {os.path.join(base, s, INDEX): render_index(s, rs) for s, rs in by_skill.items()}
     out[os.path.join(base, INDEX)] = render_top(by_skill)
     return out
@@ -463,12 +573,58 @@ def write_indexes():
         replace_file(path, text)
 
 
+def idea_line(date, text):
+    return "- %s: %s\n" % (date, one_line(text))
+
+
+def add_ideas(skill, lines):
+    """Add each line that <log>/<skill>/ideas.md does not hold yet; the path."""
+    path = os.path.join(log_dir(), skill, IDEAS)
+    text = open(path, encoding="utf-8").read() if os.path.isfile(path) else "# %s: ideas\n\n" % skill
+    for ln in lines:
+        if ln not in text.splitlines(True):
+            text += ln
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    replace_file(path, text)
+    return path
+
+
+def idea_of(rec):
+    """The ideas.md line of an idea record: its date, text, fix and, when closed, how."""
+    text = " ".join(t for t in (rec.get("problem"), rec.get("fix")) if t)
+    if rec.get("fixed_by"):
+        text += " Fixed by %s." % rec["fixed_by"]
+    if rec.get("status") == "closed":
+        text += " Closed %s: %s" % (rec.get("closed", ""), rec.get("proof", ""))
+    return idea_line(rec.get("first", "")[:10], text)
+
+
+def placed(rec):
+    """Where an imported or migrated record goes: ideas, done or open. An open one gets status open, and one
+    that was fixed and waited for its proof loses that fixed_by: sweep finds its row again."""
+    if rec.get("type") == "idea":
+        return "ideas"
+    if rec.get("status") == "closed":
+        return "done"
+    if rec.get("status") == "fixed":
+        rec["fixed_by"] = ""
+    rec["status"] = "open"
+    return "open"
+
+
 # ---------------- commands ----------------
 
 def cmd_add(a):
     if not skill_exists(PKG, a.skill):
         raise Usage("no skill named %r in %s" % (a.skill, PKG))
     problem, fix = checked("problem", a.problem), checked("fix", a.fix)
+    if a.type == "idea":
+        if not problem:
+            raise Usage("--problem needs one sentence: the idea")
+        path = add_ideas(a.skill, [idea_line(today(), " ".join(t for t in (problem, fix) if t))])
+        write_indexes()
+        print("STATE=IDEA FILE=%s" % path)
+        return 0
     if not problem or not fix:
         raise Usage("--problem and --fix need one sentence each")
     error, command = checked("error", a.error), checked("command", a.command)
@@ -478,7 +634,7 @@ def cmd_add(a):
     same = [rec for rec in records(a.skill) if not broken(rec) and (
         (err and rec.get("error", "").lower() == err) or rec.get("problem", "").lower() == problem.lower())]
     if same:
-        rec = min(same, key=lambda r: (r.get("status") == "closed", r.get("closed", "").startswith("duplicate")))
+        rec = min(same, key=lambda r: (place_of(r) == "done", r.get("closed", "").startswith("duplicate")))
         print("STATE=DUPLICATE ID=%s FILE=%s" % (rec["id"], rec["_path"]))
         return 3
     every = records()
@@ -486,11 +642,11 @@ def cmd_add(a):
     t = now()
     rec = {"id": rid, "skill": a.skill, "type": a.type, "found": a.found, "status": "open", "seen": "1",
            "first": t, "last": t, "user": user(), "model": model, "version": version(PKG),
-           "project": project, "command": command, "error": error, "problem": problem, "fix": fix}
-    path = os.path.join(log_dir(), a.skill, rid + ".md")
-    write_record(rec, path)
+           "project": project, "command": command, "error": error, "problem": problem, "fix": fix,
+           "_path": os.path.join(log_dir(), a.skill, "open", rid + ".md")}
+    write_record(rec)
     write_indexes()
-    print("STATE=LOGGED ID=%s FILE=%s" % (rid, path))
+    print("STATE=LOGGED ID=%s FILE=%s" % (rid, rec["_path"]))
     return 0
 
 
@@ -508,7 +664,7 @@ def cmd_seen(a):
     rec = find(a.id, a.skill)
     every = records()
     for _ in range(10):  # a record closed as duplicate counts on the record its proof names
-        orig = original_of(rec, every) if rec.get("status") == "closed" and \
+        orig = original_of(rec, every) if place_of(rec) == "done" and \
             rec.get("closed", "").startswith("duplicate") else None
         if orig is None:
             break
@@ -517,56 +673,57 @@ def cmd_seen(a):
     rec["last"], rec["version"] = now(), version(PKG)
     if a.error:
         rec["error"] = checked("error", a.error)
-    status, reason = rec.get("status"), rec.get("closed", "").split(" ")[0]
-    reopened = status == "closed" and reason in ("not-a-problem", "duplicate")
-    came_back = status in ("fixed", "closed", "came-back") and not reopened
-    if came_back or reopened:
-        rec["status"], rec["closed"], rec["proof"] = "came-back" if came_back else "open", "", ""
-    write_record(rec)
+    came_back = place_of(rec) == "done" and rec.get("closed", "").split(" ")[0] in ("verified", "confirmed")
+    if place_of(rec) == "done":
+        rec["closed"], rec["proof"] = "", ""
+        write_record(rec, "open")
+    else:
+        write_record(rec)
     write_indexes()
     print("STATE=%s ID=%s SEEN=%s%s" % ("CAME_BACK" if came_back else "SEEN", rec["id"], rec["seen"],
                                          " FIXED_BY=%s" % rec.get("fixed_by") if came_back else ""))
     return 0
 
 
+def cmd_sweep(a):
+    recs = records(a.skill)
+    swept = sweep(a.package, recs, write=LOCK["write"])
+    print_swept(swept)
+    if LOCK["write"]:
+        write_indexes()
+    print("STATE=SWEPT CLOSED=%d OPEN=%d" % (
+        len(swept), sum(1 for r in recs if place_of(r) == "open") - (0 if LOCK["write"] else len(swept))))
+    return 0
+
+
 def cmd_summary(a):
     recs = records(a.skill)
-    apply_fixes(a.package, recs, write=LOCK["write"])
-    count = {s: 0 for s in ORDER}
-    by_skill = {}
+    swept = sweep(a.package, recs, write=LOCK["write"])
+    print_swept(swept)
+    gone = {id(r) for r, _ in swept}
+    by_skill = {a.skill: []} if a.skill else {}
+    done = 0
     for rec in recs:
-        if rec.get("status") in count:
-            count[rec["status"]] += 1
-        by_skill.setdefault(rec.get("skill") or folder_of(rec), []).append(rec)
+        if place_of(rec) == "open" and id(rec) not in gone:
+            by_skill.setdefault(folder_of(rec), []).append(rec)
+        else:
+            done += 1
     for skill in sorted(by_skill):
         rs = by_skill[skill]
-        c = {s: sum(1 for r in rs if r.get("status") == s) for s in ORDER}
-        print("SKILL %s: came-back=%d open=%d fixed=%d closed=%d  FILES=%s" % (
-            skill, c["came-back"], c["open"], c["fixed"], c["closed"], os.path.join(log_dir(), skill)))
-        for r in sorted(rs, key=lambda r: (ORDER.get(r.get("status"), 9), -seen_or_zero(r), name_of(r))):
-            if r.get("status") == "closed":
-                continue
+        print("SKILL %s: open=%d done=%d  FILES=%s" % (
+            skill, len(rs), sum(1 for r in recs if folder_of(r) == skill) - len(rs), os.path.join(log_dir(), skill)))
+        for r in sorted(rs, key=lambda r: (-seen_or_zero(r), name_of(r))):
             if broken(r):
                 print("  %s | not readable: %s; check lists it" % (name_of(r), (
                     r["_notes"][0] if r["_layout"] is None else "no %s line" % ("id" if not r.get("id") else "skill"))))
                 continue
-            print("  %s | %s | %s | seen %s | last %s | %s%s" % (
-                name_of(r), r.get("type"), r.get("status"), r.get("seen"), r.get("last"), r.get("problem"),
-                " | fixed by %s" % r.get("fixed_by", "") if r.get("status") == "fixed" else ""))
+            print("  %s | %s | seen %s | last %s | %s" % (
+                name_of(r), r.get("type"), r.get("seen"), r.get("last"), r.get("problem")))
     if LOCK["write"]:
         write_indexes()
-    print("STATE=SUMMARY SKILLS=%d CAME_BACK=%d OPEN=%d FIXED=%d CLOSED=%d" % (
-        len(by_skill), count["came-back"], count["open"], count["fixed"], count["closed"]))
+    print("STATE=SUMMARY SKILLS=%d OPEN=%d DONE=%d" % (
+        sum(1 for s in by_skill if by_skill[s]), sum(len(v) for v in by_skill.values()), done))
     return 0
-
-
-_cache = {}
-
-
-def cached(key, fn):
-    if key not in _cache:
-        _cache[key] = fn()
-    return _cache[key]
 
 
 def is_date(text):
@@ -609,13 +766,6 @@ def check_refs(pkg, text):
     return out
 
 
-def commit_exists(pkg, sha):
-    """True or False; None when pkg is not a git repository."""
-    if cached(("git", pkg), lambda: git(pkg, "rev-parse", "--git-dir")[0]) != 0:
-        return None
-    return cached(("commit", pkg, sha), lambda: git(pkg, "cat-file", "-e", sha + "^{commit}")[0] == 0)
-
-
 def proof_findings(pkg, rec, reason, proof, ids):
     """One line for each thing wrong with the proof of a record closed for reason; ids: the ids of the log."""
     if not proof:
@@ -648,8 +798,8 @@ def closed_findings(pkg, rec, ids):
         fb = rec.get("fixed_by", "")
         if not fb:
             out.append("closed as %s without fixed_by" % m.group(1))
-        elif fb not in {row["fix"] for row in fixes(pkg, rec["skill"])}:
-            out.append("closed as %s, fixed by %s, which is not in %s" % (m.group(1), fb, pkg))
+        elif fb not in {row["fix"] for row in rows_of(pkg, rec["skill"])}:
+            out.append("closed as %s, fixed by %s, which is not in %s" % (m.group(1), fb, os.path.join(pkg, FIXES)))
     return out + proof_findings(pkg, rec, m.group(1), rec.get("proof", ""), ids)
 
 
@@ -663,8 +813,8 @@ def commits_naming(pkg, rid, seen_at):
 
 
 def delivered_findings(pkg, rec):
-    """Where pkg names an open problem that no fixes.md row names: a check, or a commit after its version."""
-    if any(hits(row, rec) for row in fixes(pkg, rec["skill"])):
+    """Where pkg names an open problem that no FIXES.md row names: a check, or a commit after its version."""
+    if any(hits(row, rec) for row in rows_of(pkg, rec["skill"])):
         return []
     m = re.search(r"\+([0-9a-f]{4,40})$", rec.get("version", ""))
     seen_at = m.group(1) if m else None
@@ -674,28 +824,24 @@ def delivered_findings(pkg, rec):
             rc, old = git(pkg, "show", "%s:test/skills/%s/check.mjs" % (seen_at, rec["skill"])) if seen_at else (1, "")
             if not (rc == 0 and any(c.group(2) == cid and names_id(c.group(4), rec["id"])
                                     for c in CHECK_CALL.finditer(old))):
-                out.append("open, but check %s names it and no fixes.md row does" % cid)
-    out.extend("open, but commit %s names it and no fixes.md row does" % sha
+                out.append("open, but check %s names it and no FIXES.md row does" % cid)
+    out.extend("open, but commit %s names it and no FIXES.md row does" % sha
                for sha in commits_naming(pkg, rec["id"], seen_at))
     return out
 
 
 def cmd_close(a):
     rec = find(a.id, a.skill)
-    apply_fixes(a.package, [rec], write=False)
-    reason = "verified" if a.reason == "confirmed" else a.reason
     proof = checked("proof", a.proof)
-    if reason == "verified" and rec.get("status") != "fixed":
-        raise Usage("%s is %s: only a fixed problem can be closed as verified" % (rec["id"], rec.get("status")))
     if not proof:
-        raise Usage("--reason %s needs --proof: %s" % (reason, {
-            "verified": "one sentence on how the fix was checked", "not-a-problem": "one sentence on why",
-            "duplicate": "one sentence with the id of the record it repeats"}[reason]))
-    bad = proof_findings(a.package, rec, reason, proof, {r["id"] for r in records() if not broken(r)})
+        raise Usage("--reason %s needs --proof: %s" % (a.reason, {
+            "not-a-problem": "one sentence on why",
+            "duplicate": "one sentence with the id of the record it repeats"}[a.reason]))
+    bad = proof_findings(a.package, rec, a.reason, proof, {r["id"] for r in records() if not broken(r)})
     if bad:
         raise Usage("%s: correct --proof" % "; ".join(bad))
-    rec["status"], rec["closed"], rec["proof"] = "closed", "%s %s" % (reason, now()), proof
-    write_record(rec)
+    rec["closed"], rec["proof"] = "%s %s" % (a.reason, now()), proof
+    write_record(rec, "done")
     write_indexes()
     print("STATE=CLOSED ID=%s" % rec["id"])
     return 0
@@ -714,12 +860,19 @@ def check_findings(pkg, skill=None):
         if os.path.isdir(path):
             if not skill_exists(pkg, name):
                 stale.append("STALE %s: folder of a skill that is not in %s" % (name, pkg))
-            if not any(is_record_file(f) for f in os.listdir(path)):
+            if not records(name) and not os.path.isfile(os.path.join(path, IDEAS)):
                 stale.append("STALE %s: folder without records" % name)
             for f in sorted(os.listdir(path)):
-                if TMP_RE.match(f):
+                sub = os.path.join(path, f)
+                if f in PLACES and os.path.isdir(sub):
+                    for g in sorted(os.listdir(sub)):
+                        if TMP_RE.match(g):
+                            fixable.append("TMP %s/%s/%s: left by a command that stopped" % (name, f, g))
+                        elif not is_record_file(g):
+                            stale.append("STALE %s/%s/%s: not a record" % (name, f, g))
+                elif TMP_RE.match(f):
                     fixable.append("TMP %s/%s: left by a command that stopped" % (name, f))
-                elif f != INDEX and not is_record_file(f):
+                elif f not in (INDEX, IDEAS):
                     stale.append("STALE %s/%s: not a record" % (name, f))
         elif TMP_RE.match(name) and name.startswith(INDEX):
             fixable.append("TMP %s: left by a command that stopped" % name)
@@ -727,14 +880,13 @@ def check_findings(pkg, skill=None):
             stale.append("STALE %s: not a skill folder" % name)
     every = records()
     recs = [r for r in every if not skill or r.get("skill") == skill or folder_of(r) == skill]
-    apply_fixes(pkg, recs, write=False)
     ids = {r["id"] for r in every if not broken(r)}
     today_d = datetime.date.today()
     open_text = {}
     for r in recs:
-        rid, folder = name_of(r), folder_of(r)
+        rid, folder, place = name_of(r), folder_of(r), place_of(r)
         if broken(r):
-            where = "%s/%s" % (folder, os.path.basename(r["_path"]))
+            where = "%s/%s/%s" % (folder, place, os.path.basename(r["_path"]))
             stale.extend("STALE %s: %s" % (where, n) for n in ["no %s line" % ("id" if not r.get("id") else "skill")]
                          + r["_notes"])
             continue
@@ -742,34 +894,33 @@ def check_findings(pkg, skill=None):
         if r["_missing"]:
             fixable.append("OLD %s: fields missing: %s" % (rid, ", ".join(r["_missing"])))
         if rid + ".md" != os.path.basename(r["_path"]) or r.get("skill") != folder:
-            stale.append("STALE %s: file %s/%s holds skill %s" % (rid, folder, os.path.basename(r["_path"]), r.get("skill")))
-        for field, allowed in (("type", TYPES), ("found", FOUND), ("status", STATUSES)):
+            stale.append("STALE %s: file %s/%s/%s holds skill %s" % (
+                rid, folder, place, os.path.basename(r["_path"]), r.get("skill")))
+        for field, allowed in (("type", TYPES), ("found", FOUND)):
             if r.get(field) not in allowed:
                 stale.append("STALE %s: %s is %r" % (rid, field, r.get(field)))
+        if r.get("status") != PLACES[place]:
+            stale.append("STALE %s: status is %r in %s/" % (rid, r.get("status"), place))
         if "seen" in r and not re.match(r"^[0-9]+$", r["seen"]):
             stale.append("STALE %s: seen is %r" % (rid, r["seen"]))
         for field in ("first", "last"):
             if field in r and not is_date(r[field]):
                 stale.append("STALE %s: %s is %r" % (rid, field, r[field]))
-        status = r.get("status")
-        if status == "fixed":
-            if r.get("fixed_by") not in {row["fix"] for row in fixes(pkg, r.get("skill", ""))}:
-                stale.append("STALE %s: fixed by %s, which is not in %s" % (rid, r.get("fixed_by"), pkg))
-            else:
-                stale.append("STALE %s: fixed by %s, not verified: close it with --reason verified --proof"
-                             % (rid, r.get("fixed_by")))
-        if status == "closed":
+        if place == "done":
             stale.extend("STALE %s: %s" % (rid, f) for f in closed_findings(pkg, r, ids))
-        if status in ("open", "came-back"):
-            age = (today_d - datetime.date.fromisoformat(r["first"][:10])).days if is_date(r.get("first")) else 0
-            if age > OPEN_DAYS:
-                stale.append("STALE %s: open for %d days: fix it or close it" % (rid, age))
-            for key in (r.get("problem", "").lower(), r.get("error", "").lower()):
-                if key and (r.get("skill"), key) in open_text:
-                    stale.append("STALE %s: same problem as %s" % (rid, open_text[(r.get("skill"), key)]))
-                elif key:
-                    open_text[(r.get("skill"), key)] = rid
-            stale.extend("STALE %s: %s" % (rid, f) for f in delivered_findings(pkg, r))
+            continue
+        age = (today_d - datetime.date.fromisoformat(r["first"][:10])).days if is_date(r.get("first")) else 0
+        if age > OPEN_DAYS:
+            stale.append("STALE %s: open for %d days: fix it or close it" % (rid, age))
+        for key in (r.get("problem", "").lower(), r.get("error", "").lower()):
+            if key and (r.get("skill"), key) in open_text:
+                stale.append("STALE %s: same problem as %s" % (rid, open_text[(r.get("skill"), key)]))
+            elif key:
+                open_text[(r.get("skill"), key)] = rid
+        row = fix_for(pkg, r)
+        if row:
+            stale.append("STALE %s: open, but FIXES.md row %s fixes it: run sweep" % (rid, row["fix"]))
+        stale.extend("STALE %s: %s" % (rid, f) for f in delivered_findings(pkg, r))
     holders = {}
     for r in every:
         if not broken(r):
@@ -817,17 +968,25 @@ def cmd_check(a):
     return 0
 
 
+def redact(text):
+    """text with each absolute path as <path>, and the user name in each id and in the user field as its
+    short hash."""
+    text = ABS_PATH.sub("<path>", text)
+    text = USER_IN_ID.sub(lambda m: "%s-%s-%s" % (m.group(1), alias(m.group(2)), m.group(3)), text)
+    return re.sub(r"^user: (\S.*?)[ \t]*$", lambda m: "user: " + alias(m.group(1)), text, flags=re.M)
+
+
 def cmd_export(a):
-    recs = [r for r in records(a.skill) if a.all or r.get("status") in ("open", "came-back")]
+    recs = [r for r in records(a.skill) if a.all or place_of(r) == "open"]
     bad = [r["_path"] for r in recs if broken(r)]
     if bad:
         raise Usage("%s has no id or no skill line: correct it by hand (check lists it)" % bad[0])
     os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
     with open(a.out, "w", encoding="utf-8") as fh:
-        fh.write("# Skill problems exported %s by %s, package %s\n" % (today(), user(), version(PKG)))
+        fh.write("# Skill problems exported %s by %s, package %s\n" % (today(), alias(user()), version(PKG)))
         for r in recs:
             text = render(r).replace("\r\n", "\n").replace("\r", "\n")
-            fh.write("\n=== %s ===\n%s" % (r["id"], text if text.endswith("\n") else text + "\n"))
+            fh.write(redact("\n=== %s ===\n%s" % (r["id"], text if text.endswith("\n") else text + "\n")))
     print("STATE=EXPORTED COUNT=%d FILE=%s" % (len(recs), os.path.abspath(a.out)))
     return 0
 
@@ -838,54 +997,100 @@ def cmd_import(a):
             text = fh.read()
     except (OSError, UnicodeDecodeError) as e:
         raise Usage("cannot read %s: %s" % (a.file, getattr(e, "strerror", None) or e))
-    todo, where, again = [], {}, 0
+    todo, where, again, ideas = [], {}, 0, {}
     held = {}
     for r in records():
         if not broken(r):
-            held.setdefault(r["id"], set()).add(r["_path"])
+            held.setdefault(r["id"], []).append(r)
     for b in re.split(r"^=== \S+ ===$", text, flags=re.M)[1:]:
         block = b.strip("\r\n") + "\n"
         parsed = parse_lines(io.StringIO(block, newline=""))
         rec = dict(parsed[0])
         if not ID_RE.match(rec.get("id", "")) or not re.match(r"^[a-z0-9-]+$", rec.get("skill", "")):
             raise Usage("not an export file of skill_feedback.py: %s" % a.file)
-        path = os.path.join(log_dir(), rec["skill"], rec["id"] + ".md")
-        if rec["id"] in held and path not in held[rec["id"]]:
-            raise Usage("%s of %s is already the id of %s; nothing imported" % (
-                rec["id"], a.file, ", ".join(sorted(held[rec["id"]]))))
-        adopt(rec, block, path, parsed)
         rec.setdefault("found", "use")
-        for field, allowed in (("type", TYPES), ("found", FOUND), ("status", STATUSES)):
+        for field, allowed in (("type", TYPES + ["idea"]), ("found", FOUND),
+                               ("status", ["open", "closed", "fixed", "came-back"])):
             if rec.get(field) not in allowed:
                 raise Usage("%s in %s: %s is %r, not one of %s; nothing imported" % (
                     rec["id"], a.file, field, rec.get(field), ", ".join(allowed)))
         seen_number(rec, "%s of %s" % (rec["id"], a.file))
-        if path in where:  # the same record again in this file: it updates the record of its first block
-            first, _, old = todo[where[path]]
+        mine = [r for r in held.get(rec["id"], []) if r["skill"] == rec["skill"]]
+        if held.get(rec["id"]) and not mine:
+            raise Usage("%s of %s is already the id of %s; nothing imported" % (
+                rec["id"], a.file, ", ".join(sorted(r["_path"] for r in held[rec["id"]]))))
+        place = placed(rec)
+        if place == "ideas":
+            ideas.setdefault(rec["skill"], []).append(idea_of(rec))
+            continue
+        key = (rec["skill"], rec["id"])
+        if key in where:  # the same record again in this file: it updates the record of its first block
+            first, old = todo[where[key]]
             target = old or first
-            target["seen"] = str(max(seen_number(target, path), seen_number(rec, a.file)))
+            target["seen"] = str(max(seen_number(target, a.file), seen_number(rec, a.file)))
             target["last"] = max(target.get("last", ""), rec.get("last", ""))
             again += 1
             continue
-        old = read_record(path) if os.path.exists(path) else None
-        if old and broken(old):
-            raise Usage("%s has no id or no skill line: correct it by hand; nothing imported" % path)
+        for p in PLACES:
+            path = os.path.join(log_dir(), rec["skill"], p, rec["id"] + ".md")
+            if os.path.exists(path) and broken(read_record(path)):
+                raise Usage("%s has no id or no skill line: correct it by hand; nothing imported" % path)
+        old = mine[0] if mine else None
         if old:
-            seen_number(old, path)
-        where[path] = len(todo)
-        todo.append((rec, path, old))
+            seen_number(old, old["_path"])
+        adopt(rec, block, os.path.join(log_dir(), rec["skill"], place, rec["id"] + ".md"), parsed)
+        where[key] = len(todo)
+        todo.append((rec, old))
     new, updated = 0, again
-    for rec, path, old in todo:
+    for rec, old in todo:
         if old:
-            old["seen"] = str(max(seen_number(old, path), seen_number(rec, a.file)))
+            old["seen"] = str(max(seen_number(old, old["_path"]), seen_number(rec, a.file)))
             old["last"] = max(old.get("last", ""), rec.get("last", ""))
             write_record(old)
             updated += 1
         else:
-            write_record(rec, path)
+            write_record(rec)
             new += 1
+    for skill, lines in sorted(ideas.items()):
+        add_ideas(skill, lines)
     write_indexes()
-    print("STATE=IMPORTED NEW=%d UPDATED=%d" % (new, updated))
+    print("STATE=IMPORTED NEW=%d UPDATED=%d IDEAS=%d" % (new, updated, sum(len(v) for v in ideas.values())))
+    return 0
+
+
+def cmd_migrate(a):
+    flat = old_layout()
+    before, after, ideas, idea_files = {}, {"open": 0, "done": 0, "ideas": 0}, {}, []
+    for path in flat:
+        rec = read_record(path)
+        kind = "%s_%s" % ("idea" if rec.get("type") == "idea" else "problem", rec.get("status") or "none")
+        before[kind] = before.get(kind, 0) + 1
+        skill = os.path.basename(os.path.dirname(path))
+        place = "open" if broken(rec) else placed(rec)
+        after[place] += 1
+        if place == "ideas":
+            ideas.setdefault(skill, []).append(idea_of(rec))
+            idea_files.append(path)
+            continue
+        target = os.path.join(log_dir(), skill, place, os.path.basename(path))
+        free(target, path)
+        if place == "open" and not broken(rec):
+            write_record(rec)  # status open; a fixed record without the fixed_by that marked it
+        move_file(path, target)
+    for skill, lines in sorted(ideas.items()):
+        add_ideas(skill, lines)
+    for path in idea_files:
+        os.remove(path)
+    swept = sweep(a.package, records(), write=LOCK["write"])
+    print_swept(swept)
+    if LOCK["write"]:
+        write_indexes()
+    left = records()
+    print("BEFORE RECORDS=%d %s" % (len(flat), " ".join("%s=%d" % kv for kv in sorted(before.items()))))
+    print("MOVED OPEN=%d DONE=%d IDEAS=%d" % (after["open"], after["done"], after["ideas"]))
+    print("STATE=MIGRATED RECORDS=%d OPEN=%d DONE=%d IDEAS=%d SWEPT=%d" % (
+        len(flat), sum(1 for r in left if place_of(r) == "open"), sum(1 for r in left if place_of(r) == "done"),
+        after["ideas"], len(swept)))
     return 0
 
 
@@ -900,16 +1105,16 @@ def cmd_fixed(a):
     if unknown:
         raise Usage("no logged problem of %s with id %s: log it with add first" % (a.skill, ", ".join(unknown)))
     change, error = checked("change", a.change), checked("error", a.error)
-    path = os.path.join(a.package, "skills", a.skill, "fixes.md")
-    taken = {row["fix"] for s in os.listdir(os.path.join(a.package, "skills")) for row in fixes(a.package, s)}
+    path = os.path.join(a.package, FIXES)
+    taken = {row["fix"] for row in fix_rows(a.package)}
     fid = None
     while not fid or fid in taken:
         fid = "F-%s-%s" % (today().replace("-", ""), secrets.token_hex(2))
     new_file = not os.path.isfile(path)
     with open(path, "a", encoding="utf-8") as fh:
         if new_file:
-            fh.write("# Fixes: %s\n\n| %s |\n|%s\n" % (a.skill, " | ".join(FIX_HEADER), "---|" * len(FIX_HEADER)))
-        fh.write("| %s | %s | %s | %s | %s |\n" % (fid, today(), ", ".join(ids), cell(error), cell(change)))
+            fh.write(FIXES_HEAD)
+        fh.write("| %s | %s | %s | %s | %s | %s |\n" % (fid, today(), a.skill, ", ".join(ids), cell(error), cell(change)))
     print("STATE=FIX_ADDED FIX=%s FILE=%s" % (fid, path))
     return 0
 
@@ -917,11 +1122,14 @@ def cmd_fixed(a):
 def main():
     ap = argparse.ArgumentParser(allow_abbrev=False, description="Each user's log of problems with skills.")
     sub = ap.add_subparsers(dest="cmd")
-    p = sub.add_parser("add", allow_abbrev=False, help="log a new problem")
+    p = sub.add_parser("sweep", allow_abbrev=False, help="close the open problems the package has fixed")
+    p.add_argument("skill", nargs="?")
+    p.add_argument("--package", default=PKG, help="package whose FIXES.md is read")
+    p = sub.add_parser("add", allow_abbrev=False, help="log a new problem, or an idea")
     p.add_argument("skill")
-    p.add_argument("--type", required=True, choices=TYPES)
-    p.add_argument("--problem", required=True, help="one sentence: what went wrong, as observed")
-    p.add_argument("--fix", required=True, help="one sentence: what to change in the skill")
+    p.add_argument("--type", required=True, choices=TYPES + ["idea"])
+    p.add_argument("--problem", required=True, help="one sentence: what went wrong, as observed; or the idea")
+    p.add_argument("--fix", default="", help="one sentence: what to change in the skill (required for a problem)")
     p.add_argument("--found", default="use", choices=FOUND,
                    help="use: in real work (default); test: while testing a change before its release")
     p.add_argument("--command", default="", help="the exact command that failed")
@@ -932,26 +1140,28 @@ def main():
     p.add_argument("id")
     p.add_argument("--error", default="")
     p.add_argument("--skill", default="", help="the skill of the record, when two records have the id")
-    p = sub.add_parser("summary", allow_abbrev=False, help="problems not closed, per skill")
+    p = sub.add_parser("summary", allow_abbrev=False, help="sweep, then the open problems, per skill")
     p.add_argument("skill", nargs="?")
-    p.add_argument("--package", default=PKG, help="package whose fixes.md files are read")
+    p.add_argument("--package", default=PKG, help="package whose FIXES.md is read")
     p = sub.add_parser("close", allow_abbrev=False, help="close a problem")
     p.add_argument("id")
     p.add_argument("--reason", required=True, choices=REASONS)
-    p.add_argument("--proof", default="", help="one sentence: how the fix was checked, or why it is no problem")
+    p.add_argument("--proof", default="", help="one sentence: why it is no problem, or the record it repeats")
     p.add_argument("--skill", default="", help="the skill of the record, when two records have the id")
-    p.add_argument("--package", default=PKG, help="package whose fixes.md files are read")
+    p.add_argument("--package", default=PKG, help="package whose checks and commits a proof may name")
     p = sub.add_parser("check", allow_abbrev=False, help="list stale or broken entries of the log")
     p.add_argument("skill", nargs="?", help="only this skill's folder")
     p.add_argument("--repair", action="store_true", help="add missing fields and rewrite INDEX.md")
-    p.add_argument("--package", default=PKG, help="package whose skills and fixes.md files are read")
-    p = sub.add_parser("export", allow_abbrev=False, help="write problems to one file for the developers")
+    p.add_argument("--package", default=PKG, help="package whose skills and FIXES.md are read")
+    p = sub.add_parser("export", allow_abbrev=False, help="write the open problems to one file for the developers")
     p.add_argument("skill", nargs="?")
     p.add_argument("--out", required=True)
-    p.add_argument("--all", action="store_true", help="also fixed and closed problems")
+    p.add_argument("--all", action="store_true", help="also the closed problems")
     p = sub.add_parser("import", allow_abbrev=False, help="add the problems of an export file to the log")
     p.add_argument("file")
-    p = sub.add_parser("fixed", allow_abbrev=False, help="developers: record a fix in the skill's fixes.md")
+    p = sub.add_parser("migrate", allow_abbrev=False, help="once: move the log's records to open/, done/ and ideas.md")
+    p.add_argument("--package", default=PKG, help="package whose FIXES.md the sweep reads")
+    p = sub.add_parser("fixed", allow_abbrev=False, help="developers: record a fix in the package's FIXES.md")
     p.add_argument("skill")
     p.add_argument("--change", required=True, help="one sentence: what changed")
     p.add_argument("--ids", default="", help="ids of the logged problems it fixes, comma-separated (required)")
@@ -962,10 +1172,15 @@ def main():
         ap.print_help()
         return 2
     try:
-        reads = a.cmd in ("check", "export", "summary", "fixed") and not getattr(a, "repair", False)
         base = log_dir()
-        folders = [base] + [os.path.join(base, s) for s in os.listdir(base)] if os.path.isdir(base) else []
-        if a.cmd not in ("add", "import") and not folders:
+        if a.cmd != "migrate":
+            flat = old_layout()
+            if flat:
+                print("STATE=OLD_LAYOUT COUNT=%d LOG=%s" % (len(flat), base))
+                return 7
+        reads = a.cmd in ("check", "export", "summary", "sweep", "fixed") and not getattr(a, "repair", False)
+        folders = [base] + [os.path.join(base, s, p) for s in skill_folders() for p in ("",) + tuple(PLACES)]
+        if a.cmd not in ("add", "import") and not os.path.isdir(base):
             LOCK["write"] = False  # no log yet: nothing to lock, nothing to write
         elif reads and not all(os.access(d, os.W_OK) for d in folders if os.path.isdir(d)):
             LOCK["write"] = False
@@ -977,8 +1192,9 @@ def main():
             LOCK["write"] = False
             warn("cannot open the lock file %s: %s; the command reads the log without the lock and writes "
                  "nothing to it" % (LOCK["path"], LOCK["error"]))
-        return {"add": cmd_add, "seen": cmd_seen, "summary": cmd_summary, "close": cmd_close,
-                "check": cmd_check, "export": cmd_export, "import": cmd_import, "fixed": cmd_fixed}[a.cmd](a)
+        return {"sweep": cmd_sweep, "add": cmd_add, "seen": cmd_seen, "summary": cmd_summary, "close": cmd_close,
+                "check": cmd_check, "export": cmd_export, "import": cmd_import, "migrate": cmd_migrate,
+                "fixed": cmd_fixed}[a.cmd](a)
     except Usage as e:
         print("ERROR: %s" % e, file=sys.stderr)
         return 2

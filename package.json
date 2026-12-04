@@ -31,7 +31,8 @@
     "docs/",
     "README.md",
     "CHANGELOG.md",
-    "AGENTS.md"
+    "AGENTS.md",
+    "FIXES.md"
   ],
   "pi": {
     "extensions": [

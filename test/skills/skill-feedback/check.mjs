@@ -19,7 +19,10 @@ git("init", "-q"); git("add", "-A"); git("commit", "-qm", "base");
 const fb = (...args) => run("python3", [SCRIPT, ...args], { MOLAGENT_FEEDBACK_DIR: log });
 const add = (problem, ...extra) => fb("add", SK, "--type", "bug", "--problem", problem, "--fix", "Fix it.", ...extra);
 const idOf = (out) => (out.match(/ID=(\S+)/) || [])[1];
-const rec = (id, dir = log) => Object.fromEntries(readFileSync(join(dir, SK, `${id}.md`), "utf8").trim().split("\n")
+// the file of a record: in open/ or in done/
+const where = (id, dir = log, skill = SK) => [join(dir, skill, "open", `${id}.md`), join(dir, skill, "done", `${id}.md`)]
+  .find(p => existsSync(p)) || join(dir, skill, "open", `${id}.md`);
+const rec = (id, dir = log) => Object.fromEntries(readFileSync(where(id, dir), "utf8").trim().split("\n")
   .map(l => { const i = l.indexOf(": "); return i < 0 ? [l.replace(/:$/, ""), ""] : [l.slice(0, i), l.slice(i + 2)]; }));
 // a log of its own for each later check
 const logOf = (name) => join(root, name);
@@ -81,13 +84,16 @@ try {
     assert(ok.code === 0 && ok.out.includes("STATE=FIX_ADDED"), `logged id: exit ${ok.code}`);
   });
   git("add", "-A"); git("commit", "-qm", "fix");
-  fb("summary", "--package", pkg);
-  check("skill-feedback-6", "b644: close --reason verified needs a fixed problem and a proof, and stores it", () => {
-    assert(rec(a1).status === "fixed", `status is ${rec(a1).status}`);
-    assert(fb("close", a1, "--reason", "verified").code === 2, "closed without proof");
-    const r = fb("close", a1, "--reason", "verified", "--proof", "Check 6 passes.");
-    assert(r.code === 0 && rec(a1).proof === "Check 6 passes." && rec(a1).closed.startsWith("verified "),
-      `exit ${r.code}, record ${JSON.stringify(rec(a1))}`);
+  const s6 = fb("summary", "--package", pkg);
+  check("skill-feedback-6", "b644: a fixed problem is closed as verified with its proof; close needs a proof and stores it", () => {
+    const fix = rec(a1).fixed_by;
+    assert(where(a1).includes("/done/") && rec(a1).closed.startsWith("verified ") && fix.startsWith("F-") &&
+      rec(a1).proof === `fixed by ${fix} in the installed package`, `${s6.out}${s6.err} ${JSON.stringify(rec(a1))}`);
+    const id = idOf(add("Closed with a proof.").out);
+    assert(fb("close", id, "--reason", "not-a-problem").code === 2, "closed without proof");
+    const r = fb("close", id, "--reason", "not-a-problem", "--proof", "Check 6 passes.");
+    assert(r.code === 0 && rec(id).proof === "Check 6 passes." && rec(id).closed.startsWith("not-a-problem "),
+      `exit ${r.code}, record ${JSON.stringify(rec(id))}`);
   });
   check("skill-feedback-8", "62ae, 560c: check <skill> reports only that skill", () => {
     mkdirSync(join(log, "other"), { recursive: true });
@@ -105,7 +111,7 @@ try {
     const old = "id: 20261101-old-0001\nskill: " + SK + "\ntype: bug\nstatus: open\nseen: 1\nfirst: 2026-11-01\n" +
       "last: 2026-11-01\nuser: u\nmodel: m\nversion: v\nproject: /p\ncommand:\nerror:\nproblem: Old record.\nfix: f\n" +
       "fixed_by:\nclosed:\n";
-    writeFileSync(join(log, SK, "20261101-old-0001.md"), old);
+    writeFileSync(join(log, SK, "open", "20261101-old-0001.md"), old);
     writeFileSync(join(log, SK, "stray.txt"), "x");
     const r = fb("check", "--package", pkg);
     assert(r.code === 6 && r.out.includes("fields missing") && r.out.includes("stray.txt: not a record"), r.out);
@@ -116,12 +122,12 @@ try {
       JSON.stringify(after));
     assert(!f.out.split("\n").some(l => l.startsWith("OLD ") || l.startsWith("INDEX ")), f.out);
   });
-  check("skill-feedback-9", "3d72: close --reason verified works right after fixed, with no summary between", () => {
+  check("skill-feedback-9", "3d72: sweep closes a problem right after fixed, with no summary between", () => {
     const id = idOf(add("Ninth problem.").out);
     assert(fb("fixed", SK, "--change", "ninth change", "--ids", id, "--package", pkg).code === 0, "fixed failed");
     git("add", "-A"); git("commit", "-qm", "fix 9");
-    const r = fb("close", id, "--reason", "verified", "--proof", "Check 9 passes.", "--package", pkg);
-    assert(r.code === 0 && rec(id).status === "closed" && rec(id).fixed_by.startsWith("F-"),
+    const r = fb("sweep", "--package", pkg);
+    assert(r.code === 0 && rec(id).status === "closed" && where(id).includes("/done/") && rec(id).fixed_by.startsWith("F-"),
       `exit ${r.code}: ${r.err} ${JSON.stringify(rec(id))}`);
   });
   check("skill-feedback-10", "e8d9, 560c: the check option is --repair; --fix is refused", () => {
@@ -140,7 +146,7 @@ try {
     assert(rec(one, lc).seen === "9", `seen is ${rec(one, lc).seen}, not 9`);
     const logged = add8.filter(r => r.code === 0 && r.out.includes("STATE=LOGGED")).length;
     const dup = add8.filter(r => r.code === 3 && r.out.includes("STATE=DUPLICATE")).length;
-    const files = readdirSync(join(lc, SK)).filter(f => f !== "INDEX.md");
+    const files = readdirSync(join(lc, SK, "open"));
     assert(logged === 1 && dup === 7 && files.length === 2, `LOGGED ${logged}, DUPLICATE ${dup}, files ${files}`);
     const c = fbIn(lc, "check", SK, "--package", pkg);
     assert(c.code === 0, `check after the race: ${c.out}`);
@@ -153,27 +159,26 @@ try {
       "--fix", "F.").out);
     mkdirSync(join(pkg, "skills", "wrap-unwrap"), { recursive: true });
     writeFileSync(join(pkg, "skills", "wrap-unwrap", "SKILL.md"), "---\nname: wrap-unwrap\n---\n");
-    writeFileSync(join(pkg, "skills", "wrap-unwrap", "fixes.md"), "# Fixes: wrap-unwrap\n\n" +
-      "| fix | date | problem ids | error removed | change |\n|---|---|---|---|---|\n" +
-      `| F-${other.slice(0, 8)}-abcd | ${other.slice(0, 4)}-${other.slice(4, 6)}-${other.slice(6, 8)} | ${other} |  | c |\n`);
+    writeFileSync(join(pkg, "FIXES.md"), readFileSync(join(pkg, "FIXES.md"), "utf8") +
+      `| F-${other.slice(0, 8)}-abcd | ${other.slice(0, 4)}-${other.slice(4, 6)}-${other.slice(6, 8)} | wrap-unwrap | ${other} |  | c |\n`);
     git("add", "-A"); git("commit", "-qm", "fix of the other skill");
-    const otherFile = join(l, "wrap-unwrap", `${other}.md`);
+    const otherFile = join(l, "wrap-unwrap", "open", `${other}.md`);
     const before = readFileSync(otherFile, "utf8");
     const one = fbIn(l, "check", SK, "--package", pkg);
     assert(readFileSync(otherFile, "utf8") === before, `check ${SK} rewrote ${other}`);
     const all = fbIn(l, "check", "--package", pkg);
     assert(readFileSync(otherFile, "utf8") === before, `check rewrote ${other}`);
-    assert(all.code === 6 && all.out.includes(`STALE ${other}: fixed by F-${other.slice(0, 8)}-abcd, not verified`), all.out);
+    assert(all.code === 6 && all.out.includes(`STALE ${other}: open, but FIXES.md row F-${other.slice(0, 8)}-abcd fixes it: run sweep`), all.out);
     assert(one.code === 0 && rec(mine, l).status === "open", `check ${SK}: ${one.out}`);
   });
 
   check("skill-feedback-13", "ed92: a record edited by hand: no crash, every line kept, each odd line listed", () => {
     const l = logOf("c13");
     const id = idOf(addIn(l, "Edited by hand.").out);
-    const p = join(l, SK, `${id}.md`);
+    const p = join(l, SK, "open", `${id}.md`);
     writeFileSync(p, readFileSync(p, "utf8").replace("problem: Edited by hand.", "problem: Edited by hand.\n  second line")
       .replace("seen: 1", "seen: two") + "note: keep this\n");
-    const noSkill = join(l, SK, "20261127-hand-0001.md");
+    const noSkill = join(l, SK, "open", "20261127-hand-0001.md");
     writeFileSync(noSkill, readFileSync(p, "utf8").replace(/^skill: .*\n/m, "").replace(id, "20261127-hand-0001"));
     const s = fbIn(l, "summary", SK, "--package", pkg);
     assert(s.code === 0, `summary: exit ${s.code}: ${s.err}`);
@@ -200,20 +205,23 @@ try {
     assert(fbIn(l, "close", n, "--reason", "not-a-problem", "--package", pkg).code === 2, "not-a-problem without proof");
     assert(fbIn(l, "close", n, "--reason", "duplicate", "--proof", "Same as before.", "--package", pkg).code === 2,
       "duplicate without the other id");
-    const f = idOf(addIn(l, "Fixed and checked.").out);
-    assert(fbIn(l, "fixed", SK, "--change", "c14", "--ids", f, "--package", pkg).code === 0, "fixed failed");
-    git("add", "-A"); git("commit", "-qm", "fix 14");
-    for (const proof of ["Permanent check skill-feedback-99 passes.", "Permanent check skill-feedback-1 passes.",
-      "It works in commit deadbee."]) {
-      const r = fbIn(l, "close", f, "--reason", "verified", "--proof", proof, "--package", pkg);
-      assert(r.code === 2, `close verified with proof "${proof}": exit ${r.code}`);
+    const f = idOf(addIn(l, "Closed with a proof.").out);
+    for (const proof of ["Permanent check skill-feedback-99 passes.", "It works in commit deadbee."]) {
+      const r = fbIn(l, "close", f, "--reason", "not-a-problem", "--proof", proof, "--package", pkg);
+      assert(r.code === 2, `close with proof "${proof}": exit ${r.code}`);
     }
-    const ok = fbIn(l, "close", f, "--reason", "verified", "--proof", `It works in commit ${sha}.`, "--package", pkg);
+    const ok = fbIn(l, "close", f, "--reason", "not-a-problem", "--proof", `It works in commit ${sha}.`, "--package", pkg);
     assert(ok.code === 0, `close with a commit that exists: ${ok.err}`);
-    const p = join(l, SK, `${f}.md`);
-    writeFileSync(p, readFileSync(p, "utf8").replace(/^closed: .*$/m, "closed: fixed-it"));
+    const v = idOf(addIn(l, "Verified, its proof edited.").out);
+    assert(fbIn(l, "fixed", SK, "--change", "c14", "--ids", v, "--package", pkg).code === 0, "fixed failed");
+    git("add", "-A"); git("commit", "-qm", "fix 14");
+    assert(fbIn(l, "sweep", "--package", pkg).code === 0 && where(v, l).includes("/done/"), "sweep");
+    const pv = where(v, l), pf = where(f, l);
+    writeFileSync(pv, readFileSync(pv, "utf8").replace(/^proof: .*$/m, "proof: Permanent check skill-feedback-1 passes."));
+    writeFileSync(pf, readFileSync(pf, "utf8").replace(/^closed: .*$/m, "closed: fixed-it"));
     const c = fbIn(l, "check", SK, "--package", pkg);
-    assert(c.code === 6 && c.out.includes(`STALE ${f}: closed is 'fixed-it'`), c.out);
+    assert(c.code === 6 && c.out.includes(`STALE ${f}: closed is 'fixed-it'`) &&
+      c.out.includes(`STALE ${v}: the proof names check skill-feedback-1, which does not name ${v.slice(-4)}`), c.out);
   });
 
   check("skill-feedback-15", "93b6: a closed problem that happens again is found by add; not-a-problem opens again", () => {
@@ -221,19 +229,20 @@ try {
     const v = idOf(addIn(l, "Fixed, then back.").out);
     fbIn(l, "fixed", SK, "--change", "c15", "--ids", v, "--package", pkg);
     git("add", "-A"); git("commit", "-qm", "fix 15");
-    assert(fbIn(l, "close", v, "--reason", "verified", "--proof", "Checked.", "--package", pkg).code === 0, "close failed");
+    assert(fbIn(l, "sweep", "--package", pkg).code === 0 && where(v, l).includes("/done/"), "sweep failed");
     const again = addIn(l, "Fixed, then back.");
     assert(again.code === 3 && again.out.includes(`STATE=DUPLICATE ID=${v}`), `add again: exit ${again.code}: ${again.out}`);
-    assert(fbIn(l, "seen", v).out.includes("STATE=CAME_BACK"), "seen after verified");
+    assert(fbIn(l, "seen", v).out.includes("STATE=CAME_BACK") && where(v, l).includes("/open/"), "seen after verified");
     const nap = idOf(addIn(l, "Not a problem, then again.").out);
     fbIn(l, "close", nap, "--reason", "not-a-problem", "--proof", "Works as it should.", "--package", pkg);
     const s = fbIn(l, "seen", nap);
-    assert(s.out.includes(`STATE=SEEN ID=${nap} SEEN=2`) && rec(nap, l).status === "open", `${s.out} ${rec(nap, l).status}`);
+    assert(s.out.includes(`STATE=SEEN ID=${nap} SEEN=2`) && rec(nap, l).status === "open" && where(nap, l).includes("/open/"),
+      `${s.out} ${rec(nap, l).status}`);
   });
 
-  check("skill-feedback-16", "9389: check lists an open problem that a check names and no fixes.md row does", () => {
+  check("skill-feedback-16", "9389: check lists an open problem that a check names and no FIXES.md row does", () => {
     const l = logOf("c16");
-    const id = idOf(addIn(l, "Fixed without a fixes.md row.").out);
+    const id = idOf(addIn(l, "Fixed without a FIXES.md row.").out);
     writeFileSync(join(pkg, "test", "skills", SK, "check.mjs"),
       `check("skill-feedback-1", "${id.slice(-4)}: the fix", () => {});\n`);
     git("add", "-A"); git("commit", "-qm", "fix 16 without its row");
@@ -249,41 +258,43 @@ try {
     writeFileSync(bad, "# x\n\n=== 20261127-zed-0001 ===\nid: 20261127-zed-0001\nskill: skill-feedback\ntype: oops\n" +
       "status: open\nseen: 1\nfirst: 2026-11-27\nlast: 2026-11-27\nproblem: P.\nfix: F.\n");
     const b = fbIn(l, "import", bad);
-    assert(b.code === 2 && !existsSync(join(l, SK, "20261127-zed-0001.md")), `type oops: exit ${b.code}`);
+    assert(b.code === 2 && !existsSync(where("20261127-zed-0001", l)), `type oops: exit ${b.code}`);
   });
 
   check("skill-feedback-18", "4b1c: a check(...) text inside a string of check.mjs is not read as a check", () => {
     const l = logOf("c18");
     const id = idOf(addIn(l, "Named by a real check.").out);
     writeFileSync(join(pkg, "test", "skills", SK, "check.mjs"),
-      `  check("skill-feedback-2", "${id.slice(-4)}: the real check", () => {});\n` +
-      `  writeFileSync(p, 'check("skill-feedback-2", "0000: a string", () => {});');\n`);
+      `  writeFileSync(p, 'check("skill-feedback-2", "0000: a string", () => {});');\n` +
+      `  check("skill-feedback-2", "${id.slice(-4)}: the real check", () => {});\n`);
     assert(fbIn(l, "fixed", SK, "--change", "c18", "--ids", id, "--package", pkg).code === 0, "fixed failed");
     git("add", "-A"); git("commit", "-qm", "fix 18");
-    const r = fbIn(l, "close", id, "--reason", "verified", "--proof", "Permanent check skill-feedback-2 passes.",
-      "--package", pkg);
-    assert(r.code === 0, `close: exit ${r.code}: ${r.err}`);
+    assert(fbIn(l, "sweep", "--package", pkg).code === 0 && where(id, l).includes("/done/"), "sweep failed");
+    const p = where(id, l);
+    writeFileSync(p, readFileSync(p, "utf8").replace(/^proof: .*$/m, "proof: Permanent check skill-feedback-2 passes."));
+    const r = fbIn(l, "check", SK, "--package", pkg);
+    assert(r.code === 0 && r.out.includes("STATE=CLEAN"), `check: exit ${r.code}: ${r.out}${r.err}`);
   });
 
   check("skill-feedback-19", "3346: seen, close and check --repair keep every line of a hand-edited record, except the lines they set", () => {
     const l = logOf("c19");
     const id = idOf(addIn(l, "Kept byte for byte.").out);
-    const p = join(l, SK, `${id}.md`);
+    const p = join(l, SK, "open", `${id}.md`);
     const text = ("free text above the fields\n" + readFileSync(p, "utf8"))
       .replace("problem: Kept byte for byte.\n", "problem: Kept byte for byte.\n  and a second line\nnote: kept\n")
       .replace("fixed_by: \n", "fixed_by:\n\n").replace(/^found: use\n/m, "").replace(/\n/g, "\r\n");
     writeFileSync(p, text);
     const lost = (sets) => text.split("\r\n").filter(x => x && !sets.some(k => x.startsWith(k + ":")))
-      .filter(x => !readFileSync(p, "utf8").split("\r\n").includes(x));
+      .filter(x => !readFileSync(where(id, l), "utf8").split("\r\n").includes(x));
     assert(fbIn(l, "check", SK, "--repair", "--package", pkg).code === 6, "check --repair");
     const repaired = readFileSync(p, "utf8");
     assert(repaired === text.replace("type: bug\r\n", "type: bug\r\nfound: use\r\n"), `--repair changed more: ${repaired}`);
     assert(fbIn(l, "seen", id).code === 0 && lost(["seen", "last", "version"]).length === 0, `seen lost ${lost(["seen", "last", "version"])}`);
     assert(fbIn(l, "close", id, "--reason", "not-a-problem", "--proof", "Kept.", "--package", pkg).code === 0, "close");
     assert(lost(["seen", "last", "version", "status", "closed", "proof"]).length === 0 &&
-      readFileSync(p, "utf8").startsWith("free text above the fields\r\n"), readFileSync(p, "utf8"));
-    const q = join(l, SK, "20261127-hand-0002.md");
-    writeFileSync(q, readFileSync(p, "utf8").replace(/^skill: .*\r\n/m, "").replace(id, "20261127-hand-0002"));
+      readFileSync(where(id, l), "utf8").startsWith("free text above the fields\r\n"), readFileSync(where(id, l), "utf8"));
+    const q = join(l, SK, "open", "20261127-hand-0002.md");
+    writeFileSync(q, readFileSync(where(id, l), "utf8").replace(/^skill: .*\r\n/m, "").replace(id, "20261127-hand-0002"));
     const before = readFileSync(q, "utf8");
     const s = fbIn(l, "seen", "20261127-hand-0002"), c = fbIn(l, "close", "20261127-hand-0002", "--reason",
       "not-a-problem", "--proof", "No.", "--package", pkg);
@@ -315,10 +326,10 @@ try {
   check("skill-feedback-21", "55bc: a temporary file left by a stopped command is listed, and check --repair removes it", () => {
     const l = logOf("c21");
     const id = idOf(addIn(l, "Temporary file left.").out);
-    const t = join(l, SK, `${id}.md.0123abcd.tmp`);
+    const t = join(l, SK, "open", `${id}.md.0123abcd.tmp`);
     writeFileSync(t, "half");
     const c = fbIn(l, "check", SK, "--package", pkg);
-    assert(c.code === 6 && c.out.includes(`TMP ${SK}/${id}.md.0123abcd.tmp: left by a command that stopped`), c.out);
+    assert(c.code === 6 && c.out.includes(`TMP ${SK}/open/${id}.md.0123abcd.tmp: left by a command that stopped`), c.out);
     const r = fbIn(l, "check", SK, "--repair", "--package", pkg);
     assert(!existsSync(t) && r.out.includes("STATE=CLEAN"), `after --repair: ${existsSync(t)} ${r.out}`);
   });
@@ -334,9 +345,9 @@ try {
     const dir = join(root, "c23");
     const l = join(dir, "log");
     const id = idOf(addIn(l, "Read only.").out);
-    const tree = (mode) => { for (const d of [dir, l, join(l, SK)]) chmodSync(d, mode); };
+    const tree = (mode) => { for (const d of [dir, l, join(l, SK), join(l, SK, "open")]) chmodSync(d, mode); };
     try {
-      chmodSync(join(l, SK), 0o555); chmodSync(l, 0o555);
+      chmodSync(join(l, SK, "open"), 0o555); chmodSync(join(l, SK), 0o555); chmodSync(l, 0o555);
       const w = fbIn(l, "seen", id);
       assert(w.code === 2 && w.err.startsWith("ERROR: cannot write") && !w.err.includes("Traceback"), `log read-only, seen: ${w.code} ${w.err}`);
       const s1 = fbIn(l, "summary");
@@ -365,11 +376,9 @@ try {
   check("skill-feedback-25", "af3c: a close that is refused writes nothing", () => {
     const l = logOf("c25");
     const id = idOf(addIn(l, "Refused close.").out);
-    assert(fbIn(l, "fixed", SK, "--change", "c25", "--ids", id, "--package", pkg).code === 0, "fixed");
-    git("add", "-A"); git("commit", "-qm", "fix 25");
-    const before = readFileSync(join(l, SK, `${id}.md`), "utf8"), index = readFileSync(join(l, SK, "INDEX.md"), "utf8");
-    const c = fbIn(l, "close", id, "--reason", "verified", "--package", pkg);
-    assert(c.code === 2 && readFileSync(join(l, SK, `${id}.md`), "utf8") === before &&
+    const before = readFileSync(join(l, SK, "open", `${id}.md`), "utf8"), index = readFileSync(join(l, SK, "INDEX.md"), "utf8");
+    const c = fbIn(l, "close", id, "--reason", "not-a-problem", "--package", pkg);
+    assert(c.code === 2 && readFileSync(join(l, SK, "open", `${id}.md`), "utf8") === before && !existsSync(join(l, SK, "done")) &&
       readFileSync(join(l, SK, "INDEX.md"), "utf8") === index, `exit ${c.code}; record or INDEX.md written`);
   });
 
@@ -390,16 +399,18 @@ try {
     const e = join(root, "c27.export");
     fbIn(l, "export", "--all", "--out", e);
     const t = readFileSync(e, "utf8");
+    const xid = (t.match(/^id: (\S+)$/m) || [])[1];
     writeFileSync(e, t + t.slice(t.indexOf("\n=== ")).replace("seen: 1\n", "seen: 5\n"));
     const r = fbIn(logOf("c27b"), "import", e);
-    assert(r.out.includes("STATE=IMPORTED NEW=1 UPDATED=1") && rec(id, logOf("c27b")).seen === "5", `${r.out} seen ${rec(id, logOf("c27b")).seen}`);
+    assert(xid.endsWith(id.slice(-4)) && r.out.includes("STATE=IMPORTED NEW=1 UPDATED=1") && rec(xid, logOf("c27b")).seen === "5",
+      `${r.out}${r.err} seen ${rec(xid, logOf("c27b")).seen}`);
   });
 
   check("skill-feedback-28", "2597: summary shows an unreadable or empty record as not readable, and its totals agree", () => {
     const l = logOf("c28");
     addIn(l, "A good record.");
-    writeFileSync(join(l, SK, "20261127-hand-0003.md"), "");
-    writeFileSync(join(l, SK, "20261127-hand-0004.md"), Buffer.from("id: 20261127-hand-0004\nproblem: caf\xe9\n", "latin1"));
+    writeFileSync(join(l, SK, "open", "20261127-hand-0003.md"), "");
+    writeFileSync(join(l, SK, "open", "20261127-hand-0004.md"), Buffer.from("id: 20261127-hand-0004\nproblem: caf\xe9\n", "latin1"));
     const s = fbIn(l, "summary", SK);
     const open = (s.out.match(/open=(\d+)/) || [])[1], total = (s.out.match(/OPEN=(\d+)/) || [])[1];
     assert(s.code === 0 && !s.out.includes("None") && (s.out.match(/not readable/g) || []).length === 2 && open === total,
@@ -412,12 +423,12 @@ try {
     const two = idOf(fbWith(l, forced(["abcd", "beef"]), "add", "wrap-unwrap", "--type", "bug", "--problem",
       "Second of a forced id.", "--fix", "F.").out);
     assert(one.endsWith("-abcd") && two.endsWith("-beef"), `ids ${one} ${two}`);
-    const fx = join(pkg, "skills", "wrap-unwrap", "fixes.md");
-    writeFileSync(fx, readFileSync(fx, "utf8") + `| F-${one.slice(0, 8)}-abcd | 2026-11-27 | ${two} |  | c |\n`);
+    const fx = join(pkg, "FIXES.md");
+    writeFileSync(fx, readFileSync(fx, "utf8") + `| F-${one.slice(0, 8)}-abcd | 2026-11-27 | wrap-unwrap | ${two} |  | c |\n`);
     const f = fbWith(l, forced(["abcd", "beef"]), "fixed", SK, "--change", "c29", "--ids", one, "--package", pkg);
     assert(f.out.includes(`FIX=F-${one.slice(0, 8)}-beef`), `fixed: ${f.out}${f.err}`);
-    const clash = join(l, "wrap-unwrap", `${one}.md`);
-    writeFileSync(clash, readFileSync(join(l, SK, `${one}.md`), "utf8").replace(`skill: ${SK}`, "skill: wrap-unwrap"));
+    const clash = join(l, "wrap-unwrap", "open", `${one}.md`);
+    writeFileSync(clash, readFileSync(join(l, SK, "open", `${one}.md`), "utf8").replace(`skill: ${SK}`, "skill: wrap-unwrap"));
     const c = fbIn(l, "check", SK, "--package", pkg);
     assert(c.code === 6 && c.out.includes(`STALE ${one}: 2 records have this id`), c.out);
     const s = fbIn(l, "seen", one);
@@ -439,16 +450,17 @@ try {
   check("skill-feedback-31", "9965: import of an export of the same log works while two records of two skills share an id", () => {
     const l = logOf("c31");
     const id = idOf(addIn(l, "Shared id.").out);
-    mkdirSync(join(l, "wrap-unwrap"), { recursive: true });
-    writeFileSync(join(l, "wrap-unwrap", `${id}.md`), readFileSync(join(l, SK, `${id}.md`), "utf8")
+    mkdirSync(join(l, "wrap-unwrap", "open"), { recursive: true });
+    writeFileSync(join(l, "wrap-unwrap", "open", `${id}.md`), readFileSync(join(l, SK, "open", `${id}.md`), "utf8")
       .replace(`skill: ${SK}`, "skill: wrap-unwrap"));
     const e = join(root, "c31.export");
     assert(fbIn(l, "export", "--all", "--out", e).code === 0, "export");
+    const xid = (readFileSync(e, "utf8").match(/^id: (\S+)$/m) || [])[1];
     const r = fbIn(l, "import", e);
-    assert(r.code === 0 && r.out.includes("STATE=IMPORTED NEW=0 UPDATED=2"), `import: exit ${r.code}: ${r.out}${r.err}`);
-    const other = join(logOf("c31b"), "wrap-unwrap");
+    assert(r.code === 0 && r.out.includes("STATE=IMPORTED NEW=2 UPDATED=0"), `import: exit ${r.code}: ${r.out}${r.err}`);
+    const other = join(logOf("c31b"), "wrap-unwrap", "open");
     mkdirSync(other, { recursive: true });
-    writeFileSync(join(other, `${id}.md`), readFileSync(join(l, "wrap-unwrap", `${id}.md`), "utf8"));
+    writeFileSync(join(other, `${xid}.md`), readFileSync(join(l, "wrap-unwrap", "open", `${id}.md`), "utf8").replaceAll(id, xid));
     writeFileSync(e, readFileSync(e, "utf8").split("\n=== ").filter(b => !b.includes("skill: wrap-unwrap")).join("\n=== "));
     const x = fbIn(logOf("c31b"), "import", e);
     assert(x.code === 2 && x.err.includes("is already the id of"), `import of an id held by another skill only: exit ${x.code}`);
@@ -467,13 +479,171 @@ try {
   check("skill-feedback-33", "251b: a free line under a field line stays where it is and does not change the field", () => {
     const l = logOf("c33");
     const id = idOf(addIn(l, "Free line under status.").out);
-    const p = join(l, SK, `${id}.md`);
+    const p = join(l, SK, "open", `${id}.md`);
     writeFileSync(p, readFileSync(p, "utf8").replace("status: open\n", "status: open\na note of the user\n"));
     const c = fbIn(l, "check", SK, "--package", pkg);
     assert(!c.out.includes("status is") && c.out.includes("is not 'key: value'"), c.out);
     assert(fbIn(l, "close", id, "--reason", "not-a-problem", "--proof", "Free line test.", "--package", pkg).code === 0, "close");
-    const text = readFileSync(p, "utf8");
+    const text = readFileSync(where(id, l), "utf8");
     assert(text.includes("status: closed\na note of the user\n"), text);
+  });
+
+  check("skill-feedback-34", "layout: add writes <skill>/open/<id>.md; close moves it to done/<id>.md with its reason, proof and fix; seen moves it back to open/", () => {
+    const l = logOf("c34");
+    const id = idOf(addIn(l, "Layout open.").out);
+    const o = join(l, SK, "open", `${id}.md`), d = join(l, SK, "done", `${id}.md`);
+    assert(existsSync(o) && !existsSync(join(l, SK, `${id}.md`)), `after add: ${readdirSync(join(l, SK))}`);
+    const c = fbIn(l, "close", id, "--reason", "not-a-problem", "--proof", "Layout proof.", "--package", pkg);
+    const done = existsSync(d) ? readFileSync(d, "utf8") : "";
+    assert(c.code === 0 && !existsSync(o) && /^closed: not-a-problem /m.test(done) && done.includes("proof: Layout proof.\n") &&
+      done.includes("fix: Fix it.\n") && done.includes("status: closed\n"), `after close: ${c.out}${c.err} ${done}`);
+    const s = fbIn(l, "seen", id);
+    assert(s.code === 0 && existsSync(o) && !existsSync(d) && rec(id, l).status === "open", `after seen: ${s.out}${s.err}`);
+  });
+
+  check("skill-feedback-35", "index: INDEX.md of the skill and of the log list the open problems only, and one count line for done/", () => {
+    const l = logOf("c35");
+    const a = idOf(addIn(l, "Index open.").out), b = idOf(addIn(l, "Index closed.").out);
+    fbIn(l, "close", b, "--reason", "not-a-problem", "--proof", "Index.", "--package", pkg);
+    for (const [f, line] of [[join(l, SK, "INDEX.md"), "Closed problems in done/: 1."],
+                             [join(l, "INDEX.md"), "Closed problems in the done/ folders: 1."]]) {
+      const t = readFileSync(f, "utf8");
+      assert(t.includes(a) && !t.includes(b) && t.split("\n").filter(x => x.startsWith("Closed problems")).length === 1 &&
+        t.includes(line), `${f}:\n${t}`);
+    }
+  });
+
+  check("skill-feedback-36", "ideas: add --type idea writes one line, date and text, to <skill>/ideas.md and makes no record", () => {
+    const l = logOf("c36");
+    const r = fbIn(l, "add", SK, "--type", "idea", "--problem", "A better default.", "--fix", "Use 42.");
+    const f = join(l, SK, "ideas.md");
+    const lines = existsSync(f) ? readFileSync(f, "utf8").split("\n").filter(x => x.startsWith("- ")) : [];
+    const files = ["open", "done", ""].flatMap(d => existsSync(join(l, SK, d)) ?
+      readdirSync(join(l, SK, d)).filter(x => /^\d{8}-.*\.md$/.test(x)) : []);
+    assert(r.code === 0 && r.out.includes(`STATE=IDEA FILE=${f}`) && lines.length === 1 &&
+      /^- \d{4}-\d\d-\d\d: A better default\. Use 42\.$/.test(lines[0]) && files.length === 0,
+      `exit ${r.code}: ${r.out}${r.err} lines ${JSON.stringify(lines)} records ${files}`);
+  });
+
+  check("skill-feedback-37", "FIXES.md: fixed writes its row, with the skill, to the package's FIXES.md; the package holds FIXES.md and no skills/<skill>/fixes.md", () => {
+    const l = logOf("c37");
+    const id = idOf(addIn(l, "A row of FIXES.md.").out);
+    const r = fbIn(l, "fixed", SK, "--change", "c37 change", "--ids", id, "--error", "c37 error", "--package", pkg);
+    const fix = (r.out.match(/FIX=(\S+)/) || [])[1];
+    const rows = (existsSync(join(pkg, "FIXES.md")) ? readFileSync(join(pkg, "FIXES.md"), "utf8") : "").split("\n")
+      .filter(x => x.startsWith(`| ${fix} |`));
+    assert(r.code === 0 && r.out.includes(`FILE=${join(pkg, "FIXES.md")}`) && rows.length === 1 &&
+      rows[0].endsWith(`| ${SK} | ${id} | c37 error | c37 change |`) && !existsSync(join(pkg, "skills", SK, "fixes.md")),
+      `exit ${r.code}: ${r.out}${r.err} rows ${rows}`);
+    const real = existsSync(join(PKG, "FIXES.md")) ? readFileSync(join(PKG, "FIXES.md"), "utf8").split("\n") : [];
+    const perSkill = readdirSync(join(PKG, "skills")).filter(x => existsSync(join(PKG, "skills", x, "fixes.md")));
+    const bad = real.filter(x => x.startsWith("| F-") && x.split(/(?<!\\)\|/).length !== 8);
+    assert(real.includes("| fix | date | skill | problem ids | error removed | change |") && perSkill.length === 0 &&
+      bad.length === 0 && real.some(x => x.startsWith("| F-")), `package FIXES.md: ${real.length} lines, ` +
+      `rows with another cell count ${bad.length}; skills/<skill>/fixes.md in ${perSkill}`);
+  });
+
+  check("skill-feedback-38", "sweep: an open problem whose id or error a FIXES.md row names, last seen on a version without the row, is closed as verified with the proof 'fixed by <fix> in the installed package' and moved to done/; one seen on a version with the row, or come back after it, stays open; summary sweeps too; SKILL.md runs sweep first", () => {
+    const l = logOf("c38");
+    const version = (id, v) => { const p = where(id, l); writeFileSync(p, readFileSync(p, "utf8").replace(/^version: .*$/m, `version: ${v}`)); };
+    const byId = idOf(addIn(l, "Swept by its id.").out);
+    const byErr = idOf(addIn(l, "Swept by its error.", "--error", "Boom: c38 went wrong at line 3").out);
+    const anchor = idOf(addIn(l, "Named with the error row.").out);
+    const withRow = idOf(addIn(l, "Seen on a version with the row.").out);
+    const before = git("rev-parse", "HEAD").out.trim();
+    const f1 = (fbIn(l, "fixed", SK, "--change", "c38 one", "--ids", `${byId},${withRow}`, "--package", pkg).out.match(/FIX=(\S+)/) || [])[1];
+    const f2 = (fbIn(l, "fixed", SK, "--change", "c38 two", "--ids", anchor, "--error", "c38 went wrong", "--package", pkg).out.match(/FIX=(\S+)/) || [])[1];
+    git("add", "-A"); git("commit", "-qm", "fix 38");
+    const after = git("rev-parse", "HEAD").out.trim();
+    for (const id of [byId, byErr, anchor]) version(id, `0.0.0+${before}`);
+    version(withRow, `0.0.0+${after}`);
+    const s = fbIn(l, "sweep", "--package", pkg);
+    assert(s.code === 0 && s.out.includes("STATE=SWEPT CLOSED=3 OPEN=1"), `sweep: ${s.code} ${s.out}${s.err}`);
+    for (const [id, fix] of [[byId, f1], [byErr, f2], [anchor, f2]]) {
+      const r = rec(id, l);
+      assert(where(id, l).includes("/done/") && r.closed.startsWith("verified ") && r.fixed_by === fix &&
+        r.proof === `fixed by ${fix} in the installed package` && r.status === "closed", `${id}: ${JSON.stringify(r)}`);
+    }
+    assert(where(withRow, l).includes("/open/"), "seen on a version with the row, but closed");
+    const back = fbIn(l, "seen", byId);
+    const again = fbIn(l, "sweep", "--package", pkg);
+    assert(back.out.includes(`STATE=CAME_BACK ID=${byId}`) && again.out.includes("STATE=SWEPT CLOSED=0") &&
+      where(byId, l).includes("/open/"), `came back: ${back.out}${again.out}`);
+    const viaSummary = idOf(addIn(l, "Swept by summary.").out);
+    version(viaSummary, `0.0.0+${after}`);
+    const f3 = (fbIn(l, "fixed", SK, "--change", "c38 three", "--ids", viaSummary, "--package", pkg).out.match(/FIX=(\S+)/) || [])[1];
+    git("add", "-A"); git("commit", "-qm", "fix 38 summary");
+    const m = fbIn(l, "summary", SK, "--package", pkg);
+    assert(m.out.includes(`CLOSED ${viaSummary} | ${SK} | fixed by ${f3} in the installed package`) &&
+      where(viaSummary, l).includes("/done/"), `summary: ${m.out}${m.err}`);
+    const steps = readFileSync(join(PKG, "skills", SK, "SKILL.md"), "utf8").split("\n## Steps")[1] || "";
+    const first = (steps.match(/```bash\n([^`]*)```/) || [])[1] || "";
+    assert(first.includes("skill_feedback.py sweep"), `the first command of Steps: ${first}`);
+  });
+
+  check("skill-feedback-39", "export: the user name in ids and in the user field becomes a short hash and each absolute path <path>; it prints where the file is; the file imports", () => {
+    const l = logOf("c39");
+    const me = run("python3", ["-c", "import getpass, re; print(re.sub(r'[^a-z0-9]', '', getpass.getuser().lower()) or 'user')"]).out.trim();
+    const id = idOf(addIn(l, "Export of /home/someone/data/x.xyz failed.", "--project", "/home/someone/proj", "--command",
+      "python3 /opt/tools/run.py --in /home/someone/a.xyz", "--error", "No such file: '/home/someone/data/x.xyz'").out);
+    const e = join(root, "c39.export");
+    const r = fbIn(l, "export", "--out", e);
+    const t = existsSync(e) ? readFileSync(e, "utf8") : "";
+    const xid = (t.match(/^id: (\S+)$/m) || [])[1] || "";
+    assert(r.code === 0 && r.out.includes(`STATE=EXPORTED COUNT=1 FILE=${e}`), `export: ${r.code} ${r.out}${r.err}`);
+    assert(id.includes(`-${me}-`) && !t.includes(`-${me}-`) && !new RegExp(`^user: ${me}$`, "m").test(t) &&
+      /^user: [0-9a-f]{6}$/m.test(t) && /^\d{8}-[0-9a-f]{6}-[0-9a-f]{4}$/.test(xid) && xid.slice(0, 8) === id.slice(0, 8) &&
+      xid.slice(-4) === id.slice(-4) && t.includes(`=== ${xid} ===`), `ids and user:\n${t}`);
+    assert(!/\/home|\/opt/.test(t) && t.includes("project: <path>\n") && t.includes("command: python3 <path> --in <path>\n") &&
+      t.includes("error: No such file: '<path>'\n") && t.includes("problem: Export of <path> failed.\n"), `paths:\n${t}`);
+    const i = fbIn(logOf("c39b"), "import", e);
+    assert(i.code === 0 && i.out.includes("STATE=IMPORTED NEW=1") && existsSync(join(logOf("c39b"), SK, "open", `${xid}.md`)),
+      `import: ${i.code} ${i.out}${i.err}`);
+  });
+
+  check("skill-feedback-40", "migrate: a log of the old layout: closed records to done/ unchanged, open and fixed to open/ then sweep, ideas to lines of ideas.md, every record in one place and the counts printed; other commands stop with STATE=OLD_LAYOUT", () => {
+    const l = logOf("c40");
+    mkdirSync(join(l, SK), { recursive: true });
+    const KEYS = ["id", "skill", "type", "found", "status", "seen", "first", "last", "user", "model", "version", "project",
+      "command", "error", "problem", "fix", "fixed_by", "closed", "proof"];
+    const text = (id, f) => KEYS.map(k => `${k}: ${f[k] ?? ({ id, skill: SK, type: "bug", found: "use", seen: "1",
+      first: "2026-11-27T10:00-0700", last: "2026-11-27T10:00-0700", user: "u", model: "m", version: "0.0.0", project: "/p",
+      problem: `Problem of ${id}.`, fix: "F." })[k] ?? ""}`).join("\n") + "\n";
+    const before = git("rev-parse", "HEAD").out.trim();
+    const recs = {
+      "20261127-mig-0c01": { status: "closed", fixed_by: "F-20261127-0001", closed: "verified 2026-11-28T10:00-0700", proof: "Checked." },
+      "20261127-mig-0c02": { status: "closed", closed: "not-a-problem 2026-11-28T10:00-0700", proof: "Works." },
+      "20261127-mig-0001": { status: "open" },
+      "20261127-mig-0f01": { status: "fixed", fixed_by: "F-20261127-0f01", version: `0.0.0+${before}` },
+      "20261127-mig-01d1": { type: "idea", status: "open", problem: "An open idea." },
+      "20261127-mig-01d2": { type: "idea", status: "closed", problem: "A closed idea.", closed: "not-a-problem 2026-11-28T10:00-0700", proof: "Done." },
+    };
+    for (const [id, f] of Object.entries(recs)) writeFileSync(join(l, SK, `${id}.md`), text(id, f));
+    writeFileSync(join(pkg, "FIXES.md"), readFileSync(join(pkg, "FIXES.md"), "utf8") +
+      "| F-20261127-0f01 | 2026-11-27 | skill-feedback | 20261127-mig-0f01 |  | c40 |\n");
+    git("add", "-A"); git("commit", "-qm", "fix 40");
+    const gate = fbIn(l, "summary", "--package", pkg);
+    assert(gate.code === 7 && gate.out.includes("STATE=OLD_LAYOUT COUNT=6"), `summary on the old layout: ${gate.code} ${gate.out}${gate.err}`);
+    const m = fbIn(l, "migrate", "--package", pkg);
+    assert(m.code === 0 && m.out.includes("BEFORE RECORDS=6 idea_closed=1 idea_open=1 problem_closed=2 problem_fixed=1 problem_open=1") &&
+      m.out.includes("MOVED OPEN=2 DONE=2 IDEAS=2") && m.out.includes("STATE=MIGRATED RECORDS=6 OPEN=1 DONE=3 IDEAS=2 SWEPT=1"),
+      `migrate: ${m.code} ${m.out}${m.err}`);
+    const left = readdirSync(join(l, SK)).filter(x => /^\d{8}-.*\.md$/.test(x));
+    const open = readdirSync(join(l, SK, "open")), done = readdirSync(join(l, SK, "done"));
+    const ideas = readFileSync(join(l, SK, "ideas.md"), "utf8").split("\n").filter(x => x.startsWith("- "));
+    assert(left.length === 0 && open.length + done.length + ideas.length === 6, `left ${left}, open ${open}, done ${done}, ideas ${ideas}`);
+    for (const id of ["20261127-mig-0c01", "20261127-mig-0c02"]) {
+      assert(readFileSync(join(l, SK, "done", `${id}.md`), "utf8") === text(id, recs[id]), `${id} changed`);
+    }
+    assert(readFileSync(join(l, SK, "open", "20261127-mig-0001.md"), "utf8") === text("20261127-mig-0001", recs["20261127-mig-0001"]),
+      "the open record changed");
+    const x = rec("20261127-mig-0f01", l);
+    assert(existsSync(join(l, SK, "done", "20261127-mig-0f01.md")) && x.fixed_by === "F-20261127-0f01" &&
+      x.proof === "fixed by F-20261127-0f01 in the installed package" && x.closed.startsWith("verified "), JSON.stringify(x));
+    assert(ideas.includes("- 2026-11-27: An open idea. F.") &&
+      ideas.includes("- 2026-11-27: A closed idea. F. Closed not-a-problem 2026-11-28T10:00-0700: Done."), ideas.join("\n"));
+    const after = fbIn(l, "summary", "--package", pkg);
+    assert(after.code === 0 && after.out.includes("STATE=SUMMARY SKILLS=1 OPEN=1 DONE=3"), `summary after: ${after.out}${after.err}`);
   });
 } finally {
   rmSync(root, { recursive: true, force: true });

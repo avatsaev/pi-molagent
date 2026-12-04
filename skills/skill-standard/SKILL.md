@@ -78,10 +78,10 @@ Writes or changes one skill in a separate git working copy, tested against the o
     ```bash
     git -C $MOLAGENT_PKG_ROOT merge --ff-only skill/<name> && git -C $MOLAGENT_PKG_ROOT push
     ```
-14. Maintainers, once the change is live: close each fixed problem with its proof (`references/sharpen.md`), then check the skill's log.
+14. Maintainers, once the change is live: close each problem the change fixed, with the proof that its `FIXES.md` row is in the installed package, then check the skill's log.
 
     ```bash
-    python3 $MOLAGENT_PKG_ROOT/skills/skill-feedback/scripts/skill_feedback.py close <id> --reason verified --proof "<proof>"
+    python3 $MOLAGENT_PKG_ROOT/skills/skill-feedback/scripts/skill_feedback.py sweep <name>
     ```
 
     ```bash
@@ -114,8 +114,7 @@ Writes or changes one skill in a separate git working copy, tested against the o
 | the user declines the change (step 11) | `references/variants.md` |
 | `STATE=FIX_ADDED FIX=… FILE=…` (step 12) | commit |
 | `fatal: Not possible to fast-forward` (exit 128, step 13) | the installed package moved since step 3: `references/variants.md` |
-| `STATE=CLOSED ID=…` (step 14) | close the next problem; after the last, check the log |
-| `STATE=NOT_FOUND` (exit 4, step 14) | the id is wrong: run `summary <name>` and use an id it lists |
+| `CLOSED …` lines and `STATE=SWEPT …` (step 14) | each `CLOSED` line is a problem the change fixed, now closed; check the log |
 | `STATE=CLEAN` (step 14) | step 15 |
 | `STALE …` lines (exit 6, step 14) | act on each as skill-feedback's Results say, then check again |
 | exit 2 and a usage line or `ERROR:` | fix the command, the path or the file as the line says |
@@ -133,7 +132,7 @@ Writes or changes one skill in a separate git working copy, tested against the o
 |---|---|
 | `<work_dir>/skills/<name>/SKILL.md` | the instructions |
 | `<work_dir>/skills/<name>/references/<topic>.md` | details needed only in some runs |
-| `<work_dir>/skills/<name>/fixes.md` | the logged problems this and earlier changes fixed |
+| `<work_dir>/FIXES.md` | the logged problems this and earlier changes fixed, one row per fix |
 | `<work_dir>/test/skills/<name>/check.mjs` | the permanent checks, one per fixed problem of a script |
 | `<test_dir>/inputs/`, `harness/`, `report.md` | the test files, the test scripts and the one-page report |
 | the commit on branch `skill/<name>` | the change, ready to merge or to send |

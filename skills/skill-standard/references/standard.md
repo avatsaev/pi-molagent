@@ -9,7 +9,7 @@ Every skill in `skills/` follows this file. `skills/skill-standard/scripts/skill
 | `skills/<name>/SKILL.md` | the instructions, in the form below |
 | `skills/<name>/scripts/` | the code the instructions run: one script per job of the skill |
 | `skills/<name>/references/<topic>.md` | knowledge read only when a step names it: limits, what the skill was tested on, defaults and the source of each value |
-| `skills/<name>/fixes.md` | the logged problems the skill's changes fixed; written by `skill_feedback.py fixed` |
+| `FIXES.md`, at the package root | the logged problems the skills' changes fixed, one row per fix with its skill; written by `skill_feedback.py fixed` |
 | `skills/<name>/examples/` | example inputs and the outputs the skill made from them |
 | `skills/<name>/data/` | reference data the scripts read |
 | `test/skills/<name>/check.mjs` | the permanent checks of the skill, one per fixed problem (`references/sharpen.md` of skill-standard) |
