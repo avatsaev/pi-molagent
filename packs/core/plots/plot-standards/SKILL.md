@@ -1,6 +1,8 @@
 ---
 name: plot-standards
 description: Make, restyle and rebuild figures the one standard way in every project - each plot a self-contained folder in figures_standard/ (one Python script with every knob at the top, data.csv, info.txt, a 300 DPI PNG), sliced by rebuild_all.py from tables an analysis already wrote, with an all_plots/ gallery. Use when the user asks for any plot, figure, chart, graph, dashboard image or publication figure, says matplotlib, change the font size, colors or axis range on that plot, rebuild the figures, add a plot, regenerate the figures after the data changed, or rename the labels on the plot.
+metadata:
+  requires: numpy pandas matplotlib
 ---
 
 # plot-standards
