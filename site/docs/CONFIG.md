@@ -34,8 +34,8 @@ Paths to external executables. Omit any key to fall back to PATH lookup.
 
 | Key | Default | Required for |
 |-----|---------|--------------|
-| `vmd` | PATH lookup | `opls-pipeline` (topology, VMD convert steps) |
-| `lammps` | `lmp_mpi` | `solvent-pack`, `dihedral-fit-pipeline`, `opls-pipeline` |
+| `vmd` | PATH lookup | `forcefield-opls` (topology, VMD convert steps) |
+| `lammps` | `lmp_mpi` | `solvent-pack`, `dihedral-fit-pipeline`, `lammps-run`, `forcefield-opls` |
 | `lammps_module` | `lammps/7Feb2024` | SLURM `module load` statement in job scripts |
 | `lammps_fallback` | — | Fallback binary when module load fails |
 | `gaussian` | `g16` | `dft-charges-v2`, `gaussian-scan` (its batch jobs; `dihedral-fit-pipeline` through it) |
@@ -43,13 +43,13 @@ Paths to external executables. Omit any key to fall back to PATH lookup.
 | `gaussian_root` | — | Gaussian install root (`GAUSS_EXEDIR`). Derived from the binary path when unset |
 | `vasp` | — | VASP executable (e.g. `vasp_std`); `polymer-csp` |
 | `vasp_module` | — | Module providing VASP. Site-specific: licensed builds are usually private group modules |
-| `apptainer` | `apptainer` | `ligpargen-from-mol`, `opls-pipeline` |
+| `apptainer` | `apptainer` | `forcefield-opls` |
 | `python` | `python3` | Rendered into SLURM scripts |
 
 ### `ligpargen`
 
 LigParGen + BOSS configuration.  
-Required by: `ligpargen-from-mol`, `opls-pipeline`.
+Required by: `forcefield-opls`.
 
 Two install routes are first-class — the `container` key selects between them:
 
