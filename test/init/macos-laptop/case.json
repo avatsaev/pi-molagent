@@ -1,0 +1,32 @@
+{
+ "about": "a laptop, no scheduler, molecular dynamics; the home folder is searched after a yes and finds a job script from a cluster: its LAMMPS loads a module and this machine has no module system, so it is not offered, and LAMMPS is asked",
+ "probe": "macos-laptop",
+ "start": "{\n  \"profile\": {\n    \"work\": [\n      \"molecular-dynamics\"\n    ],\n    \"date\": \"2026-12-01\"\n  },\n  \"sharing\": {\n    \"profile\": false,\n    \"feedback\": false,\n    \"skills\": false,\n    \"records\": false\n  }\n}\n",
+ "home": {
+  "projects/md/run.sh": "#!/bin/bash\n#SBATCH --account=lab-acct\n#SBATCH --time=24:00:00\nmodule load lammps/2Aug2023\nmpirun -np 4 lmp -in in.lmp\n",
+  "projects/md/notes.txt": "a note, no job script\n"
+ },
+ "answers": [
+  {
+   "pick": "Yes"
+  },
+  {
+   "pick": "Not installed here"
+  },
+  {
+   "pick": "Leave unset"
+  },
+  {
+   "pick": "Not installed here"
+  },
+  {
+   "pick": "Leave unset"
+  },
+  {
+   "pick": "Leave unset"
+  },
+  {
+   "value": true
+  }
+ ]
+}

@@ -17,7 +17,7 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
-from molagent_config import config, slurm_defaults, runner_mode
+from molagent_config import config, slurm_defaults, runner_mode, slurm_time
 
 
 # ─── Template rendering ───────────────────────────────────────────────────────
@@ -38,7 +38,7 @@ def render_slurm(
     {{ account }}            runner.slurm.account
     {{ partition }}          runner.slurm.default_partition
     {{ qos }}                runner.slurm.qos
-    {{ walltime }}           derived from request_walltime_h (HH:00:00)
+    {{ walltime }}           request_walltime_h as HH:MM:SS, to the minute (slurm_time)
     {{ ntasks }}             runner.local.ntasks (fallback 4)
     {{ mem }}                mem per node (no default; pass in overrides)
     {{ lammps_module }}      binaries.lammps_module
@@ -56,7 +56,7 @@ def render_slurm(
     python_bin = (cfg.get("binaries") or {}).get("python", "python3")
     scratch    = (cfg.get("cluster") or {}).get("scratch_dir", "/tmp/$SLURM_JOB_ID")
     walltime_h = slurm.get("request_walltime_h", 220)
-    walltime   = f"{int(walltime_h):02d}:00:00"
+    walltime   = slurm_time(walltime_h, pad=True)
 
     context: dict[str, str] = {
         "account":         slurm.get("account", ""),

@@ -1,0 +1,5 @@
+#!/bin/sh
+#PBS -l nodes=2:ppn=16,walltime=10:00:00
+#PBS -l mem=8gb
+module add lammps
+srun --mpi=pmi2 lmp_gpu -sf gpu -in in.lmp

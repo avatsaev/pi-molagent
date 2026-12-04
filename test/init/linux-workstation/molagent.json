@@ -1,0 +1,12 @@
+{
+  "cluster": {
+    "scheduler": "none"
+  },
+  "runner": {
+    "mode": "local"
+  },
+  "binaries": {
+    "lammps": "/opt/lammps/bin/lmp_mpi",
+    "vmd": "/usr/local/bin/vmd"
+  }
+}

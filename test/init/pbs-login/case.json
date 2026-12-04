@@ -1,0 +1,13 @@
+{
+ "about": "a PBS login node, quantum chemistry only: no SLURM question, no program with a key; the login-node budget from 4 cores and 8192 MB",
+ "probe": "pbs-login",
+ "start": "{\n  \"profile\": {\n    \"work\": [\n      \"quantum-chemistry\"\n    ],\n    \"date\": \"2026-12-01\"\n  },\n  \"sharing\": {\n    \"profile\": false,\n    \"feedback\": false,\n    \"skills\": false,\n    \"records\": false\n  }\n}\n",
+ "answers": [
+  {
+   "pick": "No"
+  },
+  {
+   "value": true
+  }
+ ]
+}

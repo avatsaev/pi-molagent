@@ -1,0 +1,26 @@
+{
+ "init": 1,
+ "files": {
+  "<T>/work/.pi/molagent.json": {
+   "keys": {
+    "runner.slurm.default_partition": {
+     "value": "standard",
+     "source": {
+      "kind": "answer",
+      "question": "partition",
+      "picked": "standard",
+      "from": "found"
+     },
+     "date": "<date>"
+    }
+   },
+   "answers": {
+    "home_scan": {
+     "answer": "No",
+     "date": "<date>"
+    }
+   },
+   "time": "<time>"
+  }
+ }
+}

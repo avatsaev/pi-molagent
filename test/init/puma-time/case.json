@@ -1,0 +1,50 @@
+{
+ "about": "the puma login node with one job script in site/ that asks for --time=00:30:00: the time question is asked all the same, offers 0.5 h with the script's file and line, and the 0.5 picked is written as it is.",
+ "probe": "puma-login",
+ "start": "{\n  \"profile\": {\n    \"work\": [\n      \"molecular-dynamics\"\n    ],\n    \"date\": \"2026-12-01\"\n  },\n  \"sharing\": {\n    \"profile\": false,\n    \"feedback\": false,\n    \"skills\": false,\n    \"records\": false\n  }\n}\n",
+ "site": {
+  "job.slurm": "#!/bin/bash\n#SBATCH --account=account1\n#SBATCH --partition=standard\n#SBATCH --time=00:30:00\nhostname\n"
+ },
+ "answers": [
+  {
+   "pick": "No"
+  },
+  {
+   "pick": "account1 "
+  },
+  {
+   "pick": "standard "
+  },
+  {
+   "pick": "Leave unset"
+  },
+  {
+   "pick": "Leave unset"
+  },
+  {
+   "pick": "0.5 h"
+  },
+  {
+   "pick": "Leave unset"
+  },
+  {
+   "pick": "Leave unset"
+  },
+  {
+   "pick": "Leave unset"
+  },
+  {
+   "pick": "Leave unset"
+  },
+  {
+   "pick": "Leave unset"
+  },
+  {
+   "value": true
+  }
+ ],
+ "expect": {
+  "status": "written",
+  "backups": 1
+ }
+}

@@ -118,7 +118,9 @@ function siteBlock(cfg: MolagentConfig, userCfg: Record<string, any>, src: Confi
     );
   } else {
     out.push(
-      `  account ${v("runner.slurm.account", slurm.account)}   partition ${v("runner.slurm.default_partition", slurm.default_partition)}   qos ${v("runner.slurm.qos", slurm.qos)}`,
+      `  account ${v("runner.slurm.account", slurm.account)}   partition ${v("runner.slurm.default_partition", slurm.default_partition)}   qos ${v("runner.slurm.qos", slurm.qos)}` +
+        (Array.isArray(slurm.avoid_partitions) && slurm.avoid_partitions.length
+          ? `   never ${slurm.avoid_partitions.join(", ")}${markOf("runner.slurm.avoid_partitions", userCfg, src)}` : ""),
       `  caps    ${partitionCaps(cfg, slurm.default_partition)}`,
       `  walltime request ${v("runner.slurm.request_walltime_h", slurm.request_walltime_h)} h   submitter ${v("runner.slurm.submitter", slurm.submitter)}`,
     );

@@ -1,0 +1,309 @@
+{
+ "init": 1,
+ "files": {
+  "<T>/agent/molagent.json": {
+   "keys": {
+    "cluster.scheduler": {
+     "value": "slurm",
+     "source": {
+      "kind": "probe",
+      "facts": [
+       "scheduler.kind = slurm (/usr/local/bin/sbatch)"
+      ]
+     },
+     "date": "<date>"
+    },
+    "runner.mode": {
+     "value": "slurm",
+     "source": {
+      "kind": "probe",
+      "facts": [
+       "scheduler.kind = slurm: jobs go through SLURM"
+      ]
+     },
+     "date": "<date>"
+    },
+    "cluster.name": {
+     "value": "puma",
+     "source": {
+      "kind": "probe",
+      "facts": [
+       "scheduler.cluster = puma (scontrol show config)"
+      ]
+     },
+     "date": "<date>"
+    },
+    "cluster.accounts": {
+     "value": [
+      {
+       "name": "account1",
+       "partitions": [
+        "gpu_standard",
+        "high_priority",
+        "standard"
+       ]
+      },
+      {
+       "name": "account2",
+       "partitions": [
+        "gpu_standard",
+        "standard"
+       ]
+      },
+      {
+       "name": "account3",
+       "partitions": [
+        "gpu_standard",
+        "standard"
+       ]
+      },
+      {
+       "name": "account4",
+       "partitions": [
+        "gpu_standard",
+        "standard"
+       ]
+      },
+      {
+       "name": "user1",
+       "partitions": [
+        "gpu_standard",
+        "standard"
+       ]
+      },
+      {
+       "name": "account5",
+       "partitions": [
+        "gpu_standard",
+        "standard"
+       ]
+      },
+      {
+       "name": "windfall",
+       "partitions": [
+        "gpu_windfall",
+        "windfall"
+       ]
+      }
+     ],
+     "source": {
+      "kind": "probe",
+      "facts": [
+       "scheduler.slurm.associations: 7 accounts (sacctmgr show associations)"
+      ]
+     },
+     "date": "<date>"
+    },
+    "cluster.login_node_cpu_seconds": {
+     "value": 60,
+     "source": {
+      "kind": "probe",
+      "facts": [
+       "limits.cgroup.effective.cpu_cores = 0.5 (/user.slice/user-1001.slice)",
+       "limits.rlimit_cpu_s.soft = 7200"
+      ],
+      "rule": "120 CPU seconds per core of your share, at most half of ulimit -t, at least 10"
+     },
+     "date": "<date>"
+    },
+    "cluster.login_node_max_busy_python": {
+     "value": 2,
+     "source": {
+      "kind": "probe",
+      "facts": [
+       "limits.cgroup.effective.cpu_cores = 0.5 (/user.slice/user-1001.slice)"
+      ],
+      "rule": "4 busy python processes per core of your share, at least 1"
+     },
+     "date": "<date>"
+    },
+    "cluster.login_node_reserve_mb": {
+     "value": 300,
+     "source": {
+      "kind": "probe",
+      "facts": [
+       "limits.cgroup.effective.memory_mb = 2048 (/user.slice/user-1001.slice)"
+      ],
+      "rule": "15 % of your memory share, rounded down to 50 MB"
+     },
+     "date": "<date>"
+    },
+    "runner.slurm.account": {
+     "value": "account1",
+     "source": {
+      "kind": "answer",
+      "question": "account",
+      "picked": "account1",
+      "from": "found"
+     },
+     "date": "<date>"
+    },
+    "runner.slurm.default_partition": {
+     "value": "high_priority",
+     "source": {
+      "kind": "answer",
+      "question": "partition",
+      "picked": "high_priority",
+      "from": "found"
+     },
+     "date": "<date>"
+    },
+    "runner.slurm.qos": {
+     "value": "user_qos_account1",
+     "source": {
+      "kind": "answer",
+      "question": "qos",
+      "picked": "user_qos_account1",
+      "from": "found"
+     },
+     "date": "<date>"
+    },
+    "binaries.apptainer": {
+     "value": "/usr/bin/apptainer",
+     "source": {
+      "kind": "answer",
+      "question": "program:apptainer",
+      "picked": "/usr/bin/apptainer",
+      "from": "typed"
+     },
+     "date": "<date>"
+    },
+    "ligpargen.boss_dir": {
+     "value": "/home/user1/boss",
+     "source": {
+      "kind": "answer",
+      "question": "program:boss",
+      "picked": "/home/user1/boss",
+      "from": "typed"
+     },
+     "date": "<date>"
+    },
+    "binaries.lammps_module": {
+     "value": "lammps/7Feb2024",
+     "source": {
+      "kind": "answer",
+      "question": "program:lammps",
+      "picked": "lammps/7Feb2024",
+      "from": "typed"
+     },
+     "date": "<date>"
+    },
+    "ligpargen.conda_python": {
+     "value": "/home/user1/miniconda3/envs/ligpargen/bin/python",
+     "source": {
+      "kind": "answer",
+      "question": "program:ligpargen",
+      "picked": "/home/user1/miniconda3/envs/ligpargen/bin/python",
+      "from": "the Python of the conda environment ligpargen (/home/user1/miniconda3/envs/ligpargen/bin/python), not checked",
+      "found": {
+       "kind": "probe",
+       "facts": [
+        "conda.environments: ligpargen /home/user1/miniconda3/envs/ligpargen"
+       ]
+      }
+     },
+     "date": "<date>"
+    },
+    "ligpargen.container": {
+     "value": "/home/user1/boss_runtime.sif",
+     "source": {
+      "kind": "answer",
+      "question": "program:ligpargen",
+      "picked": "/home/user1/boss_runtime.sif",
+      "from": "typed"
+     },
+     "date": "<date>"
+    },
+    "ligpargen.src_dir": {
+     "value": "/home/user1/ligpargen",
+     "source": {
+      "kind": "answer",
+      "question": "program:ligpargen",
+      "picked": "/home/user1/ligpargen",
+      "from": "typed"
+     },
+     "date": "<date>"
+    },
+    "binaries.vmd": {
+     "value": "/home/user1/vmd/bin/vmd",
+     "source": {
+      "kind": "answer",
+      "question": "program:vmd",
+      "picked": "/home/user1/vmd/bin/vmd",
+      "from": "typed"
+     },
+     "date": "<date>"
+    }
+   },
+   "answers": {
+    "program:apptainer": {
+     "answer": "typed",
+     "date": "<date>"
+    },
+    "program:boss": {
+     "answer": "typed",
+     "date": "<date>"
+    },
+    "program:lammps": {
+     "answer": "typed",
+     "date": "<date>"
+    },
+    "program:ligpargen": {
+     "answer": "picked",
+     "date": "<date>"
+    },
+    "program:vmd": {
+     "answer": "typed",
+     "date": "<date>"
+    },
+    "home_scan": {
+     "answer": "No",
+     "date": "<date>"
+    }
+   },
+   "time": "<time>"
+  },
+  "<T>/work/.pi/molagent.json": {
+   "keys": {
+    "runner.slurm.default_partition": {
+     "value": "standard",
+     "source": {
+      "kind": "answer",
+      "question": "partition",
+      "picked": "standard",
+      "from": "found"
+     },
+     "date": "<date>"
+    },
+    "runner.slurm.max_walltime_h": {
+     "value": 240,
+     "source": {
+      "kind": "replay",
+      "folder": "<PKG>/test/probe/fixtures/puma-login/record",
+      "facts": [
+       "partition standard: no MaxTime; its qos part_qos_standard: MaxWall 240 h (sacctmgr show qos)"
+      ]
+     },
+     "date": "<date>"
+    },
+    "runner.slurm.request_walltime_h": {
+     "value": 48,
+     "source": {
+      "kind": "answer",
+      "question": "time",
+      "picked": "48",
+      "from": "typed"
+     },
+     "date": "<date>"
+    }
+   },
+   "answers": {
+    "home_scan": {
+     "answer": "No",
+     "date": "<date>"
+    }
+   },
+   "time": "<time>"
+  }
+ }
+}

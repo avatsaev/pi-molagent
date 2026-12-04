@@ -1,0 +1,574 @@
+{
+ "jobscripts": 1,
+ "scripts": [
+  {
+   "file": "<D>/gaussian_opt.sh",
+   "scheduler": "slurm",
+   "directives": {
+    "slurm": 9
+   },
+   "lines": 23,
+   "values": {
+    "job_name": {
+     "value": "opt",
+     "line": 2,
+     "text": "#SBATCH -J opt"
+    },
+    "account": {
+     "value": "grp-beta",
+     "line": 3,
+     "text": "#SBATCH -A grp-beta"
+    },
+    "partition": {
+     "value": "short",
+     "line": 5,
+     "text": "#SBATCH --partition=short",
+     "also": [
+      {
+       "value": "general",
+       "line": 4
+      }
+     ]
+    },
+    "nodes": {
+     "value": "1",
+     "line": 6,
+     "text": "#SBATCH -N 1",
+     "count": 1
+    },
+    "ntasks": {
+     "value": "1",
+     "line": 7,
+     "text": "#SBATCH -n 1",
+     "count": 1
+    },
+    "cpus_per_task": {
+     "value": "16",
+     "line": 8,
+     "text": "#SBATCH -c 16",
+     "count": 16
+    },
+    "memory_per_cpu": {
+     "value": "4G",
+     "line": 9,
+     "text": "#SBATCH --mem-per-cpu=4G",
+     "mb": 4096.0
+    },
+    "time": {
+     "value": "12:00:00",
+     "line": 10,
+     "text": "#SBATCH -t 12:00:00",
+     "hours": 12.0
+    }
+   },
+   "cores": {
+    "value": 16,
+    "lines": [
+     7,
+     8
+    ]
+   },
+   "other_options": [],
+   "modules": [
+    {
+     "line": 12,
+     "text": "module load gaussian/g16",
+     "action": "load",
+     "names": [
+      "gaussian/g16"
+     ]
+    },
+    {
+     "line": 13,
+     "text": "module load anaconda",
+     "action": "load",
+     "names": [
+      "anaconda"
+     ]
+    }
+   ],
+   "conda": [
+    {
+     "line": 14,
+     "text": "source /opt/conda/etc/profile.d/conda.sh",
+     "action": "profile",
+     "profile": "/opt/conda/etc/profile.d/conda.sh"
+    },
+    {
+     "line": 15,
+     "text": "conda activate chem",
+     "action": "activate",
+     "env": "chem"
+    }
+   ],
+   "environment": [
+    {
+     "line": 11,
+     "text": "export GAUSS_SCRDIR=/scratch/alice/$SLURM_JOB_ID",
+     "name": "GAUSS_SCRDIR",
+     "value": "/scratch/alice/$SLURM_JOB_ID"
+    }
+   ],
+   "programs": [
+    {
+     "line": 16,
+     "text": "g16 < mol.com > mol.log",
+     "tool": "gaussian",
+     "command": "g16",
+     "path": null,
+     "launcher": null,
+     "modules_loaded": [
+      "gaussian/g16",
+      "anaconda"
+     ]
+    },
+    {
+     "line": 17,
+     "text": "python xtune_g16.py mol.log  --omega 0.2",
+     "tool": "python",
+     "command": "python",
+     "path": null,
+     "launcher": null,
+     "modules_loaded": [
+      "gaussian/g16",
+      "anaconda"
+     ]
+    }
+   ],
+   "unread": [],
+   "unread_more": 0,
+   "shell_lines": 1,
+   "heredoc_lines": 3
+  },
+  {
+   "file": "<D>/lammps_npt.slurm",
+   "scheduler": "slurm",
+   "directives": {
+    "slurm": 9
+   },
+   "lines": 22,
+   "values": {
+    "job_name": {
+     "value": "npt-300K",
+     "line": 2,
+     "text": "#SBATCH --job-name=npt-300K"
+    },
+    "account": {
+     "value": "acct-alpha",
+     "line": 3,
+     "text": "#SBATCH --account=acct-alpha"
+    },
+    "partition": {
+     "value": "bigmem",
+     "line": 6,
+     "text": "#SBATCH -p bigmem",
+     "also": [
+      {
+       "value": "general",
+       "line": 4
+      }
+     ]
+    },
+    "qos": {
+     "value": "qos-alpha",
+     "line": 4,
+     "text": "#SBATCH --partition=general --qos=qos-alpha"
+    },
+    "nodes": {
+     "value": "1",
+     "line": 5,
+     "text": "#SBATCH --nodes=1 --ntasks=64 --mem=200gb --time=2-00:00:00",
+     "count": 1
+    },
+    "ntasks": {
+     "value": "64",
+     "line": 5,
+     "text": "#SBATCH --nodes=1 --ntasks=64 --mem=200gb --time=2-00:00:00",
+     "count": 64
+    },
+    "memory": {
+     "value": "200gb",
+     "line": 5,
+     "text": "#SBATCH --nodes=1 --ntasks=64 --mem=200gb --time=2-00:00:00",
+     "mb": 204800.0
+    },
+    "time": {
+     "value": "2-00:00:00",
+     "line": 5,
+     "text": "#SBATCH --nodes=1 --ntasks=64 --mem=200gb --time=2-00:00:00",
+     "hours": 48.0
+    },
+    "gpus": {
+     "value": "gpu:a100:2",
+     "line": 7,
+     "text": "#SBATCH --gres=gpu:a100:2",
+     "count": 2
+    },
+    "output": {
+     "value": "slurm_%j.out",
+     "line": 9,
+     "text": "#SBATCH -o slurm_%j.out"
+    }
+   },
+   "cores": {
+    "value": 64,
+    "lines": [
+     5
+    ]
+   },
+   "other_options": [
+    {
+     "line": 8,
+     "option": "--mail-type",
+     "value": "END"
+    },
+    {
+     "line": 8,
+     "option": "--exclusive"
+    }
+   ],
+   "modules": [
+    {
+     "line": 12,
+     "text": "module purge",
+     "action": "purge",
+     "names": []
+    },
+    {
+     "line": 13,
+     "text": "module load gcc/12.2 openmpi/4.1",
+     "action": "load",
+     "names": [
+      "gcc/12.2",
+      "openmpi/4.1"
+     ]
+    },
+    {
+     "line": 14,
+     "text": "module load lammps/2Aug2023",
+     "action": "load",
+     "names": [
+      "lammps/2Aug2023"
+     ]
+    }
+   ],
+   "conda": [],
+   "environment": [
+    {
+     "line": 16,
+     "text": "export OMP_NUM_THREADS=1",
+     "name": "OMP_NUM_THREADS",
+     "value": "1"
+    }
+   ],
+   "programs": [
+    {
+     "line": 18,
+     "text": "mpirun -np 64 lmp_mpi -in run.in -log results.out",
+     "tool": "lammps",
+     "command": "lmp_mpi",
+     "path": null,
+     "launcher": "mpirun",
+     "modules_loaded": [
+      "gcc/12.2",
+      "openmpi/4.1",
+      "lammps/2Aug2023"
+     ]
+    }
+   ],
+   "unread": [
+    {
+     "line": 17,
+     "text": "#SBATCH --time=10:00:00",
+     "why": "a scheduler line after the first command (line 12): the scheduler does not read it"
+    },
+    {
+     "line": 19,
+     "text": "$LMP_EXE -in second.in",
+     "why": "the program is named by a variable ($LMP_EXE)"
+    },
+    {
+     "line": 20,
+     "text": "./postprocess.sh results.out",
+     "why": "a command that is not one of the programs of tools/"
+    }
+   ],
+   "unread_more": 0,
+   "shell_lines": 2,
+   "heredoc_lines": 0
+  },
+  {
+   "file": "<D>/lsf_job.sh",
+   "scheduler": "lsf",
+   "directives": {
+    "lsf": 3
+   },
+   "lines": 6,
+   "values": {},
+   "cores": null,
+   "other_options": [],
+   "modules": [],
+   "conda": [],
+   "environment": [],
+   "programs": [
+    {
+     "line": 5,
+     "text": "lmp -in in.lmp",
+     "tool": "lammps",
+     "command": "lmp",
+     "path": null,
+     "launcher": null,
+     "modules_loaded": []
+    }
+   ],
+   "unread": [
+    {
+     "line": 2,
+     "text": "#BSUB -J lsfjob",
+     "why": "lsf lines are not read yet"
+    },
+    {
+     "line": 3,
+     "text": "#BSUB -q normal",
+     "why": "lsf lines are not read yet"
+    },
+    {
+     "line": 4,
+     "text": "#BSUB -W 4:00",
+     "why": "lsf lines are not read yet"
+    }
+   ],
+   "unread_more": 0,
+   "shell_lines": 0,
+   "heredoc_lines": 0
+  },
+  {
+   "file": "<D>/vasp.pbs",
+   "scheduler": "pbs",
+   "directives": {
+    "pbs": 7
+   },
+   "lines": 15,
+   "values": {
+    "job_name": {
+     "value": "relax",
+     "line": 2,
+     "text": "#PBS -N relax"
+    },
+    "account": {
+     "value": "proj-gamma",
+     "line": 3,
+     "text": "#PBS -A proj-gamma"
+    },
+    "partition": {
+     "value": "workq",
+     "line": 4,
+     "text": "#PBS -q workq",
+     "named": "queue"
+    },
+    "nodes": {
+     "value": "2",
+     "line": 5,
+     "text": "#PBS -l select=2:ncpus=28:mpiprocs=28:mem=100gb:ngpus=1",
+     "count": 2,
+     "named": "select"
+    },
+    "cpus_per_node": {
+     "value": "28",
+     "line": 5,
+     "text": "#PBS -l select=2:ncpus=28:mpiprocs=28:mem=100gb:ngpus=1",
+     "count": 28
+    },
+    "ntasks_per_node": {
+     "value": "28",
+     "line": 5,
+     "text": "#PBS -l select=2:ncpus=28:mpiprocs=28:mem=100gb:ngpus=1",
+     "count": 28
+    },
+    "memory_per_node": {
+     "value": "100gb",
+     "line": 5,
+     "text": "#PBS -l select=2:ncpus=28:mpiprocs=28:mem=100gb:ngpus=1",
+     "mb": 102400.0
+    },
+    "gpus_per_node": {
+     "value": "1",
+     "line": 5,
+     "text": "#PBS -l select=2:ncpus=28:mpiprocs=28:mem=100gb:ngpus=1",
+     "count": 1
+    },
+    "time": {
+     "value": "48:00:00",
+     "line": 6,
+     "text": "#PBS -l walltime=48:00:00",
+     "hours": 48.0
+    }
+   },
+   "cores": {
+    "value": 56,
+    "lines": [
+     5
+    ]
+   },
+   "other_options": [
+    {
+     "line": 7,
+     "option": "-j",
+     "value": "oe"
+    },
+    {
+     "line": 8,
+     "option": "-V"
+    }
+   ],
+   "modules": [
+    {
+     "line": 10,
+     "text": "module load intel vasp/6.4",
+     "action": "load",
+     "names": [
+      "intel",
+      "vasp/6.4"
+     ]
+    }
+   ],
+   "conda": [],
+   "environment": [
+    {
+     "line": 13,
+     "text": "RUN_ID=$(date +%s)",
+     "name": "RUN_ID",
+     "value": "$(date +%s)",
+     "from_command": true
+    },
+    {
+     "line": 14,
+     "text": "STAMP=`hostname -s`-$RUN_ID",
+     "name": "STAMP",
+     "value": "`hostname -s`-$RUN_ID",
+     "from_command": true
+    }
+   ],
+   "programs": [
+    {
+     "line": 11,
+     "text": "mpiexec -n 56 vasp_std",
+     "tool": null,
+     "command": "vasp_std",
+     "path": null,
+     "launcher": "mpiexec",
+     "modules_loaded": [
+      "intel",
+      "vasp/6.4"
+     ]
+    },
+    {
+     "line": 12,
+     "text": "apptainer exec --bind /data /data/images/tools.sif python3 analyse.py",
+     "tool": "apptainer",
+     "command": "apptainer",
+     "path": null,
+     "launcher": null,
+     "modules_loaded": [
+      "intel",
+      "vasp/6.4"
+     ],
+     "image": "/data/images/tools.sif",
+     "inside": {
+      "command": "python3",
+      "path": null,
+      "tool": "python"
+     }
+    }
+   ],
+   "unread": [],
+   "unread_more": 0,
+   "shell_lines": 1,
+   "heredoc_lines": 0
+  },
+  {
+   "file": "<D>/older/torque.pbs",
+   "scheduler": "pbs",
+   "directives": {
+    "pbs": 2
+   },
+   "lines": 6,
+   "values": {
+    "nodes": {
+     "value": "2",
+     "line": 2,
+     "text": "#PBS -l nodes=2:ppn=16,walltime=10:00:00",
+     "count": 2
+    },
+    "cpus_per_node": {
+     "value": "16",
+     "line": 2,
+     "text": "#PBS -l nodes=2:ppn=16,walltime=10:00:00",
+     "count": 16
+    },
+    "time": {
+     "value": "10:00:00",
+     "line": 2,
+     "text": "#PBS -l nodes=2:ppn=16,walltime=10:00:00",
+     "hours": 10.0
+    },
+    "memory": {
+     "value": "8gb",
+     "line": 3,
+     "text": "#PBS -l mem=8gb",
+     "mb": 8192.0
+    }
+   },
+   "cores": {
+    "value": 32,
+    "lines": [
+     2
+    ]
+   },
+   "other_options": [],
+   "modules": [
+    {
+     "line": 4,
+     "text": "module add lammps",
+     "action": "add",
+     "names": [
+      "lammps"
+     ]
+    }
+   ],
+   "conda": [],
+   "environment": [],
+   "programs": [
+    {
+     "line": 5,
+     "text": "srun --mpi=pmi2 lmp_gpu -sf gpu -in in.lmp",
+     "tool": "lammps",
+     "command": "lmp_gpu",
+     "path": null,
+     "launcher": "srun",
+     "modules_loaded": [
+      "lammps"
+     ]
+    }
+   ],
+   "unread": [],
+   "unread_more": 0,
+   "shell_lines": 0,
+   "heredoc_lines": 0
+  }
+ ],
+ "documents": [
+  {
+   "file": "<D>/image.bin",
+   "size": 9,
+   "note": "a binary file"
+  },
+  {
+   "file": "<D>/rules.txt",
+   "size": 49
+  }
+ ],
+ "skipped": [],
+ "scan": null,
+ "errors": []
+}

@@ -19,6 +19,7 @@ molagent.json themselves.
 from __future__ import annotations
 
 import json
+import math
 import os
 import shutil
 from functools import lru_cache
@@ -130,6 +131,23 @@ def slurm_defaults() -> dict[str, Any]:
         "submitter":          slurm.get("submitter", "sbatch"),
         "fallback_partitions": slurm.get("fallback_partitions", []),
     }
+
+
+def slurm_time(hours: Any, pad: bool = False) -> str:
+    """
+    The #SBATCH --time text (H:MM:SS) of a number of hours, such as runner.slurm.request_walltime_h.
+
+    A fraction of an hour is rounded to the minute (a half minute up), and a time above zero is at
+    least one minute: 0.5 gives 0:30:00, 0.1667 gives 0:10:00, 0.001 gives 0:01:00. A whole number of
+    hours gives H:00:00 (24 gives 24:00:00); a time of zero or less gives int()'s hours. pad=True
+    writes the hours with two digits at least (00:30:00, 01:00:00, 220:00:00).
+    """
+    h = float(hours)
+    if h > 0 and not h.is_integer():
+        hh, mm = divmod(max(1, math.floor(round(h * 60, 6) + 0.5)), 60)
+    else:
+        hh, mm = (int(hours) if isinstance(hours, int) else int(h)), 0
+    return f"{hh:02d}:{mm:02d}:00" if pad else f"{hh}:{mm:02d}:00"
 
 
 def runner_mode() -> str:

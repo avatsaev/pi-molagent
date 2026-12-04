@@ -1,0 +1,132 @@
+{
+  "submit_options": 1,
+  "about": "The options of sbatch, srun and salloc that take a value (value) and those whose value is optional (optional: a value only in the --option=value form, or joined to a short option), as their --help lists them (Slurm 25.11.8); from_man: the options whose man page shows another form than --help, or that only the man page lists, read the man page's way. Guard G3c reads a submission's options with these lists: an option in neither takes no value. partition_variable: the environment variable each command reads its partition from (man page, INPUT ENVIRONMENT VARIABLES). prefixes: the commands that run another command, with the options of theirs that take a value (their --help; time, command and exec are bash's, from help <name>).",
+  "slurm_version": "25.11.8",
+  "partition_variable": {
+    "sbatch": "SBATCH_PARTITION",
+    "srun": "SLURM_PARTITION",
+    "salloc": "SALLOC_PARTITION"
+  },
+  "sbatch": {
+    "value": [
+      "--account", "--acctg-freq", "--array", "--batch", "--bb", "--bbf", "--begin", "--chdir",
+      "--cluster-constraint", "--clusters", "--comment", "--constraint", "--container", "--container-id",
+      "--core-spec", "--cores-per-socket", "--cpu-freq", "--cpus-per-gpu", "--cpus-per-task", "--deadline",
+      "--delay-boot", "--dependency", "--distribution", "--error", "--exclude", "--export", "--export-file",
+      "--extra", "--extra-node-info", "--gid", "--gpu-bind", "--gpu-freq", "--gpus", "--gpus-per-node",
+      "--gpus-per-socket", "--gpus-per-task", "--gres", "--gres-flags", "--hint", "--input", "--job-name",
+      "--kill-on-invalid-dep", "--licenses", "--mail-type", "--mail-user", "--mcs-label", "--mem", "--mem-bind",
+      "--mem-per-cpu", "--mem-per-gpu", "--mincpus", "--network", "--nodefile", "--nodelist", "--nodes", "--ntasks",
+      "--ntasks-per-core", "--ntasks-per-gpu", "--ntasks-per-node", "--ntasks-per-socket", "--open-mode", "--output",
+      "--partition", "--power", "--prefer", "--priority", "--profile", "--qos", "--reservation", "--resources",
+      "--segment", "--signal", "--sockets-per-node", "--switches", "--thread-spec", "--threads-per-core", "--time",
+      "--time-min", "--tmp", "--tres-bind", "--tres-per-task", "--uid", "--wait-all-nodes", "--wckey", "--wrap", "-A",
+      "-B", "-C", "-D", "-F", "-G", "-J", "-L", "-M", "-N", "-S", "-a", "-b", "-c", "-d", "-e", "-i", "-m", "-n",
+      "-o", "-p", "-q", "-t", "-w", "-x"
+    ],
+    "optional": ["--exclusive", "--nice", "--no-kill", "--oom-kill-step", "--propagate", "--requeue", "--resv-ports", "-k"],
+    "from_man": [
+      "--acctg-freq", "--batch", "--consolidate-segments", "--container", "--container-id", "--export", "--extra",
+      "--kill-on-invalid-dep", "--network", "--no-kill", "--ntasks-per-gpu", "--open-mode", "--prefer", "--resources",
+      "--resv-ports", "--segment", "--stepmgr", "--test-only", "--wait-all-nodes", "--wrap", "-k"
+    ]
+  },
+  "srun": {
+    "value": [
+      "--account", "--acctg-freq", "--bb", "--bbf", "--bcast-exclude", "--begin", "--chdir", "--cluster-constraint",
+      "--clusters", "--comment", "--constraint", "--container", "--container-id", "--core-spec", "--cores-per-socket",
+      "--cpu-bind", "--cpu-freq", "--cpus-per-gpu", "--cpus-per-task", "--deadline", "--delay-boot", "--dependency",
+      "--distribution", "--epilog", "--error", "--exclude", "--export", "--extra", "--extra-node-info", "--gpu-bind",
+      "--gpu-freq", "--gpus", "--gpus-per-node", "--gpus-per-socket", "--gpus-per-task", "--gres", "--gres-flags",
+      "--het-group", "--hint", "--input", "--job-name", "--jobid", "--licenses", "--mail-type", "--mail-user",
+      "--mcs-label", "--mem", "--mem-bind", "--mem-per-cpu", "--mem-per-gpu", "--mincpus", "--mpi", "--msg-timeout",
+      "--network", "--nodefile", "--nodelist", "--nodes", "--ntasks", "--ntasks-per-core", "--ntasks-per-gpu",
+      "--ntasks-per-node", "--ntasks-per-socket", "--open-mode", "--output", "--partition", "--power", "--prefer",
+      "--priority", "--profile", "--prolog", "--qos", "--relative", "--reservation", "--resources", "--segment",
+      "--signal", "--slurmd-debug", "--sockets-per-node", "--switches", "--task-epilog", "--task-prolog",
+      "--thread-spec", "--threads", "--threads-per-core", "--time", "--time-min", "--tmp", "--treewidth",
+      "--tres-bind", "--tres-per-task", "--wait", "--wckey", "-A", "-B", "-C", "-D", "-F", "-G", "-J", "-L", "-M",
+      "-N", "-S", "-T", "-W", "-b", "-c", "-d", "-e", "-i", "-m", "-n", "-o", "-p", "-q", "-r", "-t", "-w", "-x"
+    ],
+    "optional": [
+      "--bcast", "--compress", "--exclusive", "--immediate", "--kill-on-bad-exit", "--nice", "--no-kill",
+      "--oom-kill-step", "--propagate", "--pty", "--resv-ports", "--send-libs", "--x11", "-I", "-K", "-k"
+    ],
+    "from_man": [
+      "--bcast", "--consolidate-segments", "--container", "--container-id", "--external-launcher", "--extra",
+      "--kill-on-bad-exit", "--msg-timeout", "--network", "--no-kill", "--nodefile", "--ntasks-per-gpu",
+      "--open-mode", "--prefer", "--resources", "--resv-ports", "--segment", "--stepmgr", "--test-only",
+      "--treewidth", "--x11", "-F", "-K", "-k"
+    ]
+  },
+  "salloc": {
+    "value": [
+      "--account", "--acctg-freq", "--bb", "--bbf", "--begin", "--chdir", "--cluster-constraint", "--clusters",
+      "--comment", "--constraint", "--container", "--container-id", "--core-spec", "--cores-per-socket", "--cpu-freq",
+      "--cpus-per-gpu", "--cpus-per-task", "--deadline", "--delay-boot", "--dependency", "--distribution",
+      "--exclude", "--extra", "--extra-node-info", "--gpu-bind", "--gpu-freq", "--gpus", "--gpus-per-node",
+      "--gpus-per-socket", "--gpus-per-task", "--gres", "--gres-flags", "--hint", "--job-name", "--licenses",
+      "--mail-type", "--mail-user", "--mcs-label", "--mem", "--mem-bind", "--mem-per-cpu", "--mem-per-gpu",
+      "--mincpus", "--network", "--nodefile", "--nodelist", "--nodes", "--ntasks", "--ntasks-per-core",
+      "--ntasks-per-gpu", "--ntasks-per-node", "--ntasks-per-socket", "--partition", "--power", "--prefer",
+      "--priority", "--profile", "--qos", "--reservation", "--resources", "--segment", "--signal",
+      "--sockets-per-node", "--switches", "--thread-spec", "--threads-per-core", "--time", "--time-min", "--tmp",
+      "--tres-bind", "--tres-per-task", "--wait-all-nodes", "--wckey", "-A", "-B", "-C", "-D", "-F", "-G", "-J", "-L",
+      "-M", "-N", "-S", "-b", "-c", "-d", "-m", "-n", "-p", "-q", "-t", "-w", "-x"
+    ],
+    "optional": [
+      "--exclusive", "--immediate", "--kill-command", "--nice", "--no-kill", "--oom-kill-step", "--resv-ports",
+      "--x11", "-I", "-K", "-k"
+    ],
+    "from_man": [
+      "--acctg-freq", "--consolidate-segments", "--container", "--container-id", "--extra", "--network", "--no-kill",
+      "--no-shell", "--ntasks-per-gpu", "--prefer", "--resources", "--resv-ports", "--segment", "--stepmgr",
+      "--wait-all-nodes", "--x11", "-k"
+    ]
+  },
+  "prefixes": {
+    "command": {
+      "value": [],
+      "optional": [],
+      "no_run": ["-v", "-V"]
+    },
+    "env": {
+      "value": ["--chdir", "--split-string", "--unset", "-C", "-S", "-u"],
+      "optional": ["--block-signal", "--default-signal", "--ignore-signal"],
+      "assignments": true,
+      "chdir": ["-C", "--chdir"]
+    },
+    "exec": {
+      "value": ["-a"],
+      "optional": []
+    },
+    "nice": {
+      "value": ["--adjustment", "-n"],
+      "optional": []
+    },
+    "nohup": {
+      "value": [],
+      "optional": []
+    },
+    "stdbuf": {
+      "value": ["--error", "--input", "--output", "-e", "-i", "-o"],
+      "optional": []
+    },
+    "time": {
+      "value": [],
+      "optional": []
+    },
+    "timeout": {
+      "value": ["--kill-after", "--signal", "-k", "-s"],
+      "optional": [],
+      "operands": 1
+    },
+    "xargs": {
+      "value": [
+        "--arg-file", "--delimiter", "--max-args", "--max-chars", "--max-lines", "--max-procs", "--process-slot-var",
+        "-E", "-I", "-L", "-P", "-a", "-d", "-n", "-s"
+      ],
+      "optional": ["--eof", "--replace", "-e", "-i", "-l"]
+    }
+  }
+}

@@ -1,0 +1,67 @@
+[
+ {
+  "id": "home_scan",
+  "method": "select",
+  "title": "May molagent look for your job scripts in your home folder? To find job scripts, molagent looks at the first 4 KB of each file at most 4 folders deep, 256 KB at most each, skipping hidden folders and the agent folder. It reads only the files with #SBATCH or #PBS lines, and changes nothing.",
+  "options": [
+   "No",
+   "Yes, look in my home folder"
+  ]
+ },
+ {
+  "id": "program:apptainer",
+  "method": "select",
+  "title": "molagent did not find Apptainer here, and forcefield-opls needs it. Where do your jobs get it?",
+  "options": [
+   "Type a path",
+   "Not installed here",
+   "Leave unset"
+  ]
+ },
+ {
+  "id": "program:boss",
+  "method": "select",
+  "title": "molagent did not find BOSS here, and forcefield-opls needs it. Where do your jobs get it?",
+  "options": [
+   "Type the paths",
+   "Not installed here",
+   "Leave unset"
+  ]
+ },
+ {
+  "id": "program:lammps",
+  "method": "select",
+  "title": "molagent did not find LAMMPS here, and dihedral-fit-pipeline, lammps-run, solvent-pack need it. Where do your jobs get it?",
+  "options": [
+   "Type a path",
+   "Not installed here",
+   "Leave unset"
+  ]
+ },
+ {
+  "id": "program:ligpargen",
+  "method": "select",
+  "title": "molagent did not find LigParGen here, and forcefield-opls needs it. Where do your jobs get it?",
+  "options": [
+   "Type the paths",
+   "Not installed here",
+   "Leave unset"
+  ]
+ },
+ {
+  "id": "program:vmd",
+  "method": "select",
+  "title": "molagent did not find VMD here, and forcefield-opls needs it. Where do your jobs get it?",
+  "options": [
+   "Type a path",
+   "Not installed here",
+   "Leave unset"
+  ]
+ },
+ {
+  "id": "write",
+  "method": "confirm",
+  "title": "molagent:init",
+  "message": "Write these changes to <T>/agent/molagent.json? The file as it is now is copied to <T>/agent/molagent/backups first. The measured values come from a replay of the recorded machine in <PKG>/test/probe/fixtures/macos-laptop/record (MOLAGENT_INIT_REPLAY), not from this machine."
+ }
+]

@@ -1,0 +1,114 @@
+{
+  "init_questions": 1,
+  "about": "The questions of /molagent:init (lib/init.mjs asks them; the app can show the same ones). Each: its id, its text, where its options come from, its default, the config key it writes, and when it is asked. {name} in a text is filled in when it is asked. Every select offers the found values, a way to type another and a way to leave the key unset.",
+  "labels": {
+    "type_another": "Type another",
+    "leave_unset": "Leave unset",
+    "leave_as_is": "Leave as it is",
+    "done": "Done",
+    "not_installed": "Not installed here",
+    "type_path": "Type a path",
+    "type_module": "Type a module name",
+    "type_paths": "Type the paths",
+    "now": "now",
+    "default": "default"
+  },
+  "permissions": [
+    {
+      "id": "home_scan",
+      "text": "May molagent look for your job scripts in your home folder? To find job scripts, molagent looks at the first {head_kb} KB of each file at most {depth} folders deep, {max_kb} KB at most each, skipping hidden folders and the agent folder. It reads only the files with #SBATCH or #PBS lines, and changes nothing.",
+      "options": ["No", "Yes, look in my home folder"],
+      "default": "the answer given last time, else No",
+      "writes": null,
+      "asked_when": "every init, before the job scripts are read"
+    },
+    {
+      "id": "write",
+      "text": "Write these changes to {file}? The file as it is now is copied to {backups} first.",
+      "text_replay": "The measured values come from a replay of the recorded machine in {folder} (MOLAGENT_INIT_REPLAY), not from this machine.",
+      "dialog": "confirm",
+      "writes": null,
+      "asked_when": "every init that has a change to write, after the list of changes"
+    }
+  ],
+  "questions": [
+    {
+      "id": "account",
+      "dialog": "select",
+      "text": "Your jobs are paid for by an account, and you may use several here: {count} found. Which one should molagent's jobs use?",
+      "text_none": "Your jobs may need an account, which pays for them; molagent found none here. Which account should molagent's jobs use?",
+      "options_from": ["the accounts the scheduler lets you use (sacctmgr show associations)", "the --account lines of your job scripts"],
+      "default": ["the current value", "the account most of your job scripts use", "your default account (sacctmgr DefaultAccount)"],
+      "writes": "runner.slurm.account",
+      "ask": "none_or_several",
+      "asked_when": "on a SLURM site, when no account or two or more were found. One account found is written without a question.",
+      "input": "Type the account name, as your job scripts write it after --account."
+    },
+    {
+      "id": "partition",
+      "dialog": "select",
+      "text": "Which partition (the queue a job waits in) should molagent's jobs go to when a skill does not name one? {count} found that account {account} may use.",
+      "text_none": "Which partition (the queue a job waits in) should molagent's jobs go to when a skill does not name one? molagent found none.",
+      "options_from": ["the partitions the chosen account may use (sacctmgr show associations)", "the partitions of the scheduler (scontrol show partition) when no account is known", "the --partition lines of your job scripts"],
+      "default": ["the current value", "the partition most of your job scripts use", "the scheduler's default partition, when the account may use it"],
+      "writes": "runner.slurm.default_partition",
+      "ask": "none_or_several",
+      "asked_when": "on a SLURM site, when no partition or two or more were found; partitions never to use are left out. One partition found is written without a question.",
+      "input": "Type the partition name, as your job scripts write it after --partition."
+    },
+    {
+      "id": "qos",
+      "dialog": "select",
+      "text": "Jobs of account {account} in partition {partition} may ask for a quality of service (qos), which sets their priority and limits. Which should molagent's jobs ask for? Leave it unset if your own job scripts have no --qos line.",
+      "options_from": ["the qos names the scheduler lets this account use in this partition, besides the partition's own (sacctmgr show associations, scontrol show partition)", "the --qos lines of your job scripts"],
+      "default": ["the current value", "the qos most of your job scripts use"],
+      "writes": "runner.slurm.qos",
+      "ask": "choice",
+      "asked_when": "on a SLURM site, when the scheduler lets the chosen account use a qos in the chosen partition besides the partition's own, or a job script names a qos, or cluster.partitions marks the partition requires_qos, or molagent.json has one already. Otherwise not asked and not written.",
+      "input": "Type the qos name, as your job scripts write it after --qos."
+    },
+    {
+      "id": "avoid_partitions",
+      "dialog": "select",
+      "text": "Are there partitions molagent must never send a job to, for example one your group may not use? Pick one at a time, then {done}.",
+      "text_more": "Never to use so far: {list}. Pick another, or {done}.",
+      "options_from": ["the partitions of the scheduler (scontrol show partition), without the chosen default partition"],
+      "default": ["the current list"],
+      "writes": "runner.slurm.avoid_partitions",
+      "ask": "two_or_more_partitions",
+      "asked_when": "on a SLURM site with two or more partitions. A job that names one of them is blocked (guard G3c).",
+      "input": "Type the partition name."
+    },
+    {
+      "id": "time",
+      "dialog": "select",
+      "text": "How many hours may one of molagent's jobs run when a skill does not say?",
+      "options_from": ["each time the --time lines of your job scripts ask for, exactly as found, with its file and line", "the default time of the chosen partition (scontrol show partition DefaultTime)"],
+      "default": ["the current value", "the time most of your job scripts ask for", "the chosen partition's default time"],
+      "writes": "runner.slurm.request_walltime_h",
+      "ask": "always",
+      "asked_when": "on every SLURM site: the time a job may run is a choice, so it is asked even when your job scripts show one time. The hours picked are written as they are, never rounded.",
+      "input": "Type the hours, such as 24 or 0.5.",
+      "input_again": "{typed} is not a number of hours above 0. Type the hours, such as 24 or 0.5."
+    },
+    {
+      "id": "program",
+      "dialog": "select",
+      "text": "molagent did not find {name} here, and {skills} {needs} it. Where do your jobs get it?",
+      "text_several": "molagent found {name} in {count} places; {skills} {needs} it. Which should molagent's jobs use?",
+      "options_from": ["the config", "lib/status.mjs's state (PATH)", "the modules and the conda environments the probe saw", "the usual folders its tools/<id>.md names", "the programs your job scripts start, with the modules they load first (one loaded from a module is left out when the jobs run on this machine and it has no module system)"],
+      "default": ["the current value", "the one your job scripts use"],
+      "writes": "the keys of its tools/<id>.md: a path, a module, or each path its route needs",
+      "ask": "program",
+      "asked_when": "for each program the loaded skills need (their requires lines, and the programs those go through) that has a config key: when it is missing, broken, or not checked and none of its keys is set, or when two or more places were found. One place found is written without a question. Type a module name is offered unless the jobs run on this machine and the probe saw no module system here. Not installed here writes no key and is remembered in init.json.",
+      "input_path": "Type the value of {key}: {what}.",
+      "input_module": "Type the module name that provides {name} ({key}), as your job scripts write it after module load.",
+      "input_key": "Type the value of {key}: {what}. Leave it empty to leave it unset."
+    }
+  ],
+  "left_out": [
+    { "id": "large_files", "text": "Where do large files go?", "why": "no key in config.ts holds it" },
+    { "id": "python_packages", "text": "the Python packages the skills need (numpy, pandas, matplotlib, rdkit)", "why": "a Python package has no key in config.ts; it is looked for in the Python of binaries.python" },
+    { "id": "git", "text": "git", "why": "tools/git.md names no config key" }
+  ]
+}

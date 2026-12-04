@@ -1,0 +1,20 @@
+{
+  "profile": {
+    "work": [
+      "molecular-dynamics"
+    ],
+    "date": "2026-12-01"
+  },
+  "sharing": {
+    "profile": false,
+    "feedback": false,
+    "skills": false,
+    "records": false
+  },
+  "cluster": {
+    "scheduler": "none"
+  },
+  "runner": {
+    "mode": "local"
+  }
+}

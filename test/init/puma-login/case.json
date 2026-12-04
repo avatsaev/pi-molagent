@@ -1,0 +1,61 @@
+{
+ "about": "the puma login node: an onboarded file (molecular dynamics); answers as the user's own config has them, with the fixture's names",
+ "probe": "puma-login",
+ "start": "{\n  \"profile\": {\n    \"work\": [\n      \"molecular-dynamics\"\n    ],\n    \"date\": \"2026-12-01\"\n  },\n  \"sharing\": {\n    \"profile\": false,\n    \"feedback\": false,\n    \"skills\": false,\n    \"records\": false\n  }\n}\n",
+ "answers": [
+  {
+   "pick": "No"
+  },
+  {
+   "pick": "account1 "
+  },
+  {
+   "pick": "high_priority "
+  },
+  {
+   "pick": "user_qos_account1 "
+  },
+  {
+   "pick": "Leave unset"
+  },
+  {
+   "pick": "Leave unset"
+  },
+  {
+   "pick": "Type a path"
+  },
+  {
+   "value": "/usr/bin/apptainer"
+  },
+  {
+   "pick": "Type the paths"
+  },
+  {
+   "value": "/home/user1/boss"
+  },
+  {
+   "pick": "Type a module name"
+  },
+  {
+   "value": "lammps/7Feb2024"
+  },
+  {
+   "pick": "/home/user1/miniconda3/envs/ligpargen/bin/python"
+  },
+  {
+   "value": "/home/user1/boss_runtime.sif"
+  },
+  {
+   "value": "/home/user1/ligpargen"
+  },
+  {
+   "pick": "Type a path"
+  },
+  {
+   "value": "/home/user1/vmd/bin/vmd"
+  },
+  {
+   "value": true
+  }
+ ]
+}

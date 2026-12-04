@@ -1,0 +1,7 @@
+{
+  "runner": {
+    "slurm": {
+      "default_partition": "standard"
+    }
+  }
+}

@@ -12,10 +12,11 @@
  *                         effective config to a tempfile, build the skill view
  *                         (MOLAGENT_SKILLS), set env vars, write
  *                         <agent folder>/molagent/status.json (lib/status.mjs).
- * 3. tool_call          — RULE #0 login-node budget (G5) and the G1-G4 guards.
+ * 3. tool_call          — RULE #0 login-node budget (G5) and the G1-G4 guards (with G3b, G3c).
  * 4. before_agent_start — inject the rules (AGENTS.md), the site facts and which
  *                         skills are ready (context.ts).
- * 5. Commands           — /molagent:doctor, :init, :config, :test, :onboarding
+ * 5. Commands           — /molagent:doctor, :config, :test (commands.ts), :onboarding (onboarding.ts),
+ *                         :init (init.ts, lib/init.mjs)
  */
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
@@ -39,6 +40,7 @@ import { buildStatus, writeStatus, readStatus, statusPath } from "../lib/status.
 import { createJobWatch }    from "./jobwatch.js";
 import type { JobWatch }      from "./jobwatch.js";
 import { readProfile, loadedSkills, notLoadedKinds, registerOnboarding } from "./onboarding.js";
+import { registerInit }       from "./init.js";
 import type { ProfileState }  from "./onboarding.js";
 
 // ─── failed skill scripts ─────────────────────────────────────────────────────
@@ -300,6 +302,7 @@ export default function molagentExtension(pi: ExtensionAPI) {
         probe:         sessionState.probe,
         preflightDone: sessionState.preflightDone,
         preflightVerdict: sessionState.preflightVerdict,
+        cwd:           ctx.cwd,
       });
       if (verdict) {
         ctx.ui.notify(`${verdict.guard} blocked — see reason`, "error");
@@ -345,4 +348,5 @@ export default function molagentExtension(pi: ExtensionAPI) {
   // ── Register commands ─────────────────────────────────────────────────────
   registerCommands(pi, pkgRoot, getState, agentDir);
   registerOnboarding(pi, pkgRoot, agentDir);
+  registerInit(pi, pkgRoot, agentDir);
 }

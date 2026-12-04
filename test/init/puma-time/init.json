@@ -1,0 +1,195 @@
+{
+ "init": 1,
+ "files": {
+  "<T>/agent/molagent.json": {
+   "keys": {
+    "cluster.scheduler": {
+     "value": "slurm",
+     "source": {
+      "kind": "replay",
+      "folder": "<PKG>/test/probe/fixtures/puma-login/record",
+      "facts": [
+       "scheduler.kind = slurm (/usr/local/bin/sbatch)"
+      ]
+     },
+     "date": "<date>"
+    },
+    "runner.mode": {
+     "value": "slurm",
+     "source": {
+      "kind": "replay",
+      "folder": "<PKG>/test/probe/fixtures/puma-login/record",
+      "facts": [
+       "scheduler.kind = slurm: jobs go through SLURM"
+      ]
+     },
+     "date": "<date>"
+    },
+    "cluster.name": {
+     "value": "puma",
+     "source": {
+      "kind": "replay",
+      "folder": "<PKG>/test/probe/fixtures/puma-login/record",
+      "facts": [
+       "scheduler.cluster = puma (scontrol show config)"
+      ]
+     },
+     "date": "<date>"
+    },
+    "cluster.accounts": {
+     "value": [
+      {
+       "name": "account1",
+       "partitions": [
+        "gpu_standard",
+        "high_priority",
+        "standard"
+       ]
+      },
+      {
+       "name": "account2",
+       "partitions": [
+        "gpu_standard",
+        "standard"
+       ]
+      },
+      {
+       "name": "account3",
+       "partitions": [
+        "gpu_standard",
+        "standard"
+       ]
+      },
+      {
+       "name": "account4",
+       "partitions": [
+        "gpu_standard",
+        "standard"
+       ]
+      },
+      {
+       "name": "user1",
+       "partitions": [
+        "gpu_standard",
+        "standard"
+       ]
+      },
+      {
+       "name": "account5",
+       "partitions": [
+        "gpu_standard",
+        "standard"
+       ]
+      },
+      {
+       "name": "windfall",
+       "partitions": [
+        "gpu_windfall",
+        "windfall"
+       ]
+      }
+     ],
+     "source": {
+      "kind": "replay",
+      "folder": "<PKG>/test/probe/fixtures/puma-login/record",
+      "facts": [
+       "scheduler.slurm.associations: 7 accounts (sacctmgr show associations)"
+      ]
+     },
+     "date": "<date>"
+    },
+    "cluster.login_node_cpu_seconds": {
+     "value": 60,
+     "source": {
+      "kind": "replay",
+      "folder": "<PKG>/test/probe/fixtures/puma-login/record",
+      "facts": [
+       "limits.cgroup.effective.cpu_cores = 0.5 (/user.slice/user-1001.slice)",
+       "limits.rlimit_cpu_s.soft = 7200"
+      ],
+      "rule": "120 CPU seconds per core of your share, at most half of ulimit -t, at least 10"
+     },
+     "date": "<date>"
+    },
+    "cluster.login_node_max_busy_python": {
+     "value": 2,
+     "source": {
+      "kind": "replay",
+      "folder": "<PKG>/test/probe/fixtures/puma-login/record",
+      "facts": [
+       "limits.cgroup.effective.cpu_cores = 0.5 (/user.slice/user-1001.slice)"
+      ],
+      "rule": "4 busy python processes per core of your share, at least 1"
+     },
+     "date": "<date>"
+    },
+    "cluster.login_node_reserve_mb": {
+     "value": 300,
+     "source": {
+      "kind": "replay",
+      "folder": "<PKG>/test/probe/fixtures/puma-login/record",
+      "facts": [
+       "limits.cgroup.effective.memory_mb = 2048 (/user.slice/user-1001.slice)"
+      ],
+      "rule": "15 % of your memory share, rounded down to 50 MB"
+     },
+     "date": "<date>"
+    },
+    "runner.slurm.account": {
+     "value": "account1",
+     "source": {
+      "kind": "answer",
+      "question": "account",
+      "picked": "account1",
+      "from": "found"
+     },
+     "date": "<date>"
+    },
+    "runner.slurm.default_partition": {
+     "value": "standard",
+     "source": {
+      "kind": "answer",
+      "question": "partition",
+      "picked": "standard",
+      "from": "found"
+     },
+     "date": "<date>"
+    },
+    "runner.slurm.max_walltime_h": {
+     "value": 240,
+     "source": {
+      "kind": "replay",
+      "folder": "<PKG>/test/probe/fixtures/puma-login/record",
+      "facts": [
+       "partition standard: no MaxTime; its qos part_qos_standard: MaxWall 240 h (sacctmgr show qos)"
+      ]
+     },
+     "date": "<date>"
+    },
+    "runner.slurm.request_walltime_h": {
+     "value": 0.5,
+     "source": {
+      "kind": "answer",
+      "question": "time",
+      "picked": "0.5 h",
+      "from": "found",
+      "found": {
+       "kind": "evidence",
+       "file": "<T>/agent/molagent/site/job.slurm",
+       "line": 4,
+       "text": "#SBATCH --time=00:30:00"
+      }
+     },
+     "date": "<date>"
+    }
+   },
+   "answers": {
+    "home_scan": {
+     "answer": "No",
+     "date": "<date>"
+    }
+   },
+   "time": "<time>"
+  }
+ }
+}

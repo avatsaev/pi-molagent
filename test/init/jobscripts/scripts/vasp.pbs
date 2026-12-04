@@ -1,0 +1,14 @@
+#!/bin/bash
+#PBS -N relax
+#PBS -A proj-gamma
+#PBS -q workq
+#PBS -l select=2:ncpus=28:mpiprocs=28:mem=100gb:ngpus=1
+#PBS -l walltime=48:00:00
+#PBS -j oe
+#PBS -V
+cd $PBS_O_WORKDIR
+module load intel vasp/6.4
+mpiexec -n 56 vasp_std
+apptainer exec --bind /data /data/images/tools.sif python3 analyse.py
+RUN_ID=$(date +%s)
+STAMP=`hostname -s`-$RUN_ID

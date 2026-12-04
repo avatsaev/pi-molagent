@@ -1,0 +1,1 @@
+Site rules: jobs over 24 h go to the long queue.
