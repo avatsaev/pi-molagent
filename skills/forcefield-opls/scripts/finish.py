@@ -757,7 +757,7 @@ def report_main():
     _imp = plan.get("improper_style")
     A(f"| improper style | {_imp} — "
       + (f"{IMPROPER_OPTIONS[_imp][1]} (improper_style {IMPROPER_OPTIONS[_imp][0]})" if _imp in IMPROPER_OPTIONS
-         else "no atom in this molecule has exactly three neighbours, so there is no improper to define"
+         else "no C or N atom in this molecule has exactly three neighbours, so there is no improper to define"
          if _imp == "none"
          else str(_imp))
       + " |")

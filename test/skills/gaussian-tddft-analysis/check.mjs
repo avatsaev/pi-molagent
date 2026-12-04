@@ -95,6 +95,17 @@ try {
       assert(r.code === 2 && /^ERROR: .*--hwhm-ev must be positive/m.test(r.err), `--hwhm-ev ${w}: exit ${r.code} ${r.err.trim()}`);
     }
   });
+  check("gaussian-tddft-analysis-8", "6e5b: an open-shell (UTD) log warns that its alpha and beta transitions (50A -> 51A) are not read, not of HOMO/LUMO labels; its states are U1, U2", () => {
+    write("uhf.log", [...echo("#P UwB97XD/6-31G(d,p) TD=(NStates=2)"), "    50 alpha electrons       49 beta electrons",
+      " SCF Done:  E(UwB97XD) =  -1104.512345678     A.U. after   14 cycles", " Excitation energies and oscillator strengths:", " ",
+      " Excited State   1:  2.012-A       1.2345 eV 1004.33 nm  f=0.0123  <S**2>=0.761", "     50A -> 51A        0.98234", " ",
+      " Excited State   2:  2.034-A       2.1101 eV  587.57 nm  f=0.1502  <S**2>=0.761", "     49B -> 50B        0.95012", " ", END]);
+    const r = tda(["uhf.log", "--output-prefix", "c8"]);
+    const s = r.code === 0 ? text("c8_tddft_summary.txt") : "";
+    const states = r.code === 0 ? rows("c8_tddft_states.dat").map((x) => x[0]).join(" ") : "";
+    assert(r.code === 0 && s.includes("Open-shell output detected (alpha electrons != beta electrons); its alpha and beta transitions (50A -> 51A) are not read.")
+           && !/HOMO\/LUMO labels/.test(s) && states === "U1 U2", `exit ${r.code} ${r.err.trim()}; states ${states}; ${s.split("\n").filter((l) => /Open-shell/.test(l)).join(" / ")}`);
+  });
 } finally {
   report();
 }

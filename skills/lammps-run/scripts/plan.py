@@ -349,12 +349,9 @@ def main():
                 n = int(f[0]); break
         plan["atoms"] = n
 
-    # A cutoff longer than half the shortest box side is not a setting LAMMPS
-    # will accept: every pair would be counted more than once. Catching it here
-    # means a clear sentence instead of a failed job.
-    # Alerts, not gates. Something being off is worth saying; it is not a reason
-    # to refuse a run the user asked for. Only a run that cannot exist at all --
-    # no mode, no force field -- stops before this point.
+    # Alerts, not gates: an ALERT is shown with the plan and the plan goes on. Only a run that cannot exist at
+    # all -- no mode, no force field -- stops before this point. A cutoff longer than half the shortest box side
+    # lets an atom see the same neighbour through two periodic images.
     alerts = []
 
     cut = deckmod.longest_cutoff(text)
@@ -392,12 +389,8 @@ def main():
     (work / "in.lammps").write_text(text)
     plan["deck"] = str(work / "in.lammps")
 
-    # runner.local.ntasks is a site convenience, not a statement about this
-    # molecule, and the right number depends on system size and on what the queue
-    # will give -- too many ranks on a small system is slower than fewer, and
-    # asking for more than the allocation is a hard fail.
-    # A number, not a question. Roughly one rank per 200 atoms: below that the
-    # communication costs more than the work. --cpus overrides it.
+    # The MPI tasks follow the system size, not runner.local.ntasks: roughly one per 200 atoms, 1 to 16 (below
+    # 200 atoms a task costs more in communication than it adds). --cpus sets it.
     if args.cpus is None:
         args.cpus = max(1, min(16, plan["atoms"] // 200 or 1))
         plan["cpus_auto"] = True

@@ -120,14 +120,14 @@ def main():
                       if any(not (-margin <= u <= 1.0 + margin) for u in frac(*a[2:])))
         add("atoms inside the box", outside == 0,
             "all inside" if outside == 0
-            else f"{outside} outside — LAMMPS will refuse to read this")
+            else f"{outside} outside the tilted cell")
     elif len(box) == 3 and atoms:
         outside = sum(1 for a in atoms
                       if any(not (box[ax][0] <= v <= box[ax][1])
                              for ax, v in zip("xyz", a[2:])))
         add("atoms inside the box", outside == 0,
             "all inside" if outside == 0
-            else f"{outside} outside — LAMMPS will refuse to read this")
+            else f"{outside} outside the box")
 
     # The point of a relax is that the contacts are gone. Check it rather than
     # assume the minimiser succeeded.

@@ -173,7 +173,7 @@ try {
   });
   check("forcefield-opls-9", "0bae: REPORT.md of a molecule without impropers says so in its improper style row", () => {
     const md = reportMd("0bae", { improper_style: "none" });
-    assert(md.includes("| improper style | none — no atom in this molecule has exactly three neighbours, so there is no improper to define |")
+    assert(/^\| improper style \| none — no (C or N )?atom in this molecule has exactly three neighbours, so there is no improper to define \|$/m.test(md)
            && !/none — OPLS override/.test(md), part(md, "| charge model", "| BOSS"));
   });
   check("forcefield-opls-10", "94fc: the charge-leftover NEED of a chain built from a stored basis names the basis as its source", () => {
@@ -701,7 +701,7 @@ try {
     return { header: at < 0 ? null : L[at], lines: out };
   };
   const impRows = (path) => sectionLines(path, "Impropers").lines.map(l => l.split(/\s+/).slice(2, 6).join(" "));
-  check("forcefield-opls-31", "68f8, aef5: the impropers do not follow the order of the input file: two VMD orders of one molecule give the same rows, the mol2 and pdb examples list the same 36 impropers in the same order, and SKILL.md names no pdb or xyz order as a limit", () => {
+  check("forcefield-opls-31", "68f8, aef5: the impropers follow LigParGen's rule, not VMD's order or the input format: two VMD orders of one molecule give the same rows, the mol2 and pdb examples list the same 36 impropers in the same order, and SKILL.md names no pdb or xyz order as a limit", () => {
     const got = [];
     for (const [k, vmdImps] of [["a", ["1 1 4 3 2 1", "2 1 2 1 5 6"]], ["b", ["1 1 3 1 4 2", "2 1 5 2 1 6"]]]) {
       const dir = ethylene(join(tmp, `68f8_${k}`), { vmdImps });
@@ -839,6 +839,57 @@ try {
     const log2 = existsSync(join(one, "fix_imp.log")) ? readFileSync(join(one, "fix_imp.log"), "utf8") : "";
     assert(r.code !== 0 && /^ERROR: LigParGen's rule puts impropers on the C and N atoms 2 that VMD's topology has none on/m.test(log2),
            `C2 without VMD's improper: exit ${r.code}\n${log2}`);
+  });
+  check("forcefield-opls-41", "10df: on the FRAGMENTED and STANDIN routes (finalize.py recompress) final.FF.txt is written after the improper step: its impropers are those of final.lmp, harmonic K_h 180 and cvff K d n", () => {
+    const got = [];
+    const norm = (l, skip) => { const [v, c = ""] = l.split("#"); return `${v.trim().split(/\s+/).slice(skip).map(Number).join(" ")} # ${c.trim()}`; };
+    for (const option of ["harmonic", "cvff"]) {
+      const dir = ethylene(join(tmp, `10df_${option}`));
+      copyFileSync(join(dir, "final.lmp"), join(dir, "skeleton.data"));
+      const r = run("python3", ["-c", "import sys; sys.path.insert(0, sys.argv[1]); import finalize\n"
+        + "from pathlib import Path\nw = Path(sys.argv[2])\nfinalize.recompress(w, w / 'eth.mol2', sys.argv[3])", SCRIPTS, dir, option], env);
+      assert(r.code === 0 && existsSync(join(dir, "final.FF.txt")), `recompress ${option}: exit ${r.code}\n${(r.out + r.err).slice(-400)}`);
+      const lmp = sectionLines(join(dir, "final.lmp"), "Improper Coeffs").lines.map((l) => norm(l, 1));
+      const ff = part(readFileSync(join(dir, "final.FF.txt"), "utf8"), "# Improper Coeffs", "\u0000").split("\n")
+        .filter((l) => /^-?\d/.test(l.trim())).map((l) => norm(l, 0));
+      assert(lmp.length > 0 && ff.length === lmp.length && ff.every((x) => lmp.includes(x)), `${option}: final.lmp ${lmp.join(" | ")}; final.FF.txt ${ff.join(" | ")}`);
+      got.push(`${option}: ${ff.join(" | ")}`);
+    }
+    return got.join("; ");
+  });
+  check("forcefield-opls-42", "4c4d: DMSO, whose S has three neighbours and no C or N has, gets the improper option none, and the plan and REPORT.md say that no C or N atom has exactly three neighbours", () => {
+    const dir = join(tmp, "4c4d");
+    mkdirSync(dir, { recursive: true });
+    const xyz = [[0, 0, 0], [0, 0, 1.5], [1.7, 0, -0.6], [-0.85, 1.472, -0.6], [2.0431, -1.0275, -0.7211], [1.747, 0.5137, -1.5602],
+      [2.3393, 0.5137, 0.118], [-0.1318, 2.2829, -0.7211], [-1.3184, 1.2557, -1.5602], [-1.6146, 1.7687, 0.118]];
+    const type = ["S.o", "O.2", "C.3", "C.3", "H", "H", "H", "H", "H", "H"];
+    writeFileSync(join(dir, "dmso.mol2"), ["@<TRIPOS>MOLECULE", "dmso", " 10 9 1 0 0", "SMALL", "NO_CHARGES", "", "@<TRIPOS>ATOM",
+      ...xyz.map((p, i) => `${i + 1} ${type[i].split(".")[0]}${i + 1} ${p.map((v) => v.toFixed(4)).join(" ")} ${type[i]} 1 DMS 0.0000`),
+      "@<TRIPOS>BOND", "1 1 2 2", "2 1 3 1", "3 1 4 1", "4 3 5 1", "5 3 6 1", "6 3 7 1", "7 4 8 1", "8 4 9 1", "9 4 10 1", ""].join("\n"));
+    const out = join(dir, "out");
+    const p = run("python3", [join(SCRIPTS, "opls_plan.py"), join(dir, "dmso.mol2"), out], env);
+    const pl = readPlan(out) || {};
+    const r = run("python3", [join(SCRIPTS, "opls_plan.py"), "render", join(out, ".job", "plan.json")], env);
+    const md = reportMd("4c4d_report", { improper_style: "none" });
+    assert(p.code === 0 && pl.improper_style === "none" && pl.improper_label === "no C or N atom has exactly three neighbours",
+           `plan exit ${p.code}: ${pl.improper_style}, '${pl.improper_label}'\n${(p.out + p.err).slice(-300)}`);
+    assert(/^  impropers      none — no C or N atom in this molecule has exactly\n {17}three neighbours, so there is no improper to define$/m.test(r.out),
+           `the plan: ${r.out.split("\n").filter((l) => /impropers|neighbours/.test(l)).join(" / ")}`);
+    assert(md.includes("| improper style | none — no C or N atom in this molecule has exactly three neighbours, so there is no improper to define |"),
+           part(md, "| charge model", "| BOSS"));
+  });
+  check("forcefield-opls-43", "3a65: the printed plan names the improper option and where it came from: 'improper style cvff  [default]  (improper_style cvff)' without --improper-style, 'improper style harmonic  [you asked]  (improper_style harmonic)' with it", () => {
+    const got = [];
+    for (const [name, extra, want] of [["3a65_default", [], /^  improper style cvff  \[default\]  \(improper_style cvff\)$/m],
+                                       ["3a65_harmonic", ["--improper-style", "harmonic"], /^  improper style harmonic  \[you asked\]  \(improper_style harmonic\)$/m]]) {
+      const d = join(tmp, name);
+      const p = run("python3", [join(SCRIPTS, "opls_plan.py"), join(IN, "pm6.mol2"), d, ...extra], env);
+      const r = run("python3", [join(SCRIPTS, "opls_plan.py"), "render", join(d, ".job", "plan.json")], env);
+      const line = r.out.split("\n").find((l) => /improper style/.test(l)) || "";
+      assert(p.code === 0 && r.code === 0 && want.test(r.out), `${name}: plan exit ${p.code}, render exit ${r.code}: '${line}'\n${(p.out + p.err).slice(-300)}`);
+      got.push(line.trim());
+    }
+    return got.join(" | ");
   });
 } finally {
   rmSync(tmp, { recursive: true, force: true });
