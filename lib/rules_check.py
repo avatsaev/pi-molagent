@@ -101,8 +101,8 @@ KEY_VALUE = re.compile(r"\"(?:%s)\"\s*:\s*(?:\"[^\"]+\"|-?\d|\[\s*\")|(?<![\w.-]
                        r"\b(?:runner|cluster|binaries|ligpargen|skills)\.(?:[\w]+\.)*(?:%s|vmd|lammps|gaussian|vasp|apptainer|python|xtune)"
                        r"\s*[=:]\s*[\"']?%s[\w./~-]+" % (SITE_KEYS, SITE_KEYS, PLACEHOLDER, SITE_KEYS, PLACEHOLDER))
 
-# the words of each kind of site value: a value of letters only (a partition 'standard') counts on a line that
-# has a word of its kind; the site keys and their kinds are in site_values (extension/config.ts)
+# the words of each kind of site value: a value of letters only (a partition named like a common word) counts on a
+# line that has a word of its kind; the site keys and their kinds are in site_values (extension/config.ts)
 CUES = {
     "account": re.compile(r"(?<![\w-])(?:accounts?|allocations?)(?![\w-])|(?<![\w-])(?-i:-A|--account)(?![\w-])", re.I),
     "qos": re.compile(r"(?<![\w-])qos(?![\w-])|(?<![\w-])(?-i:-q|--qos)(?![\w-])", re.I),
