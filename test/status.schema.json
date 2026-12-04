@@ -1,0 +1,81 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "molagent/status.schema.json",
+  "title": "<agent folder>/molagent/status.json, contract 1",
+  "description": "The state of every program (tools/<id>.md) and every skill of the package, rewritten at each session start. A new field may be added; none is changed or removed.",
+  "type": "object",
+  "required": ["status", "time", "package", "profile", "tools", "skills"],
+  "properties": {
+    "status": { "const": 1 },
+    "time": { "type": "string" },
+    "package": {
+      "type": "object",
+      "required": ["version", "commit"],
+      "properties": {
+        "version": { "type": ["string", "null"] },
+        "commit": { "type": ["string", "null"] }
+      }
+    },
+    "profile": {
+      "type": ["object", "null"],
+      "required": ["work"],
+      "properties": { "work": { "type": "array", "items": { "type": "string" } } }
+    },
+    "tools": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "name", "licence", "state", "path", "module", "version", "source", "checked", "needed_by", "fix"],
+        "properties": {
+          "id": { "type": "string" },
+          "name": { "type": "string" },
+          "licence": { "enum": ["free", "free-registration", "commercial"] },
+          "state": { "enum": ["found", "configured", "missing", "broken", "unchecked"] },
+          "path": { "type": ["string", "null"] },
+          "module": { "type": ["string", "null"] },
+          "version": { "type": ["string", "null"] },
+          "source": { "type": ["string", "null"] },
+          "checked": { "type": ["string", "null"] },
+          "needed_by": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["skill", "loaded"],
+              "properties": {
+                "skill": { "type": "string" },
+                "loaded": { "type": "boolean" },
+                "via": { "type": "string" }
+              }
+            }
+          },
+          "fix": {
+            "type": "object",
+            "required": ["config", "guide"],
+            "properties": {
+              "config": { "type": ["string", "null"] },
+              "guide": { "type": "string" }
+            }
+          },
+          "kind": { "enum": ["program", "python-package", "container-runtime"] },
+          "note": { "type": "string" },
+          "version_checked": { "type": ["string", "null"] }
+        }
+      }
+    },
+    "skills": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name", "field", "pack", "loaded", "state", "waiting_for"],
+        "properties": {
+          "name": { "type": "string" },
+          "field": { "type": "string" },
+          "pack": { "type": "string" },
+          "loaded": { "type": "boolean" },
+          "state": { "enum": ["ready", "blocked"] },
+          "waiting_for": { "type": "array", "items": { "type": "string" } }
+        }
+      }
+    }
+  }
+}

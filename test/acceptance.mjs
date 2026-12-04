@@ -31,7 +31,7 @@ const MIRROR = mkdtempSync(join(tmpdir(), "molagent-acc-"));
 for (const f of readdirSync(join(PKG, "extension")).filter(f => f.endsWith(".ts"))) {
   const src = readFileSync(join(PKG, "extension", f), "utf8")
     .replace(/from "\.\/([a-z-]+)\.js"/g, 'from "./$1.mts"')
-    .replace(/from "\.\.\/lib\/skills_view\.mjs"/g, `from "${pathToFileURL(join(PKG, "lib", "skills_view.mjs")).href}"`);
+    .replace(/from "\.\.\/lib\/([a-z_]+)\.mjs"/g, (_, n) => `from "${pathToFileURL(join(PKG, "lib", `${n}.mjs`)).href}"`);
   writeFileSync(join(MIRROR, f.replace(/\.ts$/, ".mts")), src);
 }
 cpSync(join(PKG, "node_modules"), join(MIRROR, "node_modules"), { recursive: true, dereference: false, force: true });
@@ -2300,16 +2300,226 @@ print(json.dumps(m.slurm_defaults())); r.render_slurm(${JSON.stringify(tmpl)}, $
   });
 
   check("A71", "a fresh /molagent:init writes only what it measured: no walltime, no partition, no package default", () => {
-    const probe = { slurmAvailable: true, binaries: { vmd: { resolvedPath: "/m/vmd" }, lammps: { resolvedPath: null }, python3: { resolvedPath: "/m/python3" } } };
+    const tool = (id, state, path, config) => ({ id, state, path, fix: { config, guide: `tools/${id}.md` } });
+    const probe = { slurmAvailable: true, tools: [tool("vmd", "found", "/m/vmd", "binaries.vmd"), tool("lammps", "missing", null, "binaries.lammps"),
+                                                  tool("python", "found", "/m/python3", "binaries.python"), tool("apptainer", "configured", "/c/apptainer", "binaries.apptainer"),
+                                                  tool("boss", "found", "/m/boss", "ligpargen.boss_dir"), tool("numpy", "found", "/m/numpy", null)] };
     const c = buildInitConfig(probe);
     assert(JSON.stringify(c) === JSON.stringify({ $schema: "https://molagent.dev/schema/v1.json", binaries: { vmd: "/m/vmd", python: "/m/python3" },
                                                   runner: { mode: "slurm" }, cluster: { scheduler: "slurm" } }), `init: ${JSON.stringify(c)}`);
-    const l = buildInitConfig({ slurmAvailable: false, binaries: {} });
+    const l = buildInitConfig({ slurmAvailable: false, tools: [] });
     assert(JSON.stringify(l) === JSON.stringify({ $schema: "https://molagent.dev/schema/v1.json", binaries: {}, runner: { mode: "local" }, cluster: { scheduler: "none" } }), `init without a scheduler: ${JSON.stringify(l)}`);
     return "found programs, runner.mode and cluster.scheduler only, with and without a scheduler";
   });
 
   rmSync(T, { recursive: true, force: true }); rmSync(pkgI, { recursive: true, force: true });
+  if (savedCfg === undefined) delete process.env.MOLAGENT_CONFIG; else process.env.MOLAGENT_CONFIG = savedCfg;
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// A72-A80 — the state of programs and skills, and status.json (P3c)
+// ─────────────────────────────────────────────────────────────────────────────
+{
+  const ST = await import(pathToFileURL(join(PKG, "lib", "status.mjs")).href);
+  const { listTools } = await import(pathToFileURL(join(PKG, "lib", "tools.mjs")).href);
+  const { scanSkills } = await import(pathToFileURL(join(PKG, "lib", "skills_view.mjs")).href);
+  const { checkStatusText } = await import(pathToFileURL(join(PKG, "test", "status_check.mjs")).href);
+  const CMD = await import(join(MIRROR, "commands.mts"));
+  const savedCfg = process.env.MOLAGENT_CONFIG; delete process.env.MOLAGENT_CONFIG;
+  const T = mkdtempSync(join(tmpdir(), "molagent-p3c-"));
+  const put = (path, text, mode) => { mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, text); if (mode) chmodSync(path, mode); return path; };
+  const realPy = (process.env.PATH ?? "").split(":").map(d => join(d, "python3")).find(p => { try { return lstatSync(p) && existsSync(p); } catch { return false; } });
+
+  check("A72", "every requires id is a program of tools/; the entry skills name none; no list of skill or program names in env-check.ts", () => {
+    const ids = new Set(listTools(PKG).map(t => t.id));
+    const skills = scanSkills(PKG).skills;
+    const bad = skills.flatMap(s => s.requires.filter(id => !ids.has(id)).map(id => `${s.name}:${id}`));
+    assert(!bad.length, `requires ids with no tools/<id>.md: ${bad.join(", ")}`);
+    for (const e of ["lammps", "gaussian"]) assert(skills.find(s => s.name === e)?.requires.length === 0, `entry skill ${e} has a requires line`);
+    const src = readFileSync(join(PKG, "extension", "env-check.ts"), "utf8") + readFileSync(join(PKG, "extension", "commands.ts"), "utf8");
+    for (const w of ["SKILLS_NEEDING_LIGPARGEN", "binaryNames", "COMPUTE_NODE_BINARIES", "FALLBACK_LOCATIONS", 'why: "forcefield-opls', "tryVersion"]) {
+      assert(!src.includes(w), `env-check.ts or commands.ts still holds ${w}`);
+    }
+    const n = skills.filter(s => s.requires.length).length;
+    return `${n} skills name ${new Set(skills.flatMap(s => s.requires)).size} programs, every one in tools/ (${ids.size} files); no name list left`;
+  });
+
+  // a package with the real tools/ plus two python packages of the test's making, and a PATH of the test's making
+  const pkg = join(T, "pkg");
+  cpSync(join(PKG, "tools"), join(pkg, "tools"), { recursive: true });
+  cpSync(join(PKG, "lib"), join(pkg, "lib"), { recursive: true });
+  const pyTool = (id, mod) => `---\nid: ${id}\nname: ${id}\nkind: python-package\nlicence: free\nconfig: none\ncommands: none\nmodules: none\nconda: none\n` +
+    `check: python3 -c "import ${mod}; print(${mod}.__version__)"\nversion: ^([0-9.]+)\n---\n\n## Find\n\nx\n\n## Check\n\nx\n\n## Install\n\nx\n\n## Config\n\nnone\n`;
+  put(join(pkg, "tools", "zz-trap.md"), pyTool("zz-trap", "molagent_p3c_trap"));
+  put(join(pkg, "tools", "zz-none.md"), pyTool("zz-none", "molagent_p3c_no_such_module"));
+  const bin = join(T, "bin"), site = join(T, "site"), marker = join(T, "imported.txt");
+  put(join(bin, "vmd"), "#!/bin/sh\nexit 0\n", 0o755);
+  put(join(bin, "lmp_mpi"), "#!/bin/sh\nexit 0\n", 0o755);
+  if (realPy) symlinkSync(realPy, join(bin, "python3"));
+  // importing this module writes the marker: find_spec must locate it without running it
+  put(join(site, "molagent_p3c_trap.py"), `open(${JSON.stringify(marker)}, "w").write("imported")\n`);
+  const env = { PATH: bin, PYTHONPATH: site, HOME: T };
+  const files = { sif: put(join(T, "x.sif"), "x"), src: join(T, "src"), boss: join(T, "boss"), py: put(join(T, "envpy"), "#!/bin/sh\n", 0o755) };
+  mkdirSync(files.src); mkdirSync(files.boss);
+  const lig = { container: files.sif, src_dir: files.src, conda_python: files.py, boss_dir: files.boss };
+  const states = async (cfg, elsewhere) => Object.fromEntries((await ST.toolStates(pkg, cfg, { env, elsewhere })).map(t => [t.id, t]));
+
+  const login = await states({ binaries: { vmd: "vmd", lammps: "lmp_x", lammps_module: "lammps/1", gaussian: "g16", apptainer: "/nonexistent/apptainer",
+                                           python: "python3" }, ligpargen: lig }, true);
+  const here  = await states({ binaries: { vmd: "/nonexistent/vmd", lammps: "/nonexistent/lmp", lammps_fallback: "/nonexistent/lmp2", gaussian: "g16",
+                                           apptainer: "/nonexistent/apptainer", python: "python3" }, ligpargen: { ...lig, boss_dir: undefined } }, false);
+  const part  = await states({ binaries: { python: "python3" }, ligpargen: { container: files.sif } }, false);
+  check("A73", "each program's state: found, configured, unchecked on a login node; missing and broken where it must be; a route's program folded in", () => {
+    const got = o => Object.fromEntries(Object.entries(o).filter(([k]) => ["vmd", "lammps", "gaussian", "apptainer", "ligpargen", "boss", "git"].includes(k)).map(([k, v]) => [k, v.state]));
+    const want = (o, w) => { for (const [k, v] of Object.entries(w)) assert(o[k]?.state === v, `${k}: ${o[k]?.state} (${o[k]?.note}), not ${v}; all ${JSON.stringify(got(o))}`); };
+    want(login, { vmd: "found", lammps: "configured", gaussian: "unchecked", apptainer: "configured", ligpargen: "found", boss: "found", git: "missing" });
+    assert(login.vmd.path === join(bin, "vmd") && login.vmd.source === "binaries.vmd" && login.lammps.module === "lammps/1", "path, source or module");
+    want(here, { vmd: "found", lammps: "broken", gaussian: "missing", apptainer: "broken", ligpargen: "broken", boss: "missing" });
+    assert(here.vmd.source === "PATH" && /apptainer \(broken\)/.test(here.ligpargen.note) && /ligpargen\.boss_dir/.test(here.boss.note), `notes: ${here.ligpargen.note} | ${here.boss.note}`);
+    want(part, { ligpargen: "broken", boss: "missing", lammps: "missing" });
+    assert(/not set: ligpargen\.src_dir, ligpargen\.conda_python/.test(part.ligpargen.note), part.ligpargen.note);
+    for (const t of Object.values(login)) assert(t.version === null && t.fix.guide.endsWith(`tools/${t.id}.md`), `${t.id}: version or guide`);
+    return `login: ${JSON.stringify(got(login))}; here: ${JSON.stringify(got(here))}`;
+  });
+
+  check("A74", "a Python package is located by find_spec in the skills' Python, never imported", () => {
+    assert(realPy, "no python3 on PATH to test with");
+    assert(login["zz-trap"].state === "found" && login["zz-trap"].path === join(site, "molagent_p3c_trap.py"), `trap: ${JSON.stringify(login["zz-trap"])}`);
+    assert(!existsSync(marker), "the module was imported: its marker file exists");
+    assert(login["zz-none"].state === "missing" && login["zz-none"].fix.config === null, `none: ${JSON.stringify(login["zz-none"])}`);
+    return `found where it is (${login["zz-trap"].source}), not run; an absent one missing`;
+  });
+
+  // the states of skills: only missing and broken block; the route's program is named
+  const fake = (id, state) => ({ id, name: id, state, fix: { config: `binaries.${id}`, guide: `/p/tools/${id}.md` }, note: "" });
+  const sk = (name, requires) => ({ name, field: "f", pack: "p", requires, dir: "/d" });
+  const ss = ST.skillStates([sk("a", ["vmd", "lammps"]), sk("b", ["ligpargen"]), sk("c", ["gaussian", "nosuch"]), sk("d", [])],
+                           [fake("vmd", "configured"), fake("lammps", "unchecked"), fake("ligpargen", "found"), fake("apptainer", "missing"), fake("gaussian", "broken")]);
+  check("A75", "a skill is blocked only by a missing or broken program it needs, or by its route's; an unknown id is named, not blocking", () => {
+    const by = Object.fromEntries(ss.map(s => [s.name, s]));
+    assert(by.a.state === "ready" && by.d.state === "ready", "configured or unchecked blocked a skill");
+    assert(by.b.state === "blocked" && JSON.stringify(by.b.waiting_for) === '["apptainer"]', `b: ${JSON.stringify(by.b)}`);
+    assert(by.c.state === "blocked" && JSON.stringify(by.c.waiting_for) === '["gaussian"]' && JSON.stringify(by.c.unknown) === '["nosuch"]', `c: ${JSON.stringify(by.c)}`);
+    return "configured, unchecked: ready; broken gaussian, missing apptainer under ligpargen: blocked, each named";
+  });
+
+  // status.json, as the extension writes it
+  const agentS = join(T, "agentS");
+  const skillsAll = scanSkills(PKG).skills;
+  const toolsLogin = await ST.toolStates(PKG, {}, { env, elsewhere: true });
+  const md = ST.loadedByWork(PKG, skillsAll, ["molecular-dynamics"]);
+  const st1 = ST.buildStatus({ pkgRoot: PKG, tools: toolsLogin, skills: skillsAll, loaded: md, work: ["molecular-dynamics"] });
+  const f1 = ST.writeStatus(agentS, st1);
+  const prev = JSON.parse(readFileSync(f1, "utf8"));
+  prev.tools.find(t => t.id === "git").version = "2.0-test";
+  prev.tools.find(t => t.id === "git").version_checked = "2026-01-01";
+  const st2 = ST.buildStatus({ pkgRoot: PKG, tools: toolsLogin, skills: skillsAll, loaded: null, work: null, previous: prev });
+  ST.writeStatus(agentS, st2);
+  check("A76", "status.json: contract 1, valid against test/status.schema.json, written by rename; loaded follows the profile; a known version is kept", () => {
+    const probs = checkStatusText(readFileSync(f1, "utf8"));
+    assert(!probs.length, `invalid: ${probs.slice(0, 5).join(" | ")}`);
+    assert(f1 === join(agentS, "molagent", "status.json") && readdirSync(join(agentS, "molagent")).join() === "status.json", `left: ${readdirSync(join(agentS, "molagent"))}`);
+    assert(st1.tools.length === listTools(PKG).length && st1.skills.length === skillsAll.length, "one entry per tool and per skill");
+    const lr = st1.skills.find(s => s.name === "lammps-run"), gp = st1.skills.find(s => s.name === "gaussian-parse-output");
+    assert(lr.loaded === true && gp.loaded === false && st1.profile.work[0] === "molecular-dynamics", `loaded: ${lr.loaded} ${gp.loaded}`);
+    const lam = st1.tools.find(t => t.id === "lammps");
+    assert(lam.needed_by.some(n => n.skill === "lammps-run" && n.loaded) && lam.fix.guide === join(PKG, "tools", "lammps.md") && lam.fix.config === "binaries.lammps", `lammps: ${JSON.stringify(lam)}`);
+    const app = st1.tools.find(t => t.id === "apptainer");
+    assert(app.needed_by.some(n => n.skill === "forcefield-opls" && n.via === "ligpargen"), `apptainer needed_by: ${JSON.stringify(app.needed_by)}`);
+    const g2 = st2.tools.find(t => t.id === "git");
+    assert(g2.version === "2.0-test" && g2.version_checked === "2026-01-01" && st2.profile === null && st2.skills.every(s => s.loaded), "version not carried, or profile/loaded wrong");
+    const onb = ONB.loadedSkills(skillsAll, { all: false, catalog: ONB.readCatalog(PKG), fields: ONB.fieldsFor(["molecular-dynamics"], ONB.readCatalog(PKG)).fields }).map(s => s.name);
+    assert(JSON.stringify(onb) === JSON.stringify(md), `loadedByWork ${md} differs from onboarding's ${onb}`);
+    return `${st1.tools.length} tools, ${st1.skills.length} skills, valid; ${md.length} loaded by molecular-dynamics, as onboarding loads them; the last version kept`;
+  });
+
+  // the extension at session start: status.json in the agent folder, loaded by the profile, rewritten by the next session
+  const pkgE = extPackage([["core/meta/s-core", "s-core"], ["molecular-dynamics/lammps/s-md", "s-md"], ["quantum-chemistry/gaussian/s-qc", "s-qc"]]);
+  copyFileSync(join(PKG, "catalog.json"), join(pkgE, "catalog.json"));
+  cpSync(join(PKG, "tools"), join(pkgE, "tools"), { recursive: true });
+  put(join(pkgE, "packs", "molecular-dynamics", "lammps", "s-md", "SKILL.md"), "---\nname: s-md\ndescription: a test skill\nmetadata:\n  requires: ligpargen\n---\n\nBody.\n");
+  const agentE = join(T, "agentE");
+  put(join(agentE, "molagent.json"), JSON.stringify({ profile: { work: ["quantum-chemistry"] } }));
+  let e1 = null, e2 = null, t1 = null, errE = null;
+  try {
+    e1 = await onbRun(pkgE, agentE, null);
+    t1 = readFileSync(join(agentE, "molagent", "status.json"), "utf8");
+    await new Promise(r => setTimeout(r, 20));
+    e2 = await onbRun(pkgE, agentE, null);
+  } catch (e) { errE = e; }
+  check("A77", "the session start writes <agent folder>/molagent/status.json; the profile sets loaded; a second session rewrites it", () => {
+    assert(!errE, `session failed: ${errE?.stack}`);
+    const t2 = readFileSync(join(agentE, "molagent", "status.json"), "utf8");
+    const probs = checkStatusText(t2);
+    assert(!probs.length, `invalid: ${probs.slice(0, 5).join(" | ")}`);
+    const a = JSON.parse(t1), b = JSON.parse(t2);
+    assert(a.time !== b.time, "the second session did not rewrite it");
+    const s = Object.fromEntries(b.skills.map(x => [x.name, x]));
+    assert(s["s-md"].loaded === false && s["s-md"].state === "blocked" && s["s-md"].waiting_for[0] === "ligpargen" && s["s-qc"].loaded && s["s-core"].loaded,
+           `skills: ${JSON.stringify(b.skills)}`);
+    assert(JSON.stringify(b.profile) === '{"work":["quantum-chemistry"]}', `profile: ${JSON.stringify(b.profile)}`);
+    assert(!readdirSync(join(agentE, "molagent")).some(n => n.includes(".tmp-")), "a temporary file was left");
+    assert(!e1.notes.concat(e2.notes).some(n => /status\.json could not be written/.test(n)), `notes: ${e1.notes.join(" | ")}`);
+    return `written and rewritten (${a.time} then ${b.time}); s-md not loaded, blocked by ligpargen; s-qc and s-core loaded`;
+  });
+
+  // what the user and the model see: G2, the doctor, the context block
+  const none = await withConfig(null);
+  const probeN = await probeEnvironment(none.config, PKG);
+  const ff = probeN.skills.find(s => s.skill === "forcefield-opls");
+  const v = evaluateGuards(`bash ${skillDir("forcefield-opls")}/scripts/opls.sh in.mol2 out`, { cfg: none.config, probe: probeN, preflightDone: true });
+  check("A78", "G2 names each missing or broken program, its config key and its guide, and what the user can do", () => {
+    assert(ff.status === "blocked" && ff.missing.includes("ligpargen") && ff.missing.includes("boss"), `forcefield-opls: ${JSON.stringify(ff)}`);
+    assert(v?.guard === "G2", `guard: ${v?.guard}`);
+    for (const s of ["ligpargen (LigParGen) is missing", "Config key ligpargen.src_dir", `Guide: ${join(PKG, "tools", "ligpargen.md")}`,
+                     "boss (BOSS) is missing", `Guide: ${join(PKG, "tools", "boss.md")}`, "What the user can do", "only after the user's yes",
+                     "Running its scripts now would fail partway through", "Do not guess the values"]) {
+      assert(v.reason.includes(s), `G2 lacks: ${s}\n${v.reason}`);
+    }
+    return v.reason.split("\n").slice(0, 3).join(" / ");
+  });
+
+  const doc = String(renderDoctorReport(none.config, probeN, null, PKG, {}, join(T, "agentD")));
+  check("A79", "the doctor: every program with state, path, version, source and the skills that need it; the skills waiting; the checklist names each program's keys and guide", () => {
+    assert(/## Programs/.test(doc) && /\| Program \| State \| Path or module \| Version \| Source \| Needed by \|/.test(doc), "no programs table");
+    for (const t of listTools(PKG)) assert(doc.includes(`| \`${t.id}\` ${t.name} |`), `the table lacks ${t.id}`);
+    assert(/\| `ligpargen` LigParGen \| ❌ missing — not set: ligpargen\.container/.test(doc), "ligpargen's row");
+    assert(/## Skills waiting/.test(doc) && /- `forcefield-opls` — waits for [^\n]*ligpargen \(missing\)/.test(doc), "skills waiting");
+    for (const k of ["ligpargen.container", "ligpargen.src_dir", "ligpargen.conda_python", "ligpargen.boss_dir"]) {
+      assert(new RegExp("- \\[ \\] \\*\\*`" + k.replace(".", "\\.") + "`\\*\\* — (LigParGen \\(`ligpargen`\\)|BOSS \\(`boss`\\)) is missing[^\\n]*needed by forcefield-opls").test(doc), `no checklist entry for ${k}`);
+    }
+    assert(doc.includes(`*How to find it:* the LigParGen source folder`) && doc.includes(`\`${join(PKG, "tools", "ligpargen.md")}\`, section Find`), "the checklist entry of ligpargen.src_dir has no hint or guide");
+    assert(/\| `apptainer` Apptainer \|[^\n]*forcefield-opls \(via ligpargen\)/.test(doc), "apptainer's row does not name forcefield-opls via ligpargen");
+    assert(!/Resolved Binaries/.test(doc), "the old binaries table is still there");
+    const ctxBlock = buildContextBlock(none.config, probeN, PKG, none.sourceFile, none.userConfig);
+    assert(/^    forcefield-opls: missing [a-z, ]*ligpargen/m.test(ctxBlock), "the context's NOT ready line does not name the tool ids");
+    assert(ctxBlock.split("\n").length <= LINE_BUDGET, `context: ${ctxBlock.split("\n").length} lines`);
+    return `${listTools(PKG).length} programs in the table; ${(doc.match(/- \[ \]/g) || []).length} checklist entries; the context's NOT ready lines name tool ids`;
+  });
+
+  check("A80", "nothing is started at the session start but PATH lookups and one python per interpreter (find_spec, no import of a package)", () => {
+    const lib = readFileSync(join(PKG, "lib", "status.mjs"), "utf8"), envc = readFileSync(join(PKG, "extension", "env-check.ts"), "utf8");
+    assert(!/child_process/.test(envc), "env-check.ts starts programs itself");
+    const starts = lib.match(/(?<![.\w])(execFile|execFileSync|spawn|spawnSync|exec|execSync)\(/g) ?? [];
+    assert(starts.length === 1 && /execFile\(python, \["-c", FIND_SPEC/.test(lib), `lib/status.mjs starts: ${starts.join(", ")}`);
+    const py = /const FIND_SPEC = \[([\s\S]*?)\]\.join/.exec(lib)[1];
+    assert(/^\s*"import importlib\.util, json, sys",$/m.test(py) && (py.match(/import /g) ?? []).length === 1 && /find_spec\(m\)/.test(py), "the python run imports more than importlib, json, sys");
+    return "one execFile (the find_spec run) in lib/status.mjs, none in env-check.ts; the python imports importlib, json and sys only";
+  });
+
+  check("A81", "node lib/status.mjs write: a shell writes the same file, the profile from the user's file", () => {
+    const agentC = join(T, "agentC"), cfgF = put(join(T, "eff.json"), JSON.stringify({ binaries: { python: "python3" } }));
+    put(join(agentC, "molagent.json"), JSON.stringify({ profile: { work: ["quantum-chemistry"] } }));
+    const r = spawnSync(process.execPath, [join(PKG, "lib", "status.mjs"), "write", "--config", cfgF, "--agent", agentC], { encoding: "utf8", env: { ...process.env, PATH: process.env.PATH } });
+    assert(r.status === 0 && r.stdout.trim() === join(agentC, "molagent", "status.json"), `exit ${r.status}: ${r.stderr}`);
+    const j = JSON.parse(readFileSync(r.stdout.trim(), "utf8"));
+    assert(!checkStatusText(JSON.stringify(j)).length && j.skills.find(s => s.name === "gaussian-sp").loaded && !j.skills.find(s => s.name === "lammps-run").loaded, "loaded wrong");
+    const u = spawnSync(process.execPath, [join(PKG, "lib", "status.mjs"), "write", "--config", cfgF], { encoding: "utf8" });
+    assert(u.status === 2 && /usage/.test(u.stderr), `no --agent: exit ${u.status}`);
+    return "written and valid; gaussian-sp loaded, lammps-run not; usage error without --agent";
+  });
+
+  rmSync(T, { recursive: true, force: true }); rmSync(pkgE, { recursive: true, force: true });
   if (savedCfg === undefined) delete process.env.MOLAGENT_CONFIG; else process.env.MOLAGENT_CONFIG = savedCfg;
 }
 
