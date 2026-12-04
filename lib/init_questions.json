@@ -11,7 +11,9 @@
     "type_module": "Type a module name",
     "type_paths": "Type the paths",
     "now": "now",
-    "default": "default"
+    "default": "default",
+    "dont_know": "I don't know: decide for me",
+    "none_that_i_know": "None that I know of"
   },
   "permissions": [
     {
@@ -75,7 +77,7 @@
       ],
       "writes": "runner.slurm.account",
       "ask": "none_or_several",
-      "asked_when": "on a SLURM site, when no account or two or more were found. One account found is written without a question.",
+      "asked_when": "on a SLURM site, when two or more accounts were found and the scheduler names no default account (sacctmgr DefaultAccount). One account found, or several with a default: written without a question. None found: not asked, unset, /molagent:doctor names it. 'I don't know' writes the most common from job scripts, else leaves unset.",
       "input": "Type the account name, as your job scripts write it after --account."
     },
     {
@@ -95,7 +97,7 @@
       ],
       "writes": "runner.slurm.default_partition",
       "ask": "none_or_several",
-      "asked_when": "on a SLURM site, when no partition or two or more were found; partitions never to use are left out. One partition found is written without a question.",
+      "asked_when": "on a SLURM site, when two or more usable partitions (not avoided) were found and the scheduler's default partition (Default=YES) is not usable. One usable partition, or several with a usable default: written without a question. 'I don't know' writes the most common from job scripts, else leaves unset.",
       "input": "Type the partition name, as your job scripts write it after --partition."
     },
     {
@@ -112,7 +114,7 @@
       ],
       "writes": "runner.slurm.qos",
       "ask": "choice",
-      "asked_when": "on a SLURM site, when the scheduler lets the chosen account use a qos in the chosen partition besides the partition's own, or a job script names a qos, or cluster.partitions marks the partition requires_qos, or molagent.json has one already. Otherwise not asked and not written.",
+      "asked_when": "on a SLURM site, only when the chosen partition requires a qos (cluster.partitions.{partition}.requires_qos = true) and none can be found (not in job scripts, not in the association's qos list). Otherwise: a found qos is written without a question, or left unset (the partition's own qos applies). 'I don't know' writes the most common from job scripts, else leaves unset.",
       "input": "Type the qos name, as your job scripts write it after --qos."
     },
     {
@@ -145,8 +147,8 @@
         "the chosen partition's default time"
       ],
       "writes": "runner.slurm.request_walltime_h",
-      "ask": "always",
-      "asked_when": "on every SLURM site: the time a job may run is a choice, so it is asked even when your job scripts show one time. The hours picked are written as they are, never rounded.",
+      "ask": "never",
+      "asked_when": "not asked. Found from job scripts (the most common --time value), else from the chosen partition's DefaultTime (scontrol show partition), else left unset (lib/molagent_runner.py uses 220 h as fallback, line 58).",
       "input": "Type the hours, such as 24 or 0.5.",
       "input_again": "{typed} is not a number of hours above 0. Type the hours, such as 24 or 0.5."
     },
@@ -163,8 +165,8 @@
         "your share when others are logged in, else all the cores"
       ],
       "writes": "runner.local.ntasks",
-      "ask": "local",
-      "asked_when": "where the jobs run on this machine (no scheduler): a laptop or a workstation.",
+      "ask": "never",
+      "asked_when": "not asked. Where the jobs run on this machine (no scheduler), written as found: the cores usable here (probe.cpu.usable_cores, cgroup limits first). When others are logged in, the share (cores divided by users, at least 1) is used. Left unset if cores unknown (lib/molagent_runner.py uses 4 as fallback, line 66).",
       "input": "Type the number of cores, such as 4."
     },
     {
