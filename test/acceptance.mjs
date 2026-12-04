@@ -1731,6 +1731,21 @@ async function extSession(pkg, agentDir, { argv = null, env = {} } = {}) {
   rmSync(T, { recursive: true, force: true });
 }
 
+// ─────────────────────────────────────────────────────────────────────────────
+// A53 — importing lib/skills_view.mjs never throws, whatever process.argv holds
+// ─────────────────────────────────────────────────────────────────────────────
+check("A53", "lib/skills_view.mjs imports under an unusual process.argv (a missing absolute or relative path, none) and still runs as a command", () => {
+  const url = pathToFileURL(join(PKG, "lib", "skills_view.mjs")).href;
+  const code = `const m = await import(${JSON.stringify(url)}); console.log(typeof m.listSkills);`;
+  for (const extra of [["/nonexistent/pi-binary"], [], ["no-such-relative-path"]]) {
+    const r = spawnSync(process.execPath, ["--input-type=module", "-e", code, ...extra], { encoding: "utf8" });
+    assert(r.status === 0 && r.stdout.trim() === "function", `argv ${JSON.stringify(extra)}: exit ${r.status} ${r.stderr.trim().slice(-200)}`);
+  }
+  const cli = spawnSync(process.execPath, [join(PKG, "lib", "skills_view.mjs"), "list"], { encoding: "utf8" });
+  assert(cli.status === 0 && JSON.parse(cli.stdout).length === skillNames().length, `as a command: exit ${cli.status}`);
+  return `imported with argv[1] a missing absolute path, a missing relative path and absent; as a command it lists ${skillNames().length} skills`;
+});
+
 // ─── report ──────────────────────────────────────────────────────────────────
 console.log("\nmolagent acceptance suite (§6)\n" + "─".repeat(72));
 for (const r of results) {
