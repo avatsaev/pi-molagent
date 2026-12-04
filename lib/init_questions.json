@@ -114,7 +114,7 @@
       ],
       "writes": "runner.slurm.qos",
       "ask": "choice",
-      "asked_when": "on a SLURM site, only when the chosen partition requires a qos (cluster.partitions.{partition}.requires_qos = true) and none can be found (not in job scripts, not in the association's qos list). Otherwise: a found qos is written without a question, or left unset (the partition's own qos applies). 'I don't know' writes the most common from job scripts, else leaves unset.",
+      "asked_when": "on a SLURM site, only when the chosen partition requires a qos (cluster.partitions.{partition}.requires_qos = true) and job scripts give none. Write without asking: only qos from job scripts (the most common --qos value). The association's allowed qos list is never written without a question. Ask: 'I don't know' (leaves unset), the association's qos list, type another, leave unset. Not required and no job scripts: not asked, left unset. Already set: unchanged and not asked.",
       "input": "Type the qos name, as your job scripts write it after --qos."
     },
     {
