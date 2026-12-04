@@ -165,8 +165,8 @@ function checkSlurm(): boolean {
 }
 
 function findAgentsMd(pkgRoot: string): string | null {
-  // The steering/AGENTS.md inside the package
-  const candidate = `${pkgRoot}/steering/AGENTS.md`;
+  // The package's AGENTS.md, the rules context.ts injects into every session
+  const candidate = `${pkgRoot}/AGENTS.md`;
   return existsSync(candidate) ? candidate : null;
 }
 

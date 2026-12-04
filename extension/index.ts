@@ -12,15 +12,14 @@
  *                         effective config to a tempfile, build the skill view
  *                         (MOLAGENT_SKILLS), set env vars.
  * 3. tool_call          — RULE #0 login-node budget (G5) and the G1-G4 guards.
- * 4. before_agent_start — inject a short context header so the LLM knows
- *                         which skills are ready and which slash commands exist;
- *                         also append the MOLAGENT_PROFILE about.md to the system prompt.
+ * 4. before_agent_start — inject the rules (AGENTS.md), the site facts and which
+ *                         skills are ready (context.ts).
  * 5. Commands           — /molagent:doctor, :init, :config, :test, :onboarding
  */
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { isToolCallEventType, getAgentDir } from "@earendil-works/pi-coding-agent";
-import { writeFileSync, mkdtempSync, existsSync, readFileSync } from "node:fs";
+import { writeFileSync, mkdtempSync } from "node:fs";
 import { join }   from "node:path";
 import { tmpdir } from "node:os";
 
@@ -87,7 +86,6 @@ export default function molagentExtension(pi: ExtensionAPI) {
     cfg:         MolagentConfig;
     probe:       EnvironmentProbe;
     sourceFile:  string | null;
-    profileText: string | null;  // content of examples/about.<profile>.md, if any
     userConfig:  Record<string, unknown>;  // what the files set, before the defaults: set values vs defaults
     userFile:    string;                    // the user's file ($MOLAGENT_CONFIG, else <agent folder>/molagent.json)
     files:       Source[];                  // the files read, lowest layer first
@@ -163,30 +161,6 @@ export default function molagentExtension(pi: ExtensionAPI) {
     if (probe.skillsError) tell(ctx, `molagent: ${probe.skillsError}`);
     for (const p of probe.skillsProblems ?? []) tell(ctx, `molagent: skill left out: ${p}`);
 
-    // Handle MOLAGENT_PROFILE: read examples/about.<profile>.md so we can
-    // append it to the system prompt in before_agent_start.
-    // (Pi only auto-loads AGENTS.md / CLAUDE.md from cwd-and-ancestors and the
-    //  global agentDir, so we cannot rely on a symlink under .pi/.)
-    let profileText: string | null = null;
-    if (process.env.MOLAGENT_PROFILE) {
-      try {
-        const profileSrc = join(
-          pkgRoot, "examples",
-          `about.${process.env.MOLAGENT_PROFILE}.md`,
-        );
-        if (existsSync(profileSrc)) {
-          profileText = readFileSync(profileSrc, "utf8").trim();
-        } else {
-          ctx.ui.notify(
-            `molagent: MOLAGENT_PROFILE=${process.env.MOLAGENT_PROFILE} but ${profileSrc} not found.`,
-            "warning",
-          );
-        }
-      } catch {
-        // Non-fatal; profile is a convenience feature
-      }
-    }
-
     // The work profile (/molagent:onboarding), from the user's file only, whatever project files there are.
     const profile = readProfile(agentDir, pkgRoot);
     for (const w of profile.warnings) tell(ctx, w, "warning");
@@ -198,7 +172,7 @@ export default function molagentExtension(pi: ExtensionAPI) {
     } catch { /* the skill list's error is shown above */ }
     if (!profile.profile && ctx.hasUI) ctx.ui.notify("Run /molagent:onboarding to choose the skills for your work.", "info");
 
-    sessionState = { cfg, probe, sourceFile, profileText, userConfig, userFile, files, sources,
+    sessionState = { cfg, probe, sourceFile, userConfig, userFile, files, sources,
                      preflightDone: false, preflightVerdict: null, profile, loaded, notLoaded };
 
     // Footer status
@@ -335,11 +309,11 @@ export default function molagentExtension(pi: ExtensionAPI) {
   });
 
   // ── before_agent_start ────────────────────────────────────────────────────
-  pi.on("before_agent_start", async (event, _ctx) => {
+  pi.on("before_agent_start", async (_event, _ctx) => {
     const state = sessionState;
     if (!state) return;
 
-    const { cfg, probe, profileText, sourceFile, userConfig, loaded, notLoaded, files, sources } = state;
+    const { cfg, probe, sourceFile, userConfig, loaded, notLoaded, files, sources } = state;
 
     // §2 — the rules, the resolved site facts and the ask-don't-guess directive
     // reach the model automatically. Everything a weak model needs in order to
@@ -348,19 +322,12 @@ export default function molagentExtension(pi: ExtensionAPI) {
     const content = buildContextBlock(cfg, probe, pkgRoot, sourceFile, userConfig, _ctx?.cwd, skillsView,
                                       { loaded, notLoaded }, { files, sources });
 
-    // If MOLAGENT_PROFILE loaded a profile, append it to the system prompt
-    // (parallel to AGENTS.md context — pi will not auto-discover .pi/about.md).
-    const systemPrompt = profileText
-      ? `${event.systemPrompt}\n\n--- User profile (MOLAGENT_PROFILE=${process.env.MOLAGENT_PROFILE}) ---\n${profileText}\n--- end profile ---`
-      : undefined;
-
     return {
       message: {
         customType: "molagent-context",
         content,
         display: false,
       },
-      ...(systemPrompt ? { systemPrompt } : {}),
     };
   });
 

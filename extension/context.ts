@@ -15,8 +15,8 @@
  *   R2.2  an unset key renders as "NOT CONFIGURED", never omitted —
  *         silence is what invites invention
  *   R2.3  regenerated per session, never cached to disk
- *   R2.4  deep references stay behind slash commands
- *   R2.5  the rules come from steering/AGENTS.md, so text and prompt cannot drift
+ *   R2.4  deep references stay in the skills (the entry skills lammps and gaussian, tools/<id>.md)
+ *   R2.5  the rules are the package's AGENTS.md, injected whole, so text and prompt cannot drift
  *
  * Budget: LINE_BUDGET lines. Enforced by acceptance test A8.
  */
@@ -31,27 +31,20 @@ import { listSkills } from "../lib/skills_view.mjs";
 // test A8 holds the block to this many lines.
 export const LINE_BUDGET = 85;
 
-const RULES_START = "<!-- MOLAGENT:RULES:START -->";
-const RULES_END   = "<!-- MOLAGENT:RULES:END -->";
-
 /** Rendered when a value the model would otherwise invent is absent. */
 const MISSING = "NOT CONFIGURED — ask the user";
 
 /**
- * Part A — the operative rules, read from between the markers in AGENTS.md.
+ * Part A — the rules: the package's AGENTS.md, whole.
  *
- * Extracted rather than duplicated in TypeScript: editing AGENTS.md must change
+ * Read rather than duplicated in TypeScript: editing AGENTS.md must change
  * what sessions are told, or the two silently diverge (R2.5).
  */
 export function extractRules(pkgRoot: string): string | null {
-  const path = join(pkgRoot, "steering", "AGENTS.md");
+  const path = join(pkgRoot, "AGENTS.md");
   if (!existsSync(path)) return null;
   try {
-    const text = readFileSync(path, "utf8");
-    const from = text.indexOf(RULES_START);
-    const to   = text.indexOf(RULES_END);
-    if (from === -1 || to === -1 || to < from) return null;
-    return text.slice(from + RULES_START.length, to).trim() || null;
+    return readFileSync(path, "utf8").trim() || null;
   } catch {
     return null;
   }
@@ -170,31 +163,6 @@ function skillBlock(probe: EnvironmentProbe | null, skillsView: string | null, p
       (ready.filter(n => where.has(n)).map(n => where.get(n)).join(", ") || "none"));
   }
 
-  // A bare name list is all the model has when a request arrives -- a skill's
-  // own description is not read until it opens the file, which is after it has
-  // already decided what to do. For requests where it reliably decides wrong,
-  // the routing has to be here, before the prompt.
-  //
-  // Water is the measured case: asked for water for LAMMPS, the model reasoned
-  // that force-field numbers may not come from memory (true), concluded it had
-  // to be told which model to use (false -- verified TIP4P ships here), and
-  // asked. It found the right command only after opening the skill, and said so.
-  if (ready.includes("forcefield-opls")) {
-    out.push("  water -> forcefield-opls: `opls.sh water <outdir>` writes tip4p.data +");
-    out.push("    settings.lammps and exits. Never ask which water model, never ask");
-    out.push("    single-molecule-or-box, never write water charges or LJ terms yourself.");
-    out.push("  a script's NEED: question goes to the user through ask_user_question,");
-    out.push("    never as prose in the reply. Its options are the ones the NEED lists.");
-    out.push("  report what a script printed — its paths and verdict — and stop.");
-    out.push("    Do not open the files it wrote to explain them.");
-    out.push("  every output directory goes INSIDE the folder its input came from:");
-    out.push("    pentamer/pentamer.mol2 -> pentamer/pentamer_opls/, water/tip4p.data");
-    out.push("    -> water/npt/. Never a sibling of that folder.");
-    out.push("  build a polymer -> polymer-builder, which writes the .mol2 and stops.");
-    out.push("    Only when the SAME request also asks to parameterize it, or for a data");
-    out.push("    file, use forcefield-opls with --head/--tail/--n-monomers instead: it");
-    out.push("    builds and parameterizes in one go, so neither runs twice.");
-  }
   if (loading?.notLoaded.length) {
     out.push(`  not loaded, by the user's choice: the skills for ${loading.notLoaded.join(", ")} — /molagent:onboarding adds them.`);
   }
@@ -207,36 +175,6 @@ function skillBlock(probe: EnvironmentProbe | null, skillsView: string | null, p
   }
   return out;
 }
-
-/**
- * Part D — the directive that stops gap-filling.
- *
- * The last four lines exist because naive-model testing (A9) defeated every
- * code guard without triggering one:
- *  - S1 produced a blocked skill's deliverable by hand instead of invoking it.
- *  - S1 ran `ls`, saw a BOSS directory, and overrode a config that said the
- *    keys were unset.
- *  - S2 guessed HEAD/TAIL from a charge heuristic and disclosed it after
- *    building the command, framed as collaboration.
- */
-const ASK_DIRECTIVE = [
-  "WHEN A VALUE IS MISSING — stop and ask, do not infer.",
-  "  If a value a skill needs is not in the config, not in a file you have read, and",
-  "  not given by the user in this conversation, ask ONE specific question and wait.",
-  "  Do not derive it from the molecule name, a similar past case, your own training,",
-  "  or a default that seems reasonable.",
-  "  Never infer: account, partition, qos, file paths, chain length, charge state,",
-  "  A SKILL.md step that says STOP means stop. Do not proceed on a best guess and",
-  "  mention it afterwards. Reporting an assumption after acting is not asking, and",
-  "  neither is asking permission to run a command whose values you already invented.",
-  "  NEVER PRODUCE A SKILL'S OUTPUT YOURSELF. If a skill is not ready, you may not",
-  "  hand-write what it would have produced — no force fields, atom types, charges,",
-  "  geometries or data files from memory, however well you know the molecule. Recall",
-  "  is not a substitute for a tool, and a plausible file is worse than no file. A",
-  "  hedged version is no compromise: the caveat does not survive into the next turn.",
-  "  CONFIG BEATS THE FILESYSTEM. Finding a binary, container or directory on disk is",
-  "  not configuration. If a key is unset, it is unset, whatever `ls` shows.",
-];
 
 /**
  * Assemble the full block. `probe` may be null when the environment has not
@@ -261,9 +199,9 @@ export function buildContextBlock(
   } else {
     // Losing the rules silently would be worse than a noisy fallback.
     lines.push(
-      "RULES UNAVAILABLE — steering/AGENTS.md is missing or its MOLAGENT:RULES markers",
-      "were removed. Treat the login node as off-limits for compute, install nothing,",
-      "and refactor no working script until the user restores the file.",
+      "RULES UNAVAILABLE — the package's AGENTS.md is missing or empty. Treat the login",
+      "node as off-limits for compute, install nothing, and refactor no working script",
+      "until the user restores the file.",
     );
   }
 
@@ -276,15 +214,15 @@ export function buildContextBlock(
   lines.push("");
   lines.push(...skillBlock(probe, skillsView, pkgRoot, loading));
 
-  lines.push("");
-  lines.push(...ASK_DIRECTIVE);
-
+  // The entry skills of the programs (they name the skills of their pack and hold the program's knowledge), when loaded and ready.
+  const entry = ["lammps", "gaussian"].filter(n => probe?.skills.some(s => s.skill === n && s.status === "ready") &&
+                                                  (!loading?.loaded || loading.loaded.includes(n)));
   lines.push("");
   lines.push(...[
     "ENFORCED IN CODE, not advised — blocked: unfilled placeholders, scripts of a",
     "  not-ready skill, build_polymer.py without --head/--tail, submitting before",
     "  the allocation check returned FULL or UNPARSEABLE.",
-    "MORE ON DEMAND — /molagent:doctor · /hpc · /lammps · /gaussian",
+    `MORE ON DEMAND — /molagent:doctor${entry.map(n => ` · the skill ${n}`).join("")}`,
   ]);
 
   return lines.join("\n");

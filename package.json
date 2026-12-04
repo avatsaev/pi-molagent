@@ -26,9 +26,6 @@
     "tools/",
     "catalog.json",
     "lib/",
-    "steering/",
-    "prompts/",
-    "agents/",
     "examples/",
     "docs/",
     "README.md",
@@ -39,9 +36,6 @@
   "pi": {
     "extensions": [
       "./extension/index.ts"
-    ],
-    "prompts": [
-      "./prompts"
     ]
   },
   "peerDependencies": {

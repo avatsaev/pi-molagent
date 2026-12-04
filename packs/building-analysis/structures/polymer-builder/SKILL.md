@@ -1,6 +1,6 @@
 ---
 name: polymer-builder
-description: Build the structure of one linear polymer chain of N repeat units from one monomer and the user's HEAD and TAIL atom ids, with the orientation of the units, the torsion at each junction (one value, or random syn and anti for conjugated rings), tacticity at backbone stereocentres and the junction bond length; writes polymer.mol2 with coordinates and bonds and no force field. Use when the user says create a tetramer, build a 5-mer, make a polymer from this monomer, just the structure, or coordinates only. Not for a chain with a force field, ready for LAMMPS (use forcefield-opls).
+description: Build the structure of one linear polymer chain of N repeat units from one monomer and the user's HEAD and TAIL atom ids, with the orientation of the units, the torsion at each junction (one value, or random syn and anti for conjugated rings), tacticity at backbone stereocentres and the junction bond length; writes polymer.mol2 with coordinates and bonds and no force field. Use when the user says create a tetramer, build a 5-mer, make a polymer from this monomer, just the structure, or coordinates only. Not for a request that also asks for a force field or a data file (use forcefield-opls).
 ---
 
 # polymer-builder

@@ -275,15 +275,18 @@ check("A5b", "TIGHT threshold comes from config, not a constant", () => {
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// A6 — no regression for the existing user
+// A6 — no person's profile and no one site's accounts in the examples
 // ─────────────────────────────────────────────────────────────────────────────
-check("A6", "shipped site profile still produces a valid SLURM job script", () => {
-  const site = JSON.parse(readFileSync(join(PKG, "examples", "site.uarizona-puma.json"), "utf8"));
-  assert(site.cluster.accounts.length > 0, "site profile lost its accounts");
-  assert(site.cluster.partitions.high_priority.cpu_limit === 5210, "site profile lost its caps");
-  assert(site.cluster.preflight.allocation_cmd === "va", "site profile lost its preflight command");
-  assert(!JSON.stringify(site).includes("windfall"), "windfall reappeared in the shipped profile");
-  return "accounts, caps and preflight commands preserved; no windfall";
+check("A6", "no example ships one person's profile or one site's accounts; the examples left still parse", () => {
+  // P4a: about.<site>.md (a person's profile, read through MOLAGENT_PROFILE) and the *.uarizona-puma.json
+  // files (one group's accounts and QOS) left the package; site profiles come back as their own layer (PLAN P8).
+  const ex = readdirSync(join(PKG, "examples"));
+  const bad = ex.filter(f => /^about\./.test(f) || /uarizona/.test(f));
+  assert(bad.length === 0, `still shipped: ${bad.join(", ")}`);
+  for (const f of ex.filter(f => /\.json(\.example)?$/.test(f))) JSON.parse(readFileSync(join(PKG, "examples", f), "utf8"));
+  const code = readdirSync(join(PKG, "extension")).map(f => readFileSync(join(PKG, "extension", f), "utf8")).join("\n");
+  assert(!/MOLAGENT_PROFILE|about\.\$\{/.test(code), "the extension still reads a profile from examples/");
+  return `${ex.length} examples (${ex.join(", ")}), each JSON parses; no MOLAGENT_PROFILE in extension/`;
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1417,12 +1420,11 @@ check("A43", "a system's own settings are used without being asked for", () => {
   return "settings beside the data file are picked up; shake, tip4p styles present, nothing asked";
 });
 
-check("A44", "routing that the model gets wrong is in the injected block", () => {
-  // A skill's own description is not read until the model opens the file, which
-  // is after it has decided what to do. Measured: asked for water for LAMMPS, it
-  // reasoned that force-field numbers may not come from memory (true), concluded
-  // it must be told which model (false — verified TIP4P ships here), and asked.
-  // The routing has to sit in the block that arrives before the prompt.
+check("A44", "the block says where a skill lives; single-skill routing is in the skills' descriptions, the general lines in AGENTS.md", () => {
+  // A skill's own description is what the model reads before it decides. Measured: asked for water for LAMMPS, it
+  // reasoned that force-field numbers may not come from memory (true), concluded it must be told which model
+  // (false -- TIP4P ships here), and asked. P4a moved that routing from the injected block into forcefield-opls's
+  // description (check c of arch-p4a: test_folder/arch-p4a/routing.md); the lines for every skill went to AGENTS.md.
   const probe = { skills: [{ skill: "forcefield-opls", status: "ready" },
                            { skill: "lammps-run", status: "ready" }] };
   const block = String(buildContextBlock({}, probe, "/tmp/molagent.json", "", {}, undefined, VIEW));
@@ -1440,23 +1442,21 @@ check("A44", "routing that the model gets wrong is in the injected block", () =>
   assert(new RegExp(`each is ${PKG}/packs/<folder>/SKILL\\.md — read it there, never search for it.*folders: ` +
                     `${under(skillDir("forcefield-opls"))}, ${under(skillDir("lammps-run"))}$`, "m").test(noView),
          "without a view the block does not name each skill's folder");
-  assert(/water -> forcefield-opls/.test(after), "water is not routed in the block");
-  assert(/opls\.sh water/.test(after), "the command is not named");
-  assert(/[Nn]ever ask which water model/.test(after), "the block does not forbid the question");
-  // Both halves, because getting one right by dropping the other is how this
-  // went wrong: routing every polymer to forcefield-opls answered "build a
-  // tetramer" with a force field nobody asked for.
-  assert(/build a polymer -> polymer-builder/.test(after),
-         "a plain build request is not routed to polymer-builder");
-  assert(/SAME request also asks to parameterize it, or for a data/.test(after),
-         "the polymer double-build is not headed off");
-
-  // It must not appear when the skill cannot run — routing to a blocked skill is
-  // worse than none.
-  const none = String(buildContextBlock({}, { skills: [] }, "/tmp/molagent.json", "", {}));
-  assert(!/water -> forcefield-opls/.test(none),
-         "water routing is offered when the skill is not ready");
-  return "water and polymer routing reach the model before the prompt, and only when ready";
+  assert(!/water -> forcefield-opls|build a polymer -> polymer-builder/.test(block), "a single-skill line is still in the block");
+  const desc = n => (readFileSync(join(skillDir(n), "SKILL.md"), "utf8").match(/^description: (.*)$/m) || [])[1] || "";
+  const ffo = desc("forcefield-opls"), pb = desc("polymer-builder");
+  assert(/`opls\.sh water <outdir>` \(TIP4P; ask nothing/.test(ffo), "forcefield-opls does not route water, or invites the question");
+  // Both halves, because getting one right by dropping the other is how this went wrong: routing every polymer to
+  // forcefield-opls answered "build a tetramer" with a force field nobody asked for.
+  assert(/builds the N-mer itself.*no polymer-builder first/.test(ffo) && /Not for a bare polymer structure \(use polymer-builder\)/.test(ffo),
+         "forcefield-opls does not head off the double build");
+  assert(/build a 5-mer/.test(pb) && /Not for a request that also asks for a force field or a data file \(use forcefield-opls\)/.test(pb),
+         "polymer-builder does not hand a force-field request to forcefield-opls");
+  // The lines for every skill reach every session now, ready skill or not.
+  const none = String(buildContextBlock({}, { skills: [] }, PKG, "", {}));
+  for (const re of [/NEED: question goes to the user through ask_user_question/, /Report what a script printed/, /goes INSIDE the folder its input came from/])
+    assert(re.test(none), `not in the block without a ready skill: ${re}`);
+  return "where a skill lives (view and no view); water and polymer routing in the two descriptions; NEED, report and INSIDE lines in every block";
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -2266,9 +2266,9 @@ async function onbRun(pkg, agentDir, answers, { hasUI = true, cwd = pkg, mode = 
       assert(x && !x.includes("--wrap") && /write the command into a job script file/.test(x) && /submit that file \(`sbatch <file>`\)/.test(x), `reason: ${x}`);
     }
     assert(/#SBATCH --account=a, #SBATCH --partition=p, #SBATCH --qos=q/.test(reasons[0]) && /none is set there, so leave those lines out/.test(reasons[4]), "the configured lines");
-    const agents = readFileSync(join(PKG, "steering", "AGENTS.md"), "utf8").split("\n");
-    assert(!/sbatch --wrap` with/.test(agents.join("\n")) && /submitted as `sbatch <file>`, never with `--wrap`/.test(agents[143]), `AGENTS.md line 144: ${agents[143]}`);
-    return `${reasons.length} reasons (fan-out, memory, busy, budget kill; with and without the keys): a job script file, sbatch <file>, no --wrap; AGENTS.md line 144 the same`;
+    const agents = readFileSync(join(PKG, "AGENTS.md"), "utf8");
+    assert(!/--wrap/.test(agents) && /submit it as a SLURM job yourself/.test(agents), "AGENTS.md names --wrap, or lost the rule to submit a stopped command");
+    return `${reasons.length} reasons (fan-out, memory, busy, budget kill; with and without the keys): a job script file, sbatch <file>, no --wrap; AGENTS.md names no --wrap`;
   });
 
   const py = (code, env = {}) => spawnSync("python3", ["-B", "-c", code], { encoding: "utf8", env: { ...process.env, MOLAGENT_PKG_ROOT: PKG, ...env } });
@@ -2312,6 +2312,30 @@ print(json.dumps(m.slurm_defaults())); r.render_slurm(${JSON.stringify(tmpl)}, $
   rmSync(T, { recursive: true, force: true }); rmSync(pkgI, { recursive: true, force: true });
   if (savedCfg === undefined) delete process.env.MOLAGENT_CONFIG; else process.env.MOLAGENT_CONFIG = savedCfg;
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// A72 — the shipped rules: one AGENTS.md at the package root, injected whole
+// ─────────────────────────────────────────────────────────────────────────────
+check("A72", "AGENTS.md at the package root is a real file in five sections, one rule a line, injected whole; steering/, prompts/ and agents/ are gone", () => {
+  const path = join(PKG, "AGENTS.md");
+  assert(existsSync(path) && !lstatSync(path).isSymbolicLink(), "AGENTS.md is missing or a link");
+  const text = readFileSync(path, "utf8");
+  assert(!/<!--|MOLAGENT:RULES/.test(text), "AGENTS.md holds markers or comments");
+  const heads = [...text.matchAll(/^## (.*)$/gm)].map(m => m[1]);
+  assert(JSON.stringify(heads) === JSON.stringify(["Machine", "Jobs", "Programs", "Files", "Reporting"]), `sections: ${heads.join(", ")}`);
+  const body = text.split("\n").filter(l => l.trim() && !/^#{1,2} /.test(l));
+  const loose = body.filter(l => !l.startsWith("- "));
+  assert(loose.length === 0, `lines that are no rule: ${loose.join(" | ")}`);
+  const dup = body.filter((l, i) => body.indexOf(l) !== i);
+  assert(dup.length === 0, `a rule twice: ${dup.join(" | ")}`);
+  const block = String(buildContextBlock({}, { skills: [] }, PKG, "", {}));
+  assert(block.startsWith(text.trim() + "\n"), "the injected block does not start with AGENTS.md, whole");
+  for (const d of ["steering", "prompts", "agents"]) assert(!existsSync(join(PKG, d)), `${d}/ is still there`);
+  const pj = JSON.parse(readFileSync(join(PKG, "package.json"), "utf8"));
+  assert(pj.files.includes("AGENTS.md") && !pj.files.some(f => /^(steering|prompts|agents)\//.test(f)) && !pj.pi.prompts,
+         `package.json: files ${pj.files.join(", ")}; pi ${JSON.stringify(pj.pi)}`);
+  return `${heads.length} sections, ${body.length} rules, ${text.trim().split("\n").length} lines, the block starts with it; no steering/, prompts/, agents/; package.json names AGENTS.md, no prompts`;
+});
 
 // ─── report ──────────────────────────────────────────────────────────────────
 console.log("\nmolagent acceptance suite (§6)\n" + "─".repeat(72));
