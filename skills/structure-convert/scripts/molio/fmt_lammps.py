@@ -95,7 +95,8 @@ def read_data(text, frame=-1, path=None):
         word = cmt.split()[0] if cmt.split() else ""
         named = elements.symbol(word) if word and word.isalpha() and len(word) <= 2 else None
         if not exact:
-            if named:
+            if named and (el is None or abs(elements.MASS.get(named, 0.0) - mass) <= 0.1
+                          or elements.united_atom(mass)):
                 el = named
                 how.append("type %s (mass %g) is %s from its comment" % (t, mass, el))
             elif el and elements.united_atom(mass):

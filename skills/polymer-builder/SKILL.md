@@ -13,7 +13,7 @@ Builds `<outdir>/polymer.mol2`: one chain of N repeat units joined at HEAD and T
 |---|---|---|
 | `<monomer>`: the repeat unit; a `.mol2` needs its `@<TRIPOS>ATOM` and `@<TRIPOS>BOND` sections | file | — |
 | `<monomer_mol2>`: `<monomer>` when it is a `.mol2`, else `<outdir>/monomer.mol2` of step 1 | run | — |
-| `<head>`, `<tail>`: 1-based atom ids of the two polymerization sites, each the terminal H at the site or the heavy atom bonded to it | user | — |
+| `<head>`, `<tail>`: 1-based atom ids of the two polymerization sites, each the terminal H at the site, or the heavy atom bonded to it when that atom has one H | user | — |
 | `<n>`: number of repeat units | user | — |
 | `<regio>`, `<torsion>`, `<pattern>`, `<tacticity>`: step 3 | user | ht, 180°, same, iso |
 | `<bond_length>`: junction bond length in Å | default | 1.48 (sp2–sp2), 1.51 (sp2–sp3), 1.54 (sp3–sp3); asked in step 4 when the junction is not C–C |
@@ -30,9 +30,9 @@ Builds `<outdir>/polymer.mol2`: one chain of N repeat units joined at HEAD and T
 
 2. HEAD and TAIL: use the two ids the user gave in this conversation; otherwise ask, and wait for two integers:
 
-   > I need the two polymerization sites as 1-based atom ids from `<monomer>`. Give HEAD and TAIL as two integers. Each may be the dangling terminal H at the site, or the heavy atom it is bonded to.
+   > I need the two polymerization sites as 1-based atom ids from `<monomer>`. Give HEAD and TAIL as two integers. Each may be the dangling terminal H at the site, or the heavy atom it is bonded to when that atom carries only one H.
 
-   Take them from the user only, not from charges, atom order, bond orders, symmetry, an analysis, the file name or a polymer you recognise: a wrong pair builds with the expected counts and no overlap, and nothing catches it. HEAD and TAIL must differ and lie between 1 and the monomer's atom count; otherwise ask again.
+   An id of a heavy atom with two or three H (a CH2 or CH3 site): ask for the H to replace. Given the heavy atom, the script replaces the H that comes first in Python's set of its bonded atom ids, which need not be the lowest id (`references/details.md`). Take them from the user only, not from charges, atom order, bond orders, symmetry, an analysis, the file name or a polymer you recognise: a wrong pair builds with the expected counts and no overlap, and nothing catches it. HEAD and TAIL must differ and lie between 1 and the monomer's atom count; otherwise ask again.
 3. Set the options from the user's words:
 
    | the user said | option |

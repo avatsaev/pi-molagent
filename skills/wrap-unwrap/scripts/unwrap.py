@@ -7,6 +7,14 @@ from pbc_core import unwrap_atoms, autodetect_bonds, real_coords  # noqa: E402
 import pbc_io  # noqa: E402
 
 
+def outside_conect(f, found):
+    """Of the bonds found from the distances, those of a pdb atom in no CONECT bond: to an atom of its own
+    residue (chain, residue number and name), or to another atom in no CONECT bond."""
+    held = {k for b in f.bonds for k in b}
+    return [(i, j) for i, j in found if (i not in held or j not in held)
+            and ((i not in held and j not in held) or f.residues[i] == f.residues[j])]
+
+
 def main():
     ap = argparse.ArgumentParser(allow_abbrev=False)
     ap.add_argument("input")
@@ -49,8 +57,10 @@ def main():
             bonds = extra_bonds or autodetect_bonds(f.coords, f.elements, box[0], box[1])
         elif fmt == "mol2":
             bonds = extra_bonds if extra_bonds else f.bonds
+        elif f.bonds:
+            bonds = f.bonds + outside_conect(f, autodetect_bonds(f.coords, f.elements, box[0], box[1]))
         else:
-            bonds = f.bonds if f.bonds else (extra_bonds or autodetect_bonds(f.coords, f.elements, box[0], box[1]))
+            bonds = extra_bonds or autodetect_bonds(f.coords, f.elements, box[0], box[1])
         unwrapped = unwrap_atoms(f.coords, box[0], box[1], bonds, strict=strict)
         changes = f.write(args.output, unwrapped, box=box if f.box is None else None)
         tail = f"{fmt}, {len(bonds)} bonds"

@@ -20,7 +20,7 @@
 | mol2 | the SYBYL type (`C.ar` is C); a type that is no element in exact case (GAFF `ca`) gives way to the atom name |
 | pdb, mmcif | the element column; empty: the atom name, with the residue (`CA` in ALA is carbon, in residue CA calcium) |
 | gro | the atom name and residue, as for pdb; the writer renames an atom whose name does not read back as its element |
-| LAMMPS data | the mass in `Masses`: within 0.01 of a standard weight, that element; else the element in the line's comment (`# C`); else the nearest standard weight within 0.1 (`NOTE=`), with a NEED when the mass is that of a united-atom CH2 or CH4 group (14.027 or 16.043, within 0.01); any other mass, `--template` |
+| LAMMPS data | the mass in `Masses`: within 0.01 of a standard weight, that element; else the element in the line's comment (`# C`) when its standard weight is within 0.1 of the mass, when no element's is, or when the mass is that of a united-atom CH2 or CH4 group (14.027 or 16.043, within 0.01): `40.0 # CA` is Ca, `15.035 # C` C, `12.0 # CA` C; else the nearest standard weight within 0.1 (`NOTE=`), with a NEED for a united-atom CH2 or CH4 mass; any other mass, `--template` |
 | LAMMPS dump | the `element` column; else the `mass` column: the nearest standard weight within 0.1, with a NEED for a united-atom CH2 or CH4 mass (as for data), and `X` for any other mass; without both columns, `--template` |
 | xyz, POSCAR | the symbol, or an atomic number; POSCAR without an element line: the comment line |
 
@@ -66,6 +66,7 @@ Several MOLECULE records (mol2), SD records, MODELs (pdb, mmcif), xyz or gro blo
 |---|---|
 | a log of several jobs (Opt Freq, `--Link1--`) | the last frame is the last job's, of the first kind above that the last job prints (the whole log's only when the last job prints none); `--frame <n>` counts the blocks of the kind the whole log prints first |
 | rows of atomic number -2 (the translation vectors of a periodic job) | no atoms: three are the cell, one or two a `NOTE=` (`the 1 translation vectors (1D periodic) are not kept`) |
+| rows of atomic number -1 (the dummy atoms a `Z-Matrix orientation` lists) | `X` atoms, in their place in the table |
 
 | Gaussian input atom line | read as |
 |---|---|

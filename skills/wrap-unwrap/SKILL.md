@@ -46,13 +46,7 @@ Writes `<output>`, the input with every atom folded into the box (wrap) or with 
    python3 $MOLAGENT_PKG_ROOT/skills/wrap-unwrap/scripts/unwrap.py <input> -o <output>
    ```
 
-   Add the box as in step 3. Bonds from another source: add `--bonds <bonds_file>` (Options). For a pdb, count the atoms in no `CONECT` bond (0 for a file without `CONECT`):
-
-   ```bash
-   awk '/^(ATOM|HETATM)/ {a[substr($0, 7, 5) + 0] = 1} /^CONECT/ {p = 0; for (c = 12; c <= 27; c += 5) if (substr($0, c, 5) ~ /[0-9]/) {b[substr($0, c, 5) + 0] = 1; p = 1}; if (p) b[substr($0, 7, 5) + 0] = 1} END {u = 0; for (k in a) if (!(k in b)) u++; print (length(b) ? u : 0)}' <input>
-   ```
-
-   Above 0: tell the user that these atoms get no bonds, so their molecules stay cut, and offer the way in Limits. Compare the printed bond count with the input's: the `<n> bonds` line of a LAMMPS header, the second number on the second line of a mol2's `@<TRIPOS>MOLECULE`. Fewer printed: bonds were dropped; give `--bonds <bonds_file>`. Report `<output>` and the count.
+   Add the box as in step 3. Bonds from another source: add `--bonds <bonds_file>` (Options). Compare the printed bond count with the input's: the `<n> bonds` line of a LAMMPS header, the second number on the second line of a mol2's `@<TRIPOS>MOLECULE`. Fewer printed: bonds were dropped; give `--bonds <bonds_file>`. Report `<output>` and the count.
 
 ## Results
 
@@ -111,5 +105,4 @@ Both keep the atoms in their order with their ids, names, types and charges, the
 | keep molecules that touch next to each other (a stack of chains); each molecule is made whole on its own | — |
 | LAMMPS atom styles other than full | — |
 | change the bonds of a LAMMPS file | its Bonds section |
-| make whole a molecule whose atoms are in no `CONECT` bond of a pdb that has `CONECT` | unwrap a copy without the `CONECT` lines, `grep -v '^CONECT' "<input>" > "<copy>"` with a `<copy>` that ends in `.pdb`: all its bonds then come from the distances, so a water or an ion closer to a molecule than a bond length is bonded to it and written next to it; the output has no `CONECT` |
 | pick, merge or pack molecules | extract-molecules, merge-data, solvent-pack |

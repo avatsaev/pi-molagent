@@ -5,17 +5,12 @@ describe_molecule.py — one-command molecular structure summary.
 Runs auto_detect (rings, ring systems, junctions, sidechains) on a single
 input and emits a clean report.
 
-Polymerization HEAD/TAIL is NOT detected or reported. Those two atom ids come
-from the user, always -- never from analysis of the structure.
-
 Accepts .mol2 or LAMMPS .data/.lmp.
-- mol2 is parsed directly in Python; NO VMD in the loop.
-  This is critical: VMD's topo retypebonds / distance-based bond guessing
-  can add spurious bonds that break sp2/aromaticity detection.
+- mol2: atoms through molio, bonds from its @<TRIPOS>BOND section only.
 - LAMMPS .data / .lmp is parsed via auto_detect's built-in parser.
 
 Usage:
-    describe_molecule.py <input.mol2 | input.data | input.lmp> [--json] [--raw]
+    describe_molecule.py <input.mol2 | input.data | input.lmp> [--json] [--raw] [--max-ring-size N]
 """
 import sys
 import os
@@ -157,11 +152,6 @@ def summarize_result(data, result):
         'heavy_atom_backbone_dihedrals': [list(q) for q in heavy_dihs],
         'n_heavy_atom_backbone_dihedrals': len(heavy_dihs),
     }
-
-
-# Polymerization HEAD/TAIL is deliberately NOT computed or reported here.
-# Those two atom ids come from the user, always. This skill must not produce a
-# value that could be mistaken for an answer.
 
 
 # ============================================================

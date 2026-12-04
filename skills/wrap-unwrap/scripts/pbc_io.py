@@ -1,10 +1,11 @@
 """The structure files wrap.py and unwrap.py read and write, through structure-convert's molio:
 LAMMPS data (atom_style full) with molio.lammps_full; xyz, mol2 and pdb with molio's readers and
 writers. read() gives a Frame: positions, elements, the bonds the file holds (0-based pairs), the
-file's box and, for LAMMPS, image flags. Frame.write() writes the same file with new positions (and
-image flags) in its own format, every other field as read: LAMMPS positions and box with 10
-decimals, xyz positions with 10 decimals and the box as an extended-xyz Lattice, mol2 positions
-with 4 decimals and its MOLECULE header as read, pdb positions with 3 decimals and CRYST1 for the box."""
+file's box, for LAMMPS image flags, and for pdb each atom's residue (chain, number, name).
+Frame.write() writes the same file with new positions (and image flags) in its own format, every
+other field as read: LAMMPS positions and box with 10 decimals, xyz positions with 10 decimals and
+the box as an extended-xyz Lattice, mol2 positions with 4 decimals and its MOLECULE header as read,
+pdb positions with 3 decimals and CRYST1 for the box."""
 import os
 import sys
 from pathlib import Path
@@ -44,6 +45,7 @@ class Frame:
         self.fmt, self.coords, self.elements, self.bonds = fmt, coords, elements, bonds
         self.box, self.flags, self._data, self._text = box, flags, data, text
         self.notes = list(getattr(data, "notes", []) or [])
+        self.residues = None
 
     def write(self, path, coords, flags=None, box=None):
         """The file with `coords` (and LAMMPS image `flags`); `box` (lo, hi) for a format whose box
@@ -97,4 +99,7 @@ def read(path):
         lo = list(s.cell.origin)
         box = (lo, [lo[k] + s.cell.vectors[k][k] for k in range(3)])
     bonds = [(i, j) for i, j, _ in s.bonds] if fmt != "xyz" else []
-    return Frame(fmt, [[a.x, a.y, a.z] for a in s.atoms], [a.el for a in s.atoms], bonds, box, data=s, text=text)
+    f = Frame(fmt, [[a.x, a.y, a.z] for a in s.atoms], [a.el for a in s.atoms], bonds, box, data=s, text=text)
+    if fmt == "pdb":
+        f.residues = [(a.chain, a.resid, a.resname) for a in s.atoms]
+    return f
