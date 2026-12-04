@@ -237,7 +237,7 @@ export async function run({ check, assert, PKG }) {
     const drop = await go("drop", [true]);
     const unknown = await go("unknown", []);
     const backupOf = r => r.r.done.find(d => d.backup)?.backup;
-    check("A125", "after the update: changed own versions are named at the session start and asked by /molagent:update; keep (asked no more), take (mine in the backups, then equal: drop offered), merge without a conflict (both changes, the new file, mine in the backups, the base moved to B)", () => {
+    check("A125", "after the update: changed own versions are named at the session start and asked by /molagent:update; keep (asked no more), take (mine in the backups, then equal: drop offered), merge without a conflict (both changes, the new file, mine in the backups, the base moved to B, no merges folder left)", () => {
       for (const c of ["keep", "take", "merge", "conflict"]) assert(states[c] === "changed" && texts[c].includes("run /molagent:update") && texts[c].includes("alpha"), `${c}: ${states[c]} ${texts[c]}`);
       assert(states.drop === "equal" && states.unknown === "unknown", `drop ${states.drop}, unknown ${states.unknown}`);
       assert(keep.asked.length === 1 && keep.asked[0].options.length === 4 && US.hashFolder(own("keep")) === before.keep &&
@@ -247,7 +247,7 @@ export async function run({ check, assert, PKG }) {
       const t = ownText("merge");
       assert(t.includes("line 9 TWO (B)") && t.includes("line 12 five (mine)") && existsSync(join(own("merge"), "references", "new.md")) &&
              US.hashFolder(backupOf(merge)) === before.merge && US.hashFolder(join(cases.merge, "molagent", "bases", "alpha")) === shippedB &&
-             JSON.parse(read(join(own("merge"), ".molagent-base.json"))).hash === shippedB, `merge: ${t} ${merge.said}`);
+             JSON.parse(read(join(own("merge"), ".molagent-base.json"))).hash === shippedB && !existsSync(join(cases.merge, "molagent", "merges")), `merge: ${t} ${merge.said}`);
       return "keep, take, merge: each as asked";
     });
     check("A126", "merge with a conflict: shown with its file and line, the own version unchanged, the merged files with markers in <agent>/molagent/merges/, asked again; an own version equal to the new shipped one: dropped after a yes (to the backups); one copied by hand: named once, never merged or asked", () => {
