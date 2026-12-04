@@ -229,6 +229,16 @@ try {
     const py = tools.find(x => x.kind === "python-package");
     assert(checkCommand(py, "/x") === py.check, "a python-package check changed");
   });
+  check("tools-9", "importing lib/tools.mjs from a process whose argv[1] is no real file does not throw", () => {
+    const missing = join(tmp, "no-such-dir", "no-such-file.js");
+    const code = `process.argv[1] = ${JSON.stringify(missing)};\n` +
+      `const m = await import(${JSON.stringify("file://" + READER)});\n` +
+      `if (typeof m.listTools !== "function") process.exit(3);\n` +
+      `console.log(m.listTools(${JSON.stringify(PKG)}).length);`;
+    const r = spawnSync(process.execPath, ["--input-type=module", "-e", code, missing], { encoding: "utf8", timeout: 60000 });
+    assert(r.status === 0, `exit ${r.status}: ${(r.stderr ?? "").slice(-400)}`);
+    assert(r.stdout.trim() === String(tools.length), `printed ${r.stdout.trim()}, want ${tools.length}`);
+  });
 } finally {
   rmSync(tmp, { recursive: true, force: true });
 }
