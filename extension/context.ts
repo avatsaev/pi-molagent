@@ -147,11 +147,11 @@ function skillBlock(probe: EnvironmentProbe | null, skillsView: string | null, p
   if (skillsView) {
     out.push(`  each is ${skillsView}/<name-above>/SKILL.md — read it there, never search for it.`);
   } else {
-    // No view: name each ready skill's folder, since <field>/<pack> is not in its name.
-    let dirs = new Map<string, string>();
-    try { dirs = new Map(listSkills(pkgRoot).map(s => [s.name, s.dir])); } catch { /* the error is shown at session start */ }
-    out.push(`  each is <its folder below>/SKILL.md — read it there, never search for it (the skill view could not be made).`);
-    for (const name of ready) if (dirs.has(name)) out.push(`    ${name}: ${dirs.get(name)}`);
+    // No view: name each ready skill's folder under packs/, on one line, since <field>/<pack> is not in its name.
+    let where = new Map<string, string>();
+    try { where = new Map(listSkills(pkgRoot).map(s => [s.name, `${s.field}/${s.pack}/${s.name}`] as [string, string])); } catch { /* the error is shown at session start */ }
+    out.push(`  each is ${pkgRoot}/packs/<folder>/SKILL.md — read it there, never search for it (the skill view could not be made); folders: ` +
+      (ready.filter(n => where.has(n)).map(n => where.get(n)).join(", ") || "none"));
   }
 
   // A bare name list is all the model has when a request arrives -- a skill's

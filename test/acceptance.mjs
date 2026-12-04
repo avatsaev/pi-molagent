@@ -1422,6 +1422,12 @@ check("A44", "routing that the model gets wrong is in the injected block", () =>
   // SKILL.md` to locate it.
   assert(/SKILL\.md — read it there, never search for it/.test(after),
          "the block does not say where a skill lives");
+  // Without a view the block names each ready skill's own folder, on the same line.
+  const noView = String(buildContextBlock({}, probe, PKG, "", {}));
+  const under = d => d.slice(join(PKG, "packs").length + 1);
+  assert(new RegExp(`each is ${PKG}/packs/<folder>/SKILL\\.md — read it there, never search for it.*folders: ` +
+                    `${under(skillDir("forcefield-opls"))}, ${under(skillDir("lammps-run"))}$`, "m").test(noView),
+         "without a view the block does not name each skill's folder");
   assert(/water -> forcefield-opls/.test(after), "water is not routed in the block");
   assert(/opls\.sh water/.test(after), "the command is not named");
   assert(/[Nn]ever ask which water model/.test(after), "the block does not forbid the question");
