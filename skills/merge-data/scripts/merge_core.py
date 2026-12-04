@@ -10,17 +10,22 @@ from pbc_core import wrap_atoms, unwrap_atoms
 CONTACT = 5.0  # A: contacts between molecules counted by lost_contacts
 
 
+def mol_key(a):
+    """The molecule an atom belongs to: its molecule id, or the atom alone (-id) for molecule id 0."""
+    return a["mol"] or -a["id"]
+
 
 def canonicalize(d):
-    """Renumber atoms 1..N, mols 1..M, types 1..T in input order. In-place modification of dict."""
+    """Renumber atoms 1..N, mols 1..M (molecule id 0 stays 0), types 1..T in input order. In-place modification
+    of dict."""
     # Atom IDs in Atoms-section order
     old2new_atom = {}
     for new_id, a in enumerate(d["atoms"], start=1):
         old2new_atom[a["id"]] = new_id
 
-    # Mol IDs: first-appearance order, mol 0 gets remapped to its own slot
+    # Mol IDs: first-appearance order; molecule id 0 (no molecule, as LAMMPS reads it) stays 0
     mol_order = []
-    seen_mol = {}
+    seen_mol = {0: 0}
     for a in d["atoms"]:
         if a["mol"] not in seen_mol:
             seen_mol[a["mol"]] = len(mol_order) + 1
@@ -99,10 +104,8 @@ def canonicalize(d):
 def wrap_pre_pass(d, target_lo=None, target_hi=None):
     """Wrap atoms in d into target box (if any are outside). Accumulate image flags.
     Unwrapping uses d's own box (because input flags reference it). Wrapping uses
-    target box (defaults to d's box if not given). Critical for merge: after the
-    merged box is decided, atoms must be wrapped into THAT box so image flags
-    are consistent with the merged box's dimensions — otherwise LAMMPS will
-    report 'bond atom missing in image check'."""
+    target box (defaults to d's box if not given): the merged box, so that the
+    image flags count the merged box's lengths."""
     src_lo = d["box_lo"]; src_hi = d["box_hi"]
     if target_lo is None: target_lo = src_lo
     if target_hi is None: target_hi = src_hi
@@ -314,7 +317,7 @@ def merge(A, B, overlap_cutoff=3.0, box_lo=None, box_hi=None, wrap=True):
                 + ". Wrapping into it would put atoms on top of each other.")
 
     # Stage 4: wrap both into the MERGED box (target_lo/hi); image flags now
-    # reference the merged box dimensions so LAMMPS bond-image checks pass.
+    # reference the merged box dimensions.
     if wrap:
         moved_A = wrap_pre_pass(A, target_lo=box_lo, target_hi=box_hi)
         moved_B = wrap_pre_pass(B, target_lo=box_lo, target_hi=box_hi)
@@ -328,15 +331,15 @@ def merge(A, B, overlap_cutoff=3.0, box_lo=None, box_hi=None, wrap=True):
             X["_src"] = ([[a["x"], a["y"], a["z"]] for a in X["atoms"]], list(X["box_lo"]), list(X["box_hi"])) \
                 if longer else None
 
-    # Stage 5: overlap check (B mols within cutoff of A atoms)
+    # Stage 5: overlap check (B mols within cutoff of A atoms); an atom with molecule id 0 is a molecule of its own
     A_coords = [[a["x"], a["y"], a["z"]] for a in A["atoms"]]
     B_coords = [[a["x"], a["y"], a["z"]] for a in B["atoms"]]
-    B_mols = [a["mol"] for a in B["atoms"]]
+    B_mols = [mol_key(a) for a in B["atoms"]]
     to_delete = cell_overlap_check(A_coords, B_coords, B_mols, box_lo, box_hi, overlap_cutoff)
     print(f"  overlap check: {len(to_delete)} B mol(s) to delete", flush=True)
 
     # Filter B atoms by surviving mol
-    B_kept_atoms = [a for a in B["atoms"] if a["mol"] not in to_delete]
+    B_kept_atoms = [a for a in B["atoms"] if mol_key(a) not in to_delete]
     B_kept_index = [a["id"] - 1 for a in B_kept_atoms]  # positions in B's Atoms section (ids are 1..N there)
     # contacts between molecules lost in a target box longer than an input's own: A whole, B's kept molecules
     contacts = {}
@@ -347,7 +350,7 @@ def merge(A, B, overlap_cutoff=3.0, box_lo=None, box_hi=None, wrap=True):
             contacts[tag] = None
             continue
         xyz = src[0] if keep is None else [src[0][k] for k in keep]
-        contacts[tag] = lost_contacts(xyz, [a["mol"] for a in atoms], src[1], src[2],
+        contacts[tag] = lost_contacts(xyz, [mol_key(a) for a in atoms], src[1], src[2],
                                       [[a["x"], a["y"], a["z"]] for a in atoms], box_lo, box_hi)
     B_kept_atom_ids = {a["id"] for a in B_kept_atoms}
     B["atoms"] = B_kept_atoms
@@ -369,7 +372,7 @@ def merge(A, B, overlap_cutoff=3.0, box_lo=None, box_hi=None, wrap=True):
     T_A_imp = A["n_improper_types"]
 
     # Re-compact B mol IDs to 1..M_B_kept first
-    B_mol_remap = {}
+    B_mol_remap = {0: 0}
     new_mol_idx = 0
     for a in B["atoms"]:
         if a["mol"] not in B_mol_remap:
@@ -408,7 +411,7 @@ def merge(A, B, overlap_cutoff=3.0, box_lo=None, box_hi=None, wrap=True):
     for a in B["atoms"]:
         a2 = dict(a)
         a2["id"] = a["id"] + N_A
-        a2["mol"] = a["mol"] + M_A
+        a2["mol"] = a["mol"] + M_A if a["mol"] else 0
         a2["type"] = a["type"] + T_A_atom
         merged["atoms"].append(a2)
 
