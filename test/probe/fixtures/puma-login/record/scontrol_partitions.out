@@ -1,0 +1,6 @@
+PartitionName=windfall Default=NO QoS=part_qos_windfall DefaultTime=4-00:00:00 MaxTime=UNLIMITED State=UP TotalCPUs=32352 TotalNodes=337 DefMemPerCPU=5120 MaxMemPerNode=UNLIMITED
+PartitionName=gpu_windfall Default=YES QoS=part_qos_windfall DefaultTime=4-00:00:00 MaxTime=UNLIMITED State=UP TotalCPUs=1440 TotalNodes=15 DefMemPerCPU=5120 MaxMemPerNode=UNLIMITED
+PartitionName=standard Default=NO QoS=part_qos_standard DefaultTime=4-00:00:00 MaxTime=UNLIMITED State=UP TotalCPUs=19872 TotalNodes=207 DefMemPerCPU=5120 MaxMemPerNode=UNLIMITED
+PartitionName=gpu_standard Default=NO QoS=part_qos_standard DefaultTime=4-00:00:00 MaxTime=UNLIMITED State=UP TotalCPUs=864 TotalNodes=9 DefMemPerCPU=5120 MaxMemPerNode=UNLIMITED
+PartitionName=high_priority Default=NO QoS=part_qos_hipri DefaultTime=4-00:00:00 MaxTime=UNLIMITED State=UP TotalCPUs=32352 TotalNodes=337 DefMemPerCPU=5120 MaxMemPerNode=UNLIMITED
+PartitionName=gpu_high_priority Default=NO QoS=part_qos_hipri DefaultTime=4-00:00:00 MaxTime=UNLIMITED State=UP TotalCPUs=1440 TotalNodes=15 DefMemPerCPU=5120 MaxMemPerNode=UNLIMITED

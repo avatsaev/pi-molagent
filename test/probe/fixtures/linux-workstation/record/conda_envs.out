@@ -1,0 +1,7 @@
+{
+ "envs": [
+  "/home/user1/miniforge3",
+  "/home/user1/miniforge3/envs/chem"
+ ],
+ "root_prefix": "/home/user1/miniforge3"
+}

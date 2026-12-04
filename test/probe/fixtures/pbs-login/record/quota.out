@@ -1,0 +1,4 @@
+Disk quotas for user user1 (uid 1001): 
+     Filesystem   space   quota   limit   grace   files   quota   limit   grace
+nfs01:/export/home
+                 12345M  51200M  56320M           98765       0       0        

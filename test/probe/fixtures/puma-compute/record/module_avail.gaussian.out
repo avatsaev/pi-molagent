@@ -1,0 +1,3 @@
+echo '/opt/ohpc/pub/modulefiles:';
+echo 'gaussian/g16C.02';
+echo 'gaussian/g16';

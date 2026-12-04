@@ -1,0 +1,190 @@
+{
+  "probe": 1,
+  "time": "2026-12-04T12:00:00Z",
+  "host": {
+    "short": "ws01",
+    "full": "ws01.lab.example.org",
+    "source": "hostname -f"
+  },
+  "os": {
+    "system": "Linux",
+    "release": "6.8.0-49-generic",
+    "distribution": "Ubuntu 24.04.1 LTS",
+    "machine": "x86_64",
+    "source": "platform, /etc/os-release"
+  },
+  "cpu": {
+    "logical_cores": 16,
+    "usable_cores": 16,
+    "model": "13th Gen Intel(R) Core(TM) i7-13700",
+    "source": "os.cpu_count(), os.sched_getaffinity(0), /proc/cpuinfo"
+  },
+  "memory_mb": {
+    "value": 64000,
+    "source": "/proc/meminfo MemTotal"
+  },
+  "gpus": {
+    "value": [
+      {
+        "name": "NVIDIA GeForce RTX 4090",
+        "memory_mb": 24564
+      }
+    ],
+    "note": null,
+    "source": "nvidia-smi --query-gpu=name,memory.total --format=csv,noheader,nounits"
+  },
+  "users_logged_in": {
+    "value": 2,
+    "source": "who"
+  },
+  "job": {
+    "kind": null,
+    "id": null,
+    "cores": null,
+    "memory_mb": null,
+    "source": "environment: no job variable (SLURM_JOB_ID, PBS_JOBID, LSB_JOBID, JOB_ID, _CONDOR_JOB_AD, FLUX_JOB_ID, PJM_JOBID)"
+  },
+  "node_role": {
+    "value": "standalone",
+    "evidence": "no scheduler command and no job",
+    "source": "PATH, environment"
+  },
+  "limits": {
+    "cgroup": {
+      "version": 2,
+      "own": {
+        "path": "/user.slice/user-1000.slice/session-3.scope",
+        "cpu_cores": "unlimited",
+        "memory_mb": "unlimited"
+      },
+      "user_slice": {
+        "path": "/user.slice/user-1000.slice",
+        "cpu_cores": "unlimited",
+        "memory_mb": "unlimited"
+      },
+      "effective": {
+        "cpu_cores": "unlimited",
+        "cpu_from": null,
+        "memory_mb": "unlimited",
+        "memory_from": null
+      }
+    },
+    "rlimit_cpu_s": {
+      "soft": "unlimited",
+      "hard": "unlimited"
+    },
+    "rlimit_as_mb": {
+      "soft": "unlimited",
+      "hard": "unlimited"
+    },
+    "source": "/proc/self/cgroup, /sys/fs/cgroup, resource.getrlimit"
+  },
+  "scheduler": {
+    "kind": "none",
+    "also_found": [],
+    "commands": {},
+    "compat_commands": [],
+    "submit": null,
+    "cluster": null,
+    "version": null,
+    "slurm": null,
+    "source": "PATH"
+  },
+  "modules": {
+    "system": "none",
+    "command": null,
+    "set_up": false,
+    "found": {},
+    "evidence": "no LMOD_CMD, no MODULESHOME, none of the usual files",
+    "source": "environment (LMOD_CMD, MODULESHOME), /usr/share/lmod/lmod/libexec/lmod, /opt/apps/lmod/lmod/libexec/lmod, /usr/share/Modules/libexec/modulecmd.tcl, /usr/share/modules/libexec/modulecmd.tcl, /etc/profile.d/lmod.sh, /etc/profile.d/z00_lmod.sh, /etc/profile.d/modules.sh"
+  },
+  "conda": {
+    "executables": [
+      {
+        "path": "/home/user1/miniforge3/bin/conda",
+        "kind": "conda"
+      },
+      {
+        "path": "/home/user1/miniforge3/bin/mamba",
+        "kind": "mamba"
+      }
+    ],
+    "environments": [
+      {
+        "name": "base",
+        "path": "/home/user1/miniforge3"
+      },
+      {
+        "name": "chem",
+        "path": "/home/user1/miniforge3/envs/chem"
+      }
+    ],
+    "source": "PATH, CONDA_EXE, ~/{miniconda3,anaconda3,miniforge3,mambaforge}/bin; /home/user1/miniforge3/bin/conda env list --json"
+  },
+  "containers": {
+    "found": [
+      {
+        "name": "docker",
+        "path": "/usr/bin/docker",
+        "version": "27.3.1"
+      }
+    ],
+    "looked_for": [
+      "apptainer",
+      "singularity",
+      "docker",
+      "podman",
+      "shifter",
+      "sarus",
+      "ch-run",
+      "enroot"
+    ],
+    "source": "PATH; <name> --version"
+  },
+  "storage": {
+    "home": {
+      "path": "/home/user1",
+      "free_gb": 384.0
+    },
+    "scratch": null,
+    "tmpdir": null,
+    "tmp": {
+      "path": "/tmp",
+      "free_gb": 384.0
+    },
+    "quota": null,
+    "source": "os.statvfs; GB = 2^30 bytes; quota not found"
+  },
+  "python": {
+    "this": {
+      "path": "/usr/bin/python3",
+      "version": "3.12.3"
+    },
+    "path_python3": {
+      "path": "/usr/bin/python3",
+      "version": "3.12.3"
+    },
+    "source": "sys.executable; PATH"
+  },
+  "ssh_hosts": {
+    "value": [
+      "host1",
+      "host2",
+      "host3"
+    ],
+    "source": "/home/user1/.ssh/config"
+  },
+  "internet": {
+    "checked": false,
+    "source": "not asked (--net)"
+  },
+  "timing": {
+    "seconds": 1.62,
+    "commands": 6,
+    "slowest": {
+      "command": "/home/user1/miniforge3/bin/conda env list --json",
+      "seconds": 0.9
+    }
+  },
+  "errors": []
+}

@@ -1,0 +1,175 @@
+{
+  "probe": 1,
+  "time": "2026-12-04T12:00:00Z",
+  "host": {
+    "short": "laptop1",
+    "full": "laptop1.local",
+    "source": "hostname -f"
+  },
+  "os": {
+    "system": "Darwin",
+    "release": "23.4.0",
+    "distribution": "macOS 14.4.1",
+    "machine": "arm64",
+    "source": "platform, sw_vers"
+  },
+  "cpu": {
+    "logical_cores": 12,
+    "usable_cores": null,
+    "model": "Apple M2 Pro",
+    "source": "os.cpu_count(), sysctl hw.logicalcpu hw.memsize machdep.cpu.brand_string"
+  },
+  "memory_mb": {
+    "value": 32768,
+    "source": "sysctl hw.memsize"
+  },
+  "gpus": {
+    "value": [],
+    "note": "nvidia-smi not found",
+    "source": "PATH"
+  },
+  "users_logged_in": {
+    "value": 1,
+    "source": "who"
+  },
+  "job": {
+    "kind": null,
+    "id": null,
+    "cores": null,
+    "memory_mb": null,
+    "source": "environment: no job variable (SLURM_JOB_ID, PBS_JOBID, LSB_JOBID, JOB_ID, _CONDOR_JOB_AD, FLUX_JOB_ID, PJM_JOBID)"
+  },
+  "node_role": {
+    "value": "standalone",
+    "evidence": "no scheduler command and no job",
+    "source": "PATH, environment"
+  },
+  "limits": {
+    "cgroup": null,
+    "rlimit_cpu_s": {
+      "soft": "unlimited",
+      "hard": "unlimited"
+    },
+    "rlimit_as_mb": {
+      "soft": "unlimited",
+      "hard": "unlimited"
+    },
+    "source": "resource.getrlimit"
+  },
+  "scheduler": {
+    "kind": "none",
+    "also_found": [],
+    "commands": {},
+    "compat_commands": [],
+    "submit": null,
+    "cluster": null,
+    "version": null,
+    "slurm": null,
+    "source": "PATH"
+  },
+  "modules": {
+    "system": "none",
+    "command": null,
+    "set_up": false,
+    "found": {},
+    "evidence": "no LMOD_CMD, no MODULESHOME, none of the usual files",
+    "source": "environment (LMOD_CMD, MODULESHOME), /usr/share/lmod/lmod/libexec/lmod, /opt/apps/lmod/lmod/libexec/lmod, /usr/share/Modules/libexec/modulecmd.tcl, /usr/share/modules/libexec/modulecmd.tcl, /etc/profile.d/lmod.sh, /etc/profile.d/z00_lmod.sh, /etc/profile.d/modules.sh"
+  },
+  "conda": {
+    "executables": [
+      {
+        "path": "/Users/user1/miniforge3/bin/conda",
+        "kind": "conda"
+      },
+      {
+        "path": "/Users/user1/miniforge3/bin/mamba",
+        "kind": "mamba"
+      }
+    ],
+    "environments": [
+      {
+        "name": "base",
+        "path": "/Users/user1/miniforge3"
+      },
+      {
+        "name": "rdkit",
+        "path": "/Users/user1/miniforge3/envs/rdkit"
+      }
+    ],
+    "source": "PATH, CONDA_EXE, ~/{miniconda3,anaconda3,miniforge3,mambaforge}/bin; /Users/user1/miniforge3/bin/conda env list --json"
+  },
+  "containers": {
+    "found": [
+      {
+        "name": "docker",
+        "path": "/usr/local/bin/docker",
+        "version": "26.1.1"
+      }
+    ],
+    "looked_for": [
+      "apptainer",
+      "singularity",
+      "docker",
+      "podman",
+      "shifter",
+      "sarus",
+      "ch-run",
+      "enroot"
+    ],
+    "source": "PATH; <name> --version"
+  },
+  "storage": {
+    "home": {
+      "path": "/Users/user1",
+      "free_gb": 200.0
+    },
+    "scratch": null,
+    "tmpdir": {
+      "path": "/var/folders/7x/k2m9q1d50000gn/T/",
+      "free_gb": 200.0
+    },
+    "tmp": {
+      "path": "/tmp",
+      "free_gb": 200.0
+    },
+    "quota": null,
+    "source": "os.statvfs; GB = 2^30 bytes; quota not found"
+  },
+  "python": {
+    "this": {
+      "path": "/usr/bin/python3",
+      "version": "3.9.6"
+    },
+    "path_python3": {
+      "path": "/usr/bin/python3",
+      "version": "3.9.6"
+    },
+    "source": "sys.executable; PATH"
+  },
+  "ssh_hosts": {
+    "value": [
+      "host1",
+      "host2"
+    ],
+    "source": "/Users/user1/.ssh/config"
+  },
+  "internet": {
+    "checked": false,
+    "source": "not asked (--net)"
+  },
+  "timing": {
+    "seconds": 1.9,
+    "commands": 7,
+    "slowest": {
+      "command": "/Users/user1/miniforge3/bin/conda env list --json",
+      "seconds": 1.1
+    }
+  },
+  "errors": [
+    {
+      "fact": "cpu.usable_cores",
+      "source": "os.sched_getaffinity",
+      "error": "not available on Darwin"
+    }
+  ]
+}

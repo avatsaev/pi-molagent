@@ -1,0 +1,1 @@
+Recorded on puma's login node (junonia) on 2026-12-04 with python3 lib/probe.py --json --net --record; then the user name, the account names (also inside qos names), the home path, one project folder and the user id were replaced everywhere by user1, account1-account5, /home/user1, /xdisk/user1/project1 and 1001 (the site-wide account windfall is also a partition name and stays).

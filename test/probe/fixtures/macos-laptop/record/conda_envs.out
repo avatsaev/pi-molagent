@@ -1,0 +1,7 @@
+{
+ "envs": [
+  "/Users/user1/miniforge3",
+  "/Users/user1/miniforge3/envs/rdkit"
+ ],
+ "root_prefix": "/Users/user1/miniforge3"
+}

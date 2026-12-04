@@ -1,0 +1,10 @@
+processor	: 0
+vendor_id	: GenuineIntel
+cpu family	: 6
+model		: 183
+model name	: 13th Gen Intel(R) Core(TM) i7-13700
+stepping	: 1
+cpu MHz		: 2100.000
+cache size	: 30720 KB
+siblings	: 16
+cpu cores	: 16

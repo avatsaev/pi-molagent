@@ -1,0 +1,618 @@
+{
+ "probe_record": 1,
+ "items": {
+  "options": {
+   "kind": "value",
+   "value": {
+    "modules": [
+     "lammps",
+     "gaussian"
+    ],
+    "net": false
+   }
+  },
+  "time": {
+   "kind": "value",
+   "value": "2026-12-04T11:30:51Z"
+  },
+  "platform": {
+   "kind": "value",
+   "value": {
+    "system": "Linux",
+    "release": "5.14.0-687.59.1.el9_8.x86_64",
+    "machine": "x86_64",
+    "hostname": "r2u04n2.puma.hpc.arizona.edu"
+   }
+  },
+  "env": {
+   "kind": "value",
+   "value": {
+    "HOME": "/home/user1",
+    "TMPDIR": "/tmp",
+    "CONDA_EXE": "/home/user1/miniconda3/bin/conda",
+    "LMOD_CMD": "/opt/ohpc/admin/lmod/lmod/libexec/lmod",
+    "MODULESHOME": "/opt/ohpc/admin/lmod/lmod",
+    "SLURM_JOB_ID": "24950174",
+    "SLURM_CPUS_ON_NODE": "1",
+    "SLURM_MEM_PER_CPU": "1024"
+   }
+  },
+  "home": {
+   "kind": "value",
+   "value": "/home/user1"
+  },
+  "user": {
+   "kind": "value",
+   "value": "user1"
+  },
+  "which": {
+   "kind": "value",
+   "value": {
+    "sbatch": "/usr/bin/sbatch",
+    "sinfo": "/usr/bin/sinfo",
+    "scontrol": "/usr/bin/scontrol",
+    "sacctmgr": "/usr/bin/sacctmgr",
+    "squeue": "/usr/bin/squeue",
+    "qsub": null,
+    "qstat": null,
+    "pbsnodes": null,
+    "qmgr": null,
+    "qconf": null,
+    "qhost": null,
+    "bsub": null,
+    "bqueues": null,
+    "lsid": null,
+    "condor_submit": null,
+    "condor_q": null,
+    "condor_version": null,
+    "flux": null,
+    "pjsub": null,
+    "apptainer": "/usr/bin/apptainer",
+    "singularity": "/usr/bin/singularity",
+    "docker": null,
+    "podman": "/usr/bin/podman",
+    "shifter": null,
+    "sarus": null,
+    "ch-run": null,
+    "enroot": null,
+    "hostname": "/usr/bin/hostname",
+    "who": "/usr/bin/who",
+    "quota": "/usr/bin/quota",
+    "nvidia-smi": "/usr/bin/nvidia-smi",
+    "sw_vers": null,
+    "sysctl": "/usr/sbin/sysctl",
+    "python3": "/home/user1/miniconda3/bin/python3",
+    "conda": "/home/user1/miniconda3/bin/conda",
+    "mamba": null
+   }
+  },
+  "hostname_f": {
+   "kind": "cmd",
+   "argv": [
+    "hostname",
+    "-f"
+   ],
+   "rc": 0,
+   "error": null,
+   "seconds": 0.004,
+   "out": "hostname_f.out",
+   "err": null,
+   "filtered": null
+  },
+  "os_release": {
+   "kind": "file",
+   "path": "/etc/os-release",
+   "error": null,
+   "data": "os_release.txt",
+   "filtered": null
+  },
+  "cpu_count": {
+   "kind": "value",
+   "value": {
+    "logical": 96,
+    "affinity": 1
+   }
+  },
+  "cpuinfo": {
+   "kind": "file",
+   "path": "/proc/cpuinfo",
+   "error": null,
+   "data": "cpuinfo.txt",
+   "filtered": "first processor block"
+  },
+  "meminfo": {
+   "kind": "file",
+   "path": "/proc/meminfo",
+   "error": null,
+   "data": "meminfo.txt",
+   "filtered": null
+  },
+  "nvidia_smi": {
+   "kind": "cmd",
+   "argv": [
+    "nvidia-smi",
+    "--query-gpu=name,memory.total",
+    "--format=csv,noheader,nounits"
+   ],
+   "rc": 9,
+   "error": null,
+   "seconds": 0.021,
+   "out": "nvidia_smi.out",
+   "err": null,
+   "filtered": null
+  },
+  "who": {
+   "kind": "cmd",
+   "argv": [
+    "who"
+   ],
+   "rc": 0,
+   "error": null,
+   "seconds": 0.004,
+   "out": null,
+   "err": null,
+   "filtered": "user names replaced by u1, u2, ...; the rest of each line dropped"
+  },
+  "exe.sbatch": {
+   "kind": "value",
+   "value": {
+    "path": "/usr/bin/sbatch",
+    "link": null,
+    "real": "/usr/bin/sbatch",
+    "type": "binary",
+    "interpreter": null,
+    "mentions_slurm": false,
+    "error": null
+   }
+  },
+  "exe.sinfo": {
+   "kind": "value",
+   "value": {
+    "path": "/usr/bin/sinfo",
+    "link": null,
+    "real": "/usr/bin/sinfo",
+    "type": "binary",
+    "interpreter": null,
+    "mentions_slurm": false,
+    "error": null
+   }
+  },
+  "exe.scontrol": {
+   "kind": "value",
+   "value": {
+    "path": "/usr/bin/scontrol",
+    "link": null,
+    "real": "/usr/bin/scontrol",
+    "type": "binary",
+    "interpreter": null,
+    "mentions_slurm": false,
+    "error": null
+   }
+  },
+  "exe.sacctmgr": {
+   "kind": "value",
+   "value": {
+    "path": "/usr/bin/sacctmgr",
+    "link": null,
+    "real": "/usr/bin/sacctmgr",
+    "type": "binary",
+    "interpreter": null,
+    "mentions_slurm": false,
+    "error": null
+   }
+  },
+  "exe.squeue": {
+   "kind": "value",
+   "value": {
+    "path": "/usr/bin/squeue",
+    "link": null,
+    "real": "/usr/bin/squeue",
+    "type": "binary",
+    "interpreter": null,
+    "mentions_slurm": false,
+    "error": null
+   }
+  },
+  "scontrol_config": {
+   "kind": "cmd",
+   "argv": [
+    "scontrol",
+    "show",
+    "config"
+   ],
+   "rc": 0,
+   "error": null,
+   "seconds": 0.064,
+   "out": "scontrol_config.out",
+   "err": null,
+   "filtered": "ClusterName and SLURM_VERSION lines only"
+  },
+  "sacctmgr_assoc": {
+   "kind": "cmd",
+   "argv": [
+    "sacctmgr",
+    "-nP",
+    "show",
+    "associations",
+    "user=user1",
+    "format=Cluster,Account,Partition,QOS"
+   ],
+   "rc": 0,
+   "error": null,
+   "seconds": 0.045,
+   "out": "sacctmgr_assoc.out",
+   "err": null,
+   "filtered": null
+  },
+  "sacctmgr_user": {
+   "kind": "cmd",
+   "argv": [
+    "sacctmgr",
+    "-nP",
+    "show",
+    "user",
+    "user1",
+    "format=DefaultAccount"
+   ],
+   "rc": 0,
+   "error": null,
+   "seconds": 0.039,
+   "out": "sacctmgr_user.out",
+   "err": null,
+   "filtered": null
+  },
+  "scontrol_partitions": {
+   "kind": "cmd",
+   "argv": [
+    "scontrol",
+    "-o",
+    "show",
+    "partition"
+   ],
+   "rc": 0,
+   "error": null,
+   "seconds": 0.036,
+   "out": "scontrol_partitions.out",
+   "err": null,
+   "filtered": "fields PartitionName,Default,State,MaxTime,DefaultTime,QoS,DefMemPerCPU,DefMemPerNode,MaxMemPerNode,TotalNodes,TotalCPUs"
+  },
+  "sinfo_nodes": {
+   "kind": "cmd",
+   "argv": [
+    "sinfo",
+    "-h",
+    "-e",
+    "-o",
+    "%R|%c|%m|%G|%D"
+   ],
+   "rc": 0,
+   "error": null,
+   "seconds": 0.067,
+   "out": "sinfo_nodes.out",
+   "err": null,
+   "filtered": null
+  },
+  "sacctmgr_qos": {
+   "kind": "cmd",
+   "argv": [
+    "sacctmgr",
+    "-nP",
+    "show",
+    "qos",
+    "where",
+    "name=part_qos_hipri,part_qos_standard,part_qos_windfall,qual_qos_account1,user_qos_account1",
+    "format=Name,MaxWall,GrpTRES,MaxTRESPU,MaxJobsPU"
+   ],
+   "rc": 0,
+   "error": null,
+   "seconds": 0.037,
+   "out": "sacctmgr_qos.out",
+   "err": null,
+   "filtered": null
+  },
+  "proc_self_cgroup": {
+   "kind": "file",
+   "path": "/proc/self/cgroup",
+   "error": null,
+   "data": "proc_self_cgroup.txt",
+   "filtered": null
+  },
+  "cgroup2_controllers": {
+   "kind": "file",
+   "path": "/sys/fs/cgroup/cgroup.controllers",
+   "error": null,
+   "data": "cgroup2_controllers.txt",
+   "filtered": null
+  },
+  "cg2.cpu.0": {
+   "kind": "file",
+   "path": "/sys/fs/cgroup/system.slice/slurmstepd.scope/job_24950174/step_batch/user/task_0/cpu.max",
+   "error": null,
+   "data": "cg2.cpu.0.txt",
+   "filtered": null
+  },
+  "cg2.cpu.1": {
+   "kind": "file",
+   "path": "/sys/fs/cgroup/system.slice/slurmstepd.scope/job_24950174/step_batch/user/cpu.max",
+   "error": null,
+   "data": "cg2.cpu.1.txt",
+   "filtered": null
+  },
+  "cg2.cpu.2": {
+   "kind": "file",
+   "path": "/sys/fs/cgroup/system.slice/slurmstepd.scope/job_24950174/step_batch/cpu.max",
+   "error": null,
+   "data": "cg2.cpu.2.txt",
+   "filtered": null
+  },
+  "cg2.cpu.3": {
+   "kind": "file",
+   "path": "/sys/fs/cgroup/system.slice/slurmstepd.scope/job_24950174/cpu.max",
+   "error": null,
+   "data": "cg2.cpu.3.txt",
+   "filtered": null
+  },
+  "cg2.cpu.4": {
+   "kind": "file",
+   "path": "/sys/fs/cgroup/system.slice/slurmstepd.scope/cpu.max",
+   "error": null,
+   "data": "cg2.cpu.4.txt",
+   "filtered": null
+  },
+  "cg2.cpu.5": {
+   "kind": "file",
+   "path": "/sys/fs/cgroup/system.slice/cpu.max",
+   "error": null,
+   "data": "cg2.cpu.5.txt",
+   "filtered": null
+  },
+  "cg2.cpu.6": {
+   "kind": "file",
+   "path": "/sys/fs/cgroup/cpu.max",
+   "error": "absent",
+   "data": null,
+   "filtered": null
+  },
+  "cg2.memory.0": {
+   "kind": "file",
+   "path": "/sys/fs/cgroup/system.slice/slurmstepd.scope/job_24950174/step_batch/user/task_0/memory.max",
+   "error": null,
+   "data": "cg2.memory.0.txt",
+   "filtered": null
+  },
+  "cg2.memory.1": {
+   "kind": "file",
+   "path": "/sys/fs/cgroup/system.slice/slurmstepd.scope/job_24950174/step_batch/user/memory.max",
+   "error": null,
+   "data": "cg2.memory.1.txt",
+   "filtered": null
+  },
+  "cg2.memory.2": {
+   "kind": "file",
+   "path": "/sys/fs/cgroup/system.slice/slurmstepd.scope/job_24950174/step_batch/memory.max",
+   "error": null,
+   "data": "cg2.memory.2.txt",
+   "filtered": null
+  },
+  "cg2.memory.3": {
+   "kind": "file",
+   "path": "/sys/fs/cgroup/system.slice/slurmstepd.scope/job_24950174/memory.max",
+   "error": null,
+   "data": "cg2.memory.3.txt",
+   "filtered": null
+  },
+  "cg2.memory.4": {
+   "kind": "file",
+   "path": "/sys/fs/cgroup/system.slice/slurmstepd.scope/memory.max",
+   "error": null,
+   "data": "cg2.memory.4.txt",
+   "filtered": null
+  },
+  "cg2.memory.5": {
+   "kind": "file",
+   "path": "/sys/fs/cgroup/system.slice/memory.max",
+   "error": null,
+   "data": "cg2.memory.5.txt",
+   "filtered": null
+  },
+  "cg2.memory.6": {
+   "kind": "file",
+   "path": "/sys/fs/cgroup/memory.max",
+   "error": "absent",
+   "data": null,
+   "filtered": null
+  },
+  "rlimits": {
+   "kind": "value",
+   "value": {
+    "infinity": -1,
+    "RLIMIT_CPU": [
+     -1,
+     -1
+    ],
+    "RLIMIT_AS": [
+     -1,
+     -1
+    ]
+   }
+  },
+  "module_files": {
+   "kind": "value",
+   "value": {
+    "/opt/ohpc/admin/lmod/lmod/libexec/lmod": true,
+    "/opt/ohpc/admin/lmod/lmod/libexec/modulecmd.tcl": false,
+    "/opt/ohpc/admin/lmod/lmod/bin/modulecmd": false,
+    "/usr/share/lmod/lmod/libexec/lmod": false,
+    "/opt/apps/lmod/lmod/libexec/lmod": false,
+    "/usr/share/Modules/libexec/modulecmd.tcl": false,
+    "/usr/share/modules/libexec/modulecmd.tcl": false,
+    "/etc/profile.d/lmod.sh": true,
+    "/etc/profile.d/z00_lmod.sh": false,
+    "/etc/profile.d/modules.sh": false
+   }
+  },
+  "module_avail.lammps": {
+   "kind": "cmd",
+   "argv": [
+    "/opt/ohpc/admin/lmod/lmod/libexec/lmod",
+    "bash",
+    "-t",
+    "avail",
+    "lammps"
+   ],
+   "rc": 0,
+   "error": null,
+   "seconds": 0.471,
+   "out": "module_avail.lammps.out",
+   "err": null,
+   "filtered": "echo lines only"
+  },
+  "module_avail.gaussian": {
+   "kind": "cmd",
+   "argv": [
+    "/opt/ohpc/admin/lmod/lmod/libexec/lmod",
+    "bash",
+    "-t",
+    "avail",
+    "gaussian"
+   ],
+   "rc": 0,
+   "error": null,
+   "seconds": 0.307,
+   "out": "module_avail.gaussian.out",
+   "err": null,
+   "filtered": "echo lines only"
+  },
+  "conda_candidates": {
+   "kind": "value",
+   "value": {
+    "/home/user1/miniconda3/bin/conda": "/home/user1/miniconda3/bin/conda",
+    "/home/user1/miniconda3/bin/mamba": null,
+    "/home/user1/anaconda3/bin/conda": null,
+    "/home/user1/anaconda3/bin/mamba": null,
+    "/home/user1/miniforge3/bin/conda": null,
+    "/home/user1/miniforge3/bin/mamba": null,
+    "/home/user1/mambaforge/bin/conda": null,
+    "/home/user1/mambaforge/bin/mamba": null
+   }
+  },
+  "conda_envs": {
+   "kind": "cmd",
+   "argv": [
+    "/home/user1/miniconda3/bin/conda",
+    "env",
+    "list",
+    "--json"
+   ],
+   "rc": 0,
+   "error": null,
+   "seconds": 1.496,
+   "out": "conda_envs.out",
+   "err": null,
+   "filtered": "JSON keys envs and root_prefix only"
+  },
+  "container_version.apptainer": {
+   "kind": "cmd",
+   "argv": [
+    "apptainer",
+    "--version"
+   ],
+   "rc": 0,
+   "error": null,
+   "seconds": 0.018,
+   "out": "container_version.apptainer.out",
+   "err": null,
+   "filtered": null
+  },
+  "container_version.singularity": {
+   "kind": "cmd",
+   "argv": [
+    "singularity",
+    "--version"
+   ],
+   "rc": 0,
+   "error": null,
+   "seconds": 0.017,
+   "out": "container_version.singularity.out",
+   "err": null,
+   "filtered": null
+  },
+  "container_version.podman": {
+   "kind": "cmd",
+   "argv": [
+    "podman",
+    "--version"
+   ],
+   "rc": 1,
+   "error": null,
+   "seconds": 0.027,
+   "out": null,
+   "err": "container_version.podman.err",
+   "filtered": null
+  },
+  "statvfs": {
+   "kind": "value",
+   "value": {
+    "home": {
+     "path": "/home/user1",
+     "free_bytes": 32907460608,
+     "total_bytes": 53687091200
+    },
+    "tmpdir": {
+     "path": "/tmp",
+     "free_bytes": 1984105545728,
+     "total_bytes": 1998347890688
+    },
+    "tmp": {
+     "path": "/tmp",
+     "free_bytes": 1984105545728,
+     "total_bytes": 1998347890688
+    }
+   }
+  },
+  "quota": {
+   "kind": "cmd",
+   "argv": [
+    "quota",
+    "-s"
+   ],
+   "rc": 1,
+   "error": null,
+   "seconds": 1.435,
+   "out": null,
+   "err": null,
+   "filtered": null
+  },
+  "python": {
+   "kind": "value",
+   "value": {
+    "path": "/home/user1/miniconda3/bin/python3",
+    "version": "3.12.2"
+   }
+  },
+  "python3_version": {
+   "kind": "cmd",
+   "argv": [
+    "/home/user1/miniconda3/bin/python3",
+    "--version"
+   ],
+   "rc": 0,
+   "error": null,
+   "seconds": 0.005,
+   "out": "python3_version.out",
+   "err": null,
+   "filtered": null
+  },
+  "ssh_config": {
+   "kind": "file",
+   "path": "/home/user1/.ssh/config",
+   "error": "absent",
+   "data": null,
+   "filtered": "Host lines only"
+  },
+  "run_seconds": {
+   "kind": "value",
+   "value": 4.26
+  }
+ }
+}

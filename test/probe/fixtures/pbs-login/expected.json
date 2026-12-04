@@ -1,0 +1,176 @@
+{
+  "probe": 1,
+  "time": "2026-12-04T12:00:00Z",
+  "host": {
+    "short": "login1",
+    "full": "login1.cluster.example.edu",
+    "source": "hostname -f"
+  },
+  "os": {
+    "system": "Linux",
+    "release": "4.18.0-553.el8_10.x86_64",
+    "distribution": "Rocky Linux 8.10 (Green Obsidian)",
+    "machine": "x86_64",
+    "source": "platform, /etc/os-release"
+  },
+  "cpu": {
+    "logical_cores": 40,
+    "usable_cores": 40,
+    "model": "Intel(R) Xeon(R) Gold 6148 CPU @ 2.40GHz",
+    "source": "os.cpu_count(), os.sched_getaffinity(0), /proc/cpuinfo"
+  },
+  "memory_mb": {
+    "value": 192000,
+    "source": "/proc/meminfo MemTotal"
+  },
+  "gpus": {
+    "value": [],
+    "note": "nvidia-smi not found",
+    "source": "PATH"
+  },
+  "users_logged_in": {
+    "value": 3,
+    "source": "who"
+  },
+  "job": {
+    "kind": null,
+    "id": null,
+    "cores": null,
+    "memory_mb": null,
+    "source": "environment: no job variable (SLURM_JOB_ID, PBS_JOBID, LSB_JOBID, JOB_ID, _CONDOR_JOB_AD, FLUX_JOB_ID, PJM_JOBID)"
+  },
+  "node_role": {
+    "value": "unknown",
+    "evidence": "scheduler pbs: whether this host is one of its nodes is not checked",
+    "source": "PATH"
+  },
+  "limits": {
+    "cgroup": {
+      "version": 1,
+      "own": {
+        "path": "/user.slice/user-1001.slice/session-12.scope",
+        "cpu_cores": "unlimited",
+        "memory_mb": "unlimited"
+      },
+      "user_slice": {
+        "path": "/user.slice/user-1001.slice",
+        "cpu_cores": 4,
+        "memory_mb": 8192
+      },
+      "effective": {
+        "cpu_cores": 4,
+        "cpu_from": "/user.slice/user-1001.slice",
+        "memory_mb": 8192,
+        "memory_from": "/user.slice/user-1001.slice"
+      }
+    },
+    "rlimit_cpu_s": {
+      "soft": 1800,
+      "hard": 1800
+    },
+    "rlimit_as_mb": {
+      "soft": "unlimited",
+      "hard": "unlimited"
+    },
+    "source": "/proc/self/cgroup, /sys/fs/cgroup, resource.getrlimit"
+  },
+  "scheduler": {
+    "kind": "pbs",
+    "also_found": [],
+    "commands": {
+      "qsub": "/opt/pbs/bin/qsub",
+      "qstat": "/opt/pbs/bin/qstat",
+      "pbsnodes": "/opt/pbs/bin/pbsnodes",
+      "qmgr": "/opt/pbs/bin/qmgr"
+    },
+    "compat_commands": [],
+    "submit": {
+      "command": "qsub",
+      "path": "/opt/pbs/bin/qsub",
+      "wrapper": false,
+      "evidence": "/opt/pbs/bin/qsub is a binary"
+    },
+    "cluster": null,
+    "version": "2022.1.1",
+    "slurm": null,
+    "source": "PATH"
+  },
+  "modules": {
+    "system": "lmod",
+    "command": "/usr/share/lmod/lmod/libexec/lmod",
+    "set_up": true,
+    "found": {},
+    "evidence": "LMOD_CMD",
+    "source": "environment (LMOD_CMD, MODULESHOME), /usr/share/lmod/lmod/libexec/lmod, /usr/share/lmod/lmod/libexec/modulecmd.tcl, /usr/share/lmod/lmod/bin/modulecmd, /opt/apps/lmod/lmod/libexec/lmod, /usr/share/Modules/libexec/modulecmd.tcl, /usr/share/modules/libexec/modulecmd.tcl, /etc/profile.d/lmod.sh, /etc/profile.d/z00_lmod.sh, /etc/profile.d/modules.sh"
+  },
+  "conda": {
+    "executables": [],
+    "environments": [],
+    "source": "PATH, CONDA_EXE, ~/{miniconda3,anaconda3,miniforge3,mambaforge}/bin"
+  },
+  "containers": {
+    "found": [
+      {
+        "name": "singularity",
+        "path": "/usr/bin/singularity",
+        "version": "3.11.4-1.el8"
+      }
+    ],
+    "looked_for": [
+      "apptainer",
+      "singularity",
+      "docker",
+      "podman",
+      "shifter",
+      "sarus",
+      "ch-run",
+      "enroot"
+    ],
+    "source": "PATH; <name> --version"
+  },
+  "storage": {
+    "home": {
+      "path": "/home/user1",
+      "free_gb": 38.0
+    },
+    "scratch": {
+      "path": "/scratch/user1",
+      "free_gb": 1024000.0
+    },
+    "tmpdir": null,
+    "tmp": {
+      "path": "/tmp",
+      "free_gb": 20.0
+    },
+    "quota": "Disk quotas for user user1 (uid 1001): \n     Filesystem   space   quota   limit   grace   files   quota   limit   grace\nnfs01:/export/home\n                 12345M  51200M  56320M           98765       0       0        ",
+    "source": "os.statvfs; GB = 2^30 bytes; quota -s"
+  },
+  "python": {
+    "this": {
+      "path": "/usr/bin/python3.11",
+      "version": "3.11.7"
+    },
+    "path_python3": {
+      "path": "/usr/bin/python3",
+      "version": "3.6.8"
+    },
+    "source": "sys.executable; PATH"
+  },
+  "ssh_hosts": {
+    "value": [],
+    "source": "/home/user1/.ssh/config (absent)"
+  },
+  "internet": {
+    "checked": false,
+    "source": "not asked (--net)"
+  },
+  "timing": {
+    "seconds": 2.4,
+    "commands": 6,
+    "slowest": {
+      "command": "quota -s",
+      "seconds": 0.3
+    }
+  },
+  "errors": []
+}

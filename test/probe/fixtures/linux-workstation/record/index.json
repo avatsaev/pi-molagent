@@ -1,0 +1,330 @@
+{
+ "items": {
+  "cg2.cpu.0": {
+   "data": null,
+   "error": "absent",
+   "filtered": null,
+   "kind": "file",
+   "path": "/sys/fs/cgroup/user.slice/user-1000.slice/session-3.scope/cpu.max"
+  },
+  "cg2.cpu.1": {
+   "data": null,
+   "error": "absent",
+   "filtered": null,
+   "kind": "file",
+   "path": "/sys/fs/cgroup/user.slice/user-1000.slice/cpu.max"
+  },
+  "cg2.cpu.2": {
+   "data": null,
+   "error": "absent",
+   "filtered": null,
+   "kind": "file",
+   "path": "/sys/fs/cgroup/user.slice/cpu.max"
+  },
+  "cg2.cpu.3": {
+   "data": null,
+   "error": "absent",
+   "filtered": null,
+   "kind": "file",
+   "path": "/sys/fs/cgroup/cpu.max"
+  },
+  "cg2.memory.0": {
+   "data": "cg2.memory.0.txt",
+   "error": null,
+   "filtered": null,
+   "kind": "file",
+   "path": "/sys/fs/cgroup/user.slice/user-1000.slice/session-3.scope/memory.max"
+  },
+  "cg2.memory.1": {
+   "data": "cg2.memory.1.txt",
+   "error": null,
+   "filtered": null,
+   "kind": "file",
+   "path": "/sys/fs/cgroup/user.slice/user-1000.slice/memory.max"
+  },
+  "cg2.memory.2": {
+   "data": "cg2.memory.2.txt",
+   "error": null,
+   "filtered": null,
+   "kind": "file",
+   "path": "/sys/fs/cgroup/user.slice/memory.max"
+  },
+  "cg2.memory.3": {
+   "data": null,
+   "error": "absent",
+   "filtered": null,
+   "kind": "file",
+   "path": "/sys/fs/cgroup/memory.max"
+  },
+  "cgroup2_controllers": {
+   "data": "cgroup2_controllers.txt",
+   "error": null,
+   "filtered": null,
+   "kind": "file",
+   "path": "/sys/fs/cgroup/cgroup.controllers"
+  },
+  "conda_candidates": {
+   "kind": "value",
+   "value": {
+    "/home/user1/anaconda3/bin/conda": null,
+    "/home/user1/anaconda3/bin/mamba": null,
+    "/home/user1/mambaforge/bin/conda": null,
+    "/home/user1/mambaforge/bin/mamba": null,
+    "/home/user1/miniconda3/bin/conda": null,
+    "/home/user1/miniconda3/bin/mamba": null,
+    "/home/user1/miniforge3/bin/conda": "/home/user1/miniforge3/bin/conda",
+    "/home/user1/miniforge3/bin/mamba": "/home/user1/miniforge3/bin/mamba"
+   }
+  },
+  "conda_envs": {
+   "argv": [
+    "/home/user1/miniforge3/bin/conda",
+    "env",
+    "list",
+    "--json"
+   ],
+   "err": null,
+   "error": null,
+   "filtered": "JSON keys envs and root_prefix only",
+   "kind": "cmd",
+   "out": "conda_envs.out",
+   "rc": 0,
+   "seconds": 0.9
+  },
+  "container_version.docker": {
+   "argv": [
+    "docker",
+    "--version"
+   ],
+   "err": null,
+   "error": null,
+   "filtered": null,
+   "kind": "cmd",
+   "out": "container_version.docker.out",
+   "rc": 0,
+   "seconds": 0.03
+  },
+  "cpu_count": {
+   "kind": "value",
+   "value": {
+    "affinity": 16,
+    "logical": 16
+   }
+  },
+  "cpuinfo": {
+   "data": "cpuinfo.txt",
+   "error": null,
+   "filtered": "first processor block",
+   "kind": "file",
+   "path": "/proc/cpuinfo"
+  },
+  "env": {
+   "kind": "value",
+   "value": {
+    "HOME": "/home/user1"
+   }
+  },
+  "home": {
+   "kind": "value",
+   "value": "/home/user1"
+  },
+  "hostname_f": {
+   "argv": [
+    "hostname",
+    "-f"
+   ],
+   "err": null,
+   "error": null,
+   "filtered": null,
+   "kind": "cmd",
+   "out": "hostname_f.out",
+   "rc": 0,
+   "seconds": 0.004
+  },
+  "meminfo": {
+   "data": "meminfo.txt",
+   "error": null,
+   "filtered": null,
+   "kind": "file",
+   "path": "/proc/meminfo"
+  },
+  "module_files": {
+   "kind": "value",
+   "value": {
+    "/etc/profile.d/lmod.sh": false,
+    "/etc/profile.d/modules.sh": false,
+    "/etc/profile.d/z00_lmod.sh": false,
+    "/opt/apps/lmod/lmod/libexec/lmod": false,
+    "/usr/share/Modules/libexec/modulecmd.tcl": false,
+    "/usr/share/lmod/lmod/libexec/lmod": false,
+    "/usr/share/modules/libexec/modulecmd.tcl": false
+   }
+  },
+  "nvidia_smi": {
+   "argv": [
+    "nvidia-smi",
+    "--query-gpu=name,memory.total",
+    "--format=csv,noheader,nounits"
+   ],
+   "err": null,
+   "error": null,
+   "filtered": null,
+   "kind": "cmd",
+   "out": "nvidia_smi.out",
+   "rc": 0,
+   "seconds": 0.21
+  },
+  "options": {
+   "kind": "value",
+   "value": {
+    "modules": [],
+    "net": false
+   }
+  },
+  "os_release": {
+   "data": "os_release.txt",
+   "error": null,
+   "filtered": null,
+   "kind": "file",
+   "path": "/etc/os-release"
+  },
+  "platform": {
+   "kind": "value",
+   "value": {
+    "hostname": "ws01",
+    "machine": "x86_64",
+    "release": "6.8.0-49-generic",
+    "system": "Linux"
+   }
+  },
+  "proc_self_cgroup": {
+   "data": "proc_self_cgroup.txt",
+   "error": null,
+   "filtered": null,
+   "kind": "file",
+   "path": "/proc/self/cgroup"
+  },
+  "python": {
+   "kind": "value",
+   "value": {
+    "path": "/usr/bin/python3",
+    "version": "3.12.3"
+   }
+  },
+  "python3_version": {
+   "argv": [
+    "/usr/bin/python3",
+    "--version"
+   ],
+   "err": null,
+   "error": null,
+   "filtered": null,
+   "kind": "cmd",
+   "out": "python3_version.out",
+   "rc": 0,
+   "seconds": 0.01
+  },
+  "rlimits": {
+   "kind": "value",
+   "value": {
+    "RLIMIT_AS": [
+     -1,
+     -1
+    ],
+    "RLIMIT_CPU": [
+     -1,
+     -1
+    ],
+    "infinity": -1
+   }
+  },
+  "run_seconds": {
+   "kind": "value",
+   "value": 1.62
+  },
+  "ssh_config": {
+   "data": "ssh_config.txt",
+   "error": null,
+   "filtered": "Host lines only",
+   "kind": "file",
+   "path": "/home/user1/.ssh/config"
+  },
+  "statvfs": {
+   "kind": "value",
+   "value": {
+    "home": {
+     "free_bytes": 412316860416,
+     "path": "/home/user1",
+     "total_bytes": 982007115776
+    },
+    "tmp": {
+     "free_bytes": 412316860416,
+     "path": "/tmp",
+     "total_bytes": 982007115776
+    }
+   }
+  },
+  "time": {
+   "kind": "value",
+   "value": "2026-12-04T12:00:00Z"
+  },
+  "user": {
+   "kind": "value",
+   "value": "user1"
+  },
+  "which": {
+   "kind": "value",
+   "value": {
+    "apptainer": null,
+    "bqueues": null,
+    "bsub": null,
+    "ch-run": null,
+    "conda": null,
+    "condor_q": null,
+    "condor_submit": null,
+    "condor_version": null,
+    "docker": "/usr/bin/docker",
+    "enroot": null,
+    "flux": null,
+    "hostname": "/usr/bin/hostname",
+    "lsid": null,
+    "mamba": null,
+    "nvidia-smi": "/usr/bin/nvidia-smi",
+    "pbsnodes": null,
+    "pjsub": null,
+    "podman": null,
+    "python3": "/usr/bin/python3",
+    "qconf": null,
+    "qhost": null,
+    "qmgr": null,
+    "qstat": null,
+    "qsub": null,
+    "quota": null,
+    "sacctmgr": null,
+    "sarus": null,
+    "sbatch": null,
+    "scontrol": null,
+    "shifter": null,
+    "sinfo": null,
+    "singularity": null,
+    "squeue": null,
+    "sw_vers": null,
+    "sysctl": "/usr/sbin/sysctl",
+    "who": "/usr/bin/who"
+   }
+  },
+  "who": {
+   "argv": [
+    "who"
+   ],
+   "err": null,
+   "error": null,
+   "filtered": "user names replaced by u1, u2, ...; the rest of each line dropped",
+   "kind": "cmd",
+   "out": "who.out",
+   "rc": 0,
+   "seconds": 0.003
+  }
+ },
+ "probe_record": 1
+}

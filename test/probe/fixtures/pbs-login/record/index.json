@@ -1,0 +1,413 @@
+{
+ "items": {
+  "cg1.cpu_period.0": {
+   "data": "cg1.cpu_period.0.txt",
+   "error": null,
+   "filtered": null,
+   "kind": "file",
+   "path": "/sys/fs/cgroup/cpu,cpuacct/user.slice/user-1001.slice/session-12.scope/cpu.cfs_period_us"
+  },
+  "cg1.cpu_period.1": {
+   "data": "cg1.cpu_period.1.txt",
+   "error": null,
+   "filtered": null,
+   "kind": "file",
+   "path": "/sys/fs/cgroup/cpu,cpuacct/user.slice/user-1001.slice/cpu.cfs_period_us"
+  },
+  "cg1.cpu_period.2": {
+   "data": "cg1.cpu_period.2.txt",
+   "error": null,
+   "filtered": null,
+   "kind": "file",
+   "path": "/sys/fs/cgroup/cpu,cpuacct/user.slice/cpu.cfs_period_us"
+  },
+  "cg1.cpu_period.3": {
+   "data": "cg1.cpu_period.3.txt",
+   "error": null,
+   "filtered": null,
+   "kind": "file",
+   "path": "/sys/fs/cgroup/cpu,cpuacct/cpu.cfs_period_us"
+  },
+  "cg1.cpu_quota.0": {
+   "data": "cg1.cpu_quota.0.txt",
+   "error": null,
+   "filtered": null,
+   "kind": "file",
+   "path": "/sys/fs/cgroup/cpu,cpuacct/user.slice/user-1001.slice/session-12.scope/cpu.cfs_quota_us"
+  },
+  "cg1.cpu_quota.1": {
+   "data": "cg1.cpu_quota.1.txt",
+   "error": null,
+   "filtered": null,
+   "kind": "file",
+   "path": "/sys/fs/cgroup/cpu,cpuacct/user.slice/user-1001.slice/cpu.cfs_quota_us"
+  },
+  "cg1.cpu_quota.2": {
+   "data": "cg1.cpu_quota.2.txt",
+   "error": null,
+   "filtered": null,
+   "kind": "file",
+   "path": "/sys/fs/cgroup/cpu,cpuacct/user.slice/cpu.cfs_quota_us"
+  },
+  "cg1.cpu_quota.3": {
+   "data": "cg1.cpu_quota.3.txt",
+   "error": null,
+   "filtered": null,
+   "kind": "file",
+   "path": "/sys/fs/cgroup/cpu,cpuacct/cpu.cfs_quota_us"
+  },
+  "cg1.memory.0": {
+   "data": "cg1.memory.0.txt",
+   "error": null,
+   "filtered": null,
+   "kind": "file",
+   "path": "/sys/fs/cgroup/memory/user.slice/user-1001.slice/session-12.scope/memory.limit_in_bytes"
+  },
+  "cg1.memory.1": {
+   "data": "cg1.memory.1.txt",
+   "error": null,
+   "filtered": null,
+   "kind": "file",
+   "path": "/sys/fs/cgroup/memory/user.slice/user-1001.slice/memory.limit_in_bytes"
+  },
+  "cg1.memory.2": {
+   "data": "cg1.memory.2.txt",
+   "error": null,
+   "filtered": null,
+   "kind": "file",
+   "path": "/sys/fs/cgroup/memory/user.slice/memory.limit_in_bytes"
+  },
+  "cg1.memory.3": {
+   "data": "cg1.memory.3.txt",
+   "error": null,
+   "filtered": null,
+   "kind": "file",
+   "path": "/sys/fs/cgroup/memory/memory.limit_in_bytes"
+  },
+  "cgroup2_controllers": {
+   "data": null,
+   "error": "absent",
+   "filtered": null,
+   "kind": "file",
+   "path": "/sys/fs/cgroup/cgroup.controllers"
+  },
+  "conda_candidates": {
+   "kind": "value",
+   "value": {
+    "/home/user1/anaconda3/bin/conda": null,
+    "/home/user1/anaconda3/bin/mamba": null,
+    "/home/user1/mambaforge/bin/conda": null,
+    "/home/user1/mambaforge/bin/mamba": null,
+    "/home/user1/miniconda3/bin/conda": null,
+    "/home/user1/miniconda3/bin/mamba": null,
+    "/home/user1/miniforge3/bin/conda": null,
+    "/home/user1/miniforge3/bin/mamba": null
+   }
+  },
+  "container_version.singularity": {
+   "argv": [
+    "singularity",
+    "--version"
+   ],
+   "err": null,
+   "error": null,
+   "filtered": null,
+   "kind": "cmd",
+   "out": "container_version.singularity.out",
+   "rc": 0,
+   "seconds": 0.04
+  },
+  "cpu_count": {
+   "kind": "value",
+   "value": {
+    "affinity": 40,
+    "logical": 40
+   }
+  },
+  "cpuinfo": {
+   "data": "cpuinfo.txt",
+   "error": null,
+   "filtered": "first processor block",
+   "kind": "file",
+   "path": "/proc/cpuinfo"
+  },
+  "env": {
+   "kind": "value",
+   "value": {
+    "HOME": "/home/user1",
+    "LMOD_CMD": "/usr/share/lmod/lmod/libexec/lmod",
+    "MODULESHOME": "/usr/share/lmod/lmod",
+    "SCRATCH": "/scratch/user1"
+   }
+  },
+  "exe.pbsnodes": {
+   "kind": "value",
+   "value": {
+    "error": null,
+    "interpreter": null,
+    "link": null,
+    "mentions_slurm": false,
+    "path": "/opt/pbs/bin/pbsnodes",
+    "real": "/opt/pbs/bin/pbsnodes",
+    "type": "binary"
+   }
+  },
+  "exe.qmgr": {
+   "kind": "value",
+   "value": {
+    "error": null,
+    "interpreter": null,
+    "link": null,
+    "mentions_slurm": false,
+    "path": "/opt/pbs/bin/qmgr",
+    "real": "/opt/pbs/bin/qmgr",
+    "type": "binary"
+   }
+  },
+  "exe.qstat": {
+   "kind": "value",
+   "value": {
+    "error": null,
+    "interpreter": null,
+    "link": null,
+    "mentions_slurm": false,
+    "path": "/opt/pbs/bin/qstat",
+    "real": "/opt/pbs/bin/qstat",
+    "type": "binary"
+   }
+  },
+  "exe.qsub": {
+   "kind": "value",
+   "value": {
+    "error": null,
+    "interpreter": null,
+    "link": null,
+    "mentions_slurm": false,
+    "path": "/opt/pbs/bin/qsub",
+    "real": "/opt/pbs/bin/qsub",
+    "type": "binary"
+   }
+  },
+  "home": {
+   "kind": "value",
+   "value": "/home/user1"
+  },
+  "hostname_f": {
+   "argv": [
+    "hostname",
+    "-f"
+   ],
+   "err": null,
+   "error": null,
+   "filtered": null,
+   "kind": "cmd",
+   "out": "hostname_f.out",
+   "rc": 0,
+   "seconds": 0.004
+  },
+  "meminfo": {
+   "data": "meminfo.txt",
+   "error": null,
+   "filtered": null,
+   "kind": "file",
+   "path": "/proc/meminfo"
+  },
+  "module_files": {
+   "kind": "value",
+   "value": {
+    "/etc/profile.d/lmod.sh": false,
+    "/etc/profile.d/modules.sh": false,
+    "/etc/profile.d/z00_lmod.sh": true,
+    "/opt/apps/lmod/lmod/libexec/lmod": false,
+    "/usr/share/Modules/libexec/modulecmd.tcl": false,
+    "/usr/share/lmod/lmod/bin/modulecmd": false,
+    "/usr/share/lmod/lmod/libexec/lmod": true,
+    "/usr/share/lmod/lmod/libexec/modulecmd.tcl": false,
+    "/usr/share/modules/libexec/modulecmd.tcl": false
+   }
+  },
+  "options": {
+   "kind": "value",
+   "value": {
+    "modules": [],
+    "net": false
+   }
+  },
+  "os_release": {
+   "data": "os_release.txt",
+   "error": null,
+   "filtered": null,
+   "kind": "file",
+   "path": "/etc/os-release"
+  },
+  "platform": {
+   "kind": "value",
+   "value": {
+    "hostname": "login1",
+    "machine": "x86_64",
+    "release": "4.18.0-553.el8_10.x86_64",
+    "system": "Linux"
+   }
+  },
+  "proc_self_cgroup": {
+   "data": "proc_self_cgroup.txt",
+   "error": null,
+   "filtered": null,
+   "kind": "file",
+   "path": "/proc/self/cgroup"
+  },
+  "python": {
+   "kind": "value",
+   "value": {
+    "path": "/usr/bin/python3.11",
+    "version": "3.11.7"
+   }
+  },
+  "python3_version": {
+   "argv": [
+    "/usr/bin/python3",
+    "--version"
+   ],
+   "err": null,
+   "error": null,
+   "filtered": null,
+   "kind": "cmd",
+   "out": "python3_version.out",
+   "rc": 0,
+   "seconds": 0.02
+  },
+  "quota": {
+   "argv": [
+    "quota",
+    "-s"
+   ],
+   "err": null,
+   "error": null,
+   "filtered": null,
+   "kind": "cmd",
+   "out": "quota.out",
+   "rc": 0,
+   "seconds": 0.3
+  },
+  "rlimits": {
+   "kind": "value",
+   "value": {
+    "RLIMIT_AS": [
+     -1,
+     -1
+    ],
+    "RLIMIT_CPU": [
+     1800,
+     1800
+    ],
+    "infinity": -1
+   }
+  },
+  "run_seconds": {
+   "kind": "value",
+   "value": 2.4
+  },
+  "sched_version": {
+   "argv": [
+    "qstat",
+    "--version"
+   ],
+   "err": null,
+   "error": null,
+   "filtered": null,
+   "kind": "cmd",
+   "out": "sched_version.out",
+   "rc": 0,
+   "seconds": 0.02
+  },
+  "ssh_config": {
+   "data": null,
+   "error": "absent",
+   "filtered": "Host lines only",
+   "kind": "file",
+   "path": "/home/user1/.ssh/config"
+  },
+  "statvfs": {
+   "kind": "value",
+   "value": {
+    "home": {
+     "free_bytes": 40802189312,
+     "path": "/home/user1",
+     "total_bytes": 53687091200
+    },
+    "scratch": {
+     "free_bytes": 1099511627776000,
+     "path": "/scratch/user1",
+     "total_bytes": 2199023255552000
+    },
+    "tmp": {
+     "free_bytes": 21474836480,
+     "path": "/tmp",
+     "total_bytes": 32212254720
+    }
+   }
+  },
+  "time": {
+   "kind": "value",
+   "value": "2026-12-04T12:00:00Z"
+  },
+  "user": {
+   "kind": "value",
+   "value": "user1"
+  },
+  "which": {
+   "kind": "value",
+   "value": {
+    "apptainer": null,
+    "bqueues": null,
+    "bsub": null,
+    "ch-run": null,
+    "conda": null,
+    "condor_q": null,
+    "condor_submit": null,
+    "condor_version": null,
+    "docker": null,
+    "enroot": null,
+    "flux": null,
+    "hostname": "/usr/bin/hostname",
+    "lsid": null,
+    "mamba": null,
+    "nvidia-smi": null,
+    "pbsnodes": "/opt/pbs/bin/pbsnodes",
+    "pjsub": null,
+    "podman": null,
+    "python3": "/usr/bin/python3",
+    "qconf": null,
+    "qhost": null,
+    "qmgr": "/opt/pbs/bin/qmgr",
+    "qstat": "/opt/pbs/bin/qstat",
+    "qsub": "/opt/pbs/bin/qsub",
+    "quota": "/usr/bin/quota",
+    "sacctmgr": null,
+    "sarus": null,
+    "sbatch": null,
+    "scontrol": null,
+    "shifter": null,
+    "sinfo": null,
+    "singularity": "/usr/bin/singularity",
+    "squeue": null,
+    "sw_vers": null,
+    "sysctl": "/usr/sbin/sysctl",
+    "who": "/usr/bin/who"
+   }
+  },
+  "who": {
+   "argv": [
+    "who"
+   ],
+   "err": null,
+   "error": null,
+   "filtered": "user names replaced by u1, u2, ...; the rest of each line dropped",
+   "kind": "cmd",
+   "out": "who.out",
+   "rc": 0,
+   "seconds": 0.003
+  }
+ },
+ "probe_record": 1
+}

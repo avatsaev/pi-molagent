@@ -1,0 +1,589 @@
+{
+  "probe": 1,
+  "time": "2026-12-04T11:30:04Z",
+  "host": {
+    "short": "junonia",
+    "full": "junonia.hpc.arizona.edu",
+    "source": "hostname -f"
+  },
+  "os": {
+    "system": "Linux",
+    "release": "5.14.0-687.60.1.el9_8.x86_64",
+    "distribution": "Rocky Linux 9.8 (Blue Onyx)",
+    "machine": "x86_64",
+    "source": "platform, /etc/os-release"
+  },
+  "cpu": {
+    "logical_cores": 4,
+    "usable_cores": 4,
+    "model": "AMD EPYC 7542 32-Core Processor",
+    "source": "os.cpu_count(), os.sched_getaffinity(0), /proc/cpuinfo"
+  },
+  "memory_mb": {
+    "value": 7680,
+    "source": "/proc/meminfo MemTotal"
+  },
+  "gpus": {
+    "value": [],
+    "note": "nvidia-smi not found",
+    "source": "PATH"
+  },
+  "users_logged_in": {
+    "value": 6,
+    "source": "who"
+  },
+  "job": {
+    "kind": null,
+    "id": null,
+    "cores": null,
+    "memory_mb": null,
+    "source": "environment: no job variable (SLURM_JOB_ID, PBS_JOBID, LSB_JOBID, JOB_ID, _CONDOR_JOB_AD, FLUX_JOB_ID, PJM_JOBID)"
+  },
+  "node_role": {
+    "value": "login",
+    "evidence": "SLURM is here and this host is not one of its nodes",
+    "source": "scontrol -o show node"
+  },
+  "limits": {
+    "cgroup": {
+      "version": 2,
+      "own": {
+        "path": "/user.slice/user-1001.slice/session-6405.scope",
+        "cpu_cores": "unlimited",
+        "memory_mb": "unlimited"
+      },
+      "user_slice": {
+        "path": "/user.slice/user-1001.slice",
+        "cpu_cores": 0.5,
+        "memory_mb": 2048
+      },
+      "effective": {
+        "cpu_cores": 0.5,
+        "cpu_from": "/user.slice/user-1001.slice",
+        "memory_mb": 2048,
+        "memory_from": "/user.slice/user-1001.slice"
+      }
+    },
+    "rlimit_cpu_s": {
+      "soft": 7200,
+      "hard": 7200
+    },
+    "rlimit_as_mb": {
+      "soft": "unlimited",
+      "hard": "unlimited"
+    },
+    "source": "/proc/self/cgroup, /sys/fs/cgroup, resource.getrlimit"
+  },
+  "scheduler": {
+    "kind": "slurm",
+    "also_found": [],
+    "commands": {
+      "sbatch": "/usr/local/bin/sbatch",
+      "sinfo": "/usr/local/bin/sinfo",
+      "scontrol": "/usr/local/bin/scontrol",
+      "sacctmgr": "/usr/local/bin/sacctmgr",
+      "squeue": "/usr/local/bin/squeue",
+      "qsub": "/usr/bin/qsub",
+      "qstat": "/usr/local/bin/qstat",
+      "pbsnodes": "/usr/bin/pbsnodes"
+    },
+    "compat_commands": [
+      "pbsnodes",
+      "qstat",
+      "qsub"
+    ],
+    "submit": {
+      "command": "sbatch",
+      "path": "/usr/local/bin/sbatch",
+      "wrapper": true,
+      "evidence": "/usr/local/bin/sbatch is a link to /usr/local/bin/slurm_wrapper.sh, a script (#!/bin/bash)"
+    },
+    "cluster": "puma",
+    "version": "25.11.8",
+    "slurm": {
+      "default_account": "user1",
+      "associations": [
+        {
+          "cluster": "puma",
+          "account": "account1",
+          "partition": "gpu_standard",
+          "qos": [
+            "part_qos_standard",
+            "qual_qos_account1",
+            "user_qos_account1"
+          ]
+        },
+        {
+          "cluster": "puma",
+          "account": "account1",
+          "partition": "high_priority",
+          "qos": [
+            "part_qos_standard",
+            "qual_qos_account1",
+            "user_qos_account1"
+          ]
+        },
+        {
+          "cluster": "puma",
+          "account": "account1",
+          "partition": "standard",
+          "qos": [
+            "part_qos_standard",
+            "qual_qos_account1",
+            "user_qos_account1"
+          ]
+        },
+        {
+          "cluster": "puma",
+          "account": "account2",
+          "partition": "gpu_standard",
+          "qos": [
+            "part_qos_standard"
+          ]
+        },
+        {
+          "cluster": "puma",
+          "account": "account2",
+          "partition": "standard",
+          "qos": [
+            "part_qos_standard"
+          ]
+        },
+        {
+          "cluster": "puma",
+          "account": "account3",
+          "partition": "gpu_standard",
+          "qos": [
+            "part_qos_standard"
+          ]
+        },
+        {
+          "cluster": "puma",
+          "account": "account3",
+          "partition": "standard",
+          "qos": [
+            "part_qos_standard"
+          ]
+        },
+        {
+          "cluster": "puma",
+          "account": "account4",
+          "partition": "gpu_standard",
+          "qos": [
+            "part_qos_standard"
+          ]
+        },
+        {
+          "cluster": "puma",
+          "account": "account4",
+          "partition": "standard",
+          "qos": [
+            "part_qos_standard"
+          ]
+        },
+        {
+          "cluster": "puma",
+          "account": "user1",
+          "partition": "gpu_standard",
+          "qos": [
+            "part_qos_standard"
+          ]
+        },
+        {
+          "cluster": "puma",
+          "account": "user1",
+          "partition": "standard",
+          "qos": [
+            "part_qos_standard"
+          ]
+        },
+        {
+          "cluster": "puma",
+          "account": "account5",
+          "partition": "gpu_standard",
+          "qos": [
+            "part_qos_standard"
+          ]
+        },
+        {
+          "cluster": "puma",
+          "account": "account5",
+          "partition": "standard",
+          "qos": [
+            "part_qos_standard"
+          ]
+        },
+        {
+          "cluster": "puma",
+          "account": "windfall",
+          "partition": "gpu_windfall",
+          "qos": [
+            "part_qos_windfall"
+          ]
+        },
+        {
+          "cluster": "puma",
+          "account": "windfall",
+          "partition": "windfall",
+          "qos": [
+            "part_qos_windfall"
+          ]
+        }
+      ],
+      "partitions": [
+        {
+          "name": "windfall",
+          "default": false,
+          "state": "UP",
+          "max_time_h": "unlimited",
+          "default_time_h": 96,
+          "qos": "part_qos_windfall",
+          "def_mem_per_cpu_mb": 5120,
+          "def_mem_per_node_mb": null,
+          "max_mem_per_node_mb": "unlimited",
+          "nodes": 337,
+          "cores": 32352,
+          "node_groups": [
+            {
+              "nodes": 332,
+              "cores": 96,
+              "memory_mb": 515765,
+              "gres": null,
+              "gpus": []
+            },
+            {
+              "nodes": 5,
+              "cores": 96,
+              "memory_mb": 3096290,
+              "gres": null,
+              "gpus": []
+            }
+          ]
+        },
+        {
+          "name": "gpu_windfall",
+          "default": true,
+          "state": "UP",
+          "max_time_h": "unlimited",
+          "default_time_h": 96,
+          "qos": "part_qos_windfall",
+          "def_mem_per_cpu_mb": 5120,
+          "def_mem_per_node_mb": null,
+          "max_mem_per_node_mb": "unlimited",
+          "nodes": 15,
+          "cores": 1440,
+          "node_groups": [
+            {
+              "nodes": 14,
+              "cores": 96,
+              "memory_mb": 515765,
+              "gres": "gpu:volta:4(S:0-1)",
+              "gpus": [
+                {
+                  "type": "volta",
+                  "per_node": 4
+                }
+              ]
+            },
+            {
+              "nodes": 1,
+              "cores": 96,
+              "memory_mb": 515769,
+              "gres": "gpu:nvidia_a100_80gb_pcie_3g.40gb:8(S:0-1)",
+              "gpus": [
+                {
+                  "type": "nvidia_a100_80gb_pcie_3g.40gb",
+                  "per_node": 8
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "standard",
+          "default": false,
+          "state": "UP",
+          "max_time_h": "unlimited",
+          "default_time_h": 96,
+          "qos": "part_qos_standard",
+          "def_mem_per_cpu_mb": 5120,
+          "def_mem_per_node_mb": null,
+          "max_mem_per_node_mb": "unlimited",
+          "nodes": 207,
+          "cores": 19872,
+          "node_groups": [
+            {
+              "nodes": 204,
+              "cores": 96,
+              "memory_mb": 515765,
+              "gres": null,
+              "gpus": []
+            },
+            {
+              "nodes": 3,
+              "cores": 96,
+              "memory_mb": 3096290,
+              "gres": null,
+              "gpus": []
+            }
+          ]
+        },
+        {
+          "name": "gpu_standard",
+          "default": false,
+          "state": "UP",
+          "max_time_h": "unlimited",
+          "default_time_h": 96,
+          "qos": "part_qos_standard",
+          "def_mem_per_cpu_mb": 5120,
+          "def_mem_per_node_mb": null,
+          "max_mem_per_node_mb": "unlimited",
+          "nodes": 9,
+          "cores": 864,
+          "node_groups": [
+            {
+              "nodes": 8,
+              "cores": 96,
+              "memory_mb": 515765,
+              "gres": "gpu:volta:4(S:0-1)",
+              "gpus": [
+                {
+                  "type": "volta",
+                  "per_node": 4
+                }
+              ]
+            },
+            {
+              "nodes": 1,
+              "cores": 96,
+              "memory_mb": 515769,
+              "gres": "gpu:nvidia_a100_80gb_pcie_3g.40gb:8(S:0-1)",
+              "gpus": [
+                {
+                  "type": "nvidia_a100_80gb_pcie_3g.40gb",
+                  "per_node": 8
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "high_priority",
+          "default": false,
+          "state": "UP",
+          "max_time_h": "unlimited",
+          "default_time_h": 96,
+          "qos": "part_qos_hipri",
+          "def_mem_per_cpu_mb": 5120,
+          "def_mem_per_node_mb": null,
+          "max_mem_per_node_mb": "unlimited",
+          "nodes": 337,
+          "cores": 32352,
+          "node_groups": [
+            {
+              "nodes": 332,
+              "cores": 96,
+              "memory_mb": 515765,
+              "gres": null,
+              "gpus": []
+            },
+            {
+              "nodes": 5,
+              "cores": 96,
+              "memory_mb": 3096290,
+              "gres": null,
+              "gpus": []
+            }
+          ]
+        },
+        {
+          "name": "gpu_high_priority",
+          "default": false,
+          "state": "UP",
+          "max_time_h": "unlimited",
+          "default_time_h": 96,
+          "qos": "part_qos_hipri",
+          "def_mem_per_cpu_mb": 5120,
+          "def_mem_per_node_mb": null,
+          "max_mem_per_node_mb": "unlimited",
+          "nodes": 15,
+          "cores": 1440,
+          "node_groups": [
+            {
+              "nodes": 14,
+              "cores": 96,
+              "memory_mb": 515765,
+              "gres": "gpu:volta:4(S:0-1)",
+              "gpus": [
+                {
+                  "type": "volta",
+                  "per_node": 4
+                }
+              ]
+            },
+            {
+              "nodes": 1,
+              "cores": 96,
+              "memory_mb": 515769,
+              "gres": "gpu:nvidia_a100_80gb_pcie_3g.40gb:8(S:0-1)",
+              "gpus": [
+                {
+                  "type": "nvidia_a100_80gb_pcie_3g.40gb",
+                  "per_node": 8
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "qos": [
+        {
+          "name": "part_qos_hipri",
+          "max_wall_h": "none",
+          "group_limits": {},
+          "per_user_limits": {},
+          "max_jobs_per_user": "none"
+        },
+        {
+          "name": "part_qos_standard",
+          "max_wall_h": 240,
+          "group_limits": {},
+          "per_user_limits": {},
+          "max_jobs_per_user": "none"
+        },
+        {
+          "name": "part_qos_windfall",
+          "max_wall_h": 240,
+          "group_limits": {},
+          "per_user_limits": {
+            "cpu": 6000
+          },
+          "max_jobs_per_user": "none"
+        },
+        {
+          "name": "qual_qos_account1",
+          "max_wall_h": "none",
+          "group_limits": {},
+          "per_user_limits": {},
+          "max_jobs_per_user": "none"
+        },
+        {
+          "name": "user_qos_account1",
+          "max_wall_h": "none",
+          "group_limits": {
+            "cpu": 5210,
+            "gres/gpu": 0
+          },
+          "per_user_limits": {},
+          "max_jobs_per_user": "none"
+        }
+      ]
+    },
+    "source": "PATH, scontrol show config; sacctmgr -nP show associations user=user1 format=Cluster,Account,Partition,QOS; sacctmgr -nP show user user1 format=DefaultAccount; scontrol -o show partition; sinfo -h -e -o '%R|%c|%m|%G|%D'; sacctmgr -nP show qos where name=part_qos_hipri,part_qos_standard,part_qos_windfall,qual_qos_account1,user_qos_account1 format=Name,MaxWall,GrpTRES,MaxTRESPU,MaxJobsPU"
+  },
+  "modules": {
+    "system": "none",
+    "command": null,
+    "set_up": false,
+    "found": {},
+    "evidence": "no LMOD_CMD, no MODULESHOME, none of the usual files",
+    "source": "environment (LMOD_CMD, MODULESHOME), /usr/share/lmod/lmod/libexec/lmod, /opt/apps/lmod/lmod/libexec/lmod, /usr/share/Modules/libexec/modulecmd.tcl, /usr/share/modules/libexec/modulecmd.tcl, /etc/profile.d/lmod.sh, /etc/profile.d/z00_lmod.sh, /etc/profile.d/modules.sh"
+  },
+  "conda": {
+    "executables": [
+      {
+        "path": "/home/user1/miniconda3/bin/conda",
+        "kind": "conda"
+      }
+    ],
+    "environments": [
+      {
+        "name": "base",
+        "path": "/home/user1/miniconda3"
+      },
+      {
+        "name": "cp2k",
+        "path": "/home/user1/miniconda3/envs/cp2k"
+      },
+      {
+        "name": "ligpargen",
+        "path": "/home/user1/miniconda3/envs/ligpargen"
+      },
+      {
+        "name": "xtb",
+        "path": "/home/user1/miniconda3/envs/xtb"
+      },
+      {
+        "name": "mace",
+        "path": "/xdisk/user1/project1/envs/mace"
+      }
+    ],
+    "source": "PATH, CONDA_EXE, ~/{miniconda3,anaconda3,miniforge3,mambaforge}/bin; /home/user1/miniconda3/bin/conda env list --json"
+  },
+  "containers": {
+    "found": [],
+    "looked_for": [
+      "apptainer",
+      "singularity",
+      "docker",
+      "podman",
+      "shifter",
+      "sarus",
+      "ch-run",
+      "enroot"
+    ],
+    "source": "PATH; <name> --version"
+  },
+  "storage": {
+    "home": {
+      "path": "/home/user1",
+      "free_gb": 30.6
+    },
+    "scratch": null,
+    "tmpdir": null,
+    "tmp": {
+      "path": "/tmp",
+      "free_gb": 16.3
+    },
+    "quota": null,
+    "source": "os.statvfs; GB = 2^30 bytes; quota -s"
+  },
+  "python": {
+    "this": {
+      "path": "/home/user1/miniconda3/bin/python3",
+      "version": "3.12.2"
+    },
+    "path_python3": {
+      "path": "/home/user1/miniconda3/bin/python3",
+      "version": "3.12.2"
+    },
+    "source": "sys.executable; PATH"
+  },
+  "ssh_hosts": {
+    "value": [],
+    "source": "/home/user1/.ssh/config (absent)"
+  },
+  "internet": {
+    "checked": true,
+    "ok": true,
+    "status": 200,
+    "seconds": 0.191,
+    "error": null,
+    "source": "HEAD https://github.com (3 s timeout)"
+  },
+  "timing": {
+    "seconds": 6.33,
+    "commands": 12,
+    "slowest": {
+      "command": "quota -s",
+      "seconds": 3.055
+    }
+  },
+  "errors": [
+    {
+      "fact": "storage.quota",
+      "source": "quota -s",
+      "error": "exit 1, no output"
+    }
+  ]
+}

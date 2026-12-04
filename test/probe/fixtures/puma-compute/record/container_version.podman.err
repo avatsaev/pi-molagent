@@ -1,0 +1,1 @@
+Failed to obtain podman configuration: lstat /run/user/1001: no such file or directory

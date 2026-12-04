@@ -1,0 +1,3 @@
+echo '/opt/ohpc/pub/moduledeps/gnu13-openmpi5:';
+echo 'lammps/7Feb2024';
+echo 'lammps/22Jul2025';

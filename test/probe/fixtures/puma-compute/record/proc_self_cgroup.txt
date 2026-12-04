@@ -1,0 +1,1 @@
+0::/system.slice/slurmstepd.scope/job_24950174/step_batch/user/task_0

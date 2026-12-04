@@ -1,0 +1,1 @@
+Recorded inside a 2-minute, 1-core SLURM batch job on a puma compute node (r2u04n2) on 2026-12-04 with python3 lib/probe.py --json --record --modules lammps gaussian; then the same placeholders as puma-login (user1, account1-account5, /home/user1, /xdisk/user1/project1, 1001).

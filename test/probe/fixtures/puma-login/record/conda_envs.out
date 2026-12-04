@@ -1,0 +1,10 @@
+{
+ "envs": [
+  "/home/user1/miniconda3",
+  "/home/user1/miniconda3/envs/cp2k",
+  "/home/user1/miniconda3/envs/ligpargen",
+  "/home/user1/miniconda3/envs/xtb",
+  "/xdisk/user1/project1/envs/mace"
+ ],
+ "root_prefix": "/home/user1/miniconda3"
+}
