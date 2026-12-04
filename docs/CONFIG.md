@@ -41,7 +41,7 @@ Paths to external executables. Omit any key to fall back to PATH lookup.
 | `gaussian` | `g16` | `dft-charges-v2`, `gaussian-scan` (its batch jobs; `dihedral-fit-pipeline` through it) |
 | `gaussian_module` | — | Module providing Gaussian (e.g. `gaussian/g16`), rendered into job scripts |
 | `gaussian_root` | — | Gaussian install root (`GAUSS_EXEDIR`). Derived from the binary path when unset |
-| `vasp` | — | VASP executable (e.g. `vasp_std`); `polymer-csp` |
+| `vasp` | — | VASP executable (e.g. `vasp_std`) |
 | `vasp_module` | — | Module providing VASP. Site-specific: licensed builds are usually private group modules |
 | `apptainer` | `apptainer` | `forcefield-opls` |
 | `python` | `python3` | Rendered into SLURM scripts |

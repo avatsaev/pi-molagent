@@ -76,9 +76,6 @@ const SKILL_REQUIREMENTS: Record<string, string[]> = {
   // jobs run fine. lammps stays, since the replay stages need it resolved.
   "dihedral-fit-pipeline":     ["lammps"],
   "plot-standards":            [],
-  // Crystal structure prediction: an OPLS dimer field (LigParGen in apptainer,
-  // VMD) and LAMMPS relaxations; VASP is loaded inside its own job scripts.
-  "polymer-csp":               ["apptainer", "vmd", "lammps"],
   // Format conversion: the built-in pairs are stdlib; OpenBabel runs from
   // ligpargen.conda_env, here within 30 s or else as a batch job; the script
   // checks those keys itself.
@@ -109,7 +106,7 @@ const SKILL_REQUIREMENTS: Record<string, string[]> = {
 
 // Skills whose scripts go through lib/resolve_ligpargen.sh, which hard-aborts
 // unless all four ligpargen.* config keys are set.
-const SKILLS_NEEDING_LIGPARGEN = new Set(["forcefield-opls", "polymer-csp"]);
+const SKILLS_NEEDING_LIGPARGEN = new Set(["forcefield-opls"]);
 const LIGPARGEN_REQUIRED_KEYS = 4;
 
 // Common install locations to fall back to if PATH lookup fails

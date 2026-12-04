@@ -566,7 +566,7 @@ export async function loadConfig(cwd: string): Promise<LoadResult> {
     warnings.push(
       `No molagent.json found (looked in: ${candidates.join(", ")}). ` +
       `Using built-in defaults, which have no ligpargen paths — ` +
-      `forcefield-opls and polymer-csp will fail at job submission. ` +
+      `forcefield-opls will fail at job submission. ` +
       `Run /molagent:init --global to create one.`,
     );
   }
