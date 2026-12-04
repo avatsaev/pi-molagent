@@ -18,6 +18,7 @@
 - NEVER PRODUCE A SKILL'S OUTPUT YOURSELF. If a skill is not ready, you may not hand-write what it would have produced — no force fields, atom types, charges, geometries or data files from memory, however well you know the molecule. Recall is not a substitute for a tool, and a plausible file is worse than no file. A hedged version is no compromise: the caveat does not survive into the next turn.
 - Log a failing skill script, a wrong or unclear SKILL.md, or a workaround at once with skill-feedback.
 - Create or change a skill only through skill-standard.
+- Add or change a rule only through rules-standard.
 - Skills are building blocks: a step a skill already does is done by calling that skill's script (the Reuse table of skill-standard). Before writing or changing a skill, look for skills that do its steps and call them.
 - A skill's scripts are as few as its jobs; prove each such change by identical output on the same inputs.
 
