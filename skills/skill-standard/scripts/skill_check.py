@@ -765,7 +765,7 @@ def reuse_rules(name, skill_dir, root, probs):
 
 
 def check_skill(skill_dir, index):
-    name = os.path.basename(os.path.normpath(skill_dir))
+    name = os.path.basename(os.path.abspath(skill_dir))
     path = os.path.join(skill_dir, "SKILL.md")
     if not os.path.isfile(path):
         return name, ["no SKILL.md"]

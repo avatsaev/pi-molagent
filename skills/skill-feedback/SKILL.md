@@ -128,7 +128,7 @@ Writes and reads the user's problem log: one file per problem in `~/.pi/agent/sk
 
 | file | content |
 |---|---|
-| `~/.pi/agent/skill-feedback/<skill>/<id>.md` | one problem: id, skill, type, found, status, seen, first, last, user, model, version, project, command, error, problem, fix, fixed_by, closed, proof; times as `2026-11-27T10:15-0700`; a command that changes a record rewrites only the lines of the fields it sets |
+| `~/.pi/agent/skill-feedback/<skill>/<id>.md` | one problem: id, skill, type, found, status, seen, first, last, user, model, version, project, command, error, problem, fix, fixed_by, closed, proof; times as `2026-11-27T10:15-0700`; a command that changes a record rewrites only the lines of the fields it sets, and adds a line for each field the record lacks |
 | `~/.pi/agent/skill-feedback.lock` | held by each command while it runs, and by a hand edit of a record: `flock ~/.pi/agent/skill-feedback.lock <edit_command>`; remove it only while no command runs; when it cannot be opened or the log cannot be written, `check` without `--repair`, `export`, `summary` and `fixed` run without it and write nothing to the log |
 | `~/.pi/agent/skill-feedback/<skill>/INDEX.md` | one line per problem of the skill, open ones first; written by the script |
 | `~/.pi/agent/skill-feedback/INDEX.md` | the counts per skill; written by the script |

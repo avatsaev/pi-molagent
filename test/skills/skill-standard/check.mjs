@@ -1,6 +1,7 @@
 // skill-standard: one check per fixed problem of its script (the problem id is in each description).
 import { cpSync, mkdirSync, readFileSync, writeFileSync, rmSync, symlinkSync } from "node:fs";
 import { join, dirname } from "node:path";
+import { spawnSync } from "node:child_process";
 import { PKG, check, assert, run, tempDir, report } from "../lib.mjs";
 
 const CHECKER = join(PKG, "skills", "skill-standard", "scripts", "skill_check.py");
@@ -366,6 +367,13 @@ if __name__ == "__main__":
     const sp = join(PKG, "skills", "gaussian-sp", "scripts", "sp_workflow.py");
     const r = run("python3", ["-B", sp, "--input", join(tmp, "none.com")]);
     assert(r.code === 2 && /unrecognized arguments: --input/.test(r.err), `sp_workflow.py --input: exit ${r.code} ${r.err.slice(-200)}`);
+  });
+  check("skill-standard-13", "142a: skill_check.py run on '.' from inside the skill folder takes the folder's name: a skill that passes by its path passes there too", () => {
+    const dir = makeSkill("p13", "dotted", SKILL("dotted"));
+    const full = run("python3", [CHECKER, dir]);
+    assert(full.code === 0, `the skill does not pass by its path:\n${full.out}`);
+    const r = spawnSync("python3", [CHECKER, "."], { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 120000 });
+    assert(r.status === 0 && r.stdout.includes("VERDICT=PASS dotted"), `skill_check.py . gives exit ${r.status}:\n${r.stdout}${r.stderr}`);
   });
 } finally {
   rmSync(tmp, { recursive: true, force: true });

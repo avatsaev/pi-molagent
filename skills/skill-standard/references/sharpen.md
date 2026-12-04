@@ -70,7 +70,7 @@ mkdir -p <test_dir>/runs/run<n> && chmod +x <test_dir>/harness/<test_script> && 
 
 ## Permanent checks
 
-Each fixed problem of a script gets a check in `test/skills/<name>/check.mjs`: a short test that fails on the old behaviour and passes with the fix, with the problem's id in its description. It uses `test/skills/lib.mjs` (`check`, `assert`, `run`, `tempDir`, `report`), writes only into temporary folders and removes them. `node test/skills/run.mjs` runs the checks of every skill, `node test/skills/run.mjs <name>` those of one. The proof of a verified problem names its check; for a problem of the SKILL.md text, the step that now says it right.
+Each fixed problem of a script gets a check in `test/skills/<name>/check.mjs`: a short test that fails on the old behaviour and passes with the fix, with the problem's id in its description. It uses `test/skills/lib.mjs` (`check`, `assert`, `run`, `tempDir`, `report`), writes only into temporary folders and removes them. A check gives the same result on any day: it writes no fixed date that the script compares with today's. `node test/skills/run.mjs` runs the checks of every skill, `node test/skills/run.mjs <name>` those of one. The proof of a verified problem names its check; for a problem of the SKILL.md text, the step that now says it right.
 
 A new check fails on the old code: run it once in a copy of `HEAD`, before the change is committed, with the new `check.mjs` in it. Its lines in `old_copy.txt` read `FAIL`; in `<work_dir>` they read `PASS`. Make the copy:
 
