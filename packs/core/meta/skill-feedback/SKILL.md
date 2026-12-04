@@ -14,7 +14,7 @@ Writes and reads the user's problem log in `<agent folder>/molagent/feedback/<sk
 | `<skill>`: the skill that had the problem | run | — |
 | `<type>`, `<found>`, `<problem>`, `<fix>`, `<command>`, `<error>`, `<model>`: see Options | run | — |
 | `<export_file>`: file to write for the developers | user | — |
-| log folder | default | `$MOLAGENT_FEEDBACK_DIR` when set, else `<agent folder>/molagent/feedback`, the agent folder being `$PI_CODING_AGENT_DIR`, else `~/.pi/agent`; `<agent folder>/skill-feedback` while the log is still there |
+| log folder | default | `$MOLAGENT_FEEDBACK_DIR` when set, else `<agent folder>/molagent/feedback`, the agent folder being `$PI_CODING_AGENT_DIR`, else `~/.pi/agent`; `<agent folder>/skill-feedback` while the log is still there (`move` moves it once, not while `$MOLAGENT_FEEDBACK_DIR` is set) |
 
 ## Steps
 
@@ -124,8 +124,8 @@ Writes and reads the user's problem log in `<agent folder>/molagent/feedback/<sk
 | `--proof` | empty | one sentence, at most 300 characters, as step 9 says; required; a check written after the word check or checks (`check <skill>-3`, `checks <skill>-2 and -3`) exists in the package; a commit written `(abc1234)` or after the word commit exists in the package |
 | `--skill` | — | `seen`, `close`: the skill of the record, when two records have the id |
 | `--repair` | off | `check`: add missing fields to old records, rewrite INDEX.md, remove temporary files of stopped commands; no value changes |
-| `--out` | — | file that `export` writes |
-| `--all` | off | `export` also writes the closed problems |
+| `--out`, `--all` | —, off | `export`: the file it writes; with `--all` it also writes the closed problems |
+| `--lock-wait` | 120 | `sweep`: seconds to wait for `feedback.lock` before `ERROR: another command has held …` (the session start after an update waits 3) |
 | `--package` | the installed package | `sweep`, `summary`, `migrate`, `check`, `close`: package whose skills, checks, commits and `FIXES.md` are read · `fixed`: package copy that holds the change |
 | `--ids`, `--error`, `--change` | — | `fixed` (developers): ids of the logged problems the change fixes (required, each a logged problem of that skill), the error text it removes, one sentence of at most 400 characters on what changed |
 

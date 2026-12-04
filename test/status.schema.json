@@ -73,7 +73,8 @@
           "pack": { "type": "string" },
           "loaded": { "type": "boolean" },
           "state": { "enum": ["ready", "blocked"] },
-          "waiting_for": { "type": "array", "items": { "type": "string" } }
+          "waiting_for": { "type": "array", "items": { "type": "string" } },
+          "own": { "enum": [null, "based", "unknown"] }
         }
       }
     }

@@ -21,7 +21,7 @@
  */
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { isToolCallEventType, getAgentDir } from "@earendil-works/pi-coding-agent";
+import { isToolCallEventType, getAgentDir, parseFrontmatter } from "@earendil-works/pi-coding-agent";
 import { writeFileSync, mkdtempSync } from "node:fs";
 import { join }   from "node:path";
 import { tmpdir } from "node:os";
@@ -36,7 +36,7 @@ import { evaluateGuards, isSubmission } from "./guards.js";
 import { loginGuardActive, judgeLoginCommand, budgetKillNote, BUDGET_MARK, readJobVars } from "./loginguard.js";
 import { runPreflight }      from "./preflight.js";
 import { getPkgRoot, scriptSkill, expandSkillsVar } from "./paths.js";
-import { listSkills, scanSkills, ensureView, ownVersions } from "../lib/skills_view.mjs";
+import { listSkills, scanSkills, ensureView, ownVersions, setFrontmatterParser } from "../lib/skills_view.mjs";
 import { buildStatus, writeStatus, readStatus, statusPath } from "../lib/status.mjs";
 import { createJobWatch }    from "./jobwatch.js";
 import type { JobWatch }      from "./jobwatch.js";
@@ -72,6 +72,8 @@ export default function molagentExtension(pi: ExtensionAPI) {
   const pkgRoot = getPkgRoot();
   // pi's agent folder: $PI_CODING_AGENT_DIR, else ~/.pi/agent
   const agentDir = getAgentDir();
+  // an own version of a shipped skill counts only when this pi loads it: check it with this pi's frontmatter parser
+  setFrontmatterParser(parseFrontmatter);
   // every skill of the package, for the failure note's match
   let skillNames: string[] = [];
   try { skillNames = listSkills(pkgRoot).map(s => s.name); } catch { /* reported at session start */ }

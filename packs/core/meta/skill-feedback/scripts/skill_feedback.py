@@ -161,7 +161,7 @@ def lock_log():
                     break
                 except BlockingIOError:
                     if time.time() > end:
-                        raise Usage("another command has held %s for %d s: run the command again" % (path, LOCK_WAIT))
+                        raise Usage("another command has held %s for %g s: run the command again" % (path, LOCK_WAIT))
                     time.sleep(0.05)
         except OSError as e:
             warn("%s: %s; the command runs without the lock" % (path, e.strerror))
@@ -1208,19 +1208,41 @@ def hold_lock(path):
             time.sleep(0.05)
 
 
+def not_covered(old, new):
+    """The files of the tree old that the tree new lacks or holds otherwise. INDEX.md files are left out (the script
+    writes them from the records), and an ideas.md is covered when the new one starts with the old one's bytes."""
+    out = []
+    for r, k in sorted(old.items()):
+        if k[0] == "d" or os.path.basename(r) == INDEX:
+            continue
+        n = new.get(r)
+        if n == k or (os.path.basename(r) == IDEAS and n and n[0] == k[0] == "f" and n[1].startswith(k[1])):
+            continue
+        out.append(r)
+    return out
+
+
 def cmd_move(a):
     old, new = old_log_dir(), new_log_dir()
     if not os.path.isdir(old) or os.path.islink(old):
         print("STATE=NOTHING_TO_MOVE OLD=%s NEW=%s" % (old, new))
         return 0
     if os.environ.get("MOLAGENT_FEEDBACK_DIR"):
-        warn("$MOLAGENT_FEEDBACK_DIR is set: the other commands use %s, not %s" % (log_dir(), new))
+        raise Usage("$MOLAGENT_FEEDBACK_DIR is set (%s): every command reads the log there, so %s is not moved"
+                    % (os.environ["MOLAGENT_FEEDBACK_DIR"], old))
     for path in sorted({lock_path(old), lock_path(new)} - {LOCK["path"]}):
         hold_lock(path)
     before = tree(old)
     copied = os.path.lexists(new)
-    if copied and (not os.path.isdir(new) or os.path.islink(new) or tree(new) != before):
-        raise Usage("%s and %s both hold a log, and they differ: nothing moved; keep one of them" % (old, new))
+    if copied and (not os.path.isdir(new) or os.path.islink(new)):
+        raise Usage("%s is there and is not a folder: nothing moved or removed; %s stays as it is" % (new, old))
+    if copied:
+        # a move cut short: the new folder holds the log already, maybe with records added since
+        missing = not_covered(before, tree(new))
+        if missing:
+            raise Usage("%s holds %d %s that %s lacks or holds otherwise: %s. Nothing was moved or removed; the commands "
+                        "read the log in %s" % (old, len(missing), "file" if len(missing) == 1 else "files", new,
+                                                  ", ".join(missing[:10]) + (" and %d more" % (len(missing) - 10) if len(missing) > 10 else ""), new))
     backups = os.path.join(agent_dir(), "molagent", "backups")
     os.makedirs(backups, exist_ok=True)
     stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
@@ -1243,14 +1265,14 @@ def cmd_move(a):
             shutil.rmtree(tmp, ignore_errors=True)
             raise Usage("the copy of %s differs from it: nothing moved; the backup is %s" % (old, archive))
         os.rename(tmp, new)
-    if tree(new) != before or tree(old) != before:
+    if tree(old) != before or not_covered(before, tree(new)) or (not copied and tree(new) != before):
         raise Usage("%s and %s differ after the copy: %s stays; the backup is %s" % (old, new, old, archive))
     shutil.rmtree(old)
     files = sum(1 for k in before.values() if k[0] != "d")
     recs = sum(1 for r, k in before.items() if k[0] == "f" and os.path.basename(os.path.dirname(r)) in PLACES
                and is_record_file(os.path.basename(r)))
-    print("CHECKED FILES=%d RECORDS=%d: the archive and %s hold each file of %s, same names and same bytes"
-          % (files, recs, new, old))
+    print("CHECKED FILES=%d RECORDS=%d: the archive and %s hold each file of %s, same names and same bytes%s"
+          % (files, recs, new, old, "; the move cut short before is finished" if copied else ""))
     print("STATE=MOVED FROM=%s TO=%s FILES=%d RECORDS=%d BACKUP=%s" % (old, new, files, recs, archive))
     return 0
 
@@ -1281,11 +1303,13 @@ def cmd_fixed(a):
 
 
 def main():
+    global LOCK_WAIT
     ap = argparse.ArgumentParser(allow_abbrev=False, description="Each user's log of problems with skills.")
     sub = ap.add_subparsers(dest="cmd")
     p = sub.add_parser("sweep", allow_abbrev=False, help="close the open problems the package has fixed")
     p.add_argument("skill", nargs="?")
     p.add_argument("--package", default=PKG, help="package whose FIXES.md is read")
+    p.add_argument("--lock-wait", type=float, default=LOCK_WAIT, help="seconds to wait for the log's lock (default %d)" % LOCK_WAIT)
     p = sub.add_parser("add", allow_abbrev=False, help="log a new problem, or an idea")
     p.add_argument("skill")
     p.add_argument("--type", required=True, choices=TYPES + ["idea"])
@@ -1334,6 +1358,8 @@ def main():
     if not a.cmd:
         ap.print_help()
         return 2
+    if getattr(a, "lock_wait", None) is not None:
+        LOCK_WAIT = max(0.0, a.lock_wait)
     try:
         base = log_dir()
         if a.cmd not in ("migrate", "move"):

@@ -8,3 +8,4 @@ export function runUpdate(o: {
   ui: { select(title: string, options: string[]): Promise<string | undefined>; confirm(title: string, message: string): Promise<boolean> };
   say: (text: string, level?: "info" | "warning" | "error") => void;
 }): Promise<{ asked: unknown[]; done: unknown[]; changedSkills: boolean }>;
+export function updateNotes(pkgRoot: string, agentDir: string): string[];

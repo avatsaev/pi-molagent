@@ -22,6 +22,7 @@ import { probeEnvironment } from "./env-check.js";
 import type { PreflightResult } from "./preflight.js";
 import { listSkills } from "../lib/skills_view.mjs";
 import { keyHelp, neededBy, ROUTES } from "../lib/status.mjs";
+import { updateNotes } from "../lib/updates.mjs";
 import type { ProfileState } from "./onboarding.js";
 import { workLabels } from "./onboarding.js";
 
@@ -174,6 +175,15 @@ export function renderDoctorReport(
     lines.push("");
     lines.push("pi does not load these; fix the SKILL.md each line names.");
     for (const m of leftOut) lines.push(`- ${m}`);
+    lines.push("");
+  }
+
+  let notes: string[] = [];
+  try { notes = updateNotes(pkgRoot, agentDir); } catch (e: any) { notes = [`the own versions and the update state could not be read (${e?.message ?? e})`]; }
+  if (notes.length > 0) {
+    lines.push("## Own versions and the last update");
+    lines.push("");
+    for (const m of notes) lines.push(`- ${m}`);
     lines.push("");
   }
 
