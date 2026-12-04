@@ -1,0 +1,82 @@
+{
+  "profile": {
+    "work": [
+      "molecular-dynamics"
+    ],
+    "date": "2026-12-01"
+  },
+  "sharing": {
+    "profile": false,
+    "feedback": false,
+    "skills": false,
+    "records": false
+  },
+  "cluster": {
+    "scheduler": "slurm",
+    "name": "puma",
+    "accounts": [
+      {
+        "name": "account1",
+        "partitions": [
+          "gpu_standard",
+          "high_priority",
+          "standard"
+        ]
+      },
+      {
+        "name": "account2",
+        "partitions": [
+          "gpu_standard",
+          "standard"
+        ]
+      },
+      {
+        "name": "account3",
+        "partitions": [
+          "gpu_standard",
+          "standard"
+        ]
+      },
+      {
+        "name": "account4",
+        "partitions": [
+          "gpu_standard",
+          "standard"
+        ]
+      },
+      {
+        "name": "user1",
+        "partitions": [
+          "gpu_standard",
+          "standard"
+        ]
+      },
+      {
+        "name": "account5",
+        "partitions": [
+          "gpu_standard",
+          "standard"
+        ]
+      },
+      {
+        "name": "windfall",
+        "partitions": [
+          "gpu_windfall",
+          "windfall"
+        ]
+      }
+    ],
+    "login_node_cpu_seconds": 60,
+    "login_node_max_busy_python": 2,
+    "login_node_reserve_mb": 300
+  },
+  "runner": {
+    "mode": "slurm",
+    "slurm": {
+      "account": "account1",
+      "default_partition": "standard",
+      "max_walltime_h": 240,
+      "request_walltime_h": 0.5
+    }
+  }
+}

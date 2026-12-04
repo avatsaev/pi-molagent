@@ -26,6 +26,7 @@ import { isAbsolute, resolve } from "node:path";
 import type { MolagentConfig } from "./config.js";
 import type { EnvironmentProbe } from "./env-check.js";
 import { scriptSkill } from "./paths.js";
+import { SUBMIT_OPTIONS } from "../lib/submit_options.mjs";
 
 export interface GuardContext {
   cfg:           MolagentConfig;
@@ -211,127 +212,422 @@ function checkAccountRequired(cmd: string, ctx: GuardContext): GuardVerdict | nu
 
 // ─── G3c — a partition the user never uses ────────────────────────────────────
 //
-// runner.slurm.avoid_partitions lists partitions molagent must never send a job to (/molagent:init asks it). The
-// partition a submission names is read the way sbatch does: its -p/--partition option, else SBATCH_PARTITION in front
-// of it, else the #SBATCH lines of the job script it submits (a heredoc in the same command, else the file). srun is
-// read by its option only. A comma list names each of its partitions.
+// runner.slurm.avoid_partitions lists partitions molagent must never send a job to (/molagent:init asks it). G3c reads
+// the command as bash runs it and finds sbatch, srun and salloc wherever a command can start: after ; && || | & ( and
+// a newline; after do, then, else, elif (and if, while, until, ! and {); behind time, nohup, env, command, exec, nice,
+// timeout, stdbuf and xargs with their options, and after find's -exec; inside bash -c, sh -c, eval, $( ), backticks
+// and <( ). Each command's partition is read the way the command reads it: its -p/--partition option; else its
+// partition variable (sbatch SBATCH_PARTITION, srun SLURM_PARTITION, salloc SALLOC_PARTITION) in front of it or set
+// earlier in the command (export, or a NAME=value statement); else, for sbatch, the #SBATCH lines before the first
+// command of the script it submits: the file named (read from the folder a cd earlier in the command moved to), the
+// heredoc or file fed to it (<<, <<<, <), or the heredoc written earlier in the command to that file. Which options
+// take a value is lib/submit_options.json's (from their --help and man pages); an option in neither of its lists takes
+// none. A comma list names each of its partitions. What the text does not say is not read: a partition or a script named by a variable, a script
+// piped in, the folder after a cd to a variable.
 
-/** The simple commands of a shell text, each as its words; heredoc bodies left out, quotes and backslashes read. */
-function shellCommands(text: string): string[][] {
-  const lines: string[] = [];
-  let end: string | null = null;
-  for (const line of text.split("\n")) {
-    if (end !== null) { if (line.replace(/^\t+/, "").trim() === end) end = null; continue; }
-    const m = line.match(/(?<!<)<<(?!<)-?\s*(['"]?)([A-Za-z_][A-Za-z0-9_]*)\1/);
-    if (m) end = m[2];
-    lines.push(line);
+/** A word: its text with quotes and escapes read, its source text, whether a quote was in it, whether a part is known
+ *  only when it runs ($NAME, $( ), a glob), and the command texts of its $( ), backticks and <( ). */
+interface ShWord { text: string; raw: string; quoted: boolean; dyn: boolean; subs: string[] }
+interface ShRedir { op: string; fd: string; target: ShWord | null; body: string | null }
+type ShTok = { k: "w"; w: ShWord } | { k: "op"; v: string } | { k: "r"; r: ShRedir };
+
+const CTRL_OPS = [";;&", ";;", ";&", "&&", "||", "|&", "|", "&", ";", "(", ")"];
+const REDIR_OPS = ["<<<", "<<-", "<<", "<>", "<&", "<", ">>", ">|", ">&", ">", "&>>", "&>"];
+
+/** The words, operators and redirections of a shell text; a heredoc's body goes with its redirection. */
+function shLex(src: string): ShTok[] {
+  const toks: ShTok[] = [];
+  const heredocs: ShRedir[] = [];
+  const n = src.length;
+  let i = 0, w: ShWord | null = null, wStart = 0, redir: ShRedir | null = null;
+  const word = (): ShWord => { if (!w) { w = { text: "", raw: "", quoted: false, dyn: false, subs: [] }; wStart = i; } return w; };
+  const endWord = () => {
+    if (!w) return;
+    w.raw = src.slice(wStart, i);
+    if (redir) { redir.target = w; if (redir.op === "<<" || redir.op === "<<-") heredocs.push(redir); redir = null; }
+    else toks.push({ k: "w", w });
+    w = null;
+  };
+  const closeBacktick = (j: number): number => { while (j < n && src[j] !== "`") { if (src[j] === "\\") j++; j++; } return j; };
+  const closeDouble = (j: number): number => {
+    while (j < n && src[j] !== '"') {
+      if (src[j] === "\\") { j += 2; continue; }
+      if (src[j] === "$" && src[j + 1] === "(") { j = closeParen(j + 2) + 1; continue; }
+      if (src[j] === "`") { j = closeBacktick(j + 1) + 1; continue; }
+      j++;
+    }
+    return j + 1;
+  };
+  /** From just after a "(", the position of its ")"; quotes and nesting read. */
+  function closeParen(j: number): number {
+    let depth = 1;
+    while (j < n) {
+      const c = src[j];
+      if (c === "\\") { j += 2; continue; }
+      if (c === "'") { const e = src.indexOf("'", j + 1); j = e < 0 ? n : e + 1; continue; }
+      if (c === '"') { j = closeDouble(j + 1); continue; }
+      if (c === "`") { j = closeBacktick(j + 1) + 1; continue; }
+      if (c === "(") depth++;
+      else if (c === ")" && --depth === 0) return j;
+      j++;
+    }
+    return n;
   }
-  const src = lines.join("\n");
-  const out: string[][] = [];
-  let cur: string[] = [], word = "", inWord = false, i = 0;
-  const endWord = () => { if (inWord) cur.push(word); word = ""; inWord = false; };
-  const endCmd = () => { endWord(); if (cur.length) out.push(cur); cur = []; };
-  while (i < src.length) {
+  const closeBrace = (j: number): number => {
+    let depth = 1;
+    while (j < n) { const c = src[j]; if (c === "\\") { j += 2; continue; } if (c === "{") depth++; else if (c === "}" && --depth === 0) return j; j++; }
+    return n;
+  };
+  /** A $… at j, into x; the position after it. */
+  const dollar = (x: ShWord, j: number): number => {
+    const c = src[j + 1];
+    if (c === "(" && src[j + 2] === "(") { const e = closeParen(j + 3), e2 = src[e + 1] === ")" ? e + 1 : e; x.dyn = true; x.text += src.slice(j, e2 + 1); return e2 + 1; }
+    if (c === "(") { const e = closeParen(j + 2); x.subs.push(src.slice(j + 2, e)); x.dyn = true; x.text += "$(…)"; return e + 1; }
+    if (c === "{") { const e = closeBrace(j + 2); x.dyn = true; x.text += src.slice(j, e + 1); return e + 1; }
+    if (c === "'") { let k = j + 2; while (k < n && src[k] !== "'") { if (src[k] === "\\") k++; k++; } x.quoted = true; x.text += src.slice(j + 2, k); return k + 1; }
+    if (c === '"') { x.quoted = true; return dquote(x, j + 2); }
+    const m = /^([A-Za-z_][A-Za-z0-9_]*|[0-9@*#?$!-])/.exec(src.slice(j + 1, j + 80));
+    if (m) { x.dyn = true; x.text += "$" + m[1]; return j + 1 + m[1].length; }
+    x.text += "$";
+    return j + 1;
+  };
+  /** Inside "…" from j (after the opening quote), into x; the position after the closing quote. */
+  function dquote(x: ShWord, j: number): number {
+    while (j < n && src[j] !== '"') {
+      const c = src[j];
+      if (c === "\\" && j + 1 < n && '$`"\\\n'.includes(src[j + 1])) { if (src[j + 1] !== "\n") x.text += src[j + 1]; j += 2; continue; }
+      if (c === "$") { j = dollar(x, j); continue; }
+      if (c === "`") { const e = closeBacktick(j + 1); x.subs.push(src.slice(j + 1, e)); x.dyn = true; x.text += "`…`"; j = e + 1; continue; }
+      x.text += c; j++;
+    }
+    return j + 1;
+  }
+  while (i < n) {
     const c = src[i];
-    if (c === "'") { const j = src.indexOf("'", i + 1); word += src.slice(i + 1, j < 0 ? src.length : j); inWord = true; i = j < 0 ? src.length : j + 1; continue; }
-    if (c === '"') {
-      let j = i + 1;
-      while (j < src.length && src[j] !== '"') { if (src[j] === "\\" && j + 1 < src.length) { word += src[j + 1]; j += 2; continue; } word += src[j]; j++; }
-      inWord = true; i = j + 1; continue;
-    }
-    if (c === "\\" && i + 1 < src.length) { if (src[i + 1] !== "\n") { word += src[i + 1]; inWord = true; } i += 2; continue; }
-    if (c === "#" && !inWord) { const j = src.indexOf("\n", i); i = j < 0 ? src.length : j; continue; }
-    if (c === "\n" || c === ";" || c === "&" || c === "|" || c === "(" || c === ")" || c === "`") { endCmd(); i++; continue; }
-    if (/\s/.test(c)) { endWord(); i++; continue; }
-    word += c; inWord = true; i++;
-  }
-  endCmd();
-  return out;
-}
-
-const SBATCH_FLAGS = new Set(["--exclusive", "--requeue", "--no-requeue", "--parsable", "-H", "--hold", "-W", "--wait",
-  "--test-only", "-O", "--overcommit", "-Q", "--quiet", "-v", "--verbose", "-s", "--oversubscribe", "--spread-job",
-  "--use-min-nodes", "--contiguous", "--ignore-pbs", "-h", "--help", "-V", "--version", "--usage", "-l", "--label",
-  "-u", "--unbuffered", "-k", "--no-kill", "-X", "--disable-status", "-Z", "--no-allocate", "--pty"]);
-
-/** The partitions an option list names, and the first word after the options (the job script of sbatch). */
-function readOptions(words: string[]): { partitions: string[] | null; script: string | null } {
-  let partitions: string[] | null = null;
-  let i = 0;
-  while (i < words.length) {
-    const w = words[i];
-    let val: string | null = null;
-    if (w === "-p" || w === "--partition") { val = words[i + 1] ?? ""; i += 2; }
-    else if (w.startsWith("--partition=")) { val = w.slice("--partition=".length); i += 1; }
-    else if (/^-p./.test(w)) { val = w.slice(2); i += 1; }
-    else if (w === "--") { i += 1; break; }
-    else if (w.startsWith("--")) { i += w.includes("=") || SBATCH_FLAGS.has(w) ? 1 : 2; continue; }
-    else if (/^-[A-Za-z]$/.test(w)) { i += SBATCH_FLAGS.has(w) ? 1 : 2; continue; }
-    else if (/^-[A-Za-z]./.test(w)) { i += 1; continue; }
-    else break;
-    if (val !== null) partitions = val.split(",").map(x => x.trim()).filter(Boolean);
-  }
-  return { partitions, script: i < words.length ? words[i] : null };
-}
-
-/** The partition of the #SBATCH lines of a job script text (the last one wins), read before its first command. */
-function directivePartitions(text: string): string[] | null {
-  let found: string[] | null = null;
-  for (const line of text.split("\n")) {
-    const t = line.trim();
-    if (!t || (t.startsWith("#") && !t.startsWith("#SBATCH"))) continue;
-    if (!t.startsWith("#SBATCH")) {
-      if (/^#!/.test(t)) continue;
-      break;
-    }
-    const words = t.slice("#SBATCH".length).replace(/\s#.*$/, "").trim().split(/\s+/).filter(Boolean);
-    const r = readOptions(words);
-    if (r.partitions) found = r.partitions;
-  }
-  return found;
-}
-
-/** The #SBATCH partition lines of the heredocs of a command text: what a script written in the same command asks. */
-function heredocPartitions(cmd: string): string[] | null {
-  let found: string[] | null = null;
-  for (const m of cmd.matchAll(/^[ \t]*#SBATCH\b(.*)$/gm)) {
-    const r = readOptions(m[1].replace(/\s#.*$/, "").trim().split(/\s+/).filter(Boolean));
-    if (r.partitions) found = r.partitions;
-  }
-  return found;
-}
-
-/** Each partition a submission in this command names, with where it is named. */
-export function submittedPartitions(cmd: string, cwd?: string): { name: string; where: string }[] {
-  const out: { name: string; where: string }[] = [];
-  for (let words of shellCommands(cmd)) {
-    let envPart: string[] | null = null;
-    while (words.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[0])) {
-      if (words[0].startsWith("SBATCH_PARTITION=")) envPart = words[0].slice("SBATCH_PARTITION=".length).split(",").filter(Boolean);
-      words = words.slice(1);
-    }
-    if (words.length >= 3 && /^(ba)?sh$/.test(words[0].split("/").pop() ?? "") && words[1] === "-c") {
-      out.push(...submittedPartitions(words[2], cwd));
+    if (c === "\n") {
+      endWord(); toks.push({ k: "op", v: "\n" }); i++;
+      for (const h of heredocs.splice(0)) {
+        const delim = h.target?.text ?? "", lines: string[] = [];
+        while (i < n) {
+          const e = src.indexOf("\n", i), line = src.slice(i, e < 0 ? n : e);
+          i = e < 0 ? n : e + 1;
+          if ((h.op === "<<-" ? line.replace(/^\t+/, "") : line).replace(/\r$/, "") === delim) break;
+          lines.push(line);
+        }
+        h.body = lines.length ? lines.join("\n") + "\n" : "";
+      }
       continue;
     }
-    const prog = (words[0] ?? "").split("/").pop();
-    if (prog !== "sbatch" && prog !== "srun" && prog !== "salloc") continue;
-    const r = readOptions(words.slice(1));
-    if (r.partitions) { for (const p of r.partitions) out.push({ name: p, where: `the ${prog} option` }); continue; }
-    if (envPart) { for (const p of envPart) out.push({ name: p, where: "SBATCH_PARTITION" }); continue; }
-    if (prog !== "sbatch") continue;
-    const here = heredocPartitions(cmd);
-    if (here) { for (const p of here) out.push({ name: p, where: "an #SBATCH line of this command" }); continue; }
-    if (r.script && !r.script.startsWith("-")) {
-      const file = isAbsolute(r.script) ? r.script : resolve(cwd ?? process.cwd(), r.script);
-      try {
-        if (statSync(file).isFile() && statSync(file).size <= 1024 * 1024) {
-          const fp = directivePartitions(readFileSync(file, "utf8"));
-          if (fp) for (const p of fp) out.push({ name: p, where: `an #SBATCH line of ${r.script}` });
-        }
-      } catch { /* not there yet: nothing to read */ }
+    if (c === " " || c === "\t" || c === "\r") { endWord(); i++; continue; }
+    if (c === "#" && !w) { while (i < n && src[i] !== "\n") i++; continue; }
+    if (c === "\\") { if (src[i + 1] === "\n") { i += 2; continue; } const x = word(); x.quoted = true; x.text += src[i + 1] ?? ""; i += 2; continue; }
+    if (c === "'") { const x = word(); x.quoted = true; const e = src.indexOf("'", i + 1); x.text += src.slice(i + 1, e < 0 ? n : e); i = e < 0 ? n : e + 1; continue; }
+    if (c === '"') { const x = word(); x.quoted = true; i = dquote(x, i + 1); continue; }
+    if (c === "`") { const x = word(); const e = closeBacktick(i + 1); x.subs.push(src.slice(i + 1, e)); x.dyn = true; x.text += "`…`"; i = e + 1; continue; }
+    if (c === "$") { i = dollar(word(), i); continue; }
+    if ((c === "<" || c === ">") && src[i + 1] === "(") {
+      const x = word(), e = closeParen(i + 2); x.subs.push(src.slice(i + 2, e)); x.dyn = true; x.text += `${c}(…)`; i = e + 1; continue;
+    }
+    if (c === "(" && w && !w.quoted && /^[A-Za-z_][A-Za-z0-9_]*(\[[^\]]*\])?\+?=$/.test(w.text)) {
+      const e = closeParen(i + 1); w.text += src.slice(i, e + 1); w.dyn = true; i = e + 1; continue;
+    }
+    if (c === "<" || c === ">" || (c === "&" && src[i + 1] === ">")) {
+      let fd = "";
+      const cw = w as ShWord | null;
+      if (cw && !cw.quoted && !cw.dyn && /^\d+$/.test(cw.text) && wStart + cw.text.length === i) { fd = cw.text; w = null; }
+      else endWord();
+      const op = REDIR_OPS.find(o => src.startsWith(o, i)) ?? c;
+      redir = { op, fd, target: null, body: null };
+      toks.push({ k: "r", r: redir });
+      i += op.length;
+      continue;
+    }
+    const op = CTRL_OPS.find(o => src.startsWith(o, i));
+    if (op) { endWord(); toks.push({ k: "op", v: op }); i += op.length; continue; }
+    const x = word();
+    if (!x.quoted && (c === "*" || c === "?" || c === "[")) x.dyn = true;
+    x.text += c; i++;
+  }
+  endWord();
+  return toks;
+}
+
+/** Where the reading is: the folder (null: not known), the folder the command starts in (a script read in another
+ *  folder, after a cd, is named by its whole path), the partition variables set so far (null: set, not known), and
+ *  the files written so far from a heredoc (path to text). A ( ) copies it; the files are shared. */
+interface ShState { cwd: string | null; start: string; oldpwd: string | null; dirs: (string | null)[]; vars: Record<string, string | null>; files: Map<string, string> }
+interface ShHow { piped: boolean; argsFromStdin?: boolean }
+const shCopy = (s: ShState): ShState => ({ cwd: s.cwd, start: s.start, oldpwd: s.oldpwd, dirs: [...s.dirs], vars: { ...s.vars }, files: s.files });
+
+type OptTable = { value: Set<string>; optional: Set<string> };
+const optTable = (o: { value: string[]; optional: string[] }): OptTable => ({ value: new Set(o.value), optional: new Set(o.optional) });
+const SUBMIT_TABLES = new Map<string, OptTable>([["sbatch", optTable(SUBMIT_OPTIONS.sbatch)], ["srun", optTable(SUBMIT_OPTIONS.srun)],
+                                                   ["salloc", optTable(SUBMIT_OPTIONS.salloc)]]);
+const PREFIXES = new Map(Object.entries(SUBMIT_OPTIONS.prefixes).map(([k, v]) => [k, { ...v, t: optTable(v) }]));
+const PART_VARS = new Map<string, string>(Object.entries(SUBMIT_OPTIONS.partition_variable));
+const PART_VAR_NAMES = new Set(PART_VARS.values());
+const RESERVED = new Set(["if", "then", "else", "elif", "fi", "do", "done", "while", "until", "!", "{", "}", "esac"]);
+const HEADERS = new Set(["for", "select", "case", "[["]);
+const SHELLS = new Set(["bash", "sh", "dash", "ksh", "zsh"]);
+const NO_OPTS: OptTable = { value: new Set(), optional: new Set() };
+const partList = (v: string) => v.split(",").map(x => x.trim()).filter(Boolean);
+
+/**
+ * The options of words from k, read by a table: opt(name, value, known) for each. A long option takes a value after
+ * = or, when the table says so, the next word; bundled short letters go on until one that takes a value (the rest of
+ * the word, or the next word) or an optional one (the rest of the word only). Gives the index of the first operand.
+ */
+function readOpts(words: ShWord[], k: number, t: OptTable, opt: (name: string, value: string | null, known: boolean) => void = () => {}): number {
+  while (k < words.length) {
+    const w = words[k], s = w.text;
+    if (s === "--") return k + 1;
+    if (s === "-" || !s.startsWith("-")) return k;
+    if (s.startsWith("--")) {
+      const eq = s.indexOf("=");
+      if (eq > 0) opt(s.slice(0, eq), s.slice(eq + 1), !w.dyn);
+      else if (t.value.has(s)) { const v = words[k + 1]; opt(s, v?.text ?? "", !!v && !v.dyn); k++; }
+      else opt(s, null, true);
+      k++;
+      continue;
+    }
+    let next = k + 1;
+    for (let j = 1; j < s.length; j++) {
+      const name = "-" + s[j], rest = s.slice(j + 1);
+      if (t.value.has(name)) {
+        if (rest) opt(name, rest, !w.dyn);
+        else { const v = words[k + 1]; opt(name, v?.text ?? "", !!v && !v.dyn); next = k + 2; }
+        break;
+      }
+      if (t.optional.has(name)) { opt(name, rest || null, !w.dyn); break; }
+      opt(name, null, true);
+    }
+    k = next;
+  }
+  return k;
+}
+
+/** A path as the command would open it: ~ from HOME, a relative one from the folder (null when that is not known). */
+function shPath(text: string, cwd: string | null, raw = text): string | null {
+  if (raw === "~" || raw.startsWith("~/")) return process.env.HOME ? resolve(process.env.HOME, text.slice(2)) : null;
+  if (raw.startsWith("~")) return null;
+  if (isAbsolute(text)) return resolve(text);
+  return cwd === null ? null : resolve(cwd, text);
+}
+function readSmall(path: string): string | null {
+  try { const s = statSync(path); return s.isFile() && s.size <= 1024 * 1024 ? readFileSync(path, "utf8") : null; } catch { return null; }
+}
+
+/** The partition of a job script's #SBATCH lines (the last one wins), read before its first command, as sbatch does. */
+function directivePartitions(text: string): string[] | null {
+  const got: { found: string[] | null } = { found: null };
+  for (const line of text.split("\n")) {
+    const t = line.trim();
+    if (!t) continue;
+    if (!t.startsWith("#")) break;
+    if (!/^#SBATCH(\s|$)/.test(t)) continue;
+    const words = shLex(t.slice(7).replace(/\s#.*$/, "")).flatMap(x => (x.k === "w" ? [x.w] : []));
+    readOpts(words, 0, SUBMIT_TABLES.get("sbatch")!, (name, value) => {
+      if ((name === "-p" || name === "--partition") && value !== null) got.found = partList(value);
+    });
+  }
+  return got.found;
+}
+
+/** Every command of a shell text, in order, with the folder and variables each one sees. */
+function shWalk(text: string, st: ShState, out: { name: string; where: string }[], depth: number): void {
+  if (depth > 6) return;
+  const scopes: ShState[] = [];
+  let words: ShWord[] = [], redirs: ShRedir[] = [], before = "";
+  const flush = (after: string) => {
+    if (words.length || redirs.length) {
+      const piped = before === "|" || before === "|&" || after === "|" || after === "|&" || after === "&";
+      shSimple(words, redirs, st, out, depth, { piped });
+    }
+    words = []; redirs = []; before = after;
+  };
+  for (const t of shLex(text)) {
+    if (t.k === "w") words.push(t.w);
+    else if (t.k === "r") redirs.push(t.r);
+    else {
+      flush(t.v);
+      if (t.v === "(") { scopes.push(st); st = shCopy(st); }
+      else if (t.v === ")" && scopes.length) st = scopes.pop()!;
     }
   }
+  flush("");
+}
+
+function shSimple(words: ShWord[], redirs: ShRedir[], st: ShState, out: { name: string; where: string }[], depth: number, how: ShHow): void {
+  // command substitutions run first, each in a copy of the state
+  for (const w of [...words, ...redirs.flatMap(r => (r.target ? [r.target] : []))]) for (const s of w.subs) shWalk(s, shCopy(st), out, depth + 1);
+  let k = 0;
+  for (;;) {
+    while (k < words.length && !words[k].quoted && RESERVED.has(words[k].text)) k++;
+    if (k < words.length && !words[k].quoted && words[k].text === "function") { k += 2; continue; }
+    break;
+  }
+  if (k < words.length && !words[k].quoted && HEADERS.has(words[k].text)) return;
+  // NAME=value words: for the command after them, or, with no command, for the rest of the text
+  const env: Record<string, string | null> = {};
+  while (k < words.length && /^[A-Za-z_][A-Za-z0-9_]*\+?=/.test(words[k].raw)) {
+    const w = words[k], name = w.raw.slice(0, w.raw.indexOf("=")).replace(/\+$/, "");
+    if (PART_VAR_NAMES.has(name)) env[name] = w.dyn ? null : w.text.slice(w.text.indexOf("=") + 1);
+    k++;
+  }
+  if (k >= words.length) { if (!how.piped) Object.assign(st.vars, env); return; }
+  shCommand(words, k, redirs, st, { ...st.vars, ...env }, st.cwd, out, depth, how);
+}
+
+function shCommand(words: ShWord[], k: number, redirs: ShRedir[], st: ShState, vars: Record<string, string | null>, cwd: string | null,
+                   out: { name: string; where: string }[], depth: number, how: ShHow): void {
+  for (let guard = 0; guard < 16 && k < words.length; guard++) {
+    const w = words[k];
+    if (w.dyn) return;
+    const prog = w.text.split("/").pop() ?? "";
+    const pre = PREFIXES.get(prog);
+    if (pre) {
+      let j = readOpts(words, k + 1, pre.t, (name, value, known) => {
+        if (prog !== "env") return;
+        if (name === "-i" || name === "--ignore-environment") vars = {};
+        else if ((name === "-u" || name === "--unset") && value !== null) { vars = { ...vars }; delete vars[value]; }
+        else if ((name === "-C" || name === "--chdir") && value !== null) cwd = known ? shPath(value, cwd) : null;
+      });
+      if (pre.no_run && words.slice(k + 1, j).some(o => /^-[A-Za-z]+$/.test(o.text) && pre.no_run!.some(r => o.text.includes(r.slice(1))))) return;
+      if (prog === "env") {
+        if (words[j]?.text === "-") { vars = {}; j++; }
+        for (; j < words.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[j].text); j++) {
+          const t = words[j].text, name = t.slice(0, t.indexOf("="));
+          if (PART_VAR_NAMES.has(name)) vars = { ...vars, [name]: words[j].dyn ? null : t.slice(t.indexOf("=") + 1) };
+        }
+      }
+      j += pre.operands ?? 0;
+      if (prog === "xargs") how = { ...how, argsFromStdin: true };
+      k = j;
+      continue;
+    }
+    if (SHELLS.has(prog)) {
+      for (let j = k + 1; j < words.length; j++) {
+        const t = words[j].text;
+        if (t === "-o" || t === "+o" || t === "-O" || t === "+O") { j++; continue; }
+        if (/^-[A-Za-z]*c[A-Za-z]*$/.test(t)) {
+          if (words[j + 1]) shWalk(words[j + 1].text, { ...shCopy(st), cwd, vars: { ...vars } }, out, depth + 1);
+          return;
+        }
+        if (!t.startsWith("-") && !t.startsWith("+")) return;
+      }
+      return;
+    }
+    if (prog === "eval") { shWalk(words.slice(k + 1).map(x => x.text).join(" "), st, out, depth + 1); return; }
+    if (prog === "find") {
+      for (let j = k + 1; j < words.length; j++) {
+        if (!["-exec", "-execdir", "-ok", "-okdir"].includes(words[j].text)) continue;
+        let e = j + 1;
+        while (e < words.length && words[e].text !== ";" && words[e].text !== "+") e++;
+        shCommand(words.slice(j + 1, e), 0, [], st, { ...vars }, cwd, out, depth + 1, { piped: true, argsFromStdin: true });
+        j = e;
+      }
+      return;
+    }
+    if (prog === "cd" || prog === "pushd" || prog === "popd") { if (!how.piped) shCd(prog, words.slice(k + 1), st); return; }
+    if (["export", "declare", "typeset", "local", "readonly"].includes(prog)) { if (!how.piped) shExport(prog, words.slice(k + 1), st); return; }
+    if (prog === "unset") { if (!how.piped) for (const a of words.slice(k + 1)) delete st.vars[a.text]; return; }
+    if (prog === "cat" || prog === "tee") { shWrites(prog, words.slice(k + 1), redirs, st, cwd); return; }
+    if (SUBMIT_TABLES.has(prog)) { shSubmit(prog, words.slice(k + 1), redirs, vars, cwd, st, out, how); return; }
+    return;
+  }
+}
+
+function shCd(prog: string, args: ShWord[], st: ShState): void {
+  if (prog === "popd") { st.oldpwd = st.cwd; st.cwd = st.dirs.length ? st.dirs.pop()! : null; return; }
+  let k = 0;
+  while (k < args.length && /^-[LPe@]+$/.test(args[k].text)) k++;
+  if (args[k]?.text === "--") k++;
+  const a = args[k];
+  const to = !a ? (prog === "cd" ? process.env.HOME ?? null : null)
+           : a.dyn ? null : a.text === "-" ? st.oldpwd : shPath(a.text, st.cwd, a.raw);
+  if (prog === "pushd") st.dirs.push(st.cwd);
+  st.oldpwd = st.cwd;
+  st.cwd = to;
+}
+
+function shExport(prog: string, args: ShWord[], st: ShState): void {
+  let unexport = false;
+  for (const a of args) {
+    if (/^[-+][A-Za-z]+$/.test(a.text)) { if (prog === "export" && /^-[A-Za-z]*n/.test(a.text)) unexport = true; continue; }
+    const m = /^([A-Za-z_][A-Za-z0-9_]*)(\+?=)?/.exec(a.text);
+    if (!m || !PART_VAR_NAMES.has(m[1])) continue;
+    if (unexport) delete st.vars[m[1]];
+    else if (m[2]) st.vars[m[1]] = a.dyn ? null : a.text.slice(a.text.indexOf("=") + 1);
+  }
+}
+
+/** cat or tee with a heredoc: the files it writes, with the heredoc's text (after a file's text when it appends). */
+function shWrites(prog: string, args: ShWord[], redirs: ShRedir[], st: ShState, cwd: string | null): void {
+  const input = [...redirs].reverse().find(r => ["<<", "<<-", "<<<", "<"].includes(r.op) && (!r.fd || r.fd === "0"));
+  if (!input || input.op === "<") return;
+  const body = input.op === "<<<" ? (input.target ? input.target.text + "\n" : null) : input.body;
+  if (body === null) return;
+  const targets: { path: string; append: boolean }[] = [];
+  for (const r of redirs) {
+    if (![">", ">>", ">|", "&>", "&>>"].includes(r.op) || (r.fd && r.fd !== "1") || !r.target || r.target.dyn) continue;
+    const p = shPath(r.target.text, cwd, r.target.raw);
+    if (p) targets.push({ path: p, append: r.op.endsWith(">>") });
+  }
+  if (prog === "tee") {
+    let append = false;
+    const j = readOpts(args, 0, NO_OPTS, name => { if (name === "-a" || name === "--append") append = true; });
+    for (const a of args.slice(j)) { const p = a.dyn ? null : shPath(a.text, cwd, a.raw); if (p) targets.push({ path: p, append }); }
+  }
+  for (const t of targets) st.files.set(t.path, t.append ? (st.files.get(t.path) ?? readSmall(t.path) ?? "") + body : body);
+}
+
+function shSubmit(prog: string, args: ShWord[], redirs: ShRedir[], vars: Record<string, string | null>, cwd: string | null,
+                  st: ShState, out: { name: string; where: string }[], how: ShHow): void {
+  const got: { opt: string[] | "unknown" | null; wrap: boolean } = { opt: null, wrap: false };
+  const k = readOpts(args, 0, SUBMIT_TABLES.get(prog)!, (name, value, known) => {
+    if (name === "-p" || name === "--partition") got.opt = known && value !== null && value !== "" ? partList(value) : "unknown";
+    else if (name === "--wrap") got.wrap = true;
+  });
+  if (got.opt === "unknown") return;
+  if (got.opt) { for (const p of got.opt) out.push({ name: p, where: `the ${prog} option` }); return; }
+  const vn = PART_VARS.get(prog)!;
+  if (vn in vars) {
+    const v = vars[vn];
+    if (v === null) return;
+    if (v !== "") { for (const p of partList(v)) out.push({ name: p, where: `${vn} in this command` }); return; }
+  }
+  if (prog !== "sbatch" || got.wrap) return;
+  // the script: the file named, else what is fed to it (a heredoc, a here-string, < file)
+  let text: string | null = null, where = "";
+  const named = (w: ShWord, path: string) => (cwd !== st.start && !isAbsolute(w.text) ? path : w.text);
+  const s = args[k];
+  if (s) {
+    const path = s.dyn ? null : shPath(s.text, cwd, s.raw);
+    if (!path) return;
+    if (st.files.has(path)) { text = st.files.get(path)!; where = `an #SBATCH line of ${named(s, path)}, as this command writes it`; }
+    else { text = readSmall(path); where = `an #SBATCH line of ${named(s, path)}`; }
+  } else if (!how.argsFromStdin) {
+    const input = [...redirs].reverse().find(r => ["<<", "<<-", "<<<", "<"].includes(r.op) && (!r.fd || r.fd === "0"));
+    if (input?.op === "<") {
+      const path = !input.target || input.target.dyn ? null : shPath(input.target.text, cwd, input.target.raw);
+      if (!path) return;
+      text = st.files.get(path) ?? readSmall(path);
+      where = `an #SBATCH line of ${named(input.target!, path)}`;
+    } else if (input) {
+      text = input.op === "<<<" ? (input.target ? input.target.text + "\n" : null) : input.body;
+      where = "an #SBATCH line of the heredoc fed to sbatch";
+    }
+  }
+  const fp = text === null ? null : directivePartitions(text);
+  if (fp) for (const p of fp) out.push({ name: p, where });
+}
+
+/** Each partition a submission in this command names, with where it is named; cwd: the folder the command runs in. */
+export function submittedPartitions(cmd: string, cwd?: string): { name: string; where: string }[] {
+  const out: { name: string; where: string }[] = [];
+  const start = resolve(cwd ?? process.cwd());
+  try { shWalk(cmd, { cwd: start, start, oldpwd: null, dirs: [], vars: {}, files: new Map() }, out, 0); }
+  catch { /* a text this reader cannot follow: nothing is read from it */ }
   return out;
 }
 

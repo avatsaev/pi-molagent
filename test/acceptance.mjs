@@ -1914,17 +1914,18 @@ async function onbRun(pkg, agentDir, answers, { hasUI = true, cwd = pkg, mode = 
 }
 
 // /molagent:init through the extension's command (an onbRun then): the recorded machine of test/probe/fixtures/<probe>,
-// an empty test HOME, dialogs answered from a list (a select by the start of an option; undefined = Escape).
-// Gives the dialog titles and the file read back.
+// an empty test HOME, dialogs answered from a list, or by a rule (title, options, message) => answer (a select by the
+// start of an option; undefined = Escape). Gives the dialog titles and the file read back.
 const initVia = (args, answers, probe, file) => async (c, x) => {
   const saved = { HOME: process.env.HOME, R: process.env.MOLAGENT_INIT_REPLAY };
   process.env.HOME = mkdtempSync(join(tmpdir(), "molagent-inithome-"));
   process.env.MOLAGENT_INIT_REPLAY = join(PKG, "test", "probe", "fixtures", probe, "record");
   const asked = [];
+  const next = (t, o, m) => (typeof answers === "function" ? answers(t, o, m) : answers.shift());
   const ui = { notify: () => {},
-               select: async (t, o) => { asked.push(t); const a = answers.shift(); return a === undefined ? undefined : o.find(y => y.startsWith(a)); },
-               input: async t => { asked.push(t); return answers.shift(); },
-               confirm: async t => { asked.push(t); return answers.shift() === true; } };
+               select: async (t, o) => { asked.push(t); const a = next(t, o); return a === undefined ? undefined : o.find(y => y.startsWith(a)); },
+               input: async t => { asked.push(t); return next(t); },
+               confirm: async (t, m) => { asked.push(t); return next(t, null, m) === true; } };
   try { await c["molagent:init"].handler(args, { ...x, ui }); }
   finally {
     rmSync(process.env.HOME, { recursive: true, force: true });
@@ -2212,29 +2213,41 @@ const initVia = (args, answers, probe, file) => async (c, x) => {
     return "a broken .pi/molagent.json skipped with its name, molagent.json and the user's file still load; a non-object skipped; each typo named with its own file";
   });
 
-  // the init trap: /molagent:init in a project folder writes a file that overrides keys and hides none
+  // the init trap: /molagent:init --project on the recorded puma login node, over a user's file that sets runner.mode
+  // "local" by hand. Dialogs: no home scan, the account it had, the partition standard, the qos it had, no partition
+  // avoided, no time; then yes.
   const projI = join(T, "projI");
   mkdirSync(projI);
   const pkgI = extPackage([["core/meta/s-core", "s-core"]]);
   copyFileSync(join(PKG, "catalog.json"), join(pkgI, "catalog.json"));
   const agentI = join(T, "agentI");
   put(join(agentI, "molagent.json"), { runner: { mode: "local", slurm: { account: "acct-i", qos: "q-i" } }, ligpargen: { boss_dir: "/i/boss" }, binaries: { vmd: "/i/vmd" } });
+  const ruleI = (t, o) => (o === null ? true : /home folder\?/.test(t) ? "No" : /paid for by an account/.test(t) ? "acct-i " : /^Which partition/.test(t) ? "standard "
+    : /quality of service/.test(t) ? "Leave as it is" : /never send a job to/.test(t) ? "Leave unset" : /^How many hours/.test(t) ? "Leave unset" : undefined);
   let initRun = null, initErr = null;
   try {
-    initRun = await onbRun(pkgI, agentI, null, { cwd: projI, then: initVia("--project", ["No", true], "linux-workstation", join(projI, ".pi", "molagent.json")) });
+    initRun = await onbRun(pkgI, agentI, null, { cwd: projI, then: initVia("--project", ruleI, "puma-login", join(projI, ".pi", "molagent.json")) });
   } catch (e) { initErr = e; }
   const rI = await load(projI, agentI);
   const rI1 = await (async () => { put(join(projI, ".pi", "molagent.json"), { runner: { slurm: { default_partition: "p-one" } } }); return load(projI, agentI); })();
-  check("A66", "the init trap is gone: a project file (written by /molagent:init, or with one key) keeps the user's account, qos and paths", () => {
+  check("A66", "the init trap is gone: /molagent:init --project on a SLURM login node writes no runner.mode over the user's hand-written local and none of the machine's facts; it and a one-key project file keep the user's account, qos and paths", () => {
     assert(!initErr, `init failed: ${initErr?.stack}`);
+    assert(initRun.extra.file !== null, `nothing was written; dialogs: ${initRun.extra.asked.join(" | ")}`);
     const written = JSON.parse(initRun.extra.file);
-    assert(JSON.stringify(written) === '{"cluster":{"scheduler":"none"}}', `init --project wrote: ${initRun.extra.file}`);
+    assert(JSON.stringify(written) === '{"runner":{"slurm":{"default_partition":"standard","max_walltime_h":240}}}', `init --project wrote: ${initRun.extra.file}`);
+    const facts = ["cluster.scheduler", "runner.mode", "cluster.name", "cluster.accounts", "cluster.login_node_cpu_seconds", "cluster.login_node_max_busy_python", "cluster.login_node_reserve_mb"];
+    const has = (o, k) => k.split(".").reduce((n, x) => (n && typeof n === "object" && x in n ? n[x] : undefined), o) !== undefined;
+    assert(!facts.some(k => has(written, k)), "a fact of the machine is in the project file");
     assert(rI.config.runner.slurm.account === "acct-i" && rI.config.runner.slurm.qos === "q-i" && rI.config.ligpargen.boss_dir === "/i/boss" &&
            rI.sources["binaries.vmd"]?.layer === "user" && rI.config.runner.mode === "local" && rI.sources["runner.mode"]?.layer === "user",
-           `after init: ${JSON.stringify(rI.config.runner.slurm)} ${rI.config.ligpargen.boss_dir}`);
+           `after init: ${rI.config.runner.mode} ${JSON.stringify(rI.config.runner.slurm)} ${rI.config.ligpargen.boss_dir}`);
+    const said = initRun.messages.map(m => m.content).join("\n");
+    assert(/has no cluster\.scheduler, cluster\.name, cluster\.accounts, cluster\.login_node_cpu_seconds, cluster\.login_node_max_busy_python, cluster\.login_node_reserve_mb: \/molagent:init on your file measures them\./.test(said),
+           `the summary does not name what the user's file lacks: ${said.split("\n").filter(l => /measures/.test(l)).join(" | ")}`);
     assert(rI1.config.runner.slurm.account === "acct-i" && rI1.config.runner.slurm.default_partition === "p-one" &&
            rI1.sources["runner.slurm.account"].layer === "user" && rI1.sources["runner.slurm.default_partition"].layer === "project", "one-key project file hid the user's");
-    return "init --project writes only the key that differs from the user's file (runner.mode local is not repeated; binaries.vmd stays the user's); it and a one-key project file keep account, qos, boss_dir; the project's key wins";
+    return "on the recorded puma login node, init --project writes the partition answered and its longest job, no runner.mode (the user's local stays, from the user's file) and no machine fact; " +
+           "the summary says /molagent:init on the user's file measures the 6 facts it lacks; it and a one-key project file keep account, qos, boss_dir; the project's key wins";
   });
 
   // the context block and the commands show each value's source
@@ -2343,7 +2356,7 @@ print(json.dumps(m.slurm_defaults())); r.render_slurm(${JSON.stringify(tmpl)}, $
       const leaves = INIT71.leafKeys(JSON.parse(run.after));
       for (const k of leaves) {
         const own = keys[k] ?? Object.entries(keys).find(([r]) => k.startsWith(r + "."))?.[1];
-        assert(own && ["probe", "evidence", "answer"].includes(own.source?.kind), `${name}: ${k} has no source`);
+        assert(own && ["probe", "replay", "evidence", "answer"].includes(own.source?.kind), `${name}: ${k} has no source`);
         kinds[own.source.kind] = (kinds[own.source.kind] ?? 0) + 1;
       }
     }
@@ -2648,7 +2661,7 @@ check("A72", "AGENTS.md at the package root is a real file in five sections, one
     assert(proj && JSON.stringify(JSON.parse(proj.run.after)) === '{"runner":{"slurm":{"default_partition":"standard","max_walltime_h":240,"request_walltime_h":48}}}',
            `--project: ${proj?.run.after}`);
     return `${fx.length} fixtures over ${probes.length} recorded machines (${Object.entries(st).map(([k, n]) => `${n} ${k}`).join(", ")}), each as saved; ` +
-           "a second init refreshes a measured key, keeps the answered and the hand-written ones; --project writes only what differs";
+           "a second init refreshes a measured key, keeps the answered and the hand-written ones; --project writes only the answers that differ and what was measured for them";
   });
 
   check("A91", "the questions are data (lib/init_questions.json): id, text, options source, default, key and when asked; every select offers what was found, a way to type another and a way to leave it unset; a question with no key is named", () => {
@@ -2755,7 +2768,7 @@ check("A72", "AGENTS.md at the package root is a real file in five sections, one
     assert(hBefore === hAfter, "the test HOME changed");
     const Q = JSON.parse(readFileSync(join(PKG, "lib", "init_questions.json"), "utf8"));
     const hp = Q.permissions.find(p => p.id === "home_scan");
-    assert(/\{depth\}/.test(hp.text) && /\{max_kb\}/.test(hp.text) && hp.options[0] === "No", "the question names the limits; No comes first");
+    assert(/\{depth\}/.test(hp.text) && /\{max_kb\}/.test(hp.text) && /\{head_kb\}/.test(hp.text) && hp.options[0] === "No", "the question names the limits; No comes first");
     assert(!noErr, `init failed: ${noErr?.stack}`);
     const saved = readFileSync(join(PKG, "test", "init", "linux-workstation", "molagent.json"), "utf8");
     assert(noRun.written === saved && /Your home folder was not searched \(your answer\)/.test(noRun.messages.map(m => m.text).join("\n")) &&
@@ -2785,7 +2798,7 @@ check("A72", "AGENTS.md at the package root is a real file in five sections, one
   } catch (e) { ctxErr = e; }
   check("A94", "G3c blocks a submission to a partition of runner.slurm.avoid_partitions, naming the key; another partition passes; option, SBATCH_PARTITION, heredoc and file read in sbatch's order", () => {
     const blocked = ["sbatch -p bad job.sh", "sbatch --partition=bad job.sh", "sbatch -pbad job.sh", "sbatch -p good,bad job.sh", "sbatch bad.sh",
-                     "cd x && sbatch bad.sh", "SBATCH_PARTITION=bad sbatch good.sh", "sbatch <<'EOF'\n#!/bin/bash\n#SBATCH -p gpu_bad\nsrun x\nEOF",
+                     "SBATCH_PARTITION=bad sbatch good.sh", "sbatch <<'EOF'\n#!/bin/bash\n#SBATCH -p gpu_bad\nsrun x\nEOF",
                      "srun -p bad hostname", "bash -c 'sbatch -p bad job.sh'", "sbatch --exclusive -p bad job.sh"];
     const passed = ["sbatch -p good job.sh", "sbatch good.sh", "sbatch job.sh", "SBATCH_PARTITION=bad sbatch -p good job.sh", "sbatch late.sh",
                     "srun hostname", "echo sbatch -p bad", "sbatch -p goodbad job.sh", "sbatch <<'EOF'\n#!/bin/bash\n#SBATCH -p good\nsrun x\nEOF"];
@@ -2908,6 +2921,266 @@ check("A72", "AGENTS.md at the package root is a real file in five sections, one
   });
 
   rmSync(T, { recursive: true, force: true }); rmSync(pkgC, { recursive: true, force: true });
+  if (savedCfg === undefined) delete process.env.MOLAGENT_CONFIG; else process.env.MOLAGENT_CONFIG = savedCfg;
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// A100–A108 — G3c and /molagent:init after the critic: every place a command starts, this cluster's option tables,
+// the script submitted, --project, the replay said everywhere, the time always asked, a key through a value that is
+// not an object, a CRLF file, what the home scan opens
+// ─────────────────────────────────────────────────────────────────────────────
+{
+  const INIT = await import(pathToFileURL(join(PKG, "lib", "init.mjs")).href);
+  const FIX = await import(pathToFileURL(join(PKG, "test", "init", "check.mjs")).href);
+  const savedCfg = process.env.MOLAGENT_CONFIG; delete process.env.MOLAGENT_CONFIG;
+  const T = mkdtempSync(join(tmpdir(), "molagent-p3d-fix-"));
+  const put = (path, text) => { mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, text); return path; };
+  const caseOf = name => JSON.parse(readFileSync(join(PKG, "test", "init", name, "case.json"), "utf8"));
+  // a fixture of test/init through runInit, edited first; { run } or { err }
+  const runOf = async (name, edit = c => c) => { try { return { run: await FIX.runCase(edit(caseOf(name)), { loadConfig, pkg: PKG }) }; } catch (e) { return { err: e }; } };
+  const said = run => run.messages.map(m => m.text).join("\n");
+  const MF = ["cluster.scheduler", "runner.mode", "cluster.name", "cluster.accounts", "cluster.login_node_cpu_seconds", "cluster.login_node_max_busy_python", "cluster.login_node_reserve_mb"];
+  const hasKey = (o, k) => k.split(".").reduce((n, x) => (n && typeof n === "object" && !Array.isArray(n) && x in n ? n[x] : undefined), o) !== undefined;
+
+  // G3c in a folder of job scripts; sub/ has a job2.sh of its own and a script only it has
+  const W = join(T, "g3c");
+  put(join(W, "bad.sh"), "#!/bin/bash\n#SBATCH -p bad\nhostname\n");
+  put(join(W, "good.sh"), "#!/bin/bash\n#SBATCH --partition=good\nhostname\n");
+  put(join(W, "none.sh"), "#!/bin/bash\n#SBATCH -t 1:00:00\nhostname\n");
+  put(join(W, "job2.sh"), "#!/bin/bash\n#SBATCH -p bad\nhostname\n");
+  put(join(W, "j.sh"), "#!/bin/bash\n#SBATCH -p good\nhostname\n");
+  put(join(W, "late.sh"), "#!/bin/bash\necho start\n#SBATCH -p bad\nhostname\n");
+  put(join(W, "sub", "job2.sh"), "#!/bin/bash\n#SBATCH -p good\nhostname\n");
+  put(join(W, "sub", "onlysub.sh"), "#!/bin/bash\n#SBATCH -p bad\nhostname\n");
+  const cfgW = { runner: { mode: "slurm", slurm: { account: "a", default_partition: "good", avoid_partitions: ["bad"] } }, cluster: { scheduler: "slurm" } };
+  const vW = cmd => evaluateGuards(cmd, { cfg: cfgW, probe: null, preflightDone: true, preflightVerdict: "OK", cwd: W });
+  const sortOut = (blocked, passed) => {
+    const missed = blocked.filter(c => vW(c)?.guard !== "G3c"), wrong = passed.filter(c => vW(c)?.guard === "G3c");
+    assert(!missed.length && !wrong.length, `not blocked: ${JSON.stringify(missed)}; blocked: ${JSON.stringify(wrong)}`);
+    return `${blocked.length} blocked, ${passed.length} passed`;
+  };
+
+  check("A100", "G3c finds a submission wherever a command can start: after ; && || | & ( and a newline, after do then else elif, behind time nohup env command exec nice timeout stdbuf xargs; each command's own partition variable set earlier applies; a cd moves the folder its script is read from", () => {
+    const n = sortOut([
+      // the critic's (runs/critic, jobs 24952412 and 24952419)
+      "for i in 1 2; do sbatch -p bad none.sh; done", "if true; then sbatch -p bad none.sh; fi", "time sbatch -p bad none.sh", "nohup sbatch -p bad none.sh",
+      "env sbatch -p bad none.sh", "command sbatch -p bad none.sh", "xargs -n1 sbatch -p bad < list", "export SBATCH_PARTITION=bad; sbatch none.sh",
+      "cd sub && sbatch onlysub.sh",
+      // the other places a command starts, and the prefixes with their options
+      "true && sbatch -p bad x.sh", "true || sbatch -p bad x.sh", "true | sbatch -p bad x.sh", "sbatch -p bad x.sh & wait", "(sbatch -p bad x.sh)",
+      "echo a; sbatch -p bad x.sh", "echo a\nsbatch -p bad x.sh", "while read f; do sbatch -p bad \"$f\"; done < list", "if true; then echo; else sbatch -p bad x.sh; fi",
+      "if false; then :; elif sbatch -p bad x.sh; then :; fi", "time -p sbatch -p bad x.sh", "exec -a name sbatch -p bad x.sh", "nice -n 5 sbatch -p bad x.sh",
+      "timeout -s KILL 60 sbatch -p bad x.sh", "stdbuf -oL sbatch -p bad x.sh", "env -u X A=1 sbatch -p bad x.sh", "xargs -I{} sbatch -p bad {}",
+      "nohup env SBATCH_PARTITION=bad sbatch none.sh", "bash -c 'sbatch -p bad x.sh'", "jid=$(sbatch --parsable -p bad none.sh)",
+      // the partition variables, set earlier in the command
+      "SBATCH_PARTITION=bad; sbatch none.sh", "export SLURM_PARTITION=bad; srun hostname", "SALLOC_PARTITION=bad salloc", "export SALLOC_PARTITION=bad && salloc",
+      // cd
+      "cd sub; sbatch onlysub.sh", "cd sub || exit 1; sbatch onlysub.sh", "bash -lc 'cd sub && sbatch onlysub.sh'", "cd sub && cd .. && sbatch bad.sh",
+      "(cd sub && sbatch job2.sh); sbatch job2.sh",
+    ], [
+      // the critic's: sub/job2.sh names good, ./job2.sh bad
+      "cd sub && sbatch job2.sh",
+      "(cd sub && sbatch job2.sh); echo", "sbatch sub/job2.sh", "cd $WORK && sbatch bad.sh",
+      "SLURM_PARTITION=bad sbatch none.sh", "SBATCH_PARTITION=bad srun hostname", "export SBATCH_PARTITION=bad; unset SBATCH_PARTITION; sbatch none.sh",
+      "(export SBATCH_PARTITION=bad); sbatch none.sh", "export SBATCH_PARTITION=bad; sbatch -p good x.sh", "echo sbatch -p bad", "command -v sbatch -p bad",
+      "grep -l '#SBATCH -p bad' *.sh",
+    ]);
+    const r = vW("cd sub && sbatch onlysub.sh")?.reason ?? "", e = vW("export SLURM_PARTITION=bad; srun hostname")?.reason ?? "";
+    assert(r.includes(`(an #SBATCH line of ${join(W, "sub", "onlysub.sh")})`) && e.includes('"bad" (SLURM_PARTITION in this command)'), `reasons: ${r.split("\n")[0]} | ${e.split("\n")[0]}`);
+    const vars = JSON.parse(readFileSync(join(PKG, "lib", "submit_options.json"), "utf8")).partition_variable;
+    assert(JSON.stringify(vars) === '{"sbatch":"SBATCH_PARTITION","srun":"SLURM_PARTITION","salloc":"SALLOC_PARTITION"}', `variables: ${JSON.stringify(vars)}`);
+    return `${n}: the critic's 9; 10 more places a command starts; 7 prefixes with their options; env NAME=value, bash -c and $( ); ` +
+           "4 with the variable each command reads (SBATCH_PARTITION, SLURM_PARTITION, SALLOC_PARTITION, as their man pages name them) set earlier; 5 with cd. " +
+           "A script read after a cd is named by its whole path; a cd to a variable, a subshell's cd or export, and a variable of another command read nothing";
+  });
+
+  let SO = null, soErr = null;
+  try { SO = JSON.parse(readFileSync(join(PKG, "lib", "submit_options.json"), "utf8")); } catch (e) { soErr = e; }
+  check("A101", "G3c reads the options of sbatch, srun and salloc with this cluster's tables (lib/submit_options.json, from their --help and man pages): a value only where the option takes one, an optional value only after = or joined, no value for an option in neither table", () => {
+    assert(!soErr, `lib/submit_options.json: ${soErr?.message}`);
+    const opt = /^--?[A-Za-z0-9][A-Za-z0-9-]*$/;
+    for (const c of ["sbatch", "srun", "salloc"]) {
+      const t = SO[c];
+      assert(t && t.value.length > 50 && t.value.every(o => opt.test(o)) && t.optional.every(o => opt.test(o)) && !t.value.some(o => t.optional.includes(o)), `${c}: the table`);
+      for (const o of ["-p", "--partition", "-A", "--account", "-t", "--time", "-J", "--job-name"]) assert(t.value.includes(o), `${c}: ${o} takes no value`);
+    }
+    for (const [c, o] of [["sbatch", "--get-user-env"], ["sbatch", "--reboot"], ["srun", "--overlap"], ["srun", "--exact"], ["srun", "-E"], ["salloc", "--bell"]]) {
+      assert(!SO[c].value.includes(o) && !SO[c].optional.includes(o), `${c} ${o} is read as taking a value`);
+    }
+    assert(SO.sbatch.optional.includes("--nice") && SO.srun.optional.includes("-I") && SO.srun.optional.includes("-K"), "the optional values");
+    const n = sortOut([
+      // the critic's six
+      "sbatch --nice -p bad none.sh", "sbatch --get-user-env -p bad none.sh", "sbatch --reboot -p bad none.sh", "srun --overlap -p bad hostname",
+      "srun --exact -p bad hostname", "srun -E -p bad hostname",
+      // an optional value after =, an unknown option, short options together, a value as the next word, one the man page gives a value
+      "sbatch --nice=5 -p bad x.sh", "sbatch --frobnicate -p bad x.sh", "sbatch -Hp bad x.sh", "sbatch -QH -p bad x.sh", "sbatch --mem 4G -p bad x.sh",
+      "sbatch --exclusive -p bad x.sh", "sbatch --container /c -p bad x.sh", "sbatch --wrap hostname -p bad", "salloc --bell -p bad", "srun -K -p bad x",
+      "srun -I -p bad x", "sbatch --array=1-3 -p bad none.sh", "sbatch -J x -A a -p bad none.sh",
+    ], [
+      // an optional value is not the next word: 5 is the script, -p bad its arguments; -I5 joined; options after the script are its own
+      "sbatch --nice 5 -p bad x.sh", "srun -I5 hostname -p bad", "sbatch good.sh -p bad",
+    ]);
+    return `${n}; sbatch ${SO.sbatch.value.length} options with a value and ${SO.sbatch.optional.length} optional, srun ${SO.srun.value.length} and ${SO.srun.optional.length}, ` +
+           `salloc ${SO.salloc.value.length} and ${SO.salloc.optional.length} (Slurm ${SO.slurm_version}); where --help and the man page differ, the man page's form`;
+  });
+
+  check("A102", "G3c reads #SBATCH lines only from the script submitted, and only before its first command: the file named (from the folder a cd moved to), a heredoc fed to sbatch, or a heredoc this command writes to the file it then submits", () => {
+    const n = sortOut([
+      "sbatch <<EOF\n#!/bin/bash\n#SBATCH -p bad\nhostname\nEOF", "sbatch <<-EOF\n\t#SBATCH -p bad\n\tEOF", "sbatch <<< '#SBATCH -p bad'", "sbatch < bad.sh",
+      "cat > j.sh <<'EOF'\n#!/bin/bash\n#SBATCH --partition=bad\nhostname\nEOF\nsbatch j.sh", "cat <<EOF > j2.sh\n#SBATCH -p bad\nEOF\nsbatch j2.sh",
+      "tee j3.sh > /dev/null <<'EOF'\n#SBATCH -p bad\nEOF\nsbatch j3.sh", "cd sub && cat > k.sh <<EOF\n#SBATCH -p bad\nEOF\ncd .. && sbatch sub/k.sh",
+      "sbatch bad.sh", "sbatch --parsable bad.sh",
+    ], [
+      // the critic's: the heredoc goes to another file
+      "cat > notes.md <<EOF\n#SBATCH -p bad is not allowed here\nEOF\nsbatch good.sh",
+      "echo '#SBATCH -p bad' > notes.txt; sbatch good.sh", "sbatch late.sh", "sbatch <<EOF\n#!/bin/bash\necho x\n#SBATCH -p bad\nEOF",
+      "sbatch good.sh <<EOF\n#SBATCH -p bad\nEOF", "cat > k.sh <<EOF\n#SBATCH -p bad\nEOF\nsbatch sub/k.sh", "cat > j.sh <<EOF\n#!/bin/bash\n#SBATCH -p good\nEOF\nsbatch j.sh",
+    ]);
+    const h = vW("sbatch <<EOF\n#!/bin/bash\n#SBATCH -p bad\nhostname\nEOF")?.reason ?? "", w = vW("cat > j.sh <<'EOF'\n#!/bin/bash\n#SBATCH --partition=bad\nhostname\nEOF\nsbatch j.sh")?.reason ?? "";
+    assert(h.includes("(an #SBATCH line of the heredoc fed to sbatch)") && w.includes("(an #SBATCH line of j.sh, as this command writes it)"), `reasons: ${h.split("\n")[0]} | ${w.split("\n")[0]}`);
+    return `${n}: a heredoc to another file, a line after the first command and a heredoc beside a named script are not read; a file written then submitted is read as written`;
+  });
+
+  // --project over a user's file written by hand, and over the first init's file
+  const hand = await runOf("puma-project-hand"), proj = await runOf("puma-project");
+  check("A103", "/molagent:init --project writes only the answers that differ from the user's file and what was measured for one of them: never a fact of the machine, never over a key the user's file sets by hand; the summary says /molagent:init on the user's file measures what it lacks", () => {
+    assert(!hand.err && !proj.err, `init failed: ${(hand.err ?? proj.err)?.stack}`);
+    const h = hand.run, p = proj.run;
+    assert(h.result.status === "written" && JSON.stringify(JSON.parse(h.after)) === '{"runner":{"slurm":{"default_partition":"standard"}}}', `over a file written by hand: ${h.result.status} ${h.after}`);
+    assert(JSON.stringify(JSON.parse(p.after)) === '{"runner":{"slurm":{"default_partition":"standard","max_walltime_h":240,"request_walltime_h":48}}}', `over the first init's file: ${p.after}`);
+    for (const r of [h, p]) assert(!MF.some(k => hasKey(JSON.parse(r.after), k)), "a fact of the machine in a project file");
+    assert(JSON.stringify([...(INIT.MACHINE_FACTS ?? [])].sort()) === JSON.stringify([...MF].sort()), `MACHINE_FACTS: ${INIT.MACHINE_FACTS}`);
+    const t = said(h);
+    assert(t.includes("Not written here: runner.slurm.max_walltime_h: the user's file <T>/agent/molagent.json sets it by hand (100), and a measured value does not override it.") &&
+           t.includes("Your file <T>/agent/molagent.json has no cluster.scheduler, cluster.name, cluster.accounts, cluster.login_node_cpu_seconds, cluster.login_node_max_busy_python, cluster.login_node_reserve_mb: /molagent:init on your file measures them."),
+           `the messages: ${t.split("\n").filter(l => /Not written here|measures them/.test(l)).join(" | ")}`);
+    assert(!/measures them/.test(said(p)), "the summary sends to init a user whose file has the facts");
+    return "over a file written by hand (runner.mode local, max_walltime_h 100): only the partition answered; the 6 facts the file lacks named for /molagent:init on it; its max_walltime_h not overridden. " +
+           "Over the first init's file: the partition, its longest job (240 h, measured for it) and the time answered";
+  });
+
+  // the replay, said everywhere; then the same machine measured here (runInit's probe: lib/probe.py's output, as if it ran here)
+  const pkgR = extPackage([["core/meta/s-core", "s-core"]]);
+  copyFileSync(join(PKG, "catalog.json"), join(pkgR, "catalog.json"));
+  const REC = join(PKG, "test", "probe", "fixtures", "puma-login", "record");
+  const R = join(T, "replay"), agR = join(R, "agent"), homeR = join(R, "home"), cwdR = join(R, "work");
+  for (const d of [agR, homeR, cwdR]) mkdirSync(d, { recursive: true });
+  const fileR = join(agR, "molagent.json");
+  const initR = async (answers, extra) => {
+    const asked = [], messages = [], realHome = process.env.HOME;
+    process.env.HOME = homeR;
+    try {
+      const result = await INIT.runInit({ pkgRoot: pkgR, agentDir: agR, cwd: cwdR, target: "user", userFile: fileR, loadConfig: () => loadConfig(cwdR, agR),
+        ui: FIX.scriptedUi(answers, asked), say: (text, level = "info") => messages.push({ level, text }), reload: null, ...extra });
+      return { result, asked, messages, record: JSON.parse(readFileSync(join(agR, "molagent", "init.json"), "utf8")) };
+    } finally { process.env.HOME = realHome; }
+  };
+  const same = () => ["No", "account1 ", "standard ", "Leave unset", "Leave unset", "Leave unset"].map(x => ({ pick: x })).concat([{ value: true }]);
+  let rp = null, lv = null, rpErr = null;
+  try {
+    rp = await initR(same(), { env: { HOME: homeR, PATH: process.env.PATH, MOLAGENT_INIT_REPLAY: REC } });
+    const probe = JSON.parse(readFileSync(join(PKG, "test", "probe", "fixtures", "puma-login", "expected.json"), "utf8"));
+    probe.limits.cgroup.effective.memory_mb = 4096;
+    lv = await initR(same(), { env: { HOME: homeR, PATH: process.env.PATH }, probe });
+  } catch (e) { rpErr = e; }
+  check("A104", "a replay (MOLAGENT_INIT_REPLAY) is said everywhere: first in step 1, in the list of changes and in the confirm; init.json records its values as kind replay with the folder; a later init that measures this machine refreshes them as measured, and its list of changes says so", () => {
+    assert(!rpErr, `init failed: ${rpErr?.stack}`);
+    assert(rp.result.status === "written" && lv.result.status === "written", `status: ${rp.result.status}, ${lv.result.status}`);
+    const m = rp.messages.map(x => x.text);
+    assert(m[0].startsWith(`molagent:init, step 1 of 4: a replay of the recorded machine in ${REC} (MOLAGENT_INIT_REPLAY), not this machine`), `step 1: ${m[0].split("\n")[0]}`);
+    const note = `The measured values come from a replay of the recorded machine in ${REC} (MOLAGENT_INIT_REPLAY), not from this machine.`;
+    const diff = m.find(x => x.startsWith("molagent:init, step 4 of 4")) ?? "";
+    assert(diff.split("\n")[1] === note, `the list of changes: ${diff.split("\n").slice(0, 2).join(" | ")}`);
+    const conf = rp.result.asked.find(a => a.id === "write");
+    assert(conf?.message.endsWith(" " + note), `the confirm: ${conf?.message}`);
+    const measured = [...MF, "runner.slurm.max_walltime_h"];
+    const keys = rp.record.files[fileR].keys;
+    for (const k of measured) assert(keys[k]?.source?.kind === "replay" && keys[k].source.folder === REC && keys[k].source.facts?.length, `${k}: ${JSON.stringify(keys[k]?.source)}`);
+    assert(!JSON.stringify(rp.record).includes('"kind":"probe"'), "a replayed value is recorded as measured here");
+    const l = lv.messages.map(x => x.text);
+    assert(l[0].startsWith("molagent:init, step 1 of 4: this machine (lib/probe.py)."), `step 1, measured here: ${l[0].split("\n")[0]}`);
+    const d2 = l.find(x => x.startsWith("molagent:init, step 4 of 4")) ?? "";
+    assert(d2.includes("cluster.login_node_reserve_mb: 300 becomes 600   from probe: ") && d2.includes(`; the value before came from a replay of ${REC}`) &&
+           d2.includes(`cluster.name = "puma"   probe: scheduler.cluster = puma (scontrol show config); the value before came from a replay of ${REC}, and is measured here now`) &&
+           !d2.includes("(MOLAGENT_INIT_REPLAY)"), `the later list of changes:\n${d2}`);
+    const k2 = lv.record.files[fileR].keys;
+    assert(measured.every(k => k2[k]?.source?.kind === "probe") && k2["cluster.login_node_reserve_mb"].value === 600,
+           `refreshed: ${JSON.stringify(Object.fromEntries(measured.map(k => [k, k2[k]?.source?.kind])))}`);
+    const conf2 = lv.result.asked.find(a => a.id === "write")?.message ?? "";
+    assert(conf2.startsWith("Write these changes to ") && !conf2.includes("(MOLAGENT_INIT_REPLAY)"), `the later confirm: ${conf2}`);
+    return `the replay named in step 1, the list of changes and the confirm; ${measured.length} measured keys recorded as replay with the folder; ` +
+           "measured here later: each refreshed as probe, the list of changes says which value came from the replay (one changed: 300 becomes 600 MB, the rest kept)";
+  });
+
+  // the time question: one job script with --time=00:30:00 (the critic's); and a typed fraction after a typed text that is not hours
+  const tm = await runOf("puma-time");
+  const tm2 = await runOf("puma-time", c => { const a = [...c.answers]; a.splice(5, 1, { pick: "Type another" }, { value: "1:30" }, { value: "0.25" }); return { ...c, answers: a }; });
+  check("A105", "on a SLURM site the time question is always asked, even with one time in the job scripts: each time they use, exactly as found with its file and line, the partition's default, type another, leave unset; the hours picked or typed are written as they are, never rounded", () => {
+    assert(!tm.err && !tm2.err, `init failed: ${(tm.err ?? tm2.err)?.stack}`);
+    const q = tm.run.asked.find(a => a.id === "time");
+    assert(q && JSON.stringify(q.options) === JSON.stringify(["0.5 h, site/job.slurm line 4", "96 h, the default time of standard", "Type another", "Leave unset"]), `the time question: ${JSON.stringify(q?.options)}`);
+    const w = JSON.parse(tm.run.after), w2 = JSON.parse(tm2.run.after);
+    assert(w.runner.slurm.request_walltime_h === 0.5 && w2.runner.slurm.request_walltime_h === 0.25, `written: ${w.runner.slurm.request_walltime_h}, ${w2.runner.slurm.request_walltime_h}`);
+    const src = tm.run.recordRaw.files[tm.run.target].keys["runner.slurm.request_walltime_h"].source;
+    assert(src.kind === "answer" && src.picked === "0.5 h" && src.found?.kind === "evidence" && src.found.line === 4 && src.found.text === "#SBATCH --time=00:30:00", `the record: ${JSON.stringify(src)}`);
+    assert(tm2.run.asked.filter(a => a.id === "time").length === 3, "a time that is not a number of hours is not asked again");
+    const Q = JSON.parse(readFileSync(join(PKG, "lib", "init_questions.json"), "utf8")).questions.find(x => x.id === "time");
+    assert(Q.ask === "always" && /every SLURM site/.test(Q.asked_when) && /never rounded/.test(Q.asked_when) && /0\.5/.test(Q.input), `init_questions.json: ${JSON.stringify(Q)}`);
+    return "one script with --time=00:30:00: asked, offered as \"0.5 h, site/job.slurm line 4\" beside the partition's 96 h; 0.5 written, its record names the line; 0.25 typed written as typed, 1:30 asked again; init_questions.json says always";
+  });
+
+  // a new key whose path crosses a value that is not an object: the puma login fixture over such a file
+  const cross = [];
+  for (const [at, value] of [["runner.slurm", null], ["runner.slurm", "x"], ["runner.slurm", 5], ["runner.slurm", []], ["cluster", "puma"]]) {
+    const c0 = caseOf("puma-login"), o = JSON.parse(c0.start);
+    if (at === "cluster") o.cluster = value; else o.runner = { mode: "slurm", slurm: value };
+    const start = JSON.stringify(o, null, 2) + "\n";
+    cross.push({ at, value, start, ...(await runOf("puma-login", c => ({ ...c, start, answers: c.answers.slice(0, -1) }))) });
+  }
+  check("A106", "a new key whose path crosses a value that is not an object (null, a string, a number, a list): init stops before the list of changes and writes nothing, naming the key and the value", () => {
+    for (const x of cross) {
+      const tag = `${x.at} = ${JSON.stringify(x.value)}`;
+      assert(!x.err, `${tag}: init failed: ${x.err?.stack}`);
+      const r = x.run, last = r.messages.at(-1)?.text ?? "";
+      const key = x.at === "cluster" ? "cluster.scheduler" : "runner.slurm.account";
+      assert(r.result.status === "refused" && r.after === x.start && r.backups.length === 0 && !Object.keys(r.recordRaw.files).length &&
+             !r.messages.some(mm => mm.text.startsWith("molagent:init, step 4 of 4")) && !r.asked.some(a => a.method === "confirm") &&
+             last.includes(`is not rewritten, because ${x.at} is ${JSON.stringify(x.value)} there, not an object, so ${key} cannot be written inside it.`),
+             `${tag}: ${r.result.status}; ${last}`);
+    }
+    assert(JSON.stringify(INIT.blockedPath({ a: { b: null } }, "a.b.c")) === '{"at":"a.b","value":null}' && INIT.blockedPath({ a: {} }, "a.b.c") === null &&
+           INIT.blockedPath(null, "a.b") === null && JSON.stringify(INIT.blockedPath({ a: [1] }, "a.b")) === '{"at":"a","value":[1]}', "blockedPath");
+    let threw = null;
+    try { INIT.setKeyPaths('{"a": 1}\n', { "a.b": 2 }); } catch (e) { threw = e; }
+    assert(threw && threw.message === "a is 1, not an object, so a.b cannot be written inside it", `setKeyPaths over a number: ${threw?.message ?? "no error"}`);
+    return `${cross.length} files (runner.slurm null, a string, a number, a list; cluster a string): refused after the questions, before the list of changes; nothing written, no backup, no record; the writer itself refuses too`;
+  });
+
+  // a CRLF file
+  const crlf = await runOf("puma-login", c => ({ ...c, start: c.start.split("\n").join("\r\n") }));
+  check("A107", "a file with CRLF line endings keeps them: the members init adds take the file's own line ending, so the file written has one kind", () => {
+    assert(!crlf.err, `init failed: ${crlf.err?.stack}`);
+    const t = crlf.run.after;
+    assert(crlf.run.result.status === "written" && t.includes("\r\n") && !/(^|[^\r])\n/.test(t) && !/\r(?!\n)/.test(t), `line endings: ${JSON.stringify(t.slice(0, 160))}`);
+    const lf = readFileSync(join(PKG, "test", "init", "puma-login", "molagent.json"), "utf8");
+    assert(JSON.stringify(JSON.parse(t)) === JSON.stringify(JSON.parse(lf)), "the values differ from the LF file's");
+    const one = INIT.setKeyPaths('{\r\n  "a": {\r\n    "b": 1\r\n  }\r\n}\r\n', { "a.c": 2, "d.e": [1, 2] });
+    assert(!/(^|[^\r])\n/.test(one) && JSON.stringify(JSON.parse(one)) === '{"a":{"b":1,"c":2},"d":{"e":[1,2]}}', `setKeyPaths: ${JSON.stringify(one)}`);
+    assert(!INIT.setKeyPaths('{\n  "a": 1\n}\n', { "b.c": 2 }).includes("\r"), "an LF file got a CR");
+    return `the puma login fixture over its file in CRLF: ${t.split("\r\n").length - 1} lines, all CRLF, the same values as the LF run; the writer alone: CRLF kept, LF kept`;
+  });
+
+  const HS = "May molagent look for your job scripts in your home folder? To find job scripts, molagent looks at the first 4 KB of each file at most 4 folders deep, 256 KB at most each, skipping hidden folders and the agent folder. It reads only the files with #SBATCH or #PBS lines, and changes nothing.";
+  check("A108", "the home-scan question says what is opened: the first 4 KB of each file at most 4 folders deep, 256 KB at most each, as lib/jobscripts.py reads them", () => {
+    const title = crlf.run?.asked?.[0]?.title;
+    assert(title === HS, `the question: ${title}`);
+    const js = readFileSync(join(PKG, "lib", "jobscripts.py"), "utf8");
+    assert(/^MAX_BYTES = 256 \* 1024\b/m.test(js) && /^HEAD_BYTES = 4096\b/m.test(js) && /^DEFAULT_DEPTH = 4\b/m.test(js), "lib/jobscripts.py's limits differ from the text");
+    assert(INIT.HOME_SCAN.head_kb * 1024 === 4096 && INIT.HOME_SCAN.max_kb === 256 && INIT.HOME_SCAN.depth === 4, `HOME_SCAN: ${JSON.stringify(INIT.HOME_SCAN)}`);
+    return "the question as asked names the 4 KB head, the 4 folders, the 256 KB cap and what is skipped; the numbers are lib/jobscripts.py's";
+  });
+
+  rmSync(T, { recursive: true, force: true }); rmSync(pkgR, { recursive: true, force: true });
   if (savedCfg === undefined) delete process.env.MOLAGENT_CONFIG; else process.env.MOLAGENT_CONFIG = savedCfg;
 }
 

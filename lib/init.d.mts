@@ -1,7 +1,8 @@
 // Types of init.mjs, for the extension's TypeScript.
 export const INIT_VERSION: 1;
 export const SITE_README: string;
-export const HOME_SCAN: { depth: number; max_kb: number };
+export const HOME_SCAN: { depth: number; max_kb: number; head_kb: number };
+export const MACHINE_FACTS: string[];
 export interface InitUi {
   select(title: string, options: string[]): Promise<string | undefined>;
   confirm(title: string, message: string): Promise<boolean>;
@@ -11,12 +12,12 @@ export interface InitOptions {
   pkgRoot: string; agentDir: string; cwd: string; target?: "user" | "project"; userFile: string;
   loadConfig: () => Promise<{ config: unknown; userConfig: Record<string, unknown> }>;
   ui: InitUi; say: (text: string, level?: "info" | "warning" | "error") => void;
-  env?: NodeJS.ProcessEnv; reload?: (() => Promise<void>) | null; python?: string; now?: Date;
+  env?: NodeJS.ProcessEnv; reload?: (() => Promise<void>) | null; python?: string; now?: Date; probe?: unknown;
 }
 export interface InitResult {
   status: "written" | "unchanged" | "stopped" | "refused"; file: string; backup: string | null;
-  proposals: Array<{ key: string; value: unknown; source: unknown }>;
-  changes: Array<{ key: string; old?: unknown; value: unknown; source: unknown; how: "added" | "changed" }>;
+  proposals: Array<{ key: string; value: unknown; source: unknown; for?: string }>;
+  changes: Array<{ key: string; old?: unknown; value: unknown; source: unknown; how: "added" | "changed"; note?: string }>;
   asked: Array<{ id: string; method: string; title: string; options?: string[]; placeholder?: string; message?: string }>;
 }
 export function runInit(o: InitOptions): Promise<InitResult>;
@@ -28,3 +29,4 @@ export function readRecord(agentDir: string): { init: 1; files: Record<string, u
 export function initPath(agentDir: string): string;
 export function siteDir(agentDir: string): string;
 export function sameValue(a: unknown, b: unknown): boolean;
+export function blockedPath(obj: unknown, key: string): { at: string; value: unknown } | null;

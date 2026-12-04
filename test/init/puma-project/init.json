@@ -278,7 +278,8 @@
     "runner.slurm.max_walltime_h": {
      "value": 240,
      "source": {
-      "kind": "probe",
+      "kind": "replay",
+      "folder": "<PKG>/test/probe/fixtures/puma-login/record",
       "facts": [
        "partition standard: no MaxTime; its qos part_qos_standard: MaxWall 240 h (sacctmgr show qos)"
       ]

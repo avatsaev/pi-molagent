@@ -2,7 +2,7 @@
  {
   "id": "home_scan",
   "method": "select",
-  "title": "May molagent look for your job scripts in your home folder? It reads only files with #SBATCH or #PBS lines, at most 4 folders deep and 256 KB each, skips hidden folders and the agent folder, and changes nothing.",
+  "title": "May molagent look for your job scripts in your home folder? To find job scripts, molagent looks at the first 4 KB of each file at most 4 folders deep, 256 KB at most each, skipping hidden folders and the agent folder. It reads only the files with #SBATCH or #PBS lines, and changes nothing.",
   "options": [
    "No",
    "Yes, look in my home folder"
@@ -67,8 +67,8 @@
   "method": "select",
   "title": "How many hours may one of molagent's jobs run when a skill does not say?",
   "options": [
-   "24 hours — now",
-   "96 hours — the default time of high_priority",
+   "24 h, now",
+   "96 h, the default time of high_priority",
    "Type another",
    "Leave as it is"
   ]
@@ -77,6 +77,6 @@
   "id": "write",
   "method": "confirm",
   "title": "molagent:init",
-  "message": "Write these changes to <T>/agent/molagent.json? The file as it is now is copied to <T>/agent/molagent/backups first."
+  "message": "Write these changes to <T>/agent/molagent.json? The file as it is now is copied to <T>/agent/molagent/backups first. The measured values come from a replay of the recorded machine in <PKG>/test/probe/fixtures/puma-login/record (MOLAGENT_INIT_REPLAY), not from this machine."
  }
 ]

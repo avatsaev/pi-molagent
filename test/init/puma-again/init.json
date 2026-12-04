@@ -6,7 +6,8 @@
     "cluster.scheduler": {
      "value": "slurm",
      "source": {
-      "kind": "probe",
+      "kind": "replay",
+      "folder": "<PKG>/test/probe/fixtures/puma-login/record",
       "facts": [
        "scheduler.kind = slurm (/usr/local/bin/sbatch)"
       ]
@@ -16,7 +17,8 @@
     "runner.mode": {
      "value": "slurm",
      "source": {
-      "kind": "probe",
+      "kind": "replay",
+      "folder": "<PKG>/test/probe/fixtures/puma-login/record",
       "facts": [
        "scheduler.kind = slurm: jobs go through SLURM"
       ]
@@ -87,7 +89,8 @@
       }
      ],
      "source": {
-      "kind": "probe",
+      "kind": "replay",
+      "folder": "<PKG>/test/probe/fixtures/puma-login/record",
       "facts": [
        "scheduler.slurm.associations: 7 accounts (sacctmgr show associations)"
       ]
@@ -97,7 +100,8 @@
     "cluster.login_node_cpu_seconds": {
      "value": 60,
      "source": {
-      "kind": "probe",
+      "kind": "replay",
+      "folder": "<PKG>/test/probe/fixtures/puma-login/record",
       "facts": [
        "limits.cgroup.effective.cpu_cores = 0.5 (/user.slice/user-1001.slice)",
        "limits.rlimit_cpu_s.soft = 7200"
@@ -109,7 +113,8 @@
     "cluster.login_node_max_busy_python": {
      "value": 2,
      "source": {
-      "kind": "probe",
+      "kind": "replay",
+      "folder": "<PKG>/test/probe/fixtures/puma-login/record",
       "facts": [
        "limits.cgroup.effective.cpu_cores = 0.5 (/user.slice/user-1001.slice)"
       ],
@@ -120,7 +125,8 @@
     "cluster.login_node_reserve_mb": {
      "value": 300,
      "source": {
-      "kind": "probe",
+      "kind": "replay",
+      "folder": "<PKG>/test/probe/fixtures/puma-login/record",
       "facts": [
        "limits.cgroup.effective.memory_mb = 2048 (/user.slice/user-1001.slice)"
       ],

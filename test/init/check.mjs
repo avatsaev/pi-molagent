@@ -12,14 +12,14 @@
 // answers, in the order the dialogs come: {"pick": "<start of an option>"}, {"value": "<text>" or true/false},
 // {"cancel": true} (Escape). Saved next to it: questions.json (every dialog: id, method, title, options),
 // molagent.json (the file written, byte for byte; absent when nothing was written) and init.json (the record, with
-// the temporary folder as <T> and the dates as <date>). Every run is also checked for: each written key has a source
+// the temporary folder as <T>, the package folder (a replay's folder is in it) as <PKG> and the dates as <date>). Every run is also checked for: each written key has a source
 // (unsourcedKeys), each backup is the file before byte for byte, and the expect fields.
 // Each run: a new temporary folder with an agent folder and a HOME, MOLAGENT_INIT_REPLAY set to the probe's record,
 // so nothing of this machine is looked at but the files of the fixture.
 
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -102,7 +102,7 @@ export async function runCase(c, { loadConfig, pkg = PKG, keep = false, now = ne
     for (const [k, v] of Object.entries(saved)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
   }
   const target = c.target === "project" ? join(cwd, ".pi", "molagent.json") : userFile;
-  const norm = s => s.split(root).join("<T>");
+  const norm = s => s.split(root).join("<T>").split(resolve(pkg)).join("<PKG>");
   const after = existsSync(target) ? readFileSync(target, "utf8") : null;
   const written = result.status === "written" ? after : null;
   const rec = readRecord(agent);

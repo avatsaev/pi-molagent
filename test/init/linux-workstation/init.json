@@ -6,7 +6,8 @@
     "cluster.scheduler": {
      "value": "none",
      "source": {
-      "kind": "probe",
+      "kind": "replay",
+      "folder": "<PKG>/test/probe/fixtures/linux-workstation/record",
       "facts": [
        "scheduler.kind = none: no scheduler command on PATH"
       ]
@@ -16,7 +17,8 @@
     "runner.mode": {
      "value": "local",
      "source": {
-      "kind": "probe",
+      "kind": "replay",
+      "folder": "<PKG>/test/probe/fixtures/linux-workstation/record",
       "facts": [
        "scheduler.kind = none: jobs run on this machine"
       ]

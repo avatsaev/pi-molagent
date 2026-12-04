@@ -6,7 +6,8 @@
     "cluster.scheduler": {
      "value": "slurm",
      "source": {
-      "kind": "probe",
+      "kind": "replay",
+      "folder": "<PKG>/test/probe/fixtures/puma-compute/record",
       "facts": [
        "scheduler.kind = slurm (/usr/bin/sbatch)"
       ]
@@ -16,7 +17,8 @@
     "runner.mode": {
      "value": "slurm",
      "source": {
-      "kind": "probe",
+      "kind": "replay",
+      "folder": "<PKG>/test/probe/fixtures/puma-compute/record",
       "facts": [
        "scheduler.kind = slurm: jobs go through SLURM"
       ]
@@ -26,7 +28,8 @@
     "cluster.name": {
      "value": "puma",
      "source": {
-      "kind": "probe",
+      "kind": "replay",
+      "folder": "<PKG>/test/probe/fixtures/puma-compute/record",
       "facts": [
        "scheduler.cluster = puma (scontrol show config)"
       ]
@@ -87,7 +90,8 @@
       }
      ],
      "source": {
-      "kind": "probe",
+      "kind": "replay",
+      "folder": "<PKG>/test/probe/fixtures/puma-compute/record",
       "facts": [
        "scheduler.slurm.associations: 7 accounts (sacctmgr show associations)"
       ]
@@ -129,7 +133,8 @@
     "runner.slurm.max_walltime_h": {
      "value": 240,
      "source": {
-      "kind": "probe",
+      "kind": "replay",
+      "folder": "<PKG>/test/probe/fixtures/puma-compute/record",
       "facts": [
        "partition standard: no MaxTime; its qos part_qos_standard: MaxWall 240 h (sacctmgr show qos)"
       ]
@@ -154,7 +159,8 @@
       "picked": "/usr/bin/apptainer",
       "from": "/usr/bin/apptainer (version 1.5.4-1.el9), seen by the probe",
       "found": {
-       "kind": "probe",
+       "kind": "replay",
+       "folder": "<PKG>/test/probe/fixtures/puma-compute/record",
        "facts": [
         "containers.found: apptainer /usr/bin/apptainer"
        ]
@@ -170,7 +176,8 @@
       "picked": "lammps/7Feb2024",
       "from": "the module lammps/7Feb2024, seen by the probe",
       "found": {
-       "kind": "probe",
+       "kind": "replay",
+       "folder": "<PKG>/test/probe/fixtures/puma-compute/record",
        "facts": [
         "modules.found.lammps includes lammps/7Feb2024 (module avail)"
        ]

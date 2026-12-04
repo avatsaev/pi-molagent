@@ -6,7 +6,8 @@
     "cluster.login_node_cpu_seconds": {
      "value": 480,
      "source": {
-      "kind": "probe",
+      "kind": "replay",
+      "folder": "<PKG>/test/probe/fixtures/pbs-login/record",
       "facts": [
        "limits.cgroup.effective.cpu_cores = 4 (/user.slice/user-1001.slice)",
        "limits.rlimit_cpu_s.soft = 1800"
@@ -18,7 +19,8 @@
     "cluster.login_node_max_busy_python": {
      "value": 16,
      "source": {
-      "kind": "probe",
+      "kind": "replay",
+      "folder": "<PKG>/test/probe/fixtures/pbs-login/record",
       "facts": [
        "limits.cgroup.effective.cpu_cores = 4 (/user.slice/user-1001.slice)"
       ],
@@ -29,7 +31,8 @@
     "cluster.login_node_reserve_mb": {
      "value": 1200,
      "source": {
-      "kind": "probe",
+      "kind": "replay",
+      "folder": "<PKG>/test/probe/fixtures/pbs-login/record",
       "facts": [
        "limits.cgroup.effective.memory_mb = 8192 (/user.slice/user-1001.slice)"
       ],

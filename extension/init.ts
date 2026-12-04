@@ -6,7 +6,8 @@
  * with a dated backup.
  *
  *   /molagent:init             the user's file (userConfigPath); --global is another name for it
- *   /molagent:init --project   this folder's .pi/molagent.json, with only the keys that differ from the user's file
+ *   /molagent:init --project   this folder's .pi/molagent.json: only the answers that differ from the user's file,
+ *                              and what was measured for one of them; never the facts of the machine
  *
  * Dialogs are select, confirm and input only, so the steps are the same in the terminal and in RPC mode (the app).
  * Each step's result is one chat message (the app hides status lines).

@@ -16,7 +16,7 @@
   "permissions": [
     {
       "id": "home_scan",
-      "text": "May molagent look for your job scripts in your home folder? It reads only files with #SBATCH or #PBS lines, at most {depth} folders deep and {max_kb} KB each, skips hidden folders and the agent folder, and changes nothing.",
+      "text": "May molagent look for your job scripts in your home folder? To find job scripts, molagent looks at the first {head_kb} KB of each file at most {depth} folders deep, {max_kb} KB at most each, skipping hidden folders and the agent folder. It reads only the files with #SBATCH or #PBS lines, and changes nothing.",
       "options": ["No", "Yes, look in my home folder"],
       "default": "the answer given last time, else No",
       "writes": null,
@@ -25,6 +25,7 @@
     {
       "id": "write",
       "text": "Write these changes to {file}? The file as it is now is copied to {backups} first.",
+      "text_replay": "The measured values come from a replay of the recorded machine in {folder} (MOLAGENT_INIT_REPLAY), not from this machine.",
       "dialog": "confirm",
       "writes": null,
       "asked_when": "every init that has a change to write, after the list of changes"
@@ -82,12 +83,12 @@
       "id": "time",
       "dialog": "select",
       "text": "How many hours may one of molagent's jobs run when a skill does not say?",
-      "options_from": ["the --time lines of your job scripts", "the default time of the chosen partition (scontrol show partition DefaultTime)"],
+      "options_from": ["each time the --time lines of your job scripts ask for, exactly as found, with its file and line", "the default time of the chosen partition (scontrol show partition DefaultTime)"],
       "default": ["the current value", "the time most of your job scripts ask for", "the chosen partition's default time"],
       "writes": "runner.slurm.request_walltime_h",
-      "ask": "none_or_several",
-      "asked_when": "on a SLURM site, when your job scripts show no time or two or more different times. One time in your job scripts is written without a question.",
-      "input": "Type the hours, a whole number such as 24."
+      "ask": "always",
+      "asked_when": "on every SLURM site: the time a job may run is a choice, so it is asked even when your job scripts show one time. The hours picked are written as they are, never rounded.",
+      "input": "Type the hours, such as 24 or 0.5."
     },
     {
       "id": "program",
