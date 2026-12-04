@@ -37,7 +37,7 @@ def render_slurm(
     ----------------------
     {{ account }}            runner.slurm.account
     {{ partition }}          runner.slurm.default_partition
-    {{ qos }}                runner.slurm.qos (omit if empty)
+    {{ qos }}                runner.slurm.qos
     {{ walltime }}           derived from request_walltime_h (HH:00:00)
     {{ ntasks }}             runner.local.ntasks (fallback 4)
     {{ mem }}                mem per node (no default; pass in overrides)
@@ -45,6 +45,10 @@ def render_slurm(
     {{ gaussian_module }}    binaries.gaussian_module (if set)
     {{ scratch_dir }}        cluster.scratch_dir
     {{ python }}             binaries.python
+
+    A template line that holds a placeholder whose value is empty (an unset account, partition,
+    qos, mem or module) is left out of the job script, so the scheduler's own default applies
+    and no "#SBATCH --partition=" or bare "module load" line is written.
     """
     cfg  = config()
     slurm = slurm_defaults()
@@ -56,7 +60,7 @@ def render_slurm(
 
     context: dict[str, str] = {
         "account":         slurm.get("account", ""),
-        "partition":       slurm.get("default_partition", "high_priority"),
+        "partition":       slurm.get("default_partition") or "",
         "qos":             slurm.get("qos", ""),
         "walltime":        walltime,
         "ntasks":          str((cfg.get("runner") or {}).get("local", {}).get("ntasks", 4)),
@@ -76,7 +80,10 @@ def render_slurm(
         key = m.group(1).strip()
         return context.get(key, m.group(0))
 
-    rendered = re.sub(r"\{\{\s*(\w+)\s*\}\}", replacer, template)
+    placeholder = re.compile(r"\{\{\s*(\w+)\s*\}\}")
+    kept = [line for line in template.splitlines(keepends=True)
+            if not any(m.group(1) in context and not context[m.group(1)] for m in placeholder.finditer(line))]
+    rendered = placeholder.sub(replacer, "".join(kept))
 
     out = Path(output_path)
     out.parent.mkdir(parents=True, exist_ok=True)

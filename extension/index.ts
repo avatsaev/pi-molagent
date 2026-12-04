@@ -25,13 +25,13 @@ import { join }   from "node:path";
 import { tmpdir } from "node:os";
 
 import { loadConfig }         from "./config.js";
-import type { MolagentConfig } from "./config.js";
+import type { MolagentConfig, Source } from "./config.js";
 import { probeEnvironment, envSummary } from "./env-check.js";
 import type { EnvironmentProbe }         from "./env-check.js";
 import { registerCommands }   from "./commands.js";
 import { buildContextBlock }  from "./context.js";
 import { evaluateGuards, isSubmission } from "./guards.js";
-import { loginGuardActive, judgeLoginCommand, budgetKillNote, BUDGET_MARK } from "./loginguard.js";
+import { loginGuardActive, judgeLoginCommand, budgetKillNote, BUDGET_MARK, readJobVars } from "./loginguard.js";
 import { runPreflight }      from "./preflight.js";
 import { getPkgRoot, scriptSkill, expandSkillsVar } from "./paths.js";
 import { listSkills, scanSkills, ensureView } from "../lib/skills_view.mjs";
@@ -88,7 +88,10 @@ export default function molagentExtension(pi: ExtensionAPI) {
     probe:       EnvironmentProbe;
     sourceFile:  string | null;
     profileText: string | null;  // content of examples/about.<profile>.md, if any
-    userConfig:  Record<string, unknown>;  // pre-merge, to distinguish set values from defaults
+    userConfig:  Record<string, unknown>;  // what the files set, before the defaults: set values vs defaults
+    userFile:    string;                    // the user's file ($MOLAGENT_CONFIG, else <agent folder>/molagent.json)
+    files:       Source[];                  // the files read, lowest layer first
+    sources:     Record<string, Source>;    // every value's layer and file
     preflightDone: boolean;                // the allocation check has run; gates G3
     preflightVerdict: string | null;       // FULL / UNPARSEABLE block submission outright
     profile:     ProfileState;              // the work profile of the global config (onboarding)
@@ -106,7 +109,7 @@ export default function molagentExtension(pi: ExtensionAPI) {
     sessionState = null;
     told.clear();
 
-    const { config: cfg, sourceFile, warnings, userConfig } = await loadConfig(ctx.cwd, agentDir);
+    const { config: cfg, sourceFile, warnings, userConfig, userFile, files, sources } = await loadConfig(ctx.cwd, agentDir);
 
     if (warnings.length > 0) {
       for (const w of warnings) ctx.ui.notify(`molagent: ${w}`, "error");
@@ -184,7 +187,7 @@ export default function molagentExtension(pi: ExtensionAPI) {
       }
     }
 
-    // The work profile (/molagent:onboarding), from the global config whatever file the config came from.
+    // The work profile (/molagent:onboarding), from the user's file only, whatever project files there are.
     const profile = readProfile(agentDir, pkgRoot);
     for (const w of profile.warnings) tell(ctx, w, "warning");
     let loaded: string[] | null = null, notLoaded: string[] = [];
@@ -195,8 +198,8 @@ export default function molagentExtension(pi: ExtensionAPI) {
     } catch { /* the skill list's error is shown above */ }
     if (!profile.profile && ctx.hasUI) ctx.ui.notify("Run /molagent:onboarding to choose the skills for your work.", "info");
 
-    sessionState = { cfg, probe, sourceFile, profileText, userConfig, preflightDone: false, preflightVerdict: null,
-                     profile, loaded, notLoaded };
+    sessionState = { cfg, probe, sourceFile, profileText, userConfig, userFile, files, sources,
+                     preflightDone: false, preflightVerdict: null, profile, loaded, notLoaded };
 
     // Footer status
     ctx.ui.setStatus("molagent", envSummary(probe, cfg));
@@ -269,7 +272,7 @@ export default function molagentExtension(pi: ExtensionAPI) {
     if ((event as any).toolName === "bg_start") {
       const input = (event as any).input ?? {};
       if (!skillsView && skillDirs.size && typeof input.command === "string") input.command = expandSkillsVar(input.command, skillDirs);
-      if (!sessionState || !loginGuardActive(sessionState.cfg)) return;
+      if (!sessionState || !loginGuardActive(sessionState.cfg, process.env, readJobVars(pkgRoot))) return;
       const v = judgeLoginCommand(String(input.command ?? ""), sessionState.cfg);
       if (v.block) return { block: true, reason: v.reason };
       input.command = v.command;
@@ -321,7 +324,7 @@ export default function molagentExtension(pi: ExtensionAPI) {
 
     // G5 — the login-node budget. Decides on its own and never waits for a
     // person: a block reason tells the model to submit through SLURM.
-    if (!sessionState || !loginGuardActive(sessionState.cfg)) return;
+    if (!sessionState || !loginGuardActive(sessionState.cfg, process.env, readJobVars(pkgRoot))) return;
     const v = judgeLoginCommand(cmd, sessionState.cfg);
     if (v.block) {
       ctx.ui.notify("RULE #0: sent to SLURM instead of the login node", "info");
@@ -336,14 +339,14 @@ export default function molagentExtension(pi: ExtensionAPI) {
     const state = sessionState;
     if (!state) return;
 
-    const { cfg, probe, profileText, sourceFile, userConfig, loaded, notLoaded } = state;
+    const { cfg, probe, profileText, sourceFile, userConfig, loaded, notLoaded, files, sources } = state;
 
     // §2 — the rules, the resolved site facts and the ask-don't-guess directive
     // reach the model automatically. Everything a weak model needs in order to
     // act correctly must be in context BEFORE it acts; advertising a slash
     // command it will never invoke is not delivery.
     const content = buildContextBlock(cfg, probe, pkgRoot, sourceFile, userConfig, _ctx?.cwd, skillsView,
-                                      { loaded, notLoaded });
+                                      { loaded, notLoaded }, { files, sources });
 
     // If MOLAGENT_PROFILE loaded a profile, append it to the system prompt
     // (parallel to AGENTS.md context — pi will not auto-discover .pi/about.md).

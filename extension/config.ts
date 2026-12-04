@@ -19,7 +19,7 @@ const BinariesSchema = Type.Object(
   {
     vmd:              Type.Optional(Type.String({ description: "Path to VMD executable" })),
     lammps:           Type.Optional(Type.String({ default: "lmp_mpi" })),
-    lammps_module:    Type.Optional(Type.String({ description: "SLURM module name, e.g. lammps/7Feb2024" })),
+    lammps_module:    Type.Optional(Type.String({ description: "Module that provides LAMMPS (module load <this>); unset: lammps is taken from PATH" })),
     lammps_fallback:  Type.Optional(Type.String({ description: "Absolute fallback binary if module unavailable" })),
     gaussian:         Type.Optional(Type.String({ default: "g16" })),
     gaussian_module:  Type.Optional(Type.String({ description: "Module providing Gaussian, e.g. gaussian/g16" })),
@@ -50,11 +50,11 @@ const LigpargenSchema = Type.Object(
 const SlurmSchema = Type.Object(
   {
     account:              Type.Optional(Type.String({ description: "SLURM account name" })),
-    default_partition:    Type.Optional(Type.String({ default: "high_priority" })),
+    default_partition:    Type.Optional(Type.String({ description: "Partition of every job; unset: the job names none and the scheduler's default applies, or the skill stops and names this key" })),
     qos:                  Type.Optional(Type.String()),
     fallback_partitions:  Type.Optional(Type.Array(Type.String())),
     submitter:            Type.Optional(Type.String({ default: "sbatch" })),
-    max_walltime_h:       Type.Optional(Type.Number({ default: 240 })),
+    max_walltime_h:       Type.Optional(Type.Number({ description: "The longest walltime this site allows (h); unset: no cap" })),
     request_walltime_h:   Type.Optional(Type.Number({ default: 220 })),
   },
   { additionalProperties: false },
@@ -93,7 +93,7 @@ const AccountSchema = Type.Object(
       description: "Partitions this account may submit to",
     })),
     qos:        Type.Optional(Type.Record(Type.String(), Type.String(), {
-      description: "Per-partition QOS, e.g. { \"high_priority\": \"user_qos_jlbredas\" }",
+      description: "Per-partition QOS, e.g. { \"gpu\": \"gpu_qos\" }",
     })),
     role:       Type.Optional(Type.Union([
       Type.Literal("primary"),
@@ -205,7 +205,7 @@ const SkillsSchema = Type.Object(
       })),
     })),
     dihedral_fit_pipeline: Type.Optional(Type.Object({
-      default_partition:      Type.Optional(Type.String({ default: "high_priority" })),
+      default_partition:      Type.Optional(Type.String({ description: "Read by no script today" })),
       outlier_mad_factor:     Type.Optional(Type.Number({ default: 5.0 })),
       outlier_min_kcal:       Type.Optional(Type.Number({ default: 1.0 })),
     })),
@@ -262,7 +262,6 @@ export type MolagentConfig = Static<typeof ConfigSchema>;
 export const DEFAULTS: MolagentConfig = {
   binaries: {
     lammps:           "lmp_mpi",
-    lammps_module:    "lammps/7Feb2024",
     gaussian:         "g16",
     apptainer:        "apptainer",
     python:           "python3",
@@ -270,11 +269,10 @@ export const DEFAULTS: MolagentConfig = {
   runner: {
     mode: "slurm",
     slurm: {
-      default_partition:   "high_priority",
       submitter:           "sbatch",
-      max_walltime_h:      240,
+      // Kept although it is one site's value: dft-charges-v2 (dft_charges.py) turns it into
+      // #SBATCH --time and would fail on an unset value. It goes when that script moves to the runner (P8).
       request_walltime_h:  220,
-      fallback_partitions: ["standard"],
     },
     local: {
       ntasks: 4,
@@ -311,7 +309,6 @@ export const DEFAULTS: MolagentConfig = {
       default_overlap_cutoff: 3.0,
     },
     dihedral_fit_pipeline: {
-      default_partition:  "high_priority",
       outlier_mad_factor: 5.0,
       outlier_min_kcal:   1.0,
     },
@@ -326,31 +323,22 @@ export const DEFAULTS: MolagentConfig = {
 // ─── Loader ───────────────────────────────────────────────────────────────────
 
 /**
- * Absolute path to the user-global config: the one that applies from every
- * working directory. `/molagent:init --global` writes here and loadConfig
- * falls back to it when no project config is present. agentDir is pi's agent
- * folder (getAgentDir(): $PI_CODING_AGENT_DIR, else ~/.pi/agent).
+ * The user's file: $MOLAGENT_CONFIG when it is set (it names the user's file for this run, so a test or
+ * a second setup stays closed), else <agent folder>/molagent.json. agentDir is pi's agent folder
+ * (getAgentDir(): $PI_CODING_AGENT_DIR, else ~/.pi/agent). One rule everywhere: the loader, onboarding's
+ * reader and writer, and /molagent:init --global use it.
  */
-export function globalConfigPath(agentDir: string): string {
-  return join(agentDir, "molagent.json");
+export function userConfigPath(agentDir: string, env: NodeJS.ProcessEnv = process.env): string {
+  return env.MOLAGENT_CONFIG ? resolve(env.MOLAGENT_CONFIG) : join(agentDir, "molagent.json");
 }
 
 /**
- * Candidate config file paths, in priority order (first found wins).
- * $MOLAGENT_CONFIG overrides all; the global config is the last resort.
+ * A project's files, lowest first: <cwd>/.pi/molagent.json (what /molagent:init writes), then the older
+ * names <cwd>/molagent.json and <cwd>/.molagent.json. A later one wins key by key, which keeps the old
+ * first-found order (.molagent.json, molagent.json, .pi/molagent.json) for a key two of them set.
  */
-function candidatePaths(cwd: string, agentDir: string): string[] {
-  const candidates: string[] = [];
-  if (process.env.MOLAGENT_CONFIG) {
-    candidates.push(process.env.MOLAGENT_CONFIG);
-  }
-  candidates.push(
-    join(cwd, ".molagent.json"),
-    join(cwd, "molagent.json"),
-    join(cwd, ".pi", "molagent.json"),
-    globalConfigPath(agentDir),
-  );
-  return candidates;
+export function projectConfigPaths(cwd: string): string[] {
+  return [join(cwd, ".pi", "molagent.json"), join(cwd, "molagent.json"), join(cwd, ".molagent.json")];
 }
 
 /**
@@ -390,6 +378,7 @@ function expandPathsDeep(node: unknown, home: string): unknown {
   return node;
 }
 
+/** Objects merge key by key; a list or any other value replaces the lower one; null replaces it with null ("none here"). */
 function deepMerge(base: Record<string, unknown>, override: Record<string, unknown>): Record<string, unknown> {
   const result: Record<string, unknown> = { ...base };
   for (const [key, val] of Object.entries(override)) {
@@ -412,17 +401,71 @@ function deepMerge(base: Record<string, unknown>, override: Record<string, unkno
   return result;
 }
 
+// ─── Layers ───────────────────────────────────────────────────────────────────
+
+/** The layers, lowest first. "site" is the slot for a site profile (P8); nothing fills it yet. */
+export type LayerName = "package" | "site" | "user" | "project";
+export const LAYER_ORDER: readonly LayerName[] = ["package", "site", "user", "project"];
+
+/** One layer: its name, its file (null for the package's defaults) and what it holds. */
+export interface Layer { layer: LayerName; file: string | null; config: Record<string, unknown> }
+
+/** Where one value comes from. */
+export interface Source { layer: LayerName; file: string | null }
+
+const isPlainObject = (v: unknown): v is Record<string, unknown> =>
+  v !== null && typeof v === "object" && !Array.isArray(v);
+
+function hasPath(obj: unknown, path: string[]): boolean {
+  let node: unknown = obj;
+  for (const seg of path) {
+    if (!isPlainObject(node) || !(seg in node)) return false;
+    node = node[seg];
+  }
+  return true;
+}
+
+/** Every leaf of a config (a value that is not an object with keys), as a dotted path. */
+export function leafPaths(obj: unknown, prefix: string[] = []): string[][] {
+  if (!isPlainObject(obj) || (prefix.length > 0 && Object.keys(obj).length === 0)) return prefix.length ? [prefix] : [];
+  return Object.entries(obj).flatMap(([k, v]) => leafPaths(v, [...prefix, k]));
+}
+
+/**
+ * Merge the layers, lowest first, and give each leaf of the result the layer and file it came from:
+ * the last layer that holds that path.
+ */
+export function mergeLayers(layers: Layer[]): { config: Record<string, unknown>; sources: Record<string, Source> } {
+  let config: Record<string, unknown> = {};
+  for (const l of layers) config = deepMerge(config, l.config);
+  const sources: Record<string, Source> = {};
+  for (const p of leafPaths(config)) {
+    for (let i = layers.length - 1; i >= 0; i--) {
+      if (hasPath(layers[i].config, p)) { sources[p.join(".")] = { layer: layers[i].layer, file: layers[i].file }; break; }
+    }
+  }
+  return { config, sources };
+}
+
+/** Keys only the user's file may set (P2): the answers of /molagent:onboarding. */
+export const USER_ONLY_KEYS = ["profile", "sharing"] as const;
+
 export interface LoadResult {
   config: MolagentConfig;
+  /** The file of the highest layer that was read (a project's, else the user's), or null. */
   sourceFile: string | null;
   warnings: string[];
   /**
-   * The user's file as parsed, BEFORE merging with DEFAULTS. Needed to tell a
-   * value the user actually set from one that fell through to a built-in
-   * default — the injected context must not present the latter as a site fact
-   * (§2 R2.1).
+   * What the files set, merged, BEFORE the package's defaults: tells a value a file set from one that fell
+   * through to a built-in default (the injected context must not present the latter as a site fact).
    */
   userConfig: Record<string, unknown>;
+  /** The user's file, read or not ($MOLAGENT_CONFIG, else <agent folder>/molagent.json). */
+  userFile: string;
+  /** The files read, lowest first, each with its layer. */
+  files: Source[];
+  /** Every leaf of config, dotted, with the layer and file it came from. */
+  sources: Record<string, Source>;
 }
 
 /**
@@ -557,60 +600,94 @@ function validateCrossFields(cfg: Record<string, any>, path: string): string[] {
   return out;
 }
 
+/** Read one file: its object, or why it was not read. A file that is not there gives neither. */
+function readLayerFile(path: string): { config?: Record<string, unknown>; error?: string } {
+  if (!existsSync(path)) return {};
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(readFileSync(path, "utf8"));
+  } catch (err) {
+    return { error: `Failed to parse ${path}: ${(err as Error).message}. This file is skipped; the others still load.` };
+  }
+  if (!isPlainObject(parsed)) return { error: `${path} does not hold a JSON object. This file is skipped; the others still load.` };
+  return { config: parsed };
+}
+
 /**
- * Load, validate and merge molagent.json with built-in defaults.
- * Never throws — parse and validation errors are returned as warnings.
+ * Load the layers, each file checked on its own, and merge them key by key, the later winning:
+ * the package's defaults (code), then the user's file, then the project's files (projectConfigPaths).
+ * Never throws: parse and validation errors are returned as warnings, and a broken file is skipped.
  */
 export async function loadConfig(cwd: string, agentDir: string): Promise<LoadResult> {
   const warnings: string[] = [];
-  let userConfig: Record<string, unknown> = {};
-  let sourceFile: string | null = null;
+  const userFile = userConfigPath(agentDir);
+  const fileLayers: Layer[] = [];
 
-  const candidates = candidatePaths(cwd, agentDir);
-  for (const candidate of candidates) {
-    const path = resolve(candidate);
-    if (existsSync(path)) {
-      try {
-        const raw = readFileSync(path, "utf8");
-        userConfig = JSON.parse(raw);
-        sourceFile = path;
-        warnings.push(...validateConfig(userConfig, path));
-        break;
-      } catch (err) {
-        warnings.push(`Failed to parse ${path}: ${(err as Error).message}`);
+  const add = (layer: LayerName, path: string): void => {
+    const r = readLayerFile(path);
+    if (r.error) { warnings.push(r.error); return; }
+    if (!r.config) return;
+    warnings.push(...validateConfig(r.config, path));
+    let config = r.config;
+    if (layer === "project") {
+      const own = USER_ONLY_KEYS.filter(k => k in config);
+      if (own.length) {
+        warnings.push(`${path}: ${own.join(" and ")} ${own.length > 1 ? "are" : "is"} read from the user's file only (${userFile}); ignored here.`);
+        config = Object.fromEntries(Object.entries(config).filter(([k]) => !(USER_ONLY_KEYS as readonly string[]).includes(k)));
       }
     }
+    fileLayers.push({ layer, file: path, config });
+  };
+
+  if (process.env.MOLAGENT_CONFIG && !existsSync(userFile)) {
+    warnings.push(`MOLAGENT_CONFIG names ${userFile}, which does not exist: this run has no user's file.`);
   }
+  add("user", userFile);
+  // A folder whose molagent.json is the user's own (cwd = the agent folder) reads it once, as the user's.
+  const projectFiles = projectConfigPaths(resolve(cwd)).filter(p => existsSync(p) && p !== userFile);
+  if (projectFiles.length > 1) {
+    warnings.push(`This folder has ${projectFiles.length} project files: ${projectFiles.join(", ")}. All are read, the later ` +
+                  `winning key by key; keep one (${join(resolve(cwd), ".pi", "molagent.json")}).`);
+  }
+  for (const p of projectFiles) add("project", p);
 
   // No config anywhere is a silent-failure trap: the built-in DEFAULTS carry no
   // ligpargen paths, so LigParGen-backed skills would report ready and then die
   // at submission time. Say so at session start instead.
-  if (!sourceFile) {
+  if (fileLayers.length === 0) {
     warnings.push(
-      `No molagent.json found (looked in: ${candidates.join(", ")}). ` +
+      `No molagent.json found (looked in: ${[userFile, ...projectConfigPaths(resolve(cwd))].join(", ")}). ` +
       `Using built-in defaults, which have no ligpargen paths — ` +
       `forcefield-opls will fail at job submission. ` +
       `Run /molagent:init --global to create one.`,
     );
   }
 
-  // Merge user config on top of defaults, then expand ~ and $HOME once, here.
-  // Doing it at load time means every consumer — the environment probe, the
-  // effective config written for the Python and shell scripts, the doctor, the
-  // injected context — sees the same already-expanded values, and no two of
-  // them can disagree about what a path means.
-  const merged = expandPathsDeep(
-    deepMerge(DEFAULTS as unknown as Record<string, unknown>, userConfig),
-    homedir(),
-  ) as MolagentConfig;
+  // The site layer (P8) goes between the package and the user.
+  const layers: Layer[] = [{ layer: "package", file: null, config: DEFAULTS as unknown as Record<string, unknown> }, ...fileLayers];
+  const { config: mergedRaw, sources } = mergeLayers(layers);
+
+  // Expand ~ and $HOME once, here. Doing it at load time means every consumer — the environment probe,
+  // the effective config written for the Python and shell scripts, the doctor, the injected context —
+  // sees the same already-expanded values, and no two of them can disagree about what a path means.
+  const merged = expandPathsDeep(mergedRaw, homedir()) as MolagentConfig;
+  const files = fileLayers.map(l => ({ layer: l.layer, file: l.file }));
 
   // Cross-field checks run on the MERGED config: a contradiction between an
   // explicit key and an inherited default is still a contradiction.
-  if (sourceFile) {
-    warnings.push(...validateCrossFields(merged as Record<string, any>, sourceFile));
+  if (fileLayers.length) {
+    warnings.push(...validateCrossFields(merged as Record<string, any>, files.map(f => f.file).join(" + ")));
   }
 
-  return { config: merged, sourceFile, warnings, userConfig };
+  return {
+    config: merged,
+    sourceFile: fileLayers.length ? fileLayers[fileLayers.length - 1].file : null,
+    warnings,
+    userConfig: mergeLayers(fileLayers).config,
+    userFile,
+    files,
+    sources,
+  };
 }
 
 /**

@@ -141,7 +141,7 @@ inspecting data, short python including numpy/rdkit, a seconds-long LAMMPS test.
 Long, multi-core or memory-heavy work goes to SLURM; decide that yourself and
 never ask the user whether something may run on the login node. When G5 blocks
 or stops a command, submit it as a SLURM job (the skill's own job script, or
-`sbatch --wrap` with account/partition/qos from molagent.json), wait for it and
+a job script file with account/partition/qos from molagent.json, submitted as `sbatch <file>`, never with `--wrap`), wait for it and
 carry on. Do not retry it on the login node, and do not split it into many
 small login-node runs to stay under the budget.
 

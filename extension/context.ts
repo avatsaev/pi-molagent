@@ -23,7 +23,7 @@
 
 import { readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
-import type { MolagentConfig } from "./config.js";
+import type { MolagentConfig, Source } from "./config.js";
 import type { EnvironmentProbe } from "./env-check.js";
 import { listSkills } from "../lib/skills_view.mjs";
 
@@ -58,17 +58,28 @@ export function extractRules(pkgRoot: string): string | null {
 }
 
 /**
- * Render a value, marking it when it did NOT come from the user's own config.
+ * Render a value, marking it by where it came from: `*` a built-in default, `^` the project's file,
+ * no mark the user's file.
  *
- * A built-in default such as partition "high_priority" or submitter "sbatch" is
- * a guess about the user's site, not a fact about it. Presenting one unmarked is
- * exactly the failure this section exists to remove: at a site with no
- * high_priority partition, an unmarked default is a wrong fact stated
- * confidently.
+ * A built-in default such as submitter "sbatch" is a guess about the user's site, not a fact about it.
+ * Presenting one unmarked is exactly the failure this section exists to remove: at a site where it is
+ * wrong, an unmarked default is a wrong fact stated confidently.
  */
-function val(merged: unknown, fromUser: boolean): string {
+function val(merged: unknown, mark: string): string {
   if (merged === null || merged === undefined || merged === "") return MISSING;
-  return fromUser ? String(merged) : `${String(merged)}*`;
+  return `${String(merged)}${mark}`;
+}
+
+/** The files the config came from and the source of each value (config.ts loadConfig). */
+export interface ConfigSources { files: Source[]; sources: Record<string, Source> }
+
+/** The mark of a dotted path: from its source when known, else from the files' own values. */
+function markOf(path: string, userCfg: Record<string, any>, src: ConfigSources | null): string {
+  if (src) {
+    const s = src.sources[path];
+    return !s || s.layer === "package" || s.layer === "site" ? "*" : s.layer === "project" ? "^" : "";
+  }
+  return isSet(userCfg, path) ? "" : "*";
 }
 
 /** Was this dotted path present in the user's own file (not the defaults)? */
@@ -95,12 +106,12 @@ function partitionCaps(cfg: MolagentConfig, name: string | undefined): string {
 }
 
 /** Part B — site facts, rendered only from config (R2.1). */
-function siteBlock(cfg: MolagentConfig, userCfg: Record<string, any>): string[] {
+function siteBlock(cfg: MolagentConfig, userCfg: Record<string, any>, src: ConfigSources | null): string[] {
   const cluster = (cfg.cluster ?? {}) as any;
   const slurm   = (cfg.runner?.slurm ?? {}) as any;
   const mode    = cfg.runner?.mode ?? "slurm";
   const local   = mode === "local" || cluster.scheduler === "none";
-  const v = (p: string, m: unknown) => val(m, isSet(userCfg, p));
+  const v = (p: string, m: unknown) => val(m, markOf(p, userCfg, src));
 
   const out = [
     "SITE — from molagent.json. Never infer, substitute or invent any of these.",
@@ -240,6 +251,7 @@ export function buildContextBlock(
   cwd?: string,
   skillsView: string | null = null,
   loading: Loading | null = null,
+  src: ConfigSources | null = null,
 ): string {
   const lines: string[] = [];
 
@@ -256,9 +268,10 @@ export function buildContextBlock(
   }
 
   lines.push("");
-  lines.push(...siteBlock(cfg, userConfig as Record<string, any>));
-  lines.push(`  config source ${configSource ?? "NONE FOUND — every value below is a built-in default. Ask the user to run /molagent:init --global"}`);
-  lines.push("  * = built-in default, NOT from this user's config. Verify before relying on it.");
+  lines.push(...siteBlock(cfg, userConfig as Record<string, any>, src));
+  const files = src ? src.files.map(f => `${f.layer} ${f.file}`).join(" · ") : configSource;
+  lines.push(`  config source ${files || "NONE FOUND — every value above is a built-in default. Ask the user to run /molagent:init --global"}`);
+  lines.push("  * = built-in default, NOT from this user's config. Verify before relying on it. ^ = from the project's file.");
 
   lines.push("");
   lines.push(...skillBlock(probe, skillsView, pkgRoot, loading));

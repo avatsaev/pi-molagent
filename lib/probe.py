@@ -39,6 +39,10 @@ ENV_KEYS = (
     "PBS_JOBID", "NCPUS", "PBS_NP", "LSB_JOBID", "LSB_DJOB_NUMPROC", "JOB_ID", "SGE_ROOT", "NSLOTS",
     "_CONDOR_JOB_AD", "FLUX_JOB_ID", "PJM_JOBID",
 )
+# The job variables of every scheduler, from the one list of them (lib/job_env.json; G5 reads it too):
+# (scheduler, variable, the variable that must also be set or None).
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "job_env.json"), encoding="utf-8") as _fh:
+    JOB_VARS = tuple((j["scheduler"], j["var"], j.get("with")) for j in json.load(_fh)["job_vars"])
 SCHED_COMMANDS = (
     "sbatch", "sinfo", "scontrol", "sacctmgr", "squeue",
     "qsub", "qstat", "pbsnodes", "qmgr", "qconf", "qhost",
@@ -932,10 +936,8 @@ class Probe:
         return {"value": v, "source": src}
 
     def job(self, env):
-        kinds = (("slurm", "SLURM_JOB_ID"), ("pbs", "PBS_JOBID"), ("lsf", "LSB_JOBID"), ("sge", "JOB_ID"),
-                 ("htcondor", "_CONDOR_JOB_AD"), ("flux", "FLUX_JOB_ID"), ("pjm", "PJM_JOBID"))
-        for kind, var in kinds:
-            if var in env and (kind != "sge" or "SGE_ROOT" in env):
+        for kind, var, also in JOB_VARS:
+            if var in env and (also is None or also in env):
                 cores, mem, srcs = None, None, [var]
                 num = lambda k: int(env[k]) if re.fullmatch(r"\d+", env.get(k, "")) else None
                 if kind == "slurm":
@@ -959,7 +961,7 @@ class Probe:
                 return {"kind": kind, "id": env[var], "cores": cores, "memory_mb": mem,
                         "source": "environment: " + ", ".join(srcs)}
         return {"kind": None, "id": None, "cores": None, "memory_mb": None,
-                "source": "environment: no job variable (%s)" % ", ".join(v for _, v in kinds)}
+                "source": "environment: no job variable (%s)" % ", ".join(v for _, v, _ in JOB_VARS)}
 
     def node_role(self, job, sched, is_node):
         if job.get("kind"):

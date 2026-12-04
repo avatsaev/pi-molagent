@@ -1,0 +1,12 @@
+{
+  "about": "The environment variables that mean: this process runs inside a batch job, one per scheduler. The one list of them: lib/probe.py (the job fact) and extension/loginguard.ts (G5 is off inside a job) read it. \"with\": the variable counts only when this one is set too.",
+  "job_vars": [
+    { "scheduler": "slurm",    "var": "SLURM_JOB_ID" },
+    { "scheduler": "pbs",      "var": "PBS_JOBID" },
+    { "scheduler": "lsf",      "var": "LSB_JOBID" },
+    { "scheduler": "sge",      "var": "JOB_ID", "with": "SGE_ROOT" },
+    { "scheduler": "htcondor", "var": "_CONDOR_JOB_AD" },
+    { "scheduler": "flux",     "var": "FLUX_JOB_ID" },
+    { "scheduler": "pjm",      "var": "PJM_JOBID" }
+  ]
+}

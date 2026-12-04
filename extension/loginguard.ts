@@ -30,16 +30,19 @@
  *      oom_score_adj 1000 so that when memory runs out the command is killed
  *      first, not a pi session.
  *
- * A block, or a command killed by the budget, tells the MODEL to submit the
- * work through SLURM itself and carry on. Nobody is asked; nothing waits.
+ * A block, or a command killed by the budget, tells the MODEL to write the
+ * work into a job script file, submit that file itself and carry on. Nobody is
+ * asked; nothing waits.
  *
  * G5 is off when the policy is "off", when there is no scheduler
  * (scheduler "none": a desktop, not a login node), or when pi itself runs
- * inside a SLURM job (SLURM_JOB_ID set: that is a compute node).
+ * inside a batch job of any scheduler (a variable of lib/job_env.json set:
+ * that is a compute node).
  */
 
-import { readFileSync, readdirSync, statSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join, dirname } from "node:path";
+import { getPkgRoot } from "./paths.js";
 
 export interface LoginBudget {
   /** CPU seconds one process may use before it is stopped. */
@@ -79,11 +82,45 @@ export function budgetOf(cfg: any): LoginBudget {
   };
 }
 
-export function loginGuardActive(cfg: any, env: NodeJS.ProcessEnv = process.env): boolean {
+/** A variable that means "inside a batch job"; `with` must be set too (SGE's JOB_ID is a common name). */
+export interface JobVar { scheduler: string; var: string; with?: string }
+
+const jobVarsCache = new Map<string, JobVar[]>();
+
+/**
+ * The job variables of every scheduler, from lib/job_env.json: the one list, which lib/probe.py reads
+ * too. The package is pkgRoot, else this file's own, else $MOLAGENT_PKG_ROOT (a copy of extension/ outside
+ * its package, as the acceptance suite makes). A list that cannot be read is empty: G5 then stays on.
+ */
+export function readJobVars(pkgRoot?: string): JobVar[] {
+  const roots = [pkgRoot, getPkgRoot(), process.env.MOLAGENT_PKG_ROOT].filter((r): r is string => !!r);
+  for (const root of roots) {
+    const file = join(root, "lib", "job_env.json");
+    if (jobVarsCache.has(file)) return jobVarsCache.get(file)!;
+    if (!existsSync(file)) continue;
+    try {
+      const list = (JSON.parse(readFileSync(file, "utf8")).job_vars ?? [])
+        .filter((j: any) => j && typeof j.var === "string") as JobVar[];
+      jobVarsCache.set(file, list);
+      return list;
+    } catch { /* try the next root */ }
+  }
+  return [];
+}
+
+/** The scheduler whose job this process runs in, from the environment, or null. */
+export function insideJob(env: NodeJS.ProcessEnv = process.env, vars: JobVar[] = readJobVars()): string | null {
+  for (const j of vars) {
+    if (env[j.var] && (!j.with || env[j.with] !== undefined)) return j.scheduler;
+  }
+  return null;
+}
+
+export function loginGuardActive(cfg: any, env: NodeJS.ProcessEnv = process.env, vars: JobVar[] = readJobVars()): boolean {
   const cluster = cfg?.cluster ?? {};
   if (cluster.login_node_compute_policy === "off") return false;
   if (cluster.scheduler === "none") return false;
-  if (env.SLURM_JOB_ID) return false;
+  if (insideJob(env, vars)) return false;
   return true;
 }
 
@@ -201,17 +238,27 @@ export function readRoom(): LoginRoom {
 
 // ─── the verdict ──────────────────────────────────────────────────────────────
 
+/**
+ * What the model does instead: write the command into a job script file and submit that file, with the
+ * account, partition and qos of molagent.json. Never the command itself on the submit line: this site's
+ * sbatch may be a wrapper that splits a wrapped string again and runs parts of it here.
+ */
 function slurmHint(cfg: any): string {
   const s = cfg?.runner?.slurm ?? {};
-  const flags = [
-    s.account           ? `--account=${s.account}`             : null,
-    s.default_partition ? `--partition=${s.default_partition}` : null,
-    s.qos               ? `--qos=${s.qos}`                     : null,
-  ].filter(Boolean).join(" ");
+  const submit = typeof s.submitter === "string" && s.submitter ? s.submitter : "sbatch";
+  const lines = [
+    s.account           ? `#SBATCH --account=${s.account}`             : null,
+    s.default_partition ? `#SBATCH --partition=${s.default_partition}` : null,
+    s.qos               ? `#SBATCH --qos=${s.qos}`                     : null,
+  ].filter(Boolean);
+  const site = lines.length
+    ? `${lines.join(", ")} (the account, partition and qos of molagent.json)`
+    : "the account, partition and qos of molagent.json (none is set there, so leave those lines out)";
   return `Do not ask the user and do not retry it on the login node. Submit it as a ` +
-    `SLURM job yourself (the skill's own job script if it has one, otherwise ` +
-    `\`sbatch ${flags} --ntasks=1 --mem=4G --time=00:30:00 --wrap "<the command>"\`), ` +
-    `wait for it, and carry on with the result.`;
+    `batch job yourself: the skill's own job script if it has one; otherwise write the command ` +
+    `into a job script file with ${site} and #SBATCH --ntasks=1, --mem=4G, --time=00:30:00, ` +
+    `and submit that file (\`${submit} <file>\`), never the command itself on the ${submit} line. ` +
+    `Wait for it, and carry on with the result.`;
 }
 
 /** The budget line put in front of a command. One line, so the original stays readable. */

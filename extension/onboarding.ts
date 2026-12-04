@@ -14,7 +14,7 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { globalConfigPath } from "./config.js";
+import { userConfigPath } from "./config.js";
 import type { SkillEntry } from "../lib/skills_view.mjs";
 import { listSkills } from "../lib/skills_view.mjs";
 
@@ -71,11 +71,12 @@ export interface ProfileState {
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 
 /**
- * The profile of the user's global config file (never a project's), and the fields it loads.
+ * The profile of the user's file (userConfigPath: $MOLAGENT_CONFIG, else <agent folder>/molagent.json; never a
+ * project's), and the fields it loads.
  * Never throws: whatever cannot be read loads every skill, with a warning.
  */
 export function readProfile(agentDir: string, pkgRoot: string): ProfileState {
-  const file = globalConfigPath(agentDir);
+  const file = userConfigPath(agentDir);
   const st: ProfileState = { file, profile: null, sharing: null, catalog: null, all: true, fields: [], unknown: [], warnings: [] };
   try { st.catalog = readCatalog(pkgRoot); }
   catch (e: any) { st.warnings.push(`molagent: ${e.message}; every skill loads.`); }
@@ -306,7 +307,7 @@ export function registerOnboarding(pi: ExtensionAPI, pkgRoot: string, agentDir: 
   pi.registerCommand("molagent:onboarding", {
     description: "Choose the kinds of work you do; only their skills load",
     handler: async (_args, ctx: any) => {
-      const file = globalConfigPath(agentDir);
+      const file = userConfigPath(agentDir);
       const say = (text: string, level: "info" | "warning" | "error" = "info") => {
         pi.sendMessage({ customType: "molagent-onboarding", content: text, display: true });
         if (level !== "info") ctx.ui.notify(text.split("\n")[0], level);

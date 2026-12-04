@@ -110,20 +110,25 @@ def binary(name: str, fallback: str | None = None) -> str:
 
 def slurm_defaults() -> dict[str, Any]:
     """
-    Return the SLURM defaults dict: account, partition, qos, walltime, etc.
-    Falls back to safe values if the key is absent.
+    Return the SLURM settings: account, partition, qos, walltime, etc.
+
+    No site's value is filled in: an unset account, partition or qos is "" (its job line is left
+    out, so the scheduler's own default applies, or the skill stops and names the key), an unset
+    max_walltime_h is None (no cap), an unset fallback_partitions is []. request_walltime_h keeps
+    220 (h) when unset, as the package default does (extension/config.ts DEFAULTS): dft-charges-v2
+    turns it into #SBATCH --time and needs a number.
     """
     cfg = _load()
     runner = cfg.get("runner") or {}
     slurm  = runner.get("slurm") or {}
     return {
         "account":            slurm.get("account", ""),
-        "default_partition":  slurm.get("default_partition", "high_priority"),
+        "default_partition":  slurm.get("default_partition", ""),
         "qos":                slurm.get("qos", ""),
-        "max_walltime_h":     slurm.get("max_walltime_h", 240),
+        "max_walltime_h":     slurm.get("max_walltime_h"),
         "request_walltime_h": slurm.get("request_walltime_h", 220),
         "submitter":          slurm.get("submitter", "sbatch"),
-        "fallback_partitions": slurm.get("fallback_partitions", ["standard"]),
+        "fallback_partitions": slurm.get("fallback_partitions", []),
     }
 
 

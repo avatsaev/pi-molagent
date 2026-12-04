@@ -29,9 +29,9 @@ export type Verdict =
   | "UNPARSEABLE";
 
 export interface PartitionUsage {
-  /** Normalized key, e.g. "high_priority" — matches cluster.partitions. */
+  /** Normalized key, e.g. "high_mem" — matches cluster.partitions. */
   partition: string;
-  /** Job-type label as printed by the site tool, e.g. "High Priority". */
+  /** Job-type label as printed by the site tool, e.g. "High Mem". */
   label:     string;
   cpuUsed:   number | null;
   cpuLimit:  number | null;   // null = no limit published
@@ -51,7 +51,7 @@ export interface PreflightResult {
 
 const ANSI = /\x1b\[[0-9;]*m/g;
 
-/** "High Priority" -> "high_priority", matching cluster.partitions keys. */
+/** "High Mem" -> "high_mem", matching cluster.partitions keys. */
 export function normalizePartition(label: string): string {
   return label.trim().toLowerCase().replace(/\s+/g, "_");
 }

@@ -12,11 +12,12 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { writeFileSync, existsSync, mkdirSync, readFileSync, mkdtempSync } from "node:fs";
 import { join, dirname } from "node:path";
-import { cpus, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { execFileSync } from "node:child_process";
 import type { EnvironmentProbe } from "./env-check.js";
-import type { MolagentConfig } from "./config.js";
-import { globalConfigPath, isConfigured } from "./config.js";
+import type { MolagentConfig, Source } from "./config.js";
+import { userConfigPath, isConfigured, leafPaths } from "./config.js";
+import type { ConfigSources } from "./context.js";
 import { probeEnvironment } from "./env-check.js";
 import type { PreflightResult } from "./preflight.js";
 import { listSkills } from "../lib/skills_view.mjs";
@@ -84,6 +85,7 @@ export function renderDoctorReport(
   userCfg: Record<string, any>,
   agentDir: string,
   work: { profile: ProfileState; loaded: string[] | null; notLoaded: string[] } | null = null,
+  src: ConfigSources | null = null,
 ): string {
   const lines: string[] = [];
   const applicable = REQUIRED_KEYS.filter(k => !k.when || k.when(cfg));
@@ -101,7 +103,7 @@ export function renderDoctorReport(
     lines.push("and the LigParGen-backed skills cannot run at all.");
     lines.push("");
     lines.push("**Do this first:** `/molagent:init --global`");
-    lines.push(`It writes \`${globalConfigPath(agentDir)}\`, which applies from every directory.`);
+    lines.push(`It writes \`${userConfigPath(agentDir)}\`, which applies from every directory.`);
     lines.push("Then re-run `/molagent:doctor` and fill in what it lists below.");
     lines.push("");
   }
@@ -114,7 +116,7 @@ export function renderDoctorReport(
   } else {
     lines.push(`## Next actions — ${missing.length} key${missing.length === 1 ? "" : "s"} to set`);
     lines.push("");
-    lines.push(`Edit \`${sourceFile ?? globalConfigPath(agentDir)}\` and set each of these.`);
+    lines.push(`Edit \`${userConfigPath(agentDir)}\` (every folder) or this project's \`.pi/molagent.json\` (this folder only) and set each of these.`);
     lines.push("Do not invent a value: if you cannot determine one, ask the user.");
     lines.push("");
     for (const k of missing) {
@@ -146,13 +148,20 @@ export function renderDoctorReport(
   lines.push("## Current state");
   lines.push("");
   lines.push(`**Package root:** \`${pkgRoot}\``);
-  lines.push(`**Config file:** ${sourceFile ? `\`${sourceFile}\`` : "*(none — built-in defaults)*"}`);
+  const files = src?.files.length ? src.files.map(f => `${f.layer} \`${f.file}\``).join(" · ")
+              : sourceFile ? `\`${sourceFile}\`` : "*(none — built-in defaults)*";
+  lines.push(`**Config files:** ${files}`);
   lines.push(`**Cluster:** ${cfg.cluster?.name ?? "unknown"} · scheduler ${(cfg.cluster as any)?.scheduler ?? "slurm"}`);
   lines.push(`**Runner mode:** ${cfg.runner?.mode ?? "?"}`);
   lines.push(`**Scheduler reachable:** ${probe.slurmAvailable ? "✅" : "❌ (sbatch/squeue not on PATH)"}`);
   lines.push(`**Rules injected from:** ${probe.agentsmdPath ? `✅ \`${probe.agentsmdPath}\`` : "❌ steering/AGENTS.md not found — sessions lose RULE #0/#1/#2"}`);
   lines.push(`**RULE #0 policy:** ${cfg.cluster?.login_node_compute_policy ?? "auto"}`);
   lines.push("");
+
+  if (src) {
+    lines.push(...renderValueSources(cfg, src, applicable.map(k => k.key)));
+    lines.push("");
+  }
 
   // The work profile (/molagent:onboarding) and the fields it loads
   if (work) {
@@ -220,7 +229,7 @@ export function renderDoctorReport(
   lines.push("## Onboarding path");
   lines.push("");
   lines.push("```");
-  lines.push(`1. /molagent:init --global     write ${globalConfigPath(agentDir)}`);
+  lines.push(`1. /molagent:init --global     write ${userConfigPath(agentDir)}`);
   lines.push("2. /molagent:doctor            lists every key still unset, with how to find it");
   lines.push("3. edit the config             fill in what step 2 named");
   lines.push("4. /molagent:doctor            repeat until the checklist is empty");
@@ -228,6 +237,37 @@ export function renderDoctorReport(
   lines.push("```");
 
   return lines.join("\n");
+}
+
+// ─── values and their sources ────────────────────────────────────────────────
+
+/** How a source is named: the package's defaults, or the layer and its file. */
+export function sourceLabel(s: Source | undefined): string {
+  if (!s) return "unset";
+  return s.layer === "package" ? "package default" : `${s.layer} ${s.file}`;
+}
+
+/**
+ * Every value of the effective config with the layer and file it came from, one line each; the keys in
+ * `wanted` that no layer sets read NOT CONFIGURED. For /molagent:config show and /molagent:doctor.
+ */
+export function renderValueSources(cfg: MolagentConfig, src: ConfigSources, wanted: string[] = []): string[] {
+  const out = ["## Values and where each comes from", ""];
+  out.push(`Files, lowest first (a later one wins key by key): ${src.files.length ? src.files.map(f => `${f.layer} \`${f.file}\``).join(", ") : "none"}`);
+  out.push("");
+  const shown = new Set<string>();
+  const get = (path: string[]) => path.reduce<any>((n, k) => (n == null ? undefined : n[k]), cfg as any);
+  for (const p of leafPaths(cfg).filter(p => !p[0].startsWith("_"))) {
+    const key = p.join(".");
+    shown.add(key);
+    let text = JSON.stringify(get(p));
+    if (text !== undefined && text.length > 100) text = text.slice(0, 97) + "...";
+    out.push(`- \`${key}\` = ${text} — ${sourceLabel(src.sources[key])}`);
+  }
+  for (const key of wanted) {
+    if (!shown.has(key) && !leafPaths(cfg).some(p => p.join(".").startsWith(key + "."))) out.push(`- \`${key}\` — NOT CONFIGURED`);
+  }
+  return out;
 }
 
 // ─── init template ───────────────────────────────────────────────────────────
@@ -242,67 +282,38 @@ function prune<T extends Record<string, unknown>>(obj: T): Partial<T> {
 }
 
 /**
- * Build a starter config from what was actually DISCOVERED (§5, R5.2).
+ * Build a starter config from what was actually MEASURED (§5, R5.2).
  *
- * A value that could not be discovered is OMITTED, never written as a
- * placeholder. Writing `"account": "<your-slurm-account>"` makes the key look
- * configured: /molagent:doctor cannot flag it as missing, the injected context
- * renders it as a site fact, and the failure only surfaces when the scheduler
- * rejects the job. An absent key is flagged immediately and cannot be mistaken
- * for an answer.
+ * A value that could not be measured is OMITTED, never written as a placeholder. Writing
+ * `"account": "<your-slurm-account>"` makes the key look configured: /molagent:doctor cannot flag it
+ * as missing, the injected context renders it as a site fact, and the failure only surfaces when the
+ * scheduler rejects the job. An absent key is flagged immediately and cannot be mistaken for an answer.
  *
- * Nothing site-specific is guessed either. A partition name or module version
- * that happens to be right on one cluster is a wrong fact everywhere else.
+ * No package default is copied either (walltimes, lammps_defaults, the ligpargen defaults, the
+ * login-node policy, the module command): the package's defaults are a layer of their own, and a copy
+ * in the user's file would never get a later fix of them. Only what this machine showed is written:
+ * the programs found and whether a scheduler answers. `fromOtherFile(key)` is true for a key that another
+ * config file than the one being written sets: it is left out (a project's init must not repeat the user's
+ * paths or runner.mode: the copy would hide a later change of the user's file in that folder).
  */
-export function buildInitConfig(probe: EnvironmentProbe): Record<string, unknown> {
-  const ntasksDefault  = Math.min(Math.max(cpus().length, 1), 8);
+export function buildInitConfig(probe: EnvironmentProbe, fromOtherFile: (key: string) => boolean = () => false): Record<string, unknown> {
   const slurmAvailable = probe.slurmAvailable;
-
-  const runner: Record<string, unknown> = {
-    mode: slurmAvailable ? "slurm" : "local",
-    local: { ntasks: ntasksDefault, mpirun: "mpirun" },
-  };
-  // Only emit a slurm block at all when a scheduler was detected, and even then
-  // only the values that are genuinely site-independent.
-  if (slurmAvailable) {
-    runner.slurm = { submitter: "sbatch", max_walltime_h: 240, request_walltime_h: 220 };
-  }
-
+  const found = (probeName: string, key: string) =>
+    fromOtherFile(`binaries.${key}`) ? null : probe.binaries[probeName]?.resolvedPath ?? null;
   return {
     $schema: "https://molagent.dev/schema/v1.json",
     binaries: prune({
-      vmd:       probe.binaries["vmd"]?.resolvedPath ?? null,
-      lammps:    probe.binaries["lammps"]?.resolvedPath ?? null,
-      gaussian:  probe.binaries["gaussian"]?.resolvedPath ?? null,
+      vmd:       found("vmd", "vmd"),
+      lammps:    found("lammps", "lammps"),
+      gaussian:  found("gaussian", "gaussian"),
       // apptainer usually lives only on compute nodes, so a login-node probe
       // failing is not evidence of absence — keep a discovered path, omit
       // otherwise and let doctor ask.
-      apptainer: probe.binaries["apptainer"]?.resolvedPath ?? null,
-      python:    probe.binaries["python3"]?.resolvedPath ?? null,
+      apptainer: found("apptainer", "apptainer"),
+      python:    found("python3", "python"),
     }),
-    ligpargen: {
-      conda_env:       "ligpargen",
-      charge_model:    "CM1A-LBCC",
-      default_formats: ["lammps"],
-    },
-    runner,
-    cluster: prune({
-      scheduler:                     slurmAvailable ? "slurm" : "none",
-      login_node_compute_policy:     "auto",
-      login_node_python_stdlib_only: true,
-      scratch_dir:                   slurmAvailable ? "/tmp/$SLURM_JOB_ID" : null,
-      module_load_cmd:               "module load",
-    }),
-    lammps_defaults: {
-      pair_style:     "lj/cut/coul/long 12.0",
-      pair_modify:    "mix geometric tail yes",
-      kspace_style:   "pppm 1.0e-4",
-      bond_style:     "harmonic",
-      angle_style:    "harmonic",
-      improper_style: "cvff",
-      dihedral_style: "nharmonic",
-      special_bonds:  "lj/coul 0.0 0.0 0.5",
-    },
+    ...(fromOtherFile("runner.mode")       ? {} : { runner:  { mode: slurmAvailable ? "slurm" : "local" } }),
+    ...(fromOtherFile("cluster.scheduler") ? {} : { cluster: { scheduler: slurmAvailable ? "slurm" : "none" } }),
   };
 }
 
@@ -442,7 +453,8 @@ export function registerCommands(
       const { cfg, probe, sourceFile } = state;
       const st = state as any;
       const report = renderDoctorReport(cfg, probe, sourceFile, pkgRoot, st.userConfig ?? {}, agentDir,
-                                        st.profile ? { profile: st.profile, loaded: st.loaded ?? null, notLoaded: st.notLoaded ?? [] } : null);
+                                        st.profile ? { profile: st.profile, loaded: st.loaded ?? null, notLoaded: st.notLoaded ?? [] } : null,
+                                        st.sources ? { files: st.files ?? [], sources: st.sources } : null);
       // Send as a user-visible message so the LLM can also see it
       pi.sendMessage(
         { customType: "molagent-doctor", content: report, display: true },
@@ -470,7 +482,7 @@ export function registerCommands(
 
       let dest: string;
       if (isGlobal) {
-        dest = globalConfigPath(agentDir);
+        dest = userConfigPath(agentDir);
         mkdirSync(dirname(dest), { recursive: true });
       } else {
         const dotPi = join(ctx.cwd, ".pi");
@@ -488,7 +500,9 @@ export function registerCommands(
         if (!overwrite) return;
       }
 
-      const initCfg = buildInitConfig(probe as EnvironmentProbe);
+      const sources: Record<string, Source> = (state as any)?.sources ?? {};
+      const initCfg = buildInitConfig(probe as EnvironmentProbe,
+                                      key => !!sources[key] && sources[key].layer !== "package" && sources[key].file !== dest);
       // The answers of /molagent:onboarding (profile, sharing) are the user's, not a starter value: an
       // overwritten global file keeps them.
       if (isGlobal && existsSync(dest)) {
@@ -499,8 +513,8 @@ export function registerCommands(
       }
       writeFileSync(dest, JSON.stringify(initCfg, null, 2) + "\n", "utf8");
       const scope = isGlobal
-        ? "applies from every directory"
-        : `applies under ${ctx.cwd} only — use --global to cover every directory`;
+        ? "the user's file: applies from every directory"
+        : `applies under ${ctx.cwd} only, over the user's file key by key (it hides none of its keys) — use --global to cover every directory`;
       ctx.ui.notify(`✅ Written to ${dest} (${scope}). Edit to fill in paths, then /reload.`, "info");
     },
   });
@@ -516,31 +530,32 @@ export function registerCommands(
     handler: async (args, ctx) => {
       const arg = (args ?? "show").trim();
 
+      const state = getProbe() as any;
       if (arg === "edit") {
-        const state = getProbe();
-        const src = state?.sourceFile;
-        if (!src) {
+        const files: Source[] = state?.files ?? [];
+        if (!files.length) {
           ctx.ui.notify(
-            "No molagent.json found. Run /molagent:init to create one.",
+            `No molagent.json found. Run /molagent:init --global to create ${userConfigPath(agentDir)}.`,
             "info",
           );
           return;
         }
-        ctx.ui.notify(`Config file: ${src}`, "info");
+        ctx.ui.notify(`Config files, lowest first: ${files.map(f => `${f.layer} ${f.file}`).join(", ")}`, "info");
         return;
       }
 
-      // Default: show effective config
+      // Default: every value of the effective config with its source
       const cfgPath = process.env.MOLAGENT_EFFECTIVE_CONFIG;
-      if (!cfgPath || !existsSync(cfgPath)) {
+      if (!state?.sources || !cfgPath || !existsSync(cfgPath)) {
         ctx.ui.notify("Effective config not available — reload session.", "error");
         return;
       }
-      const raw = readFileSync(cfgPath, "utf8");
+      const lines = renderValueSources(state.cfg, { files: state.files ?? [], sources: state.sources },
+                                       REQUIRED_KEYS.filter(k => !k.when || k.when(state.cfg)).map(k => k.key));
       pi.sendMessage(
         {
           customType: "molagent-config",
-          content: `**Effective molagent config** (\`${cfgPath}\`):\n\`\`\`json\n${raw}\n\`\`\``,
+          content: `**Effective molagent config** (the file the scripts read: \`${cfgPath}\`)\n\n${lines.join("\n")}`,
           display: true,
         },
         { deliverAs: "nextTurn" },

@@ -82,6 +82,16 @@ async function withConfig(obj) {
   }
 }
 
+/** As withConfig, but the file is the user's file ($MOLAGENT_CONFIG), not a project's (P3b: the layers). */
+async function withUserConfig(obj) {
+  const d = mkdtempSync(join(tmpdir(), "molagent-ucfg-"));
+  writeFileSync(join(d, "user.json"), JSON.stringify(obj));
+  const saved = process.env.MOLAGENT_CONFIG;
+  process.env.MOLAGENT_CONFIG = join(d, "user.json");
+  try { return await withConfig(null); }
+  finally { if (saved === undefined) delete process.env.MOLAGENT_CONFIG; else process.env.MOLAGENT_CONFIG = saved; }
+}
+
 const SLURM_CTX = cfg => ({ cfg, probe: null, preflightDone: true });
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -306,7 +316,9 @@ check("A6", "shipped site profile still produces a valid SLURM job script", () =
 
   check("A8b", "no site fact is presented as configured when it is not", () => {
     assert(blockNone.includes("NOT CONFIGURED"), "unset keys are silently omitted");
-    assert(/high_priority\*/.test(blockNone), "built-in default partition is not marked");
+    // P3b: the package has no default partition any more (it was one site's); a default it keeps is marked.
+    assert(/submitter sbatch\*/.test(blockNone), "built-in default submitter is not marked");
+    assert(/partition NOT CONFIGURED/.test(blockNone), "the unset partition does not read NOT CONFIGURED");
     assert(blockNone.includes("built-in default, NOT from this user's config"),
            "no legend explaining the marker");
     assert(blockNone.includes("NONE FOUND"), "does not say no config file was found");
@@ -1464,10 +1476,13 @@ check("A44", "routing that the model gets wrong is in the injected block", () =>
     ]) {
       const v = G5.judgeLoginCommand(c, cfg, roomy);
       assert(v.block, `not blocked: ${c}`);
-      assert(/sbatch --account=acct --partition=part --qos=q/.test(v.reason), "no SLURM route in the reason");
+      // P3b: a job script file with the configured lines, submitted as a file; never --wrap
+      assert(/write the command into a job script file with #SBATCH --account=acct, #SBATCH --partition=part, #SBATCH --qos=q/.test(v.reason) &&
+             /`sbatch <file>`/.test(v.reason), `no job-script route in the reason: ${v.reason}`);
+      assert(!v.reason.includes("--wrap"), `the reason holds --wrap: ${v.reason}`);
       assert(/Do not ask the user/.test(v.reason), "reason does not forbid asking");
     }
-    return "& / xargs -P / parallel / nohup blocked with a ready sbatch route";
+    return "& / xargs -P / parallel / nohup blocked; the reason: a job script file with the configured lines, sbatch <file>, no --wrap";
   });
 
   check("A46", "G5 lets ordinary work through inside the budget", () => {
@@ -2020,7 +2035,8 @@ async function onbRun(pkg, agentDir, answers, { hasUI = true, cwd = pkg, mode = 
     const note = (r.proj.extra?.content ?? []).map(c => c.text).join("\n");
     assert(/a script of s-qc failed/.test(note), `a not-loaded skill's failing script gets no note: ${JSON.stringify(r.proj.extra)}`);
     const init = JSON.parse(r.init.extra);
-    assert(init.profile?.work?.join() === "everything" && init.sharing?.profile === false && init.$schema && init.lammps_defaults,
+    // P3b: init writes only what it measured, so no lammps_defaults (a package default) is in the file
+    assert(init.profile?.work?.join() === "everything" && init.sharing?.profile === false && init.$schema && !init.lammps_defaults,
            `init --global: profile ${JSON.stringify(init.profile)} sharing ${JSON.stringify(init.sharing)} keys ${Object.keys(init)}`);
     return "global md + project qc: md's 4; no global profile + project qc: all 5; a not-loaded skill's script still gets the failure note; " +
            "init --global keeps profile and sharing";
@@ -2050,8 +2066,9 @@ async function onbRun(pkg, agentDir, answers, { hasUI = true, cwd = pkg, mode = 
   const loaded = ONB.loadedSkills(ALL, st).map(s => s.name);
   const doc = String(renderDoctorReport({}, probe, null, PKG, {}, T, { profile: st, loaded, notLoaded: ONB.notLoadedKinds(ALL, st) }));
   const none = String(renderDoctorReport({}, probe, null, PKG, {}, T, { profile: ONB.readProfile(join(T, "nothing"), PKG), loaded: null, notLoaded: [] }));
-  const valid = await withConfig({ profile: { work: ["quantum-chemistry"], date: "2026-12-04" }, sharing: { profile: true } });
-  const invalid = await withConfig({ profile: { work: ["x"], color: "red" }, sharing: { telemetry: true } });
+  // P3b: profile and sharing belong in the user's file; withConfig's file is a project's, where they are ignored
+  const valid = await withUserConfig({ profile: { work: ["quantum-chemistry"], date: "2026-12-04" }, sharing: { profile: true } });
+  const invalid = await withUserConfig({ profile: { work: ["x"], color: "red" }, sharing: { telemetry: true } });
   const block = String(buildContextBlock({}, probe, PKG, null, {}, undefined, VIEW, { loaded, notLoaded: ONB.notLoadedKinds(ALL, st) }));
   check("A61", "the doctor shows the profile and the loaded fields; the schema knows profile and sharing", () => {
     assert(/## Work profile/.test(doc) && /\*\*Work:\*\* Molecular dynamics, Something else \(polymer crystals\) \(chosen 2026-12-04\)/.test(doc) &&
@@ -2065,6 +2082,235 @@ async function onbRun(pkg, agentDir, answers, { hasUI = true, cwd = pkg, mode = 
     return `doctor: work, date, 4 fields, 14 of 29, not loaded; no profile: every skill; schema: valid file clean, unknown keys named; context ${n}/${LINE_BUDGET} lines, no gaussian skill`;
   });
   rmSync(T, { recursive: true, force: true });
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// A62-A71 — P3b: the config in layers, each value with its source; no site's values built in
+// ─────────────────────────────────────────────────────────────────────────────
+{
+  const CFG = await import(join(MIRROR, "config.mts"));
+  const CMD = await import(join(MIRROR, "commands.mts"));
+  const T = mkdtempSync(join(tmpdir(), "molagent-p3b-"));
+  const savedCfg = process.env.MOLAGENT_CONFIG;
+  delete process.env.MOLAGENT_CONFIG;
+  // load(cwd, agentDir) with $MOLAGENT_CONFIG as given (undefined: unset), HOME a temp folder
+  async function load(cwd, agentDir, envCfg) {
+    const realHome = process.env.HOME;
+    process.env.HOME = join(T, "home");
+    if (envCfg === undefined) delete process.env.MOLAGENT_CONFIG; else process.env.MOLAGENT_CONFIG = envCfg;
+    try { return await loadConfig(cwd, agentDir); }
+    finally { process.env.HOME = realHome; delete process.env.MOLAGENT_CONFIG; }
+  }
+  const put = (path, obj) => { mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, typeof obj === "string" ? obj : JSON.stringify(obj, null, 2)); return path; };
+  const agent = join(T, "agent"), proj = join(T, "proj");
+  const USER = put(join(agent, "molagent.json"), {
+    profile: { work: ["molecular-dynamics"] }, sharing: { profile: false },
+    runner: { slurm: { account: "acct-u", qos: "q-u", default_partition: "p-user" } },
+    cluster: { name: "user-cluster", extra_modules: ["u1", "u2"], preflight: { allocation_cmd: "alloc-u", limits_cmd: "lim-u" } },
+    ligpargen: { boss_dir: "/u/boss" },
+  });
+  const PI   = put(join(proj, ".pi", "molagent.json"), { runner: { slurm: { default_partition: "p-pi", qos: "q-pi" } }, cluster: { extra_modules: ["p1"] } });
+  const OLD1 = put(join(proj, "molagent.json"), { runner: { slurm: { qos: "q-old" } }, cluster: { preflight: { allocation_cmd: null } } });
+  const OLD2 = put(join(proj, ".molagent.json"), { cluster: { name: "dot-old" }, profile: { work: ["quantum-chemistry"] }, sharing: { profile: true } });
+  const r = await load(proj, agent);
+  const at = k => k.split(".").reduce((n, x) => n?.[x], r.config);
+  const src = k => { const x = r.sources[k]; return x ? `${x.layer}${x.file ? ":" + x.file : ""}` : "none"; };
+
+  check("A62", "the layers merge in order, later winning key by key: package, user, project (.pi/molagent.json, molagent.json, .molagent.json); objects merge, a list replaces, null replaces", () => {
+    assert(JSON.stringify(r.files.map(f => f.file)) === JSON.stringify([USER, PI, OLD1, OLD2]), `files: ${JSON.stringify(r.files)}`);
+    assert(r.files.map(f => f.layer).join() === "user,project,project,project", `layers: ${r.files.map(f => f.layer)}`);
+    assert(at("runner.slurm.submitter") === "sbatch" && src("runner.slurm.submitter") === "package", "package default lost");
+    assert(at("runner.slurm.account") === "acct-u" && src("runner.slurm.account") === `user:${USER}`, `account ${at("runner.slurm.account")} ${src("runner.slurm.account")}`);
+    assert(at("runner.slurm.default_partition") === "p-pi" && src("runner.slurm.default_partition") === `project:${PI}`, "the project's partition does not win");
+    assert(at("runner.slurm.qos") === "q-old" && src("runner.slurm.qos") === `project:${OLD1}`, "molagent.json does not win over .pi/molagent.json");
+    assert(at("cluster.name") === "dot-old" && src("cluster.name") === `project:${OLD2}`, ".molagent.json does not win last");
+    assert(JSON.stringify(at("cluster.extra_modules")) === '["p1"]' && src("cluster.extra_modules") === `project:${PI}`, "a list did not replace the lower list");
+    assert(at("cluster.preflight.allocation_cmd") === null && src("cluster.preflight.allocation_cmd") === `project:${OLD1}`, "null did not replace the lower value");
+    assert(at("cluster.preflight.limits_cmd") === "lim-u", "a sibling of a null key was lost");
+    assert(at("lammps_defaults.pair_style") === "lj/cut/coul/long 12.0" && src("lammps_defaults.pair_style") === "package", "lammps_defaults not from the package");
+    assert(r.warnings.filter(w => /3 project files/.test(w)).length === 1, `one warning for 3 project files: ${r.warnings.join(" | ")}`);
+    // the loader takes a list of layers: a site layer between package and user (P8) is honoured
+    const m = CFG.mergeLayers([{ layer: "package", file: null, config: { a: 1, b: 1, c: 1 } }, { layer: "site", file: "/s", config: { b: 2, c: 2 } },
+                           { layer: "user", file: "/u", config: { c: 3 } }]);
+    assert(m.config.a === 1 && m.config.b === 2 && m.config.c === 3 && m.sources.b.layer === "site" && m.sources.c.file === "/u", `list of layers: ${JSON.stringify(m)}`);
+    return "package < user < .pi/molagent.json < molagent.json < .molagent.json, each value's source right; list replaces; null replaces; one warning for 3 project files; a site layer slots in";
+  });
+
+  check("A63", "profile and sharing come from the user's file only: in a project file they are ignored with one warning", () => {
+    assert(r.config.profile?.work?.join() === "molecular-dynamics" && r.config.sharing?.profile === false, `profile ${JSON.stringify(r.config.profile)} sharing ${JSON.stringify(r.config.sharing)}`);
+    assert(src("profile.work") === `user:${USER}` && src("sharing.profile") === `user:${USER}`, "profile/sharing not from the user's file");
+    const w = r.warnings.filter(x => x.includes(OLD2) && /profile and sharing are read from the user's file only/.test(x));
+    assert(w.length === 1, `warnings: ${r.warnings.join(" | ")}`);
+    const st = ONB.readProfile(agent, PKG);
+    assert(st.file === USER && st.profile?.work?.join() === "molecular-dynamics", `readProfile: ${st.file} ${JSON.stringify(st.profile)}`);
+    return "project's profile and sharing ignored, one warning naming its file; readProfile reads the user's";
+  });
+
+  // $MOLAGENT_CONFIG names the user's file for the run
+  const ALT = put(join(T, "alt", "alt.json"), { runner: { slurm: { account: "acct-alt" } }, profile: { work: ["quantum-chemistry"] } });
+  const rAlt = await load(join(T, "empty"), agent, ALT);
+  const rMiss = await load(join(T, "empty"), agent, join(T, "alt", "missing.json"));
+  check("A64", "$MOLAGENT_CONFIG replaces the user's file (not one more layer); onboarding and init --global follow it", () => {
+    assert(rAlt.userFile === ALT && rAlt.files.length === 1 && rAlt.files[0].file === ALT && rAlt.files[0].layer === "user", `files: ${JSON.stringify(rAlt.files)}`);
+    assert(rAlt.config.runner.slurm.account === "acct-alt" && rAlt.config.runner.slurm.qos === undefined, "the agent folder's file leaked in");
+    assert(rMiss.files.length === 0 && rMiss.warnings.some(w => /MOLAGENT_CONFIG names .*missing\.json, which does not exist/.test(w)) &&
+           rMiss.config.runner.slurm.account === undefined, `missing: ${rMiss.warnings.join(" | ")}`);
+    process.env.MOLAGENT_CONFIG = ALT;
+    let st, initPath;
+    try { st = ONB.readProfile(agent, PKG); initPath = CFG.userConfigPath(agent); }
+    finally { delete process.env.MOLAGENT_CONFIG; }
+    assert(st.file === ALT && st.profile?.work?.join() === "quantum-chemistry", `readProfile under MOLAGENT_CONFIG: ${st.file}`);
+    assert(initPath === ALT, `init --global / onboarding write ${initPath}`);
+    return "user layer = $MOLAGENT_CONFIG's file only; a missing one is said and nothing else is read; readProfile and the writers use it";
+  });
+
+  // a broken project file, and a typo in each of two files
+  const projB = join(T, "projB");
+  put(join(projB, ".pi", "molagent.json"), '{ "runner": { "slurm": { "qos": "x", } }\n');
+  put(join(projB, "molagent.json"), { runner: { slurm: { default_partition: "p-b" } } });
+  const rB = await load(projB, agent);
+  const projC = join(T, "projC");
+  put(join(projC, ".pi", "molagent.json"), "[1, 2]");
+  const rC = await load(projC, agent);
+  const agentT = join(T, "agentT"), projT = join(T, "projT");
+  put(join(agentT, "molagent.json"), { runner: { slurm: { acount: "a" } } });
+  put(join(projT, ".pi", "molagent.json"), { ligpargen: { contaner: "/x" } });
+  const rT = await load(projT, agentT);
+  check("A65", "each file is checked on its own: a broken project file is reported and skipped, the others still load", () => {
+    assert(rB.warnings.some(w => w.includes(join(projB, ".pi", "molagent.json")) && /Failed to parse.*skipped; the others still load/.test(w)), `broken: ${rB.warnings.join(" | ")}`);
+    assert(rB.config.runner.slurm.default_partition === "p-b" && rB.config.runner.slurm.account === "acct-u" && rB.config.runner.slurm.qos === "q-u",
+           `the others: ${JSON.stringify(rB.config.runner.slurm)}`);
+    assert(rC.warnings.some(w => /does not hold a JSON object/.test(w)) && rC.files.length === 1, `not an object: ${rC.warnings.join(" | ")}`);
+    assert(rT.warnings.some(w => w.startsWith(join(agentT, "molagent.json")) && /runner\.slurm\.acount/.test(w)) &&
+           rT.warnings.some(w => w.startsWith(join(projT, ".pi", "molagent.json")) && /ligpargen\.contaner/.test(w)), `typos: ${rT.warnings.join(" | ")}`);
+    return "a broken .pi/molagent.json skipped with its name, molagent.json and the user's file still load; a non-object skipped; each typo named with its own file";
+  });
+
+  // the init trap: /molagent:init in a project folder writes a file that overrides keys and hides none
+  const projI = join(T, "projI");
+  mkdirSync(projI);
+  const pkgI = extPackage([["core/meta/s-core", "s-core"]]);
+  copyFileSync(join(PKG, "catalog.json"), join(pkgI, "catalog.json"));
+  const agentI = join(T, "agentI");
+  put(join(agentI, "molagent.json"), { runner: { mode: "local", slurm: { account: "acct-i", qos: "q-i" } }, ligpargen: { boss_dir: "/i/boss" }, binaries: { vmd: "/i/vmd" } });
+  let initRun = null, initErr = null;
+  try {
+    initRun = await onbRun(pkgI, agentI, null, { cwd: projI, then: async (c, x) => { await c["molagent:init"].handler("", x); return readFileSync(join(projI, ".pi", "molagent.json"), "utf8"); } });
+  } catch (e) { initErr = e; }
+  const rI = await load(projI, agentI);
+  const rI1 = await (async () => { put(join(projI, ".pi", "molagent.json"), { runner: { slurm: { default_partition: "p-one" } } }); return load(projI, agentI); })();
+  check("A66", "the init trap is gone: a project file (written by /molagent:init, or with one key) keeps the user's account, qos and paths", () => {
+    assert(!initErr, `init failed: ${initErr?.stack}`);
+    const written = JSON.parse(initRun.extra);
+    assert(!("profile" in written) && !("runner" in written) && written.cluster?.scheduler && written.binaries && !("vmd" in written.binaries),
+           `init in a project wrote: ${initRun.extra}`);
+    assert(rI.config.runner.slurm.account === "acct-i" && rI.config.runner.slurm.qos === "q-i" && rI.config.ligpargen.boss_dir === "/i/boss" &&
+           rI.sources["binaries.vmd"]?.layer === "user" && rI.config.runner.mode === "local" && rI.sources["runner.mode"]?.layer === "user",
+           `after init: ${JSON.stringify(rI.config.runner.slurm)} ${rI.config.ligpargen.boss_dir}`);
+    assert(rI1.config.runner.slurm.account === "acct-i" && rI1.config.runner.slurm.default_partition === "p-one" &&
+           rI1.sources["runner.slurm.account"].layer === "user" && rI1.sources["runner.slurm.default_partition"].layer === "project", "one-key project file hid the user's");
+    return "init's project file repeats none of the user's keys (binaries.vmd, runner.mode stay the user's); it and a one-key project file keep account, qos, boss_dir; the project's key wins";
+  });
+
+  // the context block and the commands show each value's source
+  const probeR = await probeEnvironment(r.config, PKG);
+  const block = String(buildContextBlock(r.config, probeR, PKG, r.sourceFile, r.userConfig, proj, VIEW, null, { files: r.files, sources: r.sources }));
+  const loaded = ONB.loadedSkills(ALL, ONB.readProfile(agent, PKG)).map(x => x.name);
+  const blockProf = String(buildContextBlock(r.config, probeR, PKG, r.sourceFile, r.userConfig, proj, VIEW,
+                                             { loaded, notLoaded: ["Quantum chemistry (molecules and solids)"] }, { files: r.files, sources: r.sources }));
+  const doc = String(renderDoctorReport(r.config, probeR, r.sourceFile, PKG, r.userConfig, agent, null, { files: r.files, sources: r.sources }));
+  const show = CMD.renderValueSources(r.config, { files: r.files, sources: r.sources }, ["runner.slurm.account", "binaries.vmd"]).join("\n");
+  check("A67", "the context block marks package defaults * and project values ^ inside its lines, names the files, stays within the budget; doctor and config show give each value's source", () => {
+    assert(/account acct-u   partition p-pi\^   qos q-old\^/.test(block), `site line: ${block.split("\n").find(l => /account /.test(l))}`);
+    assert(/submitter sbatch\*/.test(block) && /cluster dot-old\^/.test(block), "package default or project value unmarked");
+    assert(block.includes(`config source user ${USER} · project ${PI} · project ${OLD1} · project ${OLD2}`), "the files are not named");
+    assert(block.includes("^ = from the project's file") && block.includes("* = built-in default"), "legend");
+    const n = blockProf.split("\n").length;
+    assert(n <= LINE_BUDGET, `${n} lines with a profile`);
+    assert(doc.includes(`- \`runner.slurm.account\` = "acct-u" — user ${USER}`) && doc.includes(`- \`runner.slurm.qos\` = "q-old" — project ${OLD1}`) &&
+           doc.includes('- `runner.slurm.submitter` = "sbatch" — package default') && /\*\*Config files:\*\* user/.test(doc), "doctor lacks sources");
+    assert(show.includes(`- \`cluster.preflight.allocation_cmd\` = null — project ${OLD1}`) && show.includes("- `binaries.vmd` — NOT CONFIGURED"), `config show:\n${show.slice(0, 600)}`);
+    return `marks * and ^ in the site lines, 4 files named, ${n}/${LINE_BUDGET} lines with a profile; doctor and config show: value — layer file, unset NOT CONFIGURED`;
+  });
+
+  check("A68", "G5 is off inside a job of any scheduler (the one list lib/job_env.json, which lib/probe.py reads too)", () => {
+    const list = JSON.parse(readFileSync(join(PKG, "lib", "job_env.json"), "utf8")).job_vars;
+    assert(list.map(j => j.var).join() === "SLURM_JOB_ID,PBS_JOBID,LSB_JOBID,JOB_ID,_CONDOR_JOB_AD,FLUX_JOB_ID,PJM_JOBID", `list: ${list.map(j => j.var)}`);
+    const cfg = { cluster: { scheduler: "slurm" } };
+    assert(G5.loginGuardActive(cfg, {}), "on a login node: off");
+    for (const j of list) {
+      const env = { [j.var]: "7", ...(j.with ? { [j.with]: "/opt/sge" } : {}) };
+      assert(!G5.loginGuardActive(cfg, env), `on inside a ${j.scheduler} job (${Object.keys(env)})`);
+    }
+    assert(G5.loginGuardActive(cfg, { JOB_ID: "7" }), "JOB_ID without SGE_ROOT turned G5 off");
+    const probe = readFileSync(join(PKG, "lib", "probe.py"), "utf8");
+    assert(/"job_env\.json"/.test(probe) && !/\("pbs", "PBS_JOBID"\)/.test(probe), "probe.py keeps its own list");
+    const envKeys = /ENV_KEYS = \(([\s\S]*?)\n\)/.exec(probe)?.[1] ?? "";
+    for (const j of list) for (const v of [j.var, j.with].filter(Boolean)) assert(envKeys.includes(`"${v}"`), `probe.py does not record ${v}`);
+    const lg = readFileSync(join(PKG, "extension", "loginguard.ts"), "utf8");
+    assert(!/SLURM_JOB_ID|PBS_JOBID/.test(lg.replace(/^\s*(\/\/|\*).*$/gm, "")), "loginguard.ts names a job variable in code");
+    return `${list.length} variables, each turns G5 off (JOB_ID only with SGE_ROOT); probe.py and loginguard.ts read the same file`;
+  });
+
+  check("A69", "no G5 reason holds --wrap: each says to write a job script file and submit that file", () => {
+    const set  = { cluster: { scheduler: "slurm" }, runner: { slurm: { account: "a", default_partition: "p", qos: "q" } } };
+    const none = { cluster: { scheduler: "slurm" } };
+    const reasons = [];
+    for (const cfg of [set, none]) {
+      reasons.push(G5.judgeLoginCommand("python3 a.py &", cfg, () => ({ freeMb: 1500, busyPython: 0 })).reason,
+                   G5.judgeLoginCommand("python3 a.py", cfg, () => ({ freeMb: 10, busyPython: 0 })).reason,
+                   G5.judgeLoginCommand("python3 a.py", cfg, () => ({ freeMb: 1500, busyPython: 5 })).reason,
+                   G5.budgetKillNote("Command exited with code 152", cfg));
+    }
+    for (const x of reasons) {
+      assert(x && !x.includes("--wrap") && /write the command into a job script file/.test(x) && /submit that file \(`sbatch <file>`\)/.test(x), `reason: ${x}`);
+    }
+    assert(/#SBATCH --account=a, #SBATCH --partition=p, #SBATCH --qos=q/.test(reasons[0]) && /none is set there, so leave those lines out/.test(reasons[4]), "the configured lines");
+    const agents = readFileSync(join(PKG, "steering", "AGENTS.md"), "utf8").split("\n");
+    assert(!/sbatch --wrap` with/.test(agents.join("\n")) && /submitted as `sbatch <file>`, never with `--wrap`/.test(agents[143]), `AGENTS.md line 144: ${agents[143]}`);
+    return `${reasons.length} reasons (fan-out, memory, busy, budget kill; with and without the keys): a job script file, sbatch <file>, no --wrap; AGENTS.md line 144 the same`;
+  });
+
+  const py = (code, env = {}) => spawnSync("python3", ["-B", "-c", code], { encoding: "utf8", env: { ...process.env, MOLAGENT_PKG_ROOT: PKG, ...env } });
+  const emptyCfg = put(join(T, "eff", "empty.json"), {});
+  const tmpl = put(join(T, "eff", "job.tmpl"), "#!/bin/bash\n#SBATCH --account={{ account }}\n#SBATCH --partition={{ partition }}\n#SBATCH --qos={{ qos }}\n#SBATCH --time={{ walltime }}\nmodule load {{ lammps_module }}\n{{ python }} x.py {{ unknown }}\n");
+  const sd = py(`import sys, json; sys.path.insert(0, ${JSON.stringify(join(PKG, "lib"))}); import molagent_config as m, molagent_runner as r
+print(json.dumps(m.slurm_defaults())); r.render_slurm(${JSON.stringify(tmpl)}, ${JSON.stringify(join(T, "eff", "job.sh"))})`, { MOLAGENT_EFFECTIVE_CONFIG: emptyCfg });
+  check("A70", "no removed site value is left in extension/ or lib/; unset, the readers in lib/ leave the job line out", () => {
+    const hits = [];
+    const walk = d => { for (const f of readdirSync(d, { withFileTypes: true })) {
+      const p = join(d, f.name);
+      if (f.isDirectory()) { if (f.name !== "__pycache__") walk(p); continue; }
+      const text = readFileSync(p, "utf8");
+      for (const [re, what] of [[/high_priority/, "high_priority"], [/["']standard["']/, '"standard"'], [/\b240\b/, "240"], [/lammps\/7Feb2024/, "lammps/7Feb2024"],
+                                [/jlbredas|user_qos_/, "a personal account or qos"]]) if (re.test(text)) hits.push(`${p}: ${what}`);
+    } };
+    walk(join(PKG, "extension")); walk(join(PKG, "lib"));
+    assert(hits.length === 0, `found: ${hits.join("; ")}`);
+    const def = CFG.DEFAULTS;
+    assert(def.runner.slurm.default_partition === undefined && def.runner.slurm.max_walltime_h === undefined && def.runner.slurm.fallback_partitions === undefined &&
+           def.binaries.lammps_module === undefined && def.skills.dihedral_fit_pipeline.default_partition === undefined, `DEFAULTS: ${JSON.stringify(def.runner.slurm)}`);
+    assert(def.runner.slurm.request_walltime_h === 220, "the kept default request_walltime_h is gone");
+    assert(sd.status === 0, `python: ${sd.stderr}`);
+    const got = JSON.parse(sd.stdout.trim().split("\n").pop());
+    assert(got.default_partition === "" && got.max_walltime_h === null && JSON.stringify(got.fallback_partitions) === "[]" && got.request_walltime_h === 220, `slurm_defaults: ${sd.stdout}`);
+    const job = readFileSync(join(T, "eff", "job.sh"), "utf8");
+    assert(job === "#!/bin/bash\n#SBATCH --time=220:00:00\npython3 x.py {{ unknown }}\n", `render_slurm:\n${job}`);
+    return "no high_priority, \"standard\", 240, lammps/7Feb2024 or personal account in extension/ or lib/; DEFAULTS and slurm_defaults() hold none; render_slurm drops the empty lines";
+  });
+
+  check("A71", "a fresh /molagent:init writes only what it measured: no walltime, no partition, no package default", () => {
+    const probe = { slurmAvailable: true, binaries: { vmd: { resolvedPath: "/m/vmd" }, lammps: { resolvedPath: null }, python3: { resolvedPath: "/m/python3" } } };
+    const c = buildInitConfig(probe);
+    assert(JSON.stringify(c) === JSON.stringify({ $schema: "https://molagent.dev/schema/v1.json", binaries: { vmd: "/m/vmd", python: "/m/python3" },
+                                                  runner: { mode: "slurm" }, cluster: { scheduler: "slurm" } }), `init: ${JSON.stringify(c)}`);
+    const l = buildInitConfig({ slurmAvailable: false, binaries: {} });
+    assert(JSON.stringify(l) === JSON.stringify({ $schema: "https://molagent.dev/schema/v1.json", binaries: {}, runner: { mode: "local" }, cluster: { scheduler: "none" } }), `init without a scheduler: ${JSON.stringify(l)}`);
+    return "found programs, runner.mode and cluster.scheduler only, with and without a scheduler";
+  });
+
+  rmSync(T, { recursive: true, force: true }); rmSync(pkgI, { recursive: true, force: true });
+  if (savedCfg === undefined) delete process.env.MOLAGENT_CONFIG; else process.env.MOLAGENT_CONFIG = savedCfg;
 }
 
 // ─── report ──────────────────────────────────────────────────────────────────
