@@ -54,6 +54,7 @@ PROHIBITION = re.compile(r"^\s*(?:[-*>]\s+|\d+\.\s+)?(?:\*\*)?(do not|don't|neve
 SITE = re.compile(r"--(?:account|partition|qos)[= ][\"']?(?![$<\"'`])[\w.-]+")
 SITE_EQ = re.compile(r"--(?:account|partition|qos)=[\"']?(?![$<\"'`])[\w.-]+")
 SKILL_PATH = re.compile(r"\$\{?MOLAGENT_SKILLS\}?/([a-z0-9-]+)/([\w./-]*[\w-])")
+OLD_SKILL_PATH = re.compile(r"\$\{?MOLAGENT_PKG_ROOT\}?/skills/([a-z0-9-]+)/")
 BARE_SCRIPT = re.compile(r"(?<![\w/.$-])scripts/[\w.-]+")
 OPTION = re.compile(r"(?<![\w-])--[A-Za-z](?:[\w-]*\w)?")
 OPTION_REF = re.compile(r"(?<![\w-])(--[A-Za-z](?:[\w-]*\w)?)(-?\*)?")
@@ -953,6 +954,10 @@ def check_skill(skill_dir, index):
     # everything named exists
     alltext = text + "\n" + "\n".join(refs.values())
     root = package_root(skill_dir)
+    for label, t in [("SKILL.md", text)] + [("references/" + f, refs[f]) for f in sorted(refs)]:
+        for i, ln in enumerate(t.split("\n"), 1):
+            for s in sorted(set(OLD_SKILL_PATH.findall(ln))):
+                probs.append("%s line %d: $MOLAGENT_PKG_ROOT/skills/%s/ is the old form: write $MOLAGENT_SKILLS/%s/" % (label, i, s, s))
     for s, f in sorted(set(SKILL_PATH.findall(alltext))):
         f = f.rstrip(".")
         sd = skill_dir if s == name else skill_folder(root, s)

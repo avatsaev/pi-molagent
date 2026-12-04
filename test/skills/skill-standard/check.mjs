@@ -377,6 +377,14 @@ if __name__ == "__main__":
     const r = spawnSync("python3", [CHECKER, "."], { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 120000 });
     assert(r.status === 0 && r.stdout.includes("VERDICT=PASS dotted"), `skill_check.py . gives exit ${r.status}:\n${r.stdout}${r.stderr}`);
   });
+  check("skill-standard-14", "a line naming a skill's folder in the old form $MOLAGENT_PKG_ROOT/skills/<name>/ is reported with the new form", () => {
+    const dir = makeSkill("p14", "oldform", SKILL("oldform", { step:
+      "3. Count again with `python3 $MOLAGENT_PKG_ROOT/skills/oldform/scripts/count.py <file>`.\n" }));
+    const r = run("python3", [CHECKER, dir]);
+    assert(r.code !== 0 && r.out.includes("SKILL.md line ") &&
+           r.out.includes("$MOLAGENT_PKG_ROOT/skills/oldform/ is the old form: write $MOLAGENT_SKILLS/oldform/"),
+           `exit ${r.code}:\n${r.out}`);
+  });
 } finally {
   rmSync(tmp, { recursive: true, force: true });
 }
