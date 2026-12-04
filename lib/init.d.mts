@@ -23,6 +23,12 @@ export interface InitResult {
 export function runInit(o: InitOptions): Promise<InitResult>;
 export function readConfigFile(file: string): { raw: string | null; obj: Record<string, unknown> } | { error: string };
 export function setKeyPaths(raw: string, values: Record<string, unknown>): string;
+export function removeKeyPaths(raw: string, keys: string[]): string;
+export function moveKeyPaths(raw: string, moves: Array<{ old: string; new: string }>): string;
+export function backupFile(agentDir: string, file: string, raw: string, name: string, stamp: string): string;
+export function writeAtomic(file: string, text: string): void;
+export function backupDir(agentDir: string): string;
+export function stamps(d?: Date): { date: string; stamp: string };
 export function loginBudget(probe: unknown): { values: Array<{ key: string; value: number; facts: string[]; rule: string }>; why: string | null };
 export function unsourcedKeys(written: unknown, before: unknown, record: unknown, file: string): string[];
 export function readRecord(agentDir: string): { init: 1; files: Record<string, unknown> };

@@ -58,6 +58,7 @@ export async function probeEnvironment(
   cfg: MolagentConfig,
   pkgRoot: string,
   env: NodeJS.ProcessEnv = process.env,
+  agentDir: string | null = null,   // with it, an own version's requires line (<agent folder>/skills/<name>)
 ): Promise<EnvironmentProbe> {
   // The programs each skill needs are the tool ids of `requires` under `metadata` in its SKILL.md frontmatter
   // (scanSkills); each id is a tools/<id>.md. A program the skills start only inside their batch jobs is
@@ -68,7 +69,7 @@ export async function probeEnvironment(
   let skillsProblems: string[] = [];
   let skills: SkillReadiness[] = [];
   try {
-    const scan = scanSkills(pkgRoot);
+    const scan = scanSkills(pkgRoot, agentDir);
     skillsProblems = [...scan.problems];
     const states = skillStates(scan.skills, tools);
     skills = states.map(s => ({

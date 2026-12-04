@@ -645,6 +645,48 @@ try {
     const after = fbIn(l, "summary", "--package", pkg);
     assert(after.code === 0 && after.out.includes("STATE=SUMMARY SKILLS=1 OPEN=1 DONE=3"), `summary after: ${after.out}${after.err}`);
   });
+  check("skill-feedback-41", "the log's place: $MOLAGENT_FEEDBACK_DIR, else <agent folder>/molagent/feedback, else <agent folder>/skill-feedback while it holds the log and the new folder does not; SKILL.md names the new place", () => {
+    const placeOf = (agent, env = {}) => {
+      const r = run("python3", ["-c", "import runpy, sys\nsys.argv = sys.argv[1:]\nm = runpy.run_path(sys.argv[0])\nprint(m['log_dir']())", SCRIPT],
+                    { PI_CODING_AGENT_DIR: agent, MOLAGENT_FEEDBACK_DIR: "", ...env });
+      return r.out.trim();
+    };
+    const ag = join(root, "c41");
+    mkdirSync(ag, { recursive: true });
+    const fresh = placeOf(ag);
+    mkdirSync(join(ag, "skill-feedback"));
+    const oldOnly = placeOf(ag);
+    mkdirSync(join(ag, "molagent", "feedback"), { recursive: true });
+    const both = placeOf(ag);
+    const env = placeOf(ag, { MOLAGENT_FEEDBACK_DIR: join(root, "elsewhere") });
+    assert(fresh === join(ag, "molagent", "feedback") && oldOnly === join(ag, "skill-feedback") && both === join(ag, "molagent", "feedback") &&
+           env === join(root, "elsewhere"), `fresh ${fresh}, old only ${oldOnly}, both ${both}, env ${env}`);
+    const md = readFileSync(join(skillDir(SK), "SKILL.md"), "utf8");
+    assert(md.includes("`<agent folder>/molagent/feedback`") && !md.includes("~/.pi/agent/skill-feedback"), "SKILL.md names the old place");
+  });
+  check("skill-feedback-42", "move: once, <agent folder>/skill-feedback to <agent folder>/molagent/feedback after a backup archive; the archive and the new folder hold each file with the same name and bytes, the old folder goes; a second move has nothing to move; two different logs: nothing moves (exit 2)", () => {
+    const ag = join(root, "c42");
+    const old = join(ag, "skill-feedback");
+    const files = { "s1/open/20261201-a-0001.md": "id: 20261201-a-0001\n", "s1/done/20261201-a-0002.md": "id: 20261201-a-0002\nproof: x\n",
+                    "s1/ideas.md": "- 2026-12-01: idea\n", "INDEX.md": "# open\n" };
+    for (const [f, t] of Object.entries(files)) { mkdirSync(join(old, f, ".."), { recursive: true }); writeFileSync(join(old, f), t); }
+    const env = { PI_CODING_AGENT_DIR: ag, MOLAGENT_FEEDBACK_DIR: "" };
+    const r = run("python3", [SCRIPT, "move"], env);
+    assert(r.code === 0 && /^STATE=MOVED FROM=\S+ TO=\S+ FILES=4 RECORDS=2 BACKUP=\S+\.tar\.gz$/m.test(r.out), `move: ${r.code} ${r.out}${r.err}`);
+    const nw = join(ag, "molagent", "feedback");
+    for (const [f, t] of Object.entries(files)) assert(readFileSync(join(nw, f), "utf8") === t, `${f} differs`);
+    assert(!existsSync(old), "the old folder is still there");
+    const arch = /BACKUP=(\S+)/.exec(r.out)[1];
+    const listed = run("tar", ["-tzf", arch]).out.split("\n").filter(l => l && !l.endsWith("/"));
+    assert(listed.sort().join() === Object.keys(files).map(f => `skill-feedback/${f}`).sort().join(), `archive ${listed}`);
+    const again = run("python3", [SCRIPT, "move"], env);
+    assert(again.code === 0 && again.out.includes("STATE=NOTHING_TO_MOVE"), `again: ${again.out}${again.err}`);
+    mkdirSync(join(old, "s2"), { recursive: true }); writeFileSync(join(old, "s2", "ideas.md"), "- other\n");
+    const two = run("python3", [SCRIPT, "move"], env);
+    assert(two.code === 2 && two.err.includes("both hold a log") && existsSync(join(old, "s2", "ideas.md")) && !existsSync(join(nw, "s2")), `two: ${two.code} ${two.err}`);
+    const sum = run("python3", [SCRIPT, "summary"], env);
+    assert(sum.code === 0 && sum.out.includes("STATE=SUMMARY"), `summary of the new place: ${sum.out}${sum.err}`);
+  });
 } finally {
   rmSync(root, { recursive: true, force: true });
 }

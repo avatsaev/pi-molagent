@@ -16,7 +16,8 @@
  * 4. before_agent_start — inject the rules (AGENTS.md), the site facts and which
  *                         skills are ready (context.ts).
  * 5. Commands           — /molagent:doctor, :config, :test (commands.ts), :onboarding (onboarding.ts),
- *                         :init (init.ts, lib/init.mjs)
+ *                         :init (init.ts, lib/init.mjs), :update (updates.ts, lib/updates.mjs)
+ * 6. The first session after an update (updates.ts): its own session_start, run before this one.
  */
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
@@ -35,12 +36,13 @@ import { evaluateGuards, isSubmission } from "./guards.js";
 import { loginGuardActive, judgeLoginCommand, budgetKillNote, BUDGET_MARK, readJobVars } from "./loginguard.js";
 import { runPreflight }      from "./preflight.js";
 import { getPkgRoot, scriptSkill, expandSkillsVar } from "./paths.js";
-import { listSkills, scanSkills, ensureView } from "../lib/skills_view.mjs";
+import { listSkills, scanSkills, ensureView, ownVersions } from "../lib/skills_view.mjs";
 import { buildStatus, writeStatus, readStatus, statusPath } from "../lib/status.mjs";
 import { createJobWatch }    from "./jobwatch.js";
 import type { JobWatch }      from "./jobwatch.js";
 import { readProfile, loadedSkills, notLoadedKinds, registerOnboarding } from "./onboarding.js";
 import { registerInit }       from "./init.js";
+import { registerUpdates }    from "./updates.js";
 import type { ProfileState }  from "./onboarding.js";
 
 // ─── failed skill scripts ─────────────────────────────────────────────────────
@@ -73,6 +75,8 @@ export default function molagentExtension(pi: ExtensionAPI) {
   // every skill of the package, for the failure note's match
   let skillNames: string[] = [];
   try { skillNames = listSkills(pkgRoot).map(s => s.name); } catch { /* reported at session start */ }
+  // The first session after an update and /molagent:update (updates.ts); its session_start runs before this file's.
+  registerUpdates(pi, pkgRoot, agentDir);
   let skillsView: string | null = null;
   // with no view: each skill's folder, put in place of $MOLAGENT_SKILLS/<name> in bash commands
   let skillDirs = new Map<string, string>();
@@ -117,7 +121,7 @@ export default function molagentExtension(pi: ExtensionAPI) {
       for (const w of warnings) ctx.ui.notify(`molagent: ${w}`, "error");
     }
 
-    const probe = await probeEnvironment(cfg, pkgRoot);
+    const probe = await probeEnvironment(cfg, pkgRoot, process.env, agentDir);
 
     // Write effective config to tempfile so Python scripts can read it
     const tmpDir  = mkdtempSync(join(tmpdir(), "molagent-"));
@@ -154,7 +158,7 @@ export default function molagentExtension(pi: ExtensionAPI) {
         }
       } else {
         delete process.env.MOLAGENT_SKILLS;
-        skillDirs = new Map(listSkills(pkgRoot).map(s => [s.name, s.dir] as [string, string]));
+        skillDirs = new Map(listSkills(pkgRoot, agentDir).map(s => [s.name, s.dir] as [string, string]));
         tell(ctx, `molagent: the skill view could not be made (${r.errors.join("; ")}); scripts find other skills in ` +
                   `their own package, and $MOLAGENT_SKILLS/<name> in a command is replaced by that skill's folder.`);
       }
@@ -182,7 +186,7 @@ export default function molagentExtension(pi: ExtensionAPI) {
     // status.json: every program and skill with its state, for the app's tools window; rewritten at every start,
     // atomically (a reader sees the old file or the new one). It never stops the session.
     try {
-      writeStatus(agentDir, buildStatus({ pkgRoot, tools: probe.tools, skills: scanSkills(pkgRoot).skills, loaded,
+      writeStatus(agentDir, buildStatus({ pkgRoot, tools: probe.tools, skills: scanSkills(pkgRoot, agentDir).skills, loaded,
                                           work: profile.profile?.work ?? null, previous: readStatus(agentDir) }));
     } catch (e: any) {
       tell(ctx, `molagent: ${statusPath(agentDir)} could not be written (${e?.message ?? e}).`, "warning");
@@ -206,7 +210,9 @@ export default function molagentExtension(pi: ExtensionAPI) {
       for (const p of problems) tell(ctx, `molagent: skill left out: ${p}`);
       const profile = readProfile(agentDir, pkgRoot);
       for (const w of profile.warnings) tell(ctx, w, "warning");
-      return { skillPaths: loadedSkills(skills, profile).map(s => s.dir) };
+      // a skill the user has an own version of (<agent folder>/skills/<name>, which pi loads first) is left out
+      const own = ownVersions(agentDir, skills.map(s => s.name));
+      return { skillPaths: loadedSkills(skills, profile).filter(s => !own.has(s.name)).map(s => s.dir) };
     } catch (e: any) {
       tell(ctx, `molagent: no skills loaded: ${e?.message ?? e}`);
       return {};

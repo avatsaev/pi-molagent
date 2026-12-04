@@ -19,7 +19,7 @@ Writes or changes one skill in a separate git working copy, tested against the o
 | `<work_dir>`: the working copy | default | `<task_dir>/work/<name>` |
 | `<test_dir>`: the tests of this skill | default | `<task_dir>/test_folder/<name>` |
 | scheduler, and `<submitter>`, `<account>`, `<partition>`, `<qos>` of a batch job | config | `runner.mode`, `runner.slurm.submitter` (`sbatch` when empty), `runner.slurm.account`, `runner.slurm.default_partition`, `runner.slurm.qos` |
-| delivery: merge and push (package maintainers) or pull request (everyone else) | user | — |
+| delivery: merge and push (package maintainers), pull request (everyone else), or an own version of a shipped skill, for this user only | user | — |
 
 ## Steps
 
@@ -75,7 +75,7 @@ Writes or changes one skill in a separate git working copy, tested against the o
     ```bash
     git -C <work_dir> add -A && git -C <work_dir> commit -m "<name>: <change_text>"
     ```
-13. Deliver the change the user chose. Merge and push (maintainers); a pull request or a patch: `references/variants.md`.
+13. Deliver the change the user chose. Merge and push (maintainers); a pull request, a patch, or an own version (make it mine): `references/variants.md`.
 
     ```bash
     git -C $MOLAGENT_PKG_ROOT merge --ff-only skill/<name> && git -C $MOLAGENT_PKG_ROOT push
@@ -116,6 +116,7 @@ Writes or changes one skill in a separate git working copy, tested against the o
 | the user declines the change (step 11) | `references/variants.md` |
 | `STATE=FIX_ADDED FIX=… FILE=…` (step 12) | commit |
 | `fatal: Not possible to fast-forward` (exit 128, step 13) | the installed package moved since step 3: `references/variants.md` |
+| `STATE=MINE …`, `STATE=ALREADY_MINE …` (exit 4) or `STATE=NO_SKILL …` (exit 3, step 13) | `references/variants.md`, make it mine |
 | `CLOSED …` lines and `STATE=SWEPT …` (step 14) | each `CLOSED` line is a problem the change fixed, now closed; check the log |
 | `STATE=CLEAN` (step 14) | step 15 |
 | `STALE …` lines (exit 6, step 14) | act on each as skill-feedback's Results say, then check again |

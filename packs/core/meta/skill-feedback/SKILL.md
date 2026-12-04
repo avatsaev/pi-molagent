@@ -5,7 +5,7 @@ description: Keep the user's own log of problems with skills, one file per probl
 
 # skill-feedback
 
-Writes and reads the user's problem log in `~/.pi/agent/skill-feedback/<skill>/`: each open problem in `open/<id>.md`, each closed one in `done/<id>.md`, ideas as lines of `ideas.md`, and an `INDEX.md` of the open problems in each skill folder and in the log.
+Writes and reads the user's problem log in `<agent folder>/molagent/feedback/<skill>/`: each open problem in `open/<id>.md`, each closed one in `done/<id>.md`, ideas as lines of `ideas.md`, and an `INDEX.md` of the open problems in each skill folder and in the log.
 
 ## Inputs
 
@@ -14,7 +14,7 @@ Writes and reads the user's problem log in `~/.pi/agent/skill-feedback/<skill>/`
 | `<skill>`: the skill that had the problem | run | — |
 | `<type>`, `<found>`, `<problem>`, `<fix>`, `<command>`, `<error>`, `<model>`: see Options | run | — |
 | `<export_file>`: file to write for the developers | user | — |
-| log folder | default | `~/.pi/agent/skill-feedback`, or `$MOLAGENT_FEEDBACK_DIR` when set |
+| log folder | default | `$MOLAGENT_FEEDBACK_DIR` when set, else `<agent folder>/molagent/feedback`, the agent folder being `$PI_CODING_AGENT_DIR`, else `~/.pi/agent`; `<agent folder>/skill-feedback` while the log is still there |
 
 ## Steps
 
@@ -99,6 +99,7 @@ Writes and reads the user's problem log in `~/.pi/agent/skill-feedback/<skill>/`
 | `STATE=OLD_LAYOUT COUNT=… LOG=… NEXT=…` (exit 7) | step 11: run the `migrate` command it names |
 | `BEFORE RECORDS=…`, `MOVED OPEN=… DONE=… IDEAS=…` and `STATE=MIGRATED …` | report the counts: `RECORDS` equals the sum of the three `MOVED` numbers |
 | `STATE=FIX_ADDED FIX=… FILE=…` | commit `FIXES.md` with the change (skill-standard) |
+| `CHECKED FILES=…`, `STATE=MOVED FROM=… TO=… BACKUP=…` or `STATE=NOTHING_TO_MOVE …` (`move`, which `/molagent:update` runs once after the user's yes) | report the counts and the backup: the log is in its new place |
 | `WARNING: … runs without the lock` | go on; tell the user once that commands run at the same time can lose updates |
 | `WARNING: cannot open the lock file …` or `WARNING: cannot write the log …` | report it to the user |
 | `ERROR: … records have the id …` (exit 2) | run the command again with `--skill` and the skill of the record meant |
@@ -132,12 +133,12 @@ Writes and reads the user's problem log in `~/.pi/agent/skill-feedback/<skill>/`
 
 | file | content |
 |---|---|
-| `~/.pi/agent/skill-feedback/<skill>/open/<id>.md` | one open problem: id, skill, type, found, status, seen, first, last, user, model, version, project, command, error, problem, fix, fixed_by, closed, proof; times as `2026-11-27T10:15-0700`; a command that changes a record rewrites only the lines of the fields it sets, and adds a line for each field the record lacks |
-| `~/.pi/agent/skill-feedback/<skill>/done/<id>.md` | one closed problem, the same fields: `closed` holds the reason and the time, `proof` the proof, `fixed_by` the fix of a `verified` one |
-| `~/.pi/agent/skill-feedback/<skill>/ideas.md` | one line per idea: `- <date>: <text>` |
-| `~/.pi/agent/skill-feedback/<skill>/INDEX.md` | the open problems of the skill, and one line with the count in `done/`; written by the script |
-| `~/.pi/agent/skill-feedback/INDEX.md` | the open problems of every skill, and one line with the count in the `done/` folders; written by the script |
-| `~/.pi/agent/skill-feedback.lock` | held by each command while it runs, and by a hand edit of a record: `flock ~/.pi/agent/skill-feedback.lock <edit_command>`; remove it only while no command runs; when it cannot be opened or the log cannot be written, `check` without `--repair`, `export`, `summary`, `sweep` and `fixed` run without it and write nothing to the log |
+| `<agent folder>/molagent/feedback/<skill>/open/<id>.md` | one open problem: id, skill, type, found, status, seen, first, last, user, model, version, project, command, error, problem, fix, fixed_by, closed, proof; times as `2026-11-27T10:15-0700`; a command that changes a record rewrites only the lines of the fields it sets, and adds a line for each field the record lacks |
+| `<agent folder>/molagent/feedback/<skill>/done/<id>.md` | one closed problem, the same fields: `closed` holds the reason and the time, `proof` the proof, `fixed_by` the fix of a `verified` one |
+| `<agent folder>/molagent/feedback/<skill>/ideas.md` | one line per idea: `- <date>: <text>` |
+| `<agent folder>/molagent/feedback/<skill>/INDEX.md` | the open problems of the skill, and one line with the count in `done/`; written by the script |
+| `<agent folder>/molagent/feedback/INDEX.md` | the open problems of every skill, and one line with the count in the `done/` folders; written by the script |
+| `<agent folder>/molagent/feedback.lock` | held by each command while it runs, and by a hand edit of a record: `flock <agent folder>/molagent/feedback.lock <edit_command>`; remove it only while no command runs; when it cannot be opened or the log cannot be written, `check` without `--repair`, `export`, `summary`, `sweep` and `fixed` run without it and write nothing to the log |
 | `<export_file>` | the open problems, for the developers |
 | `$MOLAGENT_PKG_ROOT/FIXES.md` | the fixes shipped with the package, one row each: fix, date, skill, problem ids, error removed, change; read by `sweep` (step 1) |
 
