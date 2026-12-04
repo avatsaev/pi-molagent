@@ -90,7 +90,11 @@ try {
     const l = fails(rc([loud, "--config", CONFIG]).out);
     assert(same(l.map(x => x.line), [4, 5, 6]) && l[1].text.includes("cluster.preflight.limits_cmd") &&
            l[2].text.includes("cluster.login_node_cpu_seconds"), `the same words with their kind:\n${l.map(x => x.text).join("\n")}`);
-    return "9 keys named from the environment and from --config; a module found by pattern named by key; 5 common words pass, 3 with their kind fail";
+    const avoidCfg = put(join(tmp, "calm", "avoid.json"), JSON.stringify({ runner: { slurm: { avoid_partitions: ["gpu_old"] } } }));
+    const av = fails(rc([put(join(tmp, "calm", "avoid.md"), "# Rules\n\n## Jobs\n- Never send a job to the gpu_old partition.\n"), "--config", avoidCfg]).out);
+    assert(av.some(x => x.line === 4 && x.text.includes("the value of runner.slurm.avoid_partitions")),
+           `a partition never to use is not named by its key:\n${av.map(x => x.text).join("\n")}`);
+    return "9 keys named from the environment and from --config; a module found by pattern named by key; 5 common words pass, 3 with their kind fail; a partition never to use named by runner.slurm.avoid_partitions";
   });
 
   check("rules-standard-4", "rules of 6 words or more at a word-level ratio of 0.75 or more are a repeat, shorter rules only when equal; the examples of the threshold", () => {

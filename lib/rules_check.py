@@ -96,7 +96,8 @@ ABS_PATH = re.compile(r"(?<![\w.~:/$}>)\]-])(/(?!dev/|proc/|sys/|etc/)[\w.$+-]+(
 HOME_PATH = re.compile(r"(?<![\w.~:/$}>)\]-])((?:~|\$HOME|\$\{HOME\})/(?!\.)[\w.$+-]+(?:/[\w.$+-]+)+/?)")
 LIMIT = re.compile(r"(?<![\w.])(\d+(?:\.\d+)?)\s?-?(cores?|CPUs?|cpus?|GPUs?|gpus?|nodes?|GB|GiB|MB|MiB|TB|TiB|gb|mb|tb|"
                    r"h|hrs?|hours?|ns/day)(?!\w)")
-SITE_KEYS = (r"account|qos|partition|partitions|default_partition|fallback_partitions|scratch_dir|module_load_cmd|"
+SITE_KEYS = (r"account|qos|partition|partitions|default_partition|fallback_partitions|avoid_partitions|scratch_dir|"
+             r"module_load_cmd|"
              r"extra_modules|extra_ld_library_path|lammps_module|gaussian_module|vasp_module|lammps_fallback|"
              r"gaussian_root|container|boss_dir|src_dir|conda_python|conda_profile|conda_env|max_walltime_h|"
              r"request_walltime_h|cpu_limit|gpu_limit|login_node_cpu_seconds|login_node_reserve_mb|allocation_cmd|"
@@ -175,8 +176,8 @@ def site_values(cfg):
     for key in ("runner.slurm.account",):
         add(key, get(cfg, key), "account")
     add("runner.slurm.qos", get(cfg, "runner.slurm.qos"), "qos")
-    for key in ("runner.slurm.default_partition", "runner.slurm.fallback_partitions", "skills.polymer_csp.default_partition",
-                "skills.dihedral_fit_pipeline.default_partition"):
+    for key in ("runner.slurm.default_partition", "runner.slurm.fallback_partitions", "runner.slurm.avoid_partitions",
+                "skills.polymer_csp.default_partition", "skills.dihedral_fit_pipeline.default_partition"):
         add(key, get(cfg, key), "partition")
     for key in ("runner.slurm.max_walltime_h", "runner.slurm.request_walltime_h"):
         add(key, get(cfg, key), "hours")
