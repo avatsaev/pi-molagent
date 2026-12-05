@@ -155,6 +155,17 @@
      },
      "date": "<date>"
     },
+    "runner.slurm.qos": {
+     "value": "part_qos_standard",
+     "source": {
+      "kind": "replay",
+      "folder": "<PKG>/test/probe/fixtures/puma-login/record",
+      "facts": [
+       "scheduler.slurm.associations: account account1 in partition standard: default qos part_qos_standard (sacctmgr show associations, DefaultQOS)"
+      ]
+     },
+     "date": "<date>"
+    },
     "runner.slurm.max_walltime_h": {
      "value": 240,
      "source": {

@@ -75,6 +75,7 @@
     "slurm": {
       "account": "user1",
       "default_partition": "standard",
+      "qos": "part_qos_standard",
       "max_walltime_h": 240,
       "request_walltime_h": 96
     }

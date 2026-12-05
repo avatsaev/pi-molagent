@@ -28,7 +28,7 @@
  {
   "id": "check_job",
   "method": "select",
-  "title": "May molagent check the programs on a compute node? Some modules and containers exist only there. It submits one job with sbatch: account account1, partition standard (runner.slurm.default_partition), 1 core, 5 minutes at most. The job runs lib/probe.py and each program's check, and writes only into <T>/agent/molagent/checks/, in a folder named by the date and time (only the last check is kept). Init waits up to 3 minutes for it.",
+  "title": "May molagent check the programs on a compute node? Some modules and containers exist only there. It submits one job with sbatch: account account1, partition standard (runner.slurm.default_partition), qos part_qos_standard, 1 core, 5 minutes at most. The job runs lib/probe.py and each program's check, and writes only into <T>/agent/molagent/checks/, in a folder named by the date and time (only the last check is kept). Init waits up to 3 minutes for it.",
   "options": [
    "No, use this login node's view",
    "Yes, submit the check job"

@@ -127,11 +127,12 @@
       ],
       "writes": "runner.slurm.qos",
       "ask": "required_not_found",
-      "asked_when": "on a SLURM site. Not asked: the qos of your file, while the scheduler lets the account use it in the partition (or gives no list: kept from your file); else the qos most of your job scripts use, when the scheduler lets the account use it in the partition (written as found). Asked only when cluster.partitions marks the chosen partition requires_qos and no qos is found, or when the file's qos is not allowed (the reason in the title). The scheduler's list of the qos the account may use is never written without a question. Otherwise not asked and left unset (the partition's own qos).",
+      "asked_when": "on a SLURM site. Not asked: the qos of your file, while the scheduler lets the account use it in the partition (or gives no list: kept from your file); else the qos most of your job scripts use, when the scheduler lets the account use it in the partition (written as found); else the default qos the scheduler's association of the account and partition names (sacctmgr show associations, DefaultQOS; written as found). Asked only when cluster.partitions marks the chosen partition requires_qos and no qos is found, or when the file's qos is not allowed (the reason in the title). The scheduler's list of the qos the account may use is never written without a question. Otherwise not asked and left unset (the partition's own qos).",
       "input": "Type the qos name, as your job scripts write it after --qos.",
       "dont_know": {
         "unset": "I don't know: decide for me (leaves it unset; /molagent:doctor names it)",
-        "found": "I don't know: decide for me (writes {value}, the qos most of your job scripts use)"
+        "found": "I don't know: decide for me (writes {value}, the qos most of your job scripts use)",
+        "default": "I don't know: decide for me (writes {value}, the scheduler's default qos for this account and partition)"
       },
       "text_invalid": "Your file has the qos {value}, which the scheduler does not let account {account} use in partition {partition}. Which qos (quality of service: it sets a job's priority and limits) should molagent's jobs ask for?"
     },

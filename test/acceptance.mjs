@@ -4332,6 +4332,13 @@ fi
     const f = join(d, "scontrol_partitions.out");
     writeFileSync(f, readFileSync(f, "utf8").split("\n").map(l => l.replace(/ Default=YES /, " Default=NO ").replace(/^(PartitionName=standard) Default=NO /, "$1 Default=YES ")).join("\n"));
   });
+  // the association's default qos (DefaultQOS, the 5th field): none named, or one the account may not use there
+  const assocEdit = (tag, f5) => recCopy(tag, d => {
+    const f = join(d, "sacctmgr_assoc.out");
+    writeFileSync(f, readFileSync(f, "utf8").split("\n").map(l => (l ? l.split("|").slice(0, 4).concat(f5(l)).join("|") : l)).join("\n"));
+  });
+  const noDefQos = assocEdit("no-default-qos", () => "");
+  const badDefQos = assocEdit("unlisted-default-qos", () => "qos_not_listed");
   const job = lines => "#!/bin/bash\n" + lines.map(l => `#SBATCH ${l}\n`).join("") + "hostname\n";
   // one init of the puma login node (its fixture's start file), with an edit of the case and the dialogs by id
   const run = async (picks, { rec = null, site = null, start = null, name = "puma-login", extra = {} } = {}) => {
@@ -4389,15 +4396,16 @@ fi
     return "asked on the puma login node with no job script (the default partition is not the account's); I don't know leaves it unset (Left unset names it); gpu_standard in 2 of 3 job scripts: written without a question; with gpu_standard never to use, standard is written from its job script without a question; the partitions never to use are asked first";
   });
 
-  // the qos: account1 in high_priority, where the scheduler lists three qos besides the partition's own
+  // the qos: account1 in high_priority, where the scheduler lists three qos besides the partition's own; the record's
+  // associations name no default qos here (A192 has the default)
   const a1Start = startWith({ account: "account1" });
   const reqStart = startCfg({ account: "account1" }, { partitions: { high_priority: { requires_qos: true } } });
   const base1 = { account: "Leave as it is", avoid_partitions: "None that I know of", partition: "high_priority " };
-  const q0 = await run(base1, { start: a1Start });
-  const q1 = await run({ ...base1, qos: DK }, { start: reqStart });
-  const q2 = await run({ ...base1, qos: "user_qos_account1 " }, { start: reqStart });
-  const q3 = await run(base1, { start: reqStart, site: { "q.slurm": job(["--qos=qual_qos_account1"]) } });
-  const q4 = await run({ ...base1, qos: DK }, { start: reqStart, site: { "q.slurm": job(["--qos=qos_not_listed"]) } });
+  const q0 = await run(base1, { start: a1Start, rec: noDefQos });
+  const q1 = await run({ ...base1, qos: DK }, { start: reqStart, rec: noDefQos });
+  const q2 = await run({ ...base1, qos: "user_qos_account1 " }, { start: reqStart, rec: noDefQos });
+  const q3 = await run(base1, { start: reqStart, rec: noDefQos, site: { "q.slurm": job(["--qos=qual_qos_account1"]) } });
+  const q4 = await run({ ...base1, qos: DK }, { start: reqStart, rec: noDefQos, site: { "q.slurm": job(["--qos=qos_not_listed"]) } });
   check("A182", "the qos: the list the scheduler lets the account use is never written without a question; a job script's qos the account may use is written as found; asked only where the partition requires a qos and none is found, I don't know first (unset)", () => {
     for (const [k, x] of Object.entries({ q0, q1, q2, q3, q4 })) ok(k, x);
     const assoc = JSON.parse(readFileSync(join(PKG, "test", "probe", "fixtures", "puma-login", "expected.json"), "utf8")).scheduler.slurm.associations
@@ -4416,6 +4424,29 @@ fi
     assert(dlg(q4, "qos").length === 1 && val(q4, "runner.slurm.qos") === undefined, `a job script's qos the account may not use: asked ${dlg(q4, "qos").length}, wrote ${val(q4, "runner.slurm.qos")}`);
     return "3 qos listed for account1 in high_priority: not asked and not written while the partition needs none; marked requires_qos: asked (I don't know, the 3, type, leave), I don't know writes nothing, a pick is written as answered; " +
            "a job script's qos the account may use: written as found (its line), not asked; one it may not use: not written, asked";
+  });
+
+  // the default qos the association names (puma: part_qos_standard for account1 in high_priority)
+  const dq0 = await run(base1, { start: a1Start });
+  const dq1 = await run(base1, { start: reqStart });
+  const dq2 = await run(base1, { start: a1Start, site: { "q.slurm": job(["--qos=qual_qos_account1"]) } });
+  const dq3 = await run({ ...base1, qos: DK }, { start: startWith({ account: "account1", qos: "qos_not_listed" }) });
+  const dq4 = await run(base1, { start: reqStart, rec: badDefQos });
+  check("A192", "the default qos the scheduler's association of the account and partition names (sacctmgr DefaultQOS) is written as found, with its probe source, and not asked, also where the partition requires a qos; a job script's qos the account may use comes first; a file's qos no longer allowed is asked, I don't know writes the default; a default the account may not use there is never written", () => {
+    for (const [k, x] of Object.entries({ dq0, dq1, dq2, dq3, dq4 })) ok(k, x);
+    const fact = "scheduler.slurm.associations: account account1 in partition high_priority: default qos part_qos_standard (sacctmgr show associations, DefaultQOS)";
+    for (const [k, x] of Object.entries({ dq0, dq1 })) {
+      const s = srcOf(x, "runner.slurm.qos");
+      assert(!dlg(x, "qos").length && val(x, "runner.slurm.qos") === "part_qos_standard" && ["probe", "replay"].includes(s?.kind) && s.facts?.[0] === fact,
+             `${k}: asked ${dlg(x, "qos").length}, wrote ${val(x, "runner.slurm.qos")} ${JSON.stringify(s)}`);
+    }
+    const s2 = srcOf(dq2, "runner.slurm.qos");
+    assert(!dlg(dq2, "qos").length && val(dq2, "runner.slurm.qos") === "qual_qos_account1" && s2?.kind === "evidence", `a job script's qos: ${val(dq2, "runner.slurm.qos")} ${JSON.stringify(s2)}`);
+    const d3 = dlg(dq3, "qos")[0], s3 = srcOf(dq3, "runner.slurm.qos");
+    assert(d3 && d3.options[0] === fill(QB.qos.dont_know.default, { value: "part_qos_standard" }) && val(dq3, "runner.slurm.qos") === "part_qos_standard" &&
+           s3?.kind === "answer" && s3.found?.facts?.[0] === fact, `the file's qos not allowed: ${d3?.options?.[0]}; wrote ${val(dq3, "runner.slurm.qos")} ${JSON.stringify(s3)}`);
+    assert(dlg(dq4, "qos").length === 1 && val(dq4, "runner.slurm.qos") === undefined, `an unlisted default: asked ${dlg(dq4, "qos").length}, wrote ${val(dq4, "runner.slurm.qos")}`);
+    return "part_qos_standard written as found (DefaultQOS) with and without requires_qos, not asked; a job script's qos first; the file's unlisted qos: asked, I don't know writes the default; an unlisted default: not written (asked where required)";
   });
 
   // the time when neither the job scripts nor the partition give one, and the partitions never to use
@@ -4586,7 +4617,7 @@ fi
     account: await run({ account: null }, { rec: noDefAcct }),
     avoid_partitions: await run({ avoid_partitions: null }),
     partition: await run({ avoid_partitions: "None that I know of", partition: null }),
-    qos: await run({ ...base1, qos: null }, { start: reqStart }),
+    qos: await run({ ...base1, qos: null }, { start: reqStart, rec: noDefQos }),   // a record with no default qos, so it is asked
     time: await run({ avoid_partitions: "None that I know of", partition: "Leave unset", time: null }),
     "time (typing)": await run({ avoid_partitions: "None that I know of", partition: "Leave unset", time: ["Type another", null] }),
     "account (typing)": await run({ account: ["Type another", null] }, { rec: noDefAcct }),

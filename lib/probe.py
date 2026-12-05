@@ -514,10 +514,10 @@ def parse_assoc(text):
         if not line.strip():
             continue
         p = line.split("|")
-        if len(p) != 4:
-            raise ValueError("expected 4 fields (Cluster|Account|Partition|QOS): %r" % line[:120])
+        if len(p) != 5:
+            raise ValueError("expected 5 fields (Cluster|Account|Partition|QOS|DefaultQOS): %r" % line[:120])
         out.append({"cluster": p[0], "account": p[1], "partition": p[2] or None,
-                    "qos": [q for q in p[3].split(",") if q]})
+                    "qos": [q for q in p[3].split(",") if q], "default_qos": p[4] or None})
     if not out:
         raise ValueError("no association lines")
     return out
@@ -1085,7 +1085,7 @@ class Probe:
         if user:
             sl["associations"], src = self.cmd_fact(
                 "scheduler.slurm.associations", "sacctmgr_assoc",
-                ["sacctmgr", "-nP", "show", "associations", "user=" + user, "format=Cluster,Account,Partition,QOS"],
+                ["sacctmgr", "-nP", "show", "associations", "user=" + user, "format=Cluster,Account,Partition,QOS,DefaultQOS"],
                 self._ok(parse_assoc))
             srcs.append(src)
             sl["default_account"], src = self.cmd_fact(
