@@ -5,10 +5,12 @@
 - Every bash and bg_start command here runs inside a budget (guard G5): CPU seconds per process from cluster.login_node_cpu_seconds, low priority, killed first if memory runs out.
 - Run here: files, conversions, input decks, inspecting data, short python (numpy/rdkit too), a seconds-long LAMMPS test.
 - Never fan out here: no python sent to the background (&, nohup), no xargs -P, no parallel, and run_in_background does NOT change that.
+- A heavy command started here by mistake: stop it at once (its pid from `pgrep -u $USER -a`, then `kill <pid>`) and tell the user.
 
 ## Jobs
 - Submit to SLURM, without asking: anything long, multi-core or memory-heavy.
 - If G5 blocks or stops a command, submit it as a SLURM job yourself, wait for it and carry on; do not retry here.
+- Submit a job as a script file (`sbatch job.sh`), never with `sbatch --wrap`: inside --wrap the login node's shell fills in $VARIABLES and runs $(...) before the job exists, and some sites' sbatch splits the text again.
 
 ## Programs
 - RULE #1 — Never install software without an explicit user "yes". Forbidden without permission: conda install/create, mamba, pip install, source builds, downloading binaries, editing ~/.bashrc or LD_LIBRARY_PATH, new conda envs.
@@ -31,6 +33,7 @@
 - Scratch files and run logs stay temporary until the result is verified. After each step, remove what is not needed.
 - Checks and tests go only in one test_folder/ in the task folder, deleted when the user agrees.
 - A continued run gets its own subfolder (run1/run2/...).
+- Ask the user which filesystem results go to, and assume nothing on it is backed up.
 
 ## Reporting
 - WHEN A VALUE IS MISSING — stop and ask, do not infer. If a value a skill needs is not in the config, not in a file you have read, and not given by the user in this conversation, ask ONE specific question and wait.
