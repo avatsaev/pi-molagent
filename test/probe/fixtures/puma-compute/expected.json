@@ -217,31 +217,31 @@
         },
         {
           "cluster": "puma",
-          "account": "windfall",
-          "partition": "gpu_windfall",
+          "account": "standby",
+          "partition": "gpu_standby",
           "qos": [
-            "part_qos_windfall"
+            "part_qos_standby"
           ],
-          "default_qos": "part_qos_windfall"
+          "default_qos": "part_qos_standby"
         },
         {
           "cluster": "puma",
-          "account": "windfall",
-          "partition": "windfall",
+          "account": "standby",
+          "partition": "standby",
           "qos": [
-            "part_qos_windfall"
+            "part_qos_standby"
           ],
-          "default_qos": "part_qos_windfall"
+          "default_qos": "part_qos_standby"
         }
       ],
       "partitions": [
         {
-          "name": "windfall",
+          "name": "standby",
           "default": false,
           "state": "UP",
           "max_time_h": "unlimited",
           "default_time_h": 96,
-          "qos": "part_qos_windfall",
+          "qos": "part_qos_standby",
           "def_mem_per_cpu_mb": 5120,
           "def_mem_per_node_mb": null,
           "max_mem_per_node_mb": "unlimited",
@@ -265,12 +265,12 @@
           ]
         },
         {
-          "name": "gpu_windfall",
+          "name": "gpu_standby",
           "default": true,
           "state": "UP",
           "max_time_h": "unlimited",
           "default_time_h": 96,
-          "qos": "part_qos_windfall",
+          "qos": "part_qos_standby",
           "def_mem_per_cpu_mb": 5120,
           "def_mem_per_node_mb": null,
           "max_mem_per_node_mb": "unlimited",
@@ -456,7 +456,7 @@
           "max_jobs_per_user": "none"
         },
         {
-          "name": "part_qos_windfall",
+          "name": "part_qos_standby",
           "max_wall_h": 240,
           "group_limits": {},
           "per_user_limits": {
@@ -483,7 +483,7 @@
         }
       ]
     },
-    "source": "PATH, scontrol show config; sacctmgr -nP show associations user=user1 format=Cluster,Account,Partition,QOS,DefaultQOS; sacctmgr -nP show user user1 format=DefaultAccount; scontrol -o show partition; sinfo -h -e -o '%R|%c|%m|%G|%D'; sacctmgr -nP show qos where name=part_qos_hipri,part_qos_standard,part_qos_windfall,qual_qos_account1,user_qos_account1 format=Name,MaxWall,GrpTRES,MaxTRESPU,MaxJobsPU"
+    "source": "PATH, scontrol show config; sacctmgr -nP show associations user=user1 format=Cluster,Account,Partition,QOS,DefaultQOS; sacctmgr -nP show user user1 format=DefaultAccount; scontrol -o show partition; sinfo -h -e -o '%R|%c|%m|%G|%D'; sacctmgr -nP show qos where name=part_qos_hipri,part_qos_standard,part_qos_standby,qual_qos_account1,user_qos_account1 format=Name,MaxWall,GrpTRES,MaxTRESPU,MaxJobsPU"
   },
   "modules": {
     "system": "lmod",

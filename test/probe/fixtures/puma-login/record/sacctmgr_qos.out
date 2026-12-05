@@ -1,5 +1,5 @@
 part_qos_hipri||||
 part_qos_standard|10-00:00:00|||
-part_qos_windfall|10-00:00:00||cpu=6000|
+part_qos_standby|10-00:00:00||cpu=6000|
 qual_qos_account1||||
 user_qos_account1||cpu=5210,gres/gpu=0||

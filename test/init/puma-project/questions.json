@@ -21,7 +21,7 @@
    "account3 — may use gpu_standard, standard",
    "account4 — may use gpu_standard, standard",
    "account5 — may use gpu_standard, standard",
-   "windfall — may use gpu_windfall, windfall",
+   "standby — may use gpu_standby, standby",
    "Type another",
    "Leave as it is"
   ]
@@ -32,8 +32,8 @@
   "title": "Are there partitions (the queues jobs wait in) molagent must never send a job to, for example one your group may not use? Pick one at a time, then Done.",
   "options": [
    "None that I know of",
-   "windfall",
-   "gpu_windfall",
+   "standby",
+   "gpu_standby",
    "standard",
    "gpu_standard",
    "gpu_high_priority",

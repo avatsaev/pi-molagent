@@ -11,5 +11,5 @@ puma|user1|gpu_standard|part_qos_standard|part_qos_standard
 puma|user1|standard|part_qos_standard|part_qos_standard
 puma|account5|gpu_standard|part_qos_standard|part_qos_standard
 puma|account5|standard|part_qos_standard|part_qos_standard
-puma|windfall|gpu_windfall|part_qos_windfall|part_qos_windfall
-puma|windfall|windfall|part_qos_windfall|part_qos_windfall
+puma|standby|gpu_standby|part_qos_standby|part_qos_standby
+puma|standby|standby|part_qos_standby|part_qos_standby

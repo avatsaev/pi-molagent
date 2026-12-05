@@ -82,10 +82,10 @@
        ]
       },
       {
-       "name": "windfall",
+       "name": "standby",
        "partitions": [
-        "gpu_windfall",
-        "windfall"
+        "gpu_standby",
+        "standby"
        ]
       }
      ],

@@ -313,7 +313,7 @@
     "show",
     "qos",
     "where",
-    "name=part_qos_hipri,part_qos_standard,part_qos_windfall,qual_qos_account1,user_qos_account1",
+    "name=part_qos_hipri,part_qos_standard,part_qos_standby,qual_qos_account1,user_qos_account1",
     "format=Name,MaxWall,GrpTRES,MaxTRESPU,MaxJobsPU"
    ],
    "rc": 0,

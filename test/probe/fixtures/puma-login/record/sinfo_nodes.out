@@ -1,7 +1,7 @@
-windfall|96|515765|(null)|332
-windfall|96|3096290|(null)|5
-gpu_windfall|96|515765|gpu:volta:4(S:0-1)|14
-gpu_windfall|96|515769|gpu:nvidia_a100_80gb_pcie_3g.40gb:8(S:0-1)|1
+standby|96|515765|(null)|332
+standby|96|3096290|(null)|5
+gpu_standby|96|515765|gpu:volta:4(S:0-1)|14
+gpu_standby|96|515769|gpu:nvidia_a100_80gb_pcie_3g.40gb:8(S:0-1)|1
 standard|96|515765|(null)|204
 standard|96|3096290|(null)|3
 gpu_standard|96|515765|gpu:volta:4(S:0-1)|8
