@@ -241,15 +241,14 @@ cat <<EOF
 
 ${C_GREEN}${C_BOLD}✓ pi-molagent installation complete.${C_RESET}
 
-Next steps:
-  1. ${C_BOLD}Activate steering rules${C_RESET}
-       pi list                       # find the install path
-       ln -s <install-path>/steering/AGENTS.md ~/.pi/agent/AGENTS.md
-
-  2. ${C_BOLD}Generate molagent.json${C_RESET}
+Next steps, inside pi:
+  1. ${C_BOLD}Choose your kind of work${C_RESET}
        pi
-       > /molagent:init
-       > /molagent:doctor            # verify external-tool paths
+       > /molagent:onboarding        # only the skills of your work load
+
+  2. ${C_BOLD}Set up this machine${C_RESET}
+       > /molagent:init              # writes molagent.json after your yes
+       > /molagent:doctor            # what is set, what is missing
 
   3. ${C_BOLD}Documentation${C_RESET}
        https://molagent.avatsaev.com/docs.html
