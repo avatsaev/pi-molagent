@@ -858,20 +858,32 @@ check("A26", "the config is staged into the outdir, not referenced where it live
 check("A27", "a node-local output directory is refused before anything is submitted", () => {
   // Everything the job reads and writes lives under the outdir, including its own
   // scheduler log. If it is node-local the job dies with no output anywhere.
-  const cfgDir = ffCfg();
-  const env = { ...process.env, MOLAGENT_PKG_ROOT: PKG,
+  // The scheduler commands it could call are stand-ins that log and refuse: the submitter is one by its absolute
+  // path, and their folder comes first on PATH (for the fallback "sbatch"). The output directory is under /tmp itself,
+  // not tmpdir(): TMPDIR may point to shared storage, where the directory is not refused and prep submits.
+  const stand = mkdtempSync(join(tmpdir(), "molagent-nodelocal-sched-"));
+  const calls = join(stand, "calls.log");
+  for (const n of ["sbatch", "squeue", "scancel"]) {
+    writeFileSync(join(stand, n), `#!/bin/bash\necho "${n} $*" >> '${calls}'\necho "stand-in ${n}: refused" >&2\nexit 1\n`);
+    chmodSync(join(stand, n), 0o755);
+  }
+  const cfgDir = ffCfg({ runner: { mode: "slurm", slurm: { default_partition: "standard", submitter: join(stand, "sbatch") } } });
+  const env = { ...process.env, MOLAGENT_PKG_ROOT: PKG, PATH: `${stand}:${process.env.PATH}`,
                 MOLAGENT_EFFECTIVE_CONFIG: join(cfgDir, "config.json") };
   const input = join(skillDir("forcefield-opls"), "examples/inputs/pm6.mol2");
-  const bad = join(tmpdir(), "molagent-nodelocal-test");
-  mkdirSync(bad, { recursive: true });
+  const bad = mkdtempSync("/tmp/molagent-nodelocal-test-");
   const r = sh(["prep", input, bad], env);
+  const called = existsSync(calls) ? readFileSync(calls, "utf8").trim() : "";
+  const built = existsSync(join(bad, ".job", "prep.sh"));
+  rmSync(cfgDir, { recursive: true, force: true });
+  rmSync(stand, { recursive: true, force: true });
+  rmSync(bad, { recursive: true, force: true });
+  assert(!called, `a scheduler command was called: ${called}`);
   assert(r.rc === 2, `expected exit 2, got ${r.rc}: ${r.out}`);
   assert(/node-local/.test(r.out), "does not say why the directory is unusable");
   assert(/shared storage/.test(r.out), "does not say what to do instead");
-  assert(!existsSync(join(bad, ".job", "prep.sh")), "it built a job script anyway");
-  rmSync(cfgDir, { recursive: true, force: true });
-  rmSync(bad, { recursive: true, force: true });
-  return "refused with exit 2, nothing written, and the reason named";
+  assert(!built, "it built a job script anyway");
+  return "refused with exit 2, nothing written, no scheduler command called (stand-ins only), and the reason named";
 });
 
 check("A28", "there is no --formats promise the run cannot keep", () => {
