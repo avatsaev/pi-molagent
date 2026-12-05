@@ -25,6 +25,19 @@
      },
      "date": "<date>"
     },
+    "runner.local.ntasks": {
+     "value": 8,
+     "source": {
+      "kind": "replay",
+      "folder": "<PKG>/test/probe/fixtures/linux-workstation/record",
+      "facts": [
+       "cpu.usable_cores = 16 (os.cpu_count(), os.sched_getaffinity(0), /proc/cpuinfo)",
+       "users_logged_in = 2 (who)"
+      ],
+      "rule": "the cores divided by the users logged in, at least 1"
+     },
+     "date": "<date>"
+    },
     "binaries.lammps": {
      "value": "/opt/lammps/bin/lmp_mpi",
      "source": {

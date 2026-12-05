@@ -10,51 +10,14 @@
   ]
  },
  {
-  "id": "account",
-  "method": "select",
-  "title": "Your jobs are paid for by an account, and you may use several here: 7 found. Which one should molagent's jobs use?",
-  "options": [
-   "user1 — may use gpu_standard, standard; your default account",
-   "account1 — may use gpu_standard, high_priority, standard",
-   "account2 — may use gpu_standard, standard",
-   "account3 — may use gpu_standard, standard",
-   "account4 — may use gpu_standard, standard",
-   "account5 — may use gpu_standard, standard",
-   "windfall — may use gpu_windfall, windfall",
-   "Type another",
-   "Leave unset"
-  ]
- },
- {
-  "id": "partition",
-  "method": "select",
-  "title": "Which partition (the queue a job waits in) should molagent's jobs go to when a skill does not name one? 3 found that account account1 may use.",
-  "options": [
-   "gpu_standard — longest job no limit, default time 96 h",
-   "high_priority — longest job no limit, default time 96 h",
-   "standard — longest job no limit, default time 96 h",
-   "Type another",
-   "Leave unset"
-  ]
- },
- {
-  "id": "qos",
-  "method": "select",
-  "title": "Jobs of account account1 in partition standard may ask for a quality of service (qos), which sets their priority and limits. Which should molagent's jobs ask for? Leave it unset if your own job scripts have no --qos line.",
-  "options": [
-   "qual_qos_account1 — the scheduler lets account1 use it in standard",
-   "user_qos_account1 — the scheduler lets account1 use it in standard",
-   "Type another",
-   "Leave unset"
-  ]
- },
- {
   "id": "avoid_partitions",
   "method": "select",
-  "title": "Are there partitions molagent must never send a job to, for example one your group may not use? Pick one at a time, then Done.",
+  "title": "Are there partitions (the queues jobs wait in) molagent must never send a job to, for example one your group may not use? Pick one at a time, then Done.",
   "options": [
+   "None that I know of",
    "windfall",
    "gpu_windfall",
+   "standard",
    "gpu_standard",
    "high_priority",
    "gpu_high_priority",
@@ -65,11 +28,12 @@
  {
   "id": "avoid_partitions",
   "method": "select",
-  "title": "Are there partitions molagent must never send a job to, for example one your group may not use? Pick one at a time, then Done. Never to use so far: gpu_high_priority. Pick another, or Done.",
+  "title": "Are there partitions (the queues jobs wait in) molagent must never send a job to, for example one your group may not use? Pick one at a time, then Done. Never to use so far: gpu_high_priority. Pick another, or Done.",
   "options": [
    "Done",
    "windfall",
    "gpu_windfall",
+   "standard",
    "gpu_standard",
    "high_priority",
    "Type another",
@@ -77,20 +41,16 @@
   ]
  },
  {
-  "id": "time",
+  "id": "partition",
   "method": "select",
-  "title": "How many hours may one of molagent's jobs run when a skill does not say?",
+  "title": "Which partition (the queue a job waits in) should molagent's jobs go to when a skill does not name one? 2 found that account user1 may use.",
   "options": [
-   "96 h, the default time of standard",
+   "I don't know: decide for me (leaves it unset; /molagent:doctor names it)",
+   "gpu_standard — longest job no limit, default time 96 h",
+   "standard — longest job no limit, default time 96 h",
    "Type another",
    "Leave unset"
   ]
- },
- {
-  "id": "time",
-  "method": "input",
-  "title": "Type the hours, such as 24 or 0.5.",
-  "placeholder": ""
  },
  {
   "id": "programs_now",

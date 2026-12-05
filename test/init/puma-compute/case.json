@@ -7,25 +7,13 @@
    "pick": "Only the site folder"
   },
   {
-   "pick": "account1 "
-  },
-  {
-   "pick": "standard "
-  },
-  {
-   "pick": "Leave unset"
-  },
-  {
    "pick": "gpu_high_priority"
   },
   {
    "pick": "Done"
   },
   {
-   "pick": "Type another"
-  },
-  {
-   "value": "48"
+   "pick": "standard "
   },
   {
    "pick": "Now, one by one"

@@ -1,5 +1,5 @@
 {
- "about": "the puma login node: an onboarded file (molecular dynamics); answers as the user's own config has them, with the fixture's names",
+ "about": "the puma login node: an onboarded file (molecular dynamics), no job script: the account is the scheduler's default for the user (not asked), no partition never to use, the partition answered from the two the account may use; the qos and the time are not asked (no partition requires a qos; the time is the partition's default)",
  "probe": "puma-login",
  "start": "{\n  \"profile\": {\n    \"work\": [\n      \"molecular-dynamics\"\n    ],\n    \"date\": \"2026-12-01\"\n  },\n  \"sharing\": {\n    \"profile\": false,\n    \"feedback\": false,\n    \"skills\": false,\n    \"records\": false\n  }\n}\n",
  "answers": [
@@ -7,19 +7,10 @@
    "pick": "Only the site folder"
   },
   {
-   "pick": "account1 "
+   "pick": "None that I know of"
   },
   {
-   "pick": "high_priority "
-  },
-  {
-   "pick": "user_qos_account1 "
-  },
-  {
-   "pick": "Leave unset"
-  },
-  {
-   "pick": "Leave unset"
+   "pick": "standard "
   },
   {
    "pick": "No, use"

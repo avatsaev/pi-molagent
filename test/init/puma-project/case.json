@@ -1,5 +1,5 @@
 {
- "about": "/molagent:init --project on the puma login node: the user's file is the first init's; this folder's jobs go to another partition and run 48 hours. Only the keys that differ from the user's file are written.",
+ "about": "/molagent:init --project on the puma login node: the user's file is the first init's; this folder's jobs go to another partition. Only the keys that differ from the user's file are written, and what was measured for the partition answered (its longest job and its default time).",
  "probe": "puma-login",
  "target": "project",
  "start": "{\n  \"profile\": {\n    \"work\": [\n      \"molecular-dynamics\"\n    ],\n    \"date\": \"2026-12-01\"\n  },\n  \"sharing\": {\n    \"profile\": false,\n    \"feedback\": false,\n    \"skills\": false,\n    \"records\": false\n  },\n  \"cluster\": {\n    \"scheduler\": \"slurm\",\n    \"name\": \"puma\",\n    \"accounts\": [\n      {\n        \"name\": \"account1\",\n        \"partitions\": [\n          \"gpu_standard\",\n          \"high_priority\",\n          \"standard\"\n        ]\n      },\n      {\n        \"name\": \"account2\",\n        \"partitions\": [\n          \"gpu_standard\",\n          \"standard\"\n        ]\n      },\n      {\n        \"name\": \"account3\",\n        \"partitions\": [\n          \"gpu_standard\",\n          \"standard\"\n        ]\n      },\n      {\n        \"name\": \"account4\",\n        \"partitions\": [\n          \"gpu_standard\",\n          \"standard\"\n        ]\n      },\n      {\n        \"name\": \"user1\",\n        \"partitions\": [\n          \"gpu_standard\",\n          \"standard\"\n        ]\n      },\n      {\n        \"name\": \"account5\",\n        \"partitions\": [\n          \"gpu_standard\",\n          \"standard\"\n        ]\n      },\n      {\n        \"name\": \"windfall\",\n        \"partitions\": [\n          \"gpu_windfall\",\n          \"windfall\"\n        ]\n      }\n    ],\n    \"login_node_cpu_seconds\": 60,\n    \"login_node_max_busy_python\": 2,\n    \"login_node_reserve_mb\": 300\n  },\n  \"runner\": {\n    \"mode\": \"slurm\",\n    \"slurm\": {\n      \"account\": \"account1\",\n      \"default_partition\": \"high_priority\",\n      \"qos\": \"user_qos_account1\"\n    }\n  },\n  \"binaries\": {\n    \"apptainer\": \"/usr/bin/apptainer\",\n    \"lammps_module\": \"lammps/7Feb2024\",\n    \"vmd\": \"/home/user1/vmd/bin/vmd\"\n  },\n  \"ligpargen\": {\n    \"conda_env\": \"ligpargen\",\n    \"conda_profile\": \"/home/user1/miniconda3/etc/profile.d/conda.sh\",\n    \"boss_dir\": \"/home/user1/boss\",\n    \"conda_python\": \"/home/user1/miniconda3/envs/ligpargen/bin/python\",\n    \"container\": \"/home/user1/boss_runtime.sif\",\n    \"src_dir\": \"/home/user1/ligpargen\"\n  }\n}\n",
@@ -279,19 +279,10 @@
    "pick": "account1 "
   },
   {
-   "pick": "standard "
-  },
-  {
-   "pick": "Leave as it is"
-  },
-  {
    "pick": "Leave unset"
   },
   {
-   "pick": "Type another"
-  },
-  {
-   "value": "48"
+   "pick": "standard "
   },
   {
    "pick": "No, use"

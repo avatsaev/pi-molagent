@@ -1,6 +1,6 @@
 {
   "init_questions": 1,
-  "about": "The questions of /molagent:init (lib/init.mjs asks them; the app can show the same ones). Each: its id, its text, where its options come from, its default, the config key it writes, and when it is asked. {name} in a text is filled in when it is asked. Every select offers the found values, a way to type another and a way to leave the key unset.",
+  "about": "The questions of /molagent:init (lib/init.mjs asks them; the app can show the same ones). Each: its id, its text, where its options come from, its default, the config key it writes, and when it is asked. {name} in a text is filled in when it is asked. Every select a question still asks starts with \"I don't know: decide for me\" (dont_know: keep the value the file has, write the value found, or leave it unset), then offers the found values, a way to type another and a way to leave the key unset. summary: the words of the part \"Found and used unless you change them\" and of init's last lines.",
   "labels": {
     "type_another": "Type another",
     "leave_unset": "Leave unset",
@@ -38,7 +38,7 @@
       ],
       "default": "the answer given last time, else No",
       "writes": null,
-      "asked_when": "on a SLURM login node (the jobs run on other nodes), after the account, partition, qos and time questions and before the programs, once the base settings passed sbatch --test-only (the scheduler's own sbatch). The job always names its partition: runner.slurm.default_partition, else the scheduler's default as the probe found it, never one of runner.slurm.avoid_partitions; with none allowed there is no job and init says why. Where the jobs run on this machine the same checks run here, without a question; where a scheduler is here but not on PATH, no check runs here."
+      "asked_when": "on a SLURM login node (the jobs run on other nodes), after the account, partition, qos and time are found or answered and before the programs, once the base settings passed sbatch --test-only (the scheduler's own sbatch). The job always names its partition: runner.slurm.default_partition, else the scheduler's default as the probe found it, never one of runner.slurm.avoid_partitions; with none allowed there is no job and init says why. Where the jobs run on this machine the same checks run here, without a question; where a scheduler is here but not on PATH, no check runs here."
     },
     {
       "id": "programs_now",
@@ -76,9 +76,14 @@
         "your default account (sacctmgr DefaultAccount)"
       ],
       "writes": "runner.slurm.account",
-      "ask": "none_or_several",
-      "asked_when": "on a SLURM site, when two or more accounts were found and the scheduler names no default account (sacctmgr DefaultAccount). One account found, or several with a default: written without a question. None found: not asked, unset, /molagent:doctor names it. 'I don't know' writes the most common from job scripts, else leaves unset.",
-      "input": "Type the account name, as your job scripts write it after --account."
+      "ask": "several_no_default",
+      "asked_when": "on a SLURM site, when two or more accounts were found and the scheduler names no default account for you (sacctmgr DefaultAccount). One account found, or several with your default account among them: written as found, without a question. None found: not asked, left unset, and /molagent:doctor names it.",
+      "input": "Type the account name, as your job scripts write it after --account.",
+      "dont_know": {
+        "keep": "I don't know: decide for me (keeps {value}, the value it has now)",
+        "found": "I don't know: decide for me (writes {value}, the account most of your job scripts use)",
+        "unset": "I don't know: decide for me (leaves it unset; /molagent:doctor names it)"
+      }
     },
     {
       "id": "partition",
@@ -96,61 +101,70 @@
         "the scheduler's default partition, when the account may use it"
       ],
       "writes": "runner.slurm.default_partition",
-      "ask": "none_or_several",
-      "asked_when": "on a SLURM site, when two or more usable partitions (not avoided) were found and the scheduler's default partition (Default=YES) is not usable. One usable partition, or several with a usable default: written without a question. 'I don't know' writes the most common from job scripts, else leaves unset.",
-      "input": "Type the partition name, as your job scripts write it after --partition."
+      "ask": "several_no_default",
+      "asked_when": "on a SLURM site, after the partitions never to use, when two or more partitions the account may use were found and the scheduler's default partition (Default=YES) is not one of them. One usable partition, or several with the scheduler's default among them: written as found, without a question. A partition never to use is never found or offered. None found: not asked, left unset, and /molagent:doctor names it.",
+      "input": "Type the partition name, as your job scripts write it after --partition.",
+      "dont_know": {
+        "keep": "I don't know: decide for me (keeps {value}, the value it has now)",
+        "found": "I don't know: decide for me (writes {value}, the partition most of your job scripts use)",
+        "unset": "I don't know: decide for me (leaves it unset; /molagent:doctor names it)"
+      }
     },
     {
       "id": "qos",
       "dialog": "select",
-      "text": "Jobs of account {account} in partition {partition} may ask for a quality of service (qos), which sets their priority and limits. Which should molagent's jobs ask for? Leave it unset if your own job scripts have no --qos line.",
+      "text": "Partition {partition} needs a quality of service (qos: it sets a job's priority and limits), and your job scripts name none. Which qos should molagent's jobs of account {account} ask for?",
       "options_from": [
-        "the qos names the scheduler lets this account use in this partition, besides the partition's own (sacctmgr show associations, scontrol show partition)",
-        "the --qos lines of your job scripts"
+        "the qos names the scheduler lets this account use in this partition, besides the partition's own (sacctmgr show associations, scontrol show partition)"
       ],
       "default": [
-        "the current value",
-        "the qos most of your job scripts use"
+        "I don't know: decide for me (unset)"
       ],
       "writes": "runner.slurm.qos",
-      "ask": "choice",
-      "asked_when": "on a SLURM site, only when the chosen partition requires a qos (cluster.partitions.{partition}.requires_qos = true) and job scripts give none. Write without asking: only qos from job scripts (the most common --qos value). The association's allowed qos list is never written without a question. Ask: 'I don't know' (leaves unset), the association's qos list, type another, leave unset. Not required and no job scripts: not asked, left unset. Already set: unchanged and not asked.",
-      "input": "Type the qos name, as your job scripts write it after --qos."
+      "ask": "required_not_found",
+      "asked_when": "on a SLURM site, only when cluster.partitions marks the chosen partition requires_qos and no qos is found. Found: the qos most of your job scripts use (--qos), when the scheduler lets the account use it in the partition; written without a question. The scheduler's list of the qos the account may use is never written without a question. Otherwise not asked and left unset (the partition's own qos). A value the file has is kept, not asked.",
+      "input": "Type the qos name, as your job scripts write it after --qos.",
+      "dont_know": {
+        "unset": "I don't know: decide for me (leaves it unset; /molagent:doctor names it)"
+      }
     },
     {
       "id": "avoid_partitions",
       "dialog": "select",
-      "text": "Are there partitions molagent must never send a job to, for example one your group may not use? Pick one at a time, then {done}.",
+      "text": "Are there partitions (the queues jobs wait in) molagent must never send a job to, for example one your group may not use? Pick one at a time, then {done}.",
       "text_more": "Never to use so far: {list}. Pick another, or {done}.",
       "options_from": [
-        "the partitions of the scheduler (scontrol show partition), without the chosen default partition"
+        "None that I know of (first, while the list is empty)",
+        "the partitions of the scheduler (scontrol show partition), without the default partition the file has"
       ],
       "default": [
         "the current list"
       ],
       "writes": "runner.slurm.avoid_partitions",
       "ask": "two_or_more_partitions",
-      "asked_when": "on a SLURM site with two or more partitions. A job that names one of them is blocked (guard G3c).",
+      "asked_when": "on a SLURM site with two or more partitions, after the account and before the partition is chosen, so the partition found or offered is never one of them. A job that names one of them is blocked (guard G3c).",
       "input": "Type the partition name."
     },
     {
       "id": "time",
       "dialog": "select",
-      "text": "How many hours may one of molagent's jobs run when a skill does not say?",
+      "text": "How many hours may one of molagent's jobs run when a skill does not say? Your job scripts have no --time line and the partition has no default time.",
       "options_from": [
-        "each time the --time lines of your job scripts ask for, exactly as found, with its file and line",
-        "the default time of the chosen partition (scontrol show partition DefaultTime)"
+        "the hours you type (no time was found)"
       ],
       "default": [
-        "the current value",
-        "the time most of your job scripts ask for",
-        "the chosen partition's default time"
+        "the time most of your job scripts ask for (--time), exactly as found",
+        "the chosen partition's default time (scontrol show partition DefaultTime)",
+        "asked when neither exists: I don't know (unset)"
       ],
       "writes": "runner.slurm.request_walltime_h",
-      "ask": "never",
-      "asked_when": "not asked. Found from job scripts (the most common --time value), else from the chosen partition's DefaultTime (scontrol show partition), else left unset (lib/molagent_runner.py uses 220 h as fallback, line 58).",
+      "ask": "neither_found",
+      "asked_when": "on a SLURM site, only when neither the job scripts nor the chosen partition give a time. Found: the time most of your job scripts ask for (--time), with its file and line, else the partition's DefaultTime; written without a question, never rounded. A value the file has is kept, not asked. Unset, a job asks for the package's default (extension/config.ts DEFAULTS).",
       "input": "Type the hours, such as 24 or 0.5.",
-      "input_again": "{typed} is not a number of hours above 0. Type the hours, such as 24 or 0.5."
+      "input_again": "{typed} is not a number of hours above 0. Type the hours, such as 24 or 0.5.",
+      "dont_know": {
+        "unset": "I don't know: decide for me (leaves it unset: a job then asks for {hours}, the value molagent uses when this key is unset)"
+      }
     },
     {
       "id": "ntasks",
@@ -166,7 +180,7 @@
       ],
       "writes": "runner.local.ntasks",
       "ask": "never",
-      "asked_when": "not asked. Where the jobs run on this machine (no scheduler), written as found: the cores usable here (probe.cpu.usable_cores, cgroup limits first). When others are logged in, the share (cores divided by users, at least 1) is used. Left unset if cores unknown (lib/molagent_runner.py uses 4 as fallback, line 66).",
+      "asked_when": "not asked. Where the jobs run on this machine (no scheduler): written as found, the cores usable here (the cgroup's limit first, then the CPU affinity, then the logical cores), your share of them when others are logged in (the cores divided by the users, at least 1). A value the file has is kept. No cores measured: left unset.",
       "input": "Type the number of cores, such as 4."
     },
     {
@@ -209,5 +223,24 @@
       "text": "git",
       "why": "tools/git.md names no config key"
     }
-  ]
+  ],
+  "summary": {
+    "found": "Found and used unless you change them ({count}):",
+    "names": {
+      "cluster.scheduler": "the scheduler (the program that queues the jobs)",
+      "runner.mode": "where the jobs run",
+      "cluster.name": "the cluster's name",
+      "cluster.accounts": "the accounts you may use",
+      "cluster.login_node_cpu_seconds": "the CPU time a command may use on the login node",
+      "cluster.login_node_reserve_mb": "the memory kept free on the login node",
+      "cluster.login_node_max_busy_python": "the Python processes that may run at once on the login node",
+      "runner.slurm.account": "the account (it pays for the jobs)",
+      "runner.slurm.default_partition": "the partition (the queue a job waits in) when a skill names none",
+      "runner.slurm.qos": "the qos (quality of service: a job's priority and limits)",
+      "runner.slurm.max_walltime_h": "the longest a job may run, in hours",
+      "runner.slurm.request_walltime_h": "the hours a job asks for when a skill does not say",
+      "runner.local.ntasks": "the cores molagent's runs here may use"
+    },
+    "last": "Your settings are in the file {file}. The site folder {site} holds the job scripts that worked for you and your site's documents. You may edit or add anything in either. /molagent:init reads the site folder again; /molagent:doctor checks the file."
+  }
 }

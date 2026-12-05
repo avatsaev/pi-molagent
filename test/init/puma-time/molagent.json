@@ -73,7 +73,7 @@
   "runner": {
     "mode": "slurm",
     "slurm": {
-      "account": "account1",
+      "account": "user1",
       "default_partition": "standard",
       "max_walltime_h": 240,
       "request_walltime_h": 0.5

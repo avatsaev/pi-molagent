@@ -58,13 +58,13 @@
   "runner": {
     "mode": "slurm",
     "slurm": {
-      "account": "account1",
-      "default_partition": "standard",
+      "account": "user1",
       "avoid_partitions": [
         "gpu_high_priority"
       ],
+      "default_partition": "standard",
       "max_walltime_h": 240,
-      "request_walltime_h": 48
+      "request_walltime_h": 96
     }
   },
   "binaries": {

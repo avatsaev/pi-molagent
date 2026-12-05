@@ -99,22 +99,13 @@
      "date": "<date>"
     },
     "runner.slurm.account": {
-     "value": "account1",
+     "value": "user1",
      "source": {
-      "kind": "answer",
-      "question": "account",
-      "picked": "account1",
-      "from": "found"
-     },
-     "date": "<date>"
-    },
-    "runner.slurm.default_partition": {
-     "value": "standard",
-     "source": {
-      "kind": "answer",
-      "question": "partition",
-      "picked": "standard",
-      "from": "found"
+      "kind": "replay",
+      "folder": "<PKG>/test/probe/fixtures/puma-compute/record",
+      "facts": [
+       "scheduler.slurm.default_account = user1: the scheduler's default account for you (sacctmgr show user)"
+      ]
      },
      "date": "<date>"
     },
@@ -130,6 +121,16 @@
      },
      "date": "<date>"
     },
+    "runner.slurm.default_partition": {
+     "value": "standard",
+     "source": {
+      "kind": "answer",
+      "question": "partition",
+      "picked": "standard",
+      "from": "found"
+     },
+     "date": "<date>"
+    },
     "runner.slurm.max_walltime_h": {
      "value": 240,
      "source": {
@@ -142,12 +143,13 @@
      "date": "<date>"
     },
     "runner.slurm.request_walltime_h": {
-     "value": 48,
+     "value": 96,
      "source": {
-      "kind": "answer",
-      "question": "time",
-      "picked": "48",
-      "from": "typed"
+      "kind": "replay",
+      "folder": "<PKG>/test/probe/fixtures/puma-compute/record",
+      "facts": [
+       "partition standard: DefaultTime 96 h (scontrol show partition)"
+      ]
      },
      "date": "<date>"
     },

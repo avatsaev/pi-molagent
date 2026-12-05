@@ -24,6 +24,17 @@
       ]
      },
      "date": "<date>"
+    },
+    "runner.local.ntasks": {
+     "value": 12,
+     "source": {
+      "kind": "replay",
+      "folder": "<PKG>/test/probe/fixtures/macos-laptop/record",
+      "facts": [
+       "cpu.logical_cores = 12 (os.cpu_count(), sysctl hw.logicalcpu hw.memsize machdep.cpu.brand_string)"
+      ]
+     },
+     "date": "<date>"
     }
    },
    "answers": {

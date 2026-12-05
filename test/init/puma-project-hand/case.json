@@ -1,5 +1,5 @@
 {
- "about": "/molagent:init --project on the puma login node over a user's file written by hand (no init record): runner.mode local and runner.slurm.max_walltime_h 100. The project file takes only the partition answered, which differs from the user's file: not the machine's facts, which the user's file lacks (the summary says /molagent:init on that file measures them), and not the partition's longest job, which the user's file sets by hand.",
+ "about": "/molagent:init --project on the puma login node over a user's file written by hand (no init record): runner.mode local and runner.slurm.max_walltime_h 100. The project file takes only the partition answered, which differs from the user's file, and its default time measured for it: not the machine's facts, which the user's file lacks (the summary says /molagent:init on that file measures them), and not the partition's longest job, which the user's file sets by hand.",
  "probe": "puma-login",
  "target": "project",
  "start": "{\n  \"profile\": {\n    \"work\": [\n      \"molecular-dynamics\"\n    ]\n  },\n  \"runner\": {\n    \"mode\": \"local\",\n    \"slurm\": {\n      \"account\": \"account1\",\n      \"max_walltime_h\": 100\n    }\n  }\n}\n",
@@ -13,16 +13,10 @@
    "pick": "account1 "
   },
   {
+   "pick": "Leave unset"
+  },
+  {
    "pick": "standard "
-  },
-  {
-   "pick": "Leave unset"
-  },
-  {
-   "pick": "Leave unset"
-  },
-  {
-   "pick": "Leave unset"
   },
   {
    "pick": "No, use"

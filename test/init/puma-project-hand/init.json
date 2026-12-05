@@ -12,6 +12,17 @@
       "from": "found"
      },
      "date": "<date>"
+    },
+    "runner.slurm.request_walltime_h": {
+     "value": 96,
+     "source": {
+      "kind": "replay",
+      "folder": "<PKG>/test/probe/fixtures/puma-login/record",
+      "facts": [
+       "partition standard: DefaultTime 96 h (scontrol show partition)"
+      ]
+     },
+     "date": "<date>"
     }
    },
    "answers": {

@@ -1,7 +1,8 @@
 {
   "runner": {
     "slurm": {
-      "default_partition": "standard"
+      "default_partition": "standard",
+      "request_walltime_h": 96
     }
   }
 }

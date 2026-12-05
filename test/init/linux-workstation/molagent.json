@@ -3,7 +3,10 @@
     "scheduler": "none"
   },
   "runner": {
-    "mode": "local"
+    "mode": "local",
+    "local": {
+      "ntasks": 8
+    }
   },
   "binaries": {
     "lammps": "/opt/lammps/bin/lmp_mpi",

@@ -277,16 +277,10 @@
    "pick": "account1 "
   },
   {
-   "pick": "high_priority "
-  },
-  {
-   "pick": "user_qos_account1 "
-  },
-  {
    "pick": "Leave unset"
   },
   {
-   "pick": "Leave as it is"
+   "pick": "high_priority "
   },
   {
    "pick": "No, use"

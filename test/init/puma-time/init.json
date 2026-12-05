@@ -136,22 +136,23 @@
      "date": "<date>"
     },
     "runner.slurm.account": {
-     "value": "account1",
+     "value": "user1",
      "source": {
-      "kind": "answer",
-      "question": "account",
-      "picked": "account1",
-      "from": "found"
+      "kind": "replay",
+      "folder": "<PKG>/test/probe/fixtures/puma-login/record",
+      "facts": [
+       "scheduler.slurm.default_account = user1: the scheduler's default account for you (sacctmgr show user)"
+      ]
      },
      "date": "<date>"
     },
     "runner.slurm.default_partition": {
      "value": "standard",
      "source": {
-      "kind": "answer",
-      "question": "partition",
-      "picked": "standard",
-      "from": "found"
+      "kind": "evidence",
+      "file": "<T>/agent/molagent/site/job.slurm",
+      "line": 3,
+      "text": "#SBATCH --partition=standard"
      },
      "date": "<date>"
     },
@@ -169,16 +170,10 @@
     "runner.slurm.request_walltime_h": {
      "value": 0.5,
      "source": {
-      "kind": "answer",
-      "question": "time",
-      "picked": "0.5 h",
-      "from": "found",
-      "found": {
-       "kind": "evidence",
-       "file": "<T>/agent/molagent/site/job.slurm",
-       "line": 4,
-       "text": "#SBATCH --time=00:30:00"
-      }
+      "kind": "evidence",
+      "file": "<T>/agent/molagent/site/job.slurm",
+      "line": 4,
+      "text": "#SBATCH --time=00:30:00"
      },
      "date": "<date>"
     }

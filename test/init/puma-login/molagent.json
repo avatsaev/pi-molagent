@@ -73,9 +73,10 @@
   "runner": {
     "mode": "slurm",
     "slurm": {
-      "account": "account1",
-      "default_partition": "high_priority",
-      "qos": "user_qos_account1"
+      "account": "user1",
+      "default_partition": "standard",
+      "max_walltime_h": 240,
+      "request_walltime_h": 96
     }
   },
   "binaries": {

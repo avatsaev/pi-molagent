@@ -14,6 +14,7 @@
   "method": "select",
   "title": "Your jobs are paid for by an account, and you may use several here: 7 found. Which one should molagent's jobs use?",
   "options": [
+   "I don't know: decide for me (keeps account1, the value it has now)",
    "account1 — now; may use gpu_standard, high_priority, standard",
    "user1 — may use gpu_standard, standard; your default account",
    "account2 — may use gpu_standard, standard",
@@ -26,34 +27,11 @@
   ]
  },
  {
-  "id": "partition",
-  "method": "select",
-  "title": "Which partition (the queue a job waits in) should molagent's jobs go to when a skill does not name one? 3 found that account account1 may use.",
-  "options": [
-   "high_priority — now; longest job no limit, default time 96 h",
-   "gpu_standard — longest job no limit, default time 96 h",
-   "standard — longest job no limit, default time 96 h",
-   "Type another",
-   "Leave as it is"
-  ]
- },
- {
-  "id": "qos",
-  "method": "select",
-  "title": "Jobs of account account1 in partition high_priority may ask for a quality of service (qos), which sets their priority and limits. Which should molagent's jobs ask for? Leave it unset if your own job scripts have no --qos line.",
-  "options": [
-   "user_qos_account1 — now; the scheduler lets account1 use it in high_priority",
-   "part_qos_standard — the scheduler lets account1 use it in high_priority",
-   "qual_qos_account1 — the scheduler lets account1 use it in high_priority",
-   "Type another",
-   "Leave as it is"
-  ]
- },
- {
   "id": "avoid_partitions",
   "method": "select",
-  "title": "Are there partitions molagent must never send a job to, for example one your group may not use? Pick one at a time, then Done.",
+  "title": "Are there partitions (the queues jobs wait in) molagent must never send a job to, for example one your group may not use? Pick one at a time, then Done.",
   "options": [
+   "None that I know of",
    "windfall",
    "gpu_windfall",
    "standard",
@@ -64,12 +42,14 @@
   ]
  },
  {
-  "id": "time",
+  "id": "partition",
   "method": "select",
-  "title": "How many hours may one of molagent's jobs run when a skill does not say?",
+  "title": "Which partition (the queue a job waits in) should molagent's jobs go to when a skill does not name one? 3 found that account account1 may use.",
   "options": [
-   "24 h, now",
-   "96 h, the default time of high_priority",
+   "I don't know: decide for me (keeps high_priority, the value it has now)",
+   "high_priority — now; longest job no limit, default time 96 h",
+   "gpu_standard — longest job no limit, default time 96 h",
+   "standard — longest job no limit, default time 96 h",
    "Type another",
    "Leave as it is"
   ]

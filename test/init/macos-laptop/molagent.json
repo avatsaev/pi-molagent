@@ -15,6 +15,9 @@
     "scheduler": "none"
   },
   "runner": {
-    "mode": "local"
+    "mode": "local",
+    "local": {
+      "ntasks": 12
+    }
   }
 }
