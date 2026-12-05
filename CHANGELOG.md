@@ -4,6 +4,9 @@
 
 ### Added
 
+- **A patch for LigParGen's "ERROR in atom order!!!".** `tools/patches/ligpargen-atom-order.patch` keeps the
+  bonds when LigParGen v2.1 reorders a molecule's atoms, which it lost on long bonds (C-Cl, C-S) and near-planar
+  geometries. `tools/ligpargen.md` says how to apply it to your LigParGen copy.
 - **`/molagent:onboarding`: your kind of work.** It asks what kinds of work you do and writes `profile` into your
   `molagent.json`. Only the skills of your work load, plus the fields Core and "Building and analysing structures",
   which always load; with no profile, or "Everything", every skill loads. The fields and choices are in

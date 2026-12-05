@@ -41,6 +41,11 @@ Usual failures:
   environment.
 - `ERROR: Missing LigParGen config keys: ...` from a skill: one of the four keys above is not set.
 - A run that ends without a `.lammps.lmp` file: BOSS failed; its log is in the run folder.
+- `ERROR in atom order!!!` on a molecule with long bonds (C-Cl, C-S) or a near-planar geometry: LigParGen v2.1
+  re-reads the reordered molecule without its bonds, and RDKit loses some. The patch
+  `$MOLAGENT_PKG_ROOT/tools/patches/ligpargen-atom-order.patch` keeps them (it changes only
+  `generateNewMoleculeWithProperOrder` in `ligpargen/tools/utilities.py`). After the user's yes, from the folder of
+  `ligpargen.src_dir`: `git apply --check <patch>`, then `git apply <patch>`.
 
 ## Install
 
@@ -55,7 +60,8 @@ conda install -c conda-forge openbabel
 git clone https://github.com/Isra3l/ligpargen.git
 pip install -e ligpargen
 ```
-LigParGen's own tests, from its folder: `python -m unittest test_ligpargen/test_ligpargen.py`.
+LigParGen's own tests, from its folder: `python -m unittest test_ligpargen/test_ligpargen.py`. The atom-order patch
+(Usual failures, above) is applied after the install.
 
 The package names no recipe for the container of `ligpargen.container`; a site that has one gives its path.
 

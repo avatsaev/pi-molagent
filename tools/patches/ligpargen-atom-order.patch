@@ -1,0 +1,72 @@
+--- a/ligpargen/tools/utilities.py
++++ b/ligpargen/tools/utilities.py
+@@ -429,8 +429,39 @@
+         New RDkit molecule with right atom order for zmat
+     newIndexToOriginalIndex : Dict
+         Dictionary with original atom order to new right atom order correspondency
++
++    Notes
++    -----
++    The molecule is renumbered with Chem.RenumberAtoms and re-read from a
++    full PDB block, whose CONECT records keep every bond; hybridization is
++    still perceived from the geometry. An atoms-only PDB block makes RDKit
++    perceive the bonds from the coordinates alone, which loses long bonds
++    (C-Cl, C-S) and bonds of near-planar geometries, and isAtomOrderWrong
++    then stops with "ERROR in atom order!!!". An order list of the wrong
++    length, or with missing or repeated indices, uses the atoms-only block.
+     """
+ 
++    n = molecule.GetNumAtoms()
++    order = list(atomsIndexLstWithRightOrder)
++
++    # Defensive guard: if BFS list is malformed (wrong length, missing or
++    # duplicate indices), fall through to the legacy path so that any
++    # underlying upstream error surfaces as it would in stock LigParGen,
++    # rather than being silently masked by the patch.
++    if len(order) == n and sorted(order) == list(range(n)):
++
++        try:
++            reordered = Chem.RenumberAtoms(molecule, order)
++            pdb_block = Chem.MolToPDBBlock(reordered)
++            newMolecule = Chem.MolFromPDBBlock(pdb_block, removeHs=False)
++        except Exception:
++            newMolecule = None
++
++        if newMolecule is not None:
++            newIndexToOriginalIndex = {i: order[i] for i in range(n)}
++            return newMolecule, newIndexToOriginalIndex
++
++    # Fallback: original (atoms-only PDB) implementation.
+     conf = molecule.GetConformer(0)
+ 
+     newAtomLabels = {}
+@@ -439,7 +470,7 @@
+ 
+     newIndexToOriginalIndex = {}
+ 
+-    for i, item in enumerate(atomsIndexLstWithRightOrder): 
++    for i, item in enumerate(atomsIndexLstWithRightOrder):
+ 
+         newIndexToOriginalIndex[i] = item
+ 
+@@ -451,7 +482,7 @@
+             residueInfo = atom.GetPDBResidueInfo()
+ 
+             resname = residueInfo.GetResidueName()
+-            atomName = residueInfo.GetName() 
++            atomName = residueInfo.GetName()
+ 
+         except:
+ 
+@@ -464,9 +495,9 @@
+ 
+             resname = 'MOL'
+ 
+-        line = 'ATOM%7d%5s%4s%6d%12.3f%8.3f%8.3f  1.00  0.00%12s  \n' % (i, atomName, resname, 1,atom_position.x, 
++        line = 'ATOM%7d%5s%4s%6d%12.3f%8.3f%8.3f  1.00  0.00%12s  \n' % (i, atomName, resname, 1,atom_position.x,
+                     atom_position.y, atom_position.z, atom.GetSymbol())
+-        
++
+         newMoleculeBlock += line
+ 
+ 
