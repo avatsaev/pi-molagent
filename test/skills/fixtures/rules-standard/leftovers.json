@@ -1,5 +1,5 @@
 {
-  "source": "architecture/leftovers.md of the pi-molagent rewrite: its rows dropped as history and its P8 rows; one line of each row, from the file and lines the row names at commit 2098fdc; an account name replaced by a made-up one",
+  "source": "architecture/leftovers.md of the pi-molagent rewrite: its rows dropped as history and its P8 rows; one line of each row, from the file and lines the row names at commit 2098fdc; an account name and two partition names replaced by made-up ones",
   "config": { "cluster": { "name": "uarizona-puma", "preflight": { "allocation_cmd": "va" } } },
   "rows": [
     { "row": 29, "file": "steering/AGENTS.md", "lines": "3-7", "set": "history", "caught": true,
@@ -128,7 +128,7 @@
       "text": "\"name\": \"uarizona-puma\",",
       "why": "the cluster's name: found only as a config value (cluster.name)" },
     { "row": 259, "file": "examples/site.uarizona-puma.json", "lines": "20-31", "set": "p8", "caught": true,
-      "text": "\"partitions\": [\"high_priority\", \"standard\", \"gpu_standard\"]," },
+      "text": "\"partitions\": [\"part_a\", \"standard\", \"part_b\"]," },
     { "row": 260, "file": "examples/site.uarizona-puma.json", "lines": "33-54", "set": "p8", "caught": true,
       "text": "\"cpu_limit\": 5210," },
     { "row": 261, "file": "examples/site.uarizona-puma.json", "lines": "56-61", "set": "p8", "caught": true,

@@ -670,7 +670,7 @@ def parse_python_version(res):
 
 def parse_module_avail(res):
     """Lmod / Environment Modules terse avail or spider: module names, directory headers dropped.
-    Lmod 9 (puma) prints the list as shell code on stdout (echo '...';); older versions print plain lines on stderr."""
+    Lmod 9 prints the list as shell code on stdout (echo '...';); older versions print plain lines on stderr."""
     if res.problem():
         raise ValueError(res.problem())
     lines = re.findall(r"^echo '(.*)';$", res.out, re.M)

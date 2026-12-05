@@ -195,7 +195,7 @@ try {
   });
 
   check("tools-7", "each version pattern reads the version from a line its program prints", () => {
-    // lines these programs printed on a compute node of puma (test/tools: job of arch-p5a), and the version read
+    // lines these programs printed on a compute node of a SLURM site, and the version read
     const seen = {
       lammps: ["Large-scale Atomic/Molecular Massively Parallel Simulator - 7 Feb 2024 - Update 1", "7 Feb 2024"],
       vmd: ["Info) VMD for LINUXAMD64, version 1.9.4a55 (October 19, 2021)", "1.9.4a55"],

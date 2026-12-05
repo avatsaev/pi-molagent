@@ -1,0 +1,385 @@
+// The checks of release 2.0.0: A240 onward. Run from test/acceptance.mjs with its check and assert.
+// An agent folder with an earlier package's traces and no state.json is an update; links in agents/; the doctor's
+// text on setting values; no time a job asks for by default; the version and the CHANGELOG heading; the problem log's
+// move and its locks; a relative $MOLAGENT_FEEDBACK_DIR; one rule on loose files; no site names outside the
+// recorded fixtures; the context's line for a program behind another; /molagent:test of a user's pack skill; init on
+// a site without SLURM. Every case works in folders of its own under a temporary folder.
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync,
+         symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, relative, sep } from "node:path";
+import { pathToFileURL } from "node:url";
+import { spawn, spawnSync } from "node:child_process";
+
+export async function run({ check, assert, PKG, MIRROR, loadConfig }) {
+  const lib = n => import(pathToFileURL(join(PKG, "lib", n)).href);
+  const mir = n => import(join(MIRROR, n));
+  const UP = await lib("updates.mjs");
+  const T = mkdtempSync(join(tmpdir(), "molagent-release-"));
+  const read = p => readFileSync(p, "utf8");
+  const put = (p, t) => { mkdirSync(join(p, ".."), { recursive: true }); writeFileSync(p, t); return p; };
+  const ag = name => { const a = join(T, name); mkdirSync(a, { recursive: true }); return a; };
+  const cleanEnv = (extra = {}) => {
+    const e = { ...process.env, ...extra };
+    for (const k of ["MOLAGENT_FEEDBACK_DIR", "MOLAGENT_CONFIG", "MOLAGENT_SKILLS"]) if (!(k in extra)) delete e[k];
+    return e;
+  };
+  const FB = join(PKG, "packs", "core", "meta", "skill-feedback", "scripts", "skill_feedback.py");
+  const fb = (agent, args, extra = {}) => {
+    const r = spawnSync("python3", ["-B", FB, ...args], { encoding: "utf8", timeout: 60000, cwd: agent,
+                                                          env: cleanEnv({ PI_CODING_AGENT_DIR: agent, ...extra }) });
+    return { code: r.status, out: r.stdout ?? "", err: r.stderr ?? "" };
+  };
+  const record = (dir, skill, id) => put(join(dir, skill, "open", `${id}.md`), `id: ${id}\nskill: ${skill}\nstatus: open\n`);
+  const changelog = read(join(PKG, "CHANGELOG.md"));
+  const entries = UP.changelogEntries(changelog);
+
+  // ─── A240: an agent folder used by an earlier package, with no state.json: an update, with the news ───
+  {
+    const a1 = ag("earlier-config"); put(join(a1, "molagent.json"), '{"cluster": {"name": "x"}}\n');
+    const a2 = ag("earlier-log"); record(join(a2, "skill-feedback"), "alpha", "20260101-user1-0a0a");
+    const a3 = ag("earlier-link"); mkdirSync(join(a3, "skills"), { recursive: true });
+    symlinkSync(join(PKG, "packs", "core", "meta", "skill-feedback"), join(a3, "skills", "skill-feedback"));
+    const a0 = ag("new-folder");
+    const s = Object.fromEntries([["config", a1], ["log", a2], ["link", a3], ["new", a0]].map(([k, a]) => [k, UP.atSessionStart({ pkgRoot: PKG, agentDir: a, env: cleanEnv() })]));
+    const again = UP.atSessionStart({ pkgRoot: PKG, agentDir: a1, env: cleanEnv() });
+    const top = entries[0].release, nTop = entries.filter(e => e.release === top).length;
+    check("A240", "an agent folder with a molagent.json, an old problem log (<agent>/skill-feedback) or a link into the package, and no state.json or status.json, is an update: the message says so and shows the CHANGELOG news of the newest release; a folder with none of them is a first session, with no news; the next session is quiet", () => {
+      for (const k of ["config", "log", "link"]) {
+        const x = s[k];
+        assert(x.kind === "update" && x.from === null, `${k}: kind ${x.kind}`);
+        assert(/the first session after the update to .*left no record of itself/.test(x.text ?? ""), `${k}: ${x.text}`);
+        assert(x.text.includes(`What is new in molagent (${nTop} ${nTop === 1 ? "entry" : "entries"}`) && x.text.includes(top) && !x.text.includes("[1.0.0]"), `${k}: news ${x.text.slice(0, 400)}`);
+      }
+      assert(s.config.text.includes(join(a1, "molagent.json")) && s.log.text.includes(join(a2, "skill-feedback")) && s.link.text.includes(join(a3, "skills", "skill-feedback")),
+             "the message does not name what shows the earlier use");
+      assert(s.new.kind === "first" && !/What is new/.test(s.new.text ?? ""), `new folder: ${s.new.kind} ${s.new.text}`);
+      assert(again.kind === "same" && again.text === null, `next session: ${again.kind} ${again.text}`);
+      return `molagent.json, old log, link: update with ${nTop} entries of ${top}; empty folder: first; then same`;
+    });
+  }
+
+  // ─── A241: links in <agent>/agents/ into the package ───
+  {
+    const a = ag("agents-links");
+    mkdirSync(join(a, "agents"), { recursive: true });
+    const gone = join(PKG, "agents", "critic.md");
+    symlinkSync(gone, join(a, "agents", "critic.md"));
+    symlinkSync(join(PKG, "AGENTS.md"), join(a, "agents", "here.md"));          // into the package, there
+    put(join(a, "agents", "mine.md"), "# mine\n");                              // a file of the user's
+    const links = UP.brokenLinks(PKG, a);
+    const start = UP.atSessionStart({ pkgRoot: PKG, agentDir: a, env: cleanEnv() });
+    const said = [];
+    let res = null, err = null;
+    try {
+      res = await UP.runUpdate({ pkgRoot: PKG, agentDir: a, env: cleanEnv(), say: t => said.push(t),
+                                 ui: { select: async () => undefined, confirm: async () => true } });
+    } catch (e) { err = e; }
+    const kept = existsSync(join(a, "molagent", "backups", "links")) ? readdirSync(join(a, "molagent", "backups", "links")) : [];
+    check("A241", "a link in <agent>/agents/ into the package at a path that no longer exists is named at the session start and by /molagent:update, and removed on yes into molagent/backups/links like the AGENTS.md and skills/* links; a link that resolves and a file of the user's stay", () => {
+      assert(!err, `runUpdate: ${err?.stack}`);
+      assert(links.length === 1 && links[0].link === join(a, "agents", "critic.md") && links[0].rel === "agents/critic.md" && links[0].replaced === null, `brokenLinks: ${JSON.stringify(links)}`);
+      assert((start.text ?? "").includes(`${join(a, "agents", "critic.md")} points to ${gone}, which no longer exists`), `session start: ${start.text}`);
+      const done = res.done.find(d => d.id === `link:${join(a, "agents", "critic.md")}`);
+      assert(done?.action === "removed" && kept.length === 1 && kept[0].startsWith("critic.md.") && lstatSync(join(a, "molagent", "backups", "links", kept[0])).isSymbolicLink(), `removed: ${JSON.stringify(res.done)} ${kept}`);
+      assert(!existsSync(join(a, "agents", "critic.md")) && lstatSync(join(a, "agents", "here.md")).isSymbolicLink() && existsSync(join(a, "agents", "mine.md")), "the other entries of agents/ changed");
+      return `agents/critic.md named and kept as molagent/backups/links/${kept[0]}; agents/here.md and agents/mine.md stay`;
+    });
+  }
+
+  // ─── A242: the doctor's text on setting the values ───
+  {
+    const { renderDoctorReport } = await mir("commands.mts");
+    const { probeEnvironment } = await mir("env-check.mts");
+    const cfgDir = ag("doctor-cfg");
+    const home = process.env.HOME;
+    process.env.HOME = ag("doctor-home");
+    let rep = "";
+    try {
+      const r = await loadConfig(cfgDir, join(process.env.HOME, ".pi", "agent"));
+      rep = renderDoctorReport(r.config, await probeEnvironment(r.config, PKG), r.sourceFile, PKG, r.userConfig, ag("doctor-agent"));
+    } finally { process.env.HOME = home; }
+    check("A242", "/molagent:doctor tells the model to write each value with molagent_config_write after the user's yes, or the user edits the file; never that the model edits molagent.json", () => {
+      const next = rep.slice(rep.indexOf("## Next actions"));
+      assert(rep.includes("## Next actions"), "no Next actions part");
+      assert(/after the user's yes, write it to `[^`]+` with the tool `molagent_config_write`, or the user edits the file\. Never edit a molagent\.json yourself\./.test(next), `text: ${next.slice(0, 500)}`);
+      assert(!/^Edit `/m.test(rep) && !/^3\. edit the config/m.test(rep.replace(/^\s+/gm, "")), "the report still tells the model to edit the file");
+      return "molagent_config_write after the user's yes, or the user edits the file; no 'Edit <file>' line";
+    });
+  }
+
+  // ─── A243: no time a job asks for by default ───
+  {
+    const CFG = await mir("config.mts");
+    const { evaluateGuards } = await mir("guards.mts");
+    const DR = await lib("dryrun.mjs");
+    const W = ag("walltime");
+    const py = (args, env = {}) => spawnSync("python3", ["-B", ...args], { encoding: "utf8", timeout: 120000, env: { ...process.env, MOLAGENT_PKG_ROOT: PKG, ...env } });
+    const timeLine = t => (t.match(/^#SBATCH --time=.*$/m) ?? ["no --time line"])[0];
+    const LIBW = JSON.stringify(join(PKG, "lib"));
+    const cfgOf = (tag, slurm) => put(join(W, tag, "config.json"), JSON.stringify({ runner: { mode: "slurm", slurm: { default_partition: "p1", ...slurm } },
+      cluster: { module_load_cmd: "module load", scratch_dir: "/tmp/$SLURM_JOB_ID" }, binaries: { gaussian: "g16", gaussian_module: "gaussian/g16" } }));
+    const tmpl = put(join(W, "job.tmpl"), "#!/bin/bash\n#SBATCH --partition={{ partition }}\n#SBATCH --time={{ walltime }}\nhostname\n");
+    const runner = (tag, slurm) => {
+      const out = join(W, tag, "job.sh");
+      const r = py(["-c", `import sys, json; sys.path.insert(0, ${LIBW}); import molagent_runner as r, molagent_config as m; r.render_slurm(${JSON.stringify(tmpl)}, ${JSON.stringify(out)}); print(json.dumps(m.slurm_defaults()["request_walltime_h"]))`],
+                   { MOLAGENT_EFFECTIVE_CONFIG: cfgOf(tag, slurm) });
+      return r.status === 0 ? { line: timeLine(read(out)), value: JSON.parse(r.stdout.trim()) } : { line: `exit ${r.status}: ${r.stderr.trim().split("\n").pop()}` };
+    };
+    const dft = (tag, slurm) => {
+      const d = join(W, tag);
+      put(join(d, "methanol.com"), read(join(PKG, "test", "skills", "fixtures", "dft-charges-v2", "methanol.com")));
+      const sub = put(join(d, "bin", "submit"), '#!/bin/bash\necho "Submitted batch job 4242"\n');
+      spawnSync("chmod", ["755", sub]);
+      const cfg = cfgOf(tag, { ...slurm, submitter: sub });
+      const r = py([join(PKG, "packs", "force-fields", "opls", "dft-charges-v2", "scripts", "dft_charges.py"), "job", join(d, "methanol.com")], { MOLAGENT_EFFECTIVE_CONFIG: cfg });
+      return r.status === 0 ? timeLine(read(join(d, "run_g16.slurm"))) : `exit ${r.status}: ${(r.stdout + r.stderr).trim().split("\n").pop()}`;
+    };
+    const scan = (tag, slurm) => {
+      const d = join(W, tag);
+      put(join(d, "molecule.mol2"), read(join(PKG, "test", "skills", "fixtures", "dihedral-fit-pipeline", "dme.mol2")));
+      put(join(d, "gaussian_template.gjf"), "%chk=x.chk\n%nprocshared=4\n%mem=4GB\n#p opt=modredundant b3lyp/6-31g(d)\n\ndme\n\n0 1\n");
+      put(join(d, "results_pipeline", "00_topology", "dihedrals_proposed.json"), JSON.stringify({ proposed_dihedrals: [[1, 2, 5, 6]], approved_dihedrals_for_scan: [[1, 2, 5, 6]] }));
+      const cfg = put(join(d, "config.json"), JSON.stringify({ runner: { mode: "dry-run", slurm: { default_partition: "p", ...slurm } }, cluster: {}, binaries: {} }));
+      const r = py([join(PKG, "packs", "force-fields", "opls", "dihedral-fit-pipeline", "scripts", "00b_gaussian_setup.py"), "--mol-dir", d, "--mem", "4GB", "--nprocshared", "2", "--no-interactive"],
+                   { MOLAGENT_EFFECTIVE_CONFIG: cfg, DIHFIT_ALLOW_AUTOPILOT: "yes-i-explicitly-authorized" });
+      const f = join(d, "results_pipeline", "00_gaussian", "1-2-5-6", "submit.slurm");
+      return r.status === 0 && existsSync(f) ? timeLine(read(f)) : `exit ${r.status}: ${(r.stdout + r.stderr).trim().split("\n").pop()}`;
+    };
+    const got = { runner: [runner("r-unset", {}), runner("r-set", { request_walltime_h: 12 })], dft: [dft("d-unset", {}), dft("d-set", { request_walltime_h: 12 })],
+                  scan: [scan("s-unset", {}), scan("s-cap", { max_walltime_h: 48 }), scan("s-set", { request_walltime_h: 12, max_walltime_h: 48 })] };
+    const job = put(join(W, "g3", "job.slurm"), "#!/bin/bash\n#SBATCH --account=a1\n#SBATCH --partition=p1\n#SBATCH --ntasks=1\nhostname\n");
+    const gcfg = { runner: { mode: "slurm", slurm: { account: "a1", default_partition: "p1" } }, cluster: { scheduler: "slurm" } };
+    const g3 = evaluateGuards(`sbatch ${job}`, { cfg: gcfg, probe: null, preflightDone: true, preflightVerdict: "OK", cwd: join(W, "g3") });
+    const base = DR.baseScript({ runner: { slurm: { account: "a1", default_partition: "p1" } } });
+    const Q = JSON.parse(read(join(PKG, "lib", "init_questions.json"))).questions.find(x => x.id === "time");
+    check("A243", "runner.slurm.request_walltime_h has no default: unset, the runner, dft-charges-v2's job and dihedral-fit-pipeline's 00b write no --time line (a cap alone writes none either), the dry run's script names no time, and G3 accepts a job script without one; set, each writes it", () => {
+      assert(CFG.DEFAULTS.runner?.slurm && !("request_walltime_h" in CFG.DEFAULTS.runner.slurm), `DEFAULTS: ${JSON.stringify(CFG.DEFAULTS.runner?.slurm)}`);
+      assert(got.runner[0].line === "no --time line" && got.runner[0].value === null && got.runner[1].line === "#SBATCH --time=12:00:00", `runner: ${JSON.stringify(got.runner)}`);
+      assert(got.dft[0] === "no --time line" && got.dft[1] === "#SBATCH --time=12:00:00", `dft-charges-v2: ${JSON.stringify(got.dft)}`);
+      assert(got.scan[0] === "no --time line" && got.scan[1] === "no --time line" && got.scan[2] === "#SBATCH --time=12:00:00", `00b: ${JSON.stringify(got.scan)}`);
+      assert(!/--time/.test(base.text) && !/time /.test(base.what), `dry run: ${base.text}`);
+      assert(g3 === null, `G3: ${JSON.stringify(g3)}`);
+      assert(Q.dont_know.unset_none && /names no time/.test(Q.dont_know.unset_none) && /scheduler's default/.test(Q.asked_when) && !/DEFAULTS/.test(Q.asked_when), `init_questions.json: ${JSON.stringify(Q.dont_know)} ${Q.asked_when}`);
+      return `unset: no --time line in 3 of 3 writers and the dry run, G3 accepts; set to 12 h: 12:00:00 in each`;
+    });
+  }
+
+  // ─── A244: the version and the CHANGELOG heading ───
+  {
+    const pj = JSON.parse(read(join(PKG, "package.json")));
+    const lock = JSON.parse(read(join(PKG, "package-lock.json")));
+    const heads = changelog.split("\n").filter(l => /^## /.test(l));
+    const asUnreleased = UP.changelogEntries(changelog.replace(heads[0], "## [Unreleased]"));
+    // a user who saw every entry but the first: the update shows that one only
+    const a = ag("news");
+    UP.atSessionStart({ pkgRoot: PKG, agentDir: a, env: cleanEnv() });
+    const st = JSON.parse(read(UP.statePath(a)));
+    st.package.commit = "0".repeat(40); st.package.version = "1.4.0"; st.changelog = entries.slice(1).map(e => e.id);
+    writeFileSync(UP.statePath(a), JSON.stringify(st));
+    const up = UP.atSessionStart({ pkgRoot: PKG, agentDir: a, env: cleanEnv() });
+    const shown = ["index.html", "docs.html"].map(f => (read(join(PKG, "site", f)).match(/>v(\d+\.\d+\.\d+)</g) ?? []));
+    check("A244", "the version is 2.0.0 in package.json, package-lock.json and the site's pages; the CHANGELOG's newest heading is [2.0.0] with its date; its entries keep their ids under the heading [Unreleased], and an update shows the entries not seen yet", () => {
+      assert(pj.version === "2.0.0" && lock.version === "2.0.0" && lock.packages[""].version === "2.0.0", `package.json ${pj.version}, lock ${lock.version}`);
+      assert(heads[0] === "## [2.0.0] - 2026-12-05" && !changelog.includes("[Unreleased]"), `heading: ${heads[0]}`);
+      assert(shown.every(s => s.length && s.every(x => x === ">v2.0.0<")), `site: ${JSON.stringify(shown)}`);
+      assert(JSON.stringify(asUnreleased.map(e => e.id)) === JSON.stringify(entries.map(e => e.id)), "an id changed with the heading");
+      assert(up.kind === "update" && up.text.includes("What is new in molagent (1 entry") && up.text.includes(entries[0].text.split("\n")[0]), `news: ${up.text}`);
+      return `2.0.0 in 4 places; ${entries.length} entries keep their ids; 1 unseen entry shown`;
+    });
+  }
+
+  // ─── A245-A246: the problem log's move: a stray copy, the locks, the wait, the lock named ───
+  {
+    const flockHold = (lock, s) => {
+      const p = spawn("flock", [lock, "sleep", String(s)], { stdio: "ignore", detached: true });
+      for (let i = 0; i < 100 && spawnSync("flock", ["-n", lock, "true"]).status === 0; i++) spawnSync("sleep", ["0.1"]);
+      return p;
+    };
+    const release = p => { try { process.kill(-p.pid, "SIGKILL"); } catch { p.kill("SIGKILL"); } };
+    // a move cut short during the copy left molagent/.feedback.<hex>.tmp: the rerun removes it and moves the log
+    const a = ag("move-stray");
+    record(join(a, "skill-feedback"), "alpha", "20260101-user1-0b0b");
+    const stray = put(join(a, "molagent", ".feedback.0123abcd.tmp", "alpha", "open", "20260101-user1-0b0b.md"), "id: half\n");
+    const mv = fb(a, ["move"]);
+    // the locks of both folders together wait at most --lock-wait: the new folder's lock held, a wait of 1 s
+    const b = ag("move-locked");
+    record(join(b, "skill-feedback"), "alpha", "20260101-user1-0c0c");
+    mkdirSync(join(b, "molagent"), { recursive: true });
+    const held = flockHold(join(b, "molagent", "feedback.lock"), 60);
+    const t0 = Date.now();
+    const lk = fb(b, ["move", "--lock-wait", "1"]);
+    const ms = Date.now() - t0;
+    release(held);
+    // the sweep at the session start with the old folder's lock held names that lock
+    const c = ag("sweep-old-lock");
+    record(join(c, "skill-feedback"), "alpha", "20260101-user1-0d0d");
+    const held2 = flockHold(join(c, "skill-feedback.lock"), 60);
+    const sw = UP.sweepOnce(PKG, c, { env: cleanEnv(), lockWait: 1 });
+    release(held2);
+    // /molagent:update's move: pi is told that it waits, and the timeout is well above the lock wait
+    const d = ag("update-move");
+    record(join(d, "skill-feedback"), "alpha", "20260101-user1-0e0e");
+    const said = [];
+    let res = null, err = null;
+    try {
+      res = await UP.runUpdate({ pkgRoot: PKG, agentDir: d, env: cleanEnv(), say: t => said.push(t),
+                                 ui: { select: async () => undefined, confirm: async () => true } });
+    } catch (e) { err = e; }
+    check("A245", "move: the copy of a move cut short during the copy (molagent/.feedback.<hex>.tmp) is removed by the rerun, which moves the log; with the new folder's lock held, --lock-wait 1 gives up after about 1 s, nothing moved", () => {
+      assert(mv.code === 0 && mv.out.includes(`REMOVED ${join(a, "molagent", ".feedback.0123abcd.tmp")}: the copy of a move cut short`) && /STATE=MOVED .*RECORDS=1/.test(mv.out), `move: ${mv.code} ${mv.out}${mv.err}`);
+      assert(!existsSync(join(a, "molagent", ".feedback.0123abcd.tmp")) && !existsSync(stray) && existsSync(join(a, "molagent", "feedback", "alpha", "open", "20260101-user1-0b0b.md")) && !existsSync(join(a, "skill-feedback")), "the stray copy or the log is not where it should be");
+      assert(lk.code === 2 && /another command has held .*feedback\.lock for 1 s/.test(lk.err) && ms < 15000 && existsSync(join(b, "skill-feedback", "alpha", "open", "20260101-user1-0c0c.md")), `locked: ${lk.code} ${lk.err} ${ms} ms`);
+      return `stray copy removed, 1 record moved; locked: refused in ${ms} ms`;
+    });
+    check("A246", "the sweep's locked message names the lock really held (the old folder's, before the move); /molagent:update's move tells pi it waits up to MOVE_LOCK_WAIT_S for the lock, passes --lock-wait, and its timeout is well above that wait", () => {
+      assert(!err, `runUpdate: ${err?.stack}`);
+      assert(sw.rec.state === "LOCKED" && sw.msg.includes(`another process holds ${join(realpathSync(c), "skill-feedback.lock")}`) && !sw.msg.includes("feedback.lock."), `sweep: ${JSON.stringify(sw)}`);
+      assert(UP.MOVE_TIMEOUT_MS >= (UP.MOVE_LOCK_WAIT_S + 300) * 1000, `timeout ${UP.MOVE_TIMEOUT_MS} ms for a wait of ${UP.MOVE_LOCK_WAIT_S} s`);
+      const i = said.findIndex(t => t.startsWith(`Moving the problem log: it waits up to ${UP.MOVE_LOCK_WAIT_S} s`));
+      assert(i >= 0 && said.slice(i + 1).some(t => t.startsWith("Your problem log is now in")) && res.done.some(x => x.id === "log" && x.action === "moved"), `said: ${said.join(" | ")}`);
+      return `sweep names ${relative(T, join(c, "skill-feedback.lock"))}; move: wait ${UP.MOVE_LOCK_WAIT_S} s said first, timeout ${UP.MOVE_TIMEOUT_MS / 1000} s, moved`;
+    });
+  }
+
+  // ─── A247: a relative $MOLAGENT_FEEDBACK_DIR ───
+  {
+    const a = ag("relative-log");
+    const sum = fb(a, ["summary"], { MOLAGENT_FEEDBACK_DIR: "mylog" });
+    const add = fb(a, ["add", "alpha", "--type", "bug", "--problem", "P.", "--fix", "F.", "--model", "t"], { MOLAGENT_FEEDBACK_DIR: "mylog" });
+    const home = fb(a, ["summary"], { MOLAGENT_FEEDBACK_DIR: "~/no-such-log-folder-of-the-tests", HOME: join(T, "home") });
+    const s1 = UP.atSessionStart({ pkgRoot: PKG, agentDir: a, env: cleanEnv({ MOLAGENT_FEEDBACK_DIR: "mylog" }) });
+    const s2 = UP.atSessionStart({ pkgRoot: PKG, agentDir: a, env: cleanEnv({ MOLAGENT_FEEDBACK_DIR: "mylog" }) });
+    check("A247", "a relative $MOLAGENT_FEEDBACK_DIR is refused by skill_feedback.py with a clear message (exit 2, nothing written), ~/... is absolute; the extension does not resolve it (logDirOf null) and names it once at the session start", () => {
+      for (const [k, r] of [["summary", sum], ["add", add]]) {
+        assert(r.code === 2 && r.err.includes("$MOLAGENT_FEEDBACK_DIR is 'mylog', a relative path: set it to an absolute path"), `${k}: ${r.code} ${r.err}`);
+      }
+      assert(!existsSync(join(a, "mylog")), "a log was written in the working folder");
+      assert(home.code === 0 && !home.err.includes("relative"), `~/...: ${home.code} ${home.err}`);
+      assert(UP.logDirOf(a, { MOLAGENT_FEEDBACK_DIR: "mylog" }) === null && UP.logDirOf(a, { MOLAGENT_FEEDBACK_DIR: "/x/log" }) === "/x/log", "logDirOf");
+      assert((s1.text ?? "").includes("$MOLAGENT_FEEDBACK_DIR is mylog, a relative path") && !(s2.text ?? "").includes("$MOLAGENT_FEEDBACK_DIR is mylog, a relative path"), `session starts: ${s1.text} | ${s2.text}`);
+      return "summary and add refused (exit 2); ~/... read; named once at the session start";
+    });
+  }
+
+  // ─── A248: one rule on loose files ───
+  {
+    const text = read(join(PKG, "AGENTS.md"));
+    const files = text.slice(text.indexOf("## Files"), text.indexOf("\n## ", text.indexOf("## Files") + 3));
+    const rc = spawnSync("python3", ["-B", join(PKG, "lib", "rules_check.py"), join(PKG, "AGENTS.md")], { encoding: "utf8", timeout: 60000 });
+    check("A248", "AGENTS.md, Files: one rule on loose files (a run's own logs in its step folder; checks, tests and side analyses only in test_folder/, deleted once answered and the user agrees); the nesting rules as they were; rules_check PASS", () => {
+      const line = "- No loose files: a run's own logs stay in its step folder; checks, tests and side analyses go only in the task's test_folder/, deleted once their question is answered and the user agrees, the answer kept as one README.md line if it still matters.";
+      assert(files.split("\n").filter(l => l === line).length === 1, "the rule is not there once");
+      assert(!/Checks and tests go only in one test_folder/.test(text) && files.split("\n").filter(l => /^- No loose files/.test(l)).length === 1, "an old rule is still there");
+      assert(files.includes("- Layout project → task → item → step") && files.includes("- Every output directory goes INSIDE the folder its input came from"), "a nesting rule changed");
+      assert(rc.status === 0 && /VERDICT=PASS/.test(rc.stdout), `rules_check: ${rc.status} ${rc.stdout.slice(-300)}${rc.stderr}`);
+      return "one rule, the nesting rules kept, rules_check PASS";
+    });
+  }
+
+  // ─── A249: no site names outside the recorded fixtures ───
+  {
+    const FX = join(PKG, "test", "probe", "fixtures");
+    const exp = JSON.parse(read(join(FX, "puma-login", "expected.json")));
+    const sl = exp.scheduler.slurm;
+    const accounts = new Set(sl.associations.map(a => a.account));
+    // the banned partition: the record's site-wide account that is also a partition name (SOURCE.txt)
+    const banned = sl.partitions.map(p => p.name).filter(n => accounts.has(n));
+    const host = String(exp.host?.short ?? exp.host?.full ?? "").split(".")[0];
+    const names = JSON.parse(read(join(FX, "puma-login", "names.json")));
+    const want = [...banned.map(v => ["the banned partition", v]), ...(host ? [["the login node's host name", host]] : []),
+                  ...Object.values(names.qos).map(v => ["a qos of the site", v]),
+                  ...Object.values(names.partition).map(v => ["a partition of the site", v])];
+    const initCases = new Set(readdirSync(join(PKG, "test", "init"), { withFileTypes: true }).filter(e => e.isDirectory() && existsSync(join(PKG, "test", "init", e.name, "case.json"))).map(e => join(PKG, "test", "init", e.name)));
+    const hits = [];
+    let n = 0;
+    const walk = d => {
+      for (const e of readdirSync(d, { withFileTypes: true })) {
+        const p = join(d, e.name);
+        if ([".git", "node_modules"].includes(e.name) || p === FX || initCases.has(p)) continue;
+        if (e.isDirectory()) { walk(p); continue; }
+        if (!e.isFile() || /\.(png|jpg|gz|tar)$/.test(e.name) || statSync(p).size > 4e6) continue;
+        n++;
+        const t = read(p);
+        for (const [what, v] of want) if (new RegExp(`(?<![\\w-])${v.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w-])`).test(t)) hits.push(`${relative(PKG, p)}: ${what}`);
+      }
+    };
+    walk(PKG);
+    check("A249", "outside the recorded fixtures (test/probe/fixtures, test/init/<case>/): no file names the banned partition, the recorded login node's host name, or the site's qos and partition names of names.json", () => {
+      assert(banned.length >= 1 && host, `the record gives ${banned.length} banned partitions, host ${host ? "found" : "missing"}`);
+      assert(!hits.length, `site names: ${hits.join("; ")}`);
+      return `${n} files, ${want.length} names, none found`;
+    });
+  }
+
+  // ─── A250: the context's line for a program behind another ───
+  {
+    const { buildContextBlock } = await mir("context.mts");
+    const { probeEnvironment } = await mir("env-check.mts");
+    const { DEFAULTS } = await mir("config.mts");
+    const pr = await probeEnvironment(DEFAULTS, PKG);
+    const probe = { ...pr,
+      tools: [...pr.tools.filter(t => !["xtune", "gaussian"].includes(t.id)),
+              { id: "xtune", name: "xtune", state: "broken", note: "its route needs gaussian (missing)", via: ["gaussian"], fix: { config: "binaries.xtune", guide: "tools/xtune.md" } },
+              { id: "gaussian", name: "Gaussian", state: "missing", note: "nothing set", fix: { config: "binaries.gaussian", guide: "tools/gaussian.md" } }],
+      skills: [{ skill: "xtune", status: "blocked", missing: ["xtune", "gaussian"], resolved: [], field: "quantum-chemistry", pack: "tuned-omega", requires: ["xtune"], optional: [] }, ...pr.skills] };
+    const text = buildContextBlock(DEFAULTS, probe, PKG, null);
+    const line = text.split("\n").find(l => /^\s+xtune: /.test(l)) ?? "";
+    check("A250", "the context's NOT ready line names the real missing cause: a program that is set but goes through a missing one is named as set, with what its route needs", () => {
+      assert(line.trim() === "xtune: missing gaussian (binaries.gaussian); xtune (binaries.xtune) is set, but its route needs gaussian (binaries.gaussian)", `line: ${line}`);
+      return line.trim();
+    });
+  }
+
+  // ─── A251: /molagent:test of a skill of the user's own pack ───
+  {
+    const { registerCommands } = await mir("commands.mts");
+    const { probeEnvironment } = await mir("env-check.mts");
+    await (await lib("skills_view.mjs")).loadPiParser();
+    const a = ag("pack-test");
+    const pk = join(a, "molagent", "packs", "my-field", "zz-pack");
+    put(join(pk, "pack.json"), JSON.stringify({ pack: 1, field: "my-field", name: "zz-pack", skills: ["zz-run"] }) + "\n");
+    put(join(a, "skills", "zz-run", "SKILL.md"), "---\nname: zz-run\ndescription: A skill of the user's pack. Use when testing.\n---\n\n# zz-run\n");
+    put(join(a, "skills", "zz-run", "scripts", "run.sh"), "#!/bin/bash\necho STATE=DONE\n");
+    const cmds = {}, notes = [];
+    const pi = { registerCommand: (name, def) => { cmds[name] = def; }, sendMessage: () => {}, on: () => {} };
+    const probe = await probeEnvironment({}, PKG, process.env, a);
+    registerCommands(pi, PKG, () => ({ cfg: {}, probe, sourceFile: null, userConfig: {} }), a);
+    const ctx = { ui: { notify: (t, l) => notes.push({ t, l }), select: async () => undefined }, hasUI: true };
+    let err = null;
+    const known = probe.skills.some(s => s.skill === "zz-run");
+    try { await cmds["molagent:test"].handler("zz-run", ctx); } catch (e) { err = e; }
+    check("A251", "/molagent:test knows the skills of a user's pack: it tests the pack's skill on its SKILL.md and its own scripts, never 'Unknown skill'", () => {
+      assert(!err, `handler: ${err?.stack}`);
+      assert(known, `the probe does not list the pack's skill: ${probe.skills.map(s => s.skill).join(", ")}`);
+      assert(notes.length === 1 && !/Unknown skill/.test(notes[0].t) && notes[0].t.includes("zz-run (your pack my-field/zz-pack") && notes[0].t.includes("+ scripts/"), `notify: ${JSON.stringify(notes)}`);
+      return notes[0].t.split("\n")[0];
+    });
+  }
+
+  // ─── A252: init on a site whose scheduler is not SLURM ───
+  {
+    const FIX = await import(pathToFileURL(join(PKG, "test", "init", "check.mjs")).href);
+    const c = JSON.parse(read(join(PKG, "test", "init", "pbs-login", "case.json")));
+    const start = JSON.parse(c.start); start.profile.work = ["molecular-dynamics"];
+    const ui = (answers, asked) => ({
+      async select(title, options) { const p = options.find(o => /^Later/.test(o)) ?? options.find(o => /^Only the site folder/.test(o)) ?? options.find(o => /^I don't know/.test(o)) ?? options.find(o => /^Leave/.test(o)) ?? options[0]; asked.push({ method: "select", title, options }); return p; },
+      async input(title) { asked.push({ method: "input", title }); return ""; },
+      async confirm(title, message) { asked.push({ method: "confirm", title, message }); return true; },
+    });
+    let r = null, err = null;
+    try { r = await FIX.runCase({ ...c, start: JSON.stringify(start, null, 2) + "\n", answers: [] }, { loadConfig, pkg: PKG, ui }); } catch (e) { err = e; }
+    const text = (r?.messages ?? []).map(m => m.text).join("\n");
+    const ready = /Skills ready \(\d+ of \d+ loaded\): ([^\n]*)\./.exec(text)?.[1] ?? "";
+    const waiting = /Skills waiting \(\d+\): ([^\n]*)/.exec(text)?.[1] ?? "";
+    check("A252", "init on a PBS login node (molagent sends jobs through SLURM only): a skill that requires a program that runs only in a job (lammps-run: lammps) is not shown as ready but as waiting for SLURM; the skills without such a program stay ready", () => {
+      assert(!err, `init: ${err?.stack}`);
+      assert(text.includes("molagent sends jobs through SLURM only"), "the PBS note is missing");
+      assert(!/\blammps-run\b/.test(ready) && /lammps-run \(needs [^)]*SLURM: lammps runs only in a job/.test(waiting), `ready: ${ready} / waiting: ${waiting}`);
+      assert(/\bmerge-data\b/.test(ready), `ready: ${ready}`);
+      return `waiting: ${waiting.slice(0, 160)}`;
+    });
+  }
+
+  rmSync(T, { recursive: true, force: true });
+}

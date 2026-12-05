@@ -80,6 +80,8 @@ const FORMAT = {
   internet: ["checked", "source"],
   timing: ["seconds", "commands", "slowest"],
 };
+// the partition and qos names of the recorded login node, read from its names.json (no site name in this file)
+const RN = JSON.parse(readFileSync(join(FIX, "puma-login", "names.json"), "utf8"));
 const fixtures = existsSync(FIX) ? readdirSync(FIX).filter(n => existsSync(join(FIX, n, "record", "index.json"))).sort() : [];
 const tmp = mkdtempSync(join(tmpdir(), "molagent-probe-"));
 let live = null;
@@ -125,7 +127,7 @@ try {
                    ["the user id", `user-${userInfo().uid}.slice`], ["the user id", `/run/user/${userInfo().uid}`]];
     const sl = live?.facts?.scheduler?.slurm;
     const partitions = new Set((sl?.partitions ?? []).map(p => p.name));
-    // an account named as a partition (puma's windfall) is a site fact, not the user's
+    // an account named as a partition (a site-wide account of the record) is a site fact, not the user's
     const accounts = new Set([...(sl?.associations ?? []).map(a => a.account), sl?.default_account].filter(Boolean));
     for (const a of accounts) if (!partitions.has(a)) names.push(["an account name", a]);
     let files = 0;
@@ -145,7 +147,7 @@ try {
     const rec = join(tmp, "strict");
     cpSync(join(FIX, "puma-login", "record"), rec, { recursive: true });
     writeFileSync(join(rec, "sinfo_nodes.out"), "standard|96|515765+|(null)|207\n");
-    writeFileSync(join(rec, "sacctmgr_qos.out"), "part_qos_standard|ten days|||\n");
+    writeFileSync(join(rec, "sacctmgr_qos.out"), `${RN.qos.part}|ten days|||\n`);
     const f = probeJson(["--replay", rec]).facts;
     const parts = f.scheduler.slurm.partitions;
     assert(parts.length > 0 && parts.every(p => p.node_groups === null), "node groups were read from a '515765+' memory");
@@ -153,7 +155,7 @@ try {
     const errs = f.errors.map(e => e.fact);
     assert(errs.includes("scheduler.slurm.partitions") && errs.includes("scheduler.slurm.qos"), `errors: ${errs.join(", ")}`);
   });
-  check("probe-6", "(A191) the association query asks DefaultQOS: each association has default_qos, the named one or null when empty; a line with 4 fields is refused, never read; the puma records give account1's default qos in high_priority", () => {
+  check("probe-6", "(A191) the association query asks DefaultQOS: each association has default_qos, the named one or null when empty; a line with 4 fields is refused, never read; the recorded login and compute nodes give account1's default qos in the record's priority partition", () => {
     const code = [
       "import json, sys", `sys.path.insert(0, ${JSON.stringify(join(PKG, "lib"))})`, "import probe",
       "good = probe.parse_assoc('c|a1|p1|q1,q2|q2\\nc|a1|p2|q1|\\n')",
@@ -169,10 +171,10 @@ try {
     assert(cmd.endsWith("format=Cluster,Account,Partition,QOS,DefaultQOS"), `the recorded query: ${cmd}`);
     for (const n of ["puma-login", "puma-compute"]) {
       const a = probeJson(["--replay", join(FIX, n, "record")]).facts.scheduler.slurm.associations;
-      const hp = a.find(x => x.account === "account1" && x.partition === "high_priority");
-      assert(a.every(x => "default_qos" in x) && hp?.default_qos === "part_qos_standard", `${n}: ${JSON.stringify(hp)}`);
+      const hp = a.find(x => x.account === "account1" && x.partition === RN.partition.high);
+      assert(a.every(x => "default_qos" in x) && hp?.default_qos === RN.qos.part, `${n}: ${JSON.stringify(hp)}`);
     }
-    return "default q2 and null read; the 4-field line refused; both puma records: account1 in high_priority, default part_qos_standard";
+    return `default q2 and null read; the 4-field line refused; both records: account1 in ${RN.partition.high}, default ${RN.qos.part}`;
   });
 } finally {
   rmSync(tmp, { recursive: true, force: true });

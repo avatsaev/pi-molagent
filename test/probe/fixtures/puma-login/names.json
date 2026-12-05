@@ -1,0 +1,5 @@
+{
+  "about": "The partition and qos names of this record that the checks of test/acceptance.mjs and test/probe/check.mjs use; each is read from here and checked against expected.json, so the checks name none of them.",
+  "partition": { "high": "high_priority", "gpu": "gpu_standard", "gpu_high": "gpu_high_priority" },
+  "qos": { "part": "part_qos_standard", "qual": "qual_qos_account1", "user": "user_qos_account1" }
+}

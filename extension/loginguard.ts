@@ -11,7 +11,7 @@
  * inside the file went through unseen, and `sbatch --wrap "python3 -c 'import
  * numpy'"`, which runs on a compute node, was stopped.
  *
- * What the site already does (measured on the puma login node junonia):
+ * What a site may already do (measured on a SLURM login node):
  * every user's processes share one cgroup capped at 0.5 core and 2 GB, and each
  * process gets 2 h of CPU. Other users are protected from us by that. What an
  * agent can still hurt is the user's own pi sessions, which live in the same
