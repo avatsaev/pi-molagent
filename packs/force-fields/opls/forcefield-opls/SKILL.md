@@ -143,5 +143,6 @@ The plan prints its route and the reason: WHOLE, STANDIN, FRAGMENTED, REUSE, or 
 | torsion parameters fitted to DFT scans | dihedral-fit-pipeline |
 | an `<outdir>` on node-local storage or with a space in its path | a folder on shared storage |
 | a molecule of at most 170 atoms whose whole LigParGen run produces nothing: the run ends `STATE=FAILED` | `plan` again with `--force-fragment --max-fragment-atoms <n>`, `<n>` below its atom count |
+| `ERROR in atom order!!!` in the LigParGen log | the atom-order patch of `$MOLAGENT_PKG_ROOT/tools/ligpargen.md` (Usual failures), after the user's yes; then the same run again |
 | a `.mol2` whose atom types are not SYBYL types (such as LigParGen's `CHL2_C11`): `plan` exits 3 | a pdb, xyz or sdf of the molecule, through `prep` (step 2) |
 | harmonic equal to cvff away from the flat geometry: E_harmonic/E_cvff = (δ/sin δ)², 1 % at δ = 9.9° out of plane, 10 % at 30.5°, other potentials beyond 90° | cvff |
