@@ -5252,7 +5252,7 @@ try { await (await import("./feedback/p6b.mjs")).run({ check, assert, PKG, MIRRO
   });
 
   const ALLF = (() => { const out = []; const walk = d => { for (const e of readdirSync(d, { withFileTypes: true })) {
-    if (e.name === "node_modules" || e.name === ".git") continue; const p = join(d, e.name);
+    if (e.name === "node_modules" || e.name === ".git" || e.name === "__pycache__") continue; const p = join(d, e.name);
     if (e.isDirectory()) walk(p); else if (e.isFile()) out.push(p); } }; walk(PKG); return out; })();
   const namedTO = ALLF.filter(f => !/\.(png|jpe?g|gif|sif)$/.test(f) && readFileSync(f, "latin1").includes(TO)).map(f => f.slice(PKG.length + 1));
   check("A211", `${TO} is not shipped: no skill folder, no test folder, the skills count it nowhere, and no file of the package names it but FIXES.md (its fix row, a record) and CHANGELOG.md (its removal)`, () => {
