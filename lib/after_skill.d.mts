@@ -4,6 +4,7 @@ export const COMMENT: (skill: string) => string;
 export const OPTIONS: string[];
 export const ASK_KEY: string;
 export const ASKED_ENTRY: string;
+export const ASK_TIMEOUT_MS: number;
 export const NOT_ASKED: Set<string>;
 export interface Judged { skill: string; kind: "done" | "job" | "none"; jobs: string[]; why: string }
 export function scriptsRun(cmd: string, names: readonly string[]): string[];

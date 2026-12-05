@@ -244,7 +244,7 @@ const SharingSchema = Type.Object(
 // The question after a skill's work (extension/afterskill.ts)
 const FeedbackSchema = Type.Object(
   {
-    ask: Type.Optional(Type.Boolean({ default: true, description: "Ask after a skill's work whether it did what you needed (Yes, No, Skip, Stop asking); false after Stop asking" })),
+    ask: Type.Optional(Type.Boolean({ default: true, description: "Ask after a skill's work whether it did what you needed (Yes, No, Skip, Stop asking); false after Stop asking; read from the user's file only" })),
   },
   { additionalProperties: false },
 );
@@ -460,8 +460,8 @@ export function mergeLayers(layers: Layer[]): { config: Record<string, unknown>;
   return { config, sources };
 }
 
-/** Keys only the user's file may set (P2): the answers of /molagent:onboarding. */
-export const USER_ONLY_KEYS = ["profile", "sharing"] as const;
+/** Keys only the user's file may set: the answers of /molagent:onboarding (P2) and of the question after a skill's work. */
+export const USER_ONLY_KEYS = ["profile", "sharing", "feedback"] as const;
 
 export interface LoadResult {
   config: MolagentConfig;
@@ -658,7 +658,7 @@ export async function loadConfig(cwd: string, agentDir: string): Promise<LoadRes
     if (layer === "project") {
       const own = USER_ONLY_KEYS.filter(k => k in config);
       if (own.length) {
-        warnings.push(`${path}: ${own.join(" and ")} ${own.length > 1 ? "are" : "is"} read from the user's file only (${userFile}); ignored here.`);
+        warnings.push(`${path}: ${own.length > 1 ? `${own.slice(0, -1).join(", ")} and ${own[own.length - 1]}` : own[0]} ${own.length > 1 ? "are" : "is"} read from the user's file only (${userFile}); ignored here.`);
         config = Object.fromEntries(Object.entries(config).filter(([k]) => !(USER_ONLY_KEYS as readonly string[]).includes(k)));
       }
     }

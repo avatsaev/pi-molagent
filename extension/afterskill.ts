@@ -2,8 +2,9 @@
  * molagent — afterskill.ts
  *
  * The question after a skill's work: "Did <skill> do what you needed?" Yes, No, Skip, Stop asking; after Yes or No
- * one input for an optional comment. Yes keeps a "worked" line in the user's log, No opens a problem with the comment
- * that the model then completes, Skip keeps nothing, Stop asking writes feedback.ask = false (init's one-key writer,
+ * one input for an optional comment, each waiting at most ASK_TIMEOUT_MS (then Skip, or no comment). Yes keeps a "worked"
+ * line in the user's log, No opens a problem with the comment that the model completes with the user's next prompt
+ * (deliverAs nextTurn: no run of its own), Skip keeps nothing, Stop asking writes feedback.ask = false (init's one-key writer,
  * with its backup and init.json record). lib/after_skill.mjs decides when a skill's work counts.
  *
  *   tool_result          a bash result that ran a skill's script: done (a result), a job (waits for the job watch),
@@ -24,12 +25,13 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { loadConfig, userConfigPath } from "./config.js";
 import { listSkills } from "../lib/skills_view.mjs";
 import { writeConfigValue } from "../lib/init.mjs";
-import { ASKED_ENTRY, ASK_KEY, COMMENT, OPTIONS, QUESTION, completeMessage, createTracker, endedJobs, judge, keepAnswer } from "../lib/after_skill.mjs";
+import { ASKED_ENTRY, ASK_KEY, ASK_TIMEOUT_MS, COMMENT, OPTIONS, QUESTION, completeMessage, createTracker, endedJobs, judge, keepAnswer } from "../lib/after_skill.mjs";
 
 const textOf = (c: any): string =>
   typeof c === "string" ? c : Array.isArray(c) ? c.map((x: any) => (x?.type === "text" ? String(x.text ?? "") : "")).join("\n") : "";
 
-export function registerAfterSkill(pi: ExtensionAPI, pkgRoot: string, agentDir: string): void {
+export function registerAfterSkill(pi: ExtensionAPI, pkgRoot: string, agentDir: string, opts: { timeoutMs?: number } = {}): void {
+  const timeout = opts.timeoutMs ?? ASK_TIMEOUT_MS;
   let tracker = createTracker();
   let names: string[] = [];
   const started = new Map<string, number>();
@@ -91,11 +93,11 @@ export function registerAfterSkill(pi: ExtensionAPI, pkgRoot: string, agentDir: 
         if (others > 0) break;
         tracker.markAsked(skill);
         const q = QUESTION(skill);
-        const pick = (await dialog(q, () => ctx.ui.select(q, OPTIONS))) ?? "Skip";
+        const pick = (await dialog(q, () => ctx.ui.select(q, OPTIONS, { timeout }))) ?? "Skip";
         let comment = "";
         if (pick === "Yes" || pick === "No") {
           const t = COMMENT(skill);
-          comment = String((await dialog(t, () => ctx.ui.input(t, ""))) ?? "");
+          comment = String((await dialog(t, () => ctx.ui.input(t, "", { timeout }))) ?? "");
         }
         try { pi.appendEntry(ASKED_ENTRY, { skill, answer: pick }); } catch { /* no session file */ }
         if (pick === "Stop asking") {
@@ -117,8 +119,8 @@ export function registerAfterSkill(pi: ExtensionAPI, pkgRoot: string, agentDir: 
           continue;
         }
         if (pick === "Yes") { ctx.ui.notify(`molagent: kept: ${skill} did what you needed (${k.file}).`, "info"); continue; }
-        ctx.ui.notify(`molagent: logged: ${skill} did not do what you needed (${k.id}).`, "info");
-        pi.sendMessage({ customType: "molagent-feedback", content: completeMessage(skill, k), display: true }, { triggerTurn: true });
+        ctx.ui.notify(`molagent: logged: ${skill} did not do what you needed (${k.id}); the model completes it with your next message.`, "info");
+        pi.sendMessage({ customType: "molagent-feedback", content: completeMessage(skill, k), display: true }, { deliverAs: "nextTurn" });
       }
     } catch (err: any) {
       try { ctx.ui.notify(`molagent: the question after ${due.join(", ")} failed (${err?.message ?? err}).`, "warning"); } catch { /* no UI */ }

@@ -203,20 +203,30 @@ export async function run({ check, assert, PKG, MIRROR, renderDoctorReport = nul
   const w157 = await INIT.writeConfigValue({ agentDir: a157, file: f157, key: AS.ASK_KEY, value: false, question: AS.QUESTION("alpha"), answer: "Stop asking", by: "user",
                                              confirm: async () => true });
   const again157 = await INIT.writeConfigValue({ agentDir: a157, file: f157, key: AS.ASK_KEY, value: false, question: "q", answer: "a", by: "user", confirm: async () => true });
-  const lc157 = await (await import(join(MIRROR, "config.mts"))).loadConfig(join(T, "a157"), a157);
-  check("A157", "Stop asking: feedback.ask = false through writeConfigValue (backup, the text kept, init.json source kind user); the schema knows the key; doctor shows it", () => {
+  const CFGM = await import(join(MIRROR, "config.mts"));
+  const lc157 = await CFGM.loadConfig(join(T, "a157"), a157);
+  // feedback is read from the user's file only: a project file's feedback.ask is ignored, with the warning of profile and sharing
+  const prj157 = join(T, "a157", "prj"); write(join(prj157, "molagent.json"), '{"feedback": {"ask": true}, "sharing": {"feedback": true}}\n');
+  const lp157 = await CFGM.loadConfig(prj157, a157);
+  const pf157 = join(T, "a157b", "prj"); const a157b = ag("a157b"); write(join(pf157, "molagent.json"), '{"feedback": {"ask": false}}\n');
+  const lq157 = await CFGM.loadConfig(pf157, a157b);
+  check("A157", "Stop asking: feedback.ask = false through writeConfigValue (backup, the text kept, init.json source kind user); the schema knows the key; doctor shows it; a project file's feedback is ignored with the user-only warning", () => {
     const r = w157, file = f157, a = a157;
     const j = JSON.parse(read(file)), rec = JSON.parse(read(join(a, "molagent", "init.json")));
     const src = rec.files[file].keys["feedback.ask"].source;
     assert(r.status === "written" && j.feedback.ask === false && j.cluster.name === "x" && r.backup && read(r.backup) === '{\n  "cluster": {"name": "x"}\n}\n', `written: ${JSON.stringify(r)} ${read(file)}`);
     assert(src.kind === "user" && src.answer === "Stop asking" && /molagent's own dialog/.test(src.given_by), `source: ${JSON.stringify(src)}`);
     assert(again157.status === "unchanged" && lc157.config.feedback.ask === false && !lc157.warnings.some(w => /feedback/.test(w)), `again: ${again157.status} ${lc157.warnings}`);
+    const pw = lp157.warnings.filter(w => w.includes(join(prj157, "molagent.json")) && /sharing and feedback are read from the user's file only/.test(w));
+    const qw = lq157.warnings.filter(w => w.includes(join(pf157, "molagent.json")) && /: feedback is read from the user's file only/.test(w));
+    assert(lp157.config.feedback.ask === false && pw.length === 1 && lq157.config.feedback?.ask !== false && qw.length === 1,
+           `project file: ${JSON.stringify(lp157.config.feedback)} ${lp157.warnings} / ${JSON.stringify(lq157.config.feedback)} ${lq157.warnings}`);
     if (renderDoctorReport) {
       const probe = { tools: [], skills: [], skillsProblems: [], slurmAvailable: false, jobsElsewhere: false, agentsmdPath: null };
       const on = renderDoctorReport({}, probe, null, P, {}, a), off = renderDoctorReport({ feedback: { ask: false } }, probe, null, P, {}, a);
       assert(on.includes("**Question after a skill's work:** on (feedback.ask)") && off.includes("**Question after a skill's work:** off (feedback.ask is false"), "doctor");
     }
-    return `written with backup ${r.backup.split("/").pop()}; init.json source kind user`;
+    return `written with backup ${r.backup.split("/").pop()}; init.json source kind user; a project file's feedback.ask ignored with one warning`;
   });
 
   // ─── A158, A159: the extension module, driven as pi drives it ───────────────
@@ -230,8 +240,8 @@ export async function run({ check, assert, PKG, MIRROR, renderDoctorReport = nul
     const dialogs = [], notes = [];
     return { dialogs, notes, cwd, mode, hasUI: mode === "rpc" || mode === "tui", model: { id: "stand-in" },
              sessionManager: { getBranch: () => pi.entries },
-             ui: { select: async (t, o) => { dialogs.push({ t, o }); return answers.shift(); },
-                   input: async t => { dialogs.push({ t }); return answers.shift(); }, notify: m => notes.push(m) } };
+             ui: { select: async (t, o, op) => { dialogs.push({ t, o, op }); return answers.shift(); },
+                   input: async (t, _p, op) => { dialogs.push({ t, op }); return answers.shift(); }, notify: m => notes.push(m) } };
   };
   let callN = 0;
   const bash = async (pi, ctx, command, output, isError = false) => {
@@ -244,7 +254,7 @@ export async function run({ check, assert, PKG, MIRROR, renderDoctorReport = nul
   const cases = {};
   {
     // one agent folder per case; the cases as in the pi runs, without pi
-    const mk = name => { const a = ag(`a158-${name}`); const pi = fakePi(); registerAfterSkill(pi, P, a); return { a, pi }; };
+    const mk = (name, opts) => { const a = ag(`a158-${name}`); const pi = fakePi(); registerAfterSkill(pi, P, a, opts); return { a, pi }; };
     let c = mk("once"); let x = ctxOf(c.pi, ["Yes", "looks right"]);
     await c.pi.emit("session_start", {}, x);
     await bash(c.pi, x, run("alpha"), "STATE=DONE"); await settle(c.pi, x);
@@ -288,6 +298,19 @@ export async function run({ check, assert, PKG, MIRROR, renderDoctorReport = nul
     await c.pi.emit("session_start", {}, x); c.pi.entries.length = 0;
     await bash(c.pi, x, run("beta"), "STATE=DONE"); await settle(c.pi, x);
     cases.stop = { x, a: c.a };
+    // a dialog nobody answers: pi resolves it undefined after the timeout (rpc-mode.js, the terminal's countdown); a short one here
+    const late = x => { const at = Date.now(); x.waited = [];
+      const wait = (op, d) => new Promise(res => { x.dialogs.push(d); setTimeout(() => { x.waited.push(Date.now() - at); res(undefined); }, op?.timeout ?? 60000); });
+      x.ui.select = (t, o, op) => wait(op, { t, o, op }); x.ui.input = (t, _p, op) => wait(op, { t, op }); };
+    c = mk("timeout", { timeoutMs: 150 }); x = ctxOf(c.pi, []); late(x);
+    await c.pi.emit("session_start", {}, x);
+    await bash(c.pi, x, run("alpha"), "STATE=DONE"); await settle(c.pi, x);
+    cases.timeout = { x, a: c.a, entries: c.pi.entries };
+    c = mk("timeout-input", { timeoutMs: 150 }); x = ctxOf(c.pi, []); late(x);
+    x.ui.select = async (t, o, op) => { x.dialogs.push({ t, o, op }); return "Yes"; };
+    await c.pi.emit("session_start", {}, x);
+    await bash(c.pi, x, run("alpha"), "STATE=DONE"); await settle(c.pi, x);
+    cases.timeoutInput = { x, a: c.a };
     // A159: a reload in the same session: the asked skill is read back from the session's entries
     c = mk("reload"); x = ctxOf(c.pi, ["Skip", "Yes", ""]);
     await c.pi.emit("session_start", {}, x);
@@ -299,7 +322,7 @@ export async function run({ check, assert, PKG, MIRROR, renderDoctorReport = nul
     cases.reload = { x, x2, entries: pi2.entries };
   }
   const titles = x => x.dialogs.map(d => d.t);
-  check("A158", "the extension at agent_settled: asked once per skill per task, one question per skill, after a job only when its end is reported, never for a SKILL.md read, in print mode, while another dialog is open or after a stopped run; Escape is Skip; Yes and No keep their records, No asks the model to complete; Stop asking writes the key and no question comes after", () => {
+  check("A158", "the extension at agent_settled: asked once per skill per task, one question per skill, after a job only when its end is reported, never for a SKILL.md read, in print mode, while another dialog is open or after a stopped run; Escape or a timeout (300 s) is Skip, at the input no comment; Yes and No keep their records, No asks the model to complete with the next prompt and starts no turn; Stop asking writes the key and no question comes after", () => {
     const Q = AS.QUESTION, C = AS.COMMENT;
     const o = cases.once;
     assert(titles(o.x).join("|") === `${Q("alpha")}|${C("alpha")}` && o.x.dialogs[0].o.join() === "Yes,No,Skip,Stop asking" && worked(o.a).length === 1 &&
@@ -308,7 +331,7 @@ export async function run({ check, assert, PKG, MIRROR, renderDoctorReport = nul
     assert(titles(t.x).join("|") === `${Q("alpha")}|${C("alpha")}|${Q("beta")}` && worked(t.a).length === 1 && !worked(t.a, "beta").length, `two: ${titles(t.x)}`);
     const j = cases.job;
     assert(cases.jobBefore === 0 && titles(j.x).join("|") === `${Q("alpha")}|${C("alpha")}` && opens(j.a).length === 1 &&
-           /^problem: the job's output is empty$/m.test(opens(j.a)[0]) && j.pi.sent.length === 1 && j.pi.sent[0].o.triggerTurn === true &&
+           /^problem: the job's output is empty$/m.test(opens(j.a)[0]) && j.pi.sent.length === 1 && j.pi.sent[0].o.deliverAs === "nextTurn" && !j.pi.sent[0].o.triggerTurn &&
            j.pi.sent[0].m.customType === "molagent-feedback" && /complete \S+ --type <type>/.test(j.pi.sent[0].m.content), `job: ${cases.jobBefore} ${titles(j.x)} ${JSON.stringify(j.pi.sent)}`);
     assert(!cases.read.x.dialogs.length && !cases.print.x.dialogs.length && !existsSync(log(cases.print.a)), "a question for a SKILL.md read or in print mode");
     const ot = cases.other;
@@ -317,7 +340,13 @@ export async function run({ check, assert, PKG, MIRROR, renderDoctorReport = nul
     const sj = JSON.parse(read(join(s.a, "molagent.json")));
     assert(titles(s.x).join("|") === Q("alpha") && sj.feedback?.ask === false && s.x.notes.some(n => /no more questions after a skill's work: feedback\.ask is false/.test(n)) &&
            !existsSync(log(s.a)), `stop: ${titles(s.x)} ${JSON.stringify(sj)} ${s.x.notes}`);
-    return "once 2 dialogs; two skills 3; job 0 then 2 and a triggered message; read 0; print 0; other dialog 0, stopped run 0, then Escape 1; stop 1 then 0";
+    assert(o.x.dialogs.every(d => d.op?.timeout === AS.ASK_TIMEOUT_MS) && AS.ASK_TIMEOUT_MS === 300000, `the default timeout: ${JSON.stringify(o.x.dialogs.map(d => d.op))}`);
+    const tm = cases.timeout, ti = cases.timeoutInput;
+    assert(titles(tm.x).join("|") === Q("alpha") && tm.x.dialogs[0].op.timeout === 150 && tm.x.waited.length === 1 && !existsSync(log(tm.a)) &&
+           tm.entries.map(e => `${e.data.skill}:${e.data.answer}`).join() === "alpha:Skip", `timeout at the select: ${titles(tm.x)} ${JSON.stringify(tm.entries)}`);
+    assert(titles(ti.x).join("|") === `${Q("alpha")}|${C("alpha")}` && ti.x.waited.length === 1 && worked(ti.a).length === 1 && worked(ti.a)[0].endsWith(" | -"),
+           `timeout at the input: ${titles(ti.x)} ${worked(ti.a)}`);
+    return "once 2 dialogs (timeout 300 s each); two skills 3; job 0 then 2 and a message for the next prompt (no turn); read 0; print 0; other dialog 0, stopped run 0, then Escape 1; stop 1 then 0; the select timed out: Skip, nothing kept; the input timed out: a worked line with no comment";
   });
   check("A159", "a reload in the same task: the skills asked are read back from the session's entries (molagent-asked), so a skill is not asked twice; the others are", () => {
     const r = cases.reload;
