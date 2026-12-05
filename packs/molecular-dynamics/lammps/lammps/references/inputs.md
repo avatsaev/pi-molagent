@@ -57,6 +57,7 @@ special_bonds    lj/coul 0.0 0.0 0.5
 6. A variable of more than one letter is written `${name}`: `$xx` reads the variable `x` followed by the letter x (`Commands_parse.html`).
 7. With a reference input of the same kind, compare the two line by line (`diff`) and explain every difference.
 8. Per-molecule radius of gyration is `compute gyration/chunk` on a `compute chunk/atom molecule`.
+9. `fix restrain dihedral` holds the angle at the typed value + 180 on lammps/7Feb2024 and lammps/22Jul2025 (measured with `compute dihedral/local`), not at the typed value as `fix_restrain.html` says. To hold angle A, type `((A + 360) mod 360) - 180`: A = 60 gives -120.
 
 ## Computes per molecule and per dihedral
 
