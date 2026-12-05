@@ -5124,9 +5124,9 @@ try { await (await import("./feedback/p6b.mjs")).run({ check, assert, PKG, MIRRO
   const cut = t => t.split("\n## Find")[0] + "\n";
   makePack(agF, "f1", "p1", {
     constructor: toolMd("constructor"), LAMMPS: toolMd("LAMMPS"), "zz.lammps": toolMd("zz.lammps", { key: "binaries.zz.lammps" }), "zz-badfmt": cut(toolMd("zz-badfmt")),
-    vasp: toolMd("vasp", { key: "binaries.vasp" }), xtune: toolMd("xtune"), "zz-shell": toolMd("zz-shell").replace("check: {exe} --version", "check: {exe} --version; pip install x"),
+    vasp: toolMd("vasp", { key: "binaries.vasp" }), "gaussian-root": toolMd("gaussian-root"), "zz-shell": toolMd("zz-shell").replace("check: {exe} --version", "check: {exe} --version; pip install x"),
     "zz-sub": toolMd("zz-sub").replace("check: {exe} --version", "check: {exe} $(id)"), "zz-good": toolMd("zz-good") }, {});
-  const refusedF = ["constructor", "LAMMPS", "zz.lammps", "zz-badfmt", "vasp", "xtune", "zz-shell", "zz-sub"];
+  const refusedF = ["constructor", "LAMMPS", "zz.lammps", "zz-badfmt", "vasp", "gaussian-root", "zz-shell", "zz-sub"];
   const probsF = TL.checkUserTools(PKG, agF), usedF = TL.listTools(PKG, agF).filter(t => t.user_pack).map(t => t.id), keysF = TL.userConfigKeys(PKG, agF).binaries ?? [];
   const base0 = await ST7.toolStates(PKG, { binaries: { lammps: "/nonexistent/lmp" } }, { env: { PATH: "/nonexistent", HOME: T7 }, elsewhere: false });
   const ready0 = ST7.skillStates(SV7.scanSkills(PKG).skills, base0).filter(s => s.state === "ready").length;
@@ -5150,7 +5150,7 @@ try { await (await import("./feedback/p6b.mjs")).run({ check, assert, PKG, MIRRO
   const prH1 = await probeEnvironment({}, PKG, { PATH: "/nonexistent", HOME: T7 }, agH1);
   const prH2 = await probeEnvironment({ binaries: { zz_half: "/x" } }, PKG, { PATH: "/nonexistent", HOME: T7 }, agH2);
   const docH2 = String(renderDoctorReport({}, prH2, null, PKG, {}, agH2, null));
-  check("A177", "a user's tools file is refused, and named, when it is not in the format, its id is unsafe (constructor, a dot, capitals) or its keys are the package's (vasp, xtune), or its check is more than {exe} and plain arguments; a pack that cannot be read is left out and named, never emptying the package's programs; a pack without its tools gives a blocked entry skill (no tools file), a folder without pack.json is no pack and the doctor says why its keys are unknown", () => {
+  check("A177", "a user's tools file is refused, and named, when it is not in the format, its id is unsafe (constructor, a dot, capitals) or its keys are the package's (vasp, gaussian-root), or its check is more than {exe} and plain arguments; a pack that cannot be read is left out and named, never emptying the package's programs; a pack without its tools gives a blocked entry skill (no tools file), a folder without pack.json is no pack and the doctor says why its keys are unknown", () => {
     for (const id of refusedF) {
       assert(!usedF.includes(id) && probsF.some(l => l.includes(`/tools/${id}.md: refused:`)), `${id}: used ${usedF}; ${probsF.filter(l => l.includes(id)).join(" | ") || "not named"}`);
       assert(!keysF.some(k => k.startsWith(id.replace(/-/g, "_"))), `${id}: keys ${keysF}`);
@@ -5222,6 +5222,71 @@ try { await (await import("./feedback/p6b.mjs")).run({ check, assert, PKG, MIRRO
     assert(l4.code === 0 && /JOB=990001/.test(l4.out) && /STATE=PASSED/.test(l4.out) && /VERSION=2\.0/.test(l4.out), l4.out);
     assert(callsSub.my.length === 1 && callsSub.my[0].endsWith("/check.sh") && !callsSub.my.some(c => /--wrap/.test(c)) && !callsSub.def.length, `after the yes: ${JSON.stringify(callsSub)}`);
     return `ASK_JOB (${/REQUEST=(.*)/.exec(l3.out)[1]}), CHECK_LINE={exe} --version, nothing submitted; --submit: one call "${callsSub.my[0].replace(T7, "<T>")}", no --wrap, the default sbatch never; PASSED, version 2.0`;
+  });
+
+  // A210-A212: the tuned-omega skill and its xtune key left the package; xtune is a program of the user's own pack
+  const TO = ["gaussian", "tuned", "omega"].join("-"), XK = ["binaries", "xtune"].join(".");
+  const xtuneMd = ["---", "id: xtune", "name: xtune", "kind: program", "licence: free", `config: ${XK}`, "commands: xtune_g16_python3.py",
+    "modules: none", "conda: none", "check: {exe} -h", "version: xtune version ([0-9][0-9.]*)", "runs: job", `exe: ${XK}:file`, "via: gaussian",
+    "path: no", "---", "", "## Find", "", `1. Config: \`${XK}\`, the path of xtune_g16_python3.py.`, "", "## Check", "", "`python {exe} -h`, in a job.", "",
+    "## Install", "", "molagent installs nothing.", "", "## Config", "", "| key | holds | example |", "|---|---|---|",
+    `| \`${XK}\` | the path of xtune_g16_python3.py | \`/path/to/xtune_g16_python3.py\` |`, ""].join("\n");
+  const agX = join(T7, "agentX"), agX0 = join(T7, "agentX0");
+  const xfile = put7(join(agX, "molagent", "packs", "quantum-chemistry", "tuned-omega", "bin", "xtune_g16_python3.py"), "print('xtune')\n", 0o755);
+  makePack(agX, "quantum-chemistry", "tuned-omega", { xtune: xtuneMd }, { [TO]: "" });
+  put7(join(agX, "molagent.json"), JSON.stringify({ binaries: { xtune: xfile, gaussian_module: "gaussian/g16" } }) + "\n");
+  put7(join(agX0, "molagent.json"), JSON.stringify({ binaries: { xtune: xfile, gaussian_module: "gaussian/g16" } }) + "\n");
+  const cXt = await loadConfig(agX, agX), cX0 = await loadConfig(agX0, agX0);
+  const stX = await ST7.toolStates(PKG, cXt.config, { env: { PATH: "/nonexistent", HOME: T7 }, elsewhere: false, agentDir: agX });
+  check("A210", "binaries.xtune is no key of the package (schema, lib/tools.mjs, lib/rules_check.py, docs/CONFIG.md, the example): with a user's pack whose tools/xtune.md names it, molagent.json takes it with no warning and the program is the pack's, found at its file; without the pack it is an unknown key", () => {
+    const shippedB = Object.keys(ConfigSchema.properties.binaries.properties);
+    assert(!shippedB.includes("xtune") && !TL.SHIPPED_BINARIES.includes("xtune"), `the package still has the key: ${shippedB} / ${TL.SHIPPED_BINARIES}`);
+    const named = ["lib/rules_check.py", "docs/CONFIG.md", "site/docs/CONFIG.md", "examples/molagent.json.example", "extension/config.ts"].filter(f => /\bxtune\b/.test(readFileSync(join(PKG, f), "utf8")));
+    assert(!named.length, `files that still name xtune: ${named}`);
+    assert(!cXt.warnings.length && cXt.config.binaries.xtune === xfile, `with the pack: ${cXt.warnings.join(" | ")}`);
+    assert(cX0.warnings.some(w => w.includes(`unknown key \`${XK}\``)), `without the pack: ${cX0.warnings.join(" | ")}`);
+    assert(!TL.checkUserTools(PKG, agX).length, TL.checkUserTools(PKG, agX).join(" | "));
+    const x = stX.find(t => t.id === "xtune");
+    assert(x?.user_pack === "quantum-chemistry/tuned-omega" && x.state === "found" && x.path === xfile && x.source === XK, `xtune: ${JSON.stringify(x)}`);
+    return `with the pack: no warning, xtune ${x.state} (${x.source}), from ${x.user_pack}; without: ${cX0.warnings.find(w => w.includes(XK)).split(": ").slice(1).join(": ").split(" — ")[0]}`;
+  });
+
+  const ALLF = (() => { const out = []; const walk = d => { for (const e of readdirSync(d, { withFileTypes: true })) {
+    if (e.name === "node_modules" || e.name === ".git") continue; const p = join(d, e.name);
+    if (e.isDirectory()) walk(p); else if (e.isFile()) out.push(p); } }; walk(PKG); return out; })();
+  const namedTO = ALLF.filter(f => !/\.(png|jpe?g|gif|sif)$/.test(f) && readFileSync(f, "latin1").includes(TO)).map(f => f.slice(PKG.length + 1));
+  check("A211", `${TO} is not shipped: no skill folder, no test folder, the skills count it nowhere, and no file of the package names it but FIXES.md (its fix row, a record) and CHANGELOG.md (its removal)`, () => {
+    assert(!inPacks(TO).length && !existsSync(join(PKG, "test", "skills", TO)) && !skillNames().includes(TO), `still there: ${inPacks(TO)}`);
+    assert(JSON.stringify(namedTO.sort()) === JSON.stringify(["CHANGELOG.md", "FIXES.md"]), `named in: ${namedTO.join(", ")}`);
+    const fx = readFileSync(join(PKG, "FIXES.md"), "utf8").split("\n").filter(l => l.includes(`| ${TO} |`));
+    assert(fx.length === 1 && fx[0].startsWith("| F-20261202-04da |"), `FIXES.md rows: ${fx.length}`);
+    return `${ALLF.length} files, ${skillNames().length} skills; named only in ${namedTO.join(", ")}; its FIXES.md row stays`;
+  });
+
+  // the sweep over a problem log with an open problem of the skill the package no longer ships, with and without the
+  // view of an agent folder whose pack has the skill
+  const FB = join(T7, "fb"), SFP = join(skillDir("skill-feedback"), "scripts", "skill_feedback.py");
+  const rid = "20261202-509126-29d6";
+  put7(join(FB, TO, "open", `${rid}.md`), ["id: " + rid, `skill: ${TO}`, "type: bug", "found: use", "status: open", "seen: 1", "first: 2026-12-01 10:00",
+    "last: 2026-12-01 10:00", "user: someone", "model: m", "version: ", "project: ", "command: ", "error: ", "problem: the TDDFT command named a missing script",
+    "fix: ", "fixed_by: ", "closed: ", "proof: ", ""].join("\n"));
+  const envF = { ...process.env, MOLAGENT_FEEDBACK_DIR: FB, MOLAGENT_PKG_ROOT: PKG }; delete envF.MOLAGENT_SKILLS;
+  const sf = (args, env = envF) => { const r = spawnSync("python3", ["-B", SFP, ...args], { encoding: "utf8", env, timeout: 60000 }); return { code: r.status, out: (r.stdout ?? "") + (r.stderr ?? "") }; };
+  const chk0 = sf(["check", "--package", PKG]);
+  const sw = sf(["sweep", "--package", PKG]);
+  const viewX = join(T7, "viewX");
+  await SV7.loadPiParser();
+  SV7.buildView(viewX, PKG, agX);
+  const chkV = sf(["check", "--package", PKG], { ...envF, MOLAGENT_SKILLS: viewX });
+  const scX = SV7.scanSkills(PKG, agX);
+  check("A212", `the problem log keeps working with a problem of ${TO}, which the package no longer ships: the sweep closes it by its FIXES.md row; check names its folder as a skill not in the package, and no longer does once the session's view holds the skill from the user's pack (listed with user_pack, no collision)`, () => {
+    assert(sw.code === 0 && sw.out.includes(`CLOSED ${rid} | ${TO} | fixed by F-20261202-04da in the installed package`), `sweep: exit ${sw.code} ${sw.out}`);
+    assert(existsSync(join(FB, TO, "done", `${rid}.md`)) && !existsSync(join(FB, TO, "open", `${rid}.md`)), "the record did not move to done/");
+    assert(chk0.out.includes(`STALE ${TO}: folder of a skill that is not in`), `check without the view: ${chk0.out}`);
+    const s = scX.skills.find(x => x.name === TO);
+    assert(s?.user_pack === "quantum-chemistry/tuned-omega" && s.dir === join(agX, "skills", TO) && !scX.problems.length, `scan: ${JSON.stringify(s)} ${scX.problems}`);
+    assert(realpathSync(join(viewX, TO)) === realpathSync(join(agX, "skills", TO)) && !chkV.out.includes(`STALE ${TO}`), `check with the view: ${chkV.out}`);
+    return `sweep: ${sw.out.trim().split("\n").find(l => l.startsWith("CLOSED"))}; check without the view: STALE (a skill not in the package); with it: ${chkV.out.trim().split("\n").pop()}`;
   });
 
   rmSync(T7, { recursive: true, force: true });

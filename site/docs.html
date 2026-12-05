@@ -125,11 +125,11 @@ Gaussian DFT** — with the discipline of a careful computational chemist baked 
 
 It bundles three things:
 
-1. **26 skills** across two independent skillsets — self-contained `SKILL.md` directories
+1. **25 skills** across two independent skillsets — self-contained `SKILL.md` directories
    the agent loads on demand:
    - **OPLS-AA / LAMMPS** (12 skills): force-field parameterization, polymer building,
      solvent packing, DFT charges, dihedral fitting, plotting standards.
-   - **Quantum / Gaussian** (14 skills): full DFT / TDDFT input-build + output-parse
+   - **Quantum / Gaussian** (13 skills): full DFT / TDDFT input-build + output-parse
      lifecycle. See the [Quantum skillset reference](#quantum).
 
    The two skillsets share no code or config — use one, both, or extend either independently.
@@ -271,12 +271,12 @@ Done. The agent is now equipped with the full molagent skill set.
 <script id="doc-skills-ref" type="text/markdown">
 # Skills reference
 
-pi-molagent ships **26 skills** in two independent skillsets. Each is a
+pi-molagent ships **25 skills** in two independent skillsets. Each is a
 self-contained directory under `skills/` with a `SKILL.md` describing when the
 agent should load it.
 
 - **A. OPLS-AA / LAMMPS workflow** (12 skills) — below.
-- **B. Quantum (Gaussian) workflow** (14 skills) — see the dedicated
+- **B. Quantum (Gaussian) workflow** (13 skills) — see the dedicated
   [Quantum skillset reference](#quantum) for the full catalogue, pipeline
   diagram, and usage examples.
 
@@ -362,7 +362,6 @@ Quick navigation:
 | 2-0 | `gaussian-sp`              | Single-point energy |
 | 2-1 | `gaussian-freq`            | Frequency / thermochemistry |
 | 2-2 | `gaussian-fix-imag`        | Repair imaginary modes |
-| 2-3 | `gaussian-tuned-omega`     | ω-tuning for range-separated DFT |
 | 2-4 | `gaussian-tddft`           | TDDFT / TDA excited states |
 | 2-5 | `gaussian-deltae`          | ΔE / binding / counterpoise |
 | 2-6 | `gaussian-scan`            | PES scans (6 modes) |

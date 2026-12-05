@@ -118,7 +118,7 @@ IP_ad = E(cation) − E(neutral) and EA_ad = E(neutral) − E(anion), each E the
 | the ion jobs' guess or geometry from the neutral's checkpoint | the neutral's last geometry and a new `%chk` |
 | compare the logs' other route words (the integration grid, `SCF=` settings) | `grep -m1 -A1 "^ #" <neutral_log> <cation_log> <anion_log>` |
 | the ions of a counterpoise or fragment-guess job (`Counterpoise=`, `Guess=Fragment=`) | the user's inputs, with each fragment's charge and multiplicity |
-| tune omega or write IOP values | gaussian-tuned-omega |
+| tune omega or write IOP values | none: molagent does not tune omega; the IOPs come from the user's own tuning |
 | the lowest point of a scan | gaussian-scan-analysis, then a new neutral optimization |
 | vertical IP/EA (the ions at the neutral geometry); HOMO and LUMO energies | gaussian-sp; gaussian-parse-output |
 | check a structure's charge and multiplicity | gaussian-structure-check |

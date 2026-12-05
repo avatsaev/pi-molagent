@@ -64,12 +64,12 @@
   forcefield-opls: a leftover of at most 0.5 e, the only failed check, ends the run `STATE=NEEDS_DECISION` with the
   question; `opls.sh neutralize <outdir>` applies it, checks again and finishes the run. lammps-run: `--uncharged`
   for models without charges, after the user confirmed.
-- **Quantum (Gaussian) skillset — 15 `gaussian-*` skills** in `packs/quantum-chemistry/gaussian/`. They cover the
+- **Quantum (Gaussian) skillset — 14 `gaussian-*` skills** in `packs/quantum-chemistry/gaussian/`. They cover the
   DFT / TDDFT lifecycle as file builders and parsers and do **not** start Gaussian themselves; each input runs as a
   batch job.
   - Step 1: `gaussian-structure-check`
   - Step 2 (input builders): `gaussian-input-builder`, `gaussian-sp`, `gaussian-freq`, `gaussian-fix-imag`,
-    `gaussian-tuned-omega`, `gaussian-tddft`, `gaussian-deltae`, `gaussian-scan`, `gaussian-adiabatic-ip-ea`
+    `gaussian-tddft`, `gaussian-deltae`, `gaussian-scan`, `gaussian-adiabatic-ip-ea`
   - Step 4 (output analyzers): `gaussian-parse-output`, `gaussian-ir-raman`, `gaussian-tddft-analysis`,
     `gaussian-deltae-analysis`, `gaussian-scan-analysis`
 - `docs/QUANTUM.md` — catalogue, pipeline diagram and usage examples of the Gaussian skills.
@@ -125,6 +125,9 @@
   the entry skills and `tools/<id>.md`.
 - `docs/STEERING.md` and `docs/MIGRATION.md`.
 - The site example files and `examples/about.*.md`, and `MOLAGENT_PROFILE`, which loaded one of them.
+- `gaussian-tuned-omega` is no longer shipped, and with it the config key `binaries.xtune`: molagent does not tune
+  omega. Tuned IOPs already in an input are still kept (`gaussian-tddft --tuned-omega`, `gaussian-adiabatic-ip-ea`).
+  `binaries.xtune` in your `molagent.json` is an unknown key, unless a pack of your own has `tools/xtune.md`.
 
 ---
 

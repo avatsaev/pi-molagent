@@ -78,7 +78,7 @@ check("gaussian-1", "every skill the routing tables name exists, spelled as its 
   const step1 = texts["SKILL.md"].split("\n2. ")[0];
   const pack = listSkills(PKG).filter(s => s.field === "quantum-chemistry" && s.pack === "gaussian" && s.name !== NAME).map(s => s.name);
   const missing = pack.filter(n => !routed(step1).includes(n));
-  assert(pack.length >= 15 && missing.length === 0, `pack skills missing from step 1: ${missing.join(", ")} (pack: ${pack.join(", ")})`);
+  assert(pack.length >= 14 && missing.length === 0, `pack skills missing from step 1: ${missing.join(", ")} (pack: ${pack.join(", ")})`);
   return `${names.length} skills named; ${pack.length} of ${pack.length} pack skills in step 1`;
 });
 

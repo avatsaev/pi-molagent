@@ -20,8 +20,7 @@
     "gaussian_module": "<gaussian module>",
     "gaussian_root":   "/path/to/g16",
     "apptainer":       "apptainer",
-    "python":          "python3",
-    "xtune":           "/path/to/xtune_g16_python3.py"
+    "python":          "python3"
   },
 
   "ligpargen": {

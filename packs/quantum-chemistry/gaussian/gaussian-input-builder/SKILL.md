@@ -90,7 +90,8 @@ Writes `<title>.com` (and with `--json` `<title>.step2_decision.json`) in `<work
 | cannot do | use instead |
 |---|---|
 | run or submit Gaussian | the user's batch job |
-| a scan; a single point from an optimized log; frequencies and thermochemistry; imaginary-mode repair; tuned omega; excited-state workflows beyond `TD(NStates=n)`; ΔE and counterpoise | gaussian-scan; gaussian-sp; gaussian-freq; gaussian-fix-imag; gaussian-tuned-omega; gaussian-tddft; gaussian-deltae |
+| a scan; a single point from an optimized log; frequencies and thermochemistry; imaginary-mode repair; excited-state workflows beyond `TD(NStates=n)`; ΔE and counterpoise | gaussian-scan; gaussian-sp; gaussian-freq; gaussian-fix-imag; gaussian-tddft; gaussian-deltae |
+| tune omega | none: molagent does not tune omega |
 | symmetrize coordinates | GaussView (`references/route.md`, symmetry) |
 | check a custom route, or basis numbers of its own | the user's route; the user's files or Basis Set Exchange |
 | validate a structure alone; read a Gaussian log | gaussian-structure-check; gaussian-parse-output |

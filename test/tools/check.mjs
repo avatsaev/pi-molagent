@@ -38,7 +38,6 @@ const reader = (args) => {
 const NOT_A_TOOL = {
   "binaries.vasp": "no skill runs VASP (polymer-csp, which did, left the package)",
   "binaries.vasp_module": "no skill runs VASP (polymer-csp, which did, left the package)",
-  "binaries.xtune": "xtune's source and licence could not be confirmed; a question for the user",
   "ligpargen.charge_model": "a setting of forcefield-opls, not a program",
   "ligpargen.default_formats": "a setting of forcefield-opls, not a program",
 };

@@ -36,7 +36,6 @@ by hand, a failed job and its restart). The pack loads with the work choice "Qua
                 │   gaussian-sp           Single point from an optimization       │
                 │   gaussian-freq         Frequency + thermochemistry             │
                 │   gaussian-fix-imag     Repair imaginary modes (iterative)      │
-                │   gaussian-tuned-omega  Inputs of an ω-tuning (xtune) workflow  │
                 │   gaussian-tddft        Excited states (TDDFT / TDA)            │
                 │   gaussian-deltae       ΔE / binding / counterpoise             │
                 │   gaussian-scan         PES scans (6 modes)                     │
@@ -70,7 +69,6 @@ by hand, a failed job and its restart). The pack loads with the work choice "Qua
 | `gaussian-sp` | 2-0 | `sp_workflow.py` | Single-point energy from a finished optimization; checks a prepared input as a single point | the optimization `.log`, its `.chk`, or a `.com` with optimized coordinates; a prepared `.com` | one `.com` (no `Opt`, no `Freq`) | `gaussian-parse-output` |
 | `gaussian-freq` | 2-1 | `freq_workflow.py` | Frequency / thermochemistry from a finished optimization; checks a prepared `Freq` or `Opt Freq` input | the optimization `.log`, its `.chk`, or a `.com` with optimized coordinates; a prepared `.com` | one `.com` (`Freq`) | `gaussian-fix-imag`, `gaussian-ir-raman` |
 | `gaussian-fix-imag` | 2-2 | `fix_imaginary.py` | Repair imaginary modes by displacing along the normal mode | prior frequency `.log` with imag freqs | new `.com` (`Opt Freq`) | iterate until all real, then `gaussian-ir-raman` |
-| `gaussian-tuned-omega` | 2-3 | `tuned_omega.py` | Inputs of an optimally-tuned-ω workflow for a range-separated functional (ωB97XD, LC-ωPBE, LC-BLYP, CAM-B3LYP); xtune tunes ω | the untuned Opt `.log`; xtune's `*-tuned.gjf`; the tuned Opt and Freq `.log`s | the tuning SP `.com`, tuned Opt and Freq `.com`s, a displaced tuned Opt `.com`; the xtune and gaussian-tddft commands | `gaussian-tddft` |
 | `gaussian-tddft` | 2-4 | `excited_state.py` | Excited-state TDDFT / TDA: vertical, Opt, Freq, Opt Freq, adiabatic | a finished ground-state Opt `.log`, a prepared `.com`, or a `.chk` with its `.com` | one `.com` per job (`TD` or `TDA`) + a summary | `gaussian-tddft-analysis` |
 | `gaussian-deltae` | 2-5 | `deltae_workflow.py` | ΔE / interaction / binding / counterpoise (BSSE) inputs | the complex (`.xyz`, `.com`, `.log`) + fragment atom ranges or files | complex `.com` + per-fragment `.com`s, or one `Counterpoise=N` `.com`; a manifest | `gaussian-deltae-analysis` |
 | `gaussian-scan` | 2-6 | `scan_workflow.py` | PES scan in 6 modes (relaxed, rigid-gaussian, external-rigid, external-relaxed, gic-relaxed, auto-gic-relaxed) | one geometry (`.xyz`, `.com`, `.log`) + scan coordinates or fragments | one or many `.com`s + a manifest | `gaussian-scan-analysis` |
@@ -183,44 +181,12 @@ python3 $MOLAGENT_SKILLS/gaussian-ir-raman/scripts/ir_spectrum.py mol_fixed.log 
 #   → mol_fixed_ir_sticks.dat, mol_fixed_ir_spectrum.dat, mol_fixed_ir_summary.txt
 ```
 
-### TDDFT with ω-tuning (CT-prone chromophore)
+### TDDFT at a tuned ω (the IOPs already in an input)
 
 ```bash
-# mol_opt.log: the user's finished ground-state optimization, without tuned IOPs
-# 1. The single point xtune tunes, and the xtune command
-python3 $MOLAGENT_SKILLS/gaussian-tuned-omega/scripts/tuned_omega.py \
-    --stage prepare-tuning-input --source mol_opt.log \
-    --xtune-script xtune_g16_python3.py --criterion Jn2 --omega-bound 0.0,0.3 \
-    --nprocshared 16 --mem 32GB --write
-#   → mol_opt_wt.com, prepare-tuning-input_tuned_omega_summary.txt
-
-# (user) runs xtune (it runs Gaussian): python xtune_g16_python3.py -c Jn2 -b 0.0,0.3 mol_opt_wt.com → mol_opt_wt-tuned.gjf
-
-# 2. The tuned ground-state Opt, with xtune's IOP(3/107) and IOP(3/108)
-python3 $MOLAGENT_SKILLS/gaussian-tuned-omega/scripts/tuned_omega.py \
-    --stage prepare-tuned-opt --tuned-gjf mol_opt_wt-tuned.gjf --source mol_opt.log \
-    --output-prefix mol_tuned_opt --nprocshared 16 --mem 32GB --write
-#   → mol_tuned_opt.com, prepare-tuned-opt_tuned_omega_summary.txt
-
-# (user) runs Gaussian: mol_tuned_opt.com → mol_tuned_opt.log
-
-# 3. The tuned Freq, a separate job
-python3 $MOLAGENT_SKILLS/gaussian-tuned-omega/scripts/tuned_omega.py \
-    --stage prepare-tuned-freq --tuned-opt-output mol_tuned_opt.log \
-    --template-input mol_tuned_opt.com --output-prefix mol_tuned_freq \
-    --nprocshared 16 --mem 32GB --write
-#   → mol_tuned_freq.com, prepare-tuned-freq_tuned_omega_summary.txt
-
-# (user) runs Gaussian: mol_tuned_freq.com → mol_tuned_freq.log
-#   (an imaginary mode below -20 cm^-1: the fix-imag stage first, see the skill's SKILL.md)
-
-# 4. The gaussian-tddft command that keeps the tuned IOPs
-python3 $MOLAGENT_SKILLS/gaussian-tuned-omega/scripts/tuned_omega.py \
-    --stage tddft-command --tuned-freq-output mol_tuned_freq.log \
-    --template-input mol_tuned_opt.com --tddft-request "UV spectrum"
-#   → nothing written (prints the excited_state.py command)
-
-# 5. Vertical TDDFT, 20 singlets, at the tuned level
+# mol_tuned_opt.com: the user's tuned ground-state Opt, its route with IOP(3/107) and IOP(3/108);
+# mol_tuned_freq.log: its finished Freq, every frequency real. molagent does not tune ω.
+# 1. Vertical TDDFT, 20 singlets, at the tuned level
 python3 $MOLAGENT_SKILLS/gaussian-tddft/scripts/excited_state.py \
     --optimized-output mol_tuned_freq.log --template-input mol_tuned_opt.com \
     --request "UV spectrum" --job vertical --manifold singlets --nstates 20 --tuned-omega \
@@ -229,7 +195,7 @@ python3 $MOLAGENT_SKILLS/gaussian-tddft/scripts/excited_state.py \
 
 # (user) runs Gaussian: mol_td.com → mol_td.log
 
-# 6. The UV-vis spectrum, Lorentzian with HWHM 0.15 eV (FWHM 0.3 eV)
+# 2. The UV-vis spectrum, Lorentzian with HWHM 0.15 eV (FWHM 0.3 eV)
 python3 $MOLAGENT_SKILLS/gaussian-tddft-analysis/scripts/tddft_analysis.py mol_td.log \
     --uvvis --plot --line-shape lorentzian --hwhm-ev 0.15
 #   → mol_td_tddft_summary.txt, mol_td_tddft_states.dat, mol_td_uvvis_sticks.dat,
@@ -306,9 +272,7 @@ See each skill's `SKILL.md` for the authoritative flag list.
 - **Do not stand apart from the OPLS-AA / LAMMPS skills.** They import
   structure-convert's `molio`, gaussian-input-builder's `gaussian_input.py` and
   gaussian-parse-output's `parse_output.py` (see the note at the top);
-  gaussian-scan takes its covalent radii from `lib/check_contacts.py`,
-  gaussian-tuned-omega its normal modes and displacements from gaussian-fix-imag's
-  `fix_imaginary.py`.
+  gaussian-scan takes its covalent radii from `lib/check_contacts.py`.
 
 ---
 
@@ -346,8 +310,6 @@ matplotlib `--plot` writes no PNG; the tables are written as without it.
   Gaussian, and its config keys.
 - [`docs/CONFIG.md`](CONFIG.md) — molagent.json schema. No key is required by
   the `gaussian-*` scripts; everything is CLI / env-var driven.
-  gaussian-tuned-omega's steps find xtune with `lib/resolve_binary.sh xtune`
-  (`binaries.xtune`, else PATH, else `xtune_g16_python3.py` in the folder);
   gaussian-scan's batch jobs follow `runner.*`, `binaries.gaussian` and
   `cluster.scratch_dir`.
 - Each skill's `SKILL.md` — authoritative flag list and per-skill design notes.

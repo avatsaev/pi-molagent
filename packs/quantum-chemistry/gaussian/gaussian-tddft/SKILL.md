@@ -20,7 +20,7 @@ Writes one `.com` per excited-state job (and for an adiabatic energy a ground-st
 ## Steps
 
 1. The source flag, the first rule that fits: a finished ground-state optimization log → `--optimized-output <log>`, plus `--template-input <com>` when its input has Gen/GenECP, an ECP, `SCRF=(…,Read)` or tuned-ω IOPs; no log but a `.chk` → `--oldchk <chk> --template-input <com>`; only a prepared `.com` → `--input-com <com>` (its `<stem>.log`, `_opt.log`, `_optfreq.log` is used when it exists). Only a prepared `.com`: ask "This structure has not been optimized. For production TDDFT the ground state is optimized and frequency-checked first. (a) prepare the ground-state optimization first, or (b) vertical TDDFT on this geometry anyway?" and wait; a → gaussian-input-builder `--job optfreq` and stop.
-2. Tuned ω, only when the user asked for it: `grep -i "IOP(3/10[78]" <template or log>`. Both `IOP(3/107=` and `IOP(3/108=`: add `--tuned-omega`. Either missing: STOP; tell the user "This skill never invents IOP values: gaussian-tuned-omega first, then this skill with `--template-input <tuned GS Opt .com>`."
+2. Tuned ω, only when the user asked for it: `grep -i "IOP(3/10[78]" <template or log>`. Both `IOP(3/107=` and `IOP(3/108=`: add `--tuned-omega`. Either missing: STOP; tell the user "This skill never invents IOP values: it needs `--template-input` of an input whose route holds both tuned IOPs (a tuned GS Opt `.com`)."
 3. The flags (`references/jobs.md`, Jobs), always explicit:
 
    | the user says | flags |
@@ -105,7 +105,7 @@ Labels: `td_S1_opt`, `tda_T2_freq`, `td_singlets_n30_vertical`, `td_5050_n30_ver
 | cannot do | use instead |
 |---|---|
 | run, submit or watch Gaussian; spectra, excitation energies, the adiabatic energy | the user's batch job; gaussian-tddft-analysis |
-| tune ω or write IOP(3/107)/(3/108) values | gaussian-tuned-omega |
+| tune ω or write IOP(3/107)/(3/108) values | none: molagent does not tune ω; the IOPs come from the user's own tuning |
 | repair imaginary modes | gaussian-fix-imag |
 | a ground-state optimization or frequency job alone | gaussian-input-builder, gaussian-freq |
 | change charge or multiplicity for triplets (triplet TDDFT runs from the `0 1` reference) | — |

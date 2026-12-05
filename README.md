@@ -2,7 +2,7 @@
 
 **OPLS-AA / LAMMPS / Gaussian molecular simulation skills for the [pi coding agent](https://github.com/earendil-works/pi-mono).**
 
-molagent is a pi package: 33 skills and a pi extension. A skill is a folder with a `SKILL.md`, which tells the model
+molagent is a pi package: 32 skills and a pi extension. A skill is a folder with a `SKILL.md`, which tells the model
 how to do one task, and the scripts that do it. The extension loads the skills of your kind of work, sets up your
 machine with `/molagent:init`, puts the rules (`AGENTS.md`) and your site's settings into every session, and guards
 the login node and the job submissions.
@@ -48,7 +48,7 @@ profile, every skill loads.
 | Building and analysing structures (always) | `structure-analyze`, `structure-convert`, `polymer-builder`, `wrap-unwrap` |
 | Molecular dynamics | `lammps` (the entry skill: which LAMMPS skill does what), `lammps-run`, `solvent-pack`, `merge-data`, `extract-molecules` |
 | Force fields | `forcefield-opls` (OPLS-AA through LigParGen and BOSS), `dft-charges-v2`, `dihedral-fit-pipeline` |
-| Quantum chemistry | `gaussian` (the entry skill) and 15 `gaussian-*` skills that write Gaussian inputs and read Gaussian logs: [`docs/QUANTUM.md`](docs/QUANTUM.md) |
+| Quantum chemistry | `gaussian` (the entry skill) and 14 `gaussian-*` skills that write Gaussian inputs and read Gaussian logs: [`docs/QUANTUM.md`](docs/QUANTUM.md) |
 
 The work choice "Molecular dynamics" loads the fields Molecular dynamics and Force fields; "Quantum chemistry" loads
 Quantum chemistry (`catalog.json`). The choices "Coarse-grained" and "Machine-learned potentials" have no skills yet.

@@ -139,7 +139,6 @@ Programs. A key left out falls back to the default, or to PATH.
 | `vasp`, `vasp_module` | — | VASP and its module; no shipped skill reads them today |
 | `apptainer` | `apptainer` | the container runtime of LigParGen |
 | `python` | `python3` | the Python of molagent's job scripts; the Python packages (NumPy, pandas, Matplotlib) are looked for in it |
-| `xtune` | — | the xtune script of `gaussian-tuned-omega` |
 | `<id>`, `<id>_<word>` | — | a program of your own pack (`tool-pack`): its path or command, or its module |
 
 Which skill needs which program: the table "External programs" of [`README.md`](https://github.com/avatsaev/pi-molagent/blob/main/README.md).

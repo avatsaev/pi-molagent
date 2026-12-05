@@ -2,8 +2,8 @@
 
 Source: `scripts/adiabatic_ip_ea.py`; every row ran in `test_folder/gaussian-adiabatic-ip-ea` (275 cases: the user's
 IP/EA project of DTDO_8/9/10_3d at tuned wB97XD and at M06-2X — the six neutral reoptimizations, the cation and anion
-optimizations, `EP_EA/adiabatic_IP_EA_summary.tsv` —, the tuned-omega workflow's optimizations, natalie's neutral,
-cation and anion optimizations of four TPT oligomers with their `.gjf` files and her two finished restarts, the NBD
+optimizations, `EP_EA/adiabatic_IP_EA_summary.tsv` —, the tuned-omega workflow's optimizations, another user's neutral,
+cation and anion optimizations of four TPT oligomers with their `.gjf` files and that user's two finished restarts, the NBD
 optimizations with `geom=connectivity` and their `.gjf` files, ring S8 at M06-2X and at B3LYP-D3, 21 more of the user's
 optimization logs, Gaussian's own counterpoise and tuned Opt Freq logs (`test_folder/gaussian-oracle`), and made-up
 water logs and inputs); its readers were compared value by value with the earlier ones on the user's logs and
@@ -81,7 +81,7 @@ The `NOTE:` lines, then the `WARNING:` lines, follow `EA_ad`; both are listed in
 tuned-wB97XD neutral of DTDO_8_3d with the M06-2X cation and anion gives IP_ad = 11.336401 eV, EA_ad = -4.211838 eV
 and two WARNING lines (method/basis, IOp values); the untuned neutral of `01_normal_opt` with the tuned ions one (IOp
 values); ring S8 at M06-2X (`c8_sulfur/dft/S8_H2`) with S8 at B3LYP-D3 two (method/basis, dispersion); the six
-molecule–method triples, the wrong-start triple and natalie's none.
+molecule–method triples, the wrong-start triple and none for the other user's TPT oligomers.
 
 IP_ad = (E(cation) − E(neutral)) × 27.211386245988 eV, EA_ad = (E(neutral) − E(anion)) × 27.211386245988 eV. On the
 user's six DTDO molecule–method pairs the printed values equal `EP_EA/adiabatic_IP_EA_summary.tsv` (6 of 6). The

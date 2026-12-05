@@ -103,7 +103,7 @@ SITE_KEYS = (r"account|qos|partition|partitions|default_partition|fallback_parti
              r"request_walltime_h|cpu_limit|gpu_limit|login_node_cpu_seconds|login_node_reserve_mb|allocation_cmd|"
              r"limits_cmd|queue_cmd")
 KEY_VALUE = re.compile(r"\"(?:%s)\"\s*:\s*(?:\"[^\"]+\"|-?\d|\[\s*\")|(?<![\w.-])(?:%s)=%s[\w./~-]+|"
-                       r"\b(?:runner|cluster|binaries|ligpargen|skills)\.(?:[\w]+\.)*(?:%s|vmd|lammps|gaussian|vasp|apptainer|python|xtune)"
+                       r"\b(?:runner|cluster|binaries|ligpargen|skills)\.(?:[\w]+\.)*(?:%s|vmd|lammps|gaussian|vasp|apptainer|python)"
                        r"\s*[=:]\s*[\"']?%s[\w./~-]+" % (SITE_KEYS, SITE_KEYS, PLACEHOLDER, SITE_KEYS, PLACEHOLDER))
 
 # the words of each kind of site value: a value of letters only (a partition named like a common word) counts on a
@@ -125,7 +125,7 @@ UNITS = {
     "seconds": r"\s?-?(?:s|secs?|seconds?)(?!\w)",
     "mb": r"\s?-?(?:MB|MiB|mb)(?!\w)",
 }
-PATH_BINARIES = ["vmd", "lammps", "lammps_fallback", "gaussian", "gaussian_root", "vasp", "apptainer", "python", "xtune"]
+PATH_BINARIES = ["vmd", "lammps", "lammps_fallback", "gaussian", "gaussian_root", "vasp", "apptainer", "python"]
 # the commands every site of a scheduler, MPI or module system has: no site value
 PLAIN_COMMANDS = {"sbatch", "srun", "salloc", "squeue", "sacct", "sinfo", "scontrol", "sshare", "qsub", "qstat", "bsub",
                   "bjobs", "mpirun", "mpiexec", "module"}

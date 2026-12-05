@@ -26,7 +26,6 @@ Sends a Gaussian request to the gaussian-* skill that does it, tells whether Gau
    | a single point from a finished optimization, or check a prepared single point | gaussian-sp |
    | a frequency or Opt Freq input from a finished optimization, or check a prepared one | gaussian-freq |
    | repair imaginary frequencies: displace along the mode, a new Opt Freq input | gaussian-fix-imag |
-   | the inputs of an optimally tuned omega workflow, with an external xtune run | gaussian-tuned-omega |
    | TDDFT or TDA excited-state inputs: vertical, Opt, Freq, adiabatic | gaussian-tddft |
    | the inputs of an interaction, binding or counterpoise energy | gaussian-deltae |
    | the inputs of a PES scan: relaxed ModRedundant, rigid, separation, GIC | gaussian-scan |

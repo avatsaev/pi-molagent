@@ -20,18 +20,12 @@ Each step is one skill; read its SKILL.md at `$MOLAGENT_SKILLS/<name>/SKILL.md` 
 | 2 | gaussian-fix-imag on the Freq log | the imaginary modes; one below −20 cm⁻¹ gives a displaced Opt Freq input; job; again until every frequency is real |
 | 3 | gaussian-ir-raman on the last Freq log | IR sticks, the broadened spectrum, Raman activities |
 
-## UV-Vis spectrum with a tuned range-separated functional
+## UV-Vis spectrum
 
 | step | skill | gives |
 |---|---|---|
-| 1 | gaussian-tuned-omega, stage prepare-tuning-input, from the untuned optimization log | the single point xtune tunes and the xtune command; the user runs xtune, which runs Gaussian |
-| 2 | gaussian-tuned-omega, stage prepare-tuned-opt, from xtune's `*-tuned.gjf` | the tuned optimization; job |
-| 3 | gaussian-tuned-omega, stage prepare-tuned-freq | the tuned Freq; job; an imaginary mode below −20 cm⁻¹ gives a displaced tuned Opt first |
-| 4 | gaussian-tuned-omega, stage tddft-command | the gaussian-tddft command that keeps the tuned IOPs |
-| 5 | gaussian-tddft with that command | the TDDFT input; job |
-| 6 | gaussian-tddft-analysis on its log | the excited states and the UV-Vis spectrum |
-
-Without tuning: gaussian-tddft from the optimization log, then gaussian-tddft-analysis.
+| 1 | gaussian-tddft from the optimization log; with a tuned range-separated functional, `--template-input` of an input whose route holds both IOP(3/107) and IOP(3/108), and `--tuned-omega` | the TDDFT input; job |
+| 2 | gaussian-tddft-analysis on its log | the excited states and the UV-Vis spectrum |
 
 ## Binding energy with counterpoise
 
