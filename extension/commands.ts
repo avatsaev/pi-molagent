@@ -20,7 +20,8 @@ import { userConfigPath, isConfigured, leafPaths } from "./config.js";
 import type { ConfigSources } from "./context.js";
 import { probeEnvironment } from "./env-check.js";
 import type { PreflightResult } from "./preflight.js";
-import { listSkills } from "../lib/skills_view.mjs";
+import { listSkills, piSkillCheck } from "../lib/skills_view.mjs";
+import type { SkillEntry } from "../lib/skills_view.mjs";
 import { keyHelp, neededBy } from "../lib/status.mjs";
 import { checkUserTools, userPacks } from "../lib/tools.mjs";
 import { isAvoided } from "../lib/partitions.mjs";
@@ -399,6 +400,7 @@ export async function runSmokeTest(
   skill: string,
   pkgRoot: string,
   probe: EnvironmentProbe,
+  agentDir: string | null = null,
 ): Promise<{ passed: boolean; message: string }> {
   // Smoke tests are read-only / dry-run. Skills that need external binaries
   // report "blocked" rather than failing hard when the binary is missing.
@@ -415,20 +417,19 @@ export async function runSmokeTest(
     };
   }
 
-  // Verify the SKILL.md exists
-  const folder = skillFolder(pkgRoot, skill) ?? join(pkgRoot, "packs", "*", "*", skill);
+  // The folder in use: the user's own version (or a kept skill of the user's pack) when pi loads it, else the shipped one
+  let entry: SkillEntry | undefined;
+  try { entry = listSkills(pkgRoot, agentDir).find(s => s.name === skill); } catch { entry = undefined; }
+  const folder = entry?.dir ?? skillFolder(pkgRoot, skill) ?? join(pkgRoot, "packs", "*", "*", skill);
+  const label = entry?.own ? `${skill} (your own version, ${folder})`
+    : entry?.user_pack ? `${skill} (your pack ${entry.user_pack}, ${folder})` : skill;
   const skillMd = join(folder, "SKILL.md");
   if (!existsSync(skillMd)) {
-    return { passed: false, message: `❌ SKILL.md not found at ${skillMd}` };
+    return { passed: false, message: `❌ ${label}: SKILL.md not found at ${skillMd}` };
   }
-
-  // Verify scripts/ directory exists for skills that have scripts
-  const scriptsDir = join(folder, "scripts");
-  const hasScripts = existsSync(scriptsDir);
-
-  const noScriptSkills: string[] = [];
-  if (!noScriptSkills.includes(skill) && !hasScripts) {
-    return { passed: false, message: `❌ scripts/ directory not found at ${scriptsDir}` };
+  const loads = piSkillCheck(folder, skill);
+  if (!loads.skill || !loads.ok) {
+    return { passed: false, message: `❌ ${label}: pi does not load ${skillMd} as ${skill}${loads.reason ? `: ${loads.reason}` : ""}` };
   }
 
   // forcefield-opls's parameterize.sh is the onboarding smoke test (R5.3). Checking that files
@@ -438,17 +439,21 @@ export async function runSmokeTest(
   // without submitting. That exercises the whole chain a first-time user needs
   // working, at no cluster cost.
   if (skill === "forcefield-opls") {
-    return smokeLigpargen(pkgRoot);
+    return smokeLigpargen(pkgRoot, folder, label);
   }
 
+  // A skill with no scripts/ (only instructions) is tested on its SKILL.md alone
+  const hasScripts = existsSync(join(folder, "scripts"));
   return {
     passed: true,
-    message: `✅ ${skill}: SKILL.md found${hasScripts ? " + scripts/" : ""}. Status: ${skillInfo.status}.`,
+    message: hasScripts
+      ? `✅ ${label}: SKILL.md found, pi loads it, + scripts/. Status: ${skillInfo.status}.`
+      : `✅ ${label}: tested on its SKILL.md only (it has no scripts/): found, pi loads it. Status: ${skillInfo.status}.`,
   };
 }
 
 /** Dry-run parameterize.sh on ethanol and check the generated job script. */
-function smokeLigpargen(pkgRoot: string): { passed: boolean; message: string } {
+function smokeLigpargen(pkgRoot: string, folder: string, label = "forcefield-opls"): { passed: boolean; message: string } {
   const cfgPath = process.env.MOLAGENT_EFFECTIVE_CONFIG;
   if (!cfgPath || !existsSync(cfgPath)) {
     return { passed: false, message: "❌ MOLAGENT_EFFECTIVE_CONFIG not set — is the extension loaded?" };
@@ -467,8 +472,7 @@ function smokeLigpargen(pkgRoot: string): { passed: boolean; message: string } {
   }
 
   const outdir = mkdtempSync(join(tmpdir(), "molagent-smoke-out-"));
-  const script = join(skillFolder(pkgRoot, "forcefield-opls") ?? join(pkgRoot, "packs", "*", "*", "forcefield-opls"),
-                      "scripts", "parameterize.sh");
+  const script = join(folder, "scripts", "parameterize.sh");
 
   try {
     const out = execFileSync("bash", [
@@ -488,14 +492,14 @@ function smokeLigpargen(pkgRoot: string): { passed: boolean; message: string } {
 
     return {
       passed: true,
-      message: `✅ forcefield-opls (parameterize.sh): dry-run OK — ${checks.join(", ")}. Nothing was submitted.`,
+      message: `✅ ${label} (parameterize.sh): dry-run OK — ${checks.join(", ")}. Nothing was submitted.`,
     };
   } catch (err) {
     const e = err as { stderr?: string; stdout?: string; message: string };
     const detail = (e.stderr || e.stdout || e.message).trim().split("\n").slice(0, 6).join("\n");
     return {
       passed: false,
-      message: `❌ forcefield-opls (parameterize.sh) dry-run failed:\n${detail}\n\nFix the named config key, then re-run /molagent:doctor.`,
+      message: `❌ ${label} (parameterize.sh) dry-run failed:\n${detail}\n\nFix the named config key, then re-run /molagent:doctor.`,
     };
   }
 }
@@ -623,7 +627,7 @@ export function registerCommands(
   async function runAndReport(skill: string, ctx: any) {
     const state = getProbe();
     const probe = state?.probe ?? (await probeEnvironment({}, pkgRoot));
-    const result = await runSmokeTest(skill, pkgRoot, probe as EnvironmentProbe);
+    const result = await runSmokeTest(skill, pkgRoot, probe as EnvironmentProbe, agentDir);
     ctx.ui.notify(result.message, result.passed ? "info" : "error");
   }
 }
