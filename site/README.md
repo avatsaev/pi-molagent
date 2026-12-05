@@ -22,7 +22,7 @@ site/
 ├── index.html           Landing page
 ├── docs.html            Documentation page (sidebar + content + on-page TOC)
 ├── assets/style.css     Shared paper/prose styling
-├── docs/                Mirrored INSTALL / CONFIG / STEERING / MIGRATION / QUANTUM markdown
+├── docs/                Mirrored INSTALL / CONFIG / QUANTUM markdown
 ├── sync-docs.sh         Re-sync canonical docs/*.md → site/docs/ (cp + post-process)
 ├── Dockerfile           nginx-alpine static-serve image
 ├── nginx.conf           gzip, cache headers, security headers
@@ -76,8 +76,8 @@ Then open <http://localhost:8080>.
 ## Deployment
 
 Fully self-contained. Drop the `site/` directory on any static host: GitHub
-Pages, Netlify, Vercel, Cloudflare Pages, S3, nginx. The four canonical
-docs (`INSTALL.md`, `CONFIG.md`, `STEERING.md`, `MIGRATION.md`) are mirrored
+Pages, Netlify, Vercel, Cloudflare Pages, S3, nginx. The three canonical
+docs (`INSTALL.md`, `CONFIG.md`, `QUANTUM.md`) are mirrored
 into `site/docs/`.
 
 ### Re-syncing docs
@@ -90,10 +90,10 @@ When the upstream markdown changes, run the sync script:
 cd site && ./sync-docs.sh  # from inside site/
 ```
 
-The script `cp`s the canonical docs (`INSTALL`, `CONFIG`, `STEERING`,
-`MIGRATION`, `QUANTUM`) and post-processes `QUANTUM.md` to rewrite
-`../steering/...` references to GitHub blob URLs and the `CONFIG.md`
-sibling-link to the SPA's `#config` anchor. Idempotent and safe to re-run.
+The script `cp`s the canonical docs (`INSTALL`, `CONFIG`, `QUANTUM`), removes
+any other `.md` in `site/docs/`, and rewrites in each copy the `../<path>` links
+to GitHub blob URLs and the links to a sibling doc to its SPA anchor
+(`#install`, `#config`, `#quantum`). Idempotent and safe to re-run.
 Use it as a pre-deploy step in CI.
 
 ## Responsive

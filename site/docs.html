@@ -74,8 +74,6 @@
       <div class="sidebar-group">Guides</div>
       <a href="#install"   data-doc="install"   class="sidebar-link">Installation</a>
       <a href="#config"    data-doc="config"    class="sidebar-link">Configuration</a>
-      <a href="#steering"  data-doc="steering"  class="sidebar-link">Steering content</a>
-      <a href="#migration" data-doc="migration" class="sidebar-link">Migration from Claude Code</a>
 
       <div class="sidebar-group">Reference</div>
       <a href="#skills-ref" data-doc="skills-ref" class="sidebar-link">Skills reference</a>
@@ -262,15 +260,12 @@ Inside pi:
 
 Done. The agent is now equipped with the full molagent skill set.
 
-> **Next:** read the [installation guide](#install) for per-cluster setup,
-> the [config schema](#config) for every knob, or
-> [steering](#steering) for how AGENTS.md, knowledge files, and subagents fit together.
+> **Next:** read the [installation guide](#install) for per-cluster setup, or
+> the [config schema](#config) for every knob.
 </script>
 
 <script id="doc-install"   type="text/markdown" data-source="docs/INSTALL.md"></script>
 <script id="doc-config"    type="text/markdown" data-source="docs/CONFIG.md"></script>
-<script id="doc-steering"  type="text/markdown" data-source="docs/STEERING.md"></script>
-<script id="doc-migration" type="text/markdown" data-source="docs/MIGRATION.md"></script>
 <script id="doc-quantum"   type="text/markdown" data-source="docs/QUANTUM.md"></script>
 
 <script id="doc-skills-ref" type="text/markdown">
@@ -499,7 +494,7 @@ requested, the agent **adds a driver on top** — it does not rewrite internals.
 ---
 
 The full source of these rules lives in
-[`steering/AGENTS.md`](https://github.com/avatsaev/pi-molagent/blob/main/steering/AGENTS.md).
+[`AGENTS.md`](https://github.com/avatsaev/pi-molagent/blob/main/AGENTS.md).
 Re-inject them mid-session with `/molagent-rules`.
 </script>
 

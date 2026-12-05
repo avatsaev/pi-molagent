@@ -10,10 +10,10 @@
 #   ./sync-docs.sh               (from inside site/)
 #
 # What it does:
-#   1. `cp` each canonical doc into site/docs/
-#   2. Post-process QUANTUM.md to rewrite cross-references that don't
-#      resolve inside the documentation SPA (steering/ paths → GitHub blob
-#      URLs; sibling .md links → SPA anchors).
+#   1. `cp` each canonical doc into site/docs/, and removes any other .md there
+#   2. Rewrites, in each copy, the links that don't resolve inside the
+#      documentation SPA: ../<path> (a file of the package) → GitHub blob URL;
+#      a sibling doc (INSTALL.md, CONFIG.md, QUANTUM.md) → its SPA anchor.
 #
 # Idempotent and safe to re-run.
 
@@ -36,8 +36,6 @@ mkdir -p "${DST}"
 DOCS=(
   INSTALL.md
   CONFIG.md
-  STEERING.md
-  MIGRATION.md
   QUANTUM.md
 )
 
@@ -51,25 +49,37 @@ for f in "${DOCS[@]}"; do
   echo "  + ${f}"
 done
 
-# ── QUANTUM.md post-process ──────────────────────────────────────────────
+# A mirror holds only the canonical docs.
+for old in "${DST}"/*.md; do
+  [[ -e "${old}" ]] || continue
+  name="$(basename "${old}")"
+  keep=0
+  for f in "${DOCS[@]}"; do [[ "${f}" == "${name}" ]] && keep=1; done
+  if [[ "${keep}" == 0 ]]; then
+    rm -f "${old}"
+    echo "  - ${name} (not a canonical doc)"
+  fi
+done
+
+# ── link post-process ────────────────────────────────────────────────────
 #
-# Upstream paths that don't resolve inside the SPA:
-#   ../steering/knowledge/gaussian.md  → external GitHub link
-#   ../steering/knowledge/hpc.md       → external GitHub link
-#   (CONFIG.md)                        → SPA anchor (#config)
-#
-# All three are present in the canonical QUANTUM.md as relative-link targets.
+# Links that don't resolve inside the SPA:
+#   ](../<path>)            → ](${GH_BLOB}/<path>)   a file of the package
+#   ](INSTALL.md[#...])     → ](#install)             a sibling doc
+#   ](CONFIG.md[#...])      → ](#config)
+#   ](QUANTUM.md[#...])     → ](#quantum)
 GH_BLOB="https://github.com/avatsaev/pi-molagent/blob/main"
 
-if [[ -f "${DST}/QUANTUM.md" ]]; then
-  # Rewrite steering-tree references to absolute GitHub URLs.
-  sed -i \
-    -e "s|](\.\./steering/knowledge/gaussian\.md)|](${GH_BLOB}/steering/knowledge/gaussian.md)|g" \
-    -e "s|](\.\./steering/knowledge/hpc\.md)|](${GH_BLOB}/steering/knowledge/hpc.md)|g" \
-    -e "s|](CONFIG\.md)|](#config)|g" \
-    "${DST}/QUANTUM.md"
-  echo "  ~ QUANTUM.md links rewritten (steering→GitHub, CONFIG.md→#config)"
-fi
+for f in "${DOCS[@]}"; do
+  [[ -f "${DST}/${f}" ]] || continue
+  sed -i -E \
+    -e "s#\]\(\.\./([^)]+)\)#](${GH_BLOB}/\1)#g" \
+    -e "s#\]\(INSTALL\.md(\#[^)]*)?\)#](\#install)#g" \
+    -e "s#\]\(CONFIG\.md(\#[^)]*)?\)#](\#config)#g" \
+    -e "s#\]\(QUANTUM\.md(\#[^)]*)?\)#](\#quantum)#g" \
+    "${DST}/${f}"
+done
+echo "  ~ links rewritten (../ → GitHub, sibling docs → SPA anchors)"
 
 echo
 echo "done. ${#DOCS[@]} doc(s) in ${DST}"
