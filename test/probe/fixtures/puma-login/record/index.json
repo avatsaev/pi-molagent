@@ -248,7 +248,7 @@
     "show",
     "associations",
     "user=user1",
-    "format=Cluster,Account,Partition,QOS"
+    "format=Cluster,Account,Partition,QOS,DefaultQOS"
    ],
    "rc": 0,
    "error": null,

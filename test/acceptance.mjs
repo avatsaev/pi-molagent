@@ -858,20 +858,32 @@ check("A26", "the config is staged into the outdir, not referenced where it live
 check("A27", "a node-local output directory is refused before anything is submitted", () => {
   // Everything the job reads and writes lives under the outdir, including its own
   // scheduler log. If it is node-local the job dies with no output anywhere.
-  const cfgDir = ffCfg();
-  const env = { ...process.env, MOLAGENT_PKG_ROOT: PKG,
+  // The scheduler commands it could call are stand-ins that log and refuse: the submitter is one by its absolute
+  // path, and their folder comes first on PATH (for the fallback "sbatch"). The output directory is under /tmp itself,
+  // not tmpdir(): TMPDIR may point to shared storage, where the directory is not refused and prep submits.
+  const stand = mkdtempSync(join(tmpdir(), "molagent-nodelocal-sched-"));
+  const calls = join(stand, "calls.log");
+  for (const n of ["sbatch", "squeue", "scancel"]) {
+    writeFileSync(join(stand, n), `#!/bin/bash\necho "${n} $*" >> '${calls}'\necho "stand-in ${n}: refused" >&2\nexit 1\n`);
+    chmodSync(join(stand, n), 0o755);
+  }
+  const cfgDir = ffCfg({ runner: { mode: "slurm", slurm: { default_partition: "standard", submitter: join(stand, "sbatch") } } });
+  const env = { ...process.env, MOLAGENT_PKG_ROOT: PKG, PATH: `${stand}:${process.env.PATH}`,
                 MOLAGENT_EFFECTIVE_CONFIG: join(cfgDir, "config.json") };
   const input = join(skillDir("forcefield-opls"), "examples/inputs/pm6.mol2");
-  const bad = join(tmpdir(), "molagent-nodelocal-test");
-  mkdirSync(bad, { recursive: true });
+  const bad = mkdtempSync("/tmp/molagent-nodelocal-test-");
   const r = sh(["prep", input, bad], env);
+  const called = existsSync(calls) ? readFileSync(calls, "utf8").trim() : "";
+  const built = existsSync(join(bad, ".job", "prep.sh"));
+  rmSync(cfgDir, { recursive: true, force: true });
+  rmSync(stand, { recursive: true, force: true });
+  rmSync(bad, { recursive: true, force: true });
+  assert(!called, `a scheduler command was called: ${called}`);
   assert(r.rc === 2, `expected exit 2, got ${r.rc}: ${r.out}`);
   assert(/node-local/.test(r.out), "does not say why the directory is unusable");
   assert(/shared storage/.test(r.out), "does not say what to do instead");
-  assert(!existsSync(join(bad, ".job", "prep.sh")), "it built a job script anyway");
-  rmSync(cfgDir, { recursive: true, force: true });
-  rmSync(bad, { recursive: true, force: true });
-  return "refused with exit 2, nothing written, and the reason named";
+  assert(!built, "it built a job script anyway");
+  return "refused with exit 2, nothing written, no scheduler command called (stand-ins only), and the reason named";
 });
 
 check("A28", "there is no --formats promise the run cannot keep", () => {
@@ -2328,7 +2340,7 @@ print(json.dumps(m.slurm_defaults())); r.render_slurm(${JSON.stringify(tmpl)}, $
       if (f.isDirectory()) { if (f.name !== "__pycache__") walk(p); continue; }
       const text = readFileSync(p, "utf8");
       for (const [re, what] of [[/high_priority/, "high_priority"], [/["']standard["']/, '"standard"'], [/\b240\b/, "240"], [/lammps\/7Feb2024/, "lammps/7Feb2024"],
-                                [/jlbredas|user_qos_/, "a personal account or qos"]]) if (re.test(text)) hits.push(`${p}: ${what}`);
+                                [/account1|user_qos_/, "a personal account or qos"]]) if (re.test(text)) hits.push(`${p}: ${what}`);
     } };
     walk(join(PKG, "extension")); walk(join(PKG, "lib"));
     assert(hits.length === 0, `found: ${hits.join("; ")}`);
@@ -3932,12 +3944,12 @@ fi
   const P_Q = plPick("partition");
   const base = { evidence: [/^Where are the job scripts/, "Only the site folder"], account: [/paid for by an account/, plPick("account")],
                  job: [/^May molagent check the programs/, "Yes, submit"] };
-  const runT = async (startObj, rulesT, { mode = "intime", fail = [], extra = {}, hook = null, site = null } = {}) => {
+  const runT = async (startObj, rulesT, { mode = "intime", fail = [], extra = {}, hook = null, site = null, rec = null } = {}) => {
     setFake(mode, fail); rmSync(join(F, "scancel_calls"), { force: true });
     const o = JSON.parse(caseOf("puma-login").start);
     for (const [k, v] of Object.entries(startObj)) o[k] = v;
     try {
-      const run = await FIX.runCase({ ...caseOf("puma-login"), start: JSON.stringify(o, null, 2) + "\n", env: FENV, answers: [], ...(site ? { site } : {}) },
+      const run = await FIX.runCase({ ...caseOf("puma-login"), start: JSON.stringify(o, null, 2) + "\n", env: { ...FENV, ...(rec ? { MOLAGENT_INIT_REPLAY: rec } : {}) }, answers: [], ...(site ? { site } : {}) },
         { loadConfig, pkg: PKG, keep: true, ui: titleUi(rulesT, hook), extra: { checkWaitS: 2, pollMs: 200, checkProbe: false, sbatch: SUB, ...extra } });
       return { run, calls: calls(), scancels: existsSync(join(F, "scancel_calls")) ? readFileSync(join(F, "scancel_calls"), "utf8").trim().split("\n") : [] };
     } catch (e) { return { err: e }; }
@@ -3983,9 +3995,13 @@ fi
   for (const x of [e1A, e1B, e1C, e1D]) if (x.run) rmSync(x.run.root, { recursive: true, force: true });
 
   // finding 2 and Q5 in init: the base settings tried before the check job, with the scheduler's sbatch
-  // the qos is asked only where the partition requires one and none is found: the file marks P_Q requires_qos
+  // the qos is asked only where the partition requires one and none is found: the file marks P_Q requires_qos, and the
+  // record's associations name no default qos (a copy of the login node's record without the DefaultQOS values)
+  const noDefQ = join(T, "rec-no-default-qos");
+  cpSync(join(PKG, "test", "probe", "fixtures", "puma-login", "record"), noDefQ, { recursive: true });
+  writeFileSync(join(noDefQ, "sacctmgr_assoc.out"), readFileSync(join(noDefQ, "sacctmgr_assoc.out"), "utf8").replace(/\|[^|\n]*$/gm, "|"));
   const q5Bad = await runT({ ...SUBF, cluster: { partitions: { [P_Q]: { requires_qos: true } } } },
-                           [base.evidence, base.account, base.job, [/^Which partition/, P_Q], [/quality of service/, { typed: "bad-qos" }], [/never send a job to/, "Leave unset"]]);
+                           [base.evidence, base.account, base.job, [/^Which partition/, P_Q], [/quality of service/, { typed: "bad-qos" }], [/never send a job to/, "Leave unset"]], { rec: noDefQ });
   const q5Drop = await runT(SUBF, [base.evidence, base.account, base.job, [/^Which partition/, P_Q], [/never send a job to/, "Leave unset"]], { extra: { sbatch: DROP } });
   check("A141", "init tries the base settings with the scheduler's own sbatch --test-only before the check job: a refusal names its key and no job is asked for or submitted; a stand-in sbatch that makes a job instead: the job is cancelled at once, nothing more is tried, no check job, and init says so", () => {
     for (const [k, x] of Object.entries({ q5Bad, q5Drop })) assert(!x.err, `${k}: ${x.err?.stack}`);
@@ -4320,6 +4336,17 @@ fi
     const f = join(d, "scontrol_partitions.out");
     writeFileSync(f, readFileSync(f, "utf8").split("\n").map(l => l.replace(/ Default=YES /, " Default=NO ").replace(/^(PartitionName=standard) Default=NO /, "$1 Default=YES ")).join("\n"));
   });
+  // the association's default qos (DefaultQOS, the 5th field): none named, or one the account may not use there
+  const assocEdit = (tag, f5) => recCopy(tag, d => {
+    const f = join(d, "sacctmgr_assoc.out");
+    writeFileSync(f, readFileSync(f, "utf8").split("\n").map(l => (l ? l.split("|").slice(0, 4).concat(f5(l)).join("|") : l)).join("\n"));
+  });
+  const noDefQos = assocEdit("no-default-qos", () => "");
+  const badDefQos = assocEdit("unlisted-default-qos", () => "qos_not_listed");
+  const stdDefaultNoQos = recCopy("standard-default-no-default-qos", d => {
+    cpSync(join(stdDefault, "scontrol_partitions.out"), join(d, "scontrol_partitions.out"));
+    cpSync(join(noDefQos, "sacctmgr_assoc.out"), join(d, "sacctmgr_assoc.out"));
+  });
   const job = lines => "#!/bin/bash\n" + lines.map(l => `#SBATCH ${l}\n`).join("") + "hostname\n";
   // one init of the puma login node (its fixture's start file), with an edit of the case and the dialogs by id
   const run = async (picks, { rec = null, site = null, start = null, name = "puma-login", extra = {} } = {}) => {
@@ -4377,15 +4404,16 @@ fi
     return "asked on the puma login node with no job script (the default partition is not the account's); I don't know leaves it unset (Left unset names it); gpu_standard in 2 of 3 job scripts: written without a question; with gpu_standard never to use, standard is written from its job script without a question; the partitions never to use are asked first";
   });
 
-  // the qos: account1 in high_priority, where the scheduler lists three qos besides the partition's own
+  // the qos: account1 in high_priority, where the scheduler lists three qos besides the partition's own; the record's
+  // associations name no default qos here (A192 has the default)
   const a1Start = startWith({ account: "account1" });
   const reqStart = startCfg({ account: "account1" }, { partitions: { high_priority: { requires_qos: true } } });
   const base1 = { account: "Leave as it is", avoid_partitions: "None that I know of", partition: "high_priority " };
-  const q0 = await run(base1, { start: a1Start });
-  const q1 = await run({ ...base1, qos: DK }, { start: reqStart });
-  const q2 = await run({ ...base1, qos: "user_qos_account1 " }, { start: reqStart });
-  const q3 = await run(base1, { start: reqStart, site: { "q.slurm": job(["--qos=qual_qos_account1"]) } });
-  const q4 = await run({ ...base1, qos: DK }, { start: reqStart, site: { "q.slurm": job(["--qos=qos_not_listed"]) } });
+  const q0 = await run(base1, { start: a1Start, rec: noDefQos });
+  const q1 = await run({ ...base1, qos: DK }, { start: reqStart, rec: noDefQos });
+  const q2 = await run({ ...base1, qos: "user_qos_account1 " }, { start: reqStart, rec: noDefQos });
+  const q3 = await run(base1, { start: reqStart, rec: noDefQos, site: { "q.slurm": job(["--qos=qual_qos_account1"]) } });
+  const q4 = await run({ ...base1, qos: DK }, { start: reqStart, rec: noDefQos, site: { "q.slurm": job(["--qos=qos_not_listed"]) } });
   check("A182", "the qos: the list the scheduler lets the account use is never written without a question; a job script's qos the account may use is written as found; asked only where the partition requires a qos and none is found, I don't know first (unset)", () => {
     for (const [k, x] of Object.entries({ q0, q1, q2, q3, q4 })) ok(k, x);
     const assoc = JSON.parse(readFileSync(join(PKG, "test", "probe", "fixtures", "puma-login", "expected.json"), "utf8")).scheduler.slurm.associations
@@ -4404,6 +4432,35 @@ fi
     assert(dlg(q4, "qos").length === 1 && val(q4, "runner.slurm.qos") === undefined, `a job script's qos the account may not use: asked ${dlg(q4, "qos").length}, wrote ${val(q4, "runner.slurm.qos")}`);
     return "3 qos listed for account1 in high_priority: not asked and not written while the partition needs none; marked requires_qos: asked (I don't know, the 3, type, leave), I don't know writes nothing, a pick is written as answered; " +
            "a job script's qos the account may use: written as found (its line), not asked; one it may not use: not written, asked";
+  });
+
+  // the default qos the association names (puma: part_qos_standard for account1 in high_priority): never written as
+  // found (SLURM applies it to a job that names none); what decide for me writes where the qos is asked; a line of the
+  // part Found while the qos stays unset
+  const dq0 = await run(base1, { start: a1Start });
+  const dq1 = await run({ ...base1, qos: DK }, { start: reqStart });
+  const dq2 = await run(base1, { start: a1Start, site: { "q.slurm": job(["--qos=qual_qos_account1"]) } });
+  const dq3 = await run({ ...base1, qos: DK }, { start: startWith({ account: "account1", qos: "qos_not_listed" }) });
+  const dq4 = await run(base1, { start: reqStart, rec: badDefQos });
+  check("A192", "the default qos the scheduler's association of the account and partition names (sacctmgr DefaultQOS) is never written as found: not asked, it stays unset and the part Found names it in one line (not written); where the qos is asked (the partition requires one, or the file's is no longer allowed) I don't know: decide for me writes it, with its probe source; a job script's qos comes first; a default the account may not use there is never offered", () => {
+    for (const [k, x] of Object.entries({ dq0, dq1, dq2, dq3, dq4 })) ok(k, x);
+    const fact = "scheduler.slurm.associations: account account1 in partition high_priority: default qos part_qos_standard (sacctmgr show associations, DefaultQOS)";
+    const line = "  - " + fill(Q.summary.default_qos, { value: "part_qos_standard", account: "account1", partition: "high_priority" });
+    const lineIn = (r, n) => [step4(r), lastMsg(r)].every(t => t.split("\n").filter(l => l === line).length === n);
+    assert(!dlg(dq0, "qos").length && val(dq0, "runner.slurm.qos") === undefined && lineIn(dq0, 1) && !step4(dq0).includes("runner.slurm.qos"),
+           `not required: asked ${dlg(dq0, "qos").length}, wrote ${val(dq0, "runner.slurm.qos")}; step 4: ${step4(dq0)}`);
+    for (const [k, x] of Object.entries({ dq1, dq3 })) {
+      const d = dlg(x, "qos")[0], s = srcOf(x, "runner.slurm.qos");
+      assert(d && d.options[0] === fill(QB.qos.dont_know.default, { value: "part_qos_standard" }) && val(x, "runner.slurm.qos") === "part_qos_standard" &&
+             s?.kind === "answer" && s.from === "decide for me" && ["probe", "replay"].includes(s.found?.kind) && s.found.facts?.[0] === fact && lineIn(x, 0),
+             `${k}: ${d?.options?.[0]}; wrote ${val(x, "runner.slurm.qos")} ${JSON.stringify(s)}`);
+    }
+    const s2 = srcOf(dq2, "runner.slurm.qos");
+    assert(!dlg(dq2, "qos").length && val(dq2, "runner.slurm.qos") === "qual_qos_account1" && s2?.kind === "evidence" && lineIn(dq2, 0), `a job script's qos: ${val(dq2, "runner.slurm.qos")} ${JSON.stringify(s2)}`);
+    const d4 = dlg(dq4, "qos")[0];
+    assert(d4 && d4.options[0] === fill(QB.qos.dont_know.unset, {}) && val(dq4, "runner.slurm.qos") === undefined && !step4(dq4).includes("(not written)"),
+           `an unlisted default: ${d4?.options?.[0]}, wrote ${val(dq4, "runner.slurm.qos")}`);
+    return "part_qos_standard not written and not asked, one line (not written) in step 4 and the last message; asked (requires_qos, or the file's qos not allowed): I don't know writes it, as the answer with the DefaultQOS fact; a job script's qos first; an unlisted default: not offered, not written";
   });
 
   // the time when neither the job scripts nor the partition give one, and the partitions never to use
@@ -4454,7 +4511,7 @@ fi
     const found = r.run.result.changes.filter(INIT.isFoundChange);
     const n = Number((L[i] ?? "").match(/\((\d+)\)/)?.[1]);
     const lines = L.slice(i + 1, i + 1 + n);
-    return { i, L, n, lines, found, kept: lines.slice(found.length) };
+    return { i, L, n, lines, found, kept: lines.slice(found.length).filter(l => !l.endsWith("(not written)")), notWritten: lines.filter(l => l.endsWith("(not written)")) };
   };
   const checkPart = (r, tag) => {
     for (const [where, text, before] of [["step 4", step4(r), "Added"], ["the last message", lastMsg(r), "Skills ready ("]]) {
@@ -4482,6 +4539,9 @@ fi
     for (const k of ["runner.slurm.account", "runner.slurm.request_walltime_h", "runner.slurm.max_walltime_h", "cluster.scheduler"]) assert(t.includes(`(${k}), from the probe: `), `the part lacks ${k}`);
     assert(t.includes("  - the account (it pays for the jobs): \"user1\" (runner.slurm.account), from the probe: scheduler.slurm.default_account = user1") &&
            !/\(runner\.slurm\.default_partition\), from/.test(t), "the account line, or the partition answered in the part");
+    // the association's default qos: one line, not written (A192)
+    assert(JSON.stringify(partOf(t, sPL).notWritten) === JSON.stringify(["  - " + fill(Q.summary.default_qos, { value: "part_qos_standard", account: "user1", partition: "standard" })]),
+           `the default qos line: ${JSON.stringify(partOf(t, sPL).notWritten)}`);
     assert(/Your settings are in the file <T>\/agent\/molagent\.json\. The site folder <T>\/agent\/molagent\/site\/ holds the job scripts that worked for you and your site's documents\. You may edit or add anything in either\. \/molagent:init reads the site folder again; \/molagent:doctor checks the file\.$/.test(t),
            `the last lines: ${t.split("\n").slice(-2).join(" | ")}`);
     return `${partOf(t, sPL).n} values found, each on one line with its source, in step 4 (before Added) and in the last message (before Skills ready); the partition answered is not in it; the last line names the file, the site folder, edit or add, init and doctor`;
@@ -4536,9 +4596,10 @@ fi
   });
 
   // the user's file: a value no longer valid is asked, the reason at the end of the title; decide for me writes what would
-  // be found (the scheduler's defaults, the partition's default time, the cores here), else writes nothing
+  // be found (the scheduler's defaults, the partition's default time, the cores here), else writes nothing (the record
+  // names no default qos here; A192 has decide for me with the default qos)
   const i1 = await run({ account: DK, avoid_partitions: "None that I know of", partition: DK, qos: DK, time: DK },
-                       { rec: stdDefault, start: startWith({ account: "acct_gone", default_partition: "part_gone", qos: "qos_gone", request_walltime_h: 0 }) });
+                       { rec: stdDefaultNoQos, start: startWith({ account: "acct_gone", default_partition: "part_gone", qos: "qos_gone", request_walltime_h: 0 }) });
   const i2 = await run({ avoid_partitions: "Done", partition: "gpu_standard " }, { start: startWith({ account: "user1", default_partition: "standard", avoid_partitions: ["standard"] }) });
   const i3 = await run({ ntasks: DK }, { name: "linux-workstation", start: '{\n  "runner": {\n    "local": {\n      "ntasks": 0\n    }\n  }\n}\n' });
   check("A184d", "a value of the user's file no longer valid is asked, the reason at the end of the title: an account not listed for the user, a partition the account may not use or one never to use, a qos the scheduler does not let the account use there, a time not above 0, cores not a whole number of 1 or more; decide for me writes the value that would be found (the scheduler's default account and partition, the partition's default time, the cores here), else nothing", () => {
@@ -4574,7 +4635,7 @@ fi
     account: await run({ account: null }, { rec: noDefAcct }),
     avoid_partitions: await run({ avoid_partitions: null }),
     partition: await run({ avoid_partitions: "None that I know of", partition: null }),
-    qos: await run({ ...base1, qos: null }, { start: reqStart }),
+    qos: await run({ ...base1, qos: null }, { start: reqStart, rec: noDefQos }),   // a record with no default qos, so it is asked
     time: await run({ avoid_partitions: "None that I know of", partition: "Leave unset", time: null }),
     "time (typing)": await run({ avoid_partitions: "None that I know of", partition: "Leave unset", time: ["Type another", null] }),
     "account (typing)": await run({ account: ["Type another", null] }, { rec: noDefAcct }),

@@ -127,11 +127,12 @@
       ],
       "writes": "runner.slurm.qos",
       "ask": "required_not_found",
-      "asked_when": "on a SLURM site. Not asked: the qos of your file, while the scheduler lets the account use it in the partition (or gives no list: kept from your file); else the qos most of your job scripts use, when the scheduler lets the account use it in the partition (written as found). Asked only when cluster.partitions marks the chosen partition requires_qos and no qos is found, or when the file's qos is not allowed (the reason in the title). The scheduler's list of the qos the account may use is never written without a question. Otherwise not asked and left unset (the partition's own qos).",
+      "asked_when": "on a SLURM site. Not asked: the qos of your file, while the scheduler lets the account use it in the partition (or gives no list: kept from your file); else the qos most of your job scripts use, when the scheduler lets the account use it in the partition (written as found). Asked only when cluster.partitions marks the chosen partition requires_qos and no qos is found, or when the file's qos is not allowed (the reason in the title). The scheduler's list of the qos the account may use is never written without a question. Otherwise not asked and left unset (the partition's own qos). The default qos the scheduler's association of the account and partition names (sacctmgr show associations, DefaultQOS) is never written as found: SLURM applies it to a job that names no qos. It is what I don't know writes where the qos is asked, and a line of the part Found while the qos stays unset.",
       "input": "Type the qos name, as your job scripts write it after --qos.",
       "dont_know": {
         "unset": "I don't know: decide for me (leaves it unset; /molagent:doctor names it)",
-        "found": "I don't know: decide for me (writes {value}, the qos most of your job scripts use)"
+        "found": "I don't know: decide for me (writes {value}, the qos most of your job scripts use)",
+        "default": "I don't know: decide for me (writes {value}, the scheduler's default qos for this account and partition)"
       },
       "text_invalid": "Your file has the qos {value}, which the scheduler does not let account {account} use in partition {partition}. Which qos (quality of service: it sets a job's priority and limits) should molagent's jobs ask for?"
     },
@@ -257,6 +258,7 @@
       "runner.local.ntasks": "the cores molagent's runs here may use"
     },
     "last": "Your settings are in the file {file}. The site folder {site} holds the job scripts that worked for you and your site's documents. You may edit or add anything in either. /molagent:init reads the site folder again; /molagent:doctor checks the file.",
-    "kept": "kept from your file"
+    "kept": "kept from your file",
+    "default_qos": "qos: {value}, the scheduler's default for {account} in {partition}, applies when a job names none (not written)"
   }
 }

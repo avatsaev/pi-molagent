@@ -111,7 +111,8 @@
             "part_qos_standard",
             "qual_qos_account1",
             "user_qos_account1"
-          ]
+          ],
+          "default_qos": "part_qos_standard"
         },
         {
           "cluster": "puma",
@@ -121,7 +122,8 @@
             "part_qos_standard",
             "qual_qos_account1",
             "user_qos_account1"
-          ]
+          ],
+          "default_qos": "part_qos_standard"
         },
         {
           "cluster": "puma",
@@ -131,7 +133,8 @@
             "part_qos_standard",
             "qual_qos_account1",
             "user_qos_account1"
-          ]
+          ],
+          "default_qos": "part_qos_standard"
         },
         {
           "cluster": "puma",
@@ -139,7 +142,8 @@
           "partition": "gpu_standard",
           "qos": [
             "part_qos_standard"
-          ]
+          ],
+          "default_qos": "part_qos_standard"
         },
         {
           "cluster": "puma",
@@ -147,7 +151,8 @@
           "partition": "standard",
           "qos": [
             "part_qos_standard"
-          ]
+          ],
+          "default_qos": "part_qos_standard"
         },
         {
           "cluster": "puma",
@@ -155,7 +160,8 @@
           "partition": "gpu_standard",
           "qos": [
             "part_qos_standard"
-          ]
+          ],
+          "default_qos": "part_qos_standard"
         },
         {
           "cluster": "puma",
@@ -163,7 +169,8 @@
           "partition": "standard",
           "qos": [
             "part_qos_standard"
-          ]
+          ],
+          "default_qos": "part_qos_standard"
         },
         {
           "cluster": "puma",
@@ -171,7 +178,8 @@
           "partition": "gpu_standard",
           "qos": [
             "part_qos_standard"
-          ]
+          ],
+          "default_qos": "part_qos_standard"
         },
         {
           "cluster": "puma",
@@ -179,7 +187,8 @@
           "partition": "standard",
           "qos": [
             "part_qos_standard"
-          ]
+          ],
+          "default_qos": "part_qos_standard"
         },
         {
           "cluster": "puma",
@@ -187,7 +196,8 @@
           "partition": "gpu_standard",
           "qos": [
             "part_qos_standard"
-          ]
+          ],
+          "default_qos": "part_qos_standard"
         },
         {
           "cluster": "puma",
@@ -195,7 +205,8 @@
           "partition": "standard",
           "qos": [
             "part_qos_standard"
-          ]
+          ],
+          "default_qos": "part_qos_standard"
         },
         {
           "cluster": "puma",
@@ -203,7 +214,8 @@
           "partition": "gpu_standard",
           "qos": [
             "part_qos_standard"
-          ]
+          ],
+          "default_qos": "part_qos_standard"
         },
         {
           "cluster": "puma",
@@ -211,7 +223,8 @@
           "partition": "standard",
           "qos": [
             "part_qos_standard"
-          ]
+          ],
+          "default_qos": "part_qos_standard"
         },
         {
           "cluster": "puma",
@@ -219,7 +232,8 @@
           "partition": "gpu_windfall",
           "qos": [
             "part_qos_windfall"
-          ]
+          ],
+          "default_qos": "part_qos_windfall"
         },
         {
           "cluster": "puma",
@@ -227,7 +241,8 @@
           "partition": "windfall",
           "qos": [
             "part_qos_windfall"
-          ]
+          ],
+          "default_qos": "part_qos_windfall"
         }
       ],
       "partitions": [
@@ -479,7 +494,7 @@
         }
       ]
     },
-    "source": "PATH, scontrol show config; sacctmgr -nP show associations user=user1 format=Cluster,Account,Partition,QOS; sacctmgr -nP show user user1 format=DefaultAccount; scontrol -o show partition; sinfo -h -e -o '%R|%c|%m|%G|%D'; sacctmgr -nP show qos where name=part_qos_hipri,part_qos_standard,part_qos_windfall,qual_qos_account1,user_qos_account1 format=Name,MaxWall,GrpTRES,MaxTRESPU,MaxJobsPU"
+    "source": "PATH, scontrol show config; sacctmgr -nP show associations user=user1 format=Cluster,Account,Partition,QOS,DefaultQOS; sacctmgr -nP show user user1 format=DefaultAccount; scontrol -o show partition; sinfo -h -e -o '%R|%c|%m|%G|%D'; sacctmgr -nP show qos where name=part_qos_hipri,part_qos_standard,part_qos_windfall,qual_qos_account1,user_qos_account1 format=Name,MaxWall,GrpTRES,MaxTRESPU,MaxJobsPU"
   },
   "modules": {
     "system": "none",

@@ -153,6 +153,27 @@ try {
     const errs = f.errors.map(e => e.fact);
     assert(errs.includes("scheduler.slurm.partitions") && errs.includes("scheduler.slurm.qos"), `errors: ${errs.join(", ")}`);
   });
+  check("probe-6", "(A191) the association query asks DefaultQOS: each association has default_qos, the named one or null when empty; a line with 4 fields is refused, never read; the puma records give account1's default qos in high_priority", () => {
+    const code = [
+      "import json, sys", `sys.path.insert(0, ${JSON.stringify(join(PKG, "lib"))})`, "import probe",
+      "good = probe.parse_assoc('c|a1|p1|q1,q2|q2\\nc|a1|p2|q1|\\n')",
+      "try:\n    probe.parse_assoc('c|a1|p1|q1,q2\\n'); bad = None\nexcept ValueError as e:\n    bad = str(e)",
+      "print(json.dumps({'good': good, 'bad': bad}))"].join("\n");
+    const r = spawnSync("python3", ["-B", "-c", code], { encoding: "utf8" });
+    assert(r.status === 0, `python: ${r.stderr}`);
+    const { good, bad } = JSON.parse(r.stdout);
+    assert(JSON.stringify(good) === JSON.stringify([{ cluster: "c", account: "a1", partition: "p1", qos: ["q1", "q2"], default_qos: "q2" },
+                                                    { cluster: "c", account: "a1", partition: "p2", qos: ["q1"], default_qos: null }]), `parsed: ${JSON.stringify(good)}`);
+    assert(bad && bad.includes("expected 5 fields"), `a 4-field line: ${bad}`);
+    const cmd = JSON.parse(readFileSync(join(FIX, "puma-login", "record", "index.json"), "utf8")).items.sacctmgr_assoc.argv.join(" ");
+    assert(cmd.endsWith("format=Cluster,Account,Partition,QOS,DefaultQOS"), `the recorded query: ${cmd}`);
+    for (const n of ["puma-login", "puma-compute"]) {
+      const a = probeJson(["--replay", join(FIX, n, "record")]).facts.scheduler.slurm.associations;
+      const hp = a.find(x => x.account === "account1" && x.partition === "high_priority");
+      assert(a.every(x => "default_qos" in x) && hp?.default_qos === "part_qos_standard", `${n}: ${JSON.stringify(hp)}`);
+    }
+    return "default q2 and null read; the 4-field line refused; both puma records: account1 in high_priority, default part_qos_standard";
+  });
 } finally {
   rmSync(tmp, { recursive: true, force: true });
 }
