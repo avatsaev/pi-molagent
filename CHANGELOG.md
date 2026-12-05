@@ -105,6 +105,18 @@
   program with its state, path or module and version, the skills waiting and for what, the optional programs not
   found, your own versions and packs, and every value with its source.
 - A time in hours may have a fraction in job scripts: `0.5` is `00:30:00`.
+- **`/molagent:test <skill>`** tests the skill in use: your own version when pi loads it, named in the message, else
+  the shipped one. A skill with no `scripts/` (such as `lammps`, `gaussian`, `rules-standard`) is tested on its
+  `SKILL.md` alone and passes when pi loads it; before, it failed.
+- **Problem ids in `FIXES.md` carry no user name.** `skill_feedback.py fixed` writes the user name in each id as the
+  same short hash an export uses, and `sweep` closes a problem whose id a row names in either form, so the problems
+  in your log are closed as before.
+- **The example configs** `examples/molagent.json.example` and `examples/molagent.local-desktop.json` hold only keys
+  molagent reads, with placeholders (`<account>`, `<partition>`, `/path/to/...`) in place of a site's values; each
+  loads with no warning.
+- **The website's docs** (`site/docs/`) are the package's `INSTALL.md`, `CONFIG.md` and `QUANTUM.md`, copied by
+  `site/sync-docs.sh`, which removes any other doc there and turns links to package files and to the other docs into
+  links that work on the site.
 
 ### Removed
 
