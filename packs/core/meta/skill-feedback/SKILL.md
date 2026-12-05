@@ -140,7 +140,7 @@ Writes and reads the user's problem log in `<agent folder>/molagent/feedback/<sk
 | `<agent folder>/molagent/feedback/INDEX.md` | the open problems of every skill, and one line with the count in the `done/` folders; written by the script |
 | `<agent folder>/molagent/feedback.lock` | held by each command while it runs, and by a hand edit of a record: `flock <agent folder>/molagent/feedback.lock <edit_command>`; remove it only while no command runs; when it cannot be opened or the log cannot be written, `check` without `--repair`, `export`, `summary`, `sweep` and `fixed` run without it and write nothing to the log |
 | `<export_file>` | the open problems, for the developers |
-| `$MOLAGENT_PKG_ROOT/FIXES.md` | the fixes shipped with the package, one row each: fix, date, skill, problem ids, error removed, change; read by `sweep` (step 1) |
+| `$MOLAGENT_PKG_ROOT/FIXES.md` | the fixes shipped with the package, one row each: fix, date, skill, problem ids, error removed, change; read by `sweep` (step 1); `fixed` writes the user name in each id as its short hash, as `export` does, and `sweep` matches an id in either form |
 
 ## Limits
 

@@ -235,6 +235,12 @@ def alias(name):
     return hashlib.sha256(name.encode("utf-8")).hexdigest()[:6]
 
 
+def shared_id(text):
+    """text with the user name in each problem id as its short hash: the form of the ids in an export and in
+    FIXES.md."""
+    return USER_IN_ID.sub(lambda m: "%s-%s-%s" % (m.group(1), alias(m.group(2)), m.group(3)), text)
+
+
 def git(pkg, *args):
     try:
         r = subprocess.run(["git", "-C", pkg] + list(args), stdout=subprocess.PIPE,
@@ -550,7 +556,7 @@ def same_files(text):
 
 
 def hits(row, rec):
-    return rec["id"] in row["ids"] or bool(
+    return rec["id"] in row["ids"] or shared_id(rec["id"]) in row["ids"] or bool(
         row["error"] and rec.get("error") and same_files(row["error"].lower()) in same_files(rec["error"].lower()))
 
 
@@ -1109,8 +1115,7 @@ def cmd_check(a):
 def redact(text):
     """text with each absolute path as <path>, and the user name in each id and in the user field as its
     short hash."""
-    text = ABS_PATH.sub("<path>", text)
-    text = USER_IN_ID.sub(lambda m: "%s-%s-%s" % (m.group(1), alias(m.group(2)), m.group(3)), text)
+    text = shared_id(ABS_PATH.sub("<path>", text))
     return re.sub(r"^user: (\S.*?)[ \t]*$", lambda m: "user: " + alias(m.group(1)), text, flags=re.M)
 
 
@@ -1382,7 +1387,9 @@ def cmd_fixed(a):
     with open(path, "a", encoding="utf-8") as fh:
         if new_file:
             fh.write(FIXES_HEAD)
-        fh.write("| %s | %s | %s | %s | %s | %s |\n" % (fid, today(), a.skill, ", ".join(ids), cell(error), cell(change)))
+        # the user's own ids in their shared form, as an export writes them; the ids of imported records have it
+        shared = [shared_id(i) if i.split("-")[1:2] == [user()] else i for i in ids]
+        fh.write("| %s | %s | %s | %s | %s | %s |\n" % (fid, today(), a.skill, ", ".join(shared), cell(error), cell(change)))
     print("STATE=FIX_ADDED FIX=%s FILE=%s" % (fid, path))
     return 0
 

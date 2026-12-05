@@ -2,6 +2,7 @@
 import { mkdirSync, writeFileSync, readFileSync, existsSync, readdirSync, rmSync, realpathSync, unlinkSync,
   chmodSync } from "node:fs";
 import { join } from "node:path";
+import { createHash } from "node:crypto";
 import { spawn } from "node:child_process";
 import { PKG, check, assert, run, tempDir, report, skillDir, skillNames } from "../lib.mjs";
 
@@ -19,6 +20,8 @@ git("init", "-q"); git("add", "-A"); git("commit", "-qm", "base");
 const fb = (...args) => run("python3", [SCRIPT, ...args], { MOLAGENT_FEEDBACK_DIR: log });
 const add = (problem, ...extra) => fb("add", SK, "--type", "bug", "--problem", problem, "--fix", "Fix it.", ...extra);
 const idOf = (out) => (out.match(/ID=(\S+)/) || [])[1];
+// an id in its shared form (the export's and FIXES.md's): the user name as the first 6 hex of its sha256
+const shared = (id) => id.replace(/^(\d{8})-([a-z0-9]+)-/, (m, d, u) => `${d}-${createHash("sha256").update(u).digest("hex").slice(0, 6)}-`);
 // the file of a record: in open/ or in done/
 const where = (id, dir = log, skill = SK) => [join(dir, skill, "open", `${id}.md`), join(dir, skill, "done", `${id}.md`)]
   .find(p => existsSync(p)) || join(dir, skill, "open", `${id}.md`);
@@ -525,7 +528,7 @@ try {
       `exit ${r.code}: ${r.out}${r.err} lines ${JSON.stringify(lines)} records ${files}`);
   });
 
-  check("skill-feedback-37", "FIXES.md: fixed writes its row, with the skill, to the package's FIXES.md; the package holds FIXES.md and no fixes.md in a skill's folder", () => {
+  check("skill-feedback-37", "FIXES.md: fixed writes its row, with the skill and the id in its shared form, to the package's FIXES.md; the package holds FIXES.md and no fixes.md in a skill's folder", () => {
     const l = logOf("c37");
     const id = idOf(addIn(l, "A row of FIXES.md.").out);
     const r = fbIn(l, "fixed", SK, "--change", "c37 change", "--ids", id, "--error", "c37 error", "--package", pkg);
@@ -533,7 +536,7 @@ try {
     const rows = (existsSync(join(pkg, "FIXES.md")) ? readFileSync(join(pkg, "FIXES.md"), "utf8") : "").split("\n")
       .filter(x => x.startsWith(`| ${fix} |`));
     assert(r.code === 0 && r.out.includes(`FILE=${join(pkg, "FIXES.md")}`) && rows.length === 1 &&
-      rows[0].endsWith(`| ${SK} | ${id} | c37 error | c37 change |`) && !existsSync(join(pkg, "packs", "core", "meta", SK, "fixes.md")),
+      rows[0].endsWith(`| ${SK} | ${shared(id)} | c37 error | c37 change |`) && !existsSync(join(pkg, "packs", "core", "meta", SK, "fixes.md")),
       `exit ${r.code}: ${r.out}${r.err} rows ${rows}`);
     const real = existsSync(join(PKG, "FIXES.md")) ? readFileSync(join(PKG, "FIXES.md"), "utf8").split("\n") : [];
     const perSkill = skillNames().filter(x => existsSync(join(skillDir(x), "fixes.md")));
@@ -783,6 +786,38 @@ try {
     run("python3", [SCRIPT, "worked", SK], env);
     assert(run("python3", [SCRIPT, "history"], env).out.includes("REGRESSIONS=0"), "worked on this version too: still named");
     return `${p1}: worked on 0.0.0+aaaaaaa, failed on ${ver}`;
+  });
+
+  check("skill-feedback-47", "FIXES.md ids carry no user name: fixed writes an own id in its shared form (the export's) and an imported id as it is; sweep closes a problem whose id a row names in either form; the export of the record gives the row's id", () => {
+    const l = logOf("c47");
+    const own = idOf(addIn(l, "Own, row in shared form.").out);
+    const raw = idOf(addIn(l, "Own, row in the raw form of an older FIXES.md.").out);
+    const theirs = "20260101-user1-c47b";
+    // the other user's record as an export carries it: its id in the shared form
+    const x = join(root, "c47.export");
+    writeFileSync(x, `# export\n\n=== ${shared(theirs)} ===\nid: ${shared(theirs)}\nskill: ${SK}\ntype: bug\nfound: use\nstatus: open\nseen: 1\n` +
+      `first: 2026-01-01T00:00+0000\nlast: 2026-01-01T00:00+0000\nuser: 0a1b2c\nmodel: t\nversion: 0.0.0\nproblem: Imported.\nfix: Fix it.\n`);
+    const im = fbIn(l, "import", x);
+    const f = fbIn(l, "fixed", SK, "--change", "c47 change", "--ids", `${own},${shared(theirs)}`, "--package", pkg);
+    const fix = (f.out.match(/FIX=(\S+)/) || [])[1];
+    const row = readFileSync(join(pkg, "FIXES.md"), "utf8").split("\n").find(r => r.startsWith(`| ${fix} |`)) || "";
+    assert(im.out.includes("STATE=IMPORTED NEW=1") && f.code === 0 && row.includes(`| ${shared(own)}, ${shared(theirs)} |`) && !row.includes(own),
+      `import ${im.out}${im.err}; fixed ${f.out}${f.err}; row ${row}`);
+    // an older row that names the raw id
+    writeFileSync(join(pkg, "FIXES.md"), readFileSync(join(pkg, "FIXES.md"), "utf8") + `| F-20260101-c47a | 2026-01-01 | ${SK} | ${raw} |  | c47 raw |\n`);
+    for (const id of [own, raw, shared(theirs)]) {
+      const p = where(id, l);
+      writeFileSync(p, readFileSync(p, "utf8").replace(/^last: .*$/m, "last: 2025-12-31T00:00+0000").replace(/^version: .*$/m, "version: 0.0.0"));
+    }
+    const e = join(root, "c47b.export");
+    fbIn(l, "export", "--out", e);
+    const exported = [...readFileSync(e, "utf8").matchAll(/^=== (\S+) ===$/gm)].map(m => m[1]);
+    const s = fbIn(l, "sweep", SK, "--package", pkg);
+    const closed = [...s.out.matchAll(/^CLOSED (\S+) \|/gm)].map(m => m[1]).sort();
+    assert(exported.includes(shared(own)) && exported.includes(shared(theirs)) && s.out.includes("STATE=SWEPT CLOSED=3") &&
+      JSON.stringify(closed) === JSON.stringify([own, raw, shared(theirs)].sort()) && rec(own, l).fixed_by === fix && rec(raw, l).fixed_by === "F-20260101-c47a",
+      `export ${exported}; sweep ${s.out}${s.err}`);
+    return `row ${fix} names ${shared(own)} (own) and ${shared(theirs)} (imported); sweep closed ${closed.length} of 3`;
   });
 } finally {
   rmSync(root, { recursive: true, force: true });
