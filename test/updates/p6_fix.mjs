@@ -236,7 +236,7 @@ export async function run(c) {
     });
   }
 
-  // ─── A193 (P9a): the sweep uses the shipped skill_feedback.py, also with an own version of skill-feedback ──
+  // ─── A193 (P9a): molagent's own calls of skill_feedback.py use the shipped script, also with an own version ──
   {
     const a = ag("own-feedback");
     const s0 = UP.atSessionStart({ pkgRoot: P, agentDir: a, env: cleanEnv({}) });
@@ -249,15 +249,25 @@ export async function run(c) {
           `import argparse, sys\nopen(${JSON.stringify(calls)}, "a").write(" ".join(sys.argv[1:]) + "\\n")\n` +
           `p = argparse.ArgumentParser()\ns = p.add_subparsers(dest="cmd")\ns.add_parser("sweep")\np.parse_args()\nprint("STATE=SWEPT")\n`);
     oldState(a);                                    // as if the last session saw another commit
-    let up = null, st = null, own = null, err = null;
+    let up = null, st = null, own = null, err = null, yes = null, no1 = null, no2 = null, regs = null, mv = null;
     try {
       own = SV.scanSkills(P, a).skills.find(s => s.name === "skill-feedback");
       up = UP.atSessionStart({ pkgRoot: P, agentDir: a, env: cleanEnv({}) });
       st = UP.readState(a);
+      // the question after a skill's work: Yes (worked), No (add), the same No again (seen)
+      const AS = await import(pathToFileURL(join(PKG, "lib", "after_skill.mjs")).href);
+      const keep = (answer, comment) => AS.keepAnswer({ pkgRoot: P, agentDir: a, skill: "alpha", answer, comment, model: "t", env: cleanEnv({}) });
+      yes = keep("Yes", "It worked.");
+      no1 = keep("No", "A193 it failed.");
+      no2 = keep("No", "A193 it failed.");
+      // history (the regression check, run because the log now holds a worked.md) and move (/molagent:update)
+      regs = UP.regressions(P, a, { env: cleanEnv({}) });
+      mv = UP.runFeedback(P, a, ["move"], { env: cleanEnv({}) });
     } catch (e) { err = e; }
     const done = existsSync(join(a, "molagent", "feedback", "alpha", "done", `${id}.md`));
+    const worked = existsSync(join(a, "molagent", "feedback", "alpha", "worked.md"));
     const called = existsSync(calls) ? read(calls).trim() : "";
-    check("A193", "the sweep at the session start after an update is molagent's own operation: it runs the shipped skill_feedback.py, never the user's own version of skill-feedback (here one whose script lacks the sweep's options): the problem the update fixed is closed, state.json has the sweep SWEPT, the own version's script is not called", () => {
+    check("A193", "every call molagent itself makes to skill_feedback.py (the sweep at the session start, history, move, and worked, add and seen of the question after a skill's work) runs the shipped script, never the user's own version of skill-feedback (here one whose script lacks their options and logs each call): the problem the update fixed is closed, the answers are kept, the own version's script is never called", () => {
       assert(!err, `session start: ${err?.stack}`);
       assert(s0.kind === "first" && id && fixed.code === 0 && mine.code === 0, `setup: ${s0.kind} ${id} ${fixed.out}${fixed.err} ${mine.out}${mine.err}`);
       assert(own?.own === "based" && own.dir === join(a, "skills", "skill-feedback"), `the own version does not count: ${JSON.stringify(own)}`);
@@ -265,7 +275,10 @@ export async function run(c) {
       assert(up.kind === "update" && st.sweep?.state === "SWEPT" && st.sweep.due === false && st.sweep.closed === 1 && done,
              `update ${up?.kind}: ${JSON.stringify(st?.sweep)} done=${done} ${up?.text}`);
       assert((up.text ?? "").includes(id), `text: ${up.text}`);
-      return `own version in use (based), sweep SWEPT with the shipped script, ${id} closed`;
+      assert(yes?.state === "WORKED" && worked && no1?.state === "LOGGED" && no2?.state === "SEEN" && no2.id === no1.id,
+             `answers: ${yes?.state} worked.md=${worked}, ${no1?.state} ${no1?.err}, ${no2?.state} ${no2?.err}`);
+      assert(Array.isArray(regs) && mv?.code === 0 && /STATE=NOTHING_TO_MOVE/.test(mv.out), `history ${JSON.stringify(regs)}; move ${mv?.code} ${mv?.out}${mv?.err}`);
+      return `own version in use (based); sweep SWEPT, ${id} closed; worked, add, seen, history and move all with the shipped script (move: nothing to move)`;
     });
   }
 }

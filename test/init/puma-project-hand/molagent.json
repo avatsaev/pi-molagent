@@ -2,7 +2,6 @@
   "runner": {
     "slurm": {
       "default_partition": "standard",
-      "qos": "part_qos_standard",
       "request_walltime_h": 96
     }
   }

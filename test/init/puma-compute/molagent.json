@@ -63,7 +63,6 @@
         "gpu_high_priority"
       ],
       "default_partition": "standard",
-      "qos": "part_qos_standard",
       "max_walltime_h": 240,
       "request_walltime_h": 96
     }

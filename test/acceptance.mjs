@@ -3129,9 +3129,8 @@ check("A85", "lib/rules_check.py imports only modules of Python's standard libra
   check("A103", "/molagent:init --project writes only the answers that differ from the user's file and what was measured for one of them: never a fact of the machine, never over a key the user's file sets by hand; the summary says /molagent:init on the user's file measures what it lacks", () => {
     assert(!hand.err && !proj.err, `init failed: ${(hand.err ?? proj.err)?.stack}`);
     const h = hand.run, p = proj.run;
-    // the time is not asked: the partition's DefaultTime (96 h), measured for the partition answered, goes with it; so does
-    // the default qos the scheduler's association of the account and that partition names
-    assert(h.result.status === "written" && JSON.stringify(JSON.parse(h.after)) === '{"runner":{"slurm":{"default_partition":"standard","qos":"part_qos_standard","request_walltime_h":96}}}', `over a file written by hand: ${h.result.status} ${h.after}`);
+    // the time is not asked: the partition's DefaultTime (96 h), measured for the partition answered, goes with it
+    assert(h.result.status === "written" && JSON.stringify(JSON.parse(h.after)) === '{"runner":{"slurm":{"default_partition":"standard","request_walltime_h":96}}}', `over a file written by hand: ${h.result.status} ${h.after}`);
     assert(JSON.stringify(JSON.parse(p.after)) === '{"runner":{"slurm":{"default_partition":"standard","max_walltime_h":240,"request_walltime_h":96}}}', `over the first init's file: ${p.after}`);
     for (const r of [h, p]) assert(!MF.some(k => hasKey(JSON.parse(r.after), k)), "a fact of the machine in a project file");
     assert(JSON.stringify([...(INIT.MACHINE_FACTS ?? [])].sort()) === JSON.stringify([...MF].sort()), `MACHINE_FACTS: ${INIT.MACHINE_FACTS}`);
@@ -3140,7 +3139,7 @@ check("A85", "lib/rules_check.py imports only modules of Python's standard libra
            t.includes("Your file <T>/agent/molagent.json has no cluster.scheduler, cluster.name, cluster.accounts, cluster.login_node_cpu_seconds, cluster.login_node_max_busy_python, cluster.login_node_reserve_mb: /molagent:init on your file measures them."),
            `the messages: ${t.split("\n").filter(l => /Not written here|measures them/.test(l)).join(" | ")}`);
     assert(!/measures them/.test(said(p)), "the summary sends to init a user whose file has the facts");
-    return "over a file written by hand (runner.mode local, max_walltime_h 100): only the partition answered, its default time and its default qos; the 6 facts and the 2 measured RDKit keys the file lacks named for /molagent:init on it; its max_walltime_h not overridden. " +
+    return "over a file written by hand (runner.mode local, max_walltime_h 100): only the partition answered and its default time; the 6 facts and the 2 measured RDKit keys the file lacks named for /molagent:init on it; its max_walltime_h not overridden. " +
            "Over the first init's file: the partition, its longest job (240 h) and its default time (96 h), measured for it";
   });
 
@@ -4435,27 +4434,33 @@ fi
            "a job script's qos the account may use: written as found (its line), not asked; one it may not use: not written, asked";
   });
 
-  // the default qos the association names (puma: part_qos_standard for account1 in high_priority)
+  // the default qos the association names (puma: part_qos_standard for account1 in high_priority): never written as
+  // found (SLURM applies it to a job that names none); what decide for me writes where the qos is asked; a line of the
+  // part Found while the qos stays unset
   const dq0 = await run(base1, { start: a1Start });
-  const dq1 = await run(base1, { start: reqStart });
+  const dq1 = await run({ ...base1, qos: DK }, { start: reqStart });
   const dq2 = await run(base1, { start: a1Start, site: { "q.slurm": job(["--qos=qual_qos_account1"]) } });
   const dq3 = await run({ ...base1, qos: DK }, { start: startWith({ account: "account1", qos: "qos_not_listed" }) });
   const dq4 = await run(base1, { start: reqStart, rec: badDefQos });
-  check("A192", "the default qos the scheduler's association of the account and partition names (sacctmgr DefaultQOS) is written as found, with its probe source, and not asked, also where the partition requires a qos; a job script's qos the account may use comes first; a file's qos no longer allowed is asked, I don't know writes the default; a default the account may not use there is never written", () => {
+  check("A192", "the default qos the scheduler's association of the account and partition names (sacctmgr DefaultQOS) is never written as found: not asked, it stays unset and the part Found names it in one line (not written); where the qos is asked (the partition requires one, or the file's is no longer allowed) I don't know: decide for me writes it, with its probe source; a job script's qos comes first; a default the account may not use there is never offered", () => {
     for (const [k, x] of Object.entries({ dq0, dq1, dq2, dq3, dq4 })) ok(k, x);
     const fact = "scheduler.slurm.associations: account account1 in partition high_priority: default qos part_qos_standard (sacctmgr show associations, DefaultQOS)";
-    for (const [k, x] of Object.entries({ dq0, dq1 })) {
-      const s = srcOf(x, "runner.slurm.qos");
-      assert(!dlg(x, "qos").length && val(x, "runner.slurm.qos") === "part_qos_standard" && ["probe", "replay"].includes(s?.kind) && s.facts?.[0] === fact,
-             `${k}: asked ${dlg(x, "qos").length}, wrote ${val(x, "runner.slurm.qos")} ${JSON.stringify(s)}`);
+    const line = "  - " + fill(Q.summary.default_qos, { value: "part_qos_standard", account: "account1", partition: "high_priority" });
+    const lineIn = (r, n) => [step4(r), lastMsg(r)].every(t => t.split("\n").filter(l => l === line).length === n);
+    assert(!dlg(dq0, "qos").length && val(dq0, "runner.slurm.qos") === undefined && lineIn(dq0, 1) && !step4(dq0).includes("runner.slurm.qos"),
+           `not required: asked ${dlg(dq0, "qos").length}, wrote ${val(dq0, "runner.slurm.qos")}; step 4: ${step4(dq0)}`);
+    for (const [k, x] of Object.entries({ dq1, dq3 })) {
+      const d = dlg(x, "qos")[0], s = srcOf(x, "runner.slurm.qos");
+      assert(d && d.options[0] === fill(QB.qos.dont_know.default, { value: "part_qos_standard" }) && val(x, "runner.slurm.qos") === "part_qos_standard" &&
+             s?.kind === "answer" && s.from === "decide for me" && ["probe", "replay"].includes(s.found?.kind) && s.found.facts?.[0] === fact && lineIn(x, 0),
+             `${k}: ${d?.options?.[0]}; wrote ${val(x, "runner.slurm.qos")} ${JSON.stringify(s)}`);
     }
     const s2 = srcOf(dq2, "runner.slurm.qos");
-    assert(!dlg(dq2, "qos").length && val(dq2, "runner.slurm.qos") === "qual_qos_account1" && s2?.kind === "evidence", `a job script's qos: ${val(dq2, "runner.slurm.qos")} ${JSON.stringify(s2)}`);
-    const d3 = dlg(dq3, "qos")[0], s3 = srcOf(dq3, "runner.slurm.qos");
-    assert(d3 && d3.options[0] === fill(QB.qos.dont_know.default, { value: "part_qos_standard" }) && val(dq3, "runner.slurm.qos") === "part_qos_standard" &&
-           s3?.kind === "answer" && s3.found?.facts?.[0] === fact, `the file's qos not allowed: ${d3?.options?.[0]}; wrote ${val(dq3, "runner.slurm.qos")} ${JSON.stringify(s3)}`);
-    assert(dlg(dq4, "qos").length === 1 && val(dq4, "runner.slurm.qos") === undefined, `an unlisted default: asked ${dlg(dq4, "qos").length}, wrote ${val(dq4, "runner.slurm.qos")}`);
-    return "part_qos_standard written as found (DefaultQOS) with and without requires_qos, not asked; a job script's qos first; the file's unlisted qos: asked, I don't know writes the default; an unlisted default: not written (asked where required)";
+    assert(!dlg(dq2, "qos").length && val(dq2, "runner.slurm.qos") === "qual_qos_account1" && s2?.kind === "evidence" && lineIn(dq2, 0), `a job script's qos: ${val(dq2, "runner.slurm.qos")} ${JSON.stringify(s2)}`);
+    const d4 = dlg(dq4, "qos")[0];
+    assert(d4 && d4.options[0] === fill(QB.qos.dont_know.unset, {}) && val(dq4, "runner.slurm.qos") === undefined && !step4(dq4).includes("(not written)"),
+           `an unlisted default: ${d4?.options?.[0]}, wrote ${val(dq4, "runner.slurm.qos")}`);
+    return "part_qos_standard not written and not asked, one line (not written) in step 4 and the last message; asked (requires_qos, or the file's qos not allowed): I don't know writes it, as the answer with the DefaultQOS fact; a job script's qos first; an unlisted default: not offered, not written";
   });
 
   // the time when neither the job scripts nor the partition give one, and the partitions never to use
@@ -4506,7 +4511,7 @@ fi
     const found = r.run.result.changes.filter(INIT.isFoundChange);
     const n = Number((L[i] ?? "").match(/\((\d+)\)/)?.[1]);
     const lines = L.slice(i + 1, i + 1 + n);
-    return { i, L, n, lines, found, kept: lines.slice(found.length) };
+    return { i, L, n, lines, found, kept: lines.slice(found.length).filter(l => !l.endsWith("(not written)")), notWritten: lines.filter(l => l.endsWith("(not written)")) };
   };
   const checkPart = (r, tag) => {
     for (const [where, text, before] of [["step 4", step4(r), "Added"], ["the last message", lastMsg(r), "Skills ready ("]]) {
@@ -4534,6 +4539,9 @@ fi
     for (const k of ["runner.slurm.account", "runner.slurm.request_walltime_h", "runner.slurm.max_walltime_h", "cluster.scheduler"]) assert(t.includes(`(${k}), from the probe: `), `the part lacks ${k}`);
     assert(t.includes("  - the account (it pays for the jobs): \"user1\" (runner.slurm.account), from the probe: scheduler.slurm.default_account = user1") &&
            !/\(runner\.slurm\.default_partition\), from/.test(t), "the account line, or the partition answered in the part");
+    // the association's default qos: one line, not written (A192)
+    assert(JSON.stringify(partOf(t, sPL).notWritten) === JSON.stringify(["  - " + fill(Q.summary.default_qos, { value: "part_qos_standard", account: "user1", partition: "standard" })]),
+           `the default qos line: ${JSON.stringify(partOf(t, sPL).notWritten)}`);
     assert(/Your settings are in the file <T>\/agent\/molagent\.json\. The site folder <T>\/agent\/molagent\/site\/ holds the job scripts that worked for you and your site's documents\. You may edit or add anything in either\. \/molagent:init reads the site folder again; \/molagent:doctor checks the file\.$/.test(t),
            `the last lines: ${t.split("\n").slice(-2).join(" | ")}`);
     return `${partOf(t, sPL).n} values found, each on one line with its source, in step 4 (before Added) and in the last message (before Skills ready); the partition answered is not in it; the last line names the file, the site folder, edit or add, init and doctor`;
