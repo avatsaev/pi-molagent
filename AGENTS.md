@@ -15,8 +15,7 @@
 ## Programs
 - RULE #1 — Never install software without an explicit user "yes". Forbidden without permission: conda install/create, mamba, pip install, source builds, downloading binaries, editing ~/.bashrc or LD_LIBRARY_PATH, new conda envs.
 - A tool is missing or a module fails to load -> report the exact error and ASK. Do not work around it.
-- VMD, LigParGen and BOSS are located through molagent.json, never installed by you.
-- CONFIG BEATS THE FILESYSTEM. Finding a binary, container or directory on disk is not configuration. If a key is unset, it is unset, whatever `ls` shows.
+- CONFIG BEATS THE FILESYSTEM: a program, container or folder found on disk is used only once its molagent.json key holds it. Key unset but found: show the user the path and where it was found, save it with molagent_config_write after their yes, then carry on; never use a found path without that step.
 - NEVER PRODUCE A SKILL'S OUTPUT YOURSELF. If a skill is not ready, you may not hand-write what it would have produced — no force fields, atom types, charges, geometries or data files from memory, however well you know the molecule. Recall is not a substitute for a tool, and a plausible file is worse than no file. A hedged version is no compromise: the caveat does not survive into the next turn.
 - Log a failing skill script, a wrong or unclear SKILL.md, or a workaround at once with skill-feedback.
 - Create or change a skill only through skill-standard.
@@ -27,10 +26,14 @@
 ## Files
 - RULE #2 — The user's own scripts and data are theirs. A script in the user's project folders changes only when the user asks; automation goes in a new script on top.
 - Never edit the user's input data to suit a tool. If a tool cannot read a valid input, fix the tool.
-- Layout project → task → item → step, one layout and naming for siblings; each output in the folder of the step that made it.
+- Layout project → task → item → step, one layout and naming for siblings (every item the same way: <items>/<item>/<variant>/, such as samples/<sample>/<temperature>/); each output in the folder of the step that made it; a new variant extends that layout, never a side folder such as tmp/, extra/, _v2/ or _old/.
 - Every output directory goes INSIDE the folder its input came from: pentamer/pentamer.mol2 -> pentamer/pentamer_opls/, water/tip4p.data -> water/npt/. Never a sibling of that folder.
+- Every project, task and item folder holds one README.md: what the folder is for, one line for each subfolder and each file that matters, the current state and the next step; short and exact, nothing else.
+- A README.md holds only the present: when its folder changes, update it in place and delete what is gone or no longer true; no history, no dates, no run logs.
+- A README.md points to each subfolder's README.md instead of repeating it, so the top folder's README.md is the map of the whole project.
+- Entering a project, read the top folder's README.md and follow its pointers before changing anything.
 - One current version of each file: update it in place, replace old text, delete what it supersedes.
-- Scratch files and run logs stay temporary until the result is verified. After each step, remove what is not needed.
+- No loose files: logs, error checks, test runs and side analyses go in the step's folder or the task's test_folder/, and are deleted once their question is answered, the answer kept as one README.md line if it still matters.
 - Checks and tests go only in one test_folder/ in the task folder, deleted when the user agrees.
 - A continued run gets its own subfolder (run1/run2/...).
 - Ask the user which filesystem results go to, and assume nothing on it is backed up.
