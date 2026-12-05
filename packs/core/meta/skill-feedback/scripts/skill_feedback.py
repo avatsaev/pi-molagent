@@ -1524,11 +1524,11 @@ def cmd_history(a):
     regs = []
     for s in sorted({s for s, _ in by}):
         # worked on another version: a Yes or a run that ended ok; fails on this one: an open problem of this
-        # version or a run that failed, and neither a Yes nor an ok run on it
+        # version or at least 2 runs that failed, and neither a Yes nor an ok run on it
         older = [(w["time"], w["version"]) for w in worked if w["skill"] == s and w["version"] != cur] + \
                 [(r["time"], r["version"]) for r in runs if r["skill"] == s and r["version"] != cur and r["result"] == "ok"]
         here = by.get((s, cur), [0, 0, 0, 0])
-        fails = here[3] or any(r["skill"] == s and place_of(r) == "open" and r.get("version") == cur for r in failed)
+        fails = here[3] >= 2 or any(r["skill"] == s and place_of(r) == "open" and r.get("version") == cur for r in failed)
         if older and fails and not here[0] and not here[2]:
             regs.append((s, max(older)[1]))
     for s, w in regs:

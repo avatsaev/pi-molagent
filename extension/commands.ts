@@ -18,6 +18,7 @@ import type { EnvironmentProbe } from "./env-check.js";
 import type { MolagentConfig, Source } from "./config.js";
 import { userConfigPath, isConfigured, leafPaths } from "./config.js";
 import type { ConfigSources } from "./context.js";
+import { extractRules, rulesOff } from "./context.js";
 import { probeEnvironment } from "./env-check.js";
 import type { PreflightResult } from "./preflight.js";
 import { listSkills, piSkillCheck } from "../lib/skills_view.mjs";
@@ -270,6 +271,17 @@ export function renderDoctorReport(
   lines.push(`**Jobs run:** ${probe.jobsElsewhere ? "on other nodes (this is a login node): a program the jobs start is checked inside a job (/molagent:init)" : "here"}`);
   lines.push(`**Rules injected from:** ${probe.agentsmdPath ? `✅ \`${probe.agentsmdPath}\`` : "❌ AGENTS.md not found at the package root — sessions lose RULE #0/#1/#2"}`);
   lines.push(`**RULE #0 policy:** ${cfg.cluster?.login_node_compute_policy ?? "auto"}`);
+  // the rules the user switched off (rules.off): the lines left out, and each entry that left everything in
+  const offList = (cfg as any).rules?.off;
+  if (Array.isArray(offList) && offList.length) {
+    const ro = rulesOff(extractRules(pkgRoot) ?? "", offList);
+    lines.push(`**Rules switched off (rules.off):** ${ro.off.length ? ro.off.map(o => `\`${o.line.replace(/^- /, "")}\``).join(" · ") : "none"}`);
+    for (const p of ro.problems) lines.push(`  - ${p}`);
+    lines.push("  A rule's text switched off does not switch off molagent's code guards: G1 to G5 have their own keys " +
+               "(G5, the login-node budget: cluster.login_node_compute_policy).");
+  } else {
+    lines.push("**Rules switched off (rules.off):** none");
+  }
   lines.push(`**Question after a skill's work:** ${(cfg as any).feedback?.ask === false ? "off (feedback.ask is false; set it to true to be asked again)" : "on (feedback.ask)"}`);
   lines.push(`**Run count of skills:** ${(cfg as any).feedback?.count_runs === false ? "off (feedback.count_runs is false; set it to true to count again)" : "on (feedback.count_runs): each run of a skill's script, ok or failed, in <log>/<skill>/runs.md"}`);
   // the last check of the programs where the jobs run (/molagent:init): used only on the cluster it was made on

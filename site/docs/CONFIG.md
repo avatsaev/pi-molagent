@@ -109,6 +109,24 @@ Your file only. All `false` by default.
 | `feedback` | `skill-feedback export` also writes the `worked.md` lines (the times a skill did what you needed) and the `runs.md` lines (each run of a skill, ok or failed) |
 | `skills`, `records` | kept by `/molagent:onboarding`; nothing reads them yet |
 
+### `rules`
+
+Your file only.
+
+| Key | Default | Meaning |
+|-----|---------|---------|
+| `off` | — | rules of the package's `AGENTS.md` left out of your sessions: each entry the opening words of one rule line, without its leading `- `, matched from the start of the line, case and spaces aside |
+
+```jsonc
+{ "rules": { "off": ["Ask the user which filesystem results go to"] } }
+```
+
+An entry that matches no rule, or more than one, leaves every rule in and is named at the session start and in
+`/molagent:doctor`, which also lists the rules switched off. A section whose rules are all off loses its heading too.
+A rule switched off does not switch off molagent's code guards (G1 to G5), which have their own keys; the login-node
+budget (G5) is `cluster.login_node_compute_policy`. The model writes the key with `molagent_config_write`, after your
+yes in its dialog (`rules-standard`).
+
 ### `feedback`
 
 Your file only.

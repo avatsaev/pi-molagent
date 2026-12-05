@@ -16,7 +16,8 @@
  *         silence is what invites invention
  *   R2.3  regenerated per session, never cached to disk
  *   R2.4  deep references stay in the skills (the entry skills lammps and gaussian, tools/<id>.md)
- *   R2.5  the rules are the package's AGENTS.md, injected whole, so text and prompt cannot drift
+ *   R2.5  the rules are the package's AGENTS.md, injected whole, so text and prompt cannot drift, less each
+ *         rule line the user switched off (rules.off, their own file only)
  *
  * Budget: LINE_BUDGET lines. Enforced by acceptance test A8.
  */
@@ -49,6 +50,48 @@ export function extractRules(pkgRoot: string): string | null {
   } catch {
     return null;
   }
+}
+
+/** A rule line or an entry of rules.off as they are compared: no leading "- ", lower case, one space for each run. */
+const ruleKey = (t: string): string => t.replace(/^\s*-\s+/, "").toLowerCase().replace(/\s+/g, " ").trim();
+
+export interface RulesOff {
+  /** The rules as injected: each line one entry matched left out, and a section heading with no rule left. */
+  text: string;
+  /** The entries that matched exactly one rule line, with that line. */
+  off: { entry: string; line: string }[];
+  /** One sentence per entry that matched no rule line or more than one; such an entry leaves every line in. */
+  problems: string[];
+}
+
+/**
+ * The user's rules.off applied to the package's AGENTS.md. Each entry is the opening words of one rule line ("- "
+ * lines), matched from the start of the line, case and spaces aside. An entry that matches no line, or more than
+ * one, takes nothing out and is named in problems, so a rule reworded by an update shows. A section ("## " heading)
+ * whose every rule is out loses its heading too.
+ */
+export function rulesOff(rules: string, entries: unknown): RulesOff {
+  const list = Array.isArray(entries) ? entries.filter((e): e is string => typeof e === "string") : [];
+  const lines = rules.split("\n");
+  const drop = new Set<number>();
+  const off: RulesOff["off"] = [], problems: string[] = [];
+  for (const entry of list) {
+    const k = ruleKey(entry);
+    if (!k) { problems.push(`rules.off entry "${entry}" is empty; nothing is switched off by it.`); continue; }
+    const hits = lines.map((l, i) => (/^- /.test(l) && ruleKey(l).startsWith(k) ? i : -1)).filter(i => i >= 0);
+    if (hits.length === 1) { drop.add(hits[0]); off.push({ entry, line: lines[hits[0]] }); }
+    else problems.push(hits.length
+      ? `rules.off entry "${entry}" matches ${hits.length} rules of the package's AGENTS.md; nothing is switched off by it: give more of the rule's opening words.`
+      : `rules.off entry "${entry}" matches no rule of the package's AGENTS.md (reworded by an update?); nothing is switched off by it.`);
+  }
+  // a section with no rule left: its heading and the blank line before it go too
+  for (let i = 0; i < lines.length; i++) {
+    if (!/^## /.test(lines[i])) continue;
+    let j = i + 1, any = false;
+    for (; j < lines.length && !/^#{1,2} /.test(lines[j]); j++) if (/^- /.test(lines[j]) && !drop.has(j)) any = true;
+    if (!any && [...drop].some(d => d > i && d < j)) { drop.add(i); if (i > 0 && lines[i - 1].trim() === "") drop.add(i - 1); }
+  }
+  return { text: lines.filter((_, i) => !drop.has(i)).join("\n"), off, problems };
 }
 
 /**
@@ -202,7 +245,7 @@ export function buildContextBlock(
 
   const rules = extractRules(pkgRoot);
   if (rules) {
-    lines.push(...rules.split("\n"));
+    lines.push(...rulesOff(rules, (cfg as any).rules?.off).text.split("\n"));
   } else {
     // Losing the rules silently would be worse than a noisy fallback.
     lines.push(

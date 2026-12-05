@@ -4713,6 +4713,9 @@ try { await (await import("./feedback/p6b.mjs")).run({ check, assert, PKG, MIRRO
 // A220-A229 — the run count of skills (test/feedback/runlog.mjs)
 try { await (await import("./feedback/runlog.mjs")).run({ check, assert, PKG, MIRROR, renderDoctorReport }); } catch (e) { check("A220-A229", "the tests of the run count of skills ran", () => { throw e; }); }
 
+// A230-A237 — a rule of the package switched off (rules.off), the threshold of a regression from runs (test/feedback/rulesoff.mjs)
+try { await (await import("./feedback/rulesoff.mjs")).run({ check, assert, PKG, MIRROR, renderDoctorReport, extPackage, extSession }); } catch (e) { check("A230-A237", "the tests of rules.off ran", () => { throw e; }); }
+
 // ─── A160-A179 (P7): program facts as data, the optional key, the user's own packs, tool-pack ───────────────
 {
   const lib7 = n => import(pathToFileURL(join(PKG, "lib", n)).href);

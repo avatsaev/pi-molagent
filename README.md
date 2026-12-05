@@ -5,7 +5,8 @@
 molagent is a pi package: 32 skills and a pi extension. A skill is a folder with a `SKILL.md`, which tells the model
 how to do one task, and the scripts that do it. The extension loads the skills of your kind of work, sets up your
 machine with `/molagent:init`, puts the rules (`AGENTS.md`) and your site's settings into every session, and guards
-the login node and the job submissions.
+the login node and the job submissions. A rule of `AGENTS.md` you do not want is left out of your sessions by its
+opening words in `rules.off` of your `molagent.json`; the code guards stay on.
 
 > **Private package.** Not published to npm. Install it with git.
 

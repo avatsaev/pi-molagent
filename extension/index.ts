@@ -31,7 +31,7 @@ import type { MolagentConfig, Source } from "./config.js";
 import { probeEnvironment, envSummary } from "./env-check.js";
 import type { EnvironmentProbe }         from "./env-check.js";
 import { registerCommands }   from "./commands.js";
-import { buildContextBlock }  from "./context.js";
+import { buildContextBlock, extractRules, rulesOff }  from "./context.js";
 import { evaluateGuards, isSubmission } from "./guards.js";
 import { loginGuardActive, judgeLoginCommand, budgetKillNote, BUDGET_MARK, readJobVars } from "./loginguard.js";
 import { runPreflight }      from "./preflight.js";
@@ -124,6 +124,11 @@ export default function molagentExtension(pi: ExtensionAPI) {
 
     if (warnings.length > 0) {
       for (const w of warnings) ctx.ui.notify(`molagent: ${w}`, "error");
+    }
+    // rules.off: an entry that matches no rule of the package's AGENTS.md, or several, switches nothing off
+    const offList = (cfg as any).rules?.off;
+    if (Array.isArray(offList) && offList.length) {
+      for (const p of rulesOff(extractRules(pkgRoot) ?? "", offList).problems) ctx.ui.notify(`molagent: ${p}`, "warning");
     }
 
     const probe = await probeEnvironment(cfg, pkgRoot, process.env, agentDir);

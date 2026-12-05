@@ -29,6 +29,7 @@ Writes one rule, after the user's yes, into the file where it belongs, in the fo
    | about one skill | that skill | log it as an idea of that skill (the command below, `<skill>` in place of rules-standard), and stop; skill-standard changes the skill when the user asks |
    | for all the user's work | the user's file in pi's agent folder | step 4 |
    | for one project | the file pi loads in that project's folder | step 4, with that folder as `<work_dir>` |
+   | switch off a rule of the package's `AGENTS.md` for this user | `molagent.json`, `rules.off` | write the list `rules.off` as it is plus the rule's opening words (without `- `) with molagent_config_write, after the user's yes in its dialog, and stop; the line leaves the sessions after `/reload`, and molagent's code guards stay on |
    | a change to a rule of the package's `AGENTS.md` | the package | log it as an idea of rules-standard, and stop; the package's file changes in a development copy of the package, as skill-standard changes a skill, and passes `rules_check.py` |
 
    ```bash
@@ -102,6 +103,6 @@ Writes one rule, after the user's yes, into the file where it belongs, in the fo
 | cannot do | use instead |
 |---|---|
 | change the package's `AGENTS.md` in an installed package | a development copy of the package; the idea logged in step 3 |
-| write `molagent.json` | the user, or `/molagent:init` |
+| write `molagent.json`, except `rules.off` (step 3) | the user, or `/molagent:init` |
 | change a skill | skill-standard |
 | log a problem with a skill | skill-feedback |

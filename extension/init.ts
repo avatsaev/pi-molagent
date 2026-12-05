@@ -140,7 +140,8 @@ export function registerInit(pi: ExtensionAPI, pkgRoot: string, agentDir: string
     description: "Write one value of the user's molagent.json that the user has just confirmed in ask_user_question " +
       "(an open item of /molagent:init). molagent shows the change in a confirm dialog and writes it only after the " +
       "user's yes there, with a dated backup and the question and answer as its source. Never edit molagent.json " +
-      "yourself; use this. Rules go through the skill rules-standard instead.",
+      "yourself; use this. Rules go through the skill rules-standard instead; a rule of the package the user switches off is " +
+      "an entry of rules.off, written with this tool.",
     parameters: Type.Object({
       key: Type.String({ description: "the dotted key, such as runner.slurm.qos or cluster.partitions.standard.max_walltime_h" }),
       value: Type.String({ description: "the value: JSON for a number, true/false or a list; plain text for a string" }),

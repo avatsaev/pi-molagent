@@ -250,11 +250,20 @@ const FeedbackSchema = Type.Object(
   { additionalProperties: false },
 );
 
+// The rules of the package's AGENTS.md the user switched off for themselves (extension/context.ts rulesOff)
+const RulesSchema = Type.Object(
+  {
+    off: Type.Optional(Type.Array(Type.String(), { description: "Rules of the package's AGENTS.md left out of your sessions: each entry the opening words of one rule line (without the leading \"- \"), case and spaces aside; an entry that matches no rule or several leaves every rule in and is named at session start; molagent's code guards stay on; read from the user's file only" })),
+  },
+  { additionalProperties: false },
+);
+
 export const ConfigSchema = Type.Object(
   {
     profile:         Type.Optional(ProfileSchema),
     sharing:         Type.Optional(SharingSchema),
     feedback:        Type.Optional(FeedbackSchema),
+    rules:           Type.Optional(RulesSchema),
     binaries:        Type.Optional(BinariesSchema),
     ligpargen:       Type.Optional(LigpargenSchema),
     runner:          Type.Optional(RunnerSchema),
@@ -480,7 +489,7 @@ export function mergeLayers(layers: Layer[]): { config: Record<string, unknown>;
 }
 
 /** Keys only the user's file may set: the answers of /molagent:onboarding (P2) and of the question after a skill's work. */
-export const USER_ONLY_KEYS = ["profile", "sharing", "feedback"] as const;
+export const USER_ONLY_KEYS = ["profile", "sharing", "feedback", "rules"] as const;
 
 export interface LoadResult {
   config: MolagentConfig;

@@ -54,11 +54,16 @@
   needed?" (Yes, No, Skip, Stop asking), once per skill in a session. Yes keeps a line in the skill's `worked.md`; No
   opens a problem that the model completes with your next message; "Stop asking" sets the new key `feedback.ask` to
   `false`. A skill that worked on an older version and fails on this one is named at the session start.
+- **Switch off a rule of the package for yourself: `rules.off`.** Each entry, the opening words of one rule line of
+  the package's `AGENTS.md`, leaves that line out of your sessions; your own `molagent.json` only. An entry that
+  matches no rule or several leaves every rule in and is named at the session start and in `/molagent:doctor`, which
+  lists the rules switched off. The code guards (G1 to G5) keep their own keys. `rules-standard` writes the key
+  through `molagent_config_write`, after your yes.
 - **The run count of skills.** Each run of a skill's script adds one line to the skill's `runs.md` in your problem
   log, with no question: the time, the package version, shipped or own, ok or failed (the exit code, or the end
   state of the job it submitted) and the script's file name. `skill-feedback history` shows the runs next to the Yes
-  and No answers, and a skill whose runs were ok on an older version and fail on this one is named at the session
-  start. The new key `feedback.count_runs` (default `true`) turns it off.
+  and No answers, and a skill whose runs were ok on an older version and failed at least twice on this one, with no ok
+  run, is named at the session start. The new key `feedback.count_runs` (default `true`) turns it off.
 - **The core skill `rules-standard`** and `lib/rules_check.py`: add, change or check the rules of your own and your
   projects' `AGENTS.md` files, in one form, after your yes.
 - **Entry skills `lammps` and `gaussian`.** Each says which skill of its pack does what, whether the program is set
