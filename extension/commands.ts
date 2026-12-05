@@ -216,7 +216,7 @@ export function renderDoctorReport(
     lines.push("");
     const on = isLoadedIn(loaded);
     for (const s of notReady) {
-      const what = s.missing.map(id => `${id} (${tools.get(id)?.state ?? "unknown"})`).join(", ");
+      const what = s.missing.map(id => `${id} (${tools.get(id)?.state ?? `no tools file for ${id}`})`).join(", ");
       lines.push(`- \`${s.skill}\`${on(s.skill) || s.user_pack ? "" : " (not loaded)"} — waits for ${what}`);
     }
     lines.push("");
@@ -239,9 +239,9 @@ export function renderDoctorReport(
   // the user's own packs (<agent folder>/molagent/packs, made by tool-pack): what is there, and what is wrong
   let packs: ReturnType<typeof userPacks> = [];
   let packProblems: string[] = [];
-  try { packs = userPacks(agentDir); packProblems = packs.length ? checkUserTools(pkgRoot, agentDir) : []; }
+  try { packs = userPacks(agentDir); packProblems = checkUserTools(pkgRoot, agentDir); }
   catch (e: any) { packProblems = [`the user's packs could not be read (${e?.message ?? e})`]; }
-  if (packs.length > 0) {
+  if (packs.length > 0 || packProblems.length > 0) {
     lines.push("## Your own packs");
     lines.push("");
     for (const up of packs) {

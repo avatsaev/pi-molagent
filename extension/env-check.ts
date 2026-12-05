@@ -83,7 +83,10 @@ export async function probeEnvironment(
       ...(scan.skills[i].user_pack ? { user_pack: scan.skills[i].user_pack } : {}),
     }));
     for (const s of states) {
-      for (const id of s.unknown) skillsProblems.push(`${s.name} requires ${id}, which has no tools/${id}.md; not checked`);
+      for (const id of s.unknown) {
+        skillsProblems.push(s.requires.includes(id) ? `${s.name} requires ${id}: no tools file for ${id}, so ${s.name} is blocked`
+                                                    : `${s.name} names ${id} as optional: no tools file for ${id}; not checked`);
+      }
     }
   } catch (e) {
     skillsError = (e as Error).message;

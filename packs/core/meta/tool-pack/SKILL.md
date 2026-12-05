@@ -1,6 +1,6 @@
 ---
 name: tool-pack
-description: Make the user's own pack for a program that no pack of molagent covers - find the program as init does, check that it starts where the jobs run, write its tools file, its config key and the pack's entry skill; later make each task the user repeats a skill of that pack. Use when the user works with a program molagent has no skill for, says add my program to molagent, make a pack for it, set it up for molagent, or make this task a skill of my pack. Not for a program a shipped pack covers (use its entry skill) or a change of a shipped skill (use skill-standard).
+description: Make the user's own pack for a program no pack of molagent covers - find it as init does, check that it starts where the jobs run, write its tools file, its config key and the pack's entry skill; later make each task the user repeats a skill of that pack. Use when the user works with a program molagent has no skill for, says add my program to molagent, make a pack for it, set it up for molagent, or make this task a skill of my pack. Not for a program molagent covers (LAMMPS, Gaussian, LigParGen, Open Babel, VMD - use its entry skill or init) or a change of a shipped skill (use skill-standard).
 ---
 
 # tool-pack
@@ -35,7 +35,7 @@ Writes the user's own pack of one program, after the user's yes at each step, in
    ```bash
    node $MOLAGENT_SKILLS/tool-pack/scripts/tool_pack.mjs find --id <id>
    ```
-4. Check that it starts. With `STATE=ASK_JOB`, ask "May molagent submit one batch job (<REQUEST>) that only runs the check of <program_name>?" and wait; after a yes, run the command again with `--submit`.
+4. Check that it starts. With `STATE=ASK_JOB`, ask "May molagent submit one batch job (<REQUEST>) that only runs the check line `<CHECK_LINE>` of <program_name>?", with the whole `CHECK_LINE`, and wait; after a yes, run the command again with `--submit`.
 
    ```bash
    node $MOLAGENT_SKILLS/tool-pack/scripts/tool_pack.mjs check --id <id>
@@ -78,7 +78,7 @@ Writes the user's own pack of one program, after the user's yes at each step, in
 | `STATE=LOOK_IN_JOB` | nothing on this machine; the check job looks on a compute node; step 4 |
 | `STATE=NOT_FOUND` (exit 3) | tell the user the places looked at and the install routes of `install.md`; ask for the path, and stop until the user has it |
 | `STATE=NO_PLACES` (exit 3) | step 3 first |
-| `STATE=ASK_JOB REQUEST=…` | ask the question of step 4 |
+| `STATE=ASK_JOB REQUEST=…` and `CHECK_LINE=…` | ask the question of step 4 |
 | `CHECK` lines and `STATE=PASSED N=…` | step 5 |
 | `STATE=FAILED` (exit 3) | show each `WHY`; ask the user for another place, and run steps 3 and 4 again |
 | `STATE=NO_CHECK WHY=…` (exit 3) | tell the user the reason; a check needs a machine where the jobs run or a partition in `runner.slurm.default_partition` |
@@ -87,9 +87,11 @@ Writes the user's own pack of one program, after the user's yes at each step, in
 | `STATE=NOT_CHECKED` (exit 3, step 5) | no passing check with that number: step 4 |
 | `STATE=TAKEN NAME=…` (exit 5) | `<agent_dir>/skills/<name>` exists: ask the user for another name |
 | `STATE=SHIPPED NAME=…` (exit 4, steps 2, 5, 8) | a shipped skill has this name; a change of a shipped skill goes through skill-standard, make it mine; ask for another name |
-| `STATE=BAD_NAME` (exit 2) | lowercase letters, digits and single hyphens: ask for another name |
+| `STATE=BAD_NAME` (exit 2, step 8) | lowercase letters, digits and single hyphens: ask for another name |
 | `STATE=FREE` (step 8) | write the skill with skill-standard, then `add-skill` |
 | `TOOLS=`, `PACK=`, `SKILL=`, `CONFIG` lines and `STATE=WRITTEN` | step 6 |
+| `PROBLEM` lines and `STATE=BAD_ENTRY` (exit 1, step 5) | nothing was written: fix the value each line names (`--task`, or the draft in step 2), run step 5 again |
+| `STATE=WRITE_FAILED WHY=…` (exit 1) | nothing stays written: tell the user the reason, run step 5 again |
 | `PROBLEM` lines or `VERDICT=FAIL` and `STATE=WRITTEN_WITH_PROBLEMS` (exit 1) | fix each line in the file it names, then `/reload` |
 | `STATE=ADDED NAME=… PACK=…` (step 8) | the skill is in the pack and in the entry skill's table; `/reload` |
 | `STATE=NO_PACK`, `STATE=NO_SKILL` (exit 3) or `STATE=BAD_SKILL` (exit 1, step 8) | the pack or the skill folder is not there, or the skill fails skill-standard's checker: fix it, run step 8 again |

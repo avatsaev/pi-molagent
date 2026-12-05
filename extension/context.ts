@@ -176,7 +176,7 @@ function skillBlock(probe: EnvironmentProbe | null, skillsView: string | null, p
     // each program it waits for with its config key (tools/<id>.md), so the key the header asks for is there to report
     const key = new Map((probe?.tools ?? []).map(t => [t.id, t.fix?.config ?? null] as [string, string | null]));
     for (const s of blocked.slice(0, 6)) {
-      out.push(`    ${s.skill}: missing ${s.missing.map(id => (key.get(id) ? `${id} (${key.get(id)})` : id)).join(", ")}`);
+      out.push(`    ${s.skill}: missing ${s.missing.map(id => (key.has(id) ? (key.get(id) ? `${id} (${key.get(id)})` : id) : `${id} (no tools file for ${id})`)).join(", ")}`);
     }
     if (blocked.length > 6) out.push(`    …and ${blocked.length - 6} more — see /molagent:doctor`);
   }

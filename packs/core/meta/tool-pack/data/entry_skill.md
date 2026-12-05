@@ -27,7 +27,7 @@ Sends a {{name}} request to the skill of the pack that does it, tells whether {{
    | a task done again and again with {{name}}, to make into a skill of this pack | tool-pack, its step for a new skill |
 
 2. Tell whether {{name}} is set up: `/molagent:doctor` names its state, where it was found and the skills that need it. Found by tool-pack at {{place}}, version {{version}}. A state of missing or broken: name the keys {{keys}} and the guide's sections Find, Install and Config, and wait for the answer. molagent installs nothing; an install needs the user's own yes.
-3. To see that it starts, run the guide's check line, `{{check}}`, with `{exe}` the command of the config after its module is loaded. It runs where that module loads: on this machine, or, when the module system exists only on the compute nodes, inside a short batch job after the user's yes.
+3. To see that it starts, run the guide's check line, `{{check}}`, with `{exe}` the command of the config after its module is loaded. On a login node of a cluster the check and every run of {{name}} go inside a batch job after the user's yes, as `/molagent:init` does, never on the login node.
 4. For a task no skill does: work from the user's own input or job script of the same kind that ran; copy it under a new name and change only the lines the task needs; show the user the changed lines and wait for a yes before any run. A task the user does a second time: offer to make it a skill of this pack with tool-pack.
 5. Report the files changed and the lines changed in each; then stop.
 

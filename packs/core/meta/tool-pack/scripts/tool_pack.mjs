@@ -25,6 +25,10 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const ID = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+// a name or a task in the entry skill: one line of plain text (its frontmatter, its tables and its code spans hold it)
+const TEXT = /^[^\u0000-\u001f|`{}\\]{1,200}$/;
+const plain = v => TEXT.test(v) && !/: | #/.test(v) && !/[:\s]$/.test(v);
+const TEXT_RULE = "one line of at most 200 characters, without | ` { } \\, \": \" or \" #\", not ending in : or a space";
 
 function packageRoot() {
   let d = dirname(realpathSync(fileURLToPath(import.meta.url)));
@@ -157,6 +161,13 @@ if (cmd === "draft") {
   const ns = nameState(id);
   if (ns.state === "SHIPPED") { console.log(`STATE=SHIPPED NAME=${id}`); console.log(`${ns.why}; take another id`); process.exit(4); }
   const commands = list(need("commands")), modules = list(o.modules);
+  const pre = [];
+  if (!plain(need("name"))) pre.push(`--name: ${TEXT_RULE}`);
+  const cp = T.userCheckProblem(need("check"));
+  if (cp) pre.push(`--check ${need("check")}: ${cp}`);
+  if (commands.some(c => !/^[A-Za-z0-9_.+-]+$/.test(c))) pre.push("--commands: command names only (letters, digits, _ . + -)");
+  if (modules.some(m => !/^[A-Za-z0-9_.+/-]+$/.test(m))) pre.push("--modules: module name prefixes only (letters, digits, _ . + - /)");
+  if (pre.length) { for (const p of pre) console.log(`PROBLEM ${p}`); console.log("STATE=BAD_DRAFT"); process.exit(1); }
   const install = readFileSync(need("install"), "utf8").trim();
   const runs = o.runs ?? "job";
   if (!["job", "here"].includes(runs)) usage("--runs is job or here");
@@ -280,8 +291,9 @@ if (cmd === "check") {
                      `1 core, ${CJ.CHECK_MINUTES} minutes`].join(", ");
     if (!o.submit) {
       console.log(`STATE=ASK_JOB REQUEST=${request}`);
+      console.log(`CHECK_LINE=${tool.check}`);
       console.log(`the check of ${tool.name} runs on a compute node: one batch job (${submitter}, ${request}) that runs only ` +
-                  `lib/probe.py and the check line of ${draftFile(tool.id)}; its files go to ${dir}`);
+                  `lib/probe.py and, for each place found, the check line \`${tool.check}\` with {exe} the place's ${tool.commands.join(" or ")}; its files go to ${dir}`);
       process.exit(0);
     }
     rmSync(dir, { recursive: true, force: true });
@@ -355,26 +367,57 @@ if (cmd === "write") {
     process.exit(ns.state === "SHIPPED" ? 4 : ns.state === "TAKEN" ? 5 : 2);
   }
   const dir = packOf(field, pack);
+  if (!plain(task)) { console.log(`PROBLEM --task: ${TEXT_RULE}`); console.log("STATE=BAD_ENTRY"); process.exit(1); }
   const manifestFile = join(dir, T.PACK_FILE);
+  const hadManifest = existsSync(manifestFile);
   const manifest = readJson(manifestFile) ?? { pack: 1, field, name: pack, skills: [], made_by: "tool-pack", date: IN.stamps().date };
   if (!manifest.skills.includes(tool.id)) manifest.skills.push(tool.id);
   const toolFile = join(dir, T.TOOLS, `${tool.id}.md`);
-  mkdirSync(dirname(toolFile), { recursive: true });
   let text = readFileSync(draftFile(tool.id), "utf8");
-  // the Config table's examples: the place that passed its check
+  // the Config table's examples: the place that passed its check (a function, so no $ pattern of the value expands)
   for (const [k, v] of Object.entries(place.set ?? {})) {
-    text = text.replace(new RegExp(`^(\\| \`${k.replace(/\./g, "\\.")}\` \\|[^|]*\\| )\`[^\`]*\`( \\|)$`, "m"), `$1\`${v}\`$2`);
+    text = text.replace(new RegExp(`^(\\| \`${k.replace(/\./g, "\\.")}\` \\|[^|]*\\| )\`[^\`]*\`( \\|)$`, "m"), (_, a1, a2) => `${a1}\`${v}\`${a2}`);
   }
-  writeFileSync(toolFile, text);
-  writeJson(manifestFile, manifest);
   const sdir = join(SV.userSkillsDir(AGENT), tool.id);
-  mkdirSync(sdir, { recursive: true });
   const tpl = readFileSync(join(dirname(dirname(fileURLToPath(import.meta.url))), "data", "entry_skill.md"), "utf8");
   const keys = tool.config.map(k => `\`${k}\``).join(", ");
-  writeFileSync(join(sdir, "SKILL.md"), fill(tpl, {
+  const entry = fill(tpl, {
     id: tool.id, name: tool.name, field, pack, task, keys, commands: tool.commands.join(" or "),
     check: tool.check, guide: toolFile, tool_pack: join(dirname(fileURLToPath(import.meta.url)), "tool_pack.mjs"),
-    pack_dir: dir, version: place.version ?? "", place: place.label }));
+    pack_dir: dir, version: place.version ?? "", place: place.label });
+  // every file is checked before any is written: the tools file as tools/ takes it, the entry skill as pi loads it
+  // (pi's frontmatter parser) and as skill-standard's checker passes it, in a folder of the work folder
+  const ids = new Set(T.listTools(PKG, AGENT).map(t => t.id).concat(tool.id));
+  const pre = [...T.toolTextProblems(`${tool.id}.md`, text, ids), ...[T.userCheckProblem(tool.check)].filter(Boolean)];
+  const stage = join(workDir(tool.id), "entry", tool.id);
+  rmSync(dirname(stage), { recursive: true, force: true });
+  mkdirSync(stage, { recursive: true });
+  writeFileSync(join(stage, "SKILL.md"), entry);
+  await SV.loadPiParser();
+  const pc = SV.piSkillCheck(stage, tool.id);
+  if (!pc.skill || !pc.ok) pre.push(`the entry skill: ${pc.reason ?? "pi does not load it as " + tool.id}`);
+  else if (JSON.stringify(pc.requires) !== JSON.stringify([tool.id])) pre.push(`the entry skill: its requires line reads ${pc.requires.join(" ") || "nothing"}, not ${tool.id}`);
+  const sc0 = skillCheck(stage);
+  if (!sc0.ok) pre.push(`the entry skill fails skill-standard's checker:\n${sc0.text}`);
+  if (pre.length) {
+    for (const p of pre) console.log(`PROBLEM ${p}`);
+    console.log(`STATE=BAD_ENTRY DRAFT=${join(stage, "SKILL.md")}`);
+    console.log("nothing was written to the pack or to the skills folder; fix the value and run write again");
+    process.exit(1);
+  }
+  const written = [];
+  try {
+    mkdirSync(dirname(toolFile), { recursive: true });
+    writeFileSync(toolFile, text); written.push(toolFile);
+    writeJson(manifestFile, manifest); if (!hadManifest) written.push(manifestFile);
+    mkdirSync(sdir, { recursive: true }); written.push(sdir);
+    writeFileSync(join(sdir, "SKILL.md"), entry);
+  } catch (e) {
+    for (const f of written.reverse()) rmSync(f, { recursive: true, force: true });
+    console.log(`STATE=WRITE_FAILED WHY=${e.message}`);
+    process.exit(1);
+  }
+  rmSync(dirname(stage), { recursive: true, force: true });
   const probs = T.checkUserTools(PKG, AGENT).filter(p => p.startsWith(dir));
   const sc = skillCheck(sdir);
   for (const p of probs) console.log(`PROBLEM ${p}`);
@@ -391,6 +434,9 @@ if (cmd === "write") {
 if (cmd === "add-skill") {
   const [field, pack] = String(need("pack")).split("/");
   const name = need("name"), task = need("task");
+  const ns = nameState(name);
+  if (ns.state === "BAD_NAME") { console.log(`STATE=BAD_NAME NAME=${name}`); console.log(ns.why); process.exit(2); }
+  if (!plain(task)) { console.log(`PROBLEM --task: ${TEXT_RULE}`); console.log("STATE=BAD_SKILL"); process.exit(1); }
   const dir = packOf(field ?? "", pack ?? "");
   const manifestFile = join(dir, T.PACK_FILE);
   const manifest = readJson(manifestFile);
