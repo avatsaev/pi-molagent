@@ -1,7 +1,6 @@
 # gaussian-parse-output — what each value is, and the reader for other skills
 
-Source: `scripts/parse_output.py`; every row ran on 57 of the user's logs in `test_folder/gaussian-parse-output`
-(optimizations, frequencies, TD, single points, scans, pop=Hirshfeld runs, SCRF, Gen basis, crashed jobs).
+Source: `scripts/parse_output.py`; checks in `test/skills/gaussian-parse-output/check.mjs`.
 
 ## Values
 

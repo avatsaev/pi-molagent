@@ -44,7 +44,7 @@ const knob = (t, name, value) => {
   assert(re.test(t), `knob ${name} not in the template`);
   return t.replace(re, (_, a) => a + value);
 };
-const DATA = "label,a,b\nP-C10,2.0,2.8\nP-C10/C6,3.6,3.8\nP-est-C11,4.9,4.4\nP-OEG,5.9,5.0\nPE-C10,7.0,6.0\n";
+const DATA = "label,a,b\nL-A01,2.0,2.8\nL-A01/B2,3.6,3.8\nL-xyz-A03,4.9,4.4\nL-XYZ,5.9,5.0\nLA-A05,7.0,6.0\n";
 
 /** The template filled as a two-series bar chart named `name`, with knob values, and a line that prints the boxes. */
 function barScript(name, knobs = {}) {

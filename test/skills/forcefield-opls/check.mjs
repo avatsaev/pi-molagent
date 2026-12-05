@@ -271,7 +271,7 @@ try {
     }
   });
   check("forcefield-opls-15", "a322: a chain from a stored basis takes each atom's name and charge from the same unit role and place of the basis (the terminal H the builder keeps inside the end units)", () => {
-    // butane, its two polymerization H written last (HEAD 13, TAIL 14), as the user's PTB7-Th monomer has them
+    // butane, its two polymerization H written last (HEAD 13, TAIL 14), as some monomers have them
     const xyz = ["C1 0.0000 -0.4446 0.0000 C.3", "C2 1.2574 0.4446 0.0000 C.3", "C3 2.5148 -0.4446 0.0000 C.3",
       "C4 3.7722 0.4446 0.0000 C.3", "H1 0.0000 -1.0739 -0.8900 H", "H2 0.0000 -1.0739 0.8900 H", "H3 1.2574 1.0739 0.8900 H",
       "H4 1.2574 1.0739 -0.8900 H", "H5 2.5148 -1.0739 -0.8900 H", "H6 2.5148 -1.0739 0.8900 H", "H7 3.7722 1.0739 -0.8900 H",

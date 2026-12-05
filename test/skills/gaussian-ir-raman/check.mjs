@@ -34,7 +34,7 @@ writeFileSync(join(tmp, "w.log"), log("#P B3LYP/6-31G(d) Freq", IR, null));
 writeFileSync(join(tmp, "rhf.log"), log("#P RHF/6-31G(d) Freq", IR, null));
 writeFileSync(join(tmp, "uhf.log"), log("#P UHF/6-31G(d) Freq", IR, null));
 // The archive entry of a Freq-only job whose second line starts with the route, as in 4 of the user's IR logs.
-const ARCHIVE = [String.raw` 1\1\GINC-R1U03N05\Freq\RM062X\6-31G(d,p)\H2O1\SSAIEV\02-Dec-2026\0\\`,
+const ARCHIVE = [String.raw` 1\1\GINC-NODE1\Freq\RM062X\6-31G(d,p)\H2O1\USER1\02-Dec-2026\0\\`,
   String.raw` # M062X/6-31g** freq\\water\\0,1\O,0.,0.,0.1173\H,0.,0.7572,-0.4692\H,0.`,
   String.raw` ,-0.7572,-0.4692\\Version=ES64L-G16RevC.01\State=1-A1\HF=-76.4089533\R`,
   String.raw` MSD=2.1e-09\PG=C02V [C2(O1),SGV(H2)]\\@`, ""];

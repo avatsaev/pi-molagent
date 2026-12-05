@@ -1,9 +1,6 @@
 # gaussian-scan — modes, defaults, messages
 
-Source: `scripts/scan_workflow.py`; every case below ran in `test_folder/gaussian-scan` (DME xyz, its Gaussian
-input and log, a DME dimer; 34 of the user's Gaussian inputs, the 21 with their own ModRedundant lines among them,
-and 20 of their logs; made-up inputs for each block, label, Link 0 form, second job, counterpoise and Guess=Fragment
-form, connectivity table and periodic input).
+Source: `scripts/scan_workflow.py`; checks in `test/skills/gaussian-scan/check.mjs`.
 
 ## Scan specification per mode
 

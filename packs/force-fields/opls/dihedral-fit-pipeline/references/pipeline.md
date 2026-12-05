@@ -1,7 +1,7 @@
 # dihedral-fit-pipeline — inputs, stages, defaults
 
-Source of every value: the stage scripts in `scripts/` (named per row) and the DME run of
-`test_folder/dihedral-fit-pipeline` (4 DFT scans, OCCO and COCC families, stages 00 to 05).
+Source of every value: the stage scripts in `scripts/` (named per row); checks in
+`test/skills/dihedral-fit-pipeline/check.mjs`.
 
 ## DFT scan CSV
 

@@ -1,8 +1,6 @@
 # gaussian-deltae-analysis — what is read from a log, and the messages
 
-Source: `scripts/deltae_analysis.py`; every row ran in `test_folder/gaussian-deltae-analysis` (122 cases on made-up
-Gaussian 16 logs of every kind below, 14 of the user's logs and 5 logs of Gaussian 16 itself: 3 counterpoise, 2 Opt
-Freq with IOp words), and its readers were compared on the user's 400 logs and Gaussian's 1155 test logs.
+Source: `scripts/deltae_analysis.py`; checks in `test/skills/gaussian-deltae-analysis/check.mjs`.
 
 ## The values of a log
 

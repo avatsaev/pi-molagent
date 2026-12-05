@@ -1,10 +1,6 @@
 # gaussian-scan-analysis — what it reads, defaults, notes
 
-Source: `scripts/scan_analysis.py`; every case ran in `test_folder/gaussian-scan-analysis` (the user's 22
-relaxed-scan logs and 6 other logs, an external scan whose points are 5 of the user's logs, gaussian-scan's relaxed
-manifest, an external-rigid DME-dimer scan with made-up single-point logs carrying counterpoise, frequency and
-thermochemistry lines, fragment manifests, made-up logs for each termination and optimization case; counterpoise
-logs: Gaussian's own counterpoise test logs and made-up scans in their layout, in `test_folder/gaussian-scan`). The SCF
+Source: `scripts/scan_analysis.py`; checks in `test/skills/gaussian-scan-analysis/check.mjs`. The SCF
 energies, termination, optimization flags, frequencies, thermochemistry and the counterpoise corrected energy and BSSE
 are read by gaussian-parse-output, the geometries by molio.
 

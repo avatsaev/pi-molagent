@@ -1,7 +1,6 @@
 # plot-standards: the figure rules
 
-Every plot script, every change to one and every report about one follows these rules. Source: the user's
-plot conventions; the legend-only PNG ran in `test_folder/plot-standards`.
+Every plot script, every change to one and every report about one follows these rules.
 
 | rule | what to do |
 |---|---|

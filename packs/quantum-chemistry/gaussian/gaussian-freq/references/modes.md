@@ -1,7 +1,6 @@
 # gaussian-freq — the modes, the route rules and the messages
 
-Source: `scripts/freq_workflow.py`; every row ran in `test_folder/gaussian-freq` (227 cases on 23 of the user's
-optimization logs and their .com/.chk files, and small test inputs).
+Source: `scripts/freq_workflow.py`; checks in `test/skills/gaussian-freq/check.mjs`.
 
 ## Modes
 

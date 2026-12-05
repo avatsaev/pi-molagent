@@ -25,7 +25,7 @@ The log line `# polymer type:` follows the hybridization of the two junction ato
 
 The default torsion, 180°, is that of Materials Studio's homopolymer builder.
 
-Tacticity belongs to backbone stereocentres: the sp3 atoms of the shortest bond path from the HEAD to the TAIL parent whose two substituents off the path (the junction H not counted) differ, as colour refinement of the monomer's bonds tells them apart. The log lists them (`# backbone stereocentres:`). Polystyrene and polypropylene have one per unit; polyethylene, polyisobutylene and a conjugated backbone have none, and `--tacticity` has no effect there (`# NOTE:`). A mirrored unit has every stereocentre of the monomer inverted, side chains included. Tests: `test_folder/pb-torsion` (polystyrene, polypropylene, polyethylene, polyisobutylene, 8 conjugated monomers of the user).
+Tacticity belongs to backbone stereocentres: the sp3 atoms of the shortest bond path from the HEAD to the TAIL parent whose two substituents off the path (the junction H not counted) differ, as colour refinement of the monomer's bonds tells them apart. The log lists them (`# backbone stereocentres:`). Polystyrene and polypropylene have one per unit; polyethylene, polyisobutylene and a conjugated backbone have none, and `--tacticity` has no effect there (`# NOTE:`). A mirrored unit has every stereocentre of the monomer inverted, side chains included.
 
 ## Close contacts
 

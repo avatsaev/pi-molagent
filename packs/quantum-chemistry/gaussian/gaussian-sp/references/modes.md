@@ -1,7 +1,6 @@
 # gaussian-sp — the modes, the route rules and the messages
 
-Source: `scripts/sp_workflow.py`; every row ran in `test_folder/gaussian-sp` (206 cases on 23 of the user's
-optimization logs and their .com/.chk files, and small test inputs).
+Source: `scripts/sp_workflow.py`; checks in `test/skills/gaussian-sp/check.mjs`.
 
 ## Modes
 

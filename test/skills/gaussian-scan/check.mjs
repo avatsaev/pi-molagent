@@ -46,7 +46,7 @@ try {
   });
   check("gaussian-scan-2", "26a8: a log with a Freq step route and an archive line starting with '#' gives the job's own route ('#p opt freq b3lyp/6-31g(d)'), not the Freq step's or the archive text", () => {
     log("of.log", ["#p opt freq b3lyp/6-31g(d)"], ["    Optimization completed.", " " + "-".repeat(40), " #P Geom=AllCheck Guess=TCheck SCRF=Check GenChk RB3LYP/6-31G(d) Freq",
-      " " + "-".repeat(40), " 1\\1\\GINC-N1\\Freq\\RB3LYP\\6-31G(d)\\C2H6O\\USER\\01-Dec-2026\\0\\\\",
+      " " + "-".repeat(40), " 1\\1\\GINC-NODE1\\Freq\\RB3LYP\\6-31G(d)\\C2H6O\\USER\\01-Dec-2026\\0\\\\",
       " #P Geom=AllCheck Guess=TCheck SCRF=Check GenChk RB3LYP/6-31G(d) Freq\\\\dm", " e\\\\0,1\\C,0.,0.,0.\\\\@"]);
     const r = scan(["--output-prefix", "of", ...R, "--write"], "of.log");
     assert(r.code === 0, `exit ${r.code} ${last(r)}`);

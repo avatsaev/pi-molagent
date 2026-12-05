@@ -137,8 +137,7 @@ def parse_route_cards(lines: Sequence[str]) -> List[str]:
     (9/124=1), a backslash or a '#' in it are the route's. A route in an archive block (after a ' 1\\1\\...' line) is
     read up to the archive's '\\\\' that ends it. Any other route ends at a blank or dashed line, a line that starts
     with digits and '/' or a backslash, or its first backslash; after a short line, a line of more than 12 words is
-    title text. Checked against the archive routes of the user's logs (test_folder/building-blocks/runs/
-    route_probe.tsv)."""
+    title text."""
     route_cards: List[str] = []
     i = 0
     while i < len(lines):

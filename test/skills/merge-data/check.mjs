@@ -223,7 +223,7 @@ try {
     }
   });
   check("merge-data-17", "negative H charges: the charge check asks with --min-h-charge, the user's value passes, a value above them fails", () => {
-    // molecule 1 of A: C 0, H -0.0213, H +0.0213 -- an end-cap H with a negative charge, as in a TPT-TT chain
+    // molecule 1 of A: C 0, H -0.0213, H +0.0213 -- an end-cap H with a negative charge, as in some polymer chains
     const neg = aData().replace("1 1 1 -0.1234567 4 5 5", "1 1 1 0.0 4 5 5")
       .replace("2 1 2 0.0617284 5 5 5", "2 1 2 -0.0213 5 5 5").replace("3 1 2 0.0617283 3 5 5", "3 1 2 0.0213 3 5 5");
     assert(neg.includes("2 1 2 -0.0213 5 5 5"), "the made input changed; update this check");

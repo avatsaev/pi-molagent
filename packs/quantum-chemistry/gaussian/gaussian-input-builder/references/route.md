@@ -1,7 +1,7 @@
 # gaussian-input-builder — how the route and the blocks are decided
 
 Source: `scripts/prepare_input.py` and its databases `data/functionals.txt`, `data/basis_sets.txt`,
-`data/solvents.txt`; every row ran in `test_folder/gaussian-input-builder` (61 cases, DME, cisplatin, ferrocene).
+`data/solvents.txt`; checks in `test/skills/gaussian-input-builder/check.mjs`.
 The text is written by `scripts/gaussian_input.py`, which the other gaussian skills import.
 
 ## Job

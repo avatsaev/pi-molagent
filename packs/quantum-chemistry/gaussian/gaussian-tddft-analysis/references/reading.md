@@ -1,8 +1,6 @@
 # gaussian-tddft-analysis — what is read, the files, the errors
 
-Source: `scripts/tddft_analysis.py`; every row ran in `test_folder/gaussian-tddft-analysis` (159 cases on the user's 11
-TD logs, 28 made-up G16 logs and 10 of Gaussian's own G16 test outputs) and in the checks
-`test/skills/gaussian-tddft-analysis/check.mjs` (gaussian-tddft-analysis-1 to -7).
+Source: `scripts/tddft_analysis.py`; checks in `test/skills/gaussian-tddft-analysis/check.mjs`.
 
 ## What is read
 

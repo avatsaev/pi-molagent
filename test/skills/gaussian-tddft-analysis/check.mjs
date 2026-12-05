@@ -31,7 +31,7 @@ const TRIP = [["Triplet", 2.6012, 0, 50, 51, 0.70123], ["Triplet", 3.2101, 0, 49
 const write = (name, lines) => writeFileSync(join(tmp, name), [" Entering Gaussian System, Link 0=g16", " %chk=x.chk", " %mem=8GB", " %nprocshared=4", ...lines, ""].join("\n"));
 write("wrap.log", [...echo("#P wB97XD/6-31G(d,p) IOP(3/107=0157300000) IOP(3/108=0157300000) TD=(Singlets,NStates=30) NoSymm"), ...scf(-1104.5), ...td(SING, -1104.5), END]);
 write("arch.log", [...echo("#P wB97XD/6-31G(d,p) TD=(NStates=3)"), ...scf(-1104.5), ...td(SING, -1104.5), "",
-  " 1\\1\\GINC-R1U01N1\\SP\\RwB97XD TD-FC\\6-31G(d,p)\\C10H8S1\\USER\\01-Dec-2026\\0\\\\",
+  " 1\\1\\GINC-NODE1\\SP\\RwB97XD TD-FC\\6-31G(d,p)\\C10H8S1\\USER\\01-Dec-2026\\0\\\\",
   " #P wB97XD/6-31G(d,p) TD=(NStates=3)\\\\vertical states, opt later\\\\0,1\\C,0,0.,0.,0.\\\\@", "", END]);
 const tdOpt = (route, total, done) => [...echo(route), ...scf(-1104.5), ...td(SING, -1104.5, total), ...opt(false),
   ...scf(-1104.49), ...td(SING.map(([a, e, ...r]) => [a, e - 0.3, ...r]), -1104.49, total), ...opt(done), ...(done ? [END] : [])];

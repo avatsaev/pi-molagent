@@ -1,8 +1,6 @@
 # plot-standards: rebuild_all.py, info.txt, the SLURM route, the preview notebook
 
-Source: `scripts/rebuild_all_template.py` and the code below; every row ran in `test_folder/plot-standards` (a made-up
-project of three plots built, extended, tweaked, rebuilt after a data change and renamed; the failure modes) and in
-`test/skills/plot-standards/check.mjs`.
+Source: `scripts/rebuild_all_template.py` and the code below; checks in `test/skills/plot-standards/check.mjs`.
 
 ## rebuild_all.py (step 4.2)
 

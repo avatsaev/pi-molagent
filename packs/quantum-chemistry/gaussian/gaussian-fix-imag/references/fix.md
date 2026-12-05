@@ -1,16 +1,13 @@
 # gaussian-fix-imag — the geometry, the route and the messages
 
-Source: `scripts/fix_imaginary.py`; every row ran in `test_folder/gaussian-fix-imag` (105 cases on the user's 5 logs
-with imaginary modes, 3 logs without, the user's tuned-omega inputs as templates, two logs Gaussian wrote of an Opt
-and a Freq step, and made-up water logs).
+Source: `scripts/fix_imaginary.py`; checks in `test/skills/gaussian-fix-imag/check.mjs`.
 
 ## The geometry and the modes
 
 Gaussian prints the normal-mode vectors in the Standard orientation (the Input orientation when the job has no
 Standard one, e.g. NoSymm). The geometry is therefore the log's last Standard orientation, else its last Input
-orientation, read by gaussian-parse-output (`log_source(path, orientation="standard")`, molio). Checked on the user's
-logs: over all modes, the net rotation Σ mᵢ (rᵢ × dᵢ) of the printed vectors is about half as large with the Standard
-as with the Input coordinates (`test_folder/gaussian-fix-imag/harness/frame_test_all.py`). The next Opt Freq job sets
+orientation, read by gaussian-parse-output (`log_source(path, orientation="standard")`, molio): over all modes, the net rotation
+Σ mᵢ (rᵢ × dᵢ) of the printed vectors is smaller with the Standard than with the Input coordinates. The next Opt Freq job sets
 its own orientation, so the frame of the written input does not matter to Gaussian.
 
 | item | rule |
@@ -35,8 +32,8 @@ its own orientation, so the frame of the written input does not matter to Gaussi
   `%chk` with no title or atoms: the route without its Opt word and with `Geom=AllCheck Guess=Read` (the IOps and the
   other words repeated), the blocks without ModRedundant lines, the same Link 0 (a template's `%NoSave` only there: at
   the end of its step it deletes the files named before it, the checkpoint the Freq step reads). Gaussian passes no
-  route IOp to the Freq step of Opt Freq (gaussian.com/iop; a single route ran the Freq at the default omega in
-  `test_folder/gaussian-oracle`, iop_optfreq_one). The next log has both steps: this script reads its last Standard
+  route IOp to the Freq step of Opt Freq (gaussian.com/iop: with a single route the Freq step runs at the default
+  omega). The next log has both steps: this script reads its last Standard
   orientation and the Freq step's modes, and the Opt step's route (the first) with its IOps.
 - A Counterpoise= or Guess=Fragment route stops: the displaced geometry is the log's, whose atoms carry no `Fragment=`
   numbers.

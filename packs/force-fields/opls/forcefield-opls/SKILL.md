@@ -43,7 +43,7 @@ Turns one molecule, or one polymer chain it builds from a monomer, into an OPLS-
    S=$MOLAGENT_SKILLS/forcefield-opls/scripts/opls.sh; for _ in $(seq 40); do squeue -h -j <job_id> | grep -q . || break; sleep 30; done; bash $S status <outdir>
    ```
 
-3. Plan. It runs here in seconds (a long chain longer: 94 s for the 1152-atom PTB7-Th 10-mer on a compute node), decides the route and every value, and submits nothing. Pass the original input, also after `prep`. The impropers are `cvff`; add `--improper-style harmonic` when the user names that option (Options; `references/impropers.md`). A polymer adds `--head <head> --tail <tail> --n-monomers <n>`; ask for HEAD and TAIL as: "Give HEAD and TAIL as two 1-based atom ids of this monomer: the terminal H at each polymerization site, or the atom it is bonded to.", and for the chain length as: "How many repeat units should the chain have?", and wait for the answers.
+3. Plan. It runs here in seconds (a long chain longer: 94 s for an 1152-atom 10-mer on a compute node), decides the route and every value, and submits nothing. Pass the original input, also after `prep`. The impropers are `cvff`; add `--improper-style harmonic` when the user names that option (Options; `references/impropers.md`). A polymer adds `--head <head> --tail <tail> --n-monomers <n>`; ask for HEAD and TAIL as: "Give HEAD and TAIL as two 1-based atom ids of this monomer: the terminal H at each polymerization site, or the atom it is bonded to.", and for the chain length as: "How many repeat units should the chain have?", and wait for the answers.
 
    ```bash
    S=$MOLAGENT_SKILLS/forcefield-opls/scripts/opls.sh; bash $S plan <input> <outdir>

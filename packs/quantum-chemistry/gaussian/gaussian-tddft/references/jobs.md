@@ -1,7 +1,6 @@
 # gaussian-tddft — jobs, routes, names and messages
 
-Source: `scripts/excited_state.py`; every row ran in `test_folder/gaussian-tddft` (187 cases on 27 of the user's logs,
-their .com/.chk files, the user's tuned-omega inputs, and small test inputs).
+Source: `scripts/excited_state.py`; checks in `test/skills/gaussian-tddft/check.mjs`.
 
 ## Jobs
 

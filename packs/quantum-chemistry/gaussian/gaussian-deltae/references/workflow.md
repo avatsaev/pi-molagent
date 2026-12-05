@@ -1,7 +1,6 @@
 # gaussian-deltae — the jobs, the route, the sources and the messages
 
-Source: `scripts/deltae_workflow.py`; every row ran in `test_folder/gaussian-deltae` (330 cases on 15 of the user's
-logs and 14 of their `.com` files, a complex of two of their molecules and small test inputs).
+Source: `scripts/deltae_workflow.py`; checks in `test/skills/gaussian-deltae/check.mjs`.
 
 ## Modes and jobs
 
@@ -42,7 +41,7 @@ logs and 14 of their `.com` files, a complex of two of their molecules and small
 - `--extra-keyword` words are appended once.
 - A `Guess=Read` of the source route (`Guess=Read`, `Guess(Read)`, the `Read` of `Guess=(Read,Mix)`, which becomes
   `Guess=Mix`) is left out of every job whose `%chk` is not the source's: such a checkpoint holds no wavefunction, and
-  Gaussian stops with `No data on chk file.` (Gaussian's own run, test_folder/gaussian-oracle guessread_newchk); note
+  Gaussian stops with `No data on chk file.`; note
   `Guess=Read of the source route is left out …`. The Freq step of a two-step job has its own `Guess=Read` on the Opt
   step's checkpoint; a `Guess=Read` given by `--extra-keyword` stays.
 - The blocks after the atoms, the same for every job (complex, fragments, counterpoise): the template's (Gen/GenECP

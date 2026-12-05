@@ -14,7 +14,7 @@
 
 The bands come from 100 water at 1.0 g/cm³: `min_dist` 1.6 Å, `phi` 0.185, packed in 1.2 s; 1.8 Å, 0.249, 10.7 s; 2.0 Å, 0.325, not packed in 120 s (the measurement in `scripts/packer_core.py`).
 
-`WILL STALL` and `IMPOSSIBLE`: `min_dist` becomes the largest value with `phi` ≤ 0.20, when that value is 1.5 Å or more, and packing goes on (`min_dist <a> -> <b> Ang`); below 1.5 Å the run stops (`[STOP] <n> molecules will not fit`). `--allow-dense` packs the request as given. Tests: `test_folder/solvent-pack` cases `L5_hex_norand` (2.5 Å → 1.69 Å) and `R3_too_dense` (the stop).
+`WILL STALL` and `IMPOSSIBLE`: `min_dist` becomes the largest value with `phi` ≤ 0.20, when that value is 1.5 Å or more, and packing goes on (`min_dist <a> -> <b> Ang`); below 1.5 Å the run stops (`[STOP] <n> molecules will not fit`). `--allow-dense` packs the request as given.
 
 The default `min_dist` of 2.0 Å fits DME at 0.87 g/cm³ (172 Å³ per molecule); water at 1.0 g/cm³ (29.9 Å³ per molecule) packs at about 1.66 Å.
 
@@ -50,4 +50,4 @@ These styles read the data files of forcefield-opls (cases `C3_ffo_conformers`, 
 
 ## Tested on
 
-`test_folder/solvent-pack`: the ONR LigParGen solvents chlorobenzene, toluene, DMSO, chloroform and hexane as LAMMPS data, mol2, pdb and xyz; two forcefield-opls data files; every mode; `--num-structures 2`; a tilted box, a gro file, a mol2 named `.gro`, a pdb off its columns; the batch route with a recording submitter; the YAML form; four conformer runs.
+Five LigParGen solvents, chlorobenzene, toluene, DMSO, chloroform and hexane as LAMMPS data, mol2, pdb and xyz; two forcefield-opls data files; every mode; `--num-structures 2`; a tilted box, a gro file, a mol2 named `.gro`, a pdb off its columns; the batch route with a recording submitter; the YAML form; four conformer runs.

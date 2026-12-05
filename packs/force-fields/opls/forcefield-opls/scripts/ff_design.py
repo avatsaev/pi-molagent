@@ -1099,7 +1099,7 @@ def fragment_caps_for_order(order):
     need two cap hydrogens. Capping it with one leaves a trivalent carbon;
     RDKit reads that as a carbocation, LigParGen parameterizes the whole
     fragment as +1, and the stitched force field then fails its charge-sum
-    check. Seen on a PTB7-Th 10-mer: bridge fragJ1 came out SUM_Q=+1.0000 from a
+    check. In a conjugated 10-mer, for example, bridge fragJ1 came out SUM_Q=+1.0000 from a
     single three-coordinate C, and the run was quarantined at SUM_Q=+0.7522.
 
     'ar' and 'am' never reach here -- bridge_to_cuts rejects them outright.

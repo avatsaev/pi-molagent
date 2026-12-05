@@ -1,7 +1,6 @@
 # gaussian-structure-check — what it reads and how it judges
 
-Source: `scripts/check_structure.py`; every rule below ran on the test set of `test_folder/gaussian-structure-check`
-(103 of the user's Gaussian inputs, 20 MOL/SDF/PDB files, mol2 and xyz files, metal complexes, ions, SMILES).
+Source: `scripts/check_structure.py`; checks in `test/skills/gaussian-structure-check/check.mjs`.
 
 ## Reading
 

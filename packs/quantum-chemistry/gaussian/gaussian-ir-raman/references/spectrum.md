@@ -1,8 +1,6 @@
 # gaussian-ir-raman — the values, the scaling lookup, the spectrum and the activity table
 
-Source: `scripts/ir_spectrum.py`; every row ran in `test_folder/gaussian-ir-raman` (199 cases on 21 of the user's IR
-logs, their 6 `Freq=Raman` logs of 443-atom trimers, and made-up logs), and the sticks, spectra, tables and counts
-were recomputed there without the skill's code (`harness/verify.py`).
+Source: `scripts/ir_spectrum.py`; checks in `test/skills/gaussian-ir-raman/check.mjs`.
 
 ## Values from the log
 
@@ -31,8 +29,8 @@ before B3LYP, B3PW91, BLYP, B1B95, PBE1PBE, PBEPBE, M062X, wB97XD, MP2 or HF (`R
 
 | method/basis as printed | factor |
 |---|---|
-| RM062X/6-31G(d,p), M062X/6-31g** (the user's logs) | 0.950 |
-| RB3LYP/6-31+G(d,p); RB3LYP/6-31G(d,p) (the user's logs) | 0.964; 0.961 |
+| RM062X/6-31G(d,p), M062X/6-31g** | 0.950 |
+| RB3LYP/6-31+G(d,p); RB3LYP/6-31G(d,p) | 0.964; 0.961 |
 | RB3LYP/6-31G(d), B3LYP/6-31G(d), b3lyp/6-31g(d) | 0.960 |
 | UwB97XD/6-31G(d); wB97XD/cc-pVDZ | 0.949; 0.955 |
 | PBE1PBE/6-31G(d,p); MP2/6-31G(d) | 0.953; 0.943 |

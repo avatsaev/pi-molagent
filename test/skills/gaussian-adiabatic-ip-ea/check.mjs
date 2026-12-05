@@ -28,7 +28,7 @@ const job = (route, { link0 = [" %Nproc=6", " %Mem=12GB"], cm = "0 1", label = "
 const link1 = [" Link1:  Proceeding to internal job step number  2.", " " + "-".repeat(70),
   " #P Geom=AllCheck Guess=TCheck SCRF=Check GenChk RB3LYP/6-31G(d) Freq", " " + "-".repeat(70), " Charge =  0 Multiplicity = 1",
   ...block("Input orientation", given), scf("RB3LYP", -76.4089616012),
-  " 1\\1\\GINC-R1U01N1\\Freq\\RB3LYP\\6-31G(d)\\H2O1\\USER\\01-Dec-2026\\0\\\\",
+  " 1\\1\\GINC-NODE1\\Freq\\RB3LYP\\6-31G(d)\\H2O1\\USER\\01-Dec-2026\\0\\\\",
   " #P Geom=AllCheck Guess=TCheck SCRF=Check GenChk RB3LYP/6-31G(d) Freq\\\\water\\\\0,1\\O,0.,0.,0.1173\\H,0.,0.757",
   "2,-0.4692\\H,0.,-0.7572,-0.4692\\\\@", " Normal termination of Gaussian 16 at Mon Dec  1 00:00:01 2026."];
 const write = (name, lines) => writeFileSync(join(tmp, name), lines.join("\n") + "\n");

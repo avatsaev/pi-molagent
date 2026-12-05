@@ -147,7 +147,7 @@ if [ -n "$HEAD_ID" ] && [ -n "$TAIL_ID" ]; then
     SUCCESS=0
     ATTEMPT=0
     # Order: (1) same/30 → typical conjugated polymer (near planar).
-    #        (2) same/60  → puckered backbone, fixes PTB7-Th-style sidechain
+    #        (2) same/60  → puckered backbone, fixes bulky-sidechain
     #                       interlock at the junction.
     #        (3) same/180 → anti at every junction.
     #        (4) random/30 seed=7  → each junction 30 or 210 deg at random.

@@ -1,8 +1,6 @@
 # plot-standards: the plot script
 
-Source: `scripts/plot_template.py`; every row ran in `test_folder/plot-standards` (the template filled as grouped bars
-with error bars, two lines, a scatter and the user's energy-ranking bar chart, every knob changed once) and in
-`test/skills/plot-standards/check.mjs`.
+Source: `scripts/plot_template.py`; checks in `test/skills/plot-standards/check.mjs`.
 
 ## Filling it in (step 4.3)
 
