@@ -41,7 +41,7 @@ function skillFolder(pkgRoot: string, skill: string): string | null {
 // ─── doctor ──────────────────────────────────────────────────────────────────
 
 /**
- * The site's config keys, each with a way to FIND its value (§5). The programs' keys are not here: each program
+ * The site's config keys, each with a way to FIND its value. The programs' keys are not here: each program
  * names its own in tools/<id>.md, and the checklist lists those of the programs a loaded skill waits for
  * (programEntries).
  *

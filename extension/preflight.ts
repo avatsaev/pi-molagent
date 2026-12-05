@@ -1,5 +1,5 @@
 /**
- * molagent — preflight.ts  (cahier des charges §4)
+ * molagent — preflight.ts
  *
  * Turns the scheduler-usage commands into a decision, instead of a wall of text
  * the model skims and ignores.
@@ -8,7 +8,7 @@
  * in one SKILL.md, with no CHECK and no parsing. The model ran it, saw numbers,
  * and submitted regardless.
  *
- * Contract (§4.3):
+ * Contract:
  *   R4.1  the TIGHT threshold comes from config (tight_headroom_fraction, 10%)
  *   R4.2  SKIPPED must be surfaced in the final report — a user must never
  *         believe a check ran when it did not

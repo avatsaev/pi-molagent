@@ -1,5 +1,5 @@
 /**
- * molagent — guards.ts  (cahier des charges §3)
+ * molagent — guards.ts
  *
  * Hard blocks enforced in the tool_call hook.
  *
@@ -14,7 +14,7 @@
  * and passes every overlap check. Nothing downstream catches it; it surfaces
  * weeks later as bad physics.
  *
- * Contract (§3.4):
+ * Contract:
  *   R3.1  every message says what is missing and who to ask — never just "denied"
  *   R3.2  use session state where available rather than guessing from text
  *   R3.3  login_node_compute_policy: "off" disables G5 ONLY.

@@ -85,10 +85,10 @@ const RunnerSchema = Type.Object(
   { additionalProperties: false },
 );
 
-// ─── Site facts (§1) ──────────────────────────────────────────────────────────
+// ─── Site facts ────────────────────────────────────────────────────────────────
 // cluster.* describes what the site IS. runner.* records what this user CHOSE.
 // Everything here is optional: a config without it behaves exactly as before,
-// and the preflight (§4) reports SKIPPED rather than inventing a substitute.
+// and the preflight reports SKIPPED rather than inventing a substitute.
 
 const AccountSchema = Type.Object(
   {
@@ -552,10 +552,10 @@ function validateConfig(cfg: unknown, path: string, schema: any = ConfigSchema):
 }
 
 /**
- * Cross-field validation (§2.4) — contradictions no single-key schema can catch.
+ * Cross-field validation — contradictions no single-key schema can catch.
  *
  * Every check is skipped when the optional key it depends on is absent, so a
- * config predating §1 validates exactly as before.
+ * config without the site facts validates exactly as before.
  */
 function validateCrossFields(cfg: Record<string, any>, path: string): string[] {
   const out: string[] = [];
@@ -740,7 +740,7 @@ export async function loadConfig(cwd: string, agentDir: string): Promise<LoadRes
  * Was this dotted path actually set in the user's own config file?
  *
  * Distinguishes a value the user chose from one that fell through to a built-in
- * default. Both the injected context (§2) and the doctor checklist (§5) depend
+ * default. Both the injected context and the doctor checklist depend
  * on that distinction, so it lives here rather than being reimplemented in each.
  */
 export function isConfigured(userCfg: Record<string, any>, path: string): boolean {

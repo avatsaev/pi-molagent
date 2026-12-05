@@ -226,7 +226,7 @@ export default function molagentExtension(pi: ExtensionAPI) {
     }
   });
 
-  // ── tool_call — §3 correctness guards, then RULE #0 policy guard ──────────
+  // ── tool_call — correctness guards, then RULE #0 policy guard ────────────
   // ─── job watch ────────────────────────────────────────────────────────────
   // A submitted job used to end in silence: the only way to learn the outcome
   // was for a person to run qstat and relay it. The watcher records the ids
@@ -342,7 +342,7 @@ export default function molagentExtension(pi: ExtensionAPI) {
 
     const { cfg, probe, sourceFile, userConfig, loaded, notLoaded, files, sources } = state;
 
-    // §2 — the rules, the resolved site facts and the ask-don't-guess directive
+    // the rules, the resolved site facts and the ask-don't-guess directive
     // reach the model automatically. Everything a weak model needs in order to
     // act correctly must be in context BEFORE it acts; advertising a slash
     // command it will never invoke is not delivery.

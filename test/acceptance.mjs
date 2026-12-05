@@ -1,5 +1,5 @@
 /**
- * molagent — acceptance suite (cahier des charges §6)
+ * molagent — acceptance suite
  *
  *   node --experimental-strip-types test/acceptance.mjs
  *
@@ -5229,7 +5229,7 @@ try { await (await import("./feedback/p6b.mjs")).run({ check, assert, PKG, MIRRO
 }
 
 // ─── report ──────────────────────────────────────────────────────────────────
-console.log("\nmolagent acceptance suite (§6)\n" + "─".repeat(72));
+console.log("\nmolagent acceptance suite\n" + "─".repeat(72));
 for (const r of results) {
   console.log(`  ${r.ok ? "PASS" : "FAIL"}  ${r.id.padEnd(5)} ${r.what}`);
   if (r.detail) console.log(`        ${r.ok ? "→" : "✗"} ${r.detail}`);

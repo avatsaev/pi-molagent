@@ -1,5 +1,5 @@
 /**
- * molagent — context.ts  (cahier des charges §2)
+ * molagent — context.ts
  *
  * Builds the block injected into EVERY session at before_agent_start.
  *
@@ -10,7 +10,7 @@
  * substantive fact sat on disk behind a slash command a weak model never
  * invokes. It then filled the gaps from its own training.
  *
- * Contract (§2.3):
+ * Contract:
  *   R2.1  no site fact appears here unless it came from molagent.json
  *   R2.2  an unset key renders as "NOT CONFIGURED", never omitted —
  *         silence is what invites invention
