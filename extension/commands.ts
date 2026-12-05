@@ -271,6 +271,7 @@ export function renderDoctorReport(
   lines.push(`**Rules injected from:** ${probe.agentsmdPath ? `✅ \`${probe.agentsmdPath}\`` : "❌ AGENTS.md not found at the package root — sessions lose RULE #0/#1/#2"}`);
   lines.push(`**RULE #0 policy:** ${cfg.cluster?.login_node_compute_policy ?? "auto"}`);
   lines.push(`**Question after a skill's work:** ${(cfg as any).feedback?.ask === false ? "off (feedback.ask is false; set it to true to be asked again)" : "on (feedback.ask)"}`);
+  lines.push(`**Run count of skills:** ${(cfg as any).feedback?.count_runs === false ? "off (feedback.count_runs is false; set it to true to count again)" : "on (feedback.count_runs): each run of a skill's script, ok or failed, in <log>/<skill>/runs.md"}`);
   // the last check of the programs where the jobs run (/molagent:init): used only on the cluster it was made on
   const lcheck = (probe as any).lastCheck;
   if (lcheck) {

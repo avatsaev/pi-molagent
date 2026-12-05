@@ -105,6 +105,11 @@ once per skill in a session. Yes keeps a line in the skill's `worked.md`; No ope
 the model completes with your next message; no answer in 5 minutes counts as Skip. Stop asking sets `feedback.ask`
 to `false` in your file.
 
+With no question, in pi's terminal and the MolAgent app, each run of a skill's script adds one line to the skill's `runs.md`: the time, the package version,
+shipped or your own version, ok or failed (the exit code, or the end state of the job it submitted), and the script's
+file name, never its arguments or paths. `skill-feedback history` counts the runs and the answers per skill and
+version. `feedback.count_runs` set to `false` in your file stops the count.
+
 Your problem log is `<agent folder>/molagent/feedback/<skill>/`, or the folder `$MOLAGENT_FEEDBACK_DIR` names. The
 skill `skill-feedback` keeps it: open problems in `open/`, closed ones in `done/`. At the first session after an
 update, molagent closes the problems the update fixed.

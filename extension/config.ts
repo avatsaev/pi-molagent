@@ -241,10 +241,11 @@ const SharingSchema = Type.Object(
   { additionalProperties: false },
 );
 
-// The question after a skill's work (extension/afterskill.ts)
+// The question after a skill's work and the run count (extension/afterskill.ts)
 const FeedbackSchema = Type.Object(
   {
     ask: Type.Optional(Type.Boolean({ default: true, description: "Ask after a skill's work whether it did what you needed (Yes, No, Skip, Stop asking); false after Stop asking; read from the user's file only" })),
+    count_runs: Type.Optional(Type.Boolean({ default: true, description: "Count each run of a skill's script, ok or failed, as one line of <log>/<skill>/runs.md, with no question; false: no line; read from the user's file only" })),
   },
   { additionalProperties: false },
 );

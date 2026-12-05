@@ -54,6 +54,11 @@
   needed?" (Yes, No, Skip, Stop asking), once per skill in a session. Yes keeps a line in the skill's `worked.md`; No
   opens a problem that the model completes with your next message; "Stop asking" sets the new key `feedback.ask` to
   `false`. A skill that worked on an older version and fails on this one is named at the session start.
+- **The run count of skills.** Each run of a skill's script adds one line to the skill's `runs.md` in your problem
+  log, with no question: the time, the package version, shipped or own, ok or failed (the exit code, or the end
+  state of the job it submitted) and the script's file name. `skill-feedback history` shows the runs next to the Yes
+  and No answers, and a skill whose runs were ok on an older version and fail on this one is named at the session
+  start. The new key `feedback.count_runs` (default `true`) turns it off.
 - **The core skill `rules-standard`** and `lib/rules_check.py`: add, change or check the rules of your own and your
   projects' `AGENTS.md` files, in one form, after your yes.
 - **Entry skills `lammps` and `gaussian`.** Each says which skill of its pack does what, whether the program is set
