@@ -245,8 +245,11 @@ export function renderDoctorReport(
     lines.push("## Your own packs");
     lines.push("");
     for (const up of packs) {
-      const ids = (probe.tools ?? []).filter(t => t.user_pack === `${up.field}/${up.pack}`).map(t => `${t.id} (${t.state})`);
-      const sk = probe.skills.filter(s => s.user_pack === `${up.field}/${up.pack}`).map(s => `${s.skill} (${s.status})`);
+      // a program not working names its config key; a skill not ready names what it waits for
+      const ids = (probe.tools ?? []).filter(t => t.user_pack === `${up.field}/${up.pack}`)
+        .map(t => `${t.id} (${t.state}${["found", "configured"].includes(t.state) ? "" : `; config key ${t.fix?.config ? `\`${t.fix.config}\`` : "none"}`})`);
+      const sk = probe.skills.filter(s => s.user_pack === `${up.field}/${up.pack}`)
+        .map(s => `${s.skill} (${s.status}${s.status !== "ready" && s.missing?.length ? `: needs ${s.missing.join(", ")}` : ""})`);
       lines.push(`- \`${up.field}/${up.pack}\` (\`${up.dir}\`) — programs: ${ids.join(", ") || "none"}; skills: ${sk.join(", ") || "none"}`);
     }
     for (const m of packProblems) lines.push(`- ${m}`);

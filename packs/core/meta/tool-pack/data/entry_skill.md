@@ -2,7 +2,7 @@
 name: {{id}}
 description: Entry point of {{name}} in the user's own pack {{field}}/{{pack}} - which skill of the pack does what, whether {{name}} is set up, and work with {{name}} no skill covers yet. Use when the user asks to {{task}}, asks whether {{name}} is installed or set up, or names {{name}} or {{commands}}. Not for a program a shipped pack covers (use its entry skill) or a change of a shipped skill (use skill-standard).
 metadata:
-  optional: {{id}}
+  requires: {{id}}
 ---
 
 # {{id}}

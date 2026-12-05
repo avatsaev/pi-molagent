@@ -28,7 +28,7 @@
    "value": "/usr/local/bin/vmd"
   },
   {
-   "pick": "Later"
+   "pick": "Leave unset"
   },
   {
    "value": true

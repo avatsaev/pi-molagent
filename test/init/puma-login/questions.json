@@ -49,7 +49,7 @@
  {
   "id": "programs_now",
   "method": "select",
-  "title": "molagent did not find 6 of the programs the loaded skills need: Apptainer (for forcefield-opls), BOSS (for forcefield-opls), LAMMPS (for dihedral-fit-pipeline, extract-molecules (optional: only some of its modes), lammps-run, solvent-pack (optional: only some of its modes)), LigParGen (for forcefield-opls), RDKit (for forcefield-opls), VMD (for forcefield-opls). Set them now, one by one, or later? Later asks nothing now; /molagent:doctor and each skill that needs one name its config key and its guide.",
+  "title": "molagent did not find 7 of the programs the loaded skills need: Apptainer (for forcefield-opls), BOSS (for forcefield-opls), LAMMPS (for dihedral-fit-pipeline, extract-molecules (optional: only some of its modes), lammps-run, solvent-pack (optional: only some of its modes)), LigParGen (for forcefield-opls), RDKit (for forcefield-opls), VMD (for forcefield-opls), Gaussian 16 (optional, for dft-charges-v2, dihedral-fit-pipeline). Set them now, one by one, or later? Later asks nothing now; /molagent:doctor and each skill that needs one name its config key and its guide.",
   "options": [
    "Later",
    "Now, one by one"
@@ -154,12 +154,14 @@
   "placeholder": ""
  },
  {
-  "id": "programs_optional",
+  "id": "program:gaussian",
   "method": "select",
-  "title": "Only some modes of the loaded skills start these programs, and molagent has no place set for them: Gaussian 16 (for dft-charges-v2, dihedral-fit-pipeline). The skills are ready without them. Set them now, one by one, or later? Later asks nothing now; /molagent:doctor names each with its config key and its guide.",
+  "title": "molagent did not find Gaussian 16 here. Only some modes of dft-charges-v2, dihedral-fit-pipeline start it; the rest work without it. Where do your jobs get it?",
   "options": [
-   "Later",
-   "Now, one by one"
+   "Type a path",
+   "Type a module name",
+   "Not installed here",
+   "Leave unset"
   ]
  },
  {

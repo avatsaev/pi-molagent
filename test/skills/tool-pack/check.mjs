@@ -38,7 +38,7 @@ check("tp-3", "draft, find, check, write: the pack and its entry skill, which pa
   const w = tp("write", "--id", "zz", "--field", "f", "--pack", "p", "--task", "run zzprog");
   assert(w.code === 0 && /STATE=WRITTEN/.test(w.out), w.out);
   const sk = join(agent, "skills", "zz", "SKILL.md");
-  assert(existsSync(sk) && /optional: zz/.test(readFileSync(sk, "utf8")) && existsSync(join(agent, "molagent", "packs", "f", "p", "tools", "zz.md")), "files");
+  assert(existsSync(sk) && /requires: zz/.test(readFileSync(sk, "utf8")) && existsSync(join(agent, "molagent", "packs", "f", "p", "tools", "zz.md")), "files");
   const chk = run("python3", ["-B", join(skillDir("skill-standard"), "scripts", "skill_check.py"), join(agent, "skills", "zz")]);
   assert(chk.code === 0 && /VERDICT=PASS/.test(chk.out), chk.out);
   return "NOT_CHECKED before the check; FOUND, PASSED 2.0, WRITTEN; the entry skill PASS";

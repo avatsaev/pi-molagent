@@ -15,7 +15,7 @@ Writes the user's own pack of one program, after the user's yes at each step, in
 | `<id>`: the program's id, lowercase letters, digits and single hyphens | user | the program's name in lowercase |
 | the program's commands, module names, check command, version line and install routes, from its official documentation | user | — |
 | `<licence>`: `free`, `free-registration` or `commercial` | user | — |
-| `<field>`/`<pack>`: where the pack goes | user | `<field>` the user's field of work, `<pack>` the `<id>` |
+| `<field>`/`<pack>`: where the pack goes | user | `<field>` picked from the `fields` list, `<pack>` the `<id>` |
 | account, partition and qos of the check job | config | `runner.slurm.account`, `runner.slurm.default_partition`, `runner.slurm.qos` |
 
 ## Steps
@@ -40,7 +40,13 @@ Writes the user's own pack of one program, after the user's yes at each step, in
    ```bash
    node $MOLAGENT_SKILLS/tool-pack/scripts/tool_pack.mjs check --id <id>
    ```
-5. Show the user the `CHECK` lines and what goes where: the tools file `<agent_dir>/molagent/packs/<field>/<pack>/tools/<id>.md`, the manifest `pack.json` next to `tools/`, the entry skill `<agent_dir>/skills/<id>/SKILL.md`, and the config key of the check that passed. Ask which passing check to keep and wait for a yes; then write the pack:
+5. Ask the user the pack's field with ask_user_question: the `FIELD` lines in their order (the shipped fields first, then the user's own), then a new field, and wait for the answer.
+
+   ```bash
+   node $MOLAGENT_SKILLS/tool-pack/scripts/tool_pack.mjs fields
+   ```
+
+   Show the user the `CHECK` lines and what goes where: the tools file `<agent_dir>/molagent/packs/<field>/<pack>/tools/<id>.md`, the manifest `pack.json` next to `tools/`, the entry skill `<agent_dir>/skills/<id>/SKILL.md`, and the config key of the check that passed. Ask which passing check to keep and wait for a yes; then write the pack:
 
    ```bash
    node $MOLAGENT_SKILLS/tool-pack/scripts/tool_pack.mjs write --id <id> --field <field> --pack <pack> --task "<task>" --place <n>
@@ -77,6 +83,7 @@ Writes the user's own pack of one program, after the user's yes at each step, in
 | `STATE=FAILED` (exit 3) | show each `WHY`; ask the user for another place, and run steps 3 and 4 again |
 | `STATE=NO_CHECK WHY=…` (exit 3) | tell the user the reason; a check needs a machine where the jobs run or a partition in `runner.slurm.default_partition` |
 | `JOB=… DIR=…` then `STATE=WAITING JOB=…` (exit 6) | the job is queued; later run `result --id <id>` and read it as step 4 |
+| `FIELD <field> SHIPPED <title>`, `FIELD <field> MINE`, `FIELD_NEW` and `STATE=FIELDS` (step 5) | the options of the field question, in this order |
 | `STATE=NOT_CHECKED` (exit 3, step 5) | no passing check with that number: step 4 |
 | `STATE=TAKEN NAME=…` (exit 5) | `<agent_dir>/skills/<name>` exists: ask the user for another name |
 | `STATE=SHIPPED NAME=…` (exit 4, steps 2, 5, 8) | a shipped skill has this name; a change of a shipped skill goes through skill-standard, make it mine; ask for another name |

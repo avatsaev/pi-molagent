@@ -9,6 +9,7 @@
 //   find --id <id> [--home] [--folder <dir>]...      where the program is: config, PATH, modules, conda, job scripts
 //   check --id <id> [--submit] [--wait <s>]          its check: here, or in a short batch job after the user's yes
 //   result --id <id>                                 the check job's result, once it has ended
+//   fields                                           the fields to offer: the shipped ones first, then the user's own
 //   write --id <id> --field <field> --pack <pack> --task <text> [--place <n>]
 //                                                    the pack: tools/<id>.md, pack.json, the entry skill
 //   add-skill --pack <field>/<pack> --name <skill> --task <text>
@@ -54,7 +55,7 @@ function args(argv) {
 
 function usage(why) {
   console.log(`ERROR: ${why}`);
-  console.log("usage: tool_pack.mjs covered|name|draft|find|check|result|write|add-skill ... (the head of this file)");
+  console.log("usage: tool_pack.mjs covered|name|draft|find|check|result|fields|write|add-skill ... (the head of this file)");
   process.exit(2);
 }
 
@@ -322,6 +323,19 @@ function skillCheck(dir) {
 function packOf(field, pack) {
   if (!ID.test(field) || !ID.test(pack)) usage("--field and --pack: lowercase letters, digits and single hyphens");
   return join(T.userPacksDir(AGENT), field, pack);
+}
+
+// ─── fields: the shipped fields of catalog.json first (core is the package's own), then the user's own ones ──
+
+if (cmd === "fields") {
+  const cat = readJson(join(PKG, "catalog.json"));
+  const shipped = (cat?.fields ?? []).filter(f => f.id !== "core");
+  for (const f of shipped) console.log(`FIELD ${f.id} SHIPPED ${f.title}`);
+  const mine = [...new Set(T.userPacks(AGENT).map(p => p.field))].filter(f => !shipped.some(s => s.id === f)).sort();
+  for (const f of mine) console.log(`FIELD ${f} MINE`);
+  console.log("FIELD_NEW a new field: lowercase letters, digits and single hyphens");
+  console.log(`STATE=FIELDS N=${shipped.length + mine.length}`);
+  process.exit(0);
 }
 
 if (cmd === "write") {
