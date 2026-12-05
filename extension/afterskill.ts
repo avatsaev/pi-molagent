@@ -111,7 +111,7 @@ export function registerAfterSkill(pi: ExtensionAPI, pkgRoot: string, agentDir: 
           break;
         }
         if (pick !== "Yes" && pick !== "No") continue;
-        const k = keepAnswer({ pkgRoot, agentDir, skill, answer: pick, comment, model: ctx.model?.id ?? process.env.PI_MODEL });
+        const k = keepAnswer({ pkgRoot, agentDir, skill, answer: pick, comment, cwd, model: ctx.model?.id ?? process.env.PI_MODEL });
         if (!k.ok) {
           ctx.ui.notify(`molagent: your answer on ${skill} could not be kept in the log (${String(k.err).trim().split("\n").pop() || k.state}).`, "warning");
           continue;

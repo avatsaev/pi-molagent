@@ -24,6 +24,6 @@ export interface Tracker {
 export function createTracker(): Tracker;
 export function noProblem(skill: string, comment: string, when?: Date): string;
 export interface Kept { ok: boolean; id?: string | null; state: string; file?: string | null; out?: string; err?: string }
-export function keepAnswer(o: { pkgRoot: string; agentDir: string; skill: string; answer: string; comment?: string; model?: string;
+export function keepAnswer(o: { pkgRoot: string; agentDir: string; skill: string; answer: string; comment?: string; model?: string; cwd?: string | null;
                                 env?: NodeJS.ProcessEnv; python?: string; now?: Date }): Kept;
 export function completeMessage(skill: string, k: Kept): string;

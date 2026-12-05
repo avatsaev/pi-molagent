@@ -112,10 +112,10 @@ export async function run({ check, assert, PKG, MIRROR, renderDoctorReport = nul
 
   check("A153", "No: an open problem with the comment as its problem and the placeholder fix, listed by check until the model completes it; the same comment again counts it (seen); no comment: a line that names the answer", () => {
     const a = ag("a153");
-    const n1 = AS.keepAnswer({ pkgRoot: P, agentDir: a, skill: "alpha", answer: "No", comment: "the chains are cut at the box", model: "stand-in" });
+    const n1 = AS.keepAnswer({ pkgRoot: P, agentDir: a, skill: "alpha", answer: "No", comment: "the chains are cut at the box", model: "stand-in", cwd: join(T, "proj153") });
     const r1 = opens(a)[0] ?? "";
     assert(n1.ok && n1.state === "LOGGED" && /^problem: the chains are cut at the box$/m.test(r1) && /^fix: Not known yet: the user answered No/m.test(r1) &&
-           /^model: stand-in$/m.test(r1) && new RegExp(`^version: 1\\.4\\.0\\+${A}$`, "m").test(r1), `record: ${r1} ${n1.err}`);
+           /^model: stand-in$/m.test(r1) && r1.includes(`\nproject: ${join(T, "proj153")}\n`) && new RegExp(`^version: 1\\.4\\.0\\+${A}$`, "m").test(r1), `record: ${r1} ${n1.err}`);
     const c1 = fb(a, "check", "alpha");
     assert(c1.code === 6 && c1.out.includes(`STALE ${n1.id}: opened by the user's No and not completed: run complete`), `check before: ${c1.out}`);
     const msg = AS.completeMessage("alpha", n1);
