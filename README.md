@@ -2,15 +2,13 @@
 
 **OPLS-AA / LAMMPS / Gaussian molecular simulation skills for the [pi coding agent](https://github.com/earendil-works/pi-mono).**
 
-molagent bundles **26 skills** in two independent skillsets:
+molagent bundles **33 skills** organized by work profile:
 
-- **OPLS-AA / LAMMPS** (12 skills) — parameterization, polymer building, LAMMPS
-  data preparation, DFT charge / dihedral refinement, plotting.
-- **Quantum / Gaussian** (15 skills) — full DFT / TDDFT input-builder and
+- **Molecular dynamics** (12 skills) — OPLS-AA parameterization, polymer building,
+  LAMMPS data preparation, solvent packing, DFT charge / dihedral refinement.
+- **Quantum chemistry** (16 skills) — full DFT / TDDFT input-builder and
   output-analyzer lifecycle; see [`docs/QUANTUM.md`](docs/QUANTUM.md).
-
-Plus steering content (rules, knowledge, lessons, subagents) that keeps the
-agent disciplined on HPC login nodes.
+- **Core** (5 skills) — skill management, plotting standards, structure analysis.
 
 > **Private package.** Not published to npm. Install via git.
 
@@ -47,11 +45,6 @@ pi install git:git@github.com:avatsaev/pi-molagent
 #   project-local install (`.pi/git/` under cwd) — add `-l`:
 pi install -l git:github.com/avatsaev/pi-molagent
 
-# 2. Find the install path and symlink steering/AGENTS.md so pi auto-loads it.
-#    `pi list` prints the package source paths.
-pi list                                       # locate the install path
-ln -s /abs/path/to/pi-molagent/steering/AGENTS.md ~/.pi/agent/AGENTS.md
-
 # 3. Create config (run inside pi)
 /molagent:init
 
@@ -59,10 +52,9 @@ ln -s /abs/path/to/pi-molagent/steering/AGENTS.md ~/.pi/agent/AGENTS.md
 /molagent:doctor
 ```
 
-> Pi installs the package's skills and prompt templates automatically, but
-> `AGENTS.md` is only auto-discovered from the global agent dir or a cwd
-> ancestor — see [`docs/STEERING.md`](docs/STEERING.md) for the symlink /
-> copy options.
+> Pi installs the package's skills automatically. The package includes a
+> shipped `AGENTS.md` file at the root with operational rules that pi loads
+> automatically as part of the extension.
 
 ---
 
@@ -114,20 +106,32 @@ Gaussian files; **the user runs `g16` separately** (typically via SLURM — see
 
 ## Configuration
 
-All configuration lives in `molagent.json`.  
-See [`docs/CONFIG.md`](docs/CONFIG.md) for the full schema reference.
+Configuration lives in `molagent.json` files, which layer together:
+1. Package defaults (built-in)
+2. User config (`~/.pi/agent/molagent.json` or `$MOLAGENT_CONFIG`)
+3. Project config (`.pi/molagent.json`, `molagent.json`, or `.molagent.json` in cwd)
+
+Objects merge, lists replace. Each value carries its source for diagnostics.
+
+Run `/molagent:init` to create a starter file with auto-discovered paths — it
+asks only what could not be found. Run `/molagent:doctor` for a checklist of
+unset keys.
 
 Key sections:
 
 ```jsonc
 {
+  "profile":         { "work": ["molecular-dynamics"] },  // filter skills by work profile
   "binaries":        { "vmd": "...", "lammps": "lmp_mpi", "gaussian": "g16" },
   "ligpargen":       { "container": "...", "boss_dir": "...", "src_dir": "..." },
-  "runner":          { "mode": "slurm", "slurm": { "account": "..." } },
-  "cluster":         { "name": "uarizona-puma", "login_node_compute_policy": "auto" },
-  "lammps_defaults": { "pair_style": "lj/cut/coul/long 12.0", ... }
+  "runner":          { "mode": "slurm", "slurm": { "account": "...", "avoid_partitions": [] } },
+  "cluster":         { "name": "my-cluster", "scheduler": "slurm" },
+  "lammps_defaults": { "pair_style": "lj/cut/coul/long 12.0", ... },
+  "feedback":        { "ask": "ask" }  // ask after each skill's work
 }
 ```
+
+See [`docs/CONFIG.md`](docs/CONFIG.md) for the full schema reference.
 
 ---
 
@@ -135,32 +139,11 @@ Key sections:
 
 | Command | Description |
 |---------|-------------|
-| `/molagent:doctor` | Environment & skill readiness report |
-| `/molagent:init` | Write starter `molagent.json` with auto-discovered paths |
+| `/molagent:init` | Measure this machine, discover programs, write `molagent.json` after a yes |
+| `/molagent:doctor` | Environment & skill readiness report with checklist |
+| `/molagent:update` | After a package update: handle own skill versions (keep/take/merge), broken links |
 | `/molagent:config` | Show / open effective config |
 | `/molagent:test <skill>` | Run a smoke test for one skill |
-
-### Knowledge (on-demand)
-
-| Command | Loads |
-|---------|-------|
-| `/hpc` | UArizona Puma / HPC reference (partitions, `va`, walltime) |
-| `/lammps` | LAMMPS OPLS-AA reference (defaults, binary table, recovery) |
-| `/gaussian` | Gaussian g16 reference (module, `%nprocshared`, scrdir) |
-| `/plot-discipline` | Plot conventions and audience-friendly polymer names |
-| `/molagent-rules` | Full rule set (RULE #0 / #1 / #2 + Analysis Discipline) |
-
-### Subagents
-
-These commands inject the relevant protocol from `agents/*.md` so the active
-LLM plays the subagent role in the current session. Pi does not spawn
-separate agent processes.
-
-| Command | Agent |
-|---------|-------|
-| `/critic <plan>` | Devil's-advocate review (`agents/critic.md`) |
-| `/verify <claim> <data-paths>` | Blind re-derivation from raw data (`agents/verifier.md`) |
-| `/incident-log <slug>` | Load a past-incident lesson |
 
 ---
 
@@ -191,11 +174,9 @@ Set via `cluster.login_node_compute_policy` in `molagent.json`.
 
 ## Docs
 
-- [`docs/INSTALL.md`](docs/INSTALL.md) — Installation and per-cluster setup
-- [`docs/CONFIG.md`](docs/CONFIG.md) — Full config schema reference
-- [`docs/QUANTUM.md`](docs/QUANTUM.md) — Gaussian skillset catalogue (15 skills, pipeline diagram, usage examples)
-- [`docs/STEERING.md`](docs/STEERING.md) — How steering content integrates with pi
-- [`docs/MIGRATION.md`](docs/MIGRATION.md) — Migrating from Claude Code + share_molagent
+- [`docs/INSTALL.md`](docs/INSTALL.md) — Installation and configuration guide
+- [`docs/CONFIG.md`](docs/CONFIG.md) — Full config schema reference with layered config system
+- [`docs/QUANTUM.md`](docs/QUANTUM.md) — Gaussian skillset catalogue (16 skills, pipeline diagram, usage examples)
 
 ---
 
@@ -203,15 +184,22 @@ Set via `cluster.login_node_compute_policy` in `molagent.json`.
 
 ```
 pi-molagent/
-├── extension/          TypeScript extension (config, env-check, commands, RULE #0 budget)
-├── skills/             26 SKILL.md-bearing skill directories (12 OPLS/LAMMPS + 14 Gaussian)
-├── lib/                Shared Python + shell helpers (molagent_config.py, resolve_binary.sh, …)
-├── steering/           AGENTS.md + knowledge/ + lessons/
-├── prompts/            Pi prompt templates (/hpc, /lammps, /gaussian, /critic, /verify, …)
-├── agents/             Subagent definitions (critic, verifier, explorer, planner)
-├── examples/           molagent.json examples + preserved user profiles
-└── docs/               INSTALL, CONFIG, QUANTUM, STEERING, MIGRATION
+├── extension/          TypeScript extension (config, env-check, commands, init, updates)
+├── packs/              Skill packs organized by work profile (core, molecular-dynamics, quantum-chemistry, ...)
+│   ├── core/meta/      Core management skills (skill-standard, skill-feedback, rules-standard, tool-pack)
+│   └── */              Work-profile-specific skill packs
+├── lib/                Shared Python + JS helpers (init, updates, status, tools, probe, config, runner, ...)
+├── tools/              Program reference files (lammps.md, gaussian.md, rdkit.md, ...)
+├── catalog.json        Skill catalog with work profiles
+├── AGENTS.md           Operational rules (shipped, loaded automatically)
+├── examples/           molagent.json examples
+├── test/               Acceptance tests and fixtures
+└── docs/               INSTALL, CONFIG, QUANTUM
 ```
+
+Skills can be customized: use the core skill `skill-standard` to edit a shipped
+skill ("make it mine" creates your own version), or `tool-pack` to add a tool
+and entry skill of your own.
 
 ---
 

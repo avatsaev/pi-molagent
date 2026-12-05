@@ -94,60 +94,60 @@ pi install ./pi-molagent
 
 ---
 
-## Configure molagent — the six-step path
+## Configure molagent — the automated path
 
-Run these in pi, in order. You do not need to read any source to finish.
+Run `/molagent:init` inside pi. It discovers your environment and asks only what
+it could not find:
 
-```
-1. /molagent:init --global      write ~/.pi/agent/molagent.json
-2. /molagent:doctor             lists every key still unset, and how to find each
-3. edit the config              fill in what step 2 named
-4. /molagent:doctor             repeat until the checklist is empty
-6. /molagent:test forcefield-opls       first real run, nothing submitted
+```bash
+/molagent:init
 ```
 
-**Step 1** writes only what it could actually discover on this machine. Anything
-it could not find is *omitted* rather than filled with a placeholder — an absent
-key is flagged by `doctor`, whereas `"account": "<your-account>"` would look
-configured and fail much later, at submission.
+**What it does:**
 
-**Step 2** is a checklist, not a status dump. Each unset key comes with the
-command that reveals its value, for example:
+1. **Probes the machine:** scheduler type, accounts, partitions, qos, login-node limits, available programs
+2. **Scans job scripts** (with your permission): learns patterns from scripts in your home folder
+3. **Checks programs on compute nodes** (when available): submits a 5-minute check job to verify programs work there
+4. **Asks only what's needed:**
+   - Account, partition, qos (when multiple exist or you have access to multiple)
+   - Time limit (when job scripts don't all use the same value)
+   - Programs not found automatically (offers "I don't know: decide for me")
+5. **Shows the changes** with their sources before writing
+6. **Writes minimal config** — only changed values, with dated backups
+7. **Dry-runs job headers** with `sbatch --test-only` to validate settings
 
+If some programs couldn't be set up automatically (site documents, conflicting paths), the model is asked to help after init completes.
+
+**Then verify:**
+
+```bash
+/molagent:doctor
 ```
-- [ ] `runner.slurm.default_partition` — needed by every submitted job
-      How to find it: `sinfo -o "%P %l %c %m"` lists partitions with their
-      walltime, cores and memory
+
+Doctor shows the effective config (which layer each value comes from), skill readiness, and a checklist of any unset keys that loaded skills need.
+
+**Test with a real skill:**
+
+```bash
+/molagent:test forcefield-opls
 ```
 
-**Step 6** drives the real `parameterize.sh` in dry-run on ethanol. It resolves
-every `ligpargen.*` key, computes the container bind list and renders the
-scheduler directives, then stops without submitting. If the config is wrong it
-names the exact key that is missing.
+This runs the full parameterization pipeline in dry-run mode on ethanol — resolves paths, renders job scripts, then stops before submission.
 
 ### Choosing global or per-project
 
 ```bash
-/molagent:init --global     # ~/.pi/agent/molagent.json — applies from every directory
-/molagent:init              # <cwd>/.pi/molagent.json — this project only
+/molagent:init              # ~/.pi/agent/molagent.json — applies from every directory
+/molagent:init --project    # <cwd>/.pi/molagent.json — this project only
 ```
 
-**Use `--global` unless you specifically want a per-project override.** A config
-written without it is only found while pi's working directory is that project;
-run pi anywhere else and molagent falls back to built-in defaults, which carry
-no LigParGen paths — `forcefield-opls` then fails at job
-submission. Sessions warn when no config file was found, and `/molagent:doctor`
-reports which file was loaded.
+**Use the user file (without `--project`) for everyday settings.** It applies everywhere.
 
-**Use `--global` unless you specifically want a per-project override.** A config
-written without it is only found while pi's working directory is that project;
-run pi anywhere else and molagent silently falls back to built-in defaults,
-which carry no LigParGen paths — `forcefield-opls` then
-fails at job submission. `/molagent:doctor` reports which file was loaded.
+**Use `--project` only for deliberate per-project overrides** (e.g., a different account or partition for one project). Project files layer on top of your user file — only the differences need to be in the project file.
 
-### Config file location
+### Config file locations
 
-molagent searches for config in this order (first found wins):
+Config files layer together (not first-found-wins):
 
 1. `$MOLAGENT_CONFIG` (env var — absolute path)
 2. `.molagent.json` or `molagent.json` in the current directory

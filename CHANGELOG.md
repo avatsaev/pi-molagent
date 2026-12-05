@@ -1,6 +1,222 @@
 # Changelog
 
-## [Unreleased]
+## [2.0.0] — 2026-12-05
+
+### Added
+
+- **New onboarding command `/molagent:init`** (P3d, P3e, P3f) — Automated discovery and configuration:
+  - Probes the machine (scheduler, accounts, partitions, qos, login-node limits)
+  - Scans job scripts in your home folder (with permission) to learn site patterns
+  - Discovers installed programs the loaded skills need (runs checks on compute nodes when available)
+  - Asks only what could not be found: account/partition/qos (when multiple or zero), time, programs not found
+  - "I don't know: decide for me" option uses the most common value from job scripts or scheduler defaults
+  - Writes a minimal `molagent.json` with only changed values, keeping dated backups
+  - Records sources in `init.json` for each key (found where, answered when)
+  - Dry-runs job headers with `sbatch --test-only` to validate settings before any real submission
+  - Open items (site documents, conflicting paths) handed to the model for review after init completes
+  - `--project` mode: writes only differences from your user file to `.pi/molagent.json`
+  - New keys discovered: `runner.slurm.avoid_partitions`, `cluster.login_node_cpu_seconds`, `cluster.login_node_reserve_mb`, `cluster.login_node_max_busy_python`, `runner.local.ntasks`
+
+- **Tool for model-driven config changes: `molagent_config_write`** (P3e) — Registered as a tool so the model can write config values the user confirmed, with molagent's own confirm dialog showing the change, its effect on guards, and the value's source; writes through init's backup and source-recording system.
+
+- **Update management `/molagent:update`** (P6) — Handles package updates gracefully:
+  - Session start detects package version changes and shows CHANGELOG news
+  - Manages your own skill versions when shipped versions change:
+    - Keep: preserve your version, record the new base
+    - Take: adopt the new version, back up yours
+    - Merge: three-way merge (shows conflicts when they occur)
+    - Drop: remove your version when it now equals the shipped one
+  - Renames moved config keys automatically
+  - Detects broken links into the package and offers to remove them
+  - Detects package updates that ship tools your own packs already provide
+  - One-time problem log move from `<agent folder>/skill-feedback` to `<agent folder>/molagent/feedback`
+
+- **User's own skill versions** (P6) — "Make it mine" workflow:
+  - Core skill `skill-standard` handles customization: edit shipped skills, test, deliver as your own version
+  - Your version in `<agent folder>/skills/<name>/` takes precedence over the shipped one
+  - Pi loads it with the shipped skill's `requires` line and routing facts
+  - `status.json` tracks whether each skill is shipped, your own version (based on which commit), or unknown base
+  - Updates detect when your version diverges and offer merge/keep/take choices
+
+- **User's own tool packs** (P7) — `tool-pack` core skill:
+  - Add programs molagent doesn't know about to `<agent folder>/molagent/packs/<field>/<pack>/tools/<id>.md`
+  - Write entry skills that use them in `<agent folder>/skills/<name>/`
+  - Config schema extends automatically with `binaries.<id>` and `binaries.<id>_module` keys from your tools
+  - Doctor shows "Your own packs" section
+
+- **Work profiles** (P2) — Filter loaded skills by what you're working on:
+  - Profiles: `molecular-dynamics`, `quantum-chemistry`, `coarse-grained`, `ml-potentials`, or everything
+  - Set in `profile.work` array in config
+  - Onboarding flow asks once at first run
+  - Everything loads when no profile is set
+
+- **Status tracking and smart program discovery** (P3c) — `status.json` written at every session start:
+  - Program states: found (with version), configured (module name or path set but runs only in jobs), missing, broken, unchecked
+  - Each skill's state: ready, blocked (waiting for which tools), or not loaded (outside work profile)
+  - Checks run where programs are used: on login nodes for tools configured via modules, on compute nodes via a check job
+  - Routes programs through their dependencies (ligpargen via apptainer, rdkit via conda env)
+  - Doctor report reorganized: Programs table, Skills waiting list, checklist of only unset keys needed by loaded skills
+  - Guard G2 names exact tools missing, their state, config key, and guide file
+
+- **Question after skill's work** (P6b) — New `feedback.ask` config key:
+  - After each skill completes successfully, pi asks "Did this do what you needed?"
+  - Records worked times in `worked.md` with version, own/shipped status
+  - Flags potential regressions when open problems exist on current version but worked records exist on other versions
+  - Asks once per skill per session, skips when watched jobs are pending or other dialogs are open
+  - 5-minute timeout (defaults to Skip)
+
+- **Rules management** (P4b) — New core skill `rules-standard`:
+  - Manages `AGENTS.md` files (the package's shipped rules, your own, and project rules)
+  - Validates format: title, five sections (Machine, Jobs, Programs, Files, Reporting), one rule per line
+  - Checks for history (dates, incidents), site values (accounts, partitions, paths, job settings)
+  - Detects duplicate rules (fuzzy word-based matching)
+  - `lib/rules_check.py` for command-line validation
+  - User and project rules inherit from shipped rules, cannot duplicate them
+
+- **Entry skills for programs** (P5b, P7) — New core meta skills:
+  - `lammps` — LAMMPS setup and reference (run modes, table of builds, common patterns)
+  - `gaussian` — Gaussian setup and reference (modules, scratch dir, job template)
+  - Entry skills say how to get started with each program, then hand off to the specific skill
+
+- **Optional program dependencies** (P7) — Skills declare optional tools with `metadata.optional`:
+  - `dft-charges-v2` and `dihedral-fit-pipeline`: gaussian (they submit g16 jobs)
+  - `solvent-pack`: lammps (only for `--conformers`)
+  - `extract-molecules`: lammps (only for optional energy check)
+  - `structure-convert`: openbabel (only for other formats)
+  - Three analysis skills: matplotlib (only with `--plot`)
+  - `gaussian-structure-check`: rdkit (only with `--smiles`)
+  - Init asks optional programs only when "Now, one by one" is chosen and they're missing
+
+- **Skill feedback enhancements** (P6, P6b) — Problem log improvements:
+  - New location: `<agent folder>/molagent/feedback` (or `$MOLAGENT_FEEDBACK_DIR`)
+  - Moved from old `<agent folder>/skill-feedback` automatically on first update
+  - `worked.md` records successful skill runs with timestamp, version, own/shipped status, comment
+  - `history` command shows worked records and closed problems for a skill
+  - `complete <skill>` marks a worked run with a comment
+  - Export includes worked records only when `sharing.feedback` is true
+  - Session start sweeps closed problems the installed version fixes, waits max 3 seconds for lock
+
+- **Program reference files** (P5a, P7) — `tools/*.md` documents each program:
+  - Frontmatter: config keys, check command, install link, licence, requires, optional
+  - Route facts as data: `runs` (here/job), `exe`, `need`, `via`, `path`, `condaenv`, `interpreter`
+  - 14 program files: lammps, vmd, openbabel, gaussian, boss, ligpargen, python, git, conda, apptainer, rdkit, numpy, pandas, matplotlib
+  - User tool files extend this for programs molagent doesn't know about
+
+### Changed
+
+- **Configuration system is now layered** (P3b) instead of first-found-wins:
+  - Layers (lowest to highest priority): package defaults → user config → project config
+  - Objects merge, lists replace, `null` replaces with null
+  - User config: `$MOLAGENT_CONFIG` when set (missing: warning, no user layer), else `<agent folder>/molagent.json`
+  - Project configs layer in lowest first: `.pi/molagent.json`, `molagent.json`, `.molagent.json`
+  - Each value carries its source (layer and file) for diagnostics
+  - Doctor and config show each value with its source
+  - `profile` and `sharing` ignored in project files (user-only keys)
+  - Broken files are skipped with a warning
+
+- **Removed site-specific defaults** (P3b) — Config keys now have no default values that are site-specific:
+  - Removed `runner.slurm.default_partition` default (was `high_priority`) — skills that need it stop and name the key
+  - Removed `runner.slurm.max_walltime_h` default (was 240) — no cap when unset
+  - Removed `runner.slurm.fallback_partitions` default (was `["standard"]`) — no fallback when unset
+  - Removed `binaries.lammps_module` default (was `lammps/7Feb2024`) — job scripts leave the line out when unset
+  - Doctor shows "NOT CONFIGURED" for unset site keys
+  - Keeps `runner.slurm.request_walltime_h` default of 220 hours
+
+- **Guard G5 (login node) now reads job environment** (P3b) instead of only SLURM_JOB_ID:
+  - Off inside any scheduler's job (reads 7 job variables from SGE, PBS, LSF, SLURM, etc.)
+  - Reason includes exact rule text with account/partition/qos from config (or "none is set")
+  - Submits commands as batch jobs with account/partition/qos from config, never `--wrap`
+  - Updated `AGENTS.md` line to match
+
+- **Init writes only measured or answered values** (P3b, P3d, P3e, P3f) — Never writes placeholders:
+  - `--project` mode writes only answers that differ from user file, plus measured facts for those answers
+  - Never writes machine facts (scheduler, cluster name, accounts list) to project files
+  - Time is asked when neither job scripts nor scheduler give a default
+  - Account and partition: job scripts win over scheduler defaults
+  - File values kept without asking when still valid; asked with reason when invalid
+  - "Decide for me" writes the found value with source recorded as answer
+
+- **Reorganized package structure** (P1, P2, P4a, P7):
+  - Skills moved from flat `skills/` to `packs/` tree organized by work profile
+  - Deleted `steering/`, `prompts/`, `agents/`, personal example files
+  - `AGENTS.md` now at package root (shipped, loaded automatically), no symlink needed
+  - Rules consolidated: 31 rules, 42 lines, one rule per line
+  - Catalog-driven skill loading replaces hardcoded lists
+
+- **Skill checks** (P3c, P3e, P7) — Program discovery and validation:
+  - Session start no longer runs `which` or `--version` for every binary
+  - One Python import check covers all Python packages (importlib.util.find_spec)
+  - Versions read only where jobs run (compute nodes via check job, or on workstation)
+  - Check job: 5-minute SLURM job runs program checks on compute nodes, writes `result.json`
+  - Init waits up to 3 minutes for check job; continues with login-node view if still pending
+  - Results folded in at next session start if job completed after init finished
+  - Each check: tool, from (config/candidate/PATH/conda), kind (program/files/import), ok, exe, version, seconds, output
+
+- **Skills count and organization** (P2, P5b, P7):
+  - **26 → 33 skills**: added `lammps` and `gaussian` entry skills (P5b), `rules-standard`, `skill-standard` v2, `skill-feedback` v2, `tool-pack` (P4b, P6, P7)
+  - Organized into work profiles: core (5), molecular-dynamics (12), quantum-chemistry (16)
+  - Skill view built from catalog, resolved per work profile
+
+- **Faster session start** (P3c) — Optimization:
+  - Program state built in one pass, cached in `status.json`
+  - Removed `which` calls, reduced binary probes
+  - Session start overhead: +45 ms (within 1 s allowance)
+
+### Fixed
+
+- **Scheduler options parsed correctly** (P3d fix round) — G3c (avoid_partitions guard) now handles:
+  - Submissions after shell control structures (`for`, `if`, `while`, `&&`, `||`, `;`)
+  - Commands behind `time`, `nohup`, `env`, `command`, `nice`, `timeout`, `stdbuf`, `xargs`, `find -exec`
+  - Commands inside `bash -c`, `eval`, `$()`, backticks, process substitution
+  - Scheduler variables (`SBATCH_PARTITION`, `SLURM_PARTITION`, `SALLOC_PARTITION`) set via `export` or `NAME=value`
+  - Scripts after `cd` (reads from new folder, tracks relative paths)
+  - Options with optional values (taken only after `=` or joined to short option like `-I5`)
+  - Builds option tables from `--help` output (110 sbatch, 119 srun, 94 salloc options)
+
+- **Fraction hours in job scripts and config** (P3d fix round) — `lib/molagent_config.slurm_time()`:
+  - Renders fractional hours correctly: 0.5 → `00:30:00`, 1.5 → `01:30:00`, 0.1667 → `00:10:00`
+  - Rounds to the minute (half minute rounds up)
+  - Init refuses typed time of 0 (would mean no time limit)
+  - Dft-charges, dihedral-fit-pipeline, and molagent_runner all use the shared helper
+
+- **Init and updates merge handling** (P3e, P6) — Better conflict handling:
+  - Backups checked against file as read (catches concurrent changes)
+  - Writes through atomic rename
+  - Rolls back only on warnings the write adds
+  - Project file values stay in effect when user file changes
+  - CRLF files get members added with CRLF line endings
+  - Non-object value in a new key's path: init stops before writing, names the conflict
+
+- **Route facts moved to data** (P7) — Tool routing as frontmatter:
+  - Moved from code (lib/status.mjs ROUTES table) to data (tools/*.md frontmatter)
+  - Proof: 252 tool pairs, 0 differences; 594 skill pairs, 20 differences (all intended)
+  - User tools files can declare routing via same frontmatter keys
+
+- **User pack safety** (P7) — Tool-pack validation:
+  - Try/catch per pack (one broken pack doesn't empty tools list)
+  - Validates pack.json before loading
+  - Refuses user tool IDs that conflict with shipped IDs (case-insensitive)
+  - Refuses unsafe IDs: `__proto__`, `prototype`, `constructor`, anything with `../`
+  - Check line must be program plus plain arguments only, shown before yes
+  - Entry skill checks and runs go in jobs on login nodes
+  - Requires IDs with no tools file blocked
+
+### Deprecated
+
+- **`MOLAGENT_PROFILE` environment variable** (P4a) — Removed in favor of `profile.work` in config
+- **`steering/AGENTS.md` symlink pattern** (P4a) — No longer needed; shipped `AGENTS.md` loads automatically
+
+### Removed
+
+- **Steering folder and prompt templates** (P4a) — Deleted:
+  - `steering/` (AGENTS.md, knowledge/, lessons/, about.example.md)
+  - `prompts/` (hpc.md, lammps.md, gaussian.md, critic.md, verify.md, etc.)
+  - `agents/` (critic.md, verifier.md, explorer.md, planner.md)
+  - Personal examples (about.uarizona-puma.md, molagent.uarizona-puma.json, site.uarizona-puma.json)
+  - `docs/STEERING.md`, `docs/MIGRATION.md`
+  - Rules consolidated into shipped `AGENTS.md` at package root (41 lines, 30 rules)
+
+## [1.4.0] — Unreleased (pre-architecture baseline at 8366d6a)
 
 ### Changed
 
