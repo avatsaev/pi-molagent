@@ -167,7 +167,7 @@ function siteBlock(cfg: MolagentConfig, userCfg: Record<string, any>, src: Confi
         (Array.isArray(slurm.avoid_partitions) && slurm.avoid_partitions.length
           ? `   never ${slurm.avoid_partitions.join(", ")}${markOf("runner.slurm.avoid_partitions", userCfg, src)}` : ""),
       `  caps    ${partitionCaps(cfg, slurm.default_partition)}`,
-      `  walltime request ${v("runner.slurm.request_walltime_h", slurm.request_walltime_h)} h   submitter ${v("runner.slurm.submitter", slurm.submitter)}`,
+      `  walltime request ${slurm.request_walltime_h == null ? "unset (a job names no time: the scheduler's default)" : `${v("runner.slurm.request_walltime_h", slurm.request_walltime_h)} h`}   submitter ${v("runner.slurm.submitter", slurm.submitter)}`,
     );
     const pf = cluster.preflight ?? {};
     const cmds = ["allocation_cmd", "limits_cmd", "queue_cmd"]
@@ -218,8 +218,19 @@ function skillBlock(probe: EnvironmentProbe | null, skillsView: string | null, p
     out.push("  NOT ready — do not invoke these; report the missing key and ask the user; a value the user gives is set only with the tool molagent_config_write, after the user's yes in its dialog:");
     // each program it waits for with its config key (tools/<id>.md), so the key the header asks for is there to report
     const key = new Map((probe?.tools ?? []).map(t => [t.id, t.fix?.config ?? null] as [string, string | null]));
+    const tool = new Map((probe?.tools ?? []).map(t => [t.id, t] as [string, any]));
+    const name = (id: string) => (key.has(id) ? (key.get(id) ? `${id} (${key.get(id)})` : id) : `${id} (no tools file for ${id})`);
+    // a program that is there but whose route goes through one that is missing or broken: that one is the cause
+    const through = (id: string): string[] => {
+      const t = tool.get(id);
+      if (t?.state !== "broken" || !/its route needs/.test(t.note ?? "")) return [];
+      return (t.via ?? []).filter((v: string) => ["missing", "broken"].includes(tool.get(v)?.state));
+    };
     for (const s of blocked.slice(0, 6)) {
-      out.push(`    ${s.skill}: missing ${s.missing.map(id => (key.has(id) ? (key.get(id) ? `${id} (${key.get(id)})` : id) : `${id} (no tools file for ${id})`)).join(", ")}`);
+      const own = s.missing.filter(id => !through(id).length), routed = s.missing.filter(id => through(id).length);
+      const parts = [...(own.length ? [`missing ${own.map(name).join(", ")}`] : []),
+                     ...routed.map(id => `${name(id)} is set, but its route needs ${through(id).map(name).join(", ")}`)];
+      out.push(`    ${s.skill}: ${parts.join("; ")}`);
     }
     if (blocked.length > 6) out.push(`    …and ${blocked.length - 6} more — see /molagent:doctor`);
   }

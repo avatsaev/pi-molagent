@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """skill_feedback.py -- each user's own log of problems with skills.
 
-<log> is $MOLAGENT_FEEDBACK_DIR, else <agent folder>/molagent/feedback, else <agent folder>/skill-feedback while it
+<log> is $MOLAGENT_FEEDBACK_DIR (an absolute path; a relative one is refused), else <agent folder>/molagent/feedback, else <agent folder>/skill-feedback while it
 exists and the new folder does not (the place before; move moves it once), the agent folder being
 $PI_CODING_AGENT_DIR, else ~/.pi/agent. One file per problem, fixed fields, one
 "key: value" per line: <log>/<skill>/open/<id>.md while the problem is open, <log>/<skill>/done/<id>.md once it
@@ -37,8 +37,9 @@ the lock and write nothing to it.
   history [<skill>] [--package DIR]   per skill and package version: the times it worked and failed, and the runs,
                                       ok and failed; REGRESSION: it worked on an older version and fails on the
                                       version of DIR
-  move                                once: <agent folder>/skill-feedback to <agent folder>/molagent/feedback, after
-                                      a backup archive in <agent folder>/molagent/backups/; both checked file by file
+  move [--lock-wait S]                once: <agent folder>/skill-feedback to <agent folder>/molagent/feedback, after
+                                      a backup archive in <agent folder>/molagent/backups/; both checked file by file;
+                                      the copy of a move cut short during the copy is removed first
 
 Prints STATE=... lines. Exit 0 done, 2 usage error, 3 duplicate, 4 id not found, 6 check found stale entries,
 7 the log holds records of the layout before open/ and done/. Stdlib only.
@@ -98,6 +99,7 @@ CHECK_IN_TEXT = re.compile(r"\b[Cc]hecks? ([a-z][a-z0-9]*(?:-[a-z0-9]+)*?)-(\d+)
 COMMIT_MARKED = re.compile(r"\(([0-9a-f]{7,40})\)|\bcommits? ([0-9a-f]{7,40})\b")
 CHECK_CALL = re.compile(r"""^\s*check\(\s*(["'`])([^"'`]+)\1\s*,\s*(["'`])((?:\\.|(?!\3).)*)\3""", re.M)
 CLOSED_RE = re.compile(r"^(verified|confirmed|not-a-problem|duplicate) (\d{4}-\d\d-\d\d)")
+MOVE_TMP_RE = re.compile(r"^\.feedback\.[0-9a-f]{8}\.tmp$")
 TMP_RE = re.compile(r"^(INDEX\.md|ideas\.md|\d{8}-[a-z0-9]+-[0-9a-f]{4}\.md)(\.[0-9a-f]{8})?\.tmp$")
 INDEX = "INDEX.md"
 IDEAS = "ideas.md"
@@ -127,9 +129,14 @@ def old_log_dir():
 
 
 def log_dir():
-    """$MOLAGENT_FEEDBACK_DIR, else the new place, else the old one while it holds the log and the new one does not."""
+    """$MOLAGENT_FEEDBACK_DIR, else the new place, else the old one while it holds the log and the new one does not.
+    A relative $MOLAGENT_FEEDBACK_DIR is refused: it would name another folder in each folder a command runs in."""
     if os.environ.get("MOLAGENT_FEEDBACK_DIR"):
-        return os.path.expanduser(os.environ["MOLAGENT_FEEDBACK_DIR"])
+        d = os.path.expanduser(os.environ["MOLAGENT_FEEDBACK_DIR"])
+        if not os.path.isabs(d):
+            raise Usage("$MOLAGENT_FEEDBACK_DIR is %r, a relative path: set it to an absolute path (or ~/...), the "
+                        "same folder for every command wherever it runs" % os.environ["MOLAGENT_FEEDBACK_DIR"])
+        return d
     new, old = new_log_dir(), old_log_dir()
     return old if os.path.isdir(old) and not os.path.lexists(new) else new
 
@@ -157,6 +164,7 @@ def lock_log():
     """Hold an exclusive lock on <log>.lock until the process ends. True: the command may write (it holds
     the lock, or the file system has no locks and a warning says so). False: the lock file cannot be opened."""
     end = time.time() + LOCK_WAIT
+    LOCK["end"] = end
     while True:
         path = lock_path()
         LOCK["path"] = path
@@ -1321,12 +1329,13 @@ def archive_tree(path, top):
 
 
 def hold_lock(path):
-    """An exclusive lock on path, held until the process ends (a second log's lock, for move)."""
+    """An exclusive lock on path, held until the process ends (a second log's lock, for move). The wait ends when
+    the wait for the first lock ends: all locks of a command together wait at most LOCK_WAIT."""
     if not fcntl:
         return
     os.makedirs(os.path.dirname(path), exist_ok=True)
     fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o644)
-    end = time.time() + LOCK_WAIT
+    end = LOCK.get("end") or time.time() + LOCK_WAIT
     while True:
         try:
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -1362,6 +1371,13 @@ def cmd_move(a):
                     % (os.environ["MOLAGENT_FEEDBACK_DIR"], old))
     for path in sorted({lock_path(old), lock_path(new)} - {LOCK["path"]}):
         hold_lock(path)
+    # the copy of a move cut short during the copy: no other move runs while both locks are held
+    parent = os.path.dirname(new)
+    for n in sorted(os.listdir(parent)) if os.path.isdir(parent) else []:
+        stray = os.path.join(parent, n)
+        if MOVE_TMP_RE.match(n) and os.path.isdir(stray) and not os.path.islink(stray):
+            shutil.rmtree(stray)
+            print("REMOVED %s: the copy of a move cut short" % stray)
     before = tree(old)
     copied = os.path.lexists(new)
     if copied and (not os.path.isdir(new) or os.path.islink(new)):
@@ -1609,8 +1625,9 @@ def main():
     p = sub.add_parser("history", allow_abbrev=False, help="per skill and version: the times it worked and failed, the runs ok and failed")
     p.add_argument("skill", nargs="?")
     p.add_argument("--package", default=PKG, help="package whose version a REGRESSION line names")
-    sub.add_parser("move", allow_abbrev=False, help="once: move the log from <agent folder>/skill-feedback to "
-                   "<agent folder>/molagent/feedback, after a checked backup archive")
+    p = sub.add_parser("move", allow_abbrev=False, help="once: move the log from <agent folder>/skill-feedback to "
+                       "<agent folder>/molagent/feedback, after a checked backup archive")
+    p.add_argument("--lock-wait", type=float, default=LOCK_WAIT, help="seconds to wait for the locks of both log folders together (default %d)" % LOCK_WAIT)
     a = ap.parse_args()
     if not a.cmd:
         ap.print_help()

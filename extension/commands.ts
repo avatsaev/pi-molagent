@@ -156,7 +156,8 @@ export function renderDoctorReport(
   } else {
     lines.push(`## Next actions — ${todo} item${todo === 1 ? "" : "s"}`);
     lines.push("");
-    lines.push(`Edit \`${userConfigPath(agentDir)}\` (every folder) or this project's \`.pi/molagent.json\` (this folder only) and set each of these.`);
+    lines.push(`Each of these is set in \`${userConfigPath(agentDir)}\` (every folder) or in this project's \`.pi/molagent.json\` (this folder only).`);
+    lines.push(`Ask the user for each value; after the user's yes, write it to \`${userConfigPath(agentDir)}\` with the tool \`molagent_config_write\`, or the user edits the file. Never edit a molagent.json yourself.`);
     lines.push("Do not invent a value: if you cannot determine one, ask the user.");
     lines.push("");
     for (const k of missing) {
@@ -368,7 +369,7 @@ export function renderDoctorReport(
   lines.push("```");
   lines.push(`1. /molagent:init --global     write ${userConfigPath(agentDir)}`);
   lines.push("2. /molagent:doctor            lists every key still unset, with how to find it");
-  lines.push("3. edit the config             fill in what step 2 named");
+  lines.push("3. set the values              the user answers; molagent_config_write writes each after the user's yes");
   lines.push("4. /molagent:doctor            repeat until the checklist is empty");
   lines.push("5. /molagent:test forcefield-opls       first real run");
   lines.push("```");
@@ -526,13 +527,12 @@ export function registerCommands(
   agentDir: string,
 ): void {
 
-  // Skill names for /molagent:test autocomplete: every skill of the package
-  let ALL_SKILL_NAMES: string[] = [];
-  try {
-    ALL_SKILL_NAMES = listSkills(pkgRoot).map(s => s.name);
-  } catch {
-    // the session start reports a package whose skills cannot be listed
-  }
+  // Skill names for /molagent:test: every skill of the package and of the user's own packs, read when asked, so a
+  // pack installed during the session counts
+  const skillNames = (): string[] => {
+    try { return listSkills(pkgRoot, agentDir).map(s => s.name); }
+    catch { return []; }   // the session start reports a package whose skills cannot be listed
+  };
 
   // ── /molagent:doctor ──────────────────────────────────────────────────────
   pi.registerCommand("molagent:doctor", {
@@ -608,7 +608,7 @@ export function registerCommands(
   pi.registerCommand("molagent:test", {
     description: "Run a smoke test for a molagent skill",
     getArgumentCompletions: (prefix: string) => {
-      const filtered = ALL_SKILL_NAMES.filter(n => n.startsWith(prefix));
+      const filtered = skillNames().filter(n => n.startsWith(prefix));
       return filtered.length > 0 ? filtered.map(n => ({ value: n, label: n })) : null;
     },
     handler: async (args, ctx) => {
@@ -618,15 +618,16 @@ export function registerCommands(
         // Show a skill picker
         const choice = await ctx.ui.select(
           "Select skill to test",
-          ALL_SKILL_NAMES,
+          skillNames(),
         );
         if (!choice) return;
         return runAndReport(choice, ctx);
       }
 
-      if (!ALL_SKILL_NAMES.includes(skill)) {
+      const names = skillNames();
+      if (!names.includes(skill)) {
         ctx.ui.notify(
-          `Unknown skill: "${skill}". Valid: ${ALL_SKILL_NAMES.join(", ")}`,
+          `Unknown skill: "${skill}". Valid: ${names.join(", ")}`,
           "error",
         );
         return;
@@ -639,7 +640,7 @@ export function registerCommands(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   async function runAndReport(skill: string, ctx: any) {
     const state = getProbe();
-    const probe = state?.probe ?? (await probeEnvironment({}, pkgRoot));
+    const probe = state?.probe ?? (await probeEnvironment({}, pkgRoot, process.env, agentDir));
     const result = await runSmokeTest(skill, pkgRoot, probe as EnvironmentProbe, agentDir);
     ctx.ui.notify(result.message, result.passed ? "info" : "error");
   }

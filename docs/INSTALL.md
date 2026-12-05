@@ -182,7 +182,7 @@ pi update --extensions
 
 The first session after an update says in one message: the problems in your log the update fixed (now closed),
 config keys renamed in your file (with a backup), what is new in `CHANGELOG.md`, your own versions pi does not load,
-and links in the agent folder (`AGENTS.md`, `skills/*`) that point to package paths that no longer exist. Then
+and links in the agent folder (`AGENTS.md`, `skills/*`, `agents/*`) that point to package paths that no longer exist. Then
 `/molagent:update` asks, one item at a time:
 
 | Item | Choices |
