@@ -4,7 +4,7 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>pi-molagent — Molecular simulation skills for the pi coding agent</title>
-<meta name="description" content="OPLS-AA, LAMMPS, and Gaussian skills, steering rules, and HPC-safe guards for the pi coding agent. 12 pre-built skills, end-to-end molecular simulation pipelines, RULE #0 login-node compute guard." />
+<meta name="description" content="32 skills for OPLS-AA force fields, LAMMPS molecular dynamics and Gaussian DFT / TDDFT, and a pi extension that loads the skills of your kind of work, sets up your machine, puts the rules into every session and guards the login node and the job submissions." />
 
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -49,7 +49,7 @@
     <a href="/" class="flex items-center gap-3 font-bold tracking-tight">
       <span class="w-7 h-7 rounded-md bg-ink text-bg grid place-items-center font-mono text-xs">π</span>
       <span>pi-molagent</span>
-      <span class="font-mono text-[10px] text-muted hidden sm:inline">v1.0.0</span>
+      <span class="font-mono text-[10px] text-muted hidden sm:inline">v1.4.0</span>
     </a>
 
     <nav class="hidden md:flex gap-7 font-mono text-[13px] font-medium text-muted">
@@ -63,7 +63,7 @@
 
     <div class="flex items-center gap-3">
       <span class="hidden lg:inline-flex items-center gap-2 px-2.5 py-1 border border-line-strong rounded-full text-muted font-mono text-[11px]">
-        <span class="status-dot"></span>1.0 · stable
+        <span class="status-dot"></span>1.4 · private package
       </span>
       <a href="https://github.com/avatsaev/pi-molagent" class="btn btn-ghost hidden sm:inline-flex">GitHub</a>
       <a href="docs.html" class="btn btn-primary">Get started →</a>
@@ -85,17 +85,18 @@
     </h1>
 
     <p class="text-[clamp(17px,1.5vw,22px)] text-muted max-w-[780px] leading-snug mb-12">
-      <strong class="text-ink">pi-molagent</strong> bundles <strong class="text-ink">25 skills</strong> across two
-      independent skillsets — a full <strong class="text-ink">OPLS-AA / LAMMPS</strong> pipeline
-      (parameterization, polymer building, data prep, DFT charges, dihedral fitting,
-      plotting) and a full <strong class="text-ink">Gaussian DFT / TDDFT</strong> input-build &
-      output-parse lifecycle — plus steering content and HPC guards that keep
-      <a href="https://github.com/earendil-works/pi-mono" class="text-ink underline decoration-accent decoration-2 underline-offset-4">the pi coding agent</a>
-      disciplined on login nodes.
+      <strong class="text-ink">pi-molagent</strong> is a package of
+      <strong class="text-ink">32 skills</strong> and an extension for
+      <a href="https://github.com/earendil-works/pi-mono" class="text-ink underline decoration-accent decoration-2 underline-offset-4">the pi coding agent</a>.
+      A skill is a folder with a <span class="font-mono text-ink text-[0.85em]">SKILL.md</span>, which tells the model how
+      to do one task, and the scripts that do it: <strong class="text-ink">OPLS-AA force fields</strong>,
+      <strong class="text-ink">LAMMPS</strong> runs and boxes, and <strong class="text-ink">Gaussian DFT / TDDFT</strong>
+      inputs and results. The extension loads the skills of your kind of work, sets up your machine,
+      puts the rules into every session, and guards the login node and the job submissions.
     </p>
 
     <div class="flex flex-wrap gap-3 mb-20">
-      <a href="docs.html#install" class="btn btn-accent">$ pi install pi-molagent →</a>
+      <a href="docs.html#quickstart" class="btn btn-accent">$ pi install git:github.com/avatsaev/pi-molagent →</a>
       <a href="docs.html" class="btn btn-ghost">Read the docs</a>
       <a href="#skills" class="btn btn-ghost">Browse skills</a>
     </div>
@@ -103,20 +104,20 @@
     <!-- Stats strip -->
     <div class="grid grid-cols-2 md:grid-cols-4 border-y border-line py-7">
       <div class="px-6 border-r border-line">
-        <div class="text-[36px] font-bold leading-none tracking-[-0.03em] mb-2">25 <span class="text-[18px] text-muted font-medium">skills</span></div>
-        <div class="font-mono text-[11px] text-muted uppercase tracking-wider">12 OPLS · 13 Gaussian</div>
+        <div class="text-[36px] font-bold leading-none tracking-[-0.03em] mb-2">32 <span class="text-[18px] text-muted font-medium">skills</span></div>
+        <div class="font-mono text-[11px] text-muted uppercase tracking-wider">5 fields · 6 packs</div>
       </div>
       <div class="px-6 md:border-r border-line">
-        <div class="text-[36px] font-bold leading-none tracking-[-0.03em] mb-2">3 <span class="text-[18px] text-muted font-medium">engines</span></div>
-        <div class="font-mono text-[11px] text-muted uppercase tracking-wider">OPLS · LAMMPS · g16</div>
+        <div class="text-[36px] font-bold leading-none tracking-[-0.03em] mb-2">6 <span class="text-[18px] text-muted font-medium">commands</span></div>
+        <div class="font-mono text-[11px] text-muted uppercase tracking-wider">onboarding · init · doctor · …</div>
       </div>
       <div class="px-6 md:border-r border-line border-t md:border-t-0 pt-5 md:pt-0 mt-5 md:mt-0">
         <div class="text-[36px] font-bold leading-none tracking-[-0.03em] mb-2">RULE #0</div>
-        <div class="font-mono text-[11px] text-muted uppercase tracking-wider">Login-node guard</div>
+        <div class="font-mono text-[11px] text-muted uppercase tracking-wider">Login-node budget</div>
       </div>
       <div class="px-6 border-t md:border-t-0 pt-5 md:pt-0 mt-5 md:mt-0">
-        <div class="text-[36px] font-bold leading-none tracking-[-0.03em] mb-2">0 <span class="text-[18px] text-muted font-medium">outbound</span></div>
-        <div class="font-mono text-[11px] text-muted uppercase tracking-wider">Your data stays yours</div>
+        <div class="text-[36px] font-bold leading-none tracking-[-0.03em] mb-2">0 <span class="text-[18px] text-muted font-medium">installs</span></div>
+        <div class="font-mono text-[11px] text-muted uppercase tracking-wider">Installing is your step</div>
       </div>
     </div>
   </div>
@@ -132,8 +133,8 @@
           Generic AI coding agents <span class="text-accent">don't know LAMMPS</span>.
         </h2>
         <p class="text-[17px] text-muted max-w-[720px]">
-          Out of the box they invent force-field parameters, propose unconverged k-points,
-          and forget your group's conventions. A plausible wrong answer burns weeks of compute.
+          Out of the box they invent force-field parameters, guess the atoms where a polymer joins,
+          and forget your account and partition. A plausible wrong answer burns weeks of compute.
         </p>
       </div>
     </div>
@@ -142,26 +143,26 @@
       <!-- problem rows -->
       <div class="grid md:grid-cols-[80px_1fr_1.5fr_140px] gap-4 md:gap-8 py-7 border-b border-line items-center hover:bg-panel transition-colors">
         <div class="font-mono text-2xl font-bold text-accent">01</div>
-        <div class="text-[22px] font-semibold tracking-tight leading-tight">No memory of conventions</div>
-        <div class="text-[14.5px] text-muted">Every chat starts from zero. Input parameters, force-field choices, training recipes — all scattered across individuals.</div>
+        <div class="text-[22px] font-semibold tracking-tight leading-tight">No memory of your setup</div>
+        <div class="text-[14.5px] text-muted">Every chat starts from zero: the account, the partition, where LAMMPS and Gaussian live. molagent keeps them in one settings file, <code>molagent.json</code>, and reads them into every session.</div>
         <div class="justify-self-start md:justify-self-end font-mono text-[10px] uppercase tracking-widest text-accent px-2.5 py-1.5 rounded bg-accent/10">Recurring</div>
       </div>
       <div class="grid md:grid-cols-[80px_1fr_1.5fr_140px] gap-4 md:gap-8 py-7 border-b border-line items-center hover:bg-panel transition-colors">
         <div class="font-mono text-2xl font-bold text-accent">02</div>
-        <div class="text-[22px] font-semibold tracking-tight leading-tight">Hallucinated force fields</div>
-        <div class="text-[14.5px] text-muted">General LLMs guess OPLS atom types and bond parameters. Wrong by construction — and the simulation will run anyway.</div>
+        <div class="text-[22px] font-semibold tracking-tight leading-tight">Force fields from memory</div>
+        <div class="text-[14.5px] text-muted">A general model writes OPLS atom types and charges it recalls. The simulation runs anyway. molagent's rules forbid the model to write a skill's output itself.</div>
         <div class="justify-self-start md:justify-self-end font-mono text-[10px] uppercase tracking-widest text-accent px-2.5 py-1.5 rounded bg-accent/10">Dangerous</div>
       </div>
       <div class="grid md:grid-cols-[80px_1fr_1.5fr_140px] gap-4 md:gap-8 py-7 border-b border-line items-center hover:bg-panel transition-colors">
         <div class="font-mono text-2xl font-bold text-accent">03</div>
-        <div class="text-[22px] font-semibold tracking-tight leading-tight">Login-node compute disasters</div>
-        <div class="text-[14.5px] text-muted">Agents fork Python loops on login nodes. HPC admins notice. Your account gets a strongly-worded email.</div>
+        <div class="text-[22px] font-semibold tracking-tight leading-tight">Heavy work on the login node</div>
+        <div class="text-[14.5px] text-muted">The login node is the shared machine you log in to; the compute nodes run the jobs. Agents start parallel Python loops there, and the site's administrators notice.</div>
         <div class="justify-self-start md:justify-self-end font-mono text-[10px] uppercase tracking-widest text-accent px-2.5 py-1.5 rounded bg-accent/10">Critical</div>
       </div>
       <div class="grid md:grid-cols-[80px_1fr_1.5fr_140px] gap-4 md:gap-8 py-7 items-center hover:bg-panel transition-colors">
         <div class="font-mono text-2xl font-bold text-accent">04</div>
         <div class="text-[22px] font-semibold tracking-tight leading-tight">Working scripts get "improved"</div>
-        <div class="text-[14.5px] text-muted">A validated input deck gets a "cleanup" pass and silently changes the physics. Now you debug for a week.</div>
+        <div class="text-[14.5px] text-muted">A validated input deck gets a "cleanup" pass and the physics changes without a word. Then you debug for a week.</div>
         <div class="justify-self-start md:justify-self-end font-mono text-[10px] uppercase tracking-widest text-accent px-2.5 py-1.5 rounded bg-accent/10">Systemic</div>
       </div>
     </div>
@@ -175,171 +176,258 @@
       <div class="section-num">01 · SKILLS</div>
       <div>
         <h2 class="text-[clamp(32px,4.5vw,56px)] font-bold leading-[1.0] tracking-[-0.03em] mb-5">
-          25 skills, <span class="text-accent">two independent</span> skillsets.
+          32 skills, <span class="text-accent">five fields</span>.
         </h2>
         <p class="text-[17px] text-muted max-w-[820px]">
-          Each skill is a self-contained <span class="font-mono text-ink text-[15px]">SKILL.md</span>
-          plus helper scripts. The pi agent loads them on demand when the task matches.
-          The OPLS-AA / LAMMPS pipeline and the Gaussian DFT / TDDFT lifecycle share no code or
-          config — use one, both, or extend either independently.
+          The skills live in packs, and the packs in fields:
+          <span class="font-mono text-ink text-[15px]">packs/&lt;field&gt;/&lt;pack&gt;/&lt;skill&gt;/</span>.
+          A field is a kind of work; a pack holds the skills of one program or task. Core and
+          "Building and analysing structures" always load. The other fields load when your work profile
+          names them (<span class="font-mono text-ink text-[15px]">/molagent:onboarding</span>); with no
+          profile, every skill loads. The model reads a skill when your request matches it: you ask in plain words.
         </p>
       </div>
     </div>
 
-    <!-- ============ Skillset A: OPLS-AA / LAMMPS ============ -->
+    <!-- ============ Field A: Core ============ -->
     <div class="flex items-baseline justify-between flex-wrap gap-4 mb-5 mt-2">
       <h3 class="text-[22px] md:text-[26px] font-semibold tracking-tight">
         <span class="font-mono text-accent text-[13px] mr-3">A</span>
-        OPLS-AA / LAMMPS workflow
-        <span class="font-mono text-muted text-[13px] ml-2">12 skills</span>
+        Core
+        <span class="font-mono text-muted text-[13px] ml-2">5 skills · always loaded</span>
       </h3>
-      <a href="#pipelines" class="font-mono text-[12px] text-muted hover:text-ink underline decoration-accent decoration-2 underline-offset-4">see pipelines ↓</a>
+      <a href="docs.html#skills-ref" class="font-mono text-[12px] text-muted hover:text-ink underline decoration-accent decoration-2 underline-offset-4">skills reference →</a>
+    </div>
+
+    <div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-4 mb-14">
+      <div class="card p-6">
+        <div class="font-mono text-[11px] text-accent mb-2">SKILLS</div>
+        <h3 class="text-[18px] font-semibold mb-2">skill-standard</h3>
+        <p class="text-[14px] text-muted">Make a new skill or change one, to the package's standard: it keeps the old version's results unless a logged fix changes them, and passes the checker.</p>
+      </div>
+      <div class="card p-6">
+        <div class="font-mono text-[11px] text-accent mb-2">PROBLEM LOG</div>
+        <h3 class="text-[18px] font-semibold mb-2">skill-feedback</h3>
+        <p class="text-[14px] text-muted">Your own log of problems with skills: one file per problem, open ones in <code>open/</code>, closed ones with their reason in <code>done/</code>, the times a skill worked in <code>worked.md</code>.</p>
+      </div>
+      <div class="card p-6">
+        <div class="font-mono text-[11px] text-accent mb-2">RULES</div>
+        <h3 class="text-[18px] font-semibold mb-2">rules-standard</h3>
+        <p class="text-[14px] text-muted">Add, change or check the rules of your own <code>AGENTS.md</code> and of a project's, in one form; each rule is written only after your yes.</p>
+      </div>
+      <div class="card p-6 ring-1 ring-accent/40">
+        <div class="font-mono text-[11px] text-accent mb-2">★ YOUR OWN PACK</div>
+        <h3 class="text-[18px] font-semibold mb-2">tool-pack</h3>
+        <p class="text-[14px] text-muted">For a program molagent does not cover: finds it, checks that it starts where your jobs run, and writes a pack of your own with its entry skill and config key.</p>
+      </div>
+      <div class="card p-6">
+        <div class="font-mono text-[11px] text-accent mb-2">FIGURES</div>
+        <h3 class="text-[18px] font-semibold mb-2">plot-standards</h3>
+        <p class="text-[14px] text-muted">Every figure the one way: a folder per plot in <code>figures_standard/</code> with its Python script, <code>data.csv</code>, <code>info.txt</code> and a 300 DPI PNG.</p>
+      </div>
+    </div>
+
+    <!-- ============ Field B: Building and analysing structures ============ -->
+    <div class="flex items-baseline justify-between flex-wrap gap-4 mb-5 mt-2">
+      <h3 class="text-[22px] md:text-[26px] font-semibold tracking-tight">
+        <span class="font-mono text-accent text-[13px] mr-3">B</span>
+        Building and analysing structures
+        <span class="font-mono text-muted text-[13px] ml-2">4 skills · always loaded</span>
+      </h3>
     </div>
 
     <div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-4 mb-14">
       <div class="card p-6">
         <div class="font-mono text-[11px] text-accent mb-2">STRUCTURE</div>
         <h3 class="text-[18px] font-semibold mb-2">structure-analyze</h3>
-        <p class="text-[14px] text-muted">Mol2 / PDB structure analysis, ring detection, atom typing.</p>
+        <p class="text-[14px] text-muted">One molecule from a mol2 or LAMMPS data file: its rings, aromatic or not, fused ring systems, backbone bonds, the atoms where side chains attach, and the side-chain lengths.</p>
+      </div>
+      <div class="card p-6">
+        <div class="font-mono text-[11px] text-accent mb-2">FORMATS</div>
+        <h3 class="text-[18px] font-semibold mb-2">structure-convert</h3>
+        <p class="text-[14px] text-muted">mol2, sdf, pdb, CIF, xyz, LAMMPS data and dump, POSCAR, Gaussian and ORCA files and all Open Babel formats; every atom kept in its order, the result read back as a check.</p>
       </div>
       <div class="card p-6">
         <div class="font-mono text-[11px] text-accent mb-2">BUILDER</div>
         <h3 class="text-[18px] font-semibold mb-2">polymer-builder</h3>
-        <p class="text-[14px] text-muted">Build oligomers and polymer chains from monomer mol2.</p>
+        <p class="text-[14px] text-muted">The structure of one linear chain of N repeat units from one monomer and your HEAD and TAIL atom ids (the two atoms where units join): torsions, tacticity, no force field.</p>
+      </div>
+      <div class="card p-6">
+        <div class="font-mono text-[11px] text-accent mb-2">PERIODIC BOX</div>
+        <h3 class="text-[18px] font-semibold mb-2">wrap-unwrap</h3>
+        <p class="text-[14px] text-muted">Wrap atoms into their orthorhombic periodic box, or make each molecule whole across the box walls; LAMMPS data, xyz, mol2 and pdb, the format kept.</p>
+      </div>
+    </div>
+
+    <!-- ============ Field C: Molecular dynamics ============ -->
+    <div class="flex items-baseline justify-between flex-wrap gap-4 mb-5 mt-2">
+      <h3 class="text-[22px] md:text-[26px] font-semibold tracking-tight">
+        <span class="font-mono text-accent text-[13px] mr-3">C</span>
+        Molecular dynamics (LAMMPS)
+        <span class="font-mono text-muted text-[13px] ml-2">5 skills</span>
+      </h3>
+      <a href="#pipelines" class="font-mono text-[12px] text-muted hover:text-ink underline decoration-accent decoration-2 underline-offset-4">see pipelines ↓</a>
+    </div>
+
+    <div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-4 mb-14">
+      <div class="card p-6">
+        <div class="font-mono text-[11px] text-accent mb-2">ENTRY</div>
+        <h3 class="text-[18px] font-semibold mb-2">lammps</h3>
+        <p class="text-[14px] text-muted">Which LAMMPS skill does what, whether LAMMPS is set up, and what no skill covers: a deck by hand, a crash and its restart, GPU, KOKKOS, PLUMED and Colvars runs.</p>
       </div>
       <div class="card p-6 ring-1 ring-accent/40">
-        <div class="font-mono text-[11px] text-accent mb-2">★ FORCE FIELD</div>
-        <h3 class="text-[18px] font-semibold mb-2">forcefield-opls</h3>
-        <p class="text-[14px] text-muted">OPLS-AA force field of a molecule or polymer chain via LigParGen + BOSS, as a LAMMPS data file.</p>
+        <div class="font-mono text-[11px] text-accent mb-2">★ RUN</div>
+        <h3 class="text-[18px] font-semibold mb-2">lammps-run</h3>
+        <p class="text-[14px] text-muted">Minimise one structure (relax), or equilibrate it at fixed volume (NVT) or pressure (NPT): writes the deck and the job script, submits the job, checks the result.</p>
       </div>
       <div class="card p-6">
         <div class="font-mono text-[11px] text-accent mb-2">PACKING</div>
         <h3 class="text-[18px] font-semibold mb-2">solvent-pack</h3>
-        <p class="text-[14px] text-muted">Pack solvent boxes with Packmol + LAMMPS equilibration.</p>
+        <p class="text-[14px] text-muted">Copies of one molecule in a box, from two of a count, a density and a box; every copy whole, optionally packed from conformers of a short vacuum run.</p>
       </div>
       <div class="card p-6">
-        <div class="font-mono text-[11px] text-accent mb-2">DATA</div>
+        <div class="font-mono text-[11px] text-accent mb-2">MERGE</div>
         <h3 class="text-[18px] font-semibold mb-2">merge-data</h3>
-        <p class="text-[14px] text-muted">Merge multiple LAMMPS data files into one consistent box.</p>
+        <p class="text-[14px] text-muted">Two LAMMPS data files into one: the first kept whole, each molecule of the second within the cutoff of it deleted, the force-field sections joined.</p>
       </div>
       <div class="card p-6">
-        <div class="font-mono text-[11px] text-accent mb-2">TRAJECTORY</div>
-        <h3 class="text-[18px] font-semibold mb-2">wrap-unwrap</h3>
-        <p class="text-[14px] text-muted">Wrap / unwrap LAMMPS trajectories across PBC.</p>
-      </div>
-      <div class="card p-6">
-        <div class="font-mono text-[11px] text-accent mb-2">DATA</div>
+        <div class="font-mono text-[11px] text-accent mb-2">SUBSET</div>
         <h3 class="text-[18px] font-semibold mb-2">extract-molecules</h3>
-        <p class="text-[14px] text-muted">Extract and renumber molecules from bulk LAMMPS data.</p>
+        <p class="text-[14px] text-muted">The molecules you choose by id, numbered 1..N molecule by molecule, with their bonds and velocities; checked against LAMMPS's own extraction.</p>
+      </div>
+    </div>
+
+    <!-- ============ Field D: Force fields ============ -->
+    <div class="flex items-baseline justify-between flex-wrap gap-4 mb-5 mt-2">
+      <h3 class="text-[22px] md:text-[26px] font-semibold tracking-tight">
+        <span class="font-mono text-accent text-[13px] mr-3">D</span>
+        Force fields (OPLS-AA)
+        <span class="font-mono text-muted text-[13px] ml-2">3 skills</span>
+      </h3>
+    </div>
+    <p class="text-[14px] text-muted max-w-[820px] mb-5">
+      A force field is the set of parameters (atom types, charges, bonds, angles, dihedrals) that tells LAMMPS how atoms
+      interact. The work choice "Molecular dynamics" loads this field together with field C.
+    </p>
+
+    <div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-4 mb-14">
+      <div class="card p-6 ring-1 ring-accent/40">
+        <div class="font-mono text-[11px] text-accent mb-2">★ FORCE FIELD</div>
+        <h3 class="text-[18px] font-semibold mb-2">forcefield-opls</h3>
+        <p class="text-[14px] text-muted">OPLS-AA force field of one molecule or polymer chain, through LigParGen and BOSS, as a LAMMPS data file (<code>final.lmp</code>) with CM1A-LBCC charges; builds the chain itself from your HEAD, TAIL and length.</p>
       </div>
       <div class="card p-6">
         <div class="font-mono text-[11px] text-accent mb-2">CHARGES</div>
-        <h3 class="text-[18px] font-semibold mb-2">dft-charges</h3>
-        <p class="text-[14px] text-muted">DFT charge derivation (Gaussian g16, Hirshfeld / RESP).</p>
+        <h3 class="text-[18px] font-semibold mb-2">dft-charges-v2</h3>
+        <p class="text-[14px] text-muted">Hirshfeld-CM5 charges from a Gaussian optimisation (default M06-2X/6-31G(d)), written into the mol2 and the force field; for a polymer, charge sets that fit a chain of any length.</p>
       </div>
       <div class="card p-6 ring-1 ring-accent/40">
         <div class="font-mono text-[11px] text-accent mb-2">★ PIPELINE</div>
         <h3 class="text-[18px] font-semibold mb-2">dihedral-fit-pipeline</h3>
-        <p class="text-[14px] text-muted">OPLS-AA dihedral fitting: DFT scan → LAMMPS coefficients.</p>
-      </div>
-      <div class="card p-6">
-        <div class="font-mono text-[11px] text-accent mb-2">ANALYSIS</div>
-        <h3 class="text-[18px] font-semibold mb-2">plot-standards</h3>
-        <p class="text-[14px] text-muted">Publication-quality matplotlib figure standards.</p>
-      </div>
-      <div class="card p-6">
-        <div class="font-mono text-[11px] text-accent mb-2">META</div>
-        <h3 class="text-[18px] font-semibold mb-2">find-skills</h3>
-        <p class="text-[14px] text-muted">List and describe available molagent skills.</p>
+        <p class="text-[14px] text-muted">Dihedral coefficients fitted to DFT torsion scans, stage by stage with your review after each; every candidate replayed in LAMMPS and tested on the DFT conformer order.</p>
       </div>
     </div>
 
-    <!-- ============ Skillset B: Quantum (Gaussian) ============ -->
+    <!-- ============ Field E: Quantum chemistry (Gaussian) ============ -->
     <div class="flex items-baseline justify-between flex-wrap gap-4 mb-2 mt-4">
       <h3 class="text-[22px] md:text-[26px] font-semibold tracking-tight">
-        <span class="font-mono text-accent text-[13px] mr-3">B</span>
-        Quantum (Gaussian) workflow
-        <span class="font-mono text-muted text-[13px] ml-2">13 skills</span>
+        <span class="font-mono text-accent text-[13px] mr-3">E</span>
+        Quantum chemistry (Gaussian)
+        <span class="font-mono text-muted text-[13px] ml-2">15 skills</span>
       </h3>
       <a href="docs.html#quantum" class="font-mono text-[12px] text-muted hover:text-ink underline decoration-accent decoration-2 underline-offset-4">full reference →</a>
     </div>
     <p class="text-[14px] text-muted max-w-[820px] mb-5">
-      Builders <em>write</em> <span class="font-mono text-ink text-[13px]">.gjf</span> files;
-      analyzers <em>read</em> <span class="font-mono text-ink text-[13px]">.log</span> files. The user runs
-      <span class="font-mono text-ink text-[13px]">g16</span> in between (SLURM template ships in steering/).
-      No login-node compute, no shared code with the OPLS skills.
+      Builders <em>write</em> Gaussian inputs (<span class="font-mono text-ink text-[13px]">.com</span>);
+      analyzers <em>read</em> Gaussian logs (<span class="font-mono text-ink text-[13px]">.log</span>). In between,
+      each input runs as a batch job on a compute node; these skills never start Gaussian themselves.
+      The entry skill <span class="font-mono text-ink text-[13px]">gaussian</span> says which skill does what.
     </p>
 
     <div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+      <div class="card p-6">
+        <div class="font-mono text-[11px] text-accent mb-2">ENTRY</div>
+        <h3 class="text-[18px] font-semibold mb-2">gaussian</h3>
+        <p class="text-[14px] text-muted">Which gaussian-* skill does what, whether Gaussian is set up, the skills of a multi-job workflow, an input by hand, a failed job and its restart.</p>
+      </div>
       <!-- Step 1 -->
       <div class="card p-6">
         <div class="font-mono text-[11px] text-accent mb-2">1 · PRE-FLIGHT</div>
         <h3 class="text-[18px] font-semibold mb-2">gaussian-structure-check</h3>
-        <p class="text-[14px] text-muted">Validate SMILES / xyz / pdb / mol2 … connectivity, fragments, charge &amp; multiplicity. Required before any builder.</p>
+        <p class="text-[14px] text-muted">Checks a structure file or SMILES: connectivity, fragments, overlapping atoms, valence, charge and multiplicity; PASS, WARNING or REVIEW_REQUIRED.</p>
       </div>
-      <!-- Step 2 — base builder -->
+      <!-- Step 2 — builders -->
       <div class="card p-6 ring-1 ring-accent/40">
         <div class="font-mono text-[11px] text-accent mb-2">★ 2 · BUILDER</div>
         <h3 class="text-[18px] font-semibold mb-2">gaussian-input-builder</h3>
-        <p class="text-[14px] text-muted">Generic .gjf writer. Validates functional / basis / solvent / dispersion against local DBs. Called by every 2-x skill.</p>
+        <p class="text-[14px] text-muted">One Gaussian input from a structure file or SMILES; checks functional, basis and solvent against its reference lists. Writes the inputs of every 2-x skill.</p>
       </div>
       <div class="card p-6">
         <div class="font-mono text-[11px] text-accent mb-2">2-0 · ENERGY</div>
         <h3 class="text-[18px] font-semibold mb-2">gaussian-sp</h3>
-        <p class="text-[14px] text-muted">Single-point energy input — method / basis / solvent, no Opt, no Freq.</p>
+        <p class="text-[14px] text-muted">A single point (one energy, no optimization) from a finished optimization: a new level of theory, a solvent, CM5 or other charges.</p>
       </div>
       <div class="card p-6">
         <div class="font-mono text-[11px] text-accent mb-2">2-1 · FREQ</div>
         <h3 class="text-[18px] font-semibold mb-2">gaussian-freq</h3>
-        <p class="text-[14px] text-muted">Frequency / thermochemistry input, with optional Opt. Feeds IR/Raman analysis.</p>
+        <p class="text-[14px] text-muted">A frequency or Opt Freq input from a finished optimization: thermochemistry, Raman, VCD, anharmonic and more; or a check of a prepared one.</p>
       </div>
       <div class="card p-6">
         <div class="font-mono text-[11px] text-accent mb-2">2-2 · REPAIR</div>
         <h3 class="text-[18px] font-semibold mb-2">gaussian-fix-imag</h3>
-        <p class="text-[14px] text-muted">Repair imaginary normal modes by displacing along eigenvectors. Iterative until all freqs real.</p>
+        <p class="text-[14px] text-muted">Imaginary frequencies: moves the geometry along the mode and writes a new Opt Freq input; again until every frequency is real.</p>
       </div>
       <div class="card p-6">
         <div class="font-mono text-[11px] text-accent mb-2">2-4 · EXCITED</div>
         <h3 class="text-[18px] font-semibold mb-2">gaussian-tddft</h3>
-        <p class="text-[14px] text-muted">TDDFT / TDA excited-state input. Singlet / triplet / spin-flip; root following.</p>
+        <p class="text-[14px] text-muted">TDDFT / TDA excited-state inputs: vertical singlets, triplets or 50-50; Opt, Freq and Opt Freq of S1, T1, Tn; an adiabatic excitation energy.</p>
       </div>
       <div class="card p-6">
         <div class="font-mono text-[11px] text-accent mb-2">2-5 · BINDING</div>
         <h3 class="text-[18px] font-semibold mb-2">gaussian-deltae</h3>
-        <p class="text-[14px] text-muted">ΔE / interaction / binding / counterpoise (BSSE) inputs. Complex + per-fragment jobs.</p>
+        <p class="text-[14px] text-muted">Inputs of an interaction or binding energy: the complex and one job per fragment, or one counterpoise (BSSE-corrected) job, with a manifest.</p>
       </div>
       <div class="card p-6">
         <div class="font-mono text-[11px] text-accent mb-2">2-6 · SCAN</div>
         <h3 class="text-[18px] font-semibold mb-2">gaussian-scan</h3>
-        <p class="text-[14px] text-muted">PES scan inputs. 6 modes: relaxed / rigid / external / GIC / auto-GIC.</p>
+        <p class="text-[14px] text-muted">Inputs of a potential-energy scan in 6 modes: relaxed, rigid, two-fragment rigid or relaxed, GIC and automatic GIC.</p>
+      </div>
+      <div class="card p-6">
+        <div class="font-mono text-[11px] text-accent mb-2">2-7 / 4-5 · IP, EA</div>
+        <h3 class="text-[18px] font-semibold mb-2">gaussian-adiabatic-ip-ea</h3>
+        <p class="text-[14px] text-muted">The cation and anion optimizations from an optimized neutral log, then the adiabatic ionization potential and electron affinity in eV.</p>
       </div>
       <!-- Step 4 — analyzers -->
       <div class="card p-6">
         <div class="font-mono text-[11px] text-accent mb-2">4-0 · PARSER</div>
         <h3 class="text-[18px] font-semibold mb-2">gaussian-parse-output</h3>
-        <p class="text-[14px] text-muted">Generic .log parser — status, energies, geometry, freqs, HOMO/LUMO, charges.</p>
+        <p class="text-[14px] text-muted">Reads a finished or crashed log: termination, energies, convergence, geometry, frequencies, thermochemistry, HOMO/LUMO, charges.</p>
       </div>
       <div class="card p-6">
         <div class="font-mono text-[11px] text-accent mb-2">4-1 · SPECTRUM</div>
         <h3 class="text-[18px] font-semibold mb-2">gaussian-ir-raman</h3>
-        <p class="text-[14px] text-muted">IR / Raman + scaling factors + Lorentzian / Gaussian broadening.</p>
+        <p class="text-[14px] text-muted">IR and Raman sticks, a broadened IR spectrum (Lorentzian or Gaussian), a mode-by-mode table and a plot, with a frequency scaling factor.</p>
       </div>
       <div class="card p-6">
         <div class="font-mono text-[11px] text-accent mb-2">4-2 · UV-VIS</div>
         <h3 class="text-[18px] font-semibold mb-2">gaussian-tddft-analysis</h3>
-        <p class="text-[14px] text-muted">UV-vis spectra, MO contributions, multi-calc comparison from TDDFT logs.</p>
+        <p class="text-[14px] text-muted">Excited states (eV, nm, oscillator strengths, orbital transitions), UV-Vis spectra and plots, comparisons of several logs.</p>
       </div>
       <div class="card p-6">
         <div class="font-mono text-[11px] text-accent mb-2">4-3 · BINDING</div>
         <h3 class="text-[18px] font-semibold mb-2">gaussian-deltae-analysis</h3>
-        <p class="text-[14px] text-muted">Assemble final ΔE / binding energies (BSSE-corrected) from fragment .log files.</p>
+        <p class="text-[14px] text-muted">ΔE of the jobs gaussian-deltae prepared: electronic, ZPE, H or G; or the counterpoise-corrected interaction energy.</p>
       </div>
       <div class="card p-6">
         <div class="font-mono text-[11px] text-accent mb-2">4-4 · SCAN</div>
         <h3 class="text-[18px] font-semibold mb-2">gaussian-scan-analysis</h3>
-        <p class="text-[14px] text-muted">Energy vs scan coord, fit minima / TS, plot. Handles all 6 scan modes.</p>
+        <p class="text-[14px] text-muted">Finished scans into an energy table, a convergence report, the minimum, maximum and barrier; plots and comparisons on request.</p>
       </div>
     </div>
+
+    <p class="text-[13px] text-muted-2 font-mono mt-8 max-w-[820px]">
+      // two more work choices, "Coarse-grained" and "Machine-learned potentials", have no skills yet (catalog.json).
+    </p>
   </div>
 </section>
 
@@ -354,9 +442,9 @@
           Real workflows, <span class="text-accent">end-to-end</span>.
         </h2>
         <p class="text-[17px] text-muted max-w-[820px]">
-          The skills compose into validated, group-tested pipelines. Each diagram
-          below is exactly the sequence the agent runs — SLURM submits, gates,
-          human checkpoints and all. Click a tab to inspect.
+          The skills are building blocks: the output file of one is the input of the next, and each asks its own
+          questions. The diagrams follow the workflows the entry skills <span class="font-mono text-ink text-[15px]">lammps</span>
+          and <span class="font-mono text-ink text-[15px]">gaussian</span> give the model. Click a tab to inspect.
         </p>
       </div>
     </div>
@@ -365,22 +453,22 @@
     <div class="card overflow-hidden">
       <div class="border-b border-line bg-bg-2 px-3 py-2 flex flex-wrap gap-1" role="tablist">
         <button class="pipeline-tab active" data-pipe="solvent" role="tab">
-          <span class="text-accent">01</span> Solvent → MD
+          <span class="text-accent">01</span> Solvent box → MD
         </button>
         <button class="pipeline-tab" data-pipe="polymer" role="tab">
-          <span class="text-accent">02</span> Polymer + solvent bulk
+          <span class="text-accent">02</span> Polymer chain in solvent
         </button>
         <button class="pipeline-tab" data-pipe="dihedral" role="tab">
-          <span class="text-accent">03</span> Dihedral refit from DFT
+          <span class="text-accent">03</span> Dihedral fit from DFT
         </button>
         <button class="pipeline-tab" data-pipe="extract" role="tab">
-          <span class="text-accent">04</span> Subset extract & re-merge
+          <span class="text-accent">04</span> Molecules out of a system
         </button>
-        <button class="pipeline-tab" data-pipe="study" role="tab">
-          <span class="text-accent">05</span> Full study (13×10)
+        <button class="pipeline-tab" data-pipe="ir" role="tab">
+          <span class="text-accent">05</span> Frequencies → IR spectrum
         </button>
         <button class="pipeline-tab" data-pipe="tddft" role="tab">
-          <span class="text-accent">06</span> Excited-state DFT / TDDFT
+          <span class="text-accent">06</span> Excited states → UV-Vis
         </button>
       </div>
 
@@ -398,7 +486,7 @@
     </div>
 
     <p class="text-[13px] text-muted-2 font-mono mt-4 max-w-[820px]">
-      // every “compute” step runs through SLURM; only stdlib-Python helpers ever execute on the login node (RULE #0).
+      // anything long, multi-core or memory-heavy runs as a batch job; the login node runs only light work, inside a budget (RULE #0).
     </p>
   </div>
 </section>
@@ -413,8 +501,8 @@
           Disciplined by <span class="text-accent">construction</span>.
         </h2>
         <p class="text-[17px] text-muted max-w-[720px]">
-          Skills are only half the story. pi-molagent ships steering content that
-          encodes how a careful computational chemist actually works.
+          Skills are only half the story. The extension around them decides which skills load, what is
+          written to your settings, and what may run where.
         </p>
       </div>
     </div>
@@ -422,43 +510,43 @@
     <div class="grid md:grid-cols-2 lg:grid-cols-4 gap-4">
       <div class="card p-6">
         <div class="font-mono text-[11px] text-accent mb-3">01</div>
-        <h3 class="text-[20px] font-semibold mb-2 tracking-tight">RULE #0 hook</h3>
-        <p class="text-[14px] text-muted">A <code>tool_call</code> hook blocks Python-on-login-node before SLURM admins do. Configurable: <code>warn</code> / <code>strict</code> / <code>off</code>.</p>
+        <h3 class="text-[20px] font-semibold mb-2 tracking-tight">Only your work's skills</h3>
+        <p class="text-[14px] text-muted"><code>/molagent:onboarding</code> asks what kinds of work you do and writes your work profile (<code>profile</code>). Only those fields load, plus the two that always do.</p>
       </div>
       <div class="card p-6">
         <div class="font-mono text-[11px] text-accent mb-3">02</div>
-        <h3 class="text-[20px] font-semibold mb-2 tracking-tight">No reinstalls</h3>
-        <p class="text-[14px] text-muted">RULE #1 forbids the agent from running <code>pip install</code> or <code>conda install</code> without your explicit "yes". The cluster has it already.</p>
+        <h3 class="text-[20px] font-semibold mb-2 tracking-tight">Measures, then asks</h3>
+        <p class="text-[14px] text-muted"><code>/molagent:init</code> reads the scheduler, your accounts and partitions and the job scripts that worked for you, finds the programs, asks only what it could not settle, and writes after your yes, with a dated backup.</p>
       </div>
       <div class="card p-6">
         <div class="font-mono text-[11px] text-accent mb-3">03</div>
-        <h3 class="text-[20px] font-semibold mb-2 tracking-tight">No silent refactors</h3>
-        <p class="text-[14px] text-muted">RULE #2: validated user scripts are off-limits to "improvements". The agent adds drivers on top instead of rewriting internals.</p>
+        <h3 class="text-[20px] font-semibold mb-2 tracking-tight">No silent config edits</h3>
+        <p class="text-[14px] text-muted">The model never edits <code>molagent.json</code>. It writes a value you confirmed through the tool <code>molagent_config_write</code>, which shows the change in molagent's own confirm dialog, with a <code>GUARD:</code> or <code>RUN:</code> line when it matters.</p>
       </div>
       <div class="card p-6">
         <div class="font-mono text-[11px] text-accent mb-3">04</div>
-        <h3 class="text-[20px] font-semibold mb-2 tracking-tight">Critic + Verifier</h3>
-        <p class="text-[14px] text-muted">Subagents for devil's-advocate review and blind re-derivation of numerical claims. Invoke with <code>/critic</code> and <code>/verify</code>.</p>
+        <h3 class="text-[20px] font-semibold mb-2 tracking-tight">Login-node budget</h3>
+        <p class="text-[14px] text-muted">Guard G5 judges every command on a login node: parallel fan-out is blocked, everything else runs inside a CPU-time budget at low priority. It never waits for an answer.</p>
       </div>
       <div class="card p-6">
         <div class="font-mono text-[11px] text-accent mb-3">05</div>
-        <h3 class="text-[20px] font-semibold mb-2 tracking-tight">Knowledge on demand</h3>
-        <p class="text-[14px] text-muted"><code>/hpc</code>, <code>/lammps</code>, <code>/gaussian</code> load curated references for partitions, OPLS defaults, g16 conventions.</p>
+        <h3 class="text-[20px] font-semibold mb-2 tracking-tight">Guards before a command runs</h3>
+        <p class="text-[14px] text-muted">Stopped, with what is missing: an unfilled placeholder, a script of a skill that is not ready, a submission while the site's allocation check says full, with no account where the site uses accounts, or to a partition you never use.</p>
       </div>
       <div class="card p-6">
         <div class="font-mono text-[11px] text-accent mb-3">06</div>
-        <h3 class="text-[20px] font-semibold mb-2 tracking-tight">Single config file</h3>
-        <p class="text-[14px] text-muted">All paths, binaries, SLURM settings, and policy live in one <code>molagent.json</code>. <code>/molagent:doctor</code> validates it.</p>
+        <h3 class="text-[20px] font-semibold mb-2 tracking-tight">Make it mine</h3>
+        <p class="text-[14px] text-muted">Change a shipped skill for yourself only: your own version lives in <code>&lt;agent folder&gt;/skills/&lt;name&gt;/</code>. After a package update, <code>/molagent:update</code> asks once: keep yours, take the new one, or merge.</p>
       </div>
       <div class="card p-6">
         <div class="font-mono text-[11px] text-accent mb-3">07</div>
-        <h3 class="text-[20px] font-semibold mb-2 tracking-tight">SLURM-native</h3>
-        <p class="text-[14px] text-muted">Compute skills emit SLURM job scripts and watch <code>squeue</code>/<code>sacct</code>. Auto-restart on failure where it makes sense.</p>
+        <h3 class="text-[20px] font-semibold mb-2 tracking-tight">Your own packs</h3>
+        <p class="text-[14px] text-muted">For a program molagent does not cover, the skill <code>tool-pack</code> writes a pack of your own, after your yes at each step. A package update never writes there.</p>
       </div>
       <div class="card p-6">
         <div class="font-mono text-[11px] text-accent mb-3">08</div>
-        <h3 class="text-[20px] font-semibold mb-2 tracking-tight">Lessons library</h3>
-        <p class="text-[14px] text-muted">Past-incident notes (LAMMPS gotchas, Colvars/PLUMED traps, plot discipline) so the agent stops repeating mistakes.</p>
+        <h3 class="text-[20px] font-semibold mb-2 tracking-tight">A question after the work</h3>
+        <p class="text-[14px] text-muted">When a skill reaches a result, pi asks "Did &lt;skill&gt; do what you needed?". No opens a problem in your problem log; an update that fixes it closes it.</p>
       </div>
     </div>
   </div>
@@ -471,11 +559,12 @@
       <div class="section-num">04 · INSTALL</div>
       <div>
         <h2 class="text-[clamp(32px,4.5vw,56px)] font-bold leading-[1.0] tracking-[-0.03em] mb-5">
-          One command. <span class="text-accent">Four minutes.</span>
+          One command. <span class="text-accent">Then three inside pi.</span>
         </h2>
         <p class="text-[17px] text-muted max-w-[720px]">
-          One <code class="font-mono text-[15px] text-ink">curl</code> installs pi and every
-          molagent extension. The only manual step left is the steering symlink.
+          One <code class="font-mono text-[15px] text-ink">curl</code> installs pi and the packages molagent works with.
+          Inside pi, you choose your work, let init set up the machine, and check the result.
+          The rules need no setup: the extension puts them into every session.
         </p>
       </div>
     </div>
@@ -483,34 +572,33 @@
     <!-- One-liner hero card -->
     <div class="card p-6 mb-6">
       <div class="font-mono text-[11px] text-muted mb-3">STEP 1 · One-liner installer</div>
-      <h3 class="text-[18px] font-semibold mb-3">Install pi + all molagent extensions in one shot</h3>
+      <h3 class="text-[18px] font-semibold mb-3">Install pi and molagent in one shot</h3>
 <pre><span class="tok-p">$</span> <span class="tok-k">curl</span> -fsSL https://molagent.avatsaev.com/install.sh | bash</pre>
       <p class="text-[14px] text-muted mt-3">
-        Idempotent. Skips anything already installed. Installs:
+        Needs Node.js 18 or newer and npm. Safe to run again: it skips what is installed. Installs
         <code class="font-mono text-[13px]">@earendil-works/pi-coding-agent</code>,
         <code class="font-mono text-[13px]">pi-web-access</code>,
         <code class="font-mono text-[13px]">@juicesharp/rpiv-ask-user-question</code>,
-        <code class="font-mono text-[13px]">pi-powerline-footer</code>,
-        and <code class="font-mono text-[13px]">pi-molagent</code>. Tries HTTPS then
-        falls back to SSH for the private repo —
+        <code class="font-mono text-[13px]">pi-powerline-footer</code>
+        and <code class="font-mono text-[13px]">pi-molagent</code>. The repository is private: it tries HTTPS, then SSH —
         <a href="docs.html#quickstart" class="underline">details</a>.
       </p>
     </div>
 
     <div class="grid lg:grid-cols-2 gap-6">
       <div class="card p-6">
-        <div class="font-mono text-[11px] text-muted mb-3">STEP 2 · Auto-load steering</div>
-        <h3 class="text-[18px] font-semibold mb-3">Symlink AGENTS.md so pi finds it</h3>
-<pre><span class="tok-p">$</span> <span class="tok-k">pi</span> list                                  <span class="tok-c"># find install path</span>
-<span class="tok-p">$</span> <span class="tok-k">ln</span> -s /abs/path/pi-molagent/steering/AGENTS.md \
-      ~/.pi/agent/AGENTS.md</pre>
+        <div class="font-mono text-[11px] text-muted mb-3">STEP 2 · Your kind of work</div>
+        <h3 class="text-[18px] font-semibold mb-3">Choose which skills load</h3>
+<pre><span class="tok-p">›</span> <span class="tok-k">/molagent:onboarding</span>   <span class="tok-c"># inside pi</span></pre>
+        <p class="text-[14px] text-muted mt-3">Molecular dynamics, Quantum chemistry, Coarse-grained, Machine-learned potentials, Something else, or Everything. Until you answer, every skill loads.</p>
       </div>
 
       <div class="card p-6">
-        <div class="font-mono text-[11px] text-muted mb-3">STEP 3 · Configure & verify</div>
-        <h3 class="text-[18px] font-semibold mb-3">Generate config, run doctor</h3>
-<pre><span class="tok-p">›</span> <span class="tok-k">/molagent:init</span>     <span class="tok-c"># inside pi</span>
-<span class="tok-p">›</span> <span class="tok-k">/molagent:doctor</span>   <span class="tok-c"># env + skill readiness report</span></pre>
+        <div class="font-mono text-[11px] text-muted mb-3">STEP 3 · Set up & verify</div>
+        <h3 class="text-[18px] font-semibold mb-3">Measure the machine, then check</h3>
+<pre><span class="tok-p">›</span> <span class="tok-k">/molagent:init</span>     <span class="tok-c"># writes molagent.json after your yes</span>
+<span class="tok-p">›</span> <span class="tok-k">/molagent:doctor</span>   <span class="tok-c"># what is set, what is missing</span></pre>
+        <p class="text-[14px] text-muted mt-3">Press Escape at any question of init to stop: nothing is written. <code>/molagent:test forcefield-opls</code> then tries a dry run on ethanol, nothing submitted.</p>
       </div>
 
       <div class="card p-6 lg:col-span-2">
@@ -519,14 +607,17 @@
 <pre><span class="tok-c"># 1. Install pi</span>
 <span class="tok-p">$</span> <span class="tok-k">npm</span> install -g @earendil-works/pi-coding-agent
 
-<span class="tok-c"># 2. Install pi-molagent (HTTPS — no SSH key required)</span>
+<span class="tok-c"># 2. Install pi-molagent (HTTPS)</span>
 <span class="tok-p">$</span> <span class="tok-k">pi</span> install git:github.com/avatsaev/pi-molagent
 
 <span class="tok-c"># or via SSH</span>
 <span class="tok-p">$</span> <span class="tok-k">pi</span> install git:git@github.com:avatsaev/pi-molagent
 
-<span class="tok-c"># or project-local</span>
-<span class="tok-p">$</span> <span class="tok-k">pi</span> install -l git:github.com/avatsaev/pi-molagent</pre>
+<span class="tok-c"># or for this project only (.pi/settings.json)</span>
+<span class="tok-p">$</span> <span class="tok-k">pi</span> install -l git:github.com/avatsaev/pi-molagent
+
+<span class="tok-c"># later: update</span>
+<span class="tok-p">$</span> <span class="tok-k">pi</span> update --extensions</pre>
       </div>
     </div>
 
@@ -544,12 +635,12 @@
       <div class="section-num">05 · RULES</div>
       <div>
         <h2 class="text-[clamp(32px,4.5vw,56px)] font-bold leading-[1.0] tracking-[-0.03em] mb-5">
-          Three rules the agent <span class="text-accent">won't break</span>.
+          Four rules the agent <span class="text-accent">won't break</span>.
         </h2>
         <p class="text-[17px] text-muted max-w-[720px]">
-          These are not suggestions in a prompt. RULE #0 is enforced by a pi extension
-          hook; RULE #1 and #2 are baked into <code>steering/AGENTS.md</code> and loaded
-          before every session.
+          The rules live in one file, <code>AGENTS.md</code> at the package root, and the extension puts it whole into
+          every session: no link to make. RULE #0 and RULE #3 are also enforced in code, by guards G5 and G4.
+          A rule of your own is added through the skill <code>rules-standard</code>.
         </p>
       </div>
     </div>
@@ -558,15 +649,14 @@
       <div class="card p-7 md:p-9">
         <div class="flex flex-wrap items-baseline gap-4 mb-3">
           <div class="font-mono text-accent text-[13px]">RULE #0</div>
-          <h3 class="text-[24px] font-semibold tracking-tight">Login node is off-limits for compute.</h3>
+          <h3 class="text-[24px] font-semibold tracking-tight">The login node is for light work.</h3>
         </div>
         <p class="text-[15px] text-muted mb-4 max-w-[820px]">
-          No Python with numpy / scipy / torch / RDKit on the login node. No
-          <code>conda activate</code> followed by anything that spawns Python. No xargs -P.
-          When in doubt, SLURM. Enforced by a <code>tool_call</code> hook with
-          <code>warn</code> / <code>strict</code> / <code>off</code> policy.
+          Files, conversions, input decks, short Python and a seconds-long LAMMPS test run there. Nothing fans out
+          there: no Python sent to the background, no <code>xargs -P</code>, no <code>parallel</code>. Anything long,
+          multi-core or memory-heavy goes to a batch job, submitted as a script file. The agent decides; you are never asked.
         </p>
-        <div class="font-mono text-[11px] uppercase tracking-widest text-accent px-2.5 py-1.5 rounded bg-accent/10 inline-block">Enforced · extension hook</div>
+        <div class="font-mono text-[11px] uppercase tracking-widest text-accent px-2.5 py-1.5 rounded bg-accent/10 inline-block">Enforced · guard G5</div>
       </div>
 
       <div class="card p-7 md:p-9">
@@ -575,24 +665,41 @@
           <h3 class="text-[24px] font-semibold tracking-tight">Never install software without an explicit "yes".</h3>
         </div>
         <p class="text-[15px] text-muted mb-4 max-w-[820px]">
-          No <code>pip install</code>, no <code>conda install</code>, no source builds,
-          no <code>~/.bashrc</code> edits. The cluster has every major scientific package
-          preinstalled — find the module, ask if it fails.
+          No <code>pip install</code>, no <code>conda install</code> or new environments, no source builds, no downloaded
+          binaries, no <code>~/.bashrc</code> edits. A missing tool or a module that fails to load: the agent reports the
+          exact error and asks. A program found on disk is used only once its config key holds it, after your yes.
         </p>
-        <div class="font-mono text-[11px] uppercase tracking-widest text-accent px-2.5 py-1.5 rounded bg-accent/10 inline-block">Steering · AGENTS.md</div>
+        <div class="font-mono text-[11px] uppercase tracking-widest text-accent px-2.5 py-1.5 rounded bg-accent/10 inline-block">Rules · AGENTS.md</div>
       </div>
 
       <div class="card p-7 md:p-9">
         <div class="flex flex-wrap items-baseline gap-4 mb-3">
           <div class="font-mono text-accent text-[13px]">RULE #2</div>
-          <h3 class="text-[24px] font-semibold tracking-tight">Don't refactor working scripts.</h3>
+          <h3 class="text-[24px] font-semibold tracking-tight">Your scripts and data are yours.</h3>
         </div>
         <p class="text-[15px] text-muted mb-4 max-w-[820px]">
-          Validated user scripts are off-limits to "improvements". When automation is
-          requested, the agent adds a driver on top — it does not rewrite internals.
+          A script in your project folders changes only when you ask; automation goes in a new script on top. Your input
+          data is never edited to suit a tool: if a tool cannot read a valid input, the tool is fixed.
         </p>
-        <div class="font-mono text-[11px] uppercase tracking-widest text-accent px-2.5 py-1.5 rounded bg-accent/10 inline-block">Steering · AGENTS.md</div>
+        <div class="font-mono text-[11px] uppercase tracking-widest text-accent px-2.5 py-1.5 rounded bg-accent/10 inline-block">Rules · AGENTS.md</div>
       </div>
+
+      <div class="card p-7 md:p-9">
+        <div class="flex flex-wrap items-baseline gap-4 mb-3">
+          <div class="font-mono text-accent text-[13px]">RULE #3</div>
+          <h3 class="text-[24px] font-semibold tracking-tight">HEAD and TAIL atom ids come from you.</h3>
+        </div>
+        <p class="text-[15px] text-muted mb-4 max-w-[820px]">
+          The two atoms where the repeat units of a polymer join are never derived from charges, atom order, symmetry or
+          an analysis. The agent asks for two integers and waits. A wrong pair builds without an error, so nothing later
+          would catch it.
+        </p>
+        <div class="font-mono text-[11px] uppercase tracking-widest text-accent px-2.5 py-1.5 rounded bg-accent/10 inline-block">Enforced · guard G4</div>
+      </div>
+    </div>
+
+    <div class="mt-10 flex flex-wrap gap-3">
+      <a href="docs.html#rules-ref" class="btn btn-ghost">Every rule and guard →</a>
     </div>
   </div>
 </section>
@@ -602,7 +709,7 @@
   <div class="max-w-8xl mx-auto text-center">
     <div class="inline-flex items-center gap-2.5 px-3 py-1.5 bg-white border border-line rounded-full font-mono text-[11px] text-muted mb-8">
       <span class="w-1.5 h-1.5 rounded-full bg-accent"></span>
-      ready to ship
+      ready to use
     </div>
     <h2 class="text-[clamp(32px,5vw,64px)] font-bold leading-[1.0] tracking-[-0.03em] mb-6 max-w-[900px] mx-auto">
       A computational-chemistry co-pilot, <span class="text-accent">one install away</span>.
@@ -624,7 +731,7 @@
     <div class="flex items-center gap-3 font-bold tracking-tight">
       <span class="w-7 h-7 rounded-md bg-ink text-bg grid place-items-center font-mono text-xs">π</span>
       <span>pi-molagent</span>
-      <span class="font-mono text-[10px] text-muted">v1.0.0</span>
+      <span class="font-mono text-[10px] text-muted">v1.4.0</span>
     </div>
     <nav class="flex flex-wrap gap-6 font-mono text-[12px] text-muted">
       <a href="docs.html#install" class="hover:text-ink">Install</a>
@@ -634,7 +741,7 @@
       <a href="https://github.com/earendil-works/pi-mono" class="hover:text-ink">pi-mono ↗</a>
     </nav>
     <div class="font-mono text-[11px] text-muted-2">
-      built for the pi coding agent · MIT-style internal
+      built for the pi coding agent · private, no license
     </div>
   </div>
 </footer>
@@ -662,230 +769,222 @@ mermaid.initialize({
   },
 });
 
-// Pipeline definitions — sourced from share_molagent/docs/workflows.md
+// Pipeline definitions: the workflows of the entry skills lammps and gaussian (references/workflows.md)
 const PIPELINES = {
   solvent: {
-    title: 'Small solvent → OPLS-AA → packed box → MD',
-    summary: 'A solvent enters as a SMILES string or hand-drawn mol2. The goal: 500 molecules equilibrated at target density, ready for χ calculations or polymer solvation.',
-    skills: ['forcefield-opls', 'dft-charges', 'solvent-pack'],
+    title: 'One solvent molecule → OPLS-AA → packed box → NPT',
+    summary: 'A solvent molecule enters as a structure file (mol2, pdb, xyz or another format structure-convert reads). The goal: a box of copies at the density you want, equilibrated, ready to merge with a solute.',
+    skills: ['forcefield-opls', 'dft-charges-v2', 'solvent-pack', 'lammps-run'],
     decisions: [
-      'More than 200 atoms → forcefield-opls parameterizes fragments, as in pipeline 02.',
-      'Conjugated (donor–acceptor, NFAs) → upgrade charges to DFT CM5; else CM1A-LBCC.',
-      'conformer_temp cap: min(500, 200 + 50√n_heavy) — confirm with user.',
+      'Water needs no LigParGen run: <code>opls.sh water &lt;outdir&gt;</code> copies a ready TIP4P model.',
+      'forcefield-opls shows its plan word for word before it submits: the route (WHOLE, STANDIN, FRAGMENTED, REUSE or DEFERRED) and every value.',
+      'Every data file passes the charge check: each molecule adds up to a whole number within 0.001 e.',
+      'solvent-pack without <code>--conformers</code> packs one geometry, rotated; add it to sample shapes of a small flexible molecule first.',
     ],
     steps: [
-      'Identify — canonical SMILES + InChI round-trip from both OpenBabel and RDKit. Stop on disagreement.',
-      'Parameterize — SLURM-submit LigParGen + BOSS inside apptainer; emit .lmp.',
-      'Finalize with forcefield-opls: VMD topology, impropers in LigParGen\'s own atom order.',
-      'Optional charge upgrade: DFT M06-2X / 6-31G** CM5 for conjugated systems.',
-      'Pack — solvent-pack in count-density mode, conformer harvest ON.',
-      'Equilibrate — LAMMPS NPT, 300 K / 1 atm, ~5 ns (canonical SLURM template).',
+      'forcefield-opls prep — an input that is not mol2 is converted and read by LigParGen in a short job.',
+      'forcefield-opls plan, then run — LigParGen and BOSS in a batch job, inside their Apptainer container.',
+      'forcefield-opls status — STATE=DONE, the verification table in REPORT.md, final.lmp.',
+      'Optional: dft-charges-v2 writes Hirshfeld-CM5 charges into final.lmp and final.mol2.',
+      'solvent-pack — two of a count, a density and a box; a feasibility check, then it packs or submits.',
+      'lammps-run npt — plan shown, job submitted, STATE and the FINAL file reported.',
     ],
     diagram: `flowchart TD
-    A(["SMILES or<br/>solvent.mol2"]) --> B["<b>forcefield-opls</b> prep + plan<br/><span style='color:#6b6b68'>dual-tool SMILES check<br/>InChI cross-validate</span>"]
-    B --> C["SLURM: LigParGen + BOSS<br/><span style='color:#6b6b68'>OPLS-AA .lmp output</span>"]
-    C --> D["<b>forcefield-opls</b><br/><span style='color:#6b6b68'>compress + VMD + apply FF<br/>impropers in LigParGen's order</span>"]
-    D -. optional<br/>conjugated .-> E["<b>dft-charges</b><br/><span style='color:#6b6b68'>M06-2X / 6-31G** CM5</span>"]
-    D --> F(["final.lmp / final.mol2<br/><span style='color:#6b6b68'>CM1A-LBCC charges</span>"])
-    E --> F
-    F --> G["<b>solvent-pack</b><br/><span style='color:#6b6b68'>count-density mode<br/>conformer harvest ON</span>"]
-    G --> H["SLURM: NVT vacuum<br/>conformer + packing"]
-    H --> I(["packed.data<br/><span style='color:#ff4a1c'>500 mols @ 0.87 g/cc</span>"])
-    I --> J["LAMMPS NPT equilibration"]
+    A(["solvent molecule<br/>mol2, pdb, xyz, …"]) --> B["<b>forcefield-opls</b><br/><span style='color:#6b6b68'>prep → plan → run<br/>LigParGen + BOSS, batch job</span>"]
+    B --> F(["final.lmp<br/><span style='color:#6b6b68'>OPLS-AA, CM1A-LBCC charges</span>"])
+    F -. optional .-> E["<b>dft-charges-v2</b><br/><span style='color:#6b6b68'>Hirshfeld-CM5<br/>M06-2X/6-31G(d)</span>"]
+    E -. charges written in .-> F
+    F --> G["<b>solvent-pack</b><br/><span style='color:#6b6b68'>two of count, density, box<br/>conformers on request</span>"]
+    G --> I(["packed box<br/><span style='color:#ff4a1c'>data file with its force field</span>"])
+    I --> J["<b>lammps-run</b> npt<br/><span style='color:#6b6b68'>deck + job script, submit, check</span>"]
+    J --> K(["equilibrated box"])
     classDef star fill:#fff8f5,stroke:#ff4a1c,stroke-width:1.5px,color:#0a0a0a;
     classDef out fill:#0a0a0a,color:#fafaf7,stroke:#0a0a0a;
-    class B,D,G star
-    class I out`,
+    class B,E,G,J star
+    class K out`,
   },
 
   polymer: {
-    title: 'Conjugated polymer → trimer → multi-chain bulk → solvated → MD',
-    summary: 'The full ONR-class pipeline: from a polymer monomer mol2 to a production-ready polymer + solvent system for χ calculations. Auto-fragmentation kicks in above 200 atoms.',
-    skills: ['structure-analyze', 'polymer-builder', 'forcefield-opls', 'dft-charges', 'solvent-pack', 'merge-data', 'dihedral-fit-pipeline'],
+    title: 'A polymer chain in a solvent box',
+    summary: 'From one monomer to a chain in an equilibrated solvent box. forcefield-opls builds the chain itself from the HEAD and TAIL atom ids you give and the chain length; no polymer-builder step first.',
+    skills: ['forcefield-opls', 'solvent-pack', 'lammps-run', 'merge-data'],
     decisions: [
-      '> 200 atoms triggers automatic fragmentation: one SLURM job per fragment, VMD stitches results.',
-      'Long polymer chains: conformers OFF in solvent-pack (vacuum collapses them to globules).',
-      'Diverged torsions → loop back through dihedral-fit-pipeline.',
+      'HEAD and TAIL are your two integers (RULE #3). Guard G4 stops a polymer request with one of them, or the chain length, missing.',
+      'merge-data keeps the chain whole (of the two files, the one with more atoms per molecule); when half or more of the solvent molecules are deleted, it asks whether to lower the 3.0 Å overlap cutoff.',
+      'The structure of a chain alone, without a force field: polymer-builder. A loose box of several chains: solvent-pack on the chain, then lammps-run npt.',
     ],
     steps: [
-      'Audit with structure-analyze: rings, side-chain arms, HEAD/TAIL atom IDs.',
-      'Build chain (polymer-builder) — N-mer × 1 chain, isotactic.',
-      'Parameterize with forcefield-opls — fragmented when > 200 atoms.',
-      'Optional CM5 charge upgrade via dft-charges.',
-      'Pack polymer-only box (box-count mode, conformers OFF).',
-      'Pack solvent box (count-density at target density).',
-      'Merge with merge-data — auto-swap, replicate, 3 Å overlap cutoff.',
-      'Equilibrate in LAMMPS with canonical OPLS-AA setup.',
-      'Iterate: dihedral-fit-pipeline if torsions disagree with DFT.',
+      'forcefield-opls with the monomer, HEAD, TAIL and the chain length — the chain\'s final.lmp.',
+      'forcefield-opls for the solvent molecule (water: opls.sh water).',
+      'solvent-pack on the solvent\'s data file — the solvent box.',
+      'lammps-run npt on the box — the equilibrated box.',
+      'merge-data, the chain first, the box second — the solvent within the cutoff of the chain deleted.',
+      'lammps-run relax, then nvt or npt, on the merged file — the equilibrated system.',
     ],
     diagram: `flowchart TD
-    M(["monomer.mol2"]) --> SA["<b>structure-analyze</b><br/><span style='color:#6b6b68'>rings, sidechains, HEAD/TAIL</span>"]
-    SA --> PB["<b>polymer-builder</b><br/><span style='color:#6b6b68'>iso/syn/atac, regio</span>"]
-    PB --> OP1["<b>forcefield-opls</b> (single chain)<br/><span style='color:#6b6b68'>fragmented &gt; 200 atoms<br/>auto_design → carve → SLURM per fragment</span>"]
-    OP1 -. optional .-> DC["<b>dft-charges</b><br/><span style='color:#6b6b68'>CM5 from Gaussian log</span>"]
-    OP1 --> POL(["polymer.lmp<br/><span style='color:#6b6b68'>single chain, OPLS-AA</span>"])
-    DC --> POL
-    POL --> SP1["<b>solvent-pack</b><br/><span style='color:#6b6b68'>box-count<br/>conformers OFF</span>"]
-    SP1 --> POLBOX(["polymer_NN.data"])
-    SOL(["solvent.lmp<br/>from pipeline 01"]) --> SP2["<b>solvent-pack</b><br/><span style='color:#6b6b68'>count-density</span>"]
-    SP2 --> SOLBOX(["solvent_KKK.data"])
-    POLBOX --> MD["<b>merge-data</b><br/><span style='color:#6b6b68'>auto-swap, replicate<br/>overlap cutoff 3 Å</span>"]
-    SOLBOX --> MD
-    MD --> SYS(["merged.data"])
-    SYS --> EQ["LAMMPS NPT equilibration"]
-    EQ -. diverged? .-> DF["<b>dihedral-fit-pipeline</b><br/><span style='color:#6b6b68'>refit torsions from DFT</span>"]
-    DF --> POL
+    M(["monomer<br/>+ HEAD, TAIL, length<br/><span style='color:#ff4a1c'>from you</span>"]) --> OP1["<b>forcefield-opls</b><br/><span style='color:#6b6b68'>builds the N-mer itself</span>"]
+    OP1 --> POL(["chain final.lmp"])
+    S(["solvent molecule"]) --> OP2["<b>forcefield-opls</b>"]
+    OP2 --> SP["<b>solvent-pack</b><br/><span style='color:#6b6b68'>count, density or box</span>"]
+    SP --> N1["<b>lammps-run</b> npt"]
+    N1 --> BOX(["equilibrated solvent box"])
+    POL --> MG["<b>merge-data</b><br/><span style='color:#6b6b68'>chain first, box second<br/>overlap cutoff 3.0 Å</span>"]
+    BOX --> MG
+    MG --> SYS(["merged data file"])
+    SYS --> R["<b>lammps-run</b><br/><span style='color:#6b6b68'>relax, then nvt or npt</span>"]
+    R --> EQ(["equilibrated system"])
     classDef star fill:#fff8f5,stroke:#ff4a1c,stroke-width:1.5px,color:#0a0a0a;
     classDef out fill:#0a0a0a,color:#fafaf7,stroke:#0a0a0a;
-    class SA,PB,OP1,SP1,SP2,MD,DF star
-    class SYS out`,
+    class OP1,OP2,SP,N1,MG,R star
+    class EQ out`,
   },
 
   dihedral: {
-    title: 'Refine polymer torsions from DFT',
-    summary: 'When NPT equilibration produces unphysical conformations (or χ diverges across runs), the dihedral potentials need re-fitting against gas-phase DFT torsion scans. Six strictly human-in-the-loop stages.',
-    skills: ['dihedral-fit-pipeline'],
+    title: 'Fit dihedral coefficients to DFT torsion scans',
+    summary: 'When the LAMMPS torsion profile of a molecule does not match DFT, dihedral-fit-pipeline fits nharmonic coefficients for at most two dihedral families, stage by stage, with your review after each. It can write, submit and read the Gaussian scans first.',
+    skills: ['dihedral-fit-pipeline', 'gaussian-scan', 'gaussian-scan-analysis', 'structure-analyze'],
     decisions: [
-      'Every stage produces a REPORT.md + plots/; agent stops and waits for user “next”/“ok”.',
-      'Autopilot guard refuses to run without manual env-var override (gates.py).',
-      'Ordering gate is a hard requirement; override only via --ignore-ordering (logged).',
+      'Every stage prints GATE: and waits: the agent shows its REPORT.md and plots/ and waits for your "next". A run without the reviews stops with HARD STOP.',
+      'A molecule with rings: you name the key dihedrals and the inter-ring dihedrals to hold.',
+      'The answer is a pair of candidates that gives the DFT conformer order in both families; of several, the one with the lowest phase-1 error.',
+      'The coefficients go into your production data file only when you ask.',
     ],
     steps: [
-      'Stage 0 — parse data, ingest DFT csvs.',
-      'Stage 1 — DFT outlier audit (curvature MAD + drift cross-link).',
-      'Stage 2 — LAMMPS T × K initial scan (20 SLURM jobs/path).',
-      'Stage 3 — nharmonic fit per family; N-elbow + half-range winner.',
-      'Stage 4 — LAMMPS replay verification (terminal + internal, 3 phases).',
-      'Stage 5 — cross-path ordering gate. Hard-fail on non-top-2 swap.',
-      'Drop FINAL coefficients into polymer.lmp Dihedral Coeffs.',
+      'Optional: the topology report proposes dihedrals; you approve the list.',
+      'Optional: relaxed Gaussian scans through gaussian-scan, 37 points 10° apart; collected with gaussian-scan-analysis.',
+      'Stage 00 — the run root from molecule.data and the DFT scan CSVs.',
+      'Stage 01 — DFT outlier audit and repair.',
+      'Stage 02 — LAMMPS sweep of the zeroed baseline, 20 jobs per path.',
+      'Stage 03 — the nharmonic fit: two candidates per scan (half A, half B).',
+      'Stage 04 — LAMMPS replay of the candidates, phases 1 to 3.',
+      'Stage 05 — the ordering test against the DFT conformers; the Dihedral Coeffs line of each family.',
     ],
     diagram: `flowchart TD
-    POL(["molecule.data<br/>OPLS-AA polymer/monomer"]) --> S0["<b>Stage 0</b><br/>00_topology.py<br/><span style='color:#6b6b68'>parse data, ingest DFT csvs</span>"]
-    DFT(["dft_scans_raw/*.csv"]) --> S0
-    S0 --> G0{{"pause for user 'next'"}}
-    G0 --> S1["<b>Stage 1</b><br/>01_dft_outlier_audit.py<br/><span style='color:#6b6b68'>curvature MAD + drift cross-link</span>"]
-    S1 --> G1{{"REPORT.md + plots/<br/>user reviews"}}
-    G1 --> S2["<b>Stage 2</b><br/>02_lammps_initial_scan.py<br/><span style='color:#6b6b68'>SLURM T × K sweep<br/>4 × 5 = 20 jobs/path</span>"]
-    S2 --> G2{{"best_choices.json<br/>user reviews"}}
-    G2 --> S3["<b>Stage 3</b><br/>03_fit.py<br/><span style='color:#6b6b68'>ΔE = DFT − LAMMPS_zero<br/>nharmonic per family, N elbow</span>"]
-    S3 --> G3{{"coefficients.json (candidates)"}}
-    G3 --> S4["<b>Stage 4</b><br/>04_verification.py<br/><span style='color:#6b6b68'>LAMMPS replay 3-phase</span>"]
-    S4 --> G4{{"coefficients.json (verified)"}}
-    G4 --> S5["<b>Stage 5</b><br/>05_ordering_test.py<br/><span style='color:#6b6b68'>cross-path ordering gate<br/>hard-fail on non-top-2 swap</span>"]
-    S5 --> OUT(["FINAL coefficients<br/><span style='color:#ff4a1c'>drop into polymer.lmp</span>"])
+    POL(["molecule.data<br/>OPLS-AA, nharmonic"]) -. optional .-> GS["<b>gaussian-scan</b><br/><span style='color:#6b6b68'>relaxed, 37 × 10°<br/>batch jobs</span>"]
+    GS --> DFT(["dft_scans_raw/*_pes.csv"])
+    POL --> S0
+    DFT --> S0["<b>Stage 00</b><br/><span style='color:#6b6b68'>run root, key dihedrals</span>"]
+    S0 --> G0{{"REPORT.md<br/>your 'next'"}}
+    G0 --> S1["<b>Stage 01</b><br/><span style='color:#6b6b68'>DFT outlier audit + repair</span>"]
+    S1 --> G1{{"your 'next'"}}
+    G1 --> S2["<b>Stage 02</b><br/><span style='color:#6b6b68'>LAMMPS sweep<br/>20 jobs per path</span>"]
+    S2 --> G2{{"your 'next'"}}
+    G2 --> S3["<b>Stage 03</b><br/><span style='color:#6b6b68'>nharmonic fit<br/>half A, half B</span>"]
+    S3 --> G3{{"your 'next'"}}
+    G3 --> S4["<b>Stage 04</b><br/><span style='color:#6b6b68'>LAMMPS replay, 3 phases</span>"]
+    S4 --> G4{{"your 'next'"}}
+    G4 --> S5["<b>Stage 05</b><br/><span style='color:#6b6b68'>DFT conformer ordering test</span>"]
+    S5 --> OUT(["coefficients<br/><span style='color:#ff4a1c'>Dihedral Coeffs per family</span>"])
     classDef star fill:#fff8f5,stroke:#ff4a1c,stroke-width:1.5px,color:#0a0a0a;
     classDef gate fill:#f3f2ec,stroke:#c9c6bc,color:#6b6b68;
     classDef out fill:#0a0a0a,color:#fafaf7,stroke:#0a0a0a;
-    class S0,S1,S2,S3,S4,S5 star
+    class GS,S0,S1,S2,S3,S4,S5 star
     class G0,G1,G2,G3,G4 gate
     class OUT out`,
   },
 
   extract: {
-    title: 'Subset extraction & re-merging',
-    summary: 'Routine but tricky: extract specific chains from an existing equilibrated bulk to build a smaller test system, then re-solvate. Bit-identical SP verification is mandatory.',
-    skills: ['wrap-unwrap', 'extract-molecules', 'merge-data'],
+    title: 'Molecules out of a system, then re-solvated',
+    summary: 'Take chosen chains out of an equilibrated system to build a smaller one, then put them into a fresh solvent box. extract-molecules numbers the atoms 1..N molecule by molecule, so each chain\'s ids are contiguous (as Colvars atomNumbersRange needs).',
+    skills: ['extract-molecules', 'wrap-unwrap', 'merge-data', 'solvent-pack'],
     decisions: [
-      'Eyeball atom / bond / angle counts (per_mol × K) before production.',
-      'Run two LAMMPS SPs: --keep-original-ids vs default. Energies MUST be bit-identical.',
-      'Optionally verify per-chain Rg matches the source-file Rg for the selected chains.',
+      'The ids are yours: the agent shows the list of molecules and asks which, in the order to number them.',
+      'A chosen molecule across a box wall with no image flags is first made whole by wrap-unwrap.',
+      'Bonds between a chosen and an unchosen molecule are left out; the counts are checked before going on.',
+      'Before a production run, the energy is checked against LAMMPS\'s own extraction.',
     ],
     steps: [
-      'validate_box.py then unwrap.py to fix image flags.',
-      'extract-molecules with explicit -m chain list (e.g. 2,3,6,7,10).',
-      'Fresh solvent box from solvent-pack (or re-use existing).',
-      'merge-data with the new solvent box.',
-      'Two-SP bit-identical verification before any production.',
+      'extract-molecules list — the molecules with their counts and charges, the image flags, the box.',
+      'You give the ids (for example 2,3,6,7,10).',
+      'If needed: wrap-unwrap makes the molecules whole and gives them image flags.',
+      'extract-molecules — atom ids 1..N, molecule ids 1..K, the charge check.',
+      'extract-molecules check — each energy term against LAMMPS\'s own extraction.',
+      'merge-data with a fresh solvent-pack box.',
     ],
     diagram: `flowchart LR
-    BULK(["bulk_10ch.data<br/>equilibrated"]) --> WU["<b>wrap-unwrap</b><br/><span style='color:#6b6b68'>validate_box.py<br/>then unwrap.py</span>"]
-    WU --> EX["<b>extract-molecules</b><br/><span style='color:#6b6b68'>-m 2,3,6,7,10</span>"]
-    EX --> SUB(["polymer_5ch.data<br/><span style='color:#6b6b68'>chain-grouped, mol 1..5</span>"])
-    SUB --> MG["<b>merge-data</b><br/><span style='color:#6b6b68'>with fresh solvent box</span>"]
-    SOL(["solvent_2500.data"]) --> MG
-    MG --> NEW(["new_5ch_system.data"])
-    NEW --> VER{{"2-SP bit-identical<br/>verification"}}
+    BULK(["system data file"]) --> L["<b>extract-molecules</b> list<br/><span style='color:#6b6b68'>molecules, charges, image flags</span>"]
+    L --> Q{{"your ids<br/>2,3,6,7,10"}}
+    L -. across a wall .-> WU["<b>wrap-unwrap</b><br/><span style='color:#6b6b68'>molecules whole</span>"]
+    WU --> L
+    Q --> EX["<b>extract-molecules</b><br/><span style='color:#6b6b68'>atoms 1..N, mols 1..K</span>"]
+    EX --> SUB(["subset data file"])
+    SUB --> CHK{{"energy check<br/>vs LAMMPS"}}
+    SUB --> MG["<b>merge-data</b><br/><span style='color:#6b6b68'>with a fresh solvent box</span>"]
+    SOL(["solvent-pack box"]) --> MG
+    MG --> NEW(["new system"])
     classDef star fill:#fff8f5,stroke:#ff4a1c,stroke-width:1.5px,color:#0a0a0a;
     classDef gate fill:#f3f2ec,stroke:#c9c6bc,color:#6b6b68;
     classDef out fill:#0a0a0a,color:#fafaf7,stroke:#0a0a0a;
-    class WU,EX,MG star
-    class VER gate
+    class L,WU,EX,MG star
+    class Q,CHK gate
     class NEW out`,
   },
 
-  study: {
-    title: 'Full study — 13 polymers × 10 solvents',
-    summary: 'A real ONR-2026 study composed of every skill above. 13 polymers × 10 solvents = 130 systems, each ~50–100 k atoms, ~66 ns production runs. Without the toolchain, each cell is ~2 h of human work; with it, a handful of orchestration sessions per polymer family.',
-    skills: ['structure-analyze', 'polymer-builder', 'forcefield-opls', 'dft-charges', 'solvent-pack', 'merge-data', 'dihedral-fit-pipeline', 'plot-standards'],
+  ir: {
+    title: 'Optimization → frequencies → IR spectrum (Gaussian)',
+    summary: 'A structure or SMILES enters; an optimized geometry with only real frequencies and its IR spectrum come out. The skills <b>write the inputs and read the logs</b>; each input runs as a batch job in between.',
+    skills: ['gaussian-structure-check', 'gaussian-input-builder', 'gaussian-parse-output', 'gaussian-freq', 'gaussian-fix-imag', 'gaussian-ir-raman'],
     decisions: [
-      '130 merge-data jobs fan out in parallel SLURM arrays.',
-      'Per-polymer torsion refit loops back into forcefield-opls through polymer.lmp.',
-      'All final analyses go through plot-standards — audience-friendly names, parity colors, single template.',
+      'gaussian-structure-check comes first: disconnected fragments, overlapping atoms, a wrong charge or multiplicity.',
+      'The method and the basis come from you; each skill asks for the cores and memory of its jobs.',
+      'An imaginary mode below −20 cm⁻¹ gives a displaced Opt Freq input; again until every frequency is real.',
     ],
     steps: [
-      '13 polymer.mol2 → structure-analyze → polymer-builder → forcefield-opls → dft-charges.',
-      '10 solvent SMILES → forcefield-opls → solvent.lmp.',
-      'Per polymer: solvent-pack (polymer-only). Per solvent: solvent-pack (count-density).',
-      '130 combinations → merge-data → LAMMPS NPT (parallel SLURM).',
-      'Analysis (χ, Rg, MSD, density) → plot-standards for the figures.',
-      'If a torsion mismatch surfaces in EQ: dihedral-fit-pipeline → patch polymer.lmp → re-run.',
+      'gaussian-structure-check — PASS, WARNING or REVIEW_REQUIRED.',
+      'gaussian-input-builder, job opt — the optimization input; batch job.',
+      'gaussian-parse-output on the log — termination and convergence.',
+      'gaussian-freq from the optimization log — the Freq input; batch job.',
+      'gaussian-fix-imag on the Freq log — the imaginary modes, a displaced input when needed.',
+      'gaussian-ir-raman on the last Freq log — IR sticks, the broadened spectrum, Raman activities.',
     ],
     diagram: `flowchart TD
-    subgraph Inputs["&nbsp;Inputs&nbsp;"]
-      M1(["13 polymer<br/>monomers .mol2"])
-      M2(["10 solvent<br/>SMILES"])
-    end
-    M1 --> SA["<b>structure-analyze</b>"]
-    SA --> PB["<b>polymer-builder</b>"]
-    PB --> OP["<b>forcefield-opls</b><br/><span style='color:#6b6b68'>fragmented</span>"]
-    OP --> DC["<b>dft-charges</b><br/><span style='color:#6b6b68'>CM5 upgrade</span>"]
-    DC --> POLS(["13 polymer.lmp"])
-    M2 --> LP["<b>forcefield-opls</b>"]
-    LP --> SOLS(["10 solvent.lmp"])
-    POLS --> SP1["<b>solvent-pack</b><br/><span style='color:#6b6b68'>polymer-only</span>"]
-    SOLS --> SP2["<b>solvent-pack</b><br/><span style='color:#6b6b68'>solvent box</span>"]
-    SP1 --> MG["<b>merge-data</b><br/><span style='color:#ff4a1c'>130 combinations</span>"]
-    SP2 --> MG
-    MG --> EQ["LAMMPS NPT<br/><span style='color:#6b6b68'>parallel SLURM</span>"]
-    EQ --> ANA(["analysis: χ, Rg, MSD, density"])
-    ANA --> PS["<b>plot-standards</b><br/><span style='color:#6b6b68'>figures_standard/</span>"]
-    EQ -. torsion mismatch? .-> DF["<b>dihedral-fit-pipeline</b>"]
-    DF --> POLS
-    classDef star fill:#fff8f5,stroke:#ff4a1c,stroke-width:1.5px,color:#0a0a0a;
-    classDef out fill:#0a0a0a,color:#fafaf7,stroke:#0a0a0a;
-    class SA,PB,OP,DC,LP,SP1,SP2,MG,PS,DF star
-    class POLS,SOLS,ANA out`,
-  },
-
-  tddft: {
-    title: 'Excited-state DFT / TDDFT — the Gaussian skillset end-to-end',
-    summary: 'A SMILES or geometry enters; a TDDFT calculation and a broadened UV-vis spectrum come out. The agent <b>builds the .gjf and parses the .log</b> — the user runs g16 on SLURM in between. No login-node compute, no shared code with the OPLS pipeline.',
-    skills: ['gaussian-structure-check', 'gaussian-tddft', 'gaussian-tddft-analysis'],
-    decisions: [
-      'Always run gaussian-structure-check first — catches disconnected fragments, bad multiplicity, atom overlaps.',
-      'A tuned range-separated functional: gaussian-tddft keeps the IOP(3/107) and IOP(3/108) of a tuned input given as its template (--tuned-omega); molagent does not tune ω.',
-      'Resource match: %nprocshared = --ntasks, %mem ≤ --mem (leave 10–20 % headroom) — see steering/knowledge/gaussian.md.',
-    ],
-    steps: [
-      'gaussian-structure-check — SMILES → connectivity, fragments, charge / multiplicity.',
-      'gaussian-tddft — build TDDFT input with n states, singlet / triplet.',
-      'User submits g16 on SLURM (canonical template in steering/knowledge/gaussian.md).',
-      'gaussian-tddft-analysis — UV-vis spectrum + MO contributions + oscillator strengths.',
-      'Optional comparison run via gaussian-parse-output for quick energy / HOMO-LUMO checks.',
-    ],
-    diagram: `flowchart TD
-    IN(["SMILES or<br/>geometry .xyz"]) --> SC["<b>gaussian-structure-check</b><br/><span style='color:#6b6b68'>RDKit → OpenBabel fallback<br/>charge / multiplicity</span>"]
-    SC --> TD["<b>gaussian-tddft</b><br/><span style='color:#6b6b68'>N states, singlet/triplet<br/>SCRF if any</span>"]
-    TD -. user runs g16 .-> SLURM2[("SLURM<br/>TDDFT job")]
-    SLURM2 --> LOG(["tddft.log"])
-    LOG --> TA["<b>gaussian-tddft-analysis</b><br/><span style='color:#6b6b68'>UV-vis + MO contributions<br/>oscillator strengths</span>"]
-    TA --> UV(["UV-vis spectrum"])
-    LOG -. quick check .-> PO["<b>gaussian-parse-output</b><br/><span style='color:#6b6b68'>status, energies, HOMO/LUMO</span>"]
+    IN(["structure file<br/>or SMILES"]) --> SC["<b>gaussian-structure-check</b><br/><span style='color:#6b6b68'>connectivity, charge, multiplicity</span>"]
+    SC --> IB["<b>gaussian-input-builder</b><br/><span style='color:#6b6b68'>job opt</span>"]
+    IB -. batch job .-> J1[("Gaussian<br/>Opt")]
+    J1 --> L1(["opt.log"])
+    L1 --> PO["<b>gaussian-parse-output</b><br/><span style='color:#6b6b68'>termination, convergence</span>"]
+    L1 --> FQ["<b>gaussian-freq</b>"]
+    FQ -. batch job .-> J2[("Gaussian<br/>Freq")]
+    J2 --> L2(["freq.log"])
+    L2 --> FI["<b>gaussian-fix-imag</b><br/><span style='color:#6b6b68'>a mode below −20 cm⁻¹?</span>"]
+    FI -. displaced Opt Freq .-> J2
+    FI -- all real --> IR["<b>gaussian-ir-raman</b><br/><span style='color:#6b6b68'>sticks, broadening, scaling</span>"]
+    IR --> SPEC(["IR spectrum"])
     classDef star fill:#fff8f5,stroke:#ff4a1c,stroke-width:1.5px,color:#0a0a0a;
     classDef user fill:#f3f2ec,stroke:#c9c6bc,color:#6b6b68;
     classDef out fill:#0a0a0a,color:#fafaf7,stroke:#0a0a0a;
-    class SC,TD,TA,PO star
-    class SLURM2 user
+    class SC,IB,PO,FQ,FI,IR star
+    class J1,J2 user
+    class SPEC out`,
+  },
+
+  tddft: {
+    title: 'Excited states and the UV-Vis spectrum (Gaussian)',
+    summary: 'From an optimized ground state to its excited states and a broadened UV-Vis spectrum. The skills <b>write the TDDFT input and read its log</b>; the job runs on a compute node in between.',
+    skills: ['gaussian-tddft', 'gaussian-tddft-analysis', 'gaussian-parse-output'],
+    decisions: [
+      'A tuned range-separated functional: gaussian-tddft keeps the IOP(3/107) and IOP(3/108) of an input you give as its template (--template-input, --tuned-omega). molagent does not tune ω itself.',
+      'The job asks for the cores of %nprocshared on one node and more memory than %mem.',
+    ],
+    steps: [
+      'gaussian-tddft from the optimization log — vertical singlets, triplets or 50-50; the TDDFT input.',
+      'The input runs as a batch job.',
+      'gaussian-tddft-analysis on its log — the excited states, oscillator strengths, orbital transitions, the UV-Vis spectrum and plots.',
+      'Optional: gaussian-parse-output for a quick look at termination, energies and HOMO/LUMO.',
+    ],
+    diagram: `flowchart TD
+    IN(["optimized ground state<br/>.log"]) --> TD["<b>gaussian-tddft</b><br/><span style='color:#6b6b68'>N states, singlet / triplet / 50-50</span>"]
+    TUN(["your tuned input<br/>IOP(3/107), IOP(3/108)"]) -. template .-> TD
+    TD -. batch job .-> JOB[("Gaussian<br/>TDDFT")]
+    JOB --> LOG(["td.log"])
+    LOG --> TA["<b>gaussian-tddft-analysis</b><br/><span style='color:#6b6b68'>states, oscillator strengths<br/>UV-Vis + plots</span>"]
+    TA --> UV(["UV-Vis spectrum"])
+    LOG -. quick check .-> PO["<b>gaussian-parse-output</b><br/><span style='color:#6b6b68'>termination, energies, HOMO/LUMO</span>"]
+    classDef star fill:#fff8f5,stroke:#ff4a1c,stroke-width:1.5px,color:#0a0a0a;
+    classDef user fill:#f3f2ec,stroke:#c9c6bc,color:#6b6b68;
+    classDef out fill:#0a0a0a,color:#fafaf7,stroke:#0a0a0a;
+    class TD,TA,PO star
+    class JOB user
     class UV,LOG out`,
   },
 };
