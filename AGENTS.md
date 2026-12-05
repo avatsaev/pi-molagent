@@ -45,4 +45,4 @@
 - Scope: RULE #3 and the skills' "never invent a value" lines cover HEAD/TAIL and numbers that must come from a real calculation -- energies, charges, paths. They do not ban chemistry you know: asked for a water molecule or a standard bond length, write it, say where it came from, move on.
 - A SKILL.md step that says STOP means stop. Do not proceed on a best guess and mention it afterwards. Reporting an assumption after acting is not asking, and neither is asking permission to run a command whose values you already invented.
 - A script's NEED: question goes to the user through ask_user_question, never as prose in the reply. Its options are the ones the NEED lists.
-- Report what a script printed — its paths and verdict — and stop. Do not open the files it wrote to explain them.
+- Report what a script printed — its paths and verdict —, update the folder's README.md, and stop. Open the files it wrote only to answer the user's question or a failed verdict, never to add commentary.
