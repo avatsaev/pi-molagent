@@ -1,6 +1,6 @@
 // Types of skills_view.mjs, for the extension's TypeScript.
-export interface SkillEntry { name: string; dir: string; field: string; pack: string; requires: string[]; shipped?: string; own?: "based" | "unknown" }
-export interface OwnVersion { dir: string; requires: string[]; base: Record<string, unknown> | null }
+export interface SkillEntry { name: string; dir: string; field: string; pack: string; requires: string[]; optional?: string[]; shipped?: string; own?: "based" | "unknown"; user_pack?: string }
+export interface OwnVersion { dir: string; requires: string[]; optional?: string[]; base: Record<string, unknown> | null }
 export interface ViewResult { viewDir: string; links: number; written: string[]; removed: string[]; foreign: string[]; problems: string[] }
 export const PACKS: string;
 export const OWNER: string;
@@ -12,7 +12,7 @@ export function userSkillsDir(agentDir: string): string;
 export function ownVersions(agentDir: string | null, names: string[]): Map<string, OwnVersion>;
 export interface BrokenOwnVersion { name: string; dir: string; file: string; reason: string }
 export function checkOwnVersions(agentDir: string | null, names: string[]): { own: Map<string, OwnVersion>; broken: BrokenOwnVersion[] };
-export function piSkillCheck(dir: string, name: string): { skill: boolean; ok?: boolean; reason?: string; requires?: string[] };
+export function piSkillCheck(dir: string, name: string): { skill: boolean; ok?: boolean; reason?: string; requires?: string[]; optional?: string[] };
 export function setFrontmatterParser(fn: ((content: string) => { frontmatter: Record<string, unknown> }) | null): void;
 export function loadPiParser(agentDir?: string | null): Promise<boolean>;
 export function viewDirFor(agentDir: string, pkgRoot: string): string;

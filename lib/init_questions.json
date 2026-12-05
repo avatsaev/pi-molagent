@@ -53,6 +53,17 @@
       "asked_when": "when two or more programs the loaded skills need were not found (or only in a place in doubt), before the program questions; Later is first. One program not found gets its own question. A program found in two or more places is a choice: asked whatever this answer is."
     },
     {
+      "id": "programs_optional",
+      "text": "Only some modes of the loaded skills start these programs, and molagent has no place set for them: {list}. The skills are ready without them. Set them now, one by one, or later? Later asks nothing now; /molagent:doctor names each with its config key and its guide.",
+      "options": [
+        "Later",
+        "Now, one by one"
+      ],
+      "default": "Later, always first",
+      "writes": null,
+      "asked_when": "when a program only the optional lines of the loaded skills name (one mode starts it) would be asked (the program question's rule), after the other programs' questions; Later is first. Now asks each with the program question (text_optional, or text_several for two or more places)."
+    },
+    {
       "id": "write",
       "text": "Write these changes to {file}? The file as it is now is copied to {backups} first.",
       "text_replay": "The measured values come from a replay of the recorded machine in {folder} (MOLAGENT_INIT_REPLAY), not from this machine.",
@@ -202,6 +213,7 @@
       "dialog": "select",
       "text": "molagent did not find {name} here, and {skills} {needs} it. Where do your jobs get it?",
       "text_several": "molagent found {name} in {count} places; {skills} {needs} it. Which should molagent's jobs use?",
+      "text_optional": "molagent did not find {name} here. Only some modes of {skills} start it; the rest work without it. Where do your jobs get it?",
       "options_from": [
         "the config",
         "lib/status.mjs's state (PATH)",
@@ -215,7 +227,7 @@
       ],
       "writes": "the keys of its tools/<id>.md: a path, a module, or each path its route needs",
       "ask": "program",
-      "asked_when": "for each program the loaded skills need (their requires lines, and the programs those go through) that has a config key: when it is missing, broken, or not checked and none of its keys is set, or when two or more places were found. One place found is written without a question. Type a module name is offered unless the jobs run on this machine and the probe saw no module system here. Not installed here writes no key and is remembered in init.json.",
+      "asked_when": "for each program the loaded skills need (their requires lines, and the programs those go through) or one mode of a loaded skill needs (their optional lines, text_optional when only those name it) that has a config key: when it is missing, broken, or not checked and none of its keys is set, or when two or more places were found. One place found is written without a question. Type a module name is offered unless the jobs run on this machine and the probe saw no module system here. Not installed here writes no key and is remembered in init.json.",
       "input_path": "Type the value of {key}: {what}.",
       "input_module": "Type the module name that provides {name} ({key}), as your job scripts write it after module load.",
       "input_key": "Type the value of {key}: {what}. Leave it empty to leave it unset."

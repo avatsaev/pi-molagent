@@ -146,7 +146,8 @@ export interface Loading { loaded: string[] | null; notLoaded: string[] }
 function skillBlock(probe: EnvironmentProbe | null, skillsView: string | null, pkgRoot: string, loading: Loading | null): string[] {
   if (!probe) return ["SKILLS  environment not probed — run /molagent:doctor"];
   const loaded  = loading?.loaded ? new Set(loading.loaded) : null;
-  const skills  = loaded ? probe.skills.filter(s => loaded.has(s.skill)) : probe.skills;
+  // a skill of the user's own packs loads in every work profile
+  const skills  = loaded ? probe.skills.filter(s => loaded.has(s.skill) || s.user_pack) : probe.skills;
   const ready   = skills.filter(s => s.status === "ready").map(s => s.skill);
   const blocked = skills.filter(s => s.status !== "ready");
 

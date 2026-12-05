@@ -1,6 +1,8 @@
 ---
 name: extract-molecules
 description: Write a LAMMPS atom_style full data file holding only the molecules chosen by molecule id, with atom ids 1..N molecule by molecule, molecule ids 1..K in the order chosen, their bonds, angles, dihedrals, impropers and velocities remapped, every other section kept; checked against LAMMPS's own extraction. Use when the user says extract chains, keep only molecules 2,3,6, pull 5 chains out of the bulk system, drop the solvent and keep the polymer, make a polymer-only data file, take a subset of a LAMMPS data file, or needs contiguous atom ids per chain for Colvars atomNumbersRange.
+metadata:
+  optional: lammps
 ---
 
 # extract-molecules

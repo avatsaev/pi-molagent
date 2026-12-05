@@ -1,6 +1,8 @@
 ---
 name: gaussian-tddft-analysis
 description: Read finished Gaussian TDDFT/TDA logs - excited states (eV, nm, oscillator strengths, orbital transitions), simulated UV-Vis spectra and plots, comparisons of several logs (functional, basis, solvent), transition dipoles and rotatory strengths, optimized excited-state and adiabatic excitation energies. Use when the user says analyze my TDDFT, plot the UV-Vis spectrum, lambda max, S1 energy, oscillator strength, HOMO-LUMO character of S1, compare B3LYP vs wB97XD excited states, gas vs solvent absorption, S1-T1 gap, adiabatic or 0-0 energy, or ECD. Not for writing TD inputs (use gaussian-tddft).
+metadata:
+  optional: matplotlib
 ---
 
 # gaussian-tddft-analysis

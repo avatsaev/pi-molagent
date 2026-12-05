@@ -8,7 +8,7 @@ export interface ToolState {
   via?: string[]; need?: Array<[string, string]>; user_pack?: string;
 }
 export interface SkillState {
-  name: string; field: string; pack: string; requires: string[];
+  name: string; field: string; pack: string; requires: string[]; optional?: string[];
   state: "ready" | "blocked"; waiting_for: string[]; unknown: string[];
 }
 export interface StatusFile {
@@ -17,7 +17,7 @@ export interface StatusFile {
   tools: Array<{
     id: string; name: string; licence: string; state: ToolStateName; path: string | null; module: string | null;
     version: string | null; source: string | null; checked: string | null;
-    needed_by: Array<{ skill: string; loaded: boolean; via?: string }>;
+    needed_by: Array<{ skill: string; loaded: boolean; via?: string; optional?: true }>;
     fix: { config: string | null; guide: string };
     kind: string; note: string; version_checked: string | null;
   }>;

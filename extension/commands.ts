@@ -22,6 +22,7 @@ import { probeEnvironment } from "./env-check.js";
 import type { PreflightResult } from "./preflight.js";
 import { listSkills } from "../lib/skills_view.mjs";
 import { keyHelp, neededBy } from "../lib/status.mjs";
+import { checkUserTools, userPacks } from "../lib/tools.mjs";
 import { isAvoided } from "../lib/partitions.mjs";
 import { updateNotes } from "../lib/updates.mjs";
 import type { ProfileState } from "./onboarding.js";
@@ -79,10 +80,22 @@ export function programEntries(probe: EnvironmentProbe, userCfg: Record<string, 
   const on = isLoadedIn(loaded);
   const out: Array<{ tool: EnvironmentProbe["tools"][number]; skills: string[]; unset: string[]; keys: string[] }> = [];
   for (const t of probe.tools ?? []) {
-    const skills = probe.skills.filter(s => on(s.skill) && s.missing.includes(t.id)).map(s => s.skill);
+    const skills = probe.skills.filter(s => (on(s.skill) || s.user_pack) && s.missing.includes(t.id)).map(s => s.skill);
     if (!skills.length) continue;
     const keys = toolKeys(t);
     out.push({ tool: t, skills, keys, unset: keys.filter(k => !isConfigured(userCfg, k)) });
+  }
+  return out;
+}
+
+/** The programs only one mode of a loaded skill needs (metadata optional) that are missing or broken here. */
+export function optionalEntries(probe: EnvironmentProbe, loaded: string[] | null) {
+  const on = isLoadedIn(loaded);
+  const out: Array<{ tool: EnvironmentProbe["tools"][number]; skills: string[] }> = [];
+  for (const t of probe.tools ?? []) {
+    if (t.state !== "missing" && t.state !== "broken") continue;
+    const skills = probe.skills.filter(s => (on(s.skill) || s.user_pack) && (s.optional ?? []).includes(t.id) && !(s.requires ?? []).includes(t.id)).map(s => s.skill);
+    if (skills.length) out.push({ tool: t, skills });
   }
   return out;
 }
@@ -93,8 +106,8 @@ function toolKeys(t: EnvironmentProbe["tools"][number]): string[] {
   return t.fix.config ? [t.fix.config, ...all.filter(k => k !== t.fix.config)] : all;
 }
 const KEY_HELP = new Map<string, Record<string, string>>();
-function loadKeyHelp(pkgRoot: string) {
-  try { for (const [guide, keys] of Object.entries(keyHelp(pkgRoot))) KEY_HELP.set(guide, keys); } catch { /* no tools/ */ }
+function loadKeyHelp(pkgRoot: string, agentDir: string | null = null) {
+  try { for (const [guide, keys] of Object.entries(keyHelp(pkgRoot, agentDir))) KEY_HELP.set(guide, keys); } catch { /* no tools/ */ }
 }
 
 export function renderDoctorReport(
@@ -108,7 +121,7 @@ export function renderDoctorReport(
   src: ConfigSources | null = null,
 ): string {
   const lines: string[] = [];
-  loadKeyHelp(pkgRoot);
+  loadKeyHelp(pkgRoot, agentDir);
   const loaded     = work?.loaded ?? null;
   const applicable = REQUIRED_KEYS.filter(k => !k.when || k.when(cfg));
   const missing    = applicable.filter(k => !isConfigured(userCfg, k.key));
@@ -204,8 +217,39 @@ export function renderDoctorReport(
     const on = isLoadedIn(loaded);
     for (const s of notReady) {
       const what = s.missing.map(id => `${id} (${tools.get(id)?.state ?? "unknown"})`).join(", ");
-      lines.push(`- \`${s.skill}\`${on(s.skill) ? "" : " (not loaded)"} — waits for ${what}`);
+      lines.push(`- \`${s.skill}\`${on(s.skill) || s.user_pack ? "" : " (not loaded)"} — waits for ${what}`);
     }
+    lines.push("");
+  }
+
+  // the programs only one mode of a loaded skill needs (metadata optional), missing or broken here: never blocking
+  const optional = optionalEntries(probe, loaded);
+  if (optional.length > 0) {
+    lines.push("## Optional programs not found");
+    lines.push("");
+    lines.push("Only some modes of these skills start them; the skills are ready, and those modes stop until the program is set.");
+    for (const o of optional) {
+      const t = o.tool;
+      lines.push(`- \`${t.id}\` ${t.name} is ${t.state}${t.note ? `: ${t.note}` : ""} — optional for ${o.skills.join(", ")}; ` +
+                 `config key ${t.fix.config ? `\`${t.fix.config}\`` : "none"}, guide \`${t.fix.guide}\``);
+    }
+    lines.push("");
+  }
+
+  // the user's own packs (<agent folder>/molagent/packs, made by tool-pack): what is there, and what is wrong
+  let packs: ReturnType<typeof userPacks> = [];
+  let packProblems: string[] = [];
+  try { packs = userPacks(agentDir); packProblems = packs.length ? checkUserTools(pkgRoot, agentDir) : []; }
+  catch (e: any) { packProblems = [`the user's packs could not be read (${e?.message ?? e})`]; }
+  if (packs.length > 0) {
+    lines.push("## Your own packs");
+    lines.push("");
+    for (const up of packs) {
+      const ids = (probe.tools ?? []).filter(t => t.user_pack === `${up.field}/${up.pack}`).map(t => `${t.id} (${t.state})`);
+      const sk = probe.skills.filter(s => s.user_pack === `${up.field}/${up.pack}`).map(s => `${s.skill} (${s.status})`);
+      lines.push(`- \`${up.field}/${up.pack}\` (\`${up.dir}\`) — programs: ${ids.join(", ") || "none"}; skills: ${sk.join(", ") || "none"}`);
+    }
+    for (const m of packProblems) lines.push(`- ${m}`);
     lines.push("");
   }
 
@@ -263,11 +307,12 @@ export function renderDoctorReport(
   lines.push("| Program | State | Path or module | Version | Source | Needed by |");
   lines.push("|---------|-------|----------------|---------|--------|-----------|");
   const on = isLoadedIn(loaded);
-  const needs = neededBy(probe.skills.map(s => ({ name: s.skill, requires: s.requires ?? [] })) as any, probe.tools ?? []);
+  const needs = neededBy(probe.skills.map(s => ({ name: s.skill, requires: s.requires ?? [], optional: s.optional ?? [] })) as any, probe.tools ?? []);
+  const mine = new Set(probe.skills.filter(s => s.user_pack).map(s => s.skill));
   for (const t of probe.tools ?? []) {
     const mark  = t.state === "found" ? "✅" : t.state === "missing" || t.state === "broken" ? "❌" : "·";
     const where = t.path ? `\`${t.path}\`` : t.module ? `module \`${t.module}\`` : "—";
-    const need  = (needs[t.id] ?? []).map(n => `${n.skill}${n.via ? ` (via ${n.via})` : ""}${on(n.skill) ? "" : " (not loaded)"}`);
+    const need  = (needs[t.id] ?? []).map(n => `${n.skill}${n.via ? ` (via ${n.via})` : ""}${(n as any).optional ? " (optional)" : ""}${on(n.skill) || mine.has(n.skill) ? "" : " (not loaded)"}`);
     lines.push(`| \`${t.id}\` ${t.name} | ${mark} ${t.state}${t.note ? ` — ${t.note}` : ""} | ${where} | ${t.version ?? "—"} | ${t.source ?? "—"} | ${need.join(", ") || "—"} |`);
   }
   lines.push("");
@@ -522,7 +567,7 @@ export function registerCommands(
         ctx.ui.notify("Effective config not available — reload session.", "error");
         return;
       }
-      loadKeyHelp(pkgRoot);
+      loadKeyHelp(pkgRoot, agentDir);
       const programKeys = programEntries(state.probe, state.userConfig ?? {}, state.loaded ?? null).flatMap(p => p.keys);
       const lines = renderValueSources(state.cfg, { files: state.files ?? [], sources: state.sources },
                                        [...REQUIRED_KEYS.filter(k => !k.when || k.when(state.cfg)).map(k => k.key), ...programKeys]);

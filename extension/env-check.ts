@@ -30,6 +30,10 @@ export interface SkillReadiness {
   field: string;
   pack: string;
   requires: string[];
+  /** The tool ids only one mode of it needs (metadata optional): never blocking. */
+  optional: string[];
+  /** "<field>/<pack>" for a skill of the user's own packs (<agent folder>/molagent/packs). */
+  user_pack?: string;
 }
 
 export interface EnvironmentProbe {
@@ -58,13 +62,13 @@ export async function probeEnvironment(
   cfg: MolagentConfig,
   pkgRoot: string,
   env: NodeJS.ProcessEnv = process.env,
-  agentDir: string | null = null,   // with it, an own version's requires line (<agent folder>/skills/<name>)
+  agentDir: string | null = null,   // with it, an own version's requires line and the user's own packs
 ): Promise<EnvironmentProbe> {
   // The programs each skill needs are the tool ids of `requires` under `metadata` in its SKILL.md frontmatter
   // (scanSkills); each id is a tools/<id>.md. A program the skills start only inside their batch jobs is
   // "configured" or "unchecked" on a login node and blocks nothing; only "missing" and "broken" block.
   let tools: ToolInfo[] = [];
-  try { tools = await toolStates(pkgRoot, cfg ?? {}, { env }); } catch { /* no tools/: every skill without requires */ }
+  try { tools = await toolStates(pkgRoot, cfg ?? {}, { env, agentDir }); } catch { /* no tools/: every skill without requires */ }
   let skillsError: string | undefined;
   let skillsProblems: string[] = [];
   let skills: SkillReadiness[] = [];
@@ -72,10 +76,11 @@ export async function probeEnvironment(
     const scan = scanSkills(pkgRoot, agentDir);
     skillsProblems = [...scan.problems];
     const states = skillStates(scan.skills, tools);
-    skills = states.map(s => ({
+    skills = states.map((s, i) => ({
       skill: s.name, status: s.state === "ready" ? "ready" : "blocked", missing: s.waiting_for,
       resolved: s.requires.filter(id => !s.waiting_for.includes(id) && !s.unknown.includes(id)),
-      field: s.field, pack: s.pack, requires: s.requires,
+      field: s.field, pack: s.pack, requires: s.requires, optional: s.optional,
+      ...(scan.skills[i].user_pack ? { user_pack: scan.skills[i].user_pack } : {}),
     }));
     for (const s of states) {
       for (const id of s.unknown) skillsProblems.push(`${s.name} requires ${id}, which has no tools/${id}.md; not checked`);

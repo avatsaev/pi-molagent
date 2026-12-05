@@ -1,6 +1,8 @@
 ---
 name: gaussian-structure-check
 description: Check one structure before a Gaussian input is written - a Gaussian input, xyz, pdb, mol, sdf or mol2 file, or a SMILES - for connectivity, fragments, overlapping and isolated atoms, coordination and valence, charge, multiplicity and parity, with a PASS, WARNING or REVIEW_REQUIRED status. Use when the user says check this structure, validate my geometry, is this molecule OK for Gaussian, how many fragments, check charge and multiplicity, check connectivity, does my xyz look right, or before gaussian-input-builder and any Gaussian workflow. Not for rings and side chains (use structure-analyze).
+metadata:
+  optional: rdkit
 ---
 
 # gaussian-structure-check

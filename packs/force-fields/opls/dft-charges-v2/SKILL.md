@@ -1,6 +1,8 @@
 ---
 name: dft-charges-v2
 description: Hirshfeld-CM5 atomic charges from a Gaussian optimisation (default M06-2X/6-31G(d), gas phase), written into the molecule's mol2 and into its force field (forcefield-opls's final.lmp and final.mol2); for a polymer repeat unit, interior, head and tail charge sets in a sidecar that charges a chain of any length. Use when the user says DFT charges, CM5 charges, Hirshfeld charges, M06-2X charges, charges for my monomer, charges for a polymer, replace the LigParGen charges, put DFT charges into the force field, or mol2 with charges. Not for the force field itself (use forcefield-opls).
+metadata:
+  optional: gaussian
 ---
 
 # dft-charges-v2

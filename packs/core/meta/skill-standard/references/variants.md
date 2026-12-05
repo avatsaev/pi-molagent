@@ -39,6 +39,32 @@ node $MOLAGENT_PKG_ROOT/lib/user_skills.mjs mine <name> --from <work_dir>/packs/
 | `STATE=NO_SKILL NAME=… PACKAGE=…` (exit 3) | the package ships no skill of that name: a new skill of the user is copied as it is to `<agent folder>/skills/<name>/` |
 | `ERROR: …` (exit 1) | show the message to the user; nothing was made |
 
+## A new skill's name, and a skill of the user's own pack (step 6)
+
+A new skill takes no name of a shipped skill; a change of a shipped skill is an own version (make it mine, step 13). Check the name first:
+
+```bash
+node $MOLAGENT_SKILLS/tool-pack/scripts/tool_pack.mjs name <name>
+```
+
+| printed | next action |
+|---|---|
+| `STATE=FREE NAME=…` | go on with step 6 |
+| `STATE=SHIPPED NAME=…` (exit 4) | a shipped skill has this name: ask whether to change that skill (make it mine) or to take another name |
+| `STATE=TAKEN NAME=…` (exit 5) | `<agent folder>/skills/<name>/` exists: ask for another name |
+| `STATE=BAD_NAME NAME=…` (exit 2) | lowercase letters, digits and single hyphens, at most 64 characters: ask for another name |
+
+A skill of the user's own pack (tool-pack's pack of a program no pack covers) is written into `<agent folder>/skills/<name>/` in the form of the standard, its scripts calling the core skills' scripts for the steps they own, checked by step 8, then put into the pack:
+
+```bash
+node $MOLAGENT_SKILLS/tool-pack/scripts/tool_pack.mjs add-skill --pack <field>/<pack> --name <name> --task "<task>"
+```
+
+| printed | next action |
+|---|---|
+| `STATE=ADDED NAME=… PACK=…` | the pack's `pack.json` and its entry skill name the skill: tell the user to run `/reload` |
+| `STATE=NO_PACK`, `STATE=NO_SKILL` (exit 3) or `STATE=BAD_SKILL` (exit 1) | the pack or the skill is not there, or the skill fails the check of step 8: fix it, run the command again |
+
 ## The installed package moved since step 3 (step 13)
 
 Put the change on top of the installed package's branch. Then test the new base for a new baseline: run step 4 with `<test_dir>/runs/base` in place of `<work_dir>`, remove that copy, run steps 8 to 10 again, then step 13.

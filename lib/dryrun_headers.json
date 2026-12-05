@@ -10,6 +10,7 @@
     "extract-molecules": { "not": "scripts/extract.py writes the header of its check job while it runs" },
     "structure-convert": { "not": "scripts/convert.py writes the header of its job while it runs" },
     "gaussian-scan": { "not": "its step 11 submits through lib/molagent_runner.py, which has no command line" },
+    "tool-pack": { "not": "scripts/tool_pack.mjs submits init's check job (lib/checkjob.mjs jobScript) only after the user's yes, with the account, partition and qos of molagent.json" },
     "skill-standard": { "none": "its checker reads #SBATCH lines in other skills; it submits no job" },
     "rules-standard": { "none": "its references name #SBATCH lines; it submits no job" },
     "plot-standards": { "none": "its references name #SBATCH lines; it submits no job" }

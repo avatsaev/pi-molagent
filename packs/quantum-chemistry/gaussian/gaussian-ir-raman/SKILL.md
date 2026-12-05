@@ -1,6 +1,8 @@
 ---
 name: gaussian-ir-raman
 description: Build IR and Raman stick data, a broadened IR spectrum, a mode-by-mode IR/Raman activity table and a PNG plot from a finished Gaussian frequency log, with an optional frequency scaling factor. Use when the user says IR spectrum, infrared spectrum, Raman spectrum, Raman activities, vibrational modes, which modes are IR active, which modes are Raman active, stick spectrum, broadened spectrum, peak width, HWHM, FWHM, Lorentzian or Gaussian broadening, frequency scaling factor, scaled frequencies, or plot the IR from this Gaussian log.
+metadata:
+  optional: matplotlib
 ---
 
 # gaussian-ir-raman
