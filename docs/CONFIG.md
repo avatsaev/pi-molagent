@@ -1,42 +1,82 @@
-# molagent — Configuration Reference
+# molagent — Configuration reference
 
-Configuration lives in `molagent.json` files, which **layer together** (not
-first-found-wins). Run `/molagent:init` to create a starter file with
-auto-discovered paths. Run `/molagent:doctor` to see the effective config and
-validate it.
+molagent's settings live in `molagent.json` files. `/molagent:init` writes them for you
+([`INSTALL.md`](INSTALL.md)); `/molagent:doctor` checks them; `/molagent:config` shows every value in effect with the
+file it comes from.
 
-## Layered configuration
+The agent folder is pi's own folder: `$PI_CODING_AGENT_DIR`, else `~/.pi/agent`.
 
-Layers merge from lowest to highest priority:
+## The layers
 
-| Layer | Location | Written by |
-|-------|----------|------------|
-| 1. Package | Built-in defaults | molagent package |
-| 2. User | `$MOLAGENT_CONFIG` (when set), else `~/.pi/agent/molagent.json` | `/molagent:init` or you |
-| 3. Project | `.pi/molagent.json`, then `molagent.json`, then `.molagent.json` (all in cwd, lowest first) | `/molagent:init --project` or you |
+Every file found is read, and the values merge from the lowest layer to the highest:
 
-**Merge rules:**
-- Objects merge (deeper layers add to or override keys in lower layers)
-- Lists replace (a list in a higher layer replaces the entire list from lower layers)
-- `null` replaces with null (use to unset a lower layer's value)
-- Each value carries its source (layer and file) — see `/molagent:config show` or `/molagent:doctor`
+| Layer | File | Written by |
+|-------|------|------------|
+| 1. package | the defaults in `extension/config.ts` | the package |
+| 2. user (your file) | `$MOLAGENT_CONFIG` when it is set, else `<agent folder>/molagent.json` | `/molagent:init`, `/molagent:onboarding`, `molagent_config_write`, "Stop asking" of the question after a skill's work, you |
+| 3. project | in the folder pi starts in: `.pi/molagent.json`, then `molagent.json`, then `.molagent.json` | `/molagent:init --project`, you |
 
-**Special keys (user-only, ignored in project files):**
-- `profile` — work profile selection
-- `sharing` — problem log export settings
-- `feedback` — question-after-work setting
+- Objects merge key by key; a higher layer's value wins.
+- A list, or any other value, replaces the lower one whole.
+- `null` replaces the lower value with null.
+- A file that does not parse is skipped with a warning; the others still load. A folder with more than one project
+  file gets a warning too: all of them are read, the later winning.
+- An unknown key is named at the session start, with the keys that section accepts.
+- `~` at the start of a value, and `$HOME`, are expanded. Other `$VARIABLES` are left as they are (for example
+  `/tmp/$SLURM_JOB_ID`, which the job expands).
 
-**When `$MOLAGENT_CONFIG` is set:**
-- It names the user's config file (must be an absolute path)
-- If the file is missing, a warning is shown and there is no user layer
-- Project files still layer on top of it
+Keep everyday settings in your file. A project file is for a deliberate difference in one folder, such as another
+account or partition.
 
-**Prefer the user file for everyday settings** and use project files only for
-deliberate per-project overrides (e.g., a different account or partition).
+### Keys read from your file only
 
-The package's built-in defaults contain **no site-specific values**
-(no `ligpargen.*` paths, no account, no partition) — `/molagent:doctor` shows
-"NOT CONFIGURED" for unset keys that loaded skills need.
+`profile`, `sharing` and `feedback` are read from your file only. In a project file they are ignored, with a warning.
+
+### `$MOLAGENT_CONFIG`
+
+`$MOLAGENT_CONFIG` names your file for this run, in place of `<agent folder>/molagent.json`. Everything that writes
+your file writes that one. A project's files still layer on top of it. When the file it names does not exist, the
+session start says so and this run has no user file.
+
+### The package's defaults
+
+The defaults hold no site's values: no account, no partition, no fallback partitions, no longest job time and no
+LAMMPS module. A key a loaded skill needs and no file sets is listed by `/molagent:doctor` with how to find its value,
+and reads "NOT CONFIGURED" in the model's context, so the model asks instead of guessing.
+
+---
+
+## The tool `molagent_config_write`
+
+The model never edits `molagent.json`. When you have confirmed a value (for example an open item of
+`/molagent:init`), the model writes it with the tool `molagent_config_write`. The tool:
+
+- writes only your file, and only a key the schema below knows (with the `binaries.<id>` keys of your own packs);
+  it refuses a key with a segment `__proto__`, `prototype` or `constructor`;
+- needs a dialog: without one it writes nothing and the model tells you the key and value to set;
+- shows the change in molagent's own confirm dialog, in molagent's words, and writes only after your yes there.
+
+The confirm dialog shows, in this order:
+
+| Line | When | Says |
+|------|------|------|
+| `GUARD:` | the key controls a guard | what the change does to it: turns it OFF, makes it WEAKER, makes it stricter, turns it on, or changes it; with the old and the new value |
+| `RUN:` | a `binaries.*` key, `runner.slurm.submitter` or a `cluster.preflight.*_cmd` key | that molagent will run this value as a program or command |
+| `RUN:` | a `*_module` key | that molagent will load this module (`module load <value>`) |
+| `File:` | always | your file, and that a dated copy goes to `<agent folder>/molagent/backups/` first |
+| `Key:` | always | the key and what it means |
+| `In effect now:` | always | the value now, and the file or default it comes from |
+| `New value:` | always | the value to write |
+| a project line | a project file sets the key | that the project's value stays in effect in this folder, and what changes everywhere else |
+| the last line | always | that the model asked for this change, and that its question and the answer it reports are kept in `init.json` |
+
+The guards it names: G5, the login-node budget (`cluster.login_node_*`); G3 and G3b, the checks before a submission
+(`cluster.scheduler`, `runner.mode`, `cluster.preflight.*`, `cluster.accounts`); G3c, the partitions never to use
+(`runner.slurm.avoid_partitions`).
+
+After the write, `<agent folder>/molagent/init.json` records the key with the model's question and the answer it
+reports. A write that would make the config load with a new warning is undone, and the file is put back as it was.
+The new value is used after `/reload`.
 
 ---
 
@@ -44,135 +84,140 @@ The package's built-in defaults contain **no site-specific values**
 
 ### `profile`
 
-Filters which skills are loaded. User-only key (ignored in project files).
+Which skills load, from `/molagent:onboarding`. Your file only.
 
-| Key | Default | Values |
-|-----|---------|--------|
-| `work` | `[]` (everything) | Array of field IDs: `"molecular-dynamics"`, `"quantum-chemistry"`, `"coarse-grained"`, `"ml-potentials"`, or `[]` for everything |
+| Key | Value |
+|-----|-------|
+| `work` | the ids of the work choices in `catalog.json`: `molecular-dynamics`, `quantum-chemistry`, `coarse-grained`, `ml-potentials`, `other`, `everything` |
+| `other` | the words typed for `other` |
+| `date` | the day of the answers, YYYY-MM-DD |
 
-**Example:**
+No `profile`, or `everything`: every skill loads. Otherwise the fields Core and "Building and analysing structures"
+load, and the fields of each choice (`catalog.json`).
+
 ```jsonc
-{
-  "profile": { "work": ["molecular-dynamics"] }  // loads only molecular-dynamics skills
-}
+{ "profile": { "work": ["molecular-dynamics"] } }
 ```
 
 ### `sharing`
 
-Controls what gets included when exporting the problem log. User-only key (ignored in project files).
+Your file only. All `false` by default.
 
-| Key | Default | Values |
-|-----|---------|--------|
-| `feedback` | `false` | Whether to include `worked.md` (successful skill runs) in exports |
+| Key | Meaning |
+|-----|---------|
+| `profile` | the onboarding answers may be shared with the MolAgent team (nothing is sent yet) |
+| `feedback` | `skill-feedback export` also writes the `worked.md` lines (the times a skill did what you needed) |
+| `skills`, `records` | kept by `/molagent:onboarding`; nothing reads them yet |
 
 ### `feedback`
 
-Controls the question asked after each skill's work. User-only key (ignored in project files).
+Your file only.
 
-| Key | Default | Values |
-|-----|---------|--------|
-| `ask` | `"ask"` | `"ask"`: pi asks "Did this do what you needed?" after each successful skill run. `"skip"`: never ask |
+| Key | Default | Meaning |
+|-----|---------|---------|
+| `ask` | `true` | ask "Did <skill> do what you needed?" after a skill's work; "Stop asking" sets it to `false` |
 
-The question is asked once per skill per session, only in terminal or RPC mode (not JSON mode), never while another dialog is open or a watched job is pending. Times out after 5 minutes (defaults to Skip). Records worked runs in `<agent folder>/molagent/feedback/<skill>/worked.md`.
+The question comes when a script of a skill reaches a result (a job's result counts when the job ends), once per
+skill in a session, only in pi's terminal or the MolAgent app, and never while another dialog is open or a job of a
+skill is still waiting. Each dialog waits 5 minutes, then counts as Skip. Yes writes a line in
+`<log>/<skill>/worked.md`; No opens a problem in `<log>/<skill>/open/`. The log `<log>` is
+`$MOLAGENT_FEEDBACK_DIR` when it is set, else `<agent folder>/molagent/feedback`.
 
 ### `binaries`
 
-Paths to external executables. Omit any key to fall back to PATH lookup. User tool packs (via `tool-pack` skill) can add `binaries.<id>` and `binaries.<id>_module` keys dynamically.
+Programs. A key left out falls back to the default, or to PATH.
 
-| Key | Default | Required for |
-|-----|---------|--------------|
-| `vmd` | PATH lookup | `forcefield-opls` (topology, VMD convert steps) |
-| `lammps` | `lmp_mpi` | `lammps-run`, `dihedral-fit-pipeline` (required); `solvent-pack` (optional: only with `--conformers`), `extract-molecules` (optional: energy check), `forcefield-opls` (optional: energy check) |
-| `lammps_module` | — | SLURM `module load` statement in job scripts. Unset: lammps is taken from PATH |
-| `lammps_fallback` | — | Fallback binary when module load fails |
-| `gaussian` | `g16` | `dft-charges-v2` (optional), `dihedral-fit-pipeline` (optional), `gaussian-scan` (optional) |
-| `gaussian_module` | — | Module providing Gaussian (e.g. `gaussian/g16`), rendered into job scripts |
-| `gaussian_root` | — | Gaussian install root (GAUSS_EXEDIR). Derived from the binary path when unset |
-| `vasp` | — | VASP executable (e.g. `vasp_std`) |
-| `vasp_module` | — | Module providing VASP. Site-specific: licensed builds are usually private group modules |
-| `apptainer` | `apptainer` | `forcefield-opls` |
-| `python` | `python3` | Rendered into SLURM scripts |
-| `xtune` | — | The xtune script of `gaussian-tuned-omega` |
+| Key | Default | Meaning |
+|-----|---------|---------|
+| `vmd` | — | VMD (`forcefield-opls`) |
+| `lammps` | `lmp_mpi` | the LAMMPS program |
+| `lammps_module` | — | the module that provides LAMMPS (`module load <this>`); unset: LAMMPS is taken from PATH |
+| `lammps_fallback` | — | a LAMMPS program, by its absolute path, to fall back on |
+| `gaussian` | `g16` | the Gaussian program |
+| `gaussian_module` | — | the module that provides Gaussian |
+| `gaussian_root` | — | the Gaussian install folder (GAUSS_EXEDIR); unset: derived from the program |
+| `vasp`, `vasp_module` | — | VASP and its module; no shipped skill reads them today |
+| `apptainer` | `apptainer` | the container runtime of LigParGen |
+| `python` | `python3` | the Python of molagent's job scripts; the Python packages (NumPy, pandas, Matplotlib) are looked for in it |
+| `xtune` | — | the xtune script of `gaussian-tuned-omega` |
+| `<id>`, `<id>_<word>` | — | a program of your own pack (`tool-pack`): its path or command, or its module |
+
+Which skill needs which program: the table "External programs" of [`README.md`](../README.md).
 
 ### `ligpargen`
 
-LigParGen + BOSS configuration.  
-Required by: `forcefield-opls`.
+LigParGen and BOSS, for `forcefield-opls`. It runs LigParGen in a batch job inside the Apptainer container, so
+`container`, `boss_dir`, `src_dir` and `conda_python` must all be set.
 
-Two install routes are first-class — the `container` key selects between them:
-
-- **Apptainer container** (HPC sites): set `container` to the `.sif` image and
-  `boss_dir` / `src_dir` to the host directories that get bind-mounted in.
-- **Native conda env** (cluster `$HOME` or local workstation): leave
-  `container` empty (`""`) or omit it. molagent then uses `conda_python`
-  directly with `boss_dir` / `src_dir` pointing at the native install tree.
-
-Paths may be anywhere on disk — cluster scratch, `$HOME`, or `/opt` on a
-laptop. `docs/INSTALL.md` §LigParGen documents both routes end-to-end.
-
-| Key | Default | Description |
-|-----|---------|-------------|
-| `container` | — | Apptainer `.sif` image path. **Leave empty for the native (no-apptainer) flow.** |
-| `boss_dir` | — | BOSS install directory. Container route: host bind-mount target. Native route: install root on the local filesystem. |
-| `src_dir` | — | Patched LigParGen source tree. Same dual role as `boss_dir`. |
-| `conda_python` | — | Absolute path to conda env Python binary. Required when `container` is empty; used as the in-container interpreter when `container` is set. |
-| `conda_profile` | — | `conda.sh` profile path (sourced before activation in the native flow). |
-| `conda_env` | `ligpargen` | Conda environment name |
-| `charge_model` | `CM1A-LBCC` | LigParGen `-cgen` flag |
-| `default_formats` | `["lammps"]` | Output formats |
+| Key | Default | Meaning |
+|-----|---------|---------|
+| `container` | — | the Apptainer `.sif` image |
+| `boss_dir` | — | the BOSS folder, bound into the container |
+| `src_dir` | — | the LigParGen source folder, bound into the container |
+| `conda_python` | — | the Python of the LigParGen conda environment |
+| `conda_profile` | — | the `conda.sh` of that conda; with `conda_env`, RDKit and Open Babel are found through it |
+| `conda_env` | `ligpargen` | the conda environment's name |
+| `charge_model` | `CM1A-LBCC` | LigParGen's charge model |
+| `default_formats` | `["lammps"]` | no shipped skill reads it today |
 
 ### `runner`
 
-Controls how SLURM jobs are submitted or whether they run locally.
+Where and how jobs run.
 
-| Key | Default | Values |
-|-----|---------|--------|
-| `mode` | `slurm` | `"slurm"` \| `"local"` \| `"dry-run"` |
+| Key | Default | Meaning |
+|-----|---------|---------|
+| `mode` | `slurm` | `slurm`: batch jobs; `local`: on this machine; `dry-run`: print the submit command and run nothing |
 
-#### `runner.slurm`
+`runner.slurm`:
 
-| Key | Default | Description |
-|-----|---------|-------------|
-| `account` | — | SLURM account (`#SBATCH --account`). `/molagent:init` discovers this |
-| `default_partition` | — | Primary partition. **Unset: skills that need it stop and name this key**. Init discovers this |
-| `qos` | — | QOS string. Unset: the job names none and the scheduler's default applies |
-| `fallback_partitions` | — | In order. Reported by the preflight when the primary partition is full; never auto-selected |
-| `avoid_partitions` | — | Array of partition names molagent must never send a job to. Guard G3c blocks submissions that name any of these |
-| `submitter` | `sbatch` | sbatch binary or wrapper script |
-| `max_walltime_h` | — | Hard cap (hours); unset: no cap. Init measures this from the partition's limits |
-| `request_walltime_h` | `220` | Walltime written into job scripts when a skill does not specify one |
+| Key | Default | Meaning |
+|-----|---------|---------|
+| `account` | — | the account (`--account`); it pays for the jobs |
+| `default_partition` | — | the partition of a job when a skill names none; unset: the job names none and the scheduler's default applies, or the skill stops and names this key |
+| `qos` | — | the quality of service (`--qos`); unset: the job names none |
+| `avoid_partitions` | — | partitions molagent never sends a job to; a submission that names one is blocked (guard G3c) |
+| `fallback_partitions` | — | named by the check before a submission when the partition is full; never chosen by molagent |
+| `submitter` | `sbatch` | the program that submits a job script (`sbatch`, or a wrapper of your site) |
+| `max_walltime_h` | — | the longest a job may run, in hours; unset: no cap. Init measures it from the partition you chose |
+| `request_walltime_h` | `220` | the hours a job asks for when a skill does not say |
 
-#### `runner.local`
+A time in hours may have a fraction: `0.5` is `00:30:00` in a job script.
 
-| Key | Default | Description |
-|-----|---------|-------------|
-| `ntasks` | `min(os.cpus(), 8)` | CPU cores for `mpirun -np`. `/molagent:init` writes the auto-detected value; capped at 8 to avoid pinning every workstation core. Set explicitly to override. |
-| `mpirun` | `mpirun` | MPI launcher binary |
+`runner.local`:
+
+| Key | Default | Meaning |
+|-----|---------|---------|
+| `ntasks` | `4` | the cores a run on this machine may use (`mpirun -np`); init measures your share of this machine |
+| `mpirun` | `mpirun` | the MPI launcher |
 
 ### `cluster`
 
-Cluster identity, scheduler type, and RULE #0 enforcement policy. `/molagent:init` measures many of these values automatically.
+What the site is. Init measures the scheduler, the cluster's name, your accounts and the login-node budget.
 
-| Key | Default | Description |
-|-----|---------|-------------|
-| `name` | `unknown` | Free-form label shown in status bar. Init measures this from SLURM's ClusterName |
-| `scheduler` | `slurm` | `"slurm"` or `"none"` (no batch scheduler; `runner.mode` must be `"local"`) |
-| `accounts` | — | Array of account objects with `name`, `partitions`, `qos` (per-partition QOS map), and `role` (primary/backup/personal). Init measures this from `sacctmgr` |
-| `partitions` | — | Object mapping partition names to partition objects with `cpu_limit`, `gpu_limit`, `max_walltime_h`, `requires_qos`, and `notes` |
-| `preflight` | — | Preflight check commands: `allocation_cmd`, `limits_cmd`, `queue_cmd`, `tight_headroom_fraction` |
-| `login_node_compute_policy` | `auto` | `"auto"`: the login-node budget G5 (see below) \| `"off"`: disabled. `"warn"` and `"strict"` are old names for `"auto"`; nothing asks the user any more |
-| `login_node_cpu_seconds` | `60` | CPU seconds one process may use on the login node; then it is stopped and the agent submits it to SLURM. Init measures this from cgroup limits |
-| `login_node_reserve_mb` | `300` | Free memory (MB) kept for the pi sessions; below it python/compute commands go to SLURM. Init measures this from cgroup limits |
-| `login_node_max_busy_python` | `2` | Busy python processes of the user at which new python commands go to SLURM. Init measures this from cgroup limits |
-| `login_node_python_stdlib_only` | `true` | Informational; used in doctor report |
-| `scratch_dir` | `/tmp/$SLURM_JOB_ID` | `GAUSS_SCRDIR` and temporary directories |
-| `module_load_cmd` | `module load` | Rendered into job scripts |
-| `extra_modules` | — | Modules loaded before the tool module in every generated job, e.g. `["intel", "contrib"]` |
-| `extra_ld_library_path` | — | Prepended to `LD_LIBRARY_PATH` in generated jobs, for site libraries a tool build links against (e.g. HDF5) |
+| Key | Default | Meaning |
+|-----|---------|---------|
+| `name` | `unknown` | the cluster's name |
+| `scheduler` | `slurm` | `slurm`, or `none` (no scheduler: `runner.mode` must then be `local`, and guard G5 is off) |
+| `accounts` | — | your accounts: each `name`, and optional `partitions`, `qos` (a qos per partition) and `role` (`primary`, `backup`, `personal`) |
+| `partitions` | — | per partition: `cpu_limit`, `gpu_limit`, `max_walltime_h`, `requires_qos` (`runner.slurm.qos` must then be set), `notes` |
+| `preflight` | — | the check before the first submission of a session: `allocation_cmd`, `limits_cmd`, `queue_cmd` (`{account}` and `{user}` are filled in; `null`: the site has no such command) and `tight_headroom_fraction` (default `0.10`) |
+| `login_node_compute_policy` | `auto` | `auto`: the login-node budget (guard G5) is on; `off`: it is off. `warn` and `strict` are read as `auto` |
+| `login_node_cpu_seconds` | `60` | the CPU seconds one process may use on the login node; then it is stopped and the model submits the work as a job |
+| `login_node_reserve_mb` | `300` | the free memory (MB) kept for your pi sessions; below it, python and compute commands go to a job |
+| `login_node_max_busy_python` | `2` | at this many busy python processes of yours, new python commands go to a job |
+| `login_node_python_stdlib_only` | `true` | `plot-standards` reads it to choose where its figures are built |
+| `scratch_dir` | `/tmp/$SLURM_JOB_ID` | the scratch folder of jobs (`GAUSS_SCRDIR` for Gaussian) |
+| `module_load_cmd` | `module load` | how a job script loads a module |
+| `extra_modules` | — | modules loaded before the program's module in each job, such as `["<module>"]` |
+| `extra_ld_library_path` | — | put in front of `LD_LIBRARY_PATH` in jobs; no shipped skill reads it today |
+
+The session start checks these together: `runner.slurm.default_partition` must be in `cluster.partitions` (when that
+is set), in the account's `partitions`, and not in `runner.slurm.avoid_partitions`; `runner.slurm.account` must be in
+`cluster.accounts` (when that is set); a partition with `requires_qos` needs `runner.slurm.qos`.
 
 ### `lammps_defaults`
 
-OPLS-AA force-field defaults written verbatim into generated LAMMPS input files.
+The OPLS-AA styles `lammps-run` writes into its LAMMPS decks.
 
 | Key | Default |
 |-----|---------|
@@ -187,54 +232,61 @@ OPLS-AA force-field defaults written verbatim into generated LAMMPS input files.
 
 ### `skills`
 
-Skill-specific knobs. All optional; built-in defaults are listed.
-
-#### `skills.solvent_pack`
-
-| Key | Default |
-|-----|---------|
-| `default_min_dist` | `2.0` Å |
-| `default_dispersion_k` | `2` |
-| `bond_warn_threshold` | `2.5` Å |
-
-#### `skills.merge_data`
-
-| Key | Default |
-|-----|---------|
-| `default_overlap_cutoff` | `3.0` Å |
-
-#### `skills.polymer_csp`
-
-| Key | Default | Description |
-|-----|---------|-------------|
-| `default_partition` | — | Partition for the long CSP stages (VASP, dedupe, recall, GIWAXS). Falls back to `runner.slurm.default_partition` |
-
-#### `skills.dihedral_fit_pipeline`
-
-| Key | Default |
-|-----|---------|
-| `default_partition` | `high_priority` |
-| `outlier_mad_factor` | `5.0` |
-| `outlier_min_kcal` | `1.0` kcal/mol |
-
-#### `skills.dft_charges`
-
-| Key | Default |
-|-----|---------|
-| `method` | `M06-2X` |
-| `basis` | `6-31G**` |
-| `pop` | `Hirshfeld` |
+The schema accepts `skills.solvent_pack` (`default_min_dist` 2.0, `default_dispersion_k` 2, `bond_warn_threshold`
+2.5), `skills.merge_data` (`default_overlap_cutoff` 3.0), `skills.polymer_csp.default_partition`,
+`skills.dihedral_fit_pipeline` (`default_partition`, `outlier_mad_factor` 5.0, `outlier_min_kcal` 1.0) and
+`skills.dft_charges` (`method` M06-2X, `basis` 6-31G\*\*, `pop` Hirshfeld). No shipped skill reads them today.
 
 ---
 
-## Environment variables (set by the extension)
+## Example
 
-These are written at `session_start` and consumed by skill scripts.
-Do not set them manually in normal use.
+```jsonc
+{
+  "profile": { "work": ["molecular-dynamics"] },
+  "binaries": { "lammps_module": "<lammps module>", "vmd": "/path/to/vmd" },
+  "ligpargen": { "container": "/path/to/boss.sif", "boss_dir": "/path/to/boss",
+                 "src_dir": "/path/to/ligpargen", "conda_python": "/path/to/envs/ligpargen/bin/python" },
+  "runner": { "mode": "slurm",
+              "slurm": { "account": "my-account", "default_partition": "standard", "avoid_partitions": [] } },
+  "cluster": { "name": "my-cluster", "scheduler": "slurm" }
+}
+```
 
-| Variable | Value |
-|----------|-------|
-| `MOLAGENT_EFFECTIVE_CONFIG` | Path to the merged config JSON tempfile |
-| `MOLAGENT_PKG_ROOT` | Absolute path to the package root |
-| `MOLAGENT_PROFILE` | *(user-set)* Profile key for `examples/about.<key>.md` |
-| `MOLAGENT_CONFIG` | *(user-set)* Override config file path |
+`examples/molagent.json.example` lists every key; `examples/molagent.local-desktop.json` is a file for a machine
+without a scheduler.
+
+---
+
+## Environment variables
+
+| Variable | Set by | Meaning |
+|----------|--------|---------|
+| `PI_CODING_AGENT_DIR` | you (pi's own) | the agent folder; default `~/.pi/agent` |
+| `MOLAGENT_CONFIG` | you | your file, in place of `<agent folder>/molagent.json` |
+| `MOLAGENT_FEEDBACK_DIR` | you | the problem log's folder, in place of `<agent folder>/molagent/feedback` |
+| `MOLAGENT_EFFECTIVE_CONFIG` | the extension, at each session start | the merged config, as a JSON file the skills' scripts read |
+| `MOLAGENT_PKG_ROOT` | the extension | the package's folder |
+| `MOLAGENT_SKILLS` | the extension | a folder with one link per skill (`$MOLAGENT_SKILLS/<name>`), your own versions in place of the shipped ones |
+
+---
+
+## What molagent keeps in the agent folder
+
+The main paths:
+
+| Path | Holds |
+|------|-------|
+| `molagent.json` | your settings |
+| `skills/<name>/` | your own versions of shipped skills, and the skills of your own packs (pi loads this folder itself) |
+| `molagent/init.json` | where each value init or `molagent_config_write` wrote came from, and your last answers |
+| `molagent/site/` | the job scripts and site documents init reads |
+| `molagent/backups/` | the dated copies of your file before each write, and what `/molagent:update` moved away |
+| `molagent/checks/` | the last check job of the programs |
+| `molagent/status.json` | the state of each program and skill, written at each session start |
+| `molagent/state.json` | the package version last seen, for the first session after an update |
+| `molagent/feedback/` | your problem log (unless `$MOLAGENT_FEEDBACK_DIR` is set) |
+| `molagent/bases/<name>/` | the shipped skill each own version was made from, for a merge |
+| `molagent/merges/` | merges with conflicts, for you to read |
+| `molagent/packs/<field>/<pack>/` | your own packs |
+| `molagent/active-skills/` | the skill view `$MOLAGENT_SKILLS` points to (`active-skills-<hash>` for a package installed outside the agent folder) |

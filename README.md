@@ -2,220 +2,178 @@
 
 **OPLS-AA / LAMMPS / Gaussian molecular simulation skills for the [pi coding agent](https://github.com/earendil-works/pi-mono).**
 
-molagent bundles **33 skills** organized by work profile:
+molagent is a pi package: 33 skills and a pi extension. A skill is a folder with a `SKILL.md`, which tells the model
+how to do one task, and the scripts that do it. The extension loads the skills of your kind of work, sets up your
+machine with `/molagent:init`, puts the rules (`AGENTS.md`) and your site's settings into every session, and guards
+the login node and the job submissions.
 
-- **Molecular dynamics** (12 skills) — OPLS-AA parameterization, polymer building,
-  LAMMPS data preparation, solvent packing, DFT charge / dihedral refinement.
-- **Quantum chemistry** (16 skills) — full DFT / TDDFT input-builder and
-  output-analyzer lifecycle; see [`docs/QUANTUM.md`](docs/QUANTUM.md).
-- **Core** (5 skills) — skill management, plotting standards, structure analysis.
-
-> **Private package.** Not published to npm. Install via git.
+> **Private package.** Not published to npm. Install it with git.
 
 ---
 
 ## Quick start
 
-### One-liner (recommended)
-
 ```bash
 curl -fsSL https://molagent.avatsaev.com/install.sh | bash
 ```
 
-This installs pi, the pi-molagent extension, and three companion extensions
-(`pi-web-access`, `@juicesharp/rpiv-ask-user-question`, `pi-powerline-footer`).
-The script is idempotent — re-run it any time. Source:
-[`site/install.sh`](site/install.sh).
-
-> **Heads up.** The script tries HTTPS first then falls back to SSH. Since
-> `pi-molagent` is currently a private repo, you need either an HTTPS git
-> credential helper (e.g. `gh auth login`) or a registered GitHub SSH key on
-> the machine. Override with `MOLAGENT_AUTH=https|ssh|auto`.
-
-### Manual install
+or by hand:
 
 ```bash
-# 1. Install pi itself
 npm install -g @earendil-works/pi-coding-agent
-
-# 2. Install from GitHub (HTTPS — no SSH key required)
-pi install git:github.com/avatsaev/pi-molagent
-#   or via SSH:
-pi install git:git@github.com:avatsaev/pi-molagent
-#   project-local install (`.pi/git/` under cwd) — add `-l`:
-pi install -l git:github.com/avatsaev/pi-molagent
-
-# 3. Create config (run inside pi)
-/molagent:init
-
-# 4. Verify
-/molagent:doctor
+pi install git:github.com/avatsaev/pi-molagent        # SSH: pi install git:git@github.com:avatsaev/pi-molagent
 ```
 
-> Pi installs the package's skills automatically. The package includes a
-> shipped `AGENTS.md` file at the root with operational rules that pi loads
-> automatically as part of the extension.
+Then, inside pi:
+
+```
+/molagent:onboarding     choose your kinds of work: only their skills load
+/molagent:init           measure this machine, find your programs, write molagent.json after your yes
+/molagent:doctor         what is set, what is missing, and how to find it
+```
+
+Step by step: [`docs/INSTALL.md`](docs/INSTALL.md). Every setting: [`docs/CONFIG.md`](docs/CONFIG.md).
 
 ---
 
 ## Skills
 
-### OPLS-AA / LAMMPS workflow
+The skills live in `packs/<field>/<pack>/<skill>/`. A field is a kind of work. Core and "Building and analysing
+structures" always load; the other fields load when your work profile names them (`/molagent:onboarding`). With no
+profile, every skill loads.
 
-| Skill | Purpose |
-|-------|---------|
-| `structure-analyze` | Mol2 / PDB structure analysis, ring detection, atom typing |
-| `polymer-builder` | Build oligomers and polymer chains from monomer mol2 |
-| `forcefield-opls` | OPLS-AA force field of a molecule or polymer chain via LigParGen + BOSS, as a LAMMPS data file |
-| `solvent-pack` | Pack solvent boxes with Packmol + LAMMPS equilibration |
-| `merge-data` | Merge multiple LAMMPS data files into one |
-| `wrap-unwrap` | Wrap / unwrap LAMMPS trajectories across PBC |
-| `extract-molecules` | Extract and renumber molecules from bulk LAMMPS data |
-| `dft-charges` | DFT charge derivation (Gaussian g16, Hirshfeld / RESP) |
-| `dihedral-fit-pipeline` | OPLS-AA dihedral fitting: DFT scan → LAMMPS coefficients |
-| `plot-standards` | Publication-quality matplotlib figure standards |
-| `find-skills` | List and describe available molagent skills |
+| Field | Skills |
+|-------|--------|
+| Core (always) | `skill-standard` (make or change a skill), `skill-feedback` (your problem log), `rules-standard` (add or check a rule), `tool-pack` (your own pack for a program molagent does not cover), `plot-standards` (figures) |
+| Building and analysing structures (always) | `structure-analyze`, `structure-convert`, `polymer-builder`, `wrap-unwrap` |
+| Molecular dynamics | `lammps` (the entry skill: which LAMMPS skill does what), `lammps-run`, `solvent-pack`, `merge-data`, `extract-molecules` |
+| Force fields | `forcefield-opls` (OPLS-AA through LigParGen and BOSS), `dft-charges-v2`, `dihedral-fit-pipeline` |
+| Quantum chemistry | `gaussian` (the entry skill) and 15 `gaussian-*` skills that write Gaussian inputs and read Gaussian logs: [`docs/QUANTUM.md`](docs/QUANTUM.md) |
 
-### Quantum (Gaussian) workflow
+The work choice "Molecular dynamics" loads the fields Molecular dynamics and Force fields; "Quantum chemistry" loads
+Quantum chemistry (`catalog.json`). The choices "Coarse-grained" and "Machine-learned potentials" have no skills yet.
 
-Full reference: [`docs/QUANTUM.md`](docs/QUANTUM.md). Skills build / parse
-Gaussian files; **the user runs `g16` separately** (typically via SLURM — see
-[`steering/knowledge/gaussian.md`](steering/knowledge/gaussian.md)).
+---
 
-| Skill | Step | Purpose |
-|-------|------|---------|
-| `gaussian-structure-check`  | 1   | Pre-flight: SMILES / xyz / pdb / mol / mol2 / sdf / gjf → connectivity, fragments, charge/multiplicity |
-| `gaussian-input-builder`    | 2   | Generic `.com` writer with functional / basis / solvent / dispersion DB validation |
-| `gaussian-sp`               | 2-0 | Single-point energy `.com` |
-| `gaussian-freq`             | 2-1 | Frequency / thermochemistry `.com` (optional `Opt`) |
-| `gaussian-fix-imag`         | 2-2 | Repair imaginary normal modes (iterative) |
-| `gaussian-tuned-omega`      | 2-3 | ω-tuning for range-separated DFT (ωB97X-D, LC-ωPBE) |
-| `gaussian-tddft`            | 2-4 | TDDFT / TDA excited-state `.com` |
-| `gaussian-deltae`           | 2-5 | ΔE / binding / interaction / counterpoise (BSSE) inputs |
-| `gaussian-scan`             | 2-6 | PES scans (relaxed / rigid / external / GIC / auto-GIC) |
-| `gaussian-adiabatic-ip-ea`  | 2-7, 4-5 | Adiabatic IP / EA: cation and anion Opt inputs from the neutral log, then IP_ad / EA_ad |
-| `gaussian-parse-output`     | 4-0 | Generic `.log` parser (status, energies, geometry, freqs, HOMO/LUMO, charges) |
-| `gaussian-ir-raman`         | 4-1 | IR / Raman spectrum + Lorentzian/Gaussian broadening + scaling factors |
-| `gaussian-tddft-analysis`   | 4-2 | UV-vis + MO contributions + multi-calc comparison |
-| `gaussian-deltae-analysis`  | 4-3 | Assemble final ΔE / binding from multiple `.log`s |
-| `gaussian-scan-analysis`    | 4-4 | Energy vs scan coordinate; minima and maxima |
+## Commands
 
-`context7-mcp` is intentionally **not** bundled — install the MCP server separately if desired.
+| Command | What it does |
+|---------|--------------|
+| `/molagent:onboarding` | Asks the kinds of work you do and writes `profile` into your file; the session reloads with their skills |
+| `/molagent:init` | Measures this machine, reads your job scripts, finds the programs the loaded skills need, asks only what it could not find, shows the changes and writes them after your yes, with a dated backup |
+| `/molagent:init --project` | The same for this folder's `.pi/molagent.json`: only the answers that differ from your file |
+| `/molagent:doctor` | A checklist of what is missing, with how to find each value; then the programs, the skills and every value with its source |
+| `/molagent:config` | Every value in effect, with the file it comes from (`/molagent:config edit`: the files that are read) |
+| `/molagent:test <skill>` | Checks that a skill is ready and that its `SKILL.md` and `scripts/` are there; for `forcefield-opls`, a dry run of its job on ethanol, nothing submitted |
+| `/molagent:update` | After a package update: your own versions of changed skills (keep, take the new one, merge), links that point to old paths, the one move of the problem log |
+
+The commands that ask (onboarding, init, update) need a dialog: pi's terminal or the MolAgent app.
 
 ---
 
 ## Configuration
 
-Configuration lives in `molagent.json` files, which layer together:
-1. Package defaults (built-in)
-2. User config (`~/.pi/agent/molagent.json` or `$MOLAGENT_CONFIG`)
-3. Project config (`.pi/molagent.json`, `molagent.json`, or `.molagent.json` in cwd)
+Settings live in `molagent.json` files. They layer, a higher one winning key by key: the package's defaults, then
+your file (`<agent folder>/molagent.json`, or the file `$MOLAGENT_CONFIG` names), then a project's file
+(`.pi/molagent.json` in the folder pi starts in). The agent folder is pi's: `$PI_CODING_AGENT_DIR`, else
+`~/.pi/agent`. `profile`, `sharing` and `feedback` are read from your file only. The model does not edit these
+files: it writes a value you confirmed through the tool `molagent_config_write`, which shows the change in molagent's
+own dialog first. Details: [`docs/CONFIG.md`](docs/CONFIG.md).
 
-Objects merge, lists replace. Each value carries its source for diagnostics.
+---
 
-Run `/molagent:init` to create a starter file with auto-discovered paths — it
-asks only what could not be found. Run `/molagent:doctor` for a checklist of
-unset keys.
+## Your own versions and your own packs
 
-Key sections:
+- **Make it mine.** To change a shipped skill for yourself only, ask for the change: the skill `skill-standard` makes
+  it and can deliver it as your own version, a copy in `<agent folder>/skills/<name>/` with a `.molagent-base.json`
+  that names the package commit it was made from. After `/reload`, pi loads yours in place of the shipped one. When a
+  package update changes the shipped skill, `/molagent:update` asks once: keep yours, take the new one, or merge the
+  new changes into yours. An own version pi cannot load (its frontmatter does not parse, or has no description) is
+  named at each session start, and the shipped one is used.
+- **Your own pack.** For a program molagent does not cover, the skill `tool-pack` finds it, checks that it starts
+  where your jobs run, and writes a pack, after your yes at each step: `<agent folder>/molagent/packs/<field>/<pack>/`
+  with its `tools/<id>.md` and `pack.json`, an entry skill in `<agent folder>/skills/<id>/`, and the config key
+  `binaries.<id>`. A package update never writes there. A new skill never takes a shipped skill's name: a change of a
+  shipped skill is an own version (make it mine).
 
-```jsonc
-{
-  "profile":         { "work": ["molecular-dynamics"] },  // filter skills by work profile
-  "binaries":        { "vmd": "...", "lammps": "lmp_mpi", "gaussian": "g16" },
-  "ligpargen":       { "container": "...", "boss_dir": "...", "src_dir": "..." },
-  "runner":          { "mode": "slurm", "slurm": { "account": "...", "avoid_partitions": [] } },
-  "cluster":         { "name": "my-cluster", "scheduler": "slurm" },
-  "lammps_defaults": { "pair_style": "lj/cut/coul/long 12.0", ... },
-  "feedback":        { "ask": "ask" }  // ask after each skill's work
-}
+---
+
+## After a skill's work: the question and the problem log
+
+When a script of a skill reaches a result, pi asks "Did <skill> do what you needed?" (Yes, No, Skip, Stop asking),
+once per skill in a session. Yes keeps a line in the skill's `worked.md`; No opens a problem with your words, which
+the model completes with your next message; no answer in 5 minutes counts as Skip. Stop asking sets `feedback.ask`
+to `false` in your file.
+
+Your problem log is `<agent folder>/molagent/feedback/<skill>/`, or the folder `$MOLAGENT_FEEDBACK_DIR` names. The
+skill `skill-feedback` keeps it: open problems in `open/`, closed ones in `done/`. At the first session after an
+update, molagent closes the problems the update fixed.
+
+---
+
+## Updating
+
+```bash
+pi update --extensions
 ```
 
-See [`docs/CONFIG.md`](docs/CONFIG.md) for the full schema reference.
+The first session after an update says in one message what changed for you: the problems the update closed, config
+keys renamed in your file (with a backup), what is new in `CHANGELOG.md`, and links in the agent folder to paths the
+package no longer has. What needs your answer waits for `/molagent:update`.
 
 ---
 
-## Slash commands
+## The login-node guard (RULE #0)
 
-| Command | Description |
-|---------|-------------|
-| `/molagent:init` | Measure this machine, discover programs, write `molagent.json` after a yes |
-| `/molagent:doctor` | Environment & skill readiness report with checklist |
-| `/molagent:update` | After a package update: handle own skill versions (keep/take/merge), broken links |
-| `/molagent:config` | Show / open effective config |
-| `/molagent:test <skill>` | Run a smoke test for one skill |
-
----
-
-## RULE #0 — Login-node budget
-
-The extension guards the login node with a `tool_call` hook (G5,
-`extension/loginguard.ts`) on every bash and bg_start command. It decides on
-its own and never waits for an answer:
+On a login node, the extension judges every bash and bg_start command (guard G5). It decides on its own and never
+waits for an answer:
 
 | Command | What happens |
 |---------|--------------|
-| python or a compute program sent to the background, `xargs -P`, `parallel` | blocked; the agent submits it to SLURM |
-| python / compute while memory is short or 2 busy python processes run | blocked; the agent submits it to SLURM |
-| anything else | runs inside a budget: 60 s CPU per process, `nice 10`, killed first if memory runs out |
+| python or a compute program sent to the background, `xargs -P`, `parallel` | blocked; the model submits it as a batch job |
+| python or compute while free memory is below `cluster.login_node_reserve_mb`, or while `cluster.login_node_max_busy_python` busy python processes run | blocked; the model submits it as a batch job |
+| anything else | runs inside a budget: `cluster.login_node_cpu_seconds` of CPU per process, low priority, killed first if memory runs out |
 
-Set `cluster.login_node_compute_policy` to `"off"` to disable it; the budget
-numbers are `cluster.login_node_cpu_seconds`, `login_node_reserve_mb` and
-`login_node_max_busy_python` in `molagent.json`. It is off inside a SLURM job.
-
---------|----------|
-| `warn` (default) | Confirm prompt before allowing heavy Python |
-| `strict` | Hard block — command is rejected |
-| `off` | Guard disabled |
-
-Set via `cluster.login_node_compute_policy` in `molagent.json`.
+G5 is off when `cluster.login_node_compute_policy` is `"off"`, when `cluster.scheduler` is `"none"`, and inside a
+batch job. The other guards cannot be turned off; one of them (G3c) blocks a submission that names a partition of
+`runner.slurm.avoid_partitions`.
 
 ---
 
-## Docs
+## External programs
 
-- [`docs/INSTALL.md`](docs/INSTALL.md) — Installation and configuration guide
-- [`docs/CONFIG.md`](docs/CONFIG.md) — Full config schema reference with layered config system
-- [`docs/QUANTUM.md`](docs/QUANTUM.md) — Gaussian skillset catalogue (16 skills, pipeline diagram, usage examples)
+molagent ships no scientific program. `/molagent:init` finds them; `tools/<id>.md` says how to find, check and
+install each one, and installing is always your step.
+
+| Program | Config key | Needed by | Needed only by some modes of |
+|---------|------------|-----------|------------------------------|
+| LigParGen and BOSS, in an Apptainer container | `ligpargen.*`, `binaries.apptainer` | `forcefield-opls` | |
+| VMD | `binaries.vmd` | `forcefield-opls` | |
+| RDKit | `ligpargen.conda_env`, `ligpargen.conda_profile` | `forcefield-opls` | `gaussian-structure-check` |
+| LAMMPS | `binaries.lammps`, `binaries.lammps_module` | `lammps-run`, `dihedral-fit-pipeline` | `solvent-pack`, `extract-molecules` |
+| Gaussian 16 | `binaries.gaussian`, `binaries.gaussian_module` | | `dft-charges-v2`, `dihedral-fit-pipeline` |
+| Open Babel | `ligpargen.conda_env`, `ligpargen.conda_profile` | | `structure-convert` |
+| NumPy | the Python of `binaries.python` | `plot-standards`, `solvent-pack`, `dihedral-fit-pipeline` | |
+| pandas | the Python of `binaries.python` | `plot-standards` | |
+| Matplotlib | the Python of `binaries.python` | `plot-standards`, `dihedral-fit-pipeline` | `gaussian-ir-raman`, `gaussian-tddft-analysis`, `gaussian-scan-analysis` |
+| git | none | `skill-standard` | |
 
 ---
 
-## Architecture
+## Layout
 
 ```
 pi-molagent/
-├── extension/          TypeScript extension (config, env-check, commands, init, updates)
-├── packs/              Skill packs organized by work profile (core, molecular-dynamics, quantum-chemistry, ...)
-│   ├── core/meta/      Core management skills (skill-standard, skill-feedback, rules-standard, tool-pack)
-│   └── */              Work-profile-specific skill packs
-├── lib/                Shared Python + JS helpers (init, updates, status, tools, probe, config, runner, ...)
-├── tools/              Program reference files (lammps.md, gaussian.md, rdkit.md, ...)
-├── catalog.json        Skill catalog with work profiles
-├── AGENTS.md           Operational rules (shipped, loaded automatically)
-├── examples/           molagent.json examples
-├── test/               Acceptance tests and fixtures
-└── docs/               INSTALL, CONFIG, QUANTUM
+├── extension/     the pi extension: config, commands, init, updates, guards, the question after a skill's work
+├── lib/           shared helpers (Node and Python) of the extension and the skills
+├── packs/         the skills: packs/<field>/<pack>/<skill>/
+├── tools/         one file per outside program: its config keys, how to find, check and install it
+├── catalog.json   the fields and the work choices of /molagent:onboarding
+├── AGENTS.md      the rules, put into every session by the extension
+├── examples/      example molagent.json files
+├── docs/          INSTALL, CONFIG, QUANTUM
+└── test/          the package tests
 ```
-
-Skills can be customized: use the core skill `skill-standard` to edit a shipped
-skill ("make it mine" creates your own version), or `tool-pack` to add a tool
-and entry skill of your own.
-
----
-
-## External dependencies
-
-Not shipped. Configure paths in `molagent.json`:
-
-| Dependency | Config key | Skills |
-|------------|------------|--------|
-| VMD 1.9.4+ TopoTools | `binaries.vmd` | `forcefield-opls` |
-| LigParGen 2.1 source | `ligpargen.src_dir` | `forcefield-opls` |
-| BOSS 5.1 | `ligpargen.boss_dir` | `forcefield-opls` |
-| BOSS apptainer image | `ligpargen.container` | `forcefield-opls` |
-| LAMMPS | `binaries.lammps` | `solvent-pack`, `dihedral-fit-pipeline`, `lammps-run`, `forcefield-opls` |
-| Gaussian g16 | `binaries.gaussian` | `dft-charges`, `dihedral-fit-pipeline` |
-| SLURM | *(auto-detected)* | all compute skills |
 
 ---
 

@@ -1,8 +1,8 @@
-# molagent — Installation Guide
+# molagent — Installation and setup
 
 ## Prerequisites
 
-molagent is a pi coding agent package. You need pi installed first:
+molagent is a package of the pi coding agent, which needs Node.js and npm:
 
 ```bash
 npm install -g @earendil-works/pi-coding-agent
@@ -10,326 +10,216 @@ npm install -g @earendil-works/pi-coding-agent
 
 ## Install molagent
 
-### One-liner (recommended)
+### One-liner
 
 ```bash
 curl -fsSL https://molagent.avatsaev.com/install.sh | bash
 ```
 
-What it does:
+What it does ([`site/install.sh`](../site/install.sh)):
 
-1. Verifies Node.js ≥ 18 and npm are on PATH (does **not** auto-install Node).
-2. Installs the pi coding agent globally via npm (skipped if already present).
-3. Installs the molagent ecosystem of pi extensions, skipping any already
-   registered with `pi list`:
+1. Checks that Node.js 18 or newer and npm are on PATH. It does not install Node.
+2. Installs pi globally with npm, unless pi is on PATH already.
+3. Installs these pi packages, each unless `pi list` shows it already:
    - `npm:pi-web-access`
    - `npm:@juicesharp/rpiv-ask-user-question`
    - `npm:pi-powerline-footer`
-   - `git:github.com/avatsaev/pi-molagent` (with SSH fallback)
+   - `git:github.com/avatsaev/pi-molagent`
 
-Safe to re-run; every step is idempotent. No sudo. No PATH edits.
+It is safe to run again. It uses no sudo and changes no PATH.
 
-**Private repo note.** Until `avatsaev/pi-molagent` is made public, `git clone`
-needs GitHub authentication on the install machine. The script tries HTTPS
-first and falls back to SSH if HTTPS clone fails. You need at least one of:
-
-- An HTTPS git credential helper (`gh auth login`, or a `~/.git-credentials`
-  entry, or a `GITHUB_TOKEN` consumed by your helper), OR
-- A GitHub SSH key on this machine — verify with `ssh -T git@github.com`.
-
-Environment-variable knobs (export before piping into bash):
+`avatsaev/pi-molagent` is a private repository, so the clone needs GitHub access on this machine: an HTTPS credential
+helper (for example `gh auth login`) or a GitHub SSH key (check with `ssh -T git@github.com`). The script tries HTTPS
+first, then SSH.
 
 | Variable | Default | Meaning |
 |----------|---------|---------|
-| `MOLAGENT_AUTH` | `auto` | `auto` → HTTPS then SSH. Force one with `https` or `ssh`. |
-| `MOLAGENT_REF` | — | git ref / tag / commit to pin pi-molagent to. |
-| `MOLAGENT_LOCAL` | — | Set to `1` to install into `./.pi/` instead of `~/.pi/`. |
-
-Example — force SSH and pin to a tag, project-local:
+| `MOLAGENT_AUTH` | `auto` | `auto`: HTTPS, then SSH. `https` or `ssh`: only that one |
+| `MOLAGENT_REF` | — | the git tag, branch or commit of pi-molagent to install |
+| `MOLAGENT_LOCAL` | — | `1`: install into `./.pi/` (`pi install -l`) instead of your agent folder |
 
 ```bash
-curl -fsSL https://molagent.avatsaev.com/install.sh \
-  | MOLAGENT_AUTH=ssh MOLAGENT_REF=v0.1.0 MOLAGENT_LOCAL=1 bash
+curl -fsSL https://molagent.avatsaev.com/install.sh | MOLAGENT_AUTH=ssh MOLAGENT_REF=<tag> bash
 ```
 
-If you'd rather see the script before running it:
+To read the script first: `curl -fsSL https://molagent.avatsaev.com/install.sh -o install.sh`, then `less install.sh`
+and `bash install.sh`.
+
+### By hand
 
 ```bash
-curl -fsSL https://molagent.avatsaev.com/install.sh -o install.sh
-less install.sh
-bash install.sh
+pi install git:github.com/avatsaev/pi-molagent             # HTTPS
+pi install git:git@github.com:avatsaev/pi-molagent         # SSH
+pi install git:github.com/avatsaev/pi-molagent@<tag>       # one tag or commit
+pi install -l git:github.com/avatsaev/pi-molagent          # this project only: .pi/settings.json
+pi install /path/to/pi-molagent                            # a local copy
 ```
 
-### Manual install — from GitHub
-
-Canonical repository: <https://github.com/avatsaev/pi-molagent>
-
-```bash
-# HTTPS (no SSH key required) — recommended
-pi install git:github.com/avatsaev/pi-molagent
-
-# SSH (if you have a GitHub SSH key configured)
-pi install git:git@github.com:avatsaev/pi-molagent
-
-# Pin to a tag or commit
-pi install git:github.com/avatsaev/pi-molagent@v0.1.0
-```
-
-### Project-local install (recommended for shared HPC projects)
-
-```bash
-pi install -l git:github.com/avatsaev/pi-molagent
-```
-
-This writes to `.pi/settings.json` in the current directory.  
-Teammates who run pi from the same directory will automatically get the package.
-
-### Local path install (development / testing)
-
-```bash
-pi install /path/to/pi-molagent
-# or from the parent directory:
-pi install ./pi-molagent
-```
+With `-l`, pi writes the package into the project's `.pi/settings.json`, so whoever starts pi in that folder gets it.
 
 ---
 
-## Configure molagent — the automated path
+## Set up molagent
 
-Run `/molagent:init` inside pi. It discovers your environment and asks only what
-it could not find:
+The agent folder is pi's own folder: `$PI_CODING_AGENT_DIR`, else `~/.pi/agent`. molagent keeps your settings in
+`<agent folder>/molagent.json` (your file) and its own files in `<agent folder>/molagent/`.
 
-```bash
-/molagent:init
+### 1. Your kind of work: `/molagent:onboarding`
+
+It asks what kinds of work you do (one at a time, then Done): Molecular dynamics, Quantum chemistry, Coarse-grained,
+Machine-learned potentials, Something else (you type a few words) or Everything. Then it asks whether these answers
+may be shared with the MolAgent team (No is the default; nothing is sent yet). It writes `profile` and `sharing` into
+your file, with a dated backup, and the session reloads. Only the skills of your work load, plus Core and "Building
+and analysing structures", which always load. Until you run it, every skill loads, and each session start reminds
+you of it.
+
+### 2. Your machine: `/molagent:init`
+
+Init measures, reads and finds first, asks only what it could not settle, and writes nothing before your yes. Press
+Escape at any question to stop: nothing is written.
+
+| Step | What init does |
+|------|----------------|
+| 1 of 4, this machine | `lib/probe.py` reads the scheduler, your accounts and partitions, their qos and time limits, and the login node's limits |
+| 2 of 4, your job scripts | It asks where the job scripts that worked for you are: only the site folder; also a folder or a documentation link you type; or also a search of your home folder (at most 4 folders deep, the first 4 KB of each file, files up to 256 KB, hidden folders and the agent folder skipped; only files with `#SBATCH` or `#PBS` lines are read). It reads the account, partition, qos, time, module lines and how each program starts. It only reads. |
+| 3 of 4, the programs | The state of each program the loaded skills need (found, configured, unchecked, missing, broken), and the places found for it |
+| the questions | Only what was not found or is a real choice (below); the program questions come after the check |
+| the check of the programs | On a SLURM login node, after your yes: one job of 1 core and 5 minutes at most on a compute node checks each program where your jobs run, and init waits up to 3 minutes for it. On a machine where the jobs run here, the same checks run here, without a question. |
+| 4 of 4, the changes | The values found, then what is added, changed and kept, each with its source; then "Write these changes to <file>?" |
+
+After your yes, init copies the file as it was to `<agent folder>/molagent/backups/`, writes only the changed keys,
+and records where each value came from in `<agent folder>/molagent/init.json`. On SLURM it then tries the settings it
+wrote with `sbatch --test-only`: the job headers only, so no job is made, and a refusal names the key to change.
+Last comes a summary, and the session reloads to use the new settings.
+
+#### The questions
+
+A value your file already has, and that is still valid, is kept without a question. A value init can choose by its
+rules (the only one found, the one most of your job scripts use, or the scheduler's default) is written without a
+question and shown in the summary. A question comes only when nothing decides between several candidates, or when
+your file's value is no longer valid (the reason is in the question).
+
+| Question | Asked when | Writes |
+|----------|------------|--------|
+| the account (it pays for the jobs) | several accounts and none chosen by your file, your job scripts or your default account | `runner.slurm.account` |
+| the partitions never to use | the site has two or more partitions; pick one at a time, then Done ("None that I know of" is first) | `runner.slurm.avoid_partitions` |
+| the partition (the queue a job waits in) | several usable partitions and none chosen by your file, your job scripts or the scheduler's default | `runner.slurm.default_partition` |
+| the qos (quality of service: a job's priority and limits) | the partition needs one and none was found, or your file's is not allowed | `runner.slurm.qos` |
+| the hours a job asks for | neither your job scripts nor the partition give a time | `runner.slurm.request_walltime_h` |
+| the cores of runs on this machine | no scheduler, and your file's value is not a whole number of 1 or more | `runner.local.ntasks` |
+| the check job on a compute node | a SLURM login node, once the settings passed `sbatch --test-only`; "No" is first | nothing |
+| set the missing programs now or later | two or more programs the loaded skills need were not found; "Later" is first | nothing |
+| each program | it was not found (when two or more were not found, only after "Now"), or it was found in two or more places | its keys in `tools/<id>.md` |
+
+The account, partition, qos, hours and cores questions start with the option "I don't know: decide for me". Its text
+says what it does: keep the value your file has, write the value found (the one most of your job scripts use, or the
+scheduler's default), leave the key unset (`/molagent:doctor` then names it), or, when your file's value is no longer
+valid and nothing was found, write nothing and leave your file's value as it is. It never makes a value up. The other
+options are the values found (account, partition, qos), "Type another", and "Leave unset" or "Leave as it is". A
+typed time must be a number of hours above 0.
+
+A program question offers the places found, a path or module name to type, "Not installed here" (remembered in
+`init.json`), or "Leave unset". With "Later", the programs not found are not asked; the summary and
+`/molagent:doctor` name each with its config key and guide. A program that only some modes of a skill start is
+asked only after "Now".
+
+#### The summary
+
+The last message says which file was saved and where its backup is, the values "found and used unless you change
+them", the skills ready and those waiting with the program each waits for, and the open items. It ends with where
+your settings and your site folder are.
+
+Open items are what init cannot settle itself: the site documents and links (rules, limits), job-script lines it
+could not read, and a program you left unset although two or more places were found. After the summary they go to
+the model, which asks you about each one; a value you confirm is written through `molagent_config_write`
+([`CONFIG.md`](CONFIG.md)), a rule through the skill `rules-standard`.
+
+#### The site folder
+
+`<agent folder>/molagent/site/` is read at every init. Put there the job scripts that worked for you on this machine
+(any file name) and your site's documents about jobs (rules, limits, example job headers). Init reads the scheduler
+lines, the module lines and the line that starts each program; nothing there is changed or sent anywhere.
+
+#### Your file or a project's
+
+```
+/molagent:init              your file, <agent folder>/molagent.json (or $MOLAGENT_CONFIG); --global is the same
+/molagent:init --project    this folder's .pi/molagent.json
 ```
 
-**What it does:**
+Use your file for everyday settings: it applies in every folder. `--project` writes only the answers that differ
+from your file, and what was measured for one of them (such as the longest time of the partition you chose); it never writes
+the facts of the machine. Init still asks the account and the partition there when several are found.
 
-1. **Probes the machine:** scheduler type, accounts, partitions, qos, login-node limits, available programs
-2. **Scans job scripts** (with your permission): learns patterns from scripts in your home folder
-3. **Checks programs on compute nodes** (when available): submits a 5-minute check job to verify programs work there
-4. **Asks only what's needed:**
-   - Account, partition, qos (when multiple exist or you have access to multiple)
-   - Time limit (when job scripts don't all use the same value)
-   - Programs not found automatically (offers "I don't know: decide for me")
-5. **Shows the changes** with their sources before writing
-6. **Writes minimal config** — only changed values, with dated backups
-7. **Dry-runs job headers** with `sbatch --test-only` to validate settings
+### 3. Check: `/molagent:doctor`
 
-If some programs couldn't be set up automatically (site documents, conflicting paths), the model is asked to help after init completes.
+The report starts with what to do: each key still unset that the loaded skills need, with how to find its value, and
+each program a loaded skill waits for, with its config key and guide (`tools/<id>.md`). It also shows the skills left
+out, your own versions that pi does not load, the skills waiting and for what, the optional programs not found, your
+own packs, every value with the file it comes from, the work profile, the programs with their state, path or module
+and version, and each skill's readiness.
 
-**Then verify:**
+### 4. Try a skill: `/molagent:test forcefield-opls`
 
-```bash
-/molagent:doctor
-```
+It runs the job script of `forcefield-opls` on ethanol in dry-run mode: it reads every `ligpargen.*` key, renders
+the job's scheduler lines and the container command, and stops before anything is submitted. For another skill,
+`/molagent:test <skill>` checks that it is ready and that its `SKILL.md` and `scripts/` are there.
 
-Doctor shows the effective config (which layer each value comes from), skill readiness, and a checklist of any unset keys that loaded skills need.
+### A machine without a scheduler
 
-**Test with a real skill:**
-
-```bash
-/molagent:test forcefield-opls
-```
-
-This runs the full parameterization pipeline in dry-run mode on ethanol — resolves paths, renders job scripts, then stops before submission.
-
-### Choosing global or per-project
-
-```bash
-/molagent:init              # ~/.pi/agent/molagent.json — applies from every directory
-/molagent:init --project    # <cwd>/.pi/molagent.json — this project only
-```
-
-**Use the user file (without `--project`) for everyday settings.** It applies everywhere.
-
-**Use `--project` only for deliberate per-project overrides** (e.g., a different account or partition for one project). Project files layer on top of your user file — only the differences need to be in the project file.
-
-### Config file locations
-
-Config files layer together (not first-found-wins):
-
-1. `$MOLAGENT_CONFIG` (env var — absolute path)
-2. `.molagent.json` or `molagent.json` in the current directory
-3. `.pi/molagent.json` in the current directory
-4. `~/.pi/agent/molagent.json` (global user config — what `--global` writes)
-
-### Starting from an existing site profile
-
-If someone at your site already has a working config, start from theirs instead
-of discovering everything yourself. A worked example ships with the package:
-
-```bash
-cp <pkg>/examples/molagent.uarizona-puma.json ~/.pi/agent/molagent.json
-```
-
-`examples/site.uarizona-puma.json` holds just the `cluster` half — accounts,
-partitions and their caps, and the site's allocation commands. Copy that block
-in and add your own `binaries.*`, `ligpargen.*` and `runner.*` alongside it.
-
-**These values are specific to UArizona HPC.** On any other cluster they are
-wrong. Run `/molagent:doctor` after copying: it checks what is set, not whether
-it is correct for your site.
-
-### Local desktop (no SLURM)
-
-```bash
-cp <pkg>/examples/molagent.local-desktop.json .pi/molagent.json
-# Edit binaries.lammps to your lmp binary path
-```
+On a desktop, init finds no scheduler and writes `cluster.scheduler` `"none"`, `runner.mode` `"local"` and the cores
+runs may use (`runner.local.ntasks`). The login-node guard is off there.
+`examples/molagent.local-desktop.json` is a starting point for such a file.
 
 ---
 
-## Verify installation
+## Updating molagent
 
-Inside pi, run:
-
-```
-/molagent:doctor
+```bash
+pi update --extensions
 ```
 
-This prints a status table of all configured tools and skill readiness.
+The first session after an update says in one message: the problems in your log the update fixed (now closed),
+config keys renamed in your file (with a backup), what is new in `CHANGELOG.md`, your own versions pi does not load,
+and links in the agent folder (`AGENTS.md`, `skills/*`) that point to package paths that no longer exist. Then
+`/molagent:update` asks, one item at a time:
+
+| Item | Choices |
+|------|---------|
+| your own version of a skill whose shipped version changed | keep yours, take the new one (yours goes to the backups), merge the new changes into yours, or decide later |
+| your own version that now equals the shipped one | drop it (it goes to the backups) |
+| a link to a package path that no longer exists | remove it (it goes to the backups) |
+| your own pack that has a program or skill the package now ships | use the shipped one (your pack goes to the backups), keep mine, or decide later |
+| your problem log, still in `<agent folder>/skill-feedback` | move it once to `<agent folder>/molagent/feedback`, with a backup (not offered while `$MOLAGENT_FEEDBACK_DIR` is set) |
+
+A merge that conflicts leaves your version unchanged and writes the merged files, with conflict markers, to
+`<agent folder>/molagent/merges/`. A merge needs git.
 
 ---
 
-## External dependencies
+## External programs
 
-molagent does **not** ship external scientific binaries. Install them separately
-and point molagent at them via `molagent.json`.
+molagent ships no scientific program and installs none. `/molagent:init` finds them and `/molagent:doctor` names
+what is missing. Each program has a guide, `tools/<id>.md`, with how to find it, how to check it and how to install
+it; each install step needs your own yes.
 
-### VMD 1.9.4+ with TopoTools
+| Program | Guide | Config keys |
+|---------|-------|-------------|
+| LigParGen | `tools/ligpargen.md` | `ligpargen.container`, `ligpargen.src_dir`, `ligpargen.conda_python` |
+| BOSS | `tools/boss.md` | `ligpargen.boss_dir` |
+| Apptainer | `tools/apptainer.md` | `binaries.apptainer` |
+| VMD | `tools/vmd.md` | `binaries.vmd` |
+| LAMMPS | `tools/lammps.md` | `binaries.lammps`, `binaries.lammps_module`, `binaries.lammps_fallback` |
+| Gaussian 16 | `tools/gaussian.md` | `binaries.gaussian`, `binaries.gaussian_module`, `binaries.gaussian_root` |
+| RDKit, Open Babel | `tools/rdkit.md`, `tools/openbabel.md` | `ligpargen.conda_env`, `ligpargen.conda_profile` |
+| conda | `tools/conda.md` | `ligpargen.conda_profile` |
+| Python, NumPy, pandas, Matplotlib | `tools/python.md`, `tools/numpy.md`, `tools/pandas.md`, `tools/matplotlib.md` | `binaries.python` |
+| git | `tools/git.md` | none |
 
-Required by: `forcefield-opls`  
-Download: https://www.ks.uiuc.edu/Research/vmd/  
-Config key: `binaries.vmd`
+`forcefield-opls` runs LigParGen in a batch job, inside the Apptainer container of `ligpargen.container`, with BOSS
+from `ligpargen.boss_dir`: `ligpargen.container`, `ligpargen.boss_dir`, `ligpargen.src_dir` and
+`ligpargen.conda_python` must all be set.
 
-### LigParGen 2.1 + BOSS 5.1
-
-Required by: `forcefield-opls`  
-LigParGen: https://github.com/leelasd/ligpargen  
-BOSS: https://zarbi.chem.yale.edu/software.html (license required)
-
-Two install routes are supported. Both are first-class; pick whichever fits
-your environment.
-
-#### Route A — Apptainer container (typical HPC use)
-
-Most HPC sites ship LigParGen + BOSS as a single `.sif` image with a
-bind-mounted BOSS source tree and a patched LigParGen checkout.
-
-Config:
-
-```json
-"ligpargen": {
-  "container":     "/shared/sw/boss_runtime.sif",
-  "boss_dir":      "/shared/sw/boss",
-  "src_dir":       "/shared/sw/ligpargen",
-  "conda_python":  "/shared/sw/miniconda3/envs/ligpargen/bin/python",
-  "conda_profile": "/shared/sw/miniconda3/etc/profile.d/conda.sh"
-}
-```
-
-Requires `binaries.apptainer` (defaults to `apptainer` on PATH).
-
-#### Route B — Native install (workstation OR cluster `$HOME`)
-
-No container required. Works on a personal Linux machine, in `$HOME` on a
-cluster login node, or anywhere else you can run conda.
-
-1. **Install Miniconda** (or Mambaforge) and create the env:
-
-   ```bash
-   conda create -n ligpargen python=3.10 rdkit openbabel numpy
-   conda activate ligpargen
-   ```
-
-2. **Install BOSS 5.1** under any path you control (e.g. `$HOME/opt/boss`).
-   Follow the BOSS README; ensure `$BOSSdir` is set inside the env activation
-   script if BOSS needs it at runtime.
-
-3. **Clone the patched LigParGen tree** (e.g. to `$HOME/opt/ligpargen`).
-
-4. **Point `molagent.json` at the native install**, leaving `container` empty:
-
-   ```json
-   "ligpargen": {
-     "container":     "",
-     "boss_dir":      "/home/me/opt/boss",
-     "src_dir":       "/home/me/opt/ligpargen",
-     "conda_python":  "/home/me/miniconda3/envs/ligpargen/bin/python",
-     "conda_profile": "/home/me/miniconda3/etc/profile.d/conda.sh",
-     "conda_env":     "ligpargen"
-   }
-   ```
-
-5. **Verify** with `/molagent:doctor`. The doctor reports container vs. native
-   route and confirms each path exists.
-
-Workstation users typically pair this with `runner.mode = "local"` (see
-`docs/CONFIG.md` §`runner`) so SLURM is not required.
-
-Config keys (both routes): `ligpargen.container`, `ligpargen.boss_dir`,
-`ligpargen.src_dir`, `ligpargen.conda_python`, `ligpargen.conda_profile`.
-
-### LAMMPS
-
-Required by: `solvent-pack`, `dihedral-fit-pipeline`, `lammps-run`, `forcefield-opls`  
-Either a SLURM module (`binaries.lammps_module`) or a binary (`binaries.lammps`).  
-UArizona Puma: `module load lammps/7Feb2024`
-
-### Gaussian g16
-
-Required by: `dft-charges`, `dihedral-fit-pipeline`  
-Config keys: `binaries.gaussian`  
-UArizona Puma: `module load gaussian/g16_C.02`
-
-### SLURM
-
-Required when `runner.mode = "slurm"` (the default).  
-No config needed — molagent calls `sbatch` from PATH.  
-Set `runner.mode = "local"` on a desktop without SLURM.
-
-### Context7 (optional)
-
-Context7 is a separate MCP server for fetching up-to-date library documentation.
-molagent does **not** bundle it. To install:
-
-```bash
-pi install npm:@upstash/context7-mcp
-```
-
-Once installed, the standing rule in `steering/AGENTS.md` about when to call
-Context7 applies automatically. No molagent-side configuration needed.
-
----
-
-## User profile (optional)
-
-To give the agent context about who you are, you have two options.
-
-**Option A — env var (recommended).** Set `MOLAGENT_PROFILE=<key>` and the
-extension will read `examples/about.<key>.md` from the package and append it
-to the system prompt on every session:
-
-```bash
-export MOLAGENT_PROFILE=uarizona-puma     # loads examples/about.uarizona-puma.md
-# Add to ~/.bashrc to persist
-```
-
-To define your own profile, drop a markdown file into the package at
-`<pkg>/examples/about.<your-key>.md` and use the same env var.
-
-**Option B — add the content to your AGENTS.md.** Copy the template into your
-project- or global-level AGENTS.md (see `docs/STEERING.md` for the two
-discovery paths):
-
-```bash
-cat <pkg>/steering/about.example.md >> ~/.pi/agent/AGENTS.md   # global
-# or
-cat <pkg>/examples/about.uarizona-puma.md >> ./AGENTS.md       # project-local
-```
-
-> Pi does **not** auto-load files under `.pi/about.md` or any non-`AGENTS.md`
-> filename. Use one of the two options above.
-
-See `docs/STEERING.md` for the complete steering integration story.
+Jobs go through SLURM when `runner.mode` is `"slurm"`, the default; molagent submits them with
+`runner.slurm.submitter` (default `sbatch`). On a machine without a scheduler, set `runner.mode` to `"local"` (init
+does it).
