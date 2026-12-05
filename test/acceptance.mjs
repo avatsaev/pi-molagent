@@ -2328,7 +2328,7 @@ print(json.dumps(m.slurm_defaults())); r.render_slurm(${JSON.stringify(tmpl)}, $
       if (f.isDirectory()) { if (f.name !== "__pycache__") walk(p); continue; }
       const text = readFileSync(p, "utf8");
       for (const [re, what] of [[/high_priority/, "high_priority"], [/["']standard["']/, '"standard"'], [/\b240\b/, "240"], [/lammps\/7Feb2024/, "lammps/7Feb2024"],
-                                [/jlbredas|user_qos_/, "a personal account or qos"]]) if (re.test(text)) hits.push(`${p}: ${what}`);
+                                [/account1|user_qos_/, "a personal account or qos"]]) if (re.test(text)) hits.push(`${p}: ${what}`);
     } };
     walk(join(PKG, "extension")); walk(join(PKG, "lib"));
     assert(hits.length === 0, `found: ${hits.join("; ")}`);
