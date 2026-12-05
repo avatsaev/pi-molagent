@@ -234,7 +234,7 @@ export async function run({ check, assert, PKG, MIRROR, loadConfig }) {
     });
     check("A246", "the sweep's locked message names the lock really held (the old folder's, before the move); /molagent:update's move tells pi it waits up to MOVE_LOCK_WAIT_S for the lock, passes --lock-wait, and its timeout is well above that wait", () => {
       assert(!err, `runUpdate: ${err?.stack}`);
-      assert(sw.rec.state === "LOCKED" && sw.msg.includes(`another process holds ${join(realpathSync(c), "skill-feedback.lock")}`) && !sw.msg.includes("feedback.lock."), `sweep: ${JSON.stringify(sw)}`);
+      assert(sw.rec.state === "LOCKED" && [c, realpathSync(c)].some(x => sw.msg.includes(`another process holds ${join(x, "skill-feedback.lock")}.`)) && !sw.msg.includes(join("molagent", "feedback.lock")), `sweep: ${JSON.stringify(sw)}`);
       assert(UP.MOVE_TIMEOUT_MS >= (UP.MOVE_LOCK_WAIT_S + 300) * 1000, `timeout ${UP.MOVE_TIMEOUT_MS} ms for a wait of ${UP.MOVE_LOCK_WAIT_S} s`);
       const i = said.findIndex(t => t.startsWith(`Moving the problem log: it waits up to ${UP.MOVE_LOCK_WAIT_S} s`));
       assert(i >= 0 && said.slice(i + 1).some(t => t.startsWith("Your problem log is now in")) && res.done.some(x => x.id === "log" && x.action === "moved"), `said: ${said.join(" | ")}`);
