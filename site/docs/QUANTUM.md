@@ -1,6 +1,6 @@
 # molagent — Quantum (Gaussian) Skill Catalogue
 
-Reference for the **15 `gaussian-*` skills** of the pack
+Reference for the **15 Gaussian skills** (the entry skill `gaussian` and 14 `gaussian-*` skills) of the pack
 `packs/quantum-chemistry/gaussian/`. These skills cover the full lifecycle of a
 Gaussian DFT / TDDFT calculation as **file-building** and **file-parsing**
 tools — they do **not** execute Gaussian themselves. The user runs `g16`
