@@ -1,4 +1,4 @@
-// The P6 fix round: A131 to A137, run by test/updates/p6.mjs in its package P (at commit B) and temporary folder T.
+// The P6 fix round: A131 to A137 (and P9a's A193), run by test/updates/p6.mjs in its package P (at commit B) and temporary folder T.
 // Each check computes inside its own function, so a missing function fails that check alone.
 import { cpSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, rmSync, symlinkSync,
          writeFileSync } from "node:fs";
@@ -233,6 +233,39 @@ export async function run(c) {
       assert(US.hashFolder(own) === h && US.hashFolder(base) === h && JSON.parse(read(join(own, ".molagent-base.json"))).hash === h, "hashes");
       assert(JSON.stringify(readdirSync(src).sort()) === before && !existsSync(join(src, ".molagent-base.json")), `the package's folder: ${readdirSync(src)}`);
       return `own and base real folders, hash ${h.slice(0, 19)}…`;
+    });
+  }
+
+  // ─── A193 (P9a): the sweep uses the shipped skill_feedback.py, also with an own version of skill-feedback ──
+  {
+    const a = ag("own-feedback");
+    const s0 = UP.atSessionStart({ pkgRoot: P, agentDir: a, env: cleanEnv({}) });
+    const id = idOf(fbIn(a, ["add", "alpha", "--type", "bug", "--problem", "A193 problem.", "--fix", "Fix it.", "--model", "t"]));
+    const fixed = fbIn(a, ["fixed", "alpha", "--ids", id ?? "none", "--change", "A193 fix.", "--package", P]);
+    const mine = sh("node", [join(PKG, "lib", "user_skills.mjs"), "mine", "skill-feedback", "--agent", a, "--pkg", P]);
+    // the own version's script knows no --package and no --lock-wait (argparse: exit 2), and logs each call
+    const calls = join(a, "own-script-calls.log");
+    write(join(a, "skills", "skill-feedback", "scripts", "skill_feedback.py"),
+          `import argparse, sys\nopen(${JSON.stringify(calls)}, "a").write(" ".join(sys.argv[1:]) + "\\n")\n` +
+          `p = argparse.ArgumentParser()\ns = p.add_subparsers(dest="cmd")\ns.add_parser("sweep")\np.parse_args()\nprint("STATE=SWEPT")\n`);
+    oldState(a);                                    // as if the last session saw another commit
+    let up = null, st = null, own = null, err = null;
+    try {
+      own = SV.scanSkills(P, a).skills.find(s => s.name === "skill-feedback");
+      up = UP.atSessionStart({ pkgRoot: P, agentDir: a, env: cleanEnv({}) });
+      st = UP.readState(a);
+    } catch (e) { err = e; }
+    const done = existsSync(join(a, "molagent", "feedback", "alpha", "done", `${id}.md`));
+    const called = existsSync(calls) ? read(calls).trim() : "";
+    check("A193", "the sweep at the session start after an update is molagent's own operation: it runs the shipped skill_feedback.py, never the user's own version of skill-feedback (here one whose script lacks the sweep's options): the problem the update fixed is closed, state.json has the sweep SWEPT, the own version's script is not called", () => {
+      assert(!err, `session start: ${err?.stack}`);
+      assert(s0.kind === "first" && id && fixed.code === 0 && mine.code === 0, `setup: ${s0.kind} ${id} ${fixed.out}${fixed.err} ${mine.out}${mine.err}`);
+      assert(own?.own === "based" && own.dir === join(a, "skills", "skill-feedback"), `the own version does not count: ${JSON.stringify(own)}`);
+      assert(!called, `the own version's script was called: ${called}`);
+      assert(up.kind === "update" && st.sweep?.state === "SWEPT" && st.sweep.due === false && st.sweep.closed === 1 && done,
+             `update ${up?.kind}: ${JSON.stringify(st?.sweep)} done=${done} ${up?.text}`);
+      assert((up.text ?? "").includes(id), `text: ${up.text}`);
+      return `own version in use (based), sweep SWEPT with the shipped script, ${id} closed`;
     });
   }
 }
