@@ -97,14 +97,15 @@ Last comes a summary, and the session reloads to use the new settings.
 A value your file already has, and that is still valid, is kept without a question. A value init can choose by its
 rules (the only one found, the one most of your job scripts use, or the scheduler's default) is written without a
 question and shown in the summary. A question comes only when nothing decides between several candidates, or when
-your file's value is no longer valid (the reason is in the question).
+your file's value is no longer valid (the reason is in the question). The qos is written when your job scripts name
+one; otherwise none is written, and a job that names no qos gets the scheduler's default.
 
 | Question | Asked when | Writes |
 |----------|------------|--------|
 | the account (it pays for the jobs) | several accounts and none chosen by your file, your job scripts or your default account | `runner.slurm.account` |
 | the partitions never to use | the site has two or more partitions; pick one at a time, then Done ("None that I know of" is first) | `runner.slurm.avoid_partitions` |
 | the partition (the queue a job waits in) | several usable partitions and none chosen by your file, your job scripts or the scheduler's default | `runner.slurm.default_partition` |
-| the qos (quality of service: a job's priority and limits) | the partition needs one and none was found, or your file's is not allowed | `runner.slurm.qos` |
+| the qos (quality of service: a job's priority and limits) | the partition requires one and your job scripts name none, or your file's is no longer allowed | `runner.slurm.qos` |
 | the hours a job asks for | neither your job scripts nor the partition give a time | `runner.slurm.request_walltime_h` |
 | the cores of runs on this machine | no scheduler, and your file's value is not a whole number of 1 or more | `runner.local.ntasks` |
 | the check job on a compute node | a SLURM login node, once the settings passed `sbatch --test-only`; "No" is first | nothing |
