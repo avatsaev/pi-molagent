@@ -15,6 +15,7 @@ the lock and write nothing to it.
   sweep [<skill>] [--package DIR]     close as verified each open problem that a FIXES.md row fixes
   add <skill> --type T --problem P --fix F [--found use|test] [--command C] [--error E] [--project D] [--model M]
   add <skill> --type idea --problem P [--fix F]   one line of ideas.md, no record
+  add <skill> --type T --problem P --answer-no   the user's No: the fix is ANSWER_FIX until complete sets it
   seen <id> [--error E] [--skill S]   --skill: which record, when two records have the id
   summary [<skill>] [--package DIR]   sweep, then the open problems
   close <id> --reason R --proof P [--package DIR] [--skill S]   not-a-problem, or duplicate (the proof names
@@ -26,6 +27,12 @@ the lock and write nothing to it.
   migrate [--package DIR]             once: records of the layout <log>/<skill>/<id>.md to open/, done/ and
                                       ideas.md, then sweep
   fixed <skill> --change C --ids ID,ID [--error E] [--package DIR]   (developers) a row of FIXES.md
+  worked <skill> [--comment C]        one line of <log>/<skill>/worked.md: the time, the package version and commit,
+                                      shipped or own (<agent folder>/skills/<skill>/.molagent-base.json), the comment
+  complete <id> [--type T] [--problem P] [--fix F] [--command C] [--error E] [--skill S]   set these fields of an
+                                      open problem (one opened by the user's No holds the fix ANSWER_FIX)
+  history [<skill>] [--package DIR]   per skill and package version: the times it worked and failed; REGRESSION:
+                                      it worked on an older version and fails on the version of DIR
   move                                once: <agent folder>/skill-feedback to <agent folder>/molagent/feedback, after
                                       a backup archive in <agent folder>/molagent/backups/; both checked file by file
 
@@ -78,7 +85,7 @@ FIXES_HEAD = ("# Fixes\n\nOne row per fix of logged problems, written by `skill_
               "`skill_feedback.py sweep` closes in each user's log the problems a row names.\n\n| %s |\n|%s\n"
               % (" | ".join(FIX_HEADER), "---|" * len(FIX_HEADER)))
 LIMITS = {"problem": 400, "fix": 300, "error": 300, "command": 500, "proof": 300, "change": 400,
-          "model": 120, "project": 300}
+          "model": 120, "project": 300, "comment": 300}
 ID_RE = re.compile(r"^\d{8}-[a-z0-9]+-[0-9a-f]{4}$")
 ID_IN_TEXT = re.compile(r"(?<![\w-])(\d{8}-[a-z0-9]+-[0-9a-f]{4}|[0-9a-f]{4})(?![\w-])")
 USER_IN_ID = re.compile(r"(?<![\w-])(\d{8})-([a-z0-9]+)-([0-9a-f]{4})(?![\w-])")
@@ -90,6 +97,9 @@ CLOSED_RE = re.compile(r"^(verified|confirmed|not-a-problem|duplicate) (\d{4}-\d
 TMP_RE = re.compile(r"^(INDEX\.md|ideas\.md|\d{8}-[a-z0-9]+-[0-9a-f]{4}\.md)(\.[0-9a-f]{8})?\.tmp$")
 INDEX = "INDEX.md"
 IDEAS = "ideas.md"
+WORKED = "worked.md"
+# the fix of a problem opened by the user's No (the question after a skill's work), until complete sets the real one
+ANSWER_FIX = "Not known yet: the user answered No; complete this record with what failed, the command and the error."
 OPEN_DAYS = 30
 LOCK_WAIT = 120
 
@@ -670,12 +680,77 @@ def placed(rec):
     return "open"
 
 
+# ---------------- worked.md ----------------
+
+WORKED_LINE = re.compile(r"^- (\S+) \| (\S+) \| (shipped|own@\S+) \| (.*)$")
+
+
+def copy_of(skill):
+    """shipped, or own@<commit> for the user's own version <agent folder>/skills/<skill> when it is the one in use:
+    the package commit its .molagent-base.json names, own@unknown without one."""
+    own = os.path.join(agent_dir(), "skills", skill)
+    if not os.path.isfile(os.path.join(own, "SKILL.md")):
+        return "shipped"
+    if os.environ.get("MOLAGENT_SKILLS"):
+        try:
+            if os.path.realpath(str(skill_dir(skill))) != os.path.realpath(own):
+                return "shipped"
+        except SystemExit:
+            pass
+    try:
+        with open(os.path.join(own, ".molagent-base.json"), encoding="utf-8") as fh:
+            c = str((json.load(fh).get("package") or {}).get("commit") or "")
+    except (OSError, ValueError, AttributeError):
+        c = ""
+    return "own@%s" % (c[:7] if re.match(r"^[0-9a-f]{7,40}$", c) else "unknown")
+
+
+def worked_records(skill=None):
+    """The lines of <log>/<skill>/worked.md of one skill or of all: skill, n (line number), line, ok, and when ok
+    time, version, copy, comment."""
+    out = []
+    for s in [skill] if skill else skill_folders():
+        path = os.path.join(log_dir(), s, WORKED)
+        if not os.path.isfile(path):
+            continue
+        with open(path, encoding="utf-8", errors="replace") as fh:
+            for n, ln in enumerate(fh.read().splitlines(), 1):
+                if ln.startswith("- "):
+                    m = WORKED_LINE.match(ln)
+                    w = {"skill": s, "n": n, "line": ln, "ok": bool(m)}
+                    if m:
+                        w.update(zip(("time", "version", "copy", "comment"), m.groups()))
+                    out.append(w)
+    return out
+
+
+def failures(skill=None):
+    """The problem records of one skill or of all, except those closed as not-a-problem or duplicate."""
+    return [r for r in records(skill) if not broken(r) and not (
+        place_of(r) == "done" and r.get("closed", "").split(" ")[0] in ("not-a-problem", "duplicate"))]
+
+
+def sharing_feedback():
+    """(on, file): sharing.feedback of the user's molagent.json ($MOLAGENT_CONFIG, else <agent folder>/molagent.json)."""
+    path = os.path.expanduser(os.environ.get("MOLAGENT_CONFIG") or os.path.join(agent_dir(), "molagent.json"))
+    try:
+        with open(path, encoding="utf-8") as fh:
+            j = json.load(fh)
+        return (isinstance(j, dict) and isinstance(j.get("sharing"), dict) and j["sharing"].get("feedback") is True), path
+    except (OSError, ValueError):
+        return False, path
+
+
 # ---------------- commands ----------------
 
 def cmd_add(a):
     if not skill_exists(PKG, a.skill):
         raise Usage("no skill named %r in %s" % (a.skill, PKG))
     problem, fix = checked("problem", a.problem), checked("fix", a.fix)
+    if a.answer_no:
+        if a.type == "idea" or fix:
+            raise Usage("--answer-no takes no --fix and no --type idea: complete sets the fix later")
+        fix = ANSWER_FIX
     if a.type == "idea":
         if not problem:
             raise Usage("--problem needs one sentence: the idea")
@@ -918,7 +993,7 @@ def check_findings(pkg, skill=None):
         if os.path.isdir(path):
             if not skill_exists(pkg, name):
                 stale.append("STALE %s: folder of a skill that is not in %s" % (name, pkg))
-            if not records(name) and not os.path.isfile(os.path.join(path, IDEAS)):
+            if not records(name) and not any(os.path.isfile(os.path.join(path, f)) for f in (IDEAS, WORKED)):
                 stale.append("STALE %s: folder without records" % name)
             for f in sorted(os.listdir(path)):
                 sub = os.path.join(path, f)
@@ -930,7 +1005,10 @@ def check_findings(pkg, skill=None):
                             stale.append("STALE %s/%s/%s: not a record" % (name, f, g))
                 elif TMP_RE.match(f):
                     fixable.append("TMP %s/%s: left by a command that stopped" % (name, f))
-                elif f not in (INDEX, IDEAS):
+                elif f == WORKED:
+                    stale.extend("STALE %s/%s line %d: not '- <time> | <version> | <copy> | <comment>'" % (name, f, w["n"])
+                                 for w in worked_records(name) if not w["ok"])
+                elif f != INDEX and f != IDEAS:
                     stale.append("STALE %s/%s: not a record" % (name, f))
         elif TMP_RE.match(name) and name.startswith(INDEX):
             fixable.append("TMP %s: left by a command that stopped" % name)
@@ -978,6 +1056,8 @@ def check_findings(pkg, skill=None):
         row = fix_for(pkg, r)
         if row:
             stale.append("STALE %s: open, but FIXES.md row %s fixes it: run sweep" % (rid, row["fix"]))
+        if r.get("fix") == ANSWER_FIX:
+            stale.append("STALE %s: opened by the user's No and not completed: run complete" % rid)
         stale.extend("STALE %s: %s" % (rid, f) for f in delivered_findings(pkg, r))
     holders = {}
     for r in every:
@@ -1042,9 +1122,14 @@ def cmd_export(a):
     os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
     with open(a.out, "w", encoding="utf-8") as fh:
         fh.write("# Skill problems exported %s by %s, package %s\n" % (today(), alias(user()), version(PKG)))
+        on, cfg = sharing_feedback()
+        worked = [w for w in worked_records(a.skill) if w["ok"]] if on else []
+        for w in worked:
+            fh.write(redact("worked: %s | %s | %s | %s | %s\n" % (w["skill"], w["time"], w["version"], w["copy"], w["comment"])))
         for r in recs:
             text = render(r).replace("\r\n", "\n").replace("\r", "\n")
             fh.write(redact("\n=== %s ===\n%s" % (r["id"], text if text.endswith("\n") else text + "\n")))
+    print("WORKED RECORDS=%d SHARING=%s CONFIG=%s" % (len(worked), "on" if on else "off", cfg))
     print("STATE=EXPORTED COUNT=%d FILE=%s" % (len(recs), os.path.abspath(a.out)))
     return 0
 
@@ -1210,13 +1295,13 @@ def hold_lock(path):
 
 def not_covered(old, new):
     """The files of the tree old that the tree new lacks or holds otherwise. INDEX.md files are left out (the script
-    writes them from the records), and an ideas.md is covered when the new one starts with the old one's bytes."""
+    writes them from the records), and an ideas.md or worked.md is covered when the new one starts with the old one's bytes."""
     out = []
     for r, k in sorted(old.items()):
         if k[0] == "d" or os.path.basename(r) == INDEX:
             continue
         n = new.get(r)
-        if n == k or (os.path.basename(r) == IDEAS and n and n[0] == k[0] == "f" and n[1].startswith(k[1])):
+        if n == k or (os.path.basename(r) in (IDEAS, WORKED) and n and n[0] == k[0] == "f" and n[1].startswith(k[1])):
             continue
         out.append(r)
     return out
@@ -1302,6 +1387,66 @@ def cmd_fixed(a):
     return 0
 
 
+def cmd_worked(a):
+    if not skill_exists(PKG, a.skill):
+        raise Usage("no skill named %r in %s" % (a.skill, PKG))
+    comment = checked("comment", a.comment)
+    path = os.path.join(log_dir(), a.skill, WORKED)
+    text = open(path, encoding="utf-8").read() if os.path.isfile(path) else "# %s: worked\n\n" % a.skill
+    if text and not text.endswith("\n"):
+        text += "\n"
+    ver, copy = version(PKG), copy_of(a.skill)
+    text += "- %s | %s | %s | %s\n" % (now(), ver, copy, cell(comment) or "-")
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    replace_file(path, text)
+    write_indexes()
+    print("STATE=WORKED SKILL=%s VERSION=%s COPY=%s FILE=%s" % (a.skill, ver, copy, path))
+    return 0
+
+
+def cmd_complete(a):
+    rec = find(a.id, a.skill)
+    if place_of(rec) != "open":
+        raise Usage("%s is closed; seen opens it again" % rec["id"])
+    given = {k: getattr(a, k) for k in ("type", "problem", "fix", "command", "error") if getattr(a, k) is not None}
+    if not given:
+        raise Usage("give at least one of --type, --problem, --fix, --command, --error")
+    for k, v in given.items():
+        rec[k] = v if k == "type" else checked(k, v)
+    if not rec.get("problem") or not rec.get("fix"):
+        raise Usage("--problem and --fix cannot be empty")
+    write_record(rec)
+    write_indexes()
+    print("STATE=COMPLETED ID=%s FILE=%s" % (rec["id"], rec["_path"]))
+    return 0
+
+
+def cmd_history(a):
+    cur = version(a.package)
+    worked = [w for w in worked_records(a.skill) if w["ok"]]
+    failed = failures(a.skill)
+    by = {}
+    for w in worked:
+        by.setdefault((w["skill"], w["version"]), [0, 0])[0] += 1
+    for r in failed:
+        by.setdefault((r["skill"], r.get("version") or "unknown"), [0, 0])[1] += 1
+    for w in worked:
+        print("WORKED %s | %s | %s | %s | %s" % (w["skill"], w["time"], w["version"], w["copy"], w["comment"]))
+    for (s, v), (nw, nf) in sorted(by.items()):
+        print("HISTORY %s | %s | worked %d | failed %d" % (s, v, nw, nf))
+    regs = []
+    for s in sorted({s for s, _ in by}):
+        older = [w for w in worked if w["skill"] == s and w["version"] != cur]
+        if older and not by.get((s, cur), [0, 0])[0] and any(
+                r["skill"] == s and place_of(r) == "open" and r.get("version") == cur for r in failed):
+            regs.append((s, max(older, key=lambda w: w["time"])["version"]))
+    for s, w in regs:
+        print("REGRESSION %s WORKED=%s FAILED=%s" % (s, w, cur))
+    print("STATE=HISTORY SKILLS=%d WORKED=%d FAILED=%d REGRESSIONS=%d" % (
+        len({s for s, _ in by}), len(worked), len(failed), len(regs)))
+    return 0
+
+
 def main():
     global LOCK_WAIT
     ap = argparse.ArgumentParser(allow_abbrev=False, description="Each user's log of problems with skills.")
@@ -1321,6 +1466,8 @@ def main():
     p.add_argument("--error", default="", help="the last error line, verbatim")
     p.add_argument("--project", default="", help="project folder (default: current folder)")
     p.add_argument("--model", default="", help="AI model (default: $PI_MODEL)")
+    p.add_argument("--answer-no", action="store_true",
+                   help="the user's No to the question after a skill's work: the fix is ANSWER_FIX until complete")
     p = sub.add_parser("seen", allow_abbrev=False, help="the same problem happened again")
     p.add_argument("id")
     p.add_argument("--error", default="")
@@ -1352,6 +1499,18 @@ def main():
     p.add_argument("--ids", default="", help="ids of the logged problems it fixes, comma-separated (required)")
     p.add_argument("--error", default="", help="error text the fix removes")
     p.add_argument("--package", default=PKG, help="package copy that holds the change")
+    p = sub.add_parser("worked", allow_abbrev=False, help="the user's yes: the skill did what was needed")
+    p.add_argument("skill")
+    p.add_argument("--comment", default="", help="the user's comment, one line")
+    p = sub.add_parser("complete", allow_abbrev=False, help="set fields of an open problem")
+    p.add_argument("id")
+    p.add_argument("--type", choices=TYPES)
+    for f in ("problem", "fix", "command", "error"):
+        p.add_argument("--" + f)
+    p.add_argument("--skill", default="", help="the skill of the record, when two records have the id")
+    p = sub.add_parser("history", allow_abbrev=False, help="per skill and version: the times it worked and failed")
+    p.add_argument("skill", nargs="?")
+    p.add_argument("--package", default=PKG, help="package whose version a REGRESSION line names")
     sub.add_parser("move", allow_abbrev=False, help="once: move the log from <agent folder>/skill-feedback to "
                    "<agent folder>/molagent/feedback, after a checked backup archive")
     a = ap.parse_args()
@@ -1369,7 +1528,9 @@ def main():
                 return 7
         reads = a.cmd in ("check", "export", "summary", "sweep", "fixed") and not getattr(a, "repair", False)
         folders = [base] + [os.path.join(base, s, p) for s in skill_folders() for p in ("",) + tuple(PLACES)]
-        if a.cmd not in ("add", "import") and not os.path.isdir(base):
+        if a.cmd == "history":
+            LOCK["write"] = False  # reads only, without the lock: the session start runs it
+        elif a.cmd not in ("add", "import", "worked") and not os.path.isdir(base):
             LOCK["write"] = False  # no log yet: nothing to lock, nothing to write
         elif reads and not all(os.access(d, os.W_OK) for d in folders if os.path.isdir(d)):
             LOCK["write"] = False
@@ -1383,7 +1544,8 @@ def main():
                  "nothing to it" % (LOCK["path"], LOCK["error"]))
         return {"sweep": cmd_sweep, "add": cmd_add, "seen": cmd_seen, "summary": cmd_summary, "close": cmd_close,
                 "check": cmd_check, "export": cmd_export, "import": cmd_import, "migrate": cmd_migrate,
-                "fixed": cmd_fixed, "move": cmd_move}[a.cmd](a)
+                "fixed": cmd_fixed, "move": cmd_move, "worked": cmd_worked, "complete": cmd_complete,
+                "history": cmd_history}[a.cmd](a)
     except Usage as e:
         print("ERROR: %s" % e, file=sys.stderr)
         return 2

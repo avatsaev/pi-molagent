@@ -44,6 +44,7 @@ import { readProfile, loadedSkills, notLoadedKinds, registerOnboarding } from ".
 import { registerInit }       from "./init.js";
 import { startChecks }        from "./startchecks.js";
 import { registerUpdates }    from "./updates.js";
+import { registerAfterSkill } from "./afterskill.js";
 import type { ProfileState }  from "./onboarding.js";
 
 // ─── failed skill scripts ─────────────────────────────────────────────────────
@@ -80,6 +81,7 @@ export default function molagentExtension(pi: ExtensionAPI) {
   try { skillNames = listSkills(pkgRoot).map(s => s.name); } catch { /* reported at session start */ }
   // The first session after an update and /molagent:update (updates.ts); its session_start runs before this file's.
   registerUpdates(pi, pkgRoot, agentDir);
+  registerAfterSkill(pi, pkgRoot, agentDir);   // the question after a skill's work (afterskill.ts)
   let skillsView: string | null = null;
   // with no view: each skill's folder, put in place of $MOLAGENT_SKILLS/<name> in bash commands
   let skillDirs = new Map<string, string>();

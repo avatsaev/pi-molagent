@@ -241,10 +241,19 @@ const SharingSchema = Type.Object(
   { additionalProperties: false },
 );
 
+// The question after a skill's work (extension/afterskill.ts)
+const FeedbackSchema = Type.Object(
+  {
+    ask: Type.Optional(Type.Boolean({ default: true, description: "Ask after a skill's work whether it did what you needed (Yes, No, Skip, Stop asking); false after Stop asking" })),
+  },
+  { additionalProperties: false },
+);
+
 export const ConfigSchema = Type.Object(
   {
     profile:         Type.Optional(ProfileSchema),
     sharing:         Type.Optional(SharingSchema),
+    feedback:        Type.Optional(FeedbackSchema),
     binaries:        Type.Optional(BinariesSchema),
     ligpargen:       Type.Optional(LigpargenSchema),
     runner:          Type.Optional(RunnerSchema),

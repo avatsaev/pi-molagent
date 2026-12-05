@@ -4642,6 +4642,9 @@ fi
   if (savedCfg === undefined) delete process.env.MOLAGENT_CONFIG; else process.env.MOLAGENT_CONFIG = savedCfg;
 }
 
+// A150-A159 — the question after a skill's work (test/feedback/p6b.mjs)
+try { await (await import("./feedback/p6b.mjs")).run({ check, assert, PKG, MIRROR, renderDoctorReport }); } catch (e) { check("A150-A159", "the tests of the question after a skill's work ran", () => { throw e; }); }
+
 // ─── report ──────────────────────────────────────────────────────────────────
 console.log("\nmolagent acceptance suite (§6)\n" + "─".repeat(72));
 for (const r of results) {

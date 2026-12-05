@@ -1,11 +1,11 @@
 ---
 name: skill-feedback
-description: Keep the user's own log of problems with skills, one file per problem in a fixed format, open problems in open/ and closed ones with their reason and proof in done/, ideas in ideas.md; close by itself each problem a package update fixes, and list stale entries. Use when a skill's script fails, its SKILL.md is wrong or unclear, a step needs a workaround, a test of a change finds a problem, or the user says log this problem, what problems does this skill have, review the skill logs, or send the problems to the developers. Not for changing a skill (use skill-standard).
+description: Keep the user's own log of problems with skills, one file per problem, open problems in open/ and closed ones with their reason and proof in done/, ideas in ideas.md, the times a skill worked in worked.md; close by itself each problem a package update fixes, and list stale entries. Use when a skill's script fails, its SKILL.md is wrong or unclear, a step needs a workaround, a test of a change finds a problem, or the user says log this problem, what problems does this skill have, review the skill logs, or send the problems to the developers. Not for changing a skill (use skill-standard).
 ---
 
 # skill-feedback
 
-Writes and reads the user's problem log in `<agent folder>/molagent/feedback/<skill>/`: each open problem in `open/<id>.md`, each closed one in `done/<id>.md`, ideas as lines of `ideas.md`, and an `INDEX.md` of the open problems in each skill folder and in the log.
+Writes and reads the user's problem log in `<agent folder>/molagent/feedback/<skill>/`: each open problem in `open/<id>.md`, each closed one in `done/<id>.md`, ideas as lines of `ideas.md`, each time a skill did what the user needed as a line of `worked.md`, and an `INDEX.md` of the open problems in each skill folder and in the log.
 
 ## Inputs
 
@@ -31,7 +31,7 @@ Writes and reads the user's problem log in `<agent folder>/molagent/feedback/<sk
    python3 $MOLAGENT_SKILLS/skill-feedback/scripts/skill_feedback.py summary <skill>
    ```
 
-4. The same problem is listed: count it again with `seen`; a closed problem that happens again moves back to `open/`. It is not listed: add it. An idea for a skill is no problem: `add <skill> --type idea --problem "<problem>"` writes it as one line of `ideas.md`, and no record.
+4. The same problem is listed: count it again with `seen`; a closed problem that happens again moves back to `open/`. It is not listed: add it. An idea for a skill is no problem: `add <skill> --type idea --problem "<problem>"` writes it as one line of `ideas.md`, and no record. A problem molagent opened from the user's No to its question after a skill's work holds the user's words and a placeholder fix: complete it at once with what failed in the run, `complete <id> --type <type> --fix "<fix>" --command "<command>" --error "<error>"`.
 
    ```bash
    python3 $MOLAGENT_SKILLS/skill-feedback/scripts/skill_feedback.py seen <id>
@@ -42,7 +42,7 @@ Writes and reads the user's problem log in `<agent folder>/molagent/feedback/<sk
    ```
 
 5. Tell the user in one line the id and the problem, then go on with the work.
-6. The user asks for the problems of one skill or of all skills: run `summary <skill>` or `summary` and report its lines. Before changing a skill, skill-standard runs the same command.
+6. The user asks for the problems of one skill or of all skills: run `summary <skill>` or `summary` and report its lines; for the times a skill worked and failed, by package version: `history <skill>`. Before changing a skill, skill-standard runs the same command.
 7. The user wants to send the problems to the developers: write one file of the open problems, then give the user its path, to read before attaching it to a GitHub issue of the package or sending it to them. In the file the user name of each id and of `user` is a short hash, and each absolute path reads `<path>`.
 
    ```bash
@@ -78,21 +78,21 @@ Writes and reads the user's problem log in `<agent folder>/molagent/feedback/<sk
 | printed | next action |
 |---|---|
 | `CLOSED …` lines and `STATE=SWEPT CLOSED=… OPEN=…` | report the `CLOSED` lines: problems the installed package fixed, now in `done/` |
-| `STATE=LOGGED ID=… FILE=…` or `STATE=IDEA FILE=…` | step 5 |
-| `STATE=SEEN ID=… SEEN=…` | step 5, with the count; `ID` is the record counted, for a record closed as `duplicate` the record its proof names; a problem closed as `not-a-problem` is open again |
-| `STATE=CAME_BACK ID=… FIXED_BY=…` | tell the user the problem happened again after its fix; step 5 |
+| `STATE=LOGGED ID=… FILE=…`, `STATE=IDEA FILE=…` or `STATE=COMPLETED ID=… FILE=…` | step 5 |
+| `STATE=SEEN ID=… SEEN=…` or `STATE=CAME_BACK ID=… FIXED_BY=…` | step 5, with the count; `ID` is the record counted, for a record closed as `duplicate` the record its proof names; a problem closed as `not-a-problem` is open again; `CAME_BACK`: tell the user the problem happened again after its fix |
 | `STATE=DUPLICATE ID=…` (exit 3) | the problem is already logged, open or closed: run `seen` with that id |
 | `STATE=NOT_FOUND` (exit 4) | run `summary` and use an id it lists |
 | `SKILL …` and problem lines, and `STATE=SUMMARY …` | report them: the open problems and the totals; `not readable`: a broken record, which `check` lists |
-| `STATE=EXPORTED COUNT=… FILE=…` | give the user the file path, as step 7 says |
+| `WORKED RECORDS=… SHARING=…` and `STATE=EXPORTED COUNT=… FILE=…` | give the user the file path, as step 7 says; the file holds the `worked.md` lines only with `sharing.feedback` true in `molagent.json` |
+| `WORKED …`, `HISTORY …` and `REGRESSION …` lines, and `STATE=HISTORY SKILLS=… WORKED=… FAILED=… REGRESSIONS=…` | report them: per skill and package version the times it worked and failed; `REGRESSION`: it worked on `WORKED` and fails on `FAILED`, likely broken by the update |
 | `STATE=IMPORTED NEW=… UPDATED=… IDEAS=…` | report the counts |
-| `STATE=CLOSED ID=…`, or `STATE=CLEAN`: the log has no stale entry | done |
+| `STATE=CLOSED ID=…`, `STATE=WORKED SKILL=… VERSION=… COPY=… FILE=…`, or `STATE=CLEAN`: the log has no stale entry | done |
 | `OLD …`, `INDEX …` and `TMP …` lines | step 10: `--repair` repairs them |
 | `REPAIRED …` lines | report them: fields added to old records, INDEX.md rewritten; no value changed |
 | `STALE …` lines and `STATE=STALE COUNT=… FIXABLE=…` (exit 6) | act on each `STALE` line as the rows below say |
 | `STALE` `open, but FIXES.md row … fixes it: run sweep` | step 1 |
-| `STALE` `open for … days` | fix it or close it |
-| `STALE` `same problem as …` | close one as `duplicate` |
+| `STALE` `open for … days` or `same problem as …` | fix it or close it; the same problem twice: close one as `duplicate` |
+| `STALE` `opened by the user's No and not completed` | complete it as step 4 says |
 | `STALE` `open, but check … names it and no FIXES.md row does` (or `commit …`) | a delivered change fixed it without its `FIXES.md` row: report it to the user, for the developers to record with `fixed`; when the change fixed only a part, they log the part that stays with `add` and record this id with `fixed` |
 | `STALE` `… records have this id: …` | report it to the user; until one of them has a new id, `seen` and `close` of that id take `--skill` |
 | any other `STALE` line | a folder, file, field, line or proof of the log is wrong: report the line to the user |
@@ -100,10 +100,8 @@ Writes and reads the user's problem log in `<agent folder>/molagent/feedback/<sk
 | `BEFORE RECORDS=…`, `MOVED OPEN=… DONE=… IDEAS=…` and `STATE=MIGRATED …` | report the counts: `RECORDS` equals the sum of the three `MOVED` numbers |
 | `STATE=FIX_ADDED FIX=… FILE=…` | commit `FIXES.md` with the change (skill-standard) |
 | `CHECKED FILES=…`, `STATE=MOVED FROM=… TO=… BACKUP=…` or `STATE=NOTHING_TO_MOVE …` (`move`, which `/molagent:update` runs once after the user's yes) | report the counts and the backup: the log is in its new place |
-| `WARNING: … runs without the lock` | go on; tell the user once that commands run at the same time can lose updates |
-| `WARNING: cannot open the lock file …` or `WARNING: cannot write the log …` | report it to the user |
-| `ERROR: … records have the id …` (exit 2) | run the command again with `--skill` and the skill of the record meant |
-| `ERROR: another command has held …` (exit 2) | run the command again |
+| `WARNING: … runs without the lock`, `WARNING: cannot open the lock file …` or `WARNING: cannot write the log …` | report it to the user once and go on: without the lock, commands run at the same time can lose updates |
+| `ERROR: another command has held …` or `ERROR: … records have the id …` (exit 2) | run the command again; for the second, with `--skill` and the skill of the record meant |
 | `ERROR: the lock file … was removed …` (exit 2) | look at the record the command changes; run the command again only when the record lacks the change |
 | `ERROR: … is there already …` (exit 2) | one record has two files: report both paths to the user |
 | any other exit 2 and `ERROR:` | a value, file or record is missing, wrong or too long, or a file cannot be written: correct it as the message says |
@@ -122,7 +120,8 @@ Writes and reads the user's problem log in `<agent folder>/molagent/feedback/<sk
 | `--model` | `$PI_MODEL` | the AI model that ran the skill |
 | `--reason` | — | `not-a-problem` or `duplicate` (step 9) |
 | `--proof` | empty | one sentence, at most 300 characters, as step 9 says; required; a check written after the word check or checks (`check <skill>-3`, `checks <skill>-2 and -3`) exists in the package; a commit written `(abc1234)` or after the word commit exists in the package |
-| `--skill` | — | `seen`, `close`: the skill of the record, when two records have the id |
+| `--skill` | — | `seen`, `close`, `complete`: the skill of the record, when two records have the id |
+| `--comment`, `--answer-no` | empty, off | `worked`: the user's comment, at most 300 characters · `add`: the user's No to molagent's question; the fix waits for `complete` |
 | `--repair` | off | `check`: add missing fields to old records, rewrite INDEX.md, remove temporary files of stopped commands; no value changes |
 | `--out`, `--all` | —, off | `export`: the file it writes; with `--all` it also writes the closed problems |
 | `--lock-wait` | 120 | `sweep`: seconds to wait for `feedback.lock` before `ERROR: another command has held …` (the session start after an update waits 3) |
@@ -136,6 +135,7 @@ Writes and reads the user's problem log in `<agent folder>/molagent/feedback/<sk
 | `<agent folder>/molagent/feedback/<skill>/open/<id>.md` | one open problem: id, skill, type, found, status, seen, first, last, user, model, version, project, command, error, problem, fix, fixed_by, closed, proof; times as `2026-11-27T10:15-0700`; a command that changes a record rewrites only the lines of the fields it sets, and adds a line for each field the record lacks |
 | `<agent folder>/molagent/feedback/<skill>/done/<id>.md` | one closed problem, the same fields: `closed` holds the reason and the time, `proof` the proof, `fixed_by` the fix of a `verified` one |
 | `<agent folder>/molagent/feedback/<skill>/ideas.md` | one line per idea: `- <date>: <text>` |
+| `<agent folder>/molagent/feedback/<skill>/worked.md` | one line per Yes to molagent's question after a skill's work (`worked`): `- <time> \| <version>+<commit> \| shipped or own@<base commit> \| <comment>`; `sweep` never closes it |
 | `<agent folder>/molagent/feedback/<skill>/INDEX.md` | the open problems of the skill, and one line with the count in `done/`; written by the script |
 | `<agent folder>/molagent/feedback/INDEX.md` | the open problems of every skill, and one line with the count in the `done/` folders; written by the script |
 | `<agent folder>/molagent/feedback.lock` | held by each command while it runs, and by a hand edit of a record: `flock <agent folder>/molagent/feedback.lock <edit_command>`; remove it only while no command runs; when it cannot be opened or the log cannot be written, `check` without `--repair`, `export`, `summary`, `sweep` and `fixed` run without it and write nothing to the log |

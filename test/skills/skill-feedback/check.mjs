@@ -725,6 +725,65 @@ try {
     assert(held.code === 2 && held.err.includes("another command has held") && held.err.includes("for 1 s") && ms < 20000, `held lock: ${held.code} ${held.err} ${ms} ms`);
     return `finished with ${id3} added since; the lock given up in ${ms} ms`;
   });
+  check("skill-feedback-44", "worked: one line per call in <skill>/worked.md (time, version+commit, shipped, the comment, '-' without one); check lists a broken line; sweep and summary leave worked.md as it is; export holds it only with sharing.feedback true, cleaned", () => {
+    const ag = join(root, "c44"), l = join(ag, "molagent", "feedback");
+    const env = { PI_CODING_AGENT_DIR: ag, MOLAGENT_FEEDBACK_DIR: "" };
+    const w1 = run("python3", [SCRIPT, "worked", SK, "--comment", "right for /home/someone/a.xyz"], env);
+    const w2 = run("python3", [SCRIPT, "worked", SK], env);
+    const f = join(l, SK, "worked.md"), t = readFileSync(f, "utf8"), lines = t.split("\n").filter(x => x.startsWith("- "));
+    assert(w1.code === 0 && w1.out.includes(`STATE=WORKED SKILL=${SK} VERSION=`) && w1.out.includes("COPY=shipped") && lines.length === 2 &&
+      /^- \d{4}-\d\d-\d\dT\d\d:\d\d[+-]\d{4} \| \S+ \| shipped \| right for \/home\/someone\/a\.xyz$/.test(lines[0]) && lines[1].endsWith(" | shipped | -"), `worked: ${w1.out}${w1.err}\n${t}`);
+    assert(run("python3", [SCRIPT, "check", SK], env).out.includes("STATE=CLEAN"), "check after worked");
+    for (const c of [["sweep"], ["summary"]]) run("python3", [SCRIPT, ...c], env);
+    assert(readFileSync(f, "utf8") === t, "sweep or summary changed worked.md");
+    const e = join(root, "c44.export");
+    const off = run("python3", [SCRIPT, "export", "--out", e, "--all"], env);
+    assert(off.out.includes("WORKED RECORDS=0 SHARING=off") && !readFileSync(e, "utf8").includes("worked:"), `off: ${off.out}`);
+    writeFileSync(join(ag, "molagent.json"), '{"sharing": {"feedback": true}}');
+    const on = run("python3", [SCRIPT, "export", "--out", e], env);
+    const et = readFileSync(e, "utf8");
+    assert(on.out.includes("WORKED RECORDS=2 SHARING=on") && et.includes(" | shipped | right for <path>\n") && !et.includes("/home/someone"), `on: ${on.out}\n${et}`);
+    writeFileSync(f, t + "- a line of another form\n");
+    const bad = run("python3", [SCRIPT, "check", SK], env);
+    assert(bad.code === 6 && bad.out.includes(`STALE ${SK}/worked.md line 5: not '- <time> | <version> | <copy> | <comment>'`), `broken line: ${bad.out}`);
+  });
+
+  check("skill-feedback-45", "add --answer-no: the user's words as the problem, the placeholder fix, listed by check until complete sets the fields; complete of a closed problem is refused", () => {
+    const l = logOf("c45");
+    const r = fbIn(l, "add", SK, "--type", "bug", "--problem", "It did not do what I needed.", "--answer-no");
+    const id = idOf(r.out);
+    assert(r.code === 0 && /^fix: Not known yet: the user answered No/m.test(readFileSync(where(id, l), "utf8")), `add: ${r.out}${r.err}`);
+    assert(fbIn(l, "add", SK, "--type", "bug", "--problem", "x", "--fix", "y", "--answer-no").code === 2, "--answer-no with --fix");
+    const c1 = fbIn(l, "check", SK);
+    assert(c1.code === 6 && c1.out.includes(`STALE ${id}: opened by the user's No and not completed: run complete`), `check: ${c1.out}`);
+    assert(fbIn(l, "complete", id).code === 2, "complete with no field");
+    const c = fbIn(l, "complete", id, "--type", "wrong", "--fix", "Say the box first.", "--command", "run.py a", "--error", "E1");
+    const rr = rec(id, l);
+    assert(c.code === 0 && c.out.includes(`STATE=COMPLETED ID=${id}`) && rr.type === "wrong" && rr.fix === "Say the box first." && rr.command === "run.py a" &&
+      rr.error === "E1" && rr.problem === "It did not do what I needed." && fbIn(l, "check", SK).out.includes("STATE=CLEAN"), `complete: ${c.out}${c.err} ${JSON.stringify(rr)}`);
+    fbIn(l, "close", id, "--reason", "not-a-problem", "--proof", "The user read the wrong file.");
+    const cc = fbIn(l, "complete", id, "--error", "E2");
+    assert(cc.code === 2 && cc.err.includes("is closed"), `closed: ${cc.code} ${cc.err}`);
+  });
+
+  check("skill-feedback-46", "history: per skill and package version the times it worked and failed (a problem closed as not-a-problem is no failure); REGRESSION when it worked on another version and fails on the package's; it takes no lock", () => {
+    const ag = join(root, "c46"), l = join(ag, "molagent", "feedback");
+    const env = { PI_CODING_AGENT_DIR: ag, MOLAGENT_FEEDBACK_DIR: "" };
+    mkdirSync(join(l, SK), { recursive: true });
+    writeFileSync(join(l, SK, "worked.md"), `# ${SK}: worked\n\n- 2026-01-01T10:00+0000 | 0.0.0+aaaaaaa | shipped | -\n`);
+    const p1 = idOf(run("python3", [SCRIPT, "add", SK, "--type", "bug", "--problem", "Fails now.", "--fix", "Fix it."], env).out);
+    const p2 = idOf(run("python3", [SCRIPT, "add", SK, "--type", "bug", "--problem", "Not one.", "--fix", "Fix it."], env).out);
+    run("python3", [SCRIPT, "close", p2, "--reason", "not-a-problem", "--proof", "It works as it should."], env);
+    const lock = join(ag, "molagent", "feedback.lock");
+    const t0 = Date.now();
+    const h = run("flock", [lock, "python3", SCRIPT, "history"], env);
+    const ver = /VERSION=(\S+)/.exec(run("python3", [SCRIPT, "worked", SK], { ...env, PI_CODING_AGENT_DIR: join(root, "c46v") }).out)?.[1];
+    assert(h.code === 0 && Date.now() - t0 < 20000 && h.out.includes(`HISTORY ${SK} | 0.0.0+aaaaaaa | worked 1 | failed 0`) && h.out.includes(`HISTORY ${SK} | ${ver} | worked 0 | failed 1`) &&
+      h.out.includes(`REGRESSION ${SK} WORKED=0.0.0+aaaaaaa FAILED=${ver}`) && h.out.includes("STATE=HISTORY SKILLS=1 WORKED=1 FAILED=1 REGRESSIONS=1"), `history: ${h.out}${h.err}`);
+    run("python3", [SCRIPT, "worked", SK], env);
+    assert(run("python3", [SCRIPT, "history"], env).out.includes("REGRESSIONS=0"), "worked on this version too: still named");
+    return `${p1}: worked on 0.0.0+aaaaaaa, failed on ${ver}`;
+  });
 } finally {
   rmSync(root, { recursive: true, force: true });
 }

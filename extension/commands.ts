@@ -222,6 +222,7 @@ export function renderDoctorReport(
   lines.push(`**Jobs run:** ${probe.jobsElsewhere ? "on other nodes (this is a login node): a program the jobs start is checked inside a job (/molagent:init)" : "here"}`);
   lines.push(`**Rules injected from:** ${probe.agentsmdPath ? `✅ \`${probe.agentsmdPath}\`` : "❌ AGENTS.md not found at the package root — sessions lose RULE #0/#1/#2"}`);
   lines.push(`**RULE #0 policy:** ${cfg.cluster?.login_node_compute_policy ?? "auto"}`);
+  lines.push(`**Question after a skill's work:** ${(cfg as any).feedback?.ask === false ? "off (feedback.ask is false; set it to true to be asked again)" : "on (feedback.ask)"}`);
   // the last check of the programs where the jobs run (/molagent:init): used only on the cluster it was made on
   const lcheck = (probe as any).lastCheck;
   if (lcheck) {

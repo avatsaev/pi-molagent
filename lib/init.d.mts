@@ -44,6 +44,7 @@ export function writeConfigValue(o: {
   agentDir: string; file: string; key: string; value: unknown; question: string; answer: string; source?: string | null;
   confirm: (title: string, message: string) => Promise<boolean>; check?: (() => Promise<string[]>) | null; now?: Date;
   meaning?: string | null; effective?: { value: unknown; layer: string | null; file: string | null } | null; higher?: Higher | null; packageDefault?: unknown;
+  by?: "model" | "user";
 }): Promise<{ status: "written" | "unchanged" | "stopped" | "refused"; why?: string; backup?: string | null; higher?: Higher | null }>;
 export const SHARED_KEYS: string[];
 export const GUARD_KEYS: Array<{ key: string; guard: string; dir: (a: unknown, b: unknown) => string | null }>;

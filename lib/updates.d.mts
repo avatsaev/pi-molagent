@@ -9,3 +9,5 @@ export function runUpdate(o: {
   say: (text: string, level?: "info" | "warning" | "error") => void;
 }): Promise<{ asked: unknown[]; done: unknown[]; changedSkills: boolean }>;
 export function updateNotes(pkgRoot: string, agentDir: string): string[];
+export function logDirOf(agentDir: string, env?: NodeJS.ProcessEnv): string;
+export function regressions(pkgRoot: string, agentDir: string, o?: { env?: NodeJS.ProcessEnv; python?: string }): Array<{ skill: string; worked: string; failed: string }>;
