@@ -37,6 +37,9 @@
    "pick": "Not installed here"
   },
   {
+   "pick": "Later"
+  },
+  {
    "value": true
   }
  ]

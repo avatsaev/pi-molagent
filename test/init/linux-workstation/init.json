@@ -75,6 +75,10 @@
     "program:vmd": {
      "answer": "typed",
      "date": "<date>"
+    },
+    "programs_optional": {
+     "answer": "Later",
+     "date": "<date>"
     }
    },
    "time": "<time>"

@@ -273,6 +273,10 @@
     "check_job": {
      "answer": "No, use this login node's view",
      "date": "<date>"
+    },
+    "programs_optional": {
+     "answer": "Later",
+     "date": "<date>"
     }
    },
    "time": "<time>"

@@ -28,6 +28,9 @@
    "value": "/usr/local/bin/vmd"
   },
   {
+   "pick": "Later"
+  },
+  {
    "value": true
   }
  ]

@@ -53,6 +53,10 @@
     "program:lammps": {
      "answer": "Not installed here",
      "date": "<date>"
+    },
+    "programs_optional": {
+     "answer": "Later",
+     "date": "<date>"
     }
    },
    "time": "<time>"

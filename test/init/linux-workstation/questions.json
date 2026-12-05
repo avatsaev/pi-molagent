@@ -12,7 +12,7 @@
  {
   "id": "programs_now",
   "method": "select",
-  "title": "molagent did not find 5 of the programs the loaded skills need: Apptainer (for forcefield-opls), BOSS (for forcefield-opls), LigParGen (for forcefield-opls), RDKit (for forcefield-opls), VMD (for forcefield-opls). Set them now, one by one, or later? Later asks nothing now; /molagent:doctor and each skill that needs one name its config key and its guide.",
+  "title": "molagent did not find 5 of the programs the loaded skills need: Apptainer (for forcefield-opls), BOSS (for forcefield-opls), LigParGen (for forcefield-opls), RDKit (for forcefield-opls, gaussian-structure-check (optional: only some of its modes)), VMD (for forcefield-opls). Set them now, one by one, or later? Later asks nothing now; /molagent:doctor and each skill that needs one name its config key and its guide.",
   "options": [
    "Later",
    "Now, one by one"
@@ -63,6 +63,15 @@
   "method": "input",
   "title": "Type the value of binaries.vmd: the path of the vmd start script.",
   "placeholder": ""
+ },
+ {
+  "id": "programs_optional",
+  "method": "select",
+  "title": "Only some modes of the loaded skills start these programs, and molagent has no place set for them: Gaussian 16 (for dft-charges-v2, dihedral-fit-pipeline). The skills are ready without them. Set them now, one by one, or later? Later asks nothing now; /molagent:doctor names each with its config key and its guide.",
+  "options": [
+   "Later",
+   "Now, one by one"
+  ]
  },
  {
   "id": "write",

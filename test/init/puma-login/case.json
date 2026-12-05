@@ -55,6 +55,9 @@
    "value": "/home/user1/vmd/bin/vmd"
   },
   {
+   "pick": "Later"
+  },
+  {
    "value": true
   }
  ]

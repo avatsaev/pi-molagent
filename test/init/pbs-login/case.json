@@ -7,6 +7,9 @@
    "pick": "Only the site folder"
   },
   {
+   "pick": "Later"
+  },
+  {
    "value": true
   }
  ]
