@@ -1,51 +1,50 @@
 {
-  "$schema": "https://molagent.dev/schema/v1.json",
-  "_comment": "Template — copy to .pi/molagent.json (project) or ~/.pi/agent/molagent.json (global) and edit.",
+  "profile": {
+    "work": ["everything"]
+  },
 
-  "_binaries_doc": "Paths to external executables. Omit any key to fall back to PATH lookup.",
+  "feedback": {
+    "ask": true
+  },
+
+  "sharing": {
+    "feedback": false
+  },
+
   "binaries": {
     "vmd":             "/path/to/vmd",
     "lammps":          "lmp_mpi",
-    "lammps_module":   "lammps/7Feb2024",
-    "lammps_fallback": "/abs/path/to/lmp",
+    "lammps_module":   "<lammps module>",
+    "lammps_fallback": "/path/to/lmp",
     "gaussian":        "g16",
-    "apptainer":       "/usr/bin/apptainer",
-    "python":          "python3"
+    "gaussian_module": "<gaussian module>",
+    "gaussian_root":   "/path/to/g16",
+    "apptainer":       "apptainer",
+    "python":          "python3",
+    "xtune":           "/path/to/xtune_g16_python3.py"
   },
 
-  "_ligpargen_doc": "LigParGen + BOSS configuration. Required by forcefield-opls. Two install routes are supported \u2014 pick one. (a) Apptainer container: set `container` to the .sif image, plus `boss_dir`/`src_dir` for bind-mounts. (b) Native conda env (cluster $HOME OR local workstation): leave `container` empty (\"\") and set `conda_python` to the env's python binary plus `boss_dir`/`src_dir`. Paths may be anywhere on disk \u2014 cluster-shared scratch, $HOME, or /opt on a laptop.",
   "ligpargen": {
-    "container":       "/path/to/boss_runtime.sif",
-    "boss_dir":        "/path/to/boss",
-    "src_dir":         "/path/to/ligpargen",
-    "conda_python":    "/path/to/miniconda3/envs/ligpargen/bin/python",
-    "conda_profile":   "/path/to/miniconda3/etc/profile.d/conda.sh",
-    "conda_env":       "ligpargen",
-    "charge_model":    "CM1A-LBCC",
-    "default_formats": ["lammps"]
+    "container":     "/path/to/boss_runtime.sif",
+    "boss_dir":      "/path/to/boss",
+    "src_dir":       "/path/to/ligpargen",
+    "conda_python":  "/path/to/miniconda3/envs/ligpargen/bin/python",
+    "conda_profile": "/path/to/miniconda3/etc/profile.d/conda.sh",
+    "conda_env":     "ligpargen",
+    "charge_model":  "CM1A-LBCC"
   },
 
-  "_ligpargen_native_example": {
-    "_note":           "Reference values for a native (no-apptainer) install on a workstation. Copy into the `ligpargen` block above, drop the `container` key, and edit paths to match your machine. molagent treats an empty/missing `container` as the signal to run the native flow.",
-    "container":       "",
-    "boss_dir":        "$HOME/opt/boss",
-    "src_dir":         "$HOME/opt/ligpargen",
-    "conda_python":    "$HOME/miniconda3/envs/ligpargen/bin/python",
-    "conda_profile":   "$HOME/miniconda3/etc/profile.d/conda.sh",
-    "conda_env":       "ligpargen"
-  },
-
-  "_runner_doc": "Set mode to 'slurm', 'local', or 'dry-run'.",
   "runner": {
     "mode": "slurm",
     "slurm": {
-      "account":             "your-slurm-account",
-      "default_partition":   "high_priority",
-      "qos":                 "user_qos_yourgroup",
-      "fallback_partitions": ["standard", "windfall"],
+      "account":             "<account>",
+      "default_partition":   "<partition>",
+      "qos":                 "<qos>",
+      "fallback_partitions": ["<other partition>"],
+      "avoid_partitions":    ["<partition never to use>"],
       "submitter":           "sbatch",
-      "max_walltime_h":      240,
-      "request_walltime_h":  220
+      "max_walltime_h":      48,
+      "request_walltime_h":  24
     },
     "local": {
       "ntasks": 4,
@@ -53,46 +52,40 @@
     }
   },
 
-  "_cluster_doc": "login_node_compute_policy: 'auto' (default: the login-node budget, never asks) | 'off' (disabled).",
   "cluster": {
-    "name":                          "my-cluster",
+    "name":      "<cluster>",
+    "scheduler": "slurm",
+    "accounts": [
+      { "name": "<account>", "partitions": ["<partition>", "<other partition>"] }
+    ],
+    "partitions": {
+      "<partition>":       { "cpu_limit": 1000, "gpu_limit": 0, "max_walltime_h": 48, "requires_qos": true },
+      "<other partition>": { "cpu_limit": 1000, "max_walltime_h": 48 }
+    },
+    "preflight": {
+      "allocation_cmd":          null,
+      "limits_cmd":              null,
+      "queue_cmd":               "squeue -u {user}",
+      "tight_headroom_fraction": 0.10
+    },
     "login_node_compute_policy":     "auto",
+    "login_node_cpu_seconds":        60,
+    "login_node_reserve_mb":         300,
+    "login_node_max_busy_python":    2,
     "login_node_python_stdlib_only": true,
     "scratch_dir":                   "/tmp/$SLURM_JOB_ID",
-    "module_load_cmd":               "module load"
+    "module_load_cmd":               "module load",
+    "extra_modules":                 ["<module>"]
   },
 
-  "_lammps_defaults_doc": "OPLS-AA force-field defaults written verbatim into LAMMPS input files.",
   "lammps_defaults": {
     "pair_style":     "lj/cut/coul/long 12.0",
     "pair_modify":    "mix geometric tail yes",
     "kspace_style":   "pppm 1.0e-4",
     "bond_style":     "harmonic",
     "angle_style":    "harmonic",
-    "improper_style": "harmonic",
+    "improper_style": "cvff",
     "dihedral_style": "nharmonic",
     "special_bonds":  "lj/coul 0.0 0.0 0.5"
-  },
-
-  "_skills_doc": "Skill-specific knobs. All optional; defaults match the values below.",
-  "skills": {
-    "solvent_pack": {
-      "default_min_dist":     2.0,
-      "default_dispersion_k": 2,
-      "bond_warn_threshold":  2.5
-    },
-    "merge_data": {
-      "default_overlap_cutoff": 3.0
-    },
-    "dihedral_fit_pipeline": {
-      "default_partition":  "high_priority",
-      "outlier_mad_factor": 5.0,
-      "outlier_min_kcal":   1.0
-    },
-    "dft_charges": {
-      "method": "M06-2X",
-      "basis":  "6-31G**",
-      "pop":    "Hirshfeld"
-    }
   }
 }

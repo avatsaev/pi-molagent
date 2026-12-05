@@ -253,8 +253,8 @@ The schema accepts `skills.solvent_pack` (`default_min_dist` 2.0, `default_dispe
 }
 ```
 
-`examples/molagent.json.example` lists every key; `examples/molagent.local-desktop.json` is a file for a machine
-without a scheduler.
+`examples/molagent.json.example` holds every key molagent reads, with placeholders in `<...>` and `/path/to/...`;
+`examples/molagent.local-desktop.json` is a file for a machine without a scheduler.
 
 ---
 

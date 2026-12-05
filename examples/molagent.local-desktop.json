@@ -1,35 +1,20 @@
 {
-  "$schema": "https://molagent.dev/schema/v1.json",
-  "_comment": "No-HPC config for a local desktop running LAMMPS directly. Gaussian not available; dft-charges and dihedral-fit-pipeline will be blocked.",
-
   "binaries": {
-    "lammps":   "lmp",
-    "python":   "python3"
+    "lammps": "lmp",
+    "python": "python3"
   },
 
   "runner": {
     "mode": "local",
     "local": {
-      "ntasks": 8,
+      "ntasks": 4,
       "mpirun": "mpirun"
     }
   },
 
   "cluster": {
-    "name":                          "local",
-    "login_node_compute_policy":     "off",
-    "login_node_python_stdlib_only": false,
-    "scratch_dir":                   "/tmp"
-  },
-
-  "lammps_defaults": {
-    "pair_style":     "lj/cut/coul/long 12.0",
-    "pair_modify":    "mix geometric tail yes",
-    "kspace_style":   "pppm 1.0e-4",
-    "bond_style":     "harmonic",
-    "angle_style":    "harmonic",
-    "improper_style": "cvff",
-    "dihedral_style": "nharmonic",
-    "special_bonds":  "lj/coul 0.0 0.0 0.5"
+    "name":        "<machine>",
+    "scheduler":   "none",
+    "scratch_dir": "/tmp"
   }
 }
