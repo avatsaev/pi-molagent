@@ -253,8 +253,9 @@ export async function run({ check, assert, PKG, MIRROR, renderDoctorReport = nul
   const settle = (pi, ctx, aborted = false) => pi.emit("agent_settled", { type: "agent_settled", aborted }, ctx);
   const cases = {};
   {
-    // one agent folder per case; the cases as in the pi runs, without pi
-    const mk = (name, opts) => { const a = ag(`a158-${name}`); const pi = fakePi(); registerAfterSkill(pi, P, a, opts); return { a, pi }; };
+    // one agent folder per case; the cases as in the pi runs, without pi; the run count is off here (test/feedback/runlog.mjs tests it)
+    const mk = (name, opts) => { const a = ag(`a158-${name}`); write(join(a, "molagent.json"), '{"feedback": {"count_runs": false}}\n');
+                                 const pi = fakePi(); registerAfterSkill(pi, P, a, opts); return { a, pi }; };
     let c = mk("once"); let x = ctxOf(c.pi, ["Yes", "looks right"]);
     await c.pi.emit("session_start", {}, x);
     await bash(c.pi, x, run("alpha"), "STATE=DONE"); await settle(c.pi, x);

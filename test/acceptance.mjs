@@ -4710,6 +4710,9 @@ fi
 // A150-A159 — the question after a skill's work (test/feedback/p6b.mjs)
 try { await (await import("./feedback/p6b.mjs")).run({ check, assert, PKG, MIRROR, renderDoctorReport }); } catch (e) { check("A150-A159", "the tests of the question after a skill's work ran", () => { throw e; }); }
 
+// A220-A229 — the run count of skills (test/feedback/runlog.mjs)
+try { await (await import("./feedback/runlog.mjs")).run({ check, assert, PKG, MIRROR, renderDoctorReport }); } catch (e) { check("A220-A229", "the tests of the run count of skills ran", () => { throw e; }); }
+
 // ─── A160-A179 (P7): program facts as data, the optional key, the user's own packs, tool-pack ───────────────
 {
   const lib7 = n => import(pathToFileURL(join(PKG, "lib", n)).href);

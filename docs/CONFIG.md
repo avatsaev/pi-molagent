@@ -106,7 +106,7 @@ Your file only. All `false` by default.
 | Key | Meaning |
 |-----|---------|
 | `profile` | the onboarding answers may be shared with the MolAgent team (nothing is sent yet) |
-| `feedback` | `skill-feedback export` also writes the `worked.md` lines (the times a skill did what you needed) |
+| `feedback` | `skill-feedback export` also writes the `worked.md` lines (the times a skill did what you needed) and the `runs.md` lines (each run of a skill, ok or failed) |
 | `skills`, `records` | kept by `/molagent:onboarding`; nothing reads them yet |
 
 ### `feedback`
@@ -116,12 +116,19 @@ Your file only.
 | Key | Default | Meaning |
 |-----|---------|---------|
 | `ask` | `true` | ask "Did <skill> do what you needed?" after a skill's work; "Stop asking" sets it to `false` |
+| `count_runs` | `true` | count each run of a skill's script, with no question, as one line of `<log>/<skill>/runs.md`; `false`: no line |
 
 The question comes when a script of a skill reaches a result (a job's result counts when the job ends), once per
 skill in a session, only in pi's terminal or the MolAgent app, and never while another dialog is open or a job of a
 skill is still waiting. Each dialog waits 5 minutes, then counts as Skip. Yes writes a line in
 `<log>/<skill>/worked.md`; No opens a problem in `<log>/<skill>/open/`. The log `<log>` is
 `$MOLAGENT_FEEDBACK_DIR` when it is set, else `<agent folder>/molagent/feedback`.
+
+The run count works in the same two places. Each bash call that runs a script of a skill adds one line to
+`<log>/<skill>/runs.md` when it ends: `- <time> | <version>+<commit> | shipped or own@<base commit> | ok or failed |
+exit <code> or job <state> | <script file name>`; exit 0 is ok. A call that submits a job adds its line when the job
+ends, ok when its state is `COMPLETED`; a call that ends with a `NEED` question adds none. The line holds no argument
+and no path.
 
 ### `binaries`
 
