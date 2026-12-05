@@ -58,7 +58,7 @@ const SlurmSchema = Type.Object(
     avoid_partitions:     Type.Optional(Type.Array(Type.String(), { description: "Partitions molagent never sends a job to; a submission that names one is blocked (guard G3c)" })),
     submitter:            Type.Optional(Type.String({ default: "sbatch" })),
     max_walltime_h:       Type.Optional(Type.Number({ description: "The longest walltime this site allows (h); unset: no cap" })),
-    request_walltime_h:   Type.Optional(Type.Number({ default: 220 })),
+    request_walltime_h:   Type.Optional(Type.Number({ description: "The hours a job asks for when a skill does not say; unset: the job script names no time and the scheduler's default applies" })),
   },
   { additionalProperties: false },
 );
@@ -310,9 +310,6 @@ export const DEFAULTS: MolagentConfig = {
     mode: "slurm",
     slurm: {
       submitter:           "sbatch",
-      // Kept although it is one site's value: dft-charges-v2 (dft_charges.py) turns it into
-      // #SBATCH --time and would fail on an unset value. It goes when that script moves to the runner (P8).
-      request_walltime_h:  220,
     },
     local: {
       ntasks: 4,

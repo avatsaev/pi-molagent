@@ -106,8 +106,7 @@ SLURM_TEMPLATE = """#!/bin/bash
 #SBATCH --ntasks={ntasks}
 #SBATCH --cpus-per-task=1
 #SBATCH --mem={mem_job}
-#SBATCH --time={walltime}
-
+{time_line}
 {module_block}
 export GAUSS_SCRDIR={scratch_dir}
 mkdir -p $GAUSS_SCRDIR
@@ -121,9 +120,10 @@ def _job_env():
     """Allocation directives, module lines, walltime and scratch dir from config.
 
     A directive is emitted only when its value is non-empty, so a site without
-    accounting gets a partition line alone. Walltime: the least of the pipeline's
-    220 h, runner.slurm.max_walltime_h and runner.slurm.request_walltime_h (each
-    when above 0), to the minute (molagent_config.slurm_time).
+    accounting gets a partition line alone. Walltime: runner.slurm.request_walltime_h
+    (when above 0), at most runner.slurm.max_walltime_h (when above 0), to the minute
+    (molagent_config.slurm_time); with no request the script names no time, and the
+    scheduler's default applies.
     """
     cfg = molagent_config.config()
     slurm = (cfg.get("runner") or {}).get("slurm") or {}
@@ -151,18 +151,18 @@ def _job_env():
         mods.append("# No binaries.gaussian_module configured; relying on g16 "
                     "being on PATH. Run `module avail gaussian` and set it.")
 
-    hours = 220
-    cap = slurm.get("max_walltime_h")
-    if isinstance(cap, (int, float)) and cap > 0:
-        hours = min(hours, cap)
+    hours = None
     req = slurm.get("request_walltime_h")
     if isinstance(req, (int, float)) and req > 0:
-        hours = min(hours, req)
+        hours = req
+        cap = slurm.get("max_walltime_h")
+        if isinstance(cap, (int, float)) and cap > 0:
+            hours = min(hours, cap)
 
     return {
         "alloc_block": "\n".join(alloc),
         "module_block": "\n".join(mods),
-        "walltime": molagent_config.slurm_time(hours),
+        "time_line": "#SBATCH --time=%s\n" % molagent_config.slurm_time(hours) if hours is not None else "",
         "scratch_dir": cluster.get("scratch_dir") or "/tmp/$SLURM_JOB_ID",
     }
 

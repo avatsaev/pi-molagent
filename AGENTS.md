@@ -33,8 +33,7 @@
 - A README.md points to each subfolder's README.md instead of repeating it, so the top folder's README.md is the map of the whole project.
 - Entering a project, read the top folder's README.md and follow its pointers before changing anything.
 - One current version of each file: update it in place, replace old text, delete what it supersedes.
-- No loose files: logs, error checks, test runs and side analyses go in the step's folder or the task's test_folder/, and are deleted once their question is answered, the answer kept as one README.md line if it still matters.
-- Checks and tests go only in one test_folder/ in the task folder, deleted when the user agrees.
+- No loose files: a run's own logs stay in its step folder; checks, tests and side analyses go only in the task's test_folder/, deleted once their question is answered and the user agrees, the answer kept as one README.md line if it still matters.
 - A continued run gets its own subfolder (run1/run2/...).
 - Ask the user which filesystem results go to, and assume nothing on it is backed up.
 

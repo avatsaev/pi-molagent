@@ -557,10 +557,11 @@ def cmd_job(a):
     if not b.get("gaussian_module"):
         print("ERROR: set binaries.gaussian_module in molagent.json")
         return 4
-    walltime = a.walltime or mc.slurm_time(sl.get('request_walltime_h', 220))
+    req = sl.get('request_walltime_h')
+    walltime = a.walltime or (mc.slurm_time(req) if req is not None else None)
     memtxt = f"{int(mem)}gb" if mem == int(mem) else f"{int(round(mem * 1024))}mb"
     lines = ["#!/bin/bash", f"#SBATCH --job-name={stem}", "#SBATCH --nodes=1", f"#SBATCH --ntasks={nproc}",
-             f"#SBATCH --mem={memtxt}", f"#SBATCH --time={walltime}"]
+             f"#SBATCH --mem={memtxt}"] + ([f"#SBATCH --time={walltime}"] if walltime else [])
     lines += ["#SBATCH " + x for x in slurm_args(sl)]
     lines += [f"#SBATCH --output={d}/{stem}.slurm.out", "",
               f"{cl.get('module_load_cmd') or 'module load'} {b['gaussian_module']}", "",

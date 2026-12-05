@@ -40,8 +40,8 @@ session start says so and this run has no user file.
 
 ### The package's defaults
 
-The defaults hold no site's values: no account, no partition, no fallback partitions, no longest job time and no
-LAMMPS module. A key a loaded skill needs and no file sets is listed by `/molagent:doctor` with how to find its value,
+The defaults hold no site's values: no account, no partition, no fallback partitions, no longest job time, no time a
+job asks for and no LAMMPS module. A key a loaded skill needs and no file sets is listed by `/molagent:doctor` with how to find its value,
 and reads "NOT CONFIGURED" in the model's context, so the model asks instead of guessing.
 
 ---
@@ -203,7 +203,7 @@ Where and how jobs run.
 | `fallback_partitions` | — | named by the check before a submission when the partition is full; never chosen by molagent |
 | `submitter` | `sbatch` | the program that submits a job script (`sbatch`, or a wrapper of your site) |
 | `max_walltime_h` | — | the longest a job may run, in hours; unset: no cap. Init measures it from the partition you chose |
-| `request_walltime_h` | `220` | the hours a job asks for when a skill does not say |
+| `request_walltime_h` | — | the hours a job asks for when a skill does not say; unset: the job script names no time, and the scheduler's default time applies |
 
 A time in hours may have a fraction: `0.5` is `00:30:00` in a job script.
 
@@ -288,7 +288,7 @@ The schema accepts `skills.solvent_pack` (`default_min_dist` 2.0, `default_dispe
 |----------|--------|---------|
 | `PI_CODING_AGENT_DIR` | you (pi's own) | the agent folder; default `~/.pi/agent` |
 | `MOLAGENT_CONFIG` | you | your file, in place of `<agent folder>/molagent.json` |
-| `MOLAGENT_FEEDBACK_DIR` | you | the problem log's folder, in place of `<agent folder>/molagent/feedback` |
+| `MOLAGENT_FEEDBACK_DIR` | you | the problem log's folder, in place of `<agent folder>/molagent/feedback`; an absolute path (or `~/...`): a relative one is refused |
 | `MOLAGENT_EFFECTIVE_CONFIG` | the extension, at each session start | the merged config, as a JSON file the skills' scripts read |
 | `MOLAGENT_PKG_ROOT` | the extension | the package's folder |
 | `MOLAGENT_SKILLS` | the extension | a folder with one link per skill (`$MOLAGENT_SKILLS/<name>`), your own versions in place of the shipped ones |

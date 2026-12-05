@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [2.0.0] - 2026-12-05
 
 ### Added
 
@@ -113,12 +113,14 @@
   your file and no longer hides a project's files. `profile`, `sharing` and `feedback` are read from your file only.
   `/molagent:config` and `/molagent:doctor` show the file each value comes from.
 - **No site's values in the package's defaults.** `runner.slurm.default_partition`, `fallback_partitions`,
-  `max_walltime_h`, `binaries.lammps_module` and `skills.dihedral_fit_pipeline.default_partition` have no default
-  any more: set them, or let `/molagent:init` find them. A skill that needs one names the key; `/molagent:doctor`
+  `max_walltime_h`, `request_walltime_h`, `binaries.lammps_module` and `skills.dihedral_fit_pipeline.default_partition`
+  have no default any more: set them, or let `/molagent:init` find them. With `request_walltime_h` unset (it was
+  220 h), a job script names no time and the scheduler's default time applies; set it to keep a time of your own. A skill that needs one names the key; `/molagent:doctor`
   lists it with how to find its value.
 - **One `AGENTS.md`, at the package root**, put into every session by the extension: no link to make.
   `/molagent:update` offers to remove an old link `<agent folder>/AGENTS.md` to `steering/AGENTS.md`.
-- **The problem log** is `<agent folder>/molagent/feedback/`, or the folder `$MOLAGENT_FEEDBACK_DIR` names.
+- **The problem log** is `<agent folder>/molagent/feedback/`, or the folder `$MOLAGENT_FEEDBACK_DIR` names (an
+  absolute path; a relative one is refused).
   `/molagent:update` moves a log from `<agent folder>/skill-feedback/` once, with a backup.
 - **`/molagent:doctor`** starts with the checklist of what is missing, each item with how to find it; it lists every
   program with its state, path or module and version, the skills waiting and for what, the optional programs not

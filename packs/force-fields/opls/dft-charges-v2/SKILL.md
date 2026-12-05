@@ -109,7 +109,7 @@ Writes Hirshfeld-CM5 charges from a Gaussian log into `<mol2>` and each `<target
 | `com --method`, `--basis` | `M062X`, `6-31G(d)` | the level, after the user's answer of step 4 |
 | `com --nproc <n>`, `--memgb <gb>` | 64, 160 | `%nprocshared` and `%mem` of the input; the job takes them |
 | `com --route "<route>"` | — | the route written as given, unchecked; a restart such as `Opt=Loose` (references) |
-| `job --walltime <h:mm:ss>` | `runner.slurm.request_walltime_h` | the job's time limit |
+| `job --walltime <h:mm:ss>` | `runner.slurm.request_walltime_h` | the job's time limit; with neither, the job names no time and the scheduler's default applies |
 | `apply --com <com>` | — | the `.com` the log was run from, with `geom=connectivity`, when its atoms are not those of `<mol2>` in order |
 | `apply --target <file>` | — | a mol2 or LAMMPS data file of the same molecule to charge; repeat it |
 | `apply -o <out.mol2>` | `<mol2>` | write the charged mol2 elsewhere |

@@ -115,9 +115,8 @@ def slurm_defaults() -> dict[str, Any]:
 
     No site's value is filled in: an unset account, partition or qos is "" (its job line is left
     out, so the scheduler's own default applies, or the skill stops and names the key), an unset
-    max_walltime_h is None (no cap), an unset fallback_partitions is []. request_walltime_h keeps
-    220 (h) when unset, as the package default does (extension/config.ts DEFAULTS): dft-charges-v2
-    turns it into #SBATCH --time and needs a number.
+    max_walltime_h is None (no cap), an unset fallback_partitions is []. An unset request_walltime_h
+    is None: the job script names no time, and the scheduler's default time applies.
     """
     cfg = _load()
     runner = cfg.get("runner") or {}
@@ -127,7 +126,7 @@ def slurm_defaults() -> dict[str, Any]:
         "default_partition":  slurm.get("default_partition", ""),
         "qos":                slurm.get("qos", ""),
         "max_walltime_h":     slurm.get("max_walltime_h"),
-        "request_walltime_h": slurm.get("request_walltime_h", 220),
+        "request_walltime_h": slurm.get("request_walltime_h"),
         "submitter":          slurm.get("submitter", "sbatch"),
         "fallback_partitions": slurm.get("fallback_partitions", []),
     }

@@ -38,7 +38,7 @@ def render_slurm(
     {{ account }}            runner.slurm.account
     {{ partition }}          runner.slurm.default_partition
     {{ qos }}                runner.slurm.qos
-    {{ walltime }}           request_walltime_h as HH:MM:SS, to the minute (slurm_time)
+    {{ walltime }}           request_walltime_h as HH:MM:SS, to the minute (slurm_time); unset: empty
     {{ ntasks }}             runner.local.ntasks (fallback 4)
     {{ mem }}                mem per node (no default; pass in overrides)
     {{ lammps_module }}      binaries.lammps_module
@@ -47,7 +47,7 @@ def render_slurm(
     {{ python }}             binaries.python
 
     A template line that holds a placeholder whose value is empty (an unset account, partition,
-    qos, mem or module) is left out of the job script, so the scheduler's own default applies
+    qos, walltime, mem or module) is left out of the job script, so the scheduler's own default applies
     and no "#SBATCH --partition=" or bare "module load" line is written.
     """
     cfg  = config()
@@ -55,8 +55,8 @@ def render_slurm(
     lammps_mod = (cfg.get("binaries") or {}).get("lammps_module", "")
     python_bin = (cfg.get("binaries") or {}).get("python", "python3")
     scratch    = (cfg.get("cluster") or {}).get("scratch_dir", "/tmp/$SLURM_JOB_ID")
-    walltime_h = slurm.get("request_walltime_h", 220)
-    walltime   = slurm_time(walltime_h, pad=True)
+    walltime_h = slurm.get("request_walltime_h")
+    walltime   = slurm_time(walltime_h, pad=True) if walltime_h is not None else ""
 
     context: dict[str, str] = {
         "account":         slurm.get("account", ""),
