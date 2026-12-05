@@ -3129,8 +3129,9 @@ check("A85", "lib/rules_check.py imports only modules of Python's standard libra
   check("A103", "/molagent:init --project writes only the answers that differ from the user's file and what was measured for one of them: never a fact of the machine, never over a key the user's file sets by hand; the summary says /molagent:init on the user's file measures what it lacks", () => {
     assert(!hand.err && !proj.err, `init failed: ${(hand.err ?? proj.err)?.stack}`);
     const h = hand.run, p = proj.run;
-    // the time is not asked: the partition's DefaultTime (96 h), measured for the partition answered, goes with it
-    assert(h.result.status === "written" && JSON.stringify(JSON.parse(h.after)) === '{"runner":{"slurm":{"default_partition":"standard","request_walltime_h":96}}}', `over a file written by hand: ${h.result.status} ${h.after}`);
+    // the time is not asked: the partition's DefaultTime (96 h), measured for the partition answered, goes with it; so does
+    // the default qos the scheduler's association of the account and that partition names
+    assert(h.result.status === "written" && JSON.stringify(JSON.parse(h.after)) === '{"runner":{"slurm":{"default_partition":"standard","qos":"part_qos_standard","request_walltime_h":96}}}', `over a file written by hand: ${h.result.status} ${h.after}`);
     assert(JSON.stringify(JSON.parse(p.after)) === '{"runner":{"slurm":{"default_partition":"standard","max_walltime_h":240,"request_walltime_h":96}}}', `over the first init's file: ${p.after}`);
     for (const r of [h, p]) assert(!MF.some(k => hasKey(JSON.parse(r.after), k)), "a fact of the machine in a project file");
     assert(JSON.stringify([...(INIT.MACHINE_FACTS ?? [])].sort()) === JSON.stringify([...MF].sort()), `MACHINE_FACTS: ${INIT.MACHINE_FACTS}`);
@@ -3139,7 +3140,7 @@ check("A85", "lib/rules_check.py imports only modules of Python's standard libra
            t.includes("Your file <T>/agent/molagent.json has no cluster.scheduler, cluster.name, cluster.accounts, cluster.login_node_cpu_seconds, cluster.login_node_max_busy_python, cluster.login_node_reserve_mb: /molagent:init on your file measures them."),
            `the messages: ${t.split("\n").filter(l => /Not written here|measures them/.test(l)).join(" | ")}`);
     assert(!/measures them/.test(said(p)), "the summary sends to init a user whose file has the facts");
-    return "over a file written by hand (runner.mode local, max_walltime_h 100): only the partition answered and its default time; the 6 facts and the 2 measured RDKit keys the file lacks named for /molagent:init on it; its max_walltime_h not overridden. " +
+    return "over a file written by hand (runner.mode local, max_walltime_h 100): only the partition answered, its default time and its default qos; the 6 facts and the 2 measured RDKit keys the file lacks named for /molagent:init on it; its max_walltime_h not overridden. " +
            "Over the first init's file: the partition, its longest job (240 h) and its default time (96 h), measured for it";
   });
 
@@ -3944,12 +3945,12 @@ fi
   const P_Q = plPick("partition");
   const base = { evidence: [/^Where are the job scripts/, "Only the site folder"], account: [/paid for by an account/, plPick("account")],
                  job: [/^May molagent check the programs/, "Yes, submit"] };
-  const runT = async (startObj, rulesT, { mode = "intime", fail = [], extra = {}, hook = null, site = null } = {}) => {
+  const runT = async (startObj, rulesT, { mode = "intime", fail = [], extra = {}, hook = null, site = null, rec = null } = {}) => {
     setFake(mode, fail); rmSync(join(F, "scancel_calls"), { force: true });
     const o = JSON.parse(caseOf("puma-login").start);
     for (const [k, v] of Object.entries(startObj)) o[k] = v;
     try {
-      const run = await FIX.runCase({ ...caseOf("puma-login"), start: JSON.stringify(o, null, 2) + "\n", env: FENV, answers: [], ...(site ? { site } : {}) },
+      const run = await FIX.runCase({ ...caseOf("puma-login"), start: JSON.stringify(o, null, 2) + "\n", env: { ...FENV, ...(rec ? { MOLAGENT_INIT_REPLAY: rec } : {}) }, answers: [], ...(site ? { site } : {}) },
         { loadConfig, pkg: PKG, keep: true, ui: titleUi(rulesT, hook), extra: { checkWaitS: 2, pollMs: 200, checkProbe: false, sbatch: SUB, ...extra } });
       return { run, calls: calls(), scancels: existsSync(join(F, "scancel_calls")) ? readFileSync(join(F, "scancel_calls"), "utf8").trim().split("\n") : [] };
     } catch (e) { return { err: e }; }
@@ -3995,9 +3996,13 @@ fi
   for (const x of [e1A, e1B, e1C, e1D]) if (x.run) rmSync(x.run.root, { recursive: true, force: true });
 
   // finding 2 and Q5 in init: the base settings tried before the check job, with the scheduler's sbatch
-  // the qos is asked only where the partition requires one and none is found: the file marks P_Q requires_qos
+  // the qos is asked only where the partition requires one and none is found: the file marks P_Q requires_qos, and the
+  // record's associations name no default qos (a copy of the login node's record without the DefaultQOS values)
+  const noDefQ = join(T, "rec-no-default-qos");
+  cpSync(join(PKG, "test", "probe", "fixtures", "puma-login", "record"), noDefQ, { recursive: true });
+  writeFileSync(join(noDefQ, "sacctmgr_assoc.out"), readFileSync(join(noDefQ, "sacctmgr_assoc.out"), "utf8").replace(/\|[^|\n]*$/gm, "|"));
   const q5Bad = await runT({ ...SUBF, cluster: { partitions: { [P_Q]: { requires_qos: true } } } },
-                           [base.evidence, base.account, base.job, [/^Which partition/, P_Q], [/quality of service/, { typed: "bad-qos" }], [/never send a job to/, "Leave unset"]]);
+                           [base.evidence, base.account, base.job, [/^Which partition/, P_Q], [/quality of service/, { typed: "bad-qos" }], [/never send a job to/, "Leave unset"]], { rec: noDefQ });
   const q5Drop = await runT(SUBF, [base.evidence, base.account, base.job, [/^Which partition/, P_Q], [/never send a job to/, "Leave unset"]], { extra: { sbatch: DROP } });
   check("A141", "init tries the base settings with the scheduler's own sbatch --test-only before the check job: a refusal names its key and no job is asked for or submitted; a stand-in sbatch that makes a job instead: the job is cancelled at once, nothing more is tried, no check job, and init says so", () => {
     for (const [k, x] of Object.entries({ q5Bad, q5Drop })) assert(!x.err, `${k}: ${x.err?.stack}`);
@@ -4339,6 +4344,10 @@ fi
   });
   const noDefQos = assocEdit("no-default-qos", () => "");
   const badDefQos = assocEdit("unlisted-default-qos", () => "qos_not_listed");
+  const stdDefaultNoQos = recCopy("standard-default-no-default-qos", d => {
+    cpSync(join(stdDefault, "scontrol_partitions.out"), join(d, "scontrol_partitions.out"));
+    cpSync(join(noDefQos, "sacctmgr_assoc.out"), join(d, "sacctmgr_assoc.out"));
+  });
   const job = lines => "#!/bin/bash\n" + lines.map(l => `#SBATCH ${l}\n`).join("") + "hostname\n";
   // one init of the puma login node (its fixture's start file), with an edit of the case and the dialogs by id
   const run = async (picks, { rec = null, site = null, start = null, name = "puma-login", extra = {} } = {}) => {
@@ -4579,9 +4588,10 @@ fi
   });
 
   // the user's file: a value no longer valid is asked, the reason at the end of the title; decide for me writes what would
-  // be found (the scheduler's defaults, the partition's default time, the cores here), else writes nothing
+  // be found (the scheduler's defaults, the partition's default time, the cores here), else writes nothing (the record
+  // names no default qos here; A192 has decide for me with the default qos)
   const i1 = await run({ account: DK, avoid_partitions: "None that I know of", partition: DK, qos: DK, time: DK },
-                       { rec: stdDefault, start: startWith({ account: "acct_gone", default_partition: "part_gone", qos: "qos_gone", request_walltime_h: 0 }) });
+                       { rec: stdDefaultNoQos, start: startWith({ account: "acct_gone", default_partition: "part_gone", qos: "qos_gone", request_walltime_h: 0 }) });
   const i2 = await run({ avoid_partitions: "Done", partition: "gpu_standard " }, { start: startWith({ account: "user1", default_partition: "standard", avoid_partitions: ["standard"] }) });
   const i3 = await run({ ntasks: DK }, { name: "linux-workstation", start: '{\n  "runner": {\n    "local": {\n      "ntasks": 0\n    }\n  }\n}\n' });
   check("A184d", "a value of the user's file no longer valid is asked, the reason at the end of the title: an account not listed for the user, a partition the account may not use or one never to use, a qos the scheduler does not let the account use there, a time not above 0, cores not a whole number of 1 or more; decide for me writes the value that would be found (the scheduler's default account and partition, the partition's default time, the cores here), else nothing", () => {
