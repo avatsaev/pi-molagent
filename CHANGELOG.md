@@ -7,6 +7,12 @@
 - **A patch for LigParGen's "ERROR in atom order!!!".** `tools/patches/ligpargen-atom-order.patch` keeps the
   bonds when LigParGen v2.1 reorders a molecule's atoms, which it lost on long bonds (C-Cl, C-S) and near-planar
   geometries. `tools/ligpargen.md` says how to apply it to your LigParGen copy.
+- **New rules in `AGENTS.md`.** A heavy command started on the login node by mistake is stopped and reported;
+  a job is submitted as a script file, never with `sbatch --wrap`; results go to the filesystem the user names, and
+  nothing on it is taken as backed up. Folders: one layout for siblings, one `README.md` in each project, task and
+  item folder holding only the present state and pointing to the subfolders' `README.md`, no loose logs or test
+  files. A program found on disk while its key is unset is offered to you and saved with `molagent_config_write`
+  after your yes, then the work carries on.
 - **`/molagent:onboarding`: your kind of work.** It asks what kinds of work you do and writes `profile` into your
   `molagent.json`. Only the skills of your work load, plus the fields Core and "Building and analysing structures",
   which always load; with no profile, or "Everything", every skill loads. The fields and choices are in

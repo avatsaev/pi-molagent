@@ -329,7 +329,7 @@ check("A6", "no example ships one person's profile or one site's accounts; the e
   });
 
   check("A8c", "the rules actually reach the model", () => {
-    for (const s of ["RULE #1", "RULE #0", "RULE #2", "run_in_background does NOT"]) {
+    for (const s of ["RULE #1", "RULE #0", "RULE #2", "bg_start does NOT"]) {
       assert(blockNone.includes(s), `injected block is missing: ${s}`);
     }
     assert(/Never infer/.test(blockNone), "ask-don't-guess directive absent");
@@ -2309,7 +2309,7 @@ const initVia = (args, answers, probe, file) => async (c, x) => {
     return `${list.length} variables, each turns G5 off (JOB_ID only with SGE_ROOT); probe.py and loginguard.ts read the same file`;
   });
 
-  check("A69", "no G5 reason holds --wrap: each says to write a job script file and submit that file", () => {
+  check("A69", "no G5 reason holds --wrap: each says to write a job script file and submit that file; AGENTS.md names --wrap only to forbid it", () => {
     const set  = { cluster: { scheduler: "slurm" }, runner: { slurm: { account: "a", default_partition: "p", qos: "q" } } };
     const none = { cluster: { scheduler: "slurm" } };
     const reasons = [];
@@ -2324,8 +2324,10 @@ const initVia = (args, answers, probe, file) => async (c, x) => {
     }
     assert(/#SBATCH --account=a, #SBATCH --partition=p, #SBATCH --qos=q/.test(reasons[0]) && /none is set there, so leave those lines out/.test(reasons[4]), "the configured lines");
     const agents = readFileSync(join(PKG, "AGENTS.md"), "utf8");
-    assert(!/--wrap/.test(agents) && /submit it as a SLURM job yourself/.test(agents), "AGENTS.md names --wrap, or lost the rule to submit a stopped command");
-    return `${reasons.length} reasons (fan-out, memory, busy, budget kill; with and without the keys): a job script file, sbatch <file>, no --wrap; AGENTS.md names no --wrap`;
+    const wrapRule = agents.split("\n").filter(l => /--wrap/.test(l));
+    assert(wrapRule.length === 1 && /^- Submit a job as a script file \(`sbatch job\.sh`\), never with `sbatch --wrap`/.test(wrapRule[0]) &&
+           /submit it as a SLURM job yourself/.test(agents), `AGENTS.md names --wrap outside its one "never --wrap" rule, or lost the rule to submit a stopped command: ${wrapRule.join(" | ")}`);
+    return `${reasons.length} reasons (fan-out, memory, busy, budget kill; with and without the keys): a job script file, sbatch <file>, no --wrap; AGENTS.md names --wrap only in its "never --wrap" rule`;
   });
 
   const py = (code, env = {}) => spawnSync("python3", ["-B", "-c", code], { encoding: "utf8", env: { ...process.env, MOLAGENT_PKG_ROOT: PKG, ...env } });
