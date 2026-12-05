@@ -4,11 +4,11 @@
 - RULE #0 — The login node is for light work; you decide, the user is never asked.
 - Every bash and bg_start command here runs inside a budget (guard G5): CPU seconds per process from cluster.login_node_cpu_seconds, low priority, killed first if memory runs out.
 - Run here: files, conversions, input decks, inspecting data, short python (numpy/rdkit too), a seconds-long LAMMPS test.
-- Never fan out here: no python sent to the background (&, nohup), no xargs -P, no parallel, and run_in_background does NOT change that.
+- Never fan out here: no python sent to the background (&, nohup), no xargs -P, no parallel, and bg_start does NOT change that.
 - A heavy command started here by mistake: stop it at once (its pid from `pgrep -u $USER -a`, then `kill <pid>`) and tell the user.
 
 ## Jobs
-- Submit to SLURM, without asking: anything long, multi-core or memory-heavy.
+- Where jobs run through SLURM (runner.mode slurm): submit to SLURM, without asking, anything long, multi-core or memory-heavy.
 - If G5 blocks or stops a command, submit it as a SLURM job yourself, wait for it and carry on; do not retry here.
 - Submit a job as a script file (`sbatch job.sh`), never with `sbatch --wrap`: inside --wrap the login node's shell fills in $VARIABLES and runs $(...) before the job exists, and some sites' sbatch splits the text again.
 

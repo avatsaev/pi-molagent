@@ -329,7 +329,7 @@ check("A6", "no example ships one person's profile or one site's accounts; the e
   });
 
   check("A8c", "the rules actually reach the model", () => {
-    for (const s of ["RULE #1", "RULE #0", "RULE #2", "run_in_background does NOT"]) {
+    for (const s of ["RULE #1", "RULE #0", "RULE #2", "bg_start does NOT"]) {
       assert(blockNone.includes(s), `injected block is missing: ${s}`);
     }
     assert(/Never infer/.test(blockNone), "ask-don't-guess directive absent");
