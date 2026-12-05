@@ -5228,6 +5228,159 @@ try { await (await import("./feedback/p6b.mjs")).run({ check, assert, PKG, MIRRO
   if (savedCfg7 === undefined) delete process.env.MOLAGENT_CONFIG; else process.env.MOLAGENT_CONFIG = savedCfg7;
 }
 
+// ─────────────────────────────────────────────────────────────────────────────
+// A200–A205 — the package's own files: FIXES.md ids, the example configs, /molagent:test, the site, no old design file
+// ─────────────────────────────────────────────────────────────────────────────
+{
+  const T20 = mkdtempSync(join(tmpdir(), "molagent-a20x-"));
+  // every file of the package but node_modules and .git
+  const files = (dir, out = []) => {
+    for (const e of readdirSync(dir, { withFileTypes: true })) {
+      if (e.name === "node_modules" || e.name === ".git") continue;
+      const p = join(dir, e.name);
+      if (e.isDirectory()) files(p, out); else if (e.isFile()) out.push(p);
+    }
+    return out;
+  };
+  const ALL = files(PKG);
+  const rel = p => p.slice(PKG.length + 1);
+
+  check("A200", "FIXES.md names each problem id in its shared form (the user name as the 6 hex digits of its short hash, as an export writes it) and holds no absolute path", () => {
+    const text = readFileSync(join(PKG, "FIXES.md"), "utf8");
+    const ids = [...text.matchAll(/(?<![\w-])(\d{8})-([a-z0-9]+)-([0-9a-f]{4})(?![\w-])/g)];
+    const raw = ids.filter(m => !/^[0-9a-f]{6}$/.test(m[2]));
+    const paths = text.split("\n").filter(l => /(^|[\s`'"(])\/(home|Users|xdisk|scratch|groups)\//.test(l));
+    assert(ids.length > 0 && raw.length === 0, `${raw.length} of ${ids.length} ids hold a user name in place of its short hash`);
+    assert(paths.length === 0, `${paths.length} rows hold an absolute path`);
+    return `${ids.length} ids, all in the shared form; no absolute path`;
+  });
+
+  {
+    // the keys the docs (docs/CONFIG.md) say nothing reads: an example holds none of them
+    const UNREAD = ["ligpargen.default_formats", "cluster.extra_ld_library_path", "binaries.vasp", "binaries.vasp_module", "skills",
+                    "sharing.profile", "sharing.skills", "sharing.records"];
+    // the site's own values: a placeholder in <...> in an example
+    const SITE = ["runner.slurm.account", "runner.slurm.default_partition", "runner.slurm.qos", "runner.slurm.fallback_partitions",
+                  "runner.slurm.avoid_partitions", "cluster.name", "cluster.extra_modules", "binaries.lammps_module", "binaries.gaussian_module"];
+    const code = [...files(join(PKG, "lib")), ...files(join(PKG, "extension")).filter(f => !f.endsWith("config.ts")),
+                  ...files(join(PKG, "packs")).filter(f => f.includes("/scripts/"))].map(f => readFileSync(f, "utf8")).join("\n");
+    const leaves = (o, at = []) => (o && typeof o === "object" && !Array.isArray(o))
+      ? Object.entries(o).flatMap(([k, v]) => leaves(v, [...at, k])) : [[at, o]];
+    const results20 = [];
+    for (const f of ["molagent.json.example", "molagent.local-desktop.json"]) {
+      const cfg = JSON.parse(readFileSync(join(PKG, "examples", f), "utf8"));
+      const r = await withUserConfig(cfg);
+      const bad = [];
+      for (const [at, v] of leaves(cfg)) {
+        const key = at.join(".");
+        if (UNREAD.some(u => key === u || key.startsWith(u + "."))) bad.push(`${key}: no code reads it`);
+        // a partition's name is a key of cluster.partitions; its fields are what the code reads
+        const words = at[0] === "cluster" && at[1] === "partitions" ? at.slice(2).filter((_, i) => i > 0) : at;
+        for (const w of words) if (!new RegExp(`\\b${w}\\b`).test(code)) bad.push(`${key}: "${w}" is read by no code`);
+        if (Array.isArray(v)) for (const item of v) if (item && typeof item === "object") for (const k of Object.keys(item)) {
+          if (!new RegExp(`\\b${k}\\b`).test(code)) bad.push(`${key}[].${k}: read by no code`);
+        }
+        if (SITE.includes(key) && ![].concat(v).every(x => /^<[^<>]+>$/.test(x))) bad.push(`${key}: ${JSON.stringify(v)} is no placeholder`);
+        if (typeof v === "string" && v.startsWith("/") && !/^\/(path\/to\/|tmp\b)/.test(v)) bad.push(`${key}: ${v} is no placeholder path`);
+      }
+      for (const a of cfg.cluster?.accounts ?? []) if (!/^<[^<>]+>$/.test(a.name)) bad.push(`cluster.accounts[].name ${a.name} is no placeholder`);
+      for (const k of Object.keys(cfg.cluster?.partitions ?? {})) if (!/^<[^<>]+>$/.test(k)) bad.push(`cluster.partitions.${k} is no placeholder`);
+      results20.push({ f, warnings: r.warnings, bad, n: leaves(cfg).length });
+    }
+    check("A201", "examples/molagent.json.example and examples/molagent.local-desktop.json each load as the user's file with no warning; every key is one the code reads (none the docs call unread); the site's values are placeholders", () => {
+      const out = results20.filter(x => x.warnings.length || x.bad.length);
+      assert(!out.length, out.map(x => `${x.f}: ${[...x.warnings, ...x.bad].join(" | ")}`).join("\n"));
+      return results20.map(x => `${x.f}: ${x.n} keys, no warning`).join("; ");
+    });
+  }
+
+  {
+    const ready = names => ({ skills: names.map(n => ({ skill: n, status: "ready", missing: [] })) });
+    const NOSCRIPTS = ["lammps", "gaussian", "rules-standard"];
+    const shipped = [];
+    for (const n of [...NOSCRIPTS, "structure-analyze"]) shipped.push([n, await runSmokeTest(n, PKG, ready([n]))]);
+    check("A202", "/molagent:test passes a skill with no scripts/ (lammps, gaussian, rules-standard) on its SKILL.md only, and says so; a skill with scripts/ still passes as before", () => {
+      for (const [n, r] of shipped) {
+        const want = NOSCRIPTS.includes(n) ? "tested on its SKILL.md only (it has no scripts/)" : "+ scripts/";
+        assert(r.passed && r.message.includes(want) && !r.message.includes("own version"), `${n}: ${r.message}`);
+      }
+      return shipped.map(([n, r]) => `${n}: ${r.passed ? "passed" : "failed"}`).join(", ");
+    });
+
+    const A = join(T20, "agent");
+    const own = (name, text, scripts = false) => {
+      mkdirSync(join(A, "skills", name), { recursive: true });
+      writeFileSync(join(A, "skills", name, "SKILL.md"), text);
+      if (scripts) { mkdirSync(join(A, "skills", name, "scripts"), { recursive: true }); writeFileSync(join(A, "skills", name, "scripts", "run.sh"), "#!/bin/bash\n"); }
+    };
+    own("structure-analyze", "---\nname: structure-analyze\ndescription: My own version. Use when testing.\n---\n\n# mine\n");
+    own("lammps", "---\nname: lammps\ndescription: My own version with scripts. Use when testing.\n---\n\n# mine\n", true);
+    own("gaussian", "---\nname: gaussian\n---\n\n# no description: pi does not load it\n");
+    const mine = {};
+    for (const n of ["structure-analyze", "lammps", "gaussian"]) mine[n] = await runSmokeTest(n, PKG, ready([n]), A);
+    check("A203", "/molagent:test tests the user's own version when pi loads it (its folder, named in the message), with or without scripts/; an own version pi would not load leaves the shipped skill, which is tested", () => {
+      const sa = mine["structure-analyze"], lm = mine.lammps, ga = mine.gaussian;
+      assert(sa.passed && sa.message.includes(`your own version, ${join(A, "skills", "structure-analyze")}`) && sa.message.includes("SKILL.md only"), `structure-analyze: ${sa.message}`);
+      assert(lm.passed && lm.message.includes(`your own version, ${join(A, "skills", "lammps")}`) && lm.message.includes("+ scripts/"), `lammps: ${lm.message}`);
+      assert(ga.passed && !ga.message.includes("own version") && ga.message.includes("SKILL.md only"), `gaussian: ${ga.message}`);
+      return "own structure-analyze (no scripts/) and own lammps (scripts/) tested in their folders; the shipped gaussian in place of an own version pi does not load";
+    });
+  }
+
+  {
+    // site/sync-docs.sh run on a copy of docs/ and site/: its output must be site/docs as shipped
+    const C = join(T20, "pkg");
+    cpSync(join(PKG, "docs"), join(C, "docs"), { recursive: true });
+    cpSync(join(PKG, "site"), join(C, "site"), { recursive: true });
+    const sync = spawnSync("bash", [join(C, "site", "sync-docs.sh")], { encoding: "utf8", timeout: 60000 });
+    const list = d => readdirSync(d).filter(f => f.endsWith(".md")).sort();
+    const shippedDocs = list(join(PKG, "site", "docs")), synced = list(join(C, "site", "docs"));
+    const differ = synced.filter(f => !shippedDocs.includes(f) || readFileSync(join(C, "site", "docs", f), "utf8") !== readFileSync(join(PKG, "site", "docs", f), "utf8"));
+    // links of the site's pages and of its docs
+    const dead = [];
+    const pageIds = f => new Set([...readFileSync(join(PKG, "site", f), "utf8").matchAll(/\bid="([^"]+)"/g)].map(m => m[1]));
+    const BLOB = "https://github.com/avatsaev/pi-molagent/blob/main/";
+    for (const f of ["index.html", "docs.html", ...shippedDocs.map(d => `docs/${d}`)]) {
+      const text = readFileSync(join(PKG, "site", f), "utf8");
+      const links = [...text.matchAll(/(?:href|src|data-source)="([^"]+)"/g), ...text.matchAll(/\]\(([^)\s]+)\)/g)].map(m => m[1]);
+      const here = f.endsWith(".html") ? pageIds(f) : pageIds("docs.html");
+      for (const l of links) {
+        if (l.startsWith(BLOB)) { if (!existsSync(join(PKG, l.slice(BLOB.length).split("#")[0]))) dead.push(`${f}: ${l}`); continue; }
+        if (/^(https?:)?\/\//.test(l) || l.startsWith("mailto:")) continue;
+        const [path, anchor] = l.split("#");
+        const file = path.split("?")[0];
+        if (file && file !== "/" && !existsSync(join(PKG, "site", file))) { dead.push(`${f}: ${l}`); continue; }
+        if (anchor === undefined || anchor === "") continue;
+        const ids = file && file.endsWith(".html") ? pageIds(file) : here;
+        // a doc key of docs.html is its script doc-<key>; a heading anchor of a doc is made when it is shown
+        if (!ids.has(anchor) && !ids.has(`doc-${anchor}`) && !(f.endsWith(".md") && !file)) dead.push(`${f}: ${l}`);
+        if (f.endsWith(".md") && !file && !ids.has(`doc-${anchor}`)) {
+          const slugs = [...text.matchAll(/^#{1,6}\s+(.+)$/gm)].map(m => m[1].toLowerCase().replace(/[^\w]+/g, "-"));
+          if (!slugs.includes(anchor)) dead.push(`${f}: ${l}`);
+        }
+      }
+    }
+    check("A204", "site/docs is what site/sync-docs.sh makes of docs/ (the same files, byte for byte; no other doc) and every link of site/*.html and site/docs/*.md resolves: its file, its anchor, and a GitHub link to the package's file", () => {
+      assert(sync.status === 0, `sync-docs.sh: exit ${sync.status} ${sync.stderr}`);
+      assert(JSON.stringify(synced) === JSON.stringify(shippedDocs) && !differ.length,
+        `site/docs ${shippedDocs.join(",")}; sync gives ${synced.join(",")}; differ: ${differ.join(",")}`);
+      assert(!dead.length, `dead links: ${dead.join(" | ")}`);
+      return `site/docs: ${shippedDocs.join(", ")}, each as sync-docs.sh writes it; no dead link`;
+    });
+  }
+
+  check("A205", "the old design record of docs/ is gone and no file of the package names it", () => {
+    const name = ["CAHIER", "DES", "CHARGES"].join("-");
+    const words = new RegExp(["cahier", "des", "charges"].join("[ -]"), "i");
+    const hits = ALL.filter(f => !f.endsWith(".png") && words.test(readFileSync(f, "latin1"))).map(rel);
+    assert(!existsSync(join(PKG, "docs", `${name}.md`)), `docs/${name}.md is still there`);
+    assert(!hits.length, `named in ${hits.join(", ")}`);
+    return `${ALL.length} files, none names it`;
+  });
+
+  rmSync(T20, { recursive: true, force: true });
+}
+
 // ─── report ──────────────────────────────────────────────────────────────────
 console.log("\nmolagent acceptance suite\n" + "─".repeat(72));
 for (const r of results) {
