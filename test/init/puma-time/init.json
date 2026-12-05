@@ -136,13 +136,12 @@
      "date": "<date>"
     },
     "runner.slurm.account": {
-     "value": "user1",
+     "value": "account1",
      "source": {
-      "kind": "replay",
-      "folder": "<PKG>/test/probe/fixtures/puma-login/record",
-      "facts": [
-       "scheduler.slurm.default_account = user1: the scheduler's default account for you (sacctmgr show user)"
-      ]
+      "kind": "evidence",
+      "file": "<T>/agent/molagent/site/job.slurm",
+      "line": 2,
+      "text": "#SBATCH --account=account1"
      },
      "date": "<date>"
     },

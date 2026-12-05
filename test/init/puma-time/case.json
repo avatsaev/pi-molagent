@@ -1,5 +1,5 @@
 {
- "about": "the puma login node with one job script in site/ that asks for --time=00:30:00: the time is not asked, the script's 0.5 h is written as found with its file and line, never rounded; the partition question's \"I don't know\" writes the script's partition",
+ "about": "the puma login node with one job script in site/ that asks for --account=account1, --partition=standard and --time=00:30:00: none of the three is asked; the script's account (listed for the user) wins over the scheduler's default account, its partition and its 0.5 h are written as found with its file and line, never rounded",
  "probe": "puma-login",
  "start": "{\n  \"profile\": {\n    \"work\": [\n      \"molecular-dynamics\"\n    ],\n    \"date\": \"2026-12-01\"\n  },\n  \"sharing\": {\n    \"profile\": false,\n    \"feedback\": false,\n    \"skills\": false,\n    \"records\": false\n  }\n}\n",
  "site": {
@@ -11,9 +11,6 @@
   },
   {
    "pick": "Leave unset"
-  },
-  {
-   "pick": "I don't know"
   },
   {
    "pick": "No, use"

@@ -2713,13 +2713,18 @@ check("A85", "lib/rules_check.py imports only modules of Python's standard libra
     const st = {};
     for (const r of fx) st[r.run.result.status] = (st[r.run.result.status] ?? 0) + 1;
     const again = fx.find(r => r.name === "puma-again"), proj = fx.find(r => r.name === "puma-project");
-    assert(again && /cluster\.login_node_reserve_mb: 600 becomes 300/.test(again.run.messages.map(m => m.text).join("\n")) &&
-           /cluster\.name = "puma-by-hand"   written by hand; init found "puma"/.test(again.run.messages.map(m => m.text).join("\n")),
-           "the second init: refresh and hand-written lines");
+    // the refreshed reserve is in the part Found and used unless you change them; the file's still valid account,
+    // partition, qos and time are kept from the file without a question
+    const againText = again?.run.messages.map(m => m.text).join("\n") ?? "";
+    assert(again && /^  - the memory kept free on the login node: 600 becomes 300 \(cluster\.login_node_reserve_mb\), from the probe: /m.test(againText) &&
+           /cluster\.name = "puma-by-hand"   written by hand; init found "puma"/.test(againText) &&
+           ["runner.slurm.account", "runner.slurm.default_partition", "runner.slurm.qos", "runner.slurm.request_walltime_h"].every(k => againText.includes(`(${k}), kept from your file`)) &&
+           !again.run.asked.some(a => ["account", "partition", "qos", "time"].includes(a.id)),
+           "the second init: refresh, hand-written and kept lines");
     assert(proj && JSON.stringify(JSON.parse(proj.run.after)) === '{"runner":{"slurm":{"default_partition":"standard","max_walltime_h":240,"request_walltime_h":96}}}',
            `--project: ${proj?.run.after}`);
     return `${fx.length} fixtures over ${probes.length} recorded machines (${Object.entries(st).map(([k, n]) => `${n} ${k}`).join(", ")}), each as saved; ` +
-           "a second init refreshes a measured key, keeps the answered and the hand-written ones; --project writes only the answers that differ and what was measured for them (the partition's longest job and default time)";
+           "a second init refreshes a measured key, keeps the hand-written ones and, without a question, the file's still valid account, partition, qos and time; --project writes only the answers that differ and what was measured for them (the partition's longest job and default time)";
   });
 
   check("A91", "the questions are data (lib/init_questions.json): id, text, options source, default, key and when asked; every select offers what was found, a way to type another and a way to leave it unset; a question with no key is named", () => {
@@ -3141,10 +3146,10 @@ check("A85", "lib/rules_check.py imports only modules of Python's standard libra
     } finally { process.env.HOME = realHome; }
   };
   // the first init: the account is the scheduler's default (not asked), no partition avoided, the partition standard; the
-  // qos and the time are not asked. The later init: the file has the account and the partition, so both are asked again
-  // (several found) and kept
+  // qos and the time are not asked. The later init: the file's account and partition are still valid, so both are kept
+  // without a question
   const same = () => ["Only the site folder", "Leave unset", "standard "].map(x => ({ pick: x })).concat([{ value: true }]);
-  const again = () => ["Only the site folder", "Leave as it is", "Leave unset", "Leave as it is"].map(x => ({ pick: x })).concat([{ value: true }]);
+  const again = () => ["Only the site folder", "Leave unset"].map(x => ({ pick: x })).concat([{ value: true }]);
   let rp = null, lv = null, rpErr = null;
   try {
     rp = await initR(same(), { env: { HOME: homeR, PATH: process.env.PATH, MOLAGENT_INIT_REPLAY: REC } });
@@ -3169,7 +3174,7 @@ check("A85", "lib/rules_check.py imports only modules of Python's standard libra
     const l = lv.messages.map(x => x.text);
     assert(l[0].startsWith("molagent:init, step 1 of 4: this machine (lib/probe.py)."), `step 1, measured here: ${l[0].split("\n")[0]}`);
     const d2 = l.find(x => x.startsWith("molagent:init, step 4 of 4")) ?? "";
-    assert(d2.includes("cluster.login_node_reserve_mb: 300 becomes 600   from probe: ") && d2.includes(`; the value before came from a replay of ${REC}`) &&
+    assert(d2.includes("  - the memory kept free on the login node: 300 becomes 600 (cluster.login_node_reserve_mb), from the probe: ") && d2.includes(`; the value before came from a replay of ${REC}`) &&
            d2.includes(`cluster.name = "puma"   probe: scheduler.cluster = puma (scontrol show config); the value before came from a replay of ${REC}, and is measured here now`) &&
            !d2.includes("(MOLAGENT_INIT_REPLAY)"), `the later list of changes:\n${d2}`);
     const k2 = lv.record.files[fileR].keys;
@@ -4336,37 +4341,38 @@ fi
   // the account: several, no default account; without and with a job script that names one
   const a0 = await run({ account: DK }, { rec: noDefAcct });
   const a1 = await run({ account: DK }, { rec: noDefAcct, site: { "md.slurm": job(["--account=account2"]), "opt.slurm": job(["--account=account2"]), "x.slurm": job(["--account=account3"]) } });
-  check("A180", "the account question is asked only with several accounts and no default account; its first option, I don't know: decide for me, writes the account most of the job scripts use (its file and line), else leaves it unset and the summary says /molagent:doctor names it", () => {
+  check("A180", "the account question is asked only with several accounts, no account in the job scripts and no default account; its first option, I don't know: decide for me, then leaves it unset and the summary says /molagent:doctor names it; the account most of the job scripts use is written without a question (its file and line)", () => {
     for (const [k, x] of Object.entries({ a0, a1 })) ok(k, x);
-    const q0 = dlg(a0, "account")[0], q1 = dlg(a1, "account")[0];
+    const q0 = dlg(a0, "account")[0];
     assert(q0 && q0.options[0] === fill(QB.account.dont_know.unset, {}) && q0.options.at(-2) === "Type another" && q0.options.at(-1) === "Leave unset", `no job script: ${q0?.options?.join(" | ")}`);
     assert(a0.run.result.status === "written" && val(a0, "runner.slurm.account") === undefined && /Left unset: runner\.slurm\.account[,;]/.test(step4(a0)), `no job script wrote ${val(a0, "runner.slurm.account")}`);
-    assert(q1 && q1.options[0] === "I don't know: decide for me (writes account2, the account most of your job scripts use)", `with job scripts: ${q1?.options?.[0]}`);
+    assert(!dlg(a1, "account").length, `with job scripts the account is asked: ${dlg(a1, "account")[0]?.options?.[0]}`);
     const s1 = srcOf(a1, "runner.slurm.account");
     assert(val(a1, "runner.slurm.account") === "account2" && s1?.kind === "evidence" && /\/site\/(md|opt)\.slurm$/.test(s1.file) && s1.line === 2 && s1.text === "#SBATCH --account=account2",
            `with job scripts: ${val(a1, "runner.slurm.account")} ${JSON.stringify(s1)}`);
     assert(QB.account.dont_know.found.startsWith(DK) && QB.account.dont_know.unset.startsWith(DK) && QB.account.dont_know.keep.startsWith(DK), "the texts of init_questions.json");
-    return "no default account: asked, I don't know first; with no job script it leaves the account unset (Left unset names it), with two scripts naming account2 and one account3 it writes account2 with its file and line";
+    return "no default account, no job script: asked, I don't know first, it leaves the account unset (Left unset names it); two scripts naming account2 and one account3: not asked, account2 written with its file and line";
   });
 
   // the partition: several usable, the scheduler's default not one of them (user1 may use gpu_standard and standard)
   const p0 = await run({ avoid_partitions: "None that I know of", partition: DK });
   const p1 = await run({ avoid_partitions: "None that I know of", partition: DK }, { site: { "a.slurm": job(["--partition=gpu_standard"]), "b.slurm": job(["--partition=gpu_standard"]), "c.slurm": job(["--partition=standard"]) } });
   const p2 = await run({ avoid_partitions: ["gpu_standard", "Done"] }, { site: { "a.slurm": job(["--partition=gpu_standard"]), "b.slurm": job(["--partition=gpu_standard"]), "c.slurm": job(["--partition=standard"]) } });
-  check("A181", "the partition question is asked only with several usable partitions and the scheduler's default not one of them; I don't know: decide for me writes the partition most of the job scripts use, never one never to use, else leaves it unset", () => {
+  check("A181", "the partition question is asked only with several usable partitions, none in the job scripts and the scheduler's default not one of them; I don't know: decide for me then leaves it unset; the usable partition most of the job scripts use is written without a question, never one never to use", () => {
     for (const [k, x] of Object.entries({ p0, p1, p2 })) ok(k, x);
-    const q0 = dlg(p0, "partition")[0], q1 = dlg(p1, "partition")[0];
+    const q0 = dlg(p0, "partition")[0];
     assert(q0 && q0.options[0] === fill(QB.partition.dont_know.unset, {}) && val(p0, "runner.slurm.default_partition") === undefined &&
            /Left unset: [^\n]*runner\.slurm\.default_partition/.test(step4(p0)), `no job script: ${q0?.options?.[0]} / ${val(p0, "runner.slurm.default_partition")}`);
-    assert(q1 && q1.options[0] === "I don't know: decide for me (writes gpu_standard, the partition most of your job scripts use)" && val(p1, "runner.slurm.default_partition") === "gpu_standard" &&
-           srcOf(p1, "runner.slurm.default_partition")?.kind === "evidence", `with job scripts: ${q1?.options?.[0]} / ${val(p1, "runner.slurm.default_partition")}`);
+    const s1 = srcOf(p1, "runner.slurm.default_partition");
+    assert(!dlg(p1, "partition").length && val(p1, "runner.slurm.default_partition") === "gpu_standard" && s1?.kind === "evidence" && /\/site\/[ab]\.slurm$/.test(s1.file),
+           `with job scripts: asked ${dlg(p1, "partition").length}, wrote ${val(p1, "runner.slurm.default_partition")} ${JSON.stringify(s1)}`);
     // gpu_standard never to use: standard is the one usable partition left, written as found from its job script
     const s2 = srcOf(p2, "runner.slurm.default_partition");
     assert(!dlg(p2, "partition").length && val(p2, "runner.slurm.default_partition") === "standard" && s2?.kind === "evidence" && /\/site\/c\.slurm$/.test(s2.file) &&
            JSON.stringify(val(p2, "runner.slurm.avoid_partitions")) === '["gpu_standard"]', `one left after the avoided: ${val(p2, "runner.slurm.default_partition")} ${JSON.stringify(s2)}`);
     // the partitions never to use come first
     assert(ids(p0).indexOf("avoid_partitions") < ids(p0).indexOf("partition"), `order: ${ids(p0).join(",")}`);
-    return "asked on the puma login node (the default partition is not the account's); I don't know leaves it unset (Left unset names it), or writes gpu_standard (2 of 3 job scripts); with gpu_standard never to use, standard is written from its job script without a question; the partitions never to use are asked first";
+    return "asked on the puma login node with no job script (the default partition is not the account's); I don't know leaves it unset (Left unset names it); gpu_standard in 2 of 3 job scripts: written without a question; with gpu_standard never to use, standard is written from its job script without a question; the partitions never to use are asked first";
   });
 
   // the qos: account1 in high_priority, where the scheduler lists three qos besides the partition's own
@@ -4439,20 +4445,30 @@ fi
   const sumOf = async name => { try { return { run: await FIX.runCase(caseOf(name), { loadConfig, pkg: PKG }) }; } catch (e) { return { err: e }; } };
   const sPL = await sumOf("puma-login"), sML = await sumOf("macos-laptop");
   const lastLines = r => fill(Q.summary.last, { file: r.run.userFile, site: join(r.run.agent, "molagent", "site") + "/" }).split(r.run.root).join("<T>");
+  // the part: the values found and written without a question (in the order of the changes), then the file's values
+  // kept without a question; each key once: none of them in the lists Added, Changed or Kept that follow in step 4
   const partOf = (text, r) => {
     const L = text.split("\n"), i = L.findIndex(l => /^Found and used unless you change them \(\d+\):$/.test(l));
-    const found = r.run.result.changes.filter(c => c.source?.kind !== "answer");
-    return { i, L, n: Number((L[i] ?? "").match(/\((\d+)\)/)?.[1]), lines: L.slice(i + 1, i + 1 + found.length), found };
+    const found = r.run.result.changes.filter(INIT.isFoundChange);
+    const n = Number((L[i] ?? "").match(/\((\d+)\)/)?.[1]);
+    const lines = L.slice(i + 1, i + 1 + n);
+    return { i, L, n, lines, found, kept: lines.slice(found.length) };
   };
   const checkPart = (r, tag) => {
-    for (const [where, text, before] of [["step 4", step4(r), "Added ("], ["the last message", lastMsg(r), "Skills ready ("]]) {
+    for (const [where, text, before] of [["step 4", step4(r), "Added"], ["the last message", lastMsg(r), "Skills ready ("]]) {
       const p = partOf(text, r);
-      assert(p.i >= 0 && p.n === p.found.length && p.n > 0, `${tag}, ${where}: no part, or ${p.n} lines for ${p.found.length} values found`);
+      assert(p.i >= 0 && p.n === p.lines.filter(l => l.startsWith("  - ")).length && p.n >= p.found.length && p.n > 0, `${tag}, ${where}: no part, or ${p.n} lines for ${p.found.length} values found`);
       assert(p.L[p.i + 1 + p.n]?.startsWith(before), `${tag}, ${where}: the part is not right before "${before}": ${p.L[p.i + 1 + p.n]}`);
       for (const [j, c] of p.found.entries()) {
         const l = p.lines[j];
         assert(l.startsWith("  - ") && l.includes(`${JSON.stringify(c.value).split(r.run.root).join("<T>")} (${c.key}), from `) && (Q.summary.names[c.key] ? l.includes(Q.summary.names[c.key]) : true) &&
                (c.source.kind === "evidence" ? /from the job script \S+:\d+/.test(l) : l.includes("from the probe: ")), `${tag}, ${where}: ${l}`);
+      }
+      for (const l of p.kept) assert(l.endsWith(`, ${Q.summary.kept}`), `${tag}, ${where}: ${l}`);
+      if (where === "step 4") {
+        const keys = [...p.found.map(c => c.key), ...p.kept.map(l => l.match(/\(([a-z_.]+)\), kept from/)?.[1])];
+        const rest = p.L.slice(p.i + 1 + p.n);
+        for (const k of keys) assert(!rest.some(l => l.startsWith(`  ${k}: `) || l.startsWith(`  ${k} = `)), `${tag}: ${k} is in the part and in a list after it`);
       }
     }
     assert(lastMsg(r).endsWith(lastLines(r)), `${tag}: the last message ends ${JSON.stringify(lastMsg(r).split("\n").at(-1))}`);
@@ -4476,6 +4492,79 @@ fi
            t.includes("(runner.mode), from the probe: ") && t.includes("(cluster.scheduler), from the probe: "), `the part: ${t.split("\n").filter(l => l.startsWith("  - ")).join(" | ")}`);
     assert(t.endsWith(lastLines(sML)), "the last lines");
     return `${partOf(t, sML).n} values found (the scheduler, where the jobs run, the cores), each with its source; the same last lines`;
+  });
+
+  // the job scripts that worked win over the scheduler's defaults (here standard is the default partition and user1 the
+  // default account); an account the scheduler does not list for the user, or a partition the account may not use, does not
+  const w1 = await run({ avoid_partitions: "None that I know of" }, { rec: stdDefault, site: { "md.slurm": job(["--account=account1", "--partition=high_priority"]) } });
+  const w2 = await run({ avoid_partitions: "None that I know of" }, { rec: stdDefault, site: { "md.slurm": job(["--account=acct_not_listed", "--partition=high_priority"]) } });
+  check("A184b", "the account and the partition of the job scripts win over the scheduler's defaults: the account most of them use, when the scheduler lists it for the user, and their most common partition the account may use are written without a question with their file and line; an account not listed for the user, or a partition the account may not use, is not written: the scheduler's defaults are", () => {
+    for (const [k, x] of Object.entries({ w1, w2 })) ok(k, x);
+    for (const [k, x] of Object.entries({ w1, w2 })) assert(!dlg(x, "account").length && !dlg(x, "partition").length, `${k}: asked ${ids(x).join(",")}`);
+    const a1 = srcOf(w1, "runner.slurm.account"), p1 = srcOf(w1, "runner.slurm.default_partition");
+    assert(val(w1, "runner.slurm.account") === "account1" && a1?.kind === "evidence" && /\/site\/md\.slurm$/.test(a1.file) && a1.line === 2 && a1.text === "#SBATCH --account=account1",
+           `the script's account: ${val(w1, "runner.slurm.account")} ${JSON.stringify(a1)}`);
+    assert(val(w1, "runner.slurm.default_partition") === "high_priority" && p1?.kind === "evidence" && p1.line === 3 && p1.text === "#SBATCH --partition=high_priority",
+           `the script's partition: ${val(w1, "runner.slurm.default_partition")} ${JSON.stringify(p1)}`);
+    assert(step4(w1).includes("(runner.slurm.account), from the job script site/md.slurm:2 (#SBATCH --account=account1)") &&
+           step4(w1).includes("(runner.slurm.default_partition), from the job script site/md.slurm:3 (#SBATCH --partition=high_priority)"), "the part does not name the job script");
+    const a2 = srcOf(w2, "runner.slurm.account"), p2 = srcOf(w2, "runner.slurm.default_partition");
+    assert(val(w2, "runner.slurm.account") === "user1" && a2?.kind === "replay" && a2.facts.join(" ").includes("scheduler.slurm.default_account = user1"),
+           `an account not listed: ${val(w2, "runner.slurm.account")} ${JSON.stringify(a2)}`);
+    assert(val(w2, "runner.slurm.default_partition") === "standard" && p2?.kind === "replay" && p2.facts.includes("partition standard: the scheduler's default partition, Default=YES (scontrol show partition)"),
+           `a partition user1 may not use: ${val(w2, "runner.slurm.default_partition")} ${JSON.stringify(p2)}`);
+    return "a script with account1 and high_priority: both written, not asked, each with site/md.slurm and its line, over the defaults user1 and standard; " +
+           "a script with an account not listed and high_priority (which user1 may not use): user1 and standard, the scheduler's defaults, written instead, not asked";
+  });
+
+  // the user's file: a value still valid is kept without a question, even where a job script names another
+  const keepVals = { account: "account2", default_partition: "gpu_standard", qos: "part_qos_standard", request_walltime_h: 12 };
+  const k1 = await run({ avoid_partitions: "None that I know of" }, { start: startWith(keepVals), site: { "md.slurm": job(["--account=account1", "--partition=standard", "--time=01:00:00"]) } });
+  check("A184c", "a value of the user's file still valid (the account listed for the user, the partition the account may use and not never to use, the qos the scheduler lets it use there, any time above 0, cores of 1 or more: A189) is kept without a question, over a job script's, and shown once, in the part Found and used unless you change them, as kept from your file", () => {
+    ok("k1", k1);
+    assert(!["account", "partition", "qos", "time"].some(id => dlg(k1, id).length) && k1.run.result.status === "written", `asked: ${ids(k1).join(",")}`);
+    checkPart(k1, "kept");
+    for (const [k, v] of Object.entries(keepVals)) {
+      const key = `runner.slurm.${k}`;
+      assert(val(k1, key) === v && !k1.run.result.changes.some(c => c.key === key), `${key}: ${JSON.stringify(val(k1, key))}`);
+      const line = `  - ${Q.summary.names[key]}: ${JSON.stringify(v)} (${key}), ${Q.summary.kept}`;
+      for (const [where, t] of [["step 4", step4(k1)], ["the last message", lastMsg(k1)]]) assert(t.split("\n").filter(l => l === line).length === 1, `${where}: no line ${line}`);
+    }
+    return "account2, gpu_standard, part_qos_standard and 12 h in the file, a job script with account1, standard and 1 h: none asked, the file's four kept, each one line kept from your file in step 4 and in the last message, in no other list";
+  });
+
+  // the user's file: a value no longer valid is asked, the reason at the end of the title; decide for me writes what would
+  // be found (the scheduler's defaults, the partition's default time, the cores here), else writes nothing
+  const i1 = await run({ account: DK, avoid_partitions: "None that I know of", partition: DK, qos: DK, time: DK },
+                       { rec: stdDefault, start: startWith({ account: "acct_gone", default_partition: "part_gone", qos: "qos_gone", request_walltime_h: 0 }) });
+  const i2 = await run({ avoid_partitions: "Done", partition: "gpu_standard " }, { start: startWith({ account: "user1", default_partition: "standard", avoid_partitions: ["standard"] }) });
+  const i3 = await run({ ntasks: DK }, { name: "linux-workstation", start: '{\n  "runner": {\n    "local": {\n      "ntasks": 0\n    }\n  }\n}\n' });
+  check("A184d", "a value of the user's file no longer valid is asked, the reason at the end of the title: an account not listed for the user, a partition the account may not use or one never to use, a qos the scheduler does not let the account use there, a time not above 0, cores not a whole number of 1 or more; decide for me writes the value that would be found (the scheduler's default account and partition, the partition's default time, the cores here), else nothing", () => {
+    for (const [k, x] of Object.entries({ i1, i2, i3 })) ok(k, x);
+    const title = (r, id) => dlg(r, id)[0]?.title ?? "";
+    const first = (r, id) => dlg(r, id)[0]?.options?.[0];
+    // decide for me is recorded as the answer, with the source of the value found
+    const dkSrc = (r, k) => { const x = srcOf(r, k); return x?.kind === "answer" && x.from === "decide for me" ? x : null; };
+    assert(title(i1, "account").endsWith(" " + fill(QB.account.invalid, { value: "acct_gone" })) && first(i1, "account") === fill(QB.account.dont_know.default, { value: "user1" }) &&
+           val(i1, "runner.slurm.account") === "user1" && dkSrc(i1, "runner.slurm.account")?.found?.kind === "replay", `the account: ${title(i1, "account")} / ${first(i1, "account")} / ${val(i1, "runner.slurm.account")}`);
+    assert(title(i1, "partition").endsWith(" " + fill(QB.partition.invalid, { value: "part_gone", why: "account user1 may not use" })) &&
+           first(i1, "partition") === fill(QB.partition.dont_know.default, { value: "standard" }) && val(i1, "runner.slurm.default_partition") === "standard",
+           `the partition: ${title(i1, "partition")} / ${first(i1, "partition")} / ${val(i1, "runner.slurm.default_partition")}`);
+    assert(title(i1, "qos") === fill(QB.qos.text_invalid, { value: "qos_gone", account: "user1", partition: "standard" }) && first(i1, "qos") === Q.labels.dont_know_as_is &&
+           dlg(i1, "qos")[0].options.at(-1) === "Leave as it is" && val(i1, "runner.slurm.qos") === "qos_gone", `the qos: ${title(i1, "qos")} / ${first(i1, "qos")} / ${val(i1, "runner.slurm.qos")}`);
+    const ts = dkSrc(i1, "runner.slurm.request_walltime_h")?.found;
+    assert(title(i1, "time") === `${QB.time.text_invalid} ${fill(QB.time.invalid, { value: "0" })}` && first(i1, "time") === fill(QB.time.dont_know.found, { value: 96 }) &&
+           val(i1, "runner.slurm.request_walltime_h") === 96 && ts?.kind === "replay" && ts.facts.includes("partition standard: DefaultTime 96 h (scontrol show partition)"),
+           `the time: ${title(i1, "time")} / ${first(i1, "time")} / ${val(i1, "runner.slurm.request_walltime_h")}`);
+    // an answer: in the list Changed, not in the part Found and used unless you change them
+    assert(step4(i1).includes(`  runner.slurm.account: "acct_gone" becomes "user1"   from your answer to "account" (decide for me)`) &&
+           !step4(i1).includes("(runner.slurm.account), from"), `the changed account: ${step4(i1)}`);
+    assert(title(i2, "partition").endsWith(" " + fill(QB.partition.invalid, { value: "standard", why: "is one never to use" })) && first(i2, "partition") === Q.labels.dont_know_as_is &&
+           val(i2, "runner.slurm.default_partition") === "gpu_standard" && !dlg(i2, "account").length, `one never to use: ${title(i2, "partition")} / ${first(i2, "partition")} / ${val(i2, "runner.slurm.default_partition")}`);
+    assert(title(i3, "ntasks").endsWith(" " + fill(QB.ntasks.invalid, { value: "0" })) && first(i3, "ntasks") === fill(QB.ntasks.dont_know.found, { value: 8 }) &&
+           val(i3, "runner.local.ntasks") === 8 && dkSrc(i3, "runner.local.ntasks")?.found?.kind === "replay", `the cores: ${title(i3, "ntasks")} / ${first(i3, "ntasks")} / ${val(i3, "runner.local.ntasks")}`);
+    return "acct_gone: asked with its reason, decide for me writes user1 (the default account); part_gone: asked, decide for me writes standard (the default partition); qos_gone: asked, decide for me writes nothing (none found); 0 h: asked, decide for me writes the partition's 96 h; " +
+           "standard never to use: asked with that reason, gpu_standard picked; 0 cores: asked, decide for me writes the 8 cores found";
   });
 
   // Escape at each question left: nothing is written
@@ -4504,17 +4593,17 @@ fi
     "linux-workstation": "evidence,programs_now,program:apptainer,program:boss,program:ligpargen,program:vmd,program:vmd,write",
     "macos-laptop": "evidence,programs_now,program:apptainer,program:boss,program:lammps,program:ligpargen,program:vmd,write",
     "pbs-login": "evidence,write",
-    "puma-again": "evidence,account,avoid_partitions,partition,check_job,program:rdkit,write",
+    "puma-again": "evidence,avoid_partitions,check_job,program:rdkit,write",
     "puma-bad": "",
     "puma-compute": "evidence,avoid_partitions,avoid_partitions,partition,programs_now,program:apptainer,program:boss,program:lammps,program:ligpargen,program:rdkit,program:vmd,write",
     "puma-login": "evidence,avoid_partitions,partition,check_job,programs_now,program:apptainer,program:apptainer,program:boss,program:boss,program:lammps,program:lammps,program:ligpargen,program:ligpargen,program:ligpargen,program:rdkit,program:vmd,program:vmd,write",
     "puma-project": "evidence,account,avoid_partitions,partition,check_job,program:rdkit,write",
     "puma-project-hand": "evidence,account,avoid_partitions,partition,check_job,programs_now,program:apptainer,program:boss,program:lammps,program:ligpargen,program:vmd,write",
-    "puma-time": "evidence,avoid_partitions,partition,check_job,programs_now,program:apptainer,program:boss,program:lammps,program:ligpargen,program:vmd,write",
+    "puma-time": "evidence,avoid_partitions,check_job,programs_now,program:apptainer,program:boss,program:lammps,program:ligpargen,program:vmd,write",
   };
   const fixRuns = [];
   for (const n of FIX.fixtureNames(PKG)) { try { fixRuns.push({ n, run: await FIX.runCase(caseOf(n), { loadConfig, pkg: PKG }) }); } catch (e) { fixRuns.push({ n, err: e }); } }
-  check("A188", "every recorded machine in test/init/ asks exactly these dialogs: never the time where a job script or the partition gives one, never the cores, never the qos where no partition requires one, the account only where the file already has one", () => {
+  check("A188", "every recorded machine in test/init/ asks exactly these dialogs: never the time where a job script or the partition gives one, never the cores, never the qos where no partition requires one, never the account or the partition a job script, the scheduler's default or the user's file (still valid) gives; both asked by --project where the user's file has them", () => {
     assert(JSON.stringify(fixRuns.map(x => x.n).sort()) === JSON.stringify(Object.keys(WANT).sort()), `the fixtures: ${fixRuns.map(x => x.n)}`);
     for (const x of fixRuns) {
       ok(x.n, x);
@@ -4534,7 +4623,7 @@ fi
   const n0 = await run({}, { name: "linux-workstation" });
   const n1 = await run({}, { name: "linux-workstation", extra: { probe: cgProbe, env: { ...process.env, PATH: `${BIN0}:/usr/bin:/bin` } } });
   const n2 = await run({}, { name: "linux-workstation", start: '{\n  "runner": {\n    "local": {\n      "ntasks": 3\n    }\n  }\n}\n' });
-  check("A189", "the cores molagent's runs may use here (runner.local.ntasks) are never asked: the probe's usable cores, the cgroup's limit first, shared with the others logged in, written with the facts; a value in the file is kept", () => {
+  check("A189", "the cores molagent's runs may use here (runner.local.ntasks) are not asked: the probe's usable cores, the cgroup's limit first, shared with the others logged in, written with the facts; a valid value in the file is kept, shown as kept from your file (asked only when the file's is not a whole number of 1 or more, A184d)", () => {
     for (const [k, x] of Object.entries({ n0, n1, n2 })) ok(k, x);
     for (const r of [n0, n1, n2]) assert(!dlg(r, "ntasks").length, "the cores asked");
     const s0 = srcOf(n0, "runner.local.ntasks");
@@ -4543,9 +4632,10 @@ fi
     const s1 = srcOf(n1, "runner.local.ntasks");
     assert(val(n1, "runner.local.ntasks") === 2 && s1?.kind === "probe" && s1.facts[0] === "limits.cgroup.effective.cpu_cores = 2.5 (/user.slice/user-1000.slice): 2 cores",
            `the cgroup's limit: ${val(n1, "runner.local.ntasks")} ${JSON.stringify(s1)}`);
-    assert(val(n2, "runner.local.ntasks") === 3 && !n2.run.result.changes.some(c => c.key === "runner.local.ntasks"), `the file's value: ${val(n2, "runner.local.ntasks")}`);
-    assert(QB.ntasks.ask === "never" && /cgroup/.test(QB.ntasks.asked_when), `init_questions.json: ${QB.ntasks.ask}`);
-    return "16 cores, 2 users: 8 written with both facts and the rule; a cgroup limit of 2.5 cores under 16: 2, its fact first; 3 in the file: kept; never asked";
+    assert(val(n2, "runner.local.ntasks") === 3 && !n2.run.result.changes.some(c => c.key === "runner.local.ntasks") &&
+           step4(n2).includes(`  - ${Q.summary.names["runner.local.ntasks"]}: 3 (runner.local.ntasks), ${Q.summary.kept}`), `the file's value: ${val(n2, "runner.local.ntasks")}`);
+    assert(QB.ntasks.ask === "invalid_only" && /cgroup/.test(QB.ntasks.asked_when), `init_questions.json: ${QB.ntasks.ask}`);
+    return "16 cores, 2 users: 8 written with both facts and the rule; a cgroup limit of 2.5 cores under 16: 2, its fact first; 3 in the file: kept, shown as kept from your file; not asked";
   });
 
   rmSync(T, { recursive: true, force: true });

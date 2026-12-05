@@ -1,6 +1,6 @@
 {
   "init_questions": 1,
-  "about": "The questions of /molagent:init (lib/init.mjs asks them; the app can show the same ones). Each: its id, its text, where its options come from, its default, the config key it writes, and when it is asked. {name} in a text is filled in when it is asked. Every select a question still asks starts with \"I don't know: decide for me\" (dont_know: keep the value the file has, write the value found, or leave it unset), then offers the found values, a way to type another and a way to leave the key unset. summary: the words of the part \"Found and used unless you change them\" and of init's last lines.",
+  "about": "The questions of /molagent:init (lib/init.mjs asks them; the app can show the same ones). Each: its id, its text, where its options come from, its default, the config key it writes, and when it is asked. {name} in a text is filled in when it is asked. Every select a question still asks starts with \"I don't know: decide for me\" (dont_know: keep the value the file has, write the value found, or leave it unset; labels.dont_know_as_is where the file's value is no longer valid and nothing is found). A value of the user's file that is still valid is kept without a question; one no longer valid is asked, the reason (invalid) added to the title, then offers the found values, a way to type another and a way to leave the key unset. summary: the words of the part \"Found and used unless you change them\" and of init's last lines.",
   "labels": {
     "type_another": "Type another",
     "leave_unset": "Leave unset",
@@ -13,7 +13,8 @@
     "now": "now",
     "default": "default",
     "dont_know": "I don't know: decide for me",
-    "none_that_i_know": "None that I know of"
+    "none_that_i_know": "None that I know of",
+    "dont_know_as_is": "I don't know: decide for me (writes nothing: the value in your file stays)"
   },
   "permissions": [
     {
@@ -77,13 +78,15 @@
       ],
       "writes": "runner.slurm.account",
       "ask": "several_no_default",
-      "asked_when": "on a SLURM site, when two or more accounts were found and the scheduler names no default account for you (sacctmgr DefaultAccount). One account found, or several with your default account among them: written as found, without a question. None found: not asked, left unset, and /molagent:doctor names it.",
+      "asked_when": "on a SLURM site. Not asked, written as found: the account of your file, while the scheduler lists it for you (or lists no associations: kept from your file); else the one account found; else the account most of your job scripts use, when the scheduler lists it for you (its file and line); else the scheduler's default account for you (sacctmgr DefaultAccount). Asked when several were found and none of these gives one, or when the file's account is not listed for you (the reason in the title). None found: not asked, left unset, and /molagent:doctor names it. /molagent:init --project asks it when several are found, the user's value first.",
       "input": "Type the account name, as your job scripts write it after --account.",
       "dont_know": {
         "keep": "I don't know: decide for me (keeps {value}, the value it has now)",
         "found": "I don't know: decide for me (writes {value}, the account most of your job scripts use)",
+        "default": "I don't know: decide for me (writes {value}, the scheduler's default account for you)",
         "unset": "I don't know: decide for me (leaves it unset; /molagent:doctor names it)"
-      }
+      },
+      "invalid": "Your file has the account {value}, which the scheduler does not list for you."
     },
     {
       "id": "partition",
@@ -102,13 +105,15 @@
       ],
       "writes": "runner.slurm.default_partition",
       "ask": "several_no_default",
-      "asked_when": "on a SLURM site, after the partitions never to use, when two or more partitions the account may use were found and the scheduler's default partition (Default=YES) is not one of them. One usable partition, or several with the scheduler's default among them: written as found, without a question. A partition never to use is never found or offered. None found: not asked, left unset, and /molagent:doctor names it.",
+      "asked_when": "on a SLURM site, after the partitions never to use. Not asked, written as found: the partition of your file, while usable (the account may use it, and it is not one never to use: kept from your file); else the one usable partition; else the usable partition most of your job scripts use (its file and line); else the scheduler's default partition (Default=YES), when usable. Asked when several are usable and none of these gives one, or when the file's partition is not usable (the reason in the title). A partition never to use is never found or offered. None found: not asked, left unset, and /molagent:doctor names it. /molagent:init --project asks it when several are found, the user's value first.",
       "input": "Type the partition name, as your job scripts write it after --partition.",
       "dont_know": {
         "keep": "I don't know: decide for me (keeps {value}, the value it has now)",
         "found": "I don't know: decide for me (writes {value}, the partition most of your job scripts use)",
+        "default": "I don't know: decide for me (writes {value}, the scheduler's default partition)",
         "unset": "I don't know: decide for me (leaves it unset; /molagent:doctor names it)"
-      }
+      },
+      "invalid": "Your file has the partition {value}, which {why}."
     },
     {
       "id": "qos",
@@ -122,11 +127,13 @@
       ],
       "writes": "runner.slurm.qos",
       "ask": "required_not_found",
-      "asked_when": "on a SLURM site, only when cluster.partitions marks the chosen partition requires_qos and no qos is found. Found: the qos most of your job scripts use (--qos), when the scheduler lets the account use it in the partition; written without a question. The scheduler's list of the qos the account may use is never written without a question. Otherwise not asked and left unset (the partition's own qos). A value the file has is kept, not asked.",
+      "asked_when": "on a SLURM site. Not asked: the qos of your file, while the scheduler lets the account use it in the partition (or gives no list: kept from your file); else the qos most of your job scripts use, when the scheduler lets the account use it in the partition (written as found). Asked only when cluster.partitions marks the chosen partition requires_qos and no qos is found, or when the file's qos is not allowed (the reason in the title). The scheduler's list of the qos the account may use is never written without a question. Otherwise not asked and left unset (the partition's own qos).",
       "input": "Type the qos name, as your job scripts write it after --qos.",
       "dont_know": {
-        "unset": "I don't know: decide for me (leaves it unset; /molagent:doctor names it)"
-      }
+        "unset": "I don't know: decide for me (leaves it unset; /molagent:doctor names it)",
+        "found": "I don't know: decide for me (writes {value}, the qos most of your job scripts use)"
+      },
+      "text_invalid": "Your file has the qos {value}, which the scheduler does not let account {account} use in partition {partition}. Which qos (quality of service: it sets a job's priority and limits) should molagent's jobs ask for?"
     },
     {
       "id": "avoid_partitions",
@@ -149,6 +156,7 @@
       "id": "time",
       "dialog": "select",
       "text": "How many hours may one of molagent's jobs run when a skill does not say? Your job scripts have no --time line and the partition has no default time.",
+      "text_invalid": "How many hours may one of molagent's jobs run when a skill does not say?",
       "options_from": [
         "the hours you type (no time was found)"
       ],
@@ -159,12 +167,14 @@
       ],
       "writes": "runner.slurm.request_walltime_h",
       "ask": "neither_found",
-      "asked_when": "on a SLURM site, only when neither the job scripts nor the chosen partition give a time. Found: the time most of your job scripts ask for (--time), with its file and line, else the partition's DefaultTime; written without a question, never rounded. A value the file has is kept, not asked. Unset, a job asks for the package's default (extension/config.ts DEFAULTS).",
+      "asked_when": "on a SLURM site. Not asked: the time of your file, while a number of hours above 0 (kept from your file); else the time most of your job scripts ask for (--time), with its file and line, else the partition's DefaultTime; written without a question, never rounded. Asked only when neither the job scripts nor the chosen partition give a time, or when the file's time is not hours above 0 (the reason in the title). Unset, a job asks for the package's default (extension/config.ts DEFAULTS).",
       "input": "Type the hours, such as 24 or 0.5.",
       "input_again": "{typed} is not a number of hours above 0. Type the hours, such as 24 or 0.5.",
       "dont_know": {
-        "unset": "I don't know: decide for me (leaves it unset: a job then asks for {hours}, the value molagent uses when this key is unset)"
-      }
+        "unset": "I don't know: decide for me (leaves it unset: a job then asks for {hours}, the value molagent uses when this key is unset)",
+        "found": "I don't know: decide for me (writes {value} h, found in your job scripts or as the partition's default time)"
+      },
+      "invalid": "Your file has {value}, which is not a number of hours above 0."
     },
     {
       "id": "ntasks",
@@ -179,9 +189,13 @@
         "your share when others are logged in, else all the cores"
       ],
       "writes": "runner.local.ntasks",
-      "ask": "never",
-      "asked_when": "not asked. Where the jobs run on this machine (no scheduler): written as found, the cores usable here (the cgroup's limit first, then the CPU affinity, then the logical cores), your share of them when others are logged in (the cores divided by the users, at least 1). A value the file has is kept. No cores measured: left unset.",
-      "input": "Type the number of cores, such as 4."
+      "ask": "invalid_only",
+      "asked_when": "where the jobs run on this machine (no scheduler). Not asked: the cores of your file, while a whole number of 1 or more (kept from your file); else, written as found, the cores usable here (the cgroup's limit first, then the CPU affinity, then the logical cores), your share of them when others are logged in (the cores divided by the users, at least 1). No cores measured: left unset. Asked only when the file's value is not a whole number of 1 or more (the reason in the title).",
+      "input": "Type the number of cores, such as 4.",
+      "invalid": "Your file has {value}, which is not a whole number of cores of 1 or more.",
+      "dont_know": {
+        "found": "I don't know: decide for me (writes {value}, the cores found here)"
+      }
     },
     {
       "id": "program",
@@ -241,6 +255,7 @@
       "runner.slurm.request_walltime_h": "the hours a job asks for when a skill does not say",
       "runner.local.ntasks": "the cores molagent's runs here may use"
     },
-    "last": "Your settings are in the file {file}. The site folder {site} holds the job scripts that worked for you and your site's documents. You may edit or add anything in either. /molagent:init reads the site folder again; /molagent:doctor checks the file."
+    "last": "Your settings are in the file {file}. The site folder {site} holds the job scripts that worked for you and your site's documents. You may edit or add anything in either. /molagent:init reads the site folder again; /molagent:doctor checks the file.",
+    "kept": "kept from your file"
   }
 }

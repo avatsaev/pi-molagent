@@ -140,7 +140,7 @@
       "kind": "answer",
       "question": "account",
       "picked": "account1",
-      "from": "the value it had"
+      "from": "found"
      },
      "date": "<date>"
     },
@@ -150,7 +150,7 @@
       "kind": "answer",
       "question": "partition",
       "picked": "high_priority",
-      "from": "the value it had"
+      "from": "found"
      },
      "date": "<date>"
     },
