@@ -23,14 +23,14 @@
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import { ConfigSchema, DEFAULTS, LAYER_ORDER, loadConfig, userConfigPath } from "./config.js";
+import { configSchemaFor, DEFAULTS, LAYER_ORDER, loadConfig, userConfigPath } from "./config.js";
 import { parseValue, runInit, writeConfigValue } from "../lib/init.mjs";
 import { unsafeKey } from "../lib/keys.mjs";
 
-/** The schema node of a dotted key of molagent.json, or null when the schema has no such key. */
-export function schemaNode(key: string): any {
+/** The schema node of a dotted key of molagent.json (with the keys of the user's packs), or null when it has no such key. */
+export function schemaNode(key: string, agentDir: string | null = null): any {
   if (unsafeKey(key)) return null;
-  let n: any = ConfigSchema;
+  let n: any = configSchemaFor(agentDir);
   for (const k of key.split(".")) {
     if (!n) return null;
     if (n.properties?.[k]) { n = n.properties[k]; continue; }
@@ -154,7 +154,7 @@ export function registerInit(pi: ExtensionAPI, pkgRoot: string, agentDir: string
       const key = String(params.key);
       const bad = unsafeKey(key);
       if (bad) return text(`${key} has the segment "${bad}", which molagent never writes; nothing was written.`);
-      const node = schemaNode(key);
+      const node = schemaNode(key, agentDir);
       if (!node) return text(`${key} is not a key of molagent.json (extension/config.ts); nothing was written.`);
       const value = parseValue(params.value);
       const file = userConfigPath(agentDir);

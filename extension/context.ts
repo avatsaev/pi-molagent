@@ -146,7 +146,8 @@ export interface Loading { loaded: string[] | null; notLoaded: string[] }
 function skillBlock(probe: EnvironmentProbe | null, skillsView: string | null, pkgRoot: string, loading: Loading | null): string[] {
   if (!probe) return ["SKILLS  environment not probed — run /molagent:doctor"];
   const loaded  = loading?.loaded ? new Set(loading.loaded) : null;
-  const skills  = loaded ? probe.skills.filter(s => loaded.has(s.skill)) : probe.skills;
+  // a skill of the user's own packs loads in every work profile
+  const skills  = loaded ? probe.skills.filter(s => loaded.has(s.skill) || s.user_pack) : probe.skills;
   const ready   = skills.filter(s => s.status === "ready").map(s => s.skill);
   const blocked = skills.filter(s => s.status !== "ready");
 
@@ -175,7 +176,7 @@ function skillBlock(probe: EnvironmentProbe | null, skillsView: string | null, p
     // each program it waits for with its config key (tools/<id>.md), so the key the header asks for is there to report
     const key = new Map((probe?.tools ?? []).map(t => [t.id, t.fix?.config ?? null] as [string, string | null]));
     for (const s of blocked.slice(0, 6)) {
-      out.push(`    ${s.skill}: missing ${s.missing.map(id => (key.get(id) ? `${id} (${key.get(id)})` : id)).join(", ")}`);
+      out.push(`    ${s.skill}: missing ${s.missing.map(id => (key.has(id) ? (key.get(id) ? `${id} (${key.get(id)})` : id) : `${id} (no tools file for ${id})`)).join(", ")}`);
     }
     if (blocked.length > 6) out.push(`    …and ${blocked.length - 6} more — see /molagent:doctor`);
   }

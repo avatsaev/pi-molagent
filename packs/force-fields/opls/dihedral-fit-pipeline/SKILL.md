@@ -3,6 +3,7 @@ name: dihedral-fit-pipeline
 description: Fit OPLS-style LAMMPS nharmonic dihedral coefficients of one molecule to DFT torsion scans, stage by stage with a user review after each, every candidate replayed in LAMMPS and tested on the DFT conformer ordering; optionally writes, submits and reads the Gaussian relaxed scans first. Use when the user says fit the dihedral, fit torsion parameters, dihedral fit pipeline, refit the backbone dihedral, my LAMMPS torsion profile does not match DFT, get nharmonic coefficients from a Gaussian scan, or names a run root of this pipeline. Not for the base force field (use forcefield-opls).
 metadata:
   requires: lammps numpy matplotlib
+  optional: gaussian
 ---
 
 # dihedral-fit-pipeline

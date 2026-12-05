@@ -9,6 +9,10 @@ modules: none
 conda: none
 check: {exe} -h
 version: LigParGen([0-9][0-9.]*)
+runs: job
+need: ligpargen.container:file ligpargen.src_dir:dir ligpargen.conda_python:file
+via: apptainer
+path: no
 ---
 
 ## Find

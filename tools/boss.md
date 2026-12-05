@@ -9,6 +9,10 @@ modules: none
 conda: none
 check: grep -a -o -m1 'BOSS [0-9][0-9.]*' {exe}
 version: BOSS ([0-9][0-9.]*)
+runs: job
+need: ligpargen.boss_dir:dir
+via: apptainer
+path: no
 ---
 
 ## Find

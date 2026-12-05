@@ -9,6 +9,7 @@ modules: vmd
 conda: none
 check: {exe} -dispdev text -eofexit < /dev/null
 version: VMD for \S+, version (\S+)
+runs: job
 ---
 
 ## Find

@@ -40,6 +40,21 @@ NEVER_EMPTY = {"Steps", "Results"}
 FROM = {"user", "config", "file", "run", "default"}
 KEYS = {"name", "description", "disable-model-invocation", "metadata"}
 REQUIRES = re.compile(r"^  requires: [a-z0-9][a-z0-9_-]*(?: [a-z0-9][a-z0-9_-]*)*$")
+OPTIONAL = re.compile(r"^  optional: [a-z0-9][a-z0-9_-]*(?: [a-z0-9][a-z0-9_-]*)*$")
+META_RULE = ("frontmatter: metadata holds '  requires: <ids>', '  optional: <ids>' or both, in that order, "
+             "lowercase ids separated by spaces")
+
+
+def meta_lines(fm, i):
+    """The metadata lines after fm[i] == 'metadata:': requires, then optional, each at most once."""
+    out = []
+    j = i + 1
+    if j < len(fm) and REQUIRES.match(fm[j]):
+        out.append(j)
+        j += 1
+    if j < len(fm) and OPTIONAL.match(fm[j]):
+        out.append(j)
+    return out
 MAX_LINES = 150
 MAX_DESC = 600
 MAX_INTRO = 3
@@ -805,7 +820,11 @@ def check_skill(skill_dir, index):
     text = read(path)
     lines = text.rstrip("\n").split("\n")
     fm0 = lines[1:lines.index("---", 1)] if lines[0] == "---" and "---" in lines[1:] else []
-    meta = 2 if any(a == "metadata:" and REQUIRES.match(b) for a, b in zip(fm0, fm0[1:])) else 0
+    meta = 0
+    for i, ln in enumerate(fm0):
+        if ln == "metadata:" and meta_lines(fm0, i):
+            meta = 1 + len(meta_lines(fm0, i))
+            break
     if len(lines) - meta > MAX_LINES:
         probs.append("length: %d lines, at most %d" % (len(lines) - meta, MAX_LINES))
 
@@ -815,19 +834,21 @@ def check_skill(skill_dir, index):
     end = lines.index("---", 1)
     keys = {}
     fm = lines[1:end]
+    skip = set()
     for i, ln in enumerate(fm):
-        if i and fm[i - 1] == "metadata:" and REQUIRES.match(ln):
+        if i in skip:
             continue
         if ln == "metadata:":
             if "metadata" in keys:
                 probs.append("frontmatter: key 'metadata' twice")
-            elif i + 1 >= len(fm) or not REQUIRES.match(fm[i + 1]):
-                probs.append("frontmatter: metadata holds one line '  requires: <ids>', lowercase ids separated by spaces")
+            elif not meta_lines(fm, i):
+                probs.append(META_RULE)
+            skip.update(meta_lines(fm, i))
             keys["metadata"] = ""
             continue
         m = re.match(r"^([A-Za-z-]+): (\S.*)$", ln)
         if m and m.group(1) == "metadata":
-            probs.append("frontmatter: metadata holds one line '  requires: <ids>', lowercase ids separated by spaces")
+            probs.append(META_RULE)
             keys.setdefault("metadata", "")
             continue
         if not m:

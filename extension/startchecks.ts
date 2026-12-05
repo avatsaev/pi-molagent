@@ -38,14 +38,16 @@ export async function startChecks(pi: ExtensionAPI, event: any, ctx: any,
         markAnnounced(last.dir);
       }
     } else if (last?.result && Array.isArray(o.probe?.tools)) {
-      const changes = applyChecks({ result: last.result, toolDefs: listTools(o.pkgRoot), cfg: o.cfg ?? {}, states: o.probe.tools });
+      const changes = applyChecks({ result: last.result, toolDefs: listTools(o.pkgRoot, o.agentDir), cfg: o.cfg ?? {}, states: o.probe.tools });
       if (changes.length) {
         // the skills' readiness from the new states (as env-check computes it)
-        const states = skillStates(scanSkills(o.pkgRoot, o.agentDir).skills, o.probe.tools);
-        o.probe.skills = states.map((s: any) => ({
+        const scanned = scanSkills(o.pkgRoot, o.agentDir).skills;
+        const states = skillStates(scanned, o.probe.tools);
+        o.probe.skills = states.map((s: any, i: number) => ({
           skill: s.name, status: s.state === "ready" ? "ready" : "blocked", missing: s.waiting_for,
           resolved: s.requires.filter((id: string) => !s.waiting_for.includes(id) && !s.unknown.includes(id)),
-          field: s.field, pack: s.pack, requires: s.requires,
+          field: s.field, pack: s.pack, requires: s.requires, optional: s.optional ?? [],
+          ...((scanned[i] as any).user_pack ? { user_pack: (scanned[i] as any).user_pack } : {}),
         }));
       }
       if (!last.announced) {

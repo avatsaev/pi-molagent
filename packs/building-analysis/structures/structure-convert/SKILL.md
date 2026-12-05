@@ -1,6 +1,8 @@
 ---
 name: structure-convert
 description: Convert a structure file to another format (mol2, sdf, mol, pdb, mmCIF, CIF, xyz, extxyz, gro, LAMMPS data and dump, POSCAR, Gaussian and ORCA files, and all OpenBabel formats), keeping every atom in its order with its id and reading the result back as a check; also puts new positions into an existing file and removes atom overlaps with UFF. Use when the user says convert this file, I need it as xyz, pdb, mol2 or POSCAR, change the format, take the geometry from the log, relax the overlaps, or a skill needs another format. Not for wrapping or unwrapping periodic structures (use wrap-unwrap).
+metadata:
+  optional: openbabel
 ---
 
 # structure-convert

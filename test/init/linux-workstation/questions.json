@@ -12,7 +12,7 @@
  {
   "id": "programs_now",
   "method": "select",
-  "title": "molagent did not find 5 of the programs the loaded skills need: Apptainer (for forcefield-opls), BOSS (for forcefield-opls), LigParGen (for forcefield-opls), RDKit (for forcefield-opls), VMD (for forcefield-opls). Set them now, one by one, or later? Later asks nothing now; /molagent:doctor and each skill that needs one name its config key and its guide.",
+  "title": "molagent did not find 6 of the programs the loaded skills need: Apptainer (for forcefield-opls), BOSS (for forcefield-opls), LigParGen (for forcefield-opls), RDKit (for forcefield-opls, gaussian-structure-check (optional: only some of its modes)), VMD (for forcefield-opls), Gaussian 16 (optional, for dft-charges-v2, dihedral-fit-pipeline). Set them now, one by one, or later? Later asks nothing now; /molagent:doctor and each skill that needs one name its config key and its guide.",
   "options": [
    "Later",
    "Now, one by one"
@@ -63,6 +63,16 @@
   "method": "input",
   "title": "Type the value of binaries.vmd: the path of the vmd start script.",
   "placeholder": ""
+ },
+ {
+  "id": "program:gaussian",
+  "method": "select",
+  "title": "molagent did not find Gaussian 16 here. Only some modes of dft-charges-v2, dihedral-fit-pipeline start it; the rest work without it. Where do your jobs get it?",
+  "options": [
+   "Type a path",
+   "Not installed here",
+   "Leave unset"
+  ]
  },
  {
   "id": "write",

@@ -1,6 +1,8 @@
 ---
 name: gaussian-scan-analysis
 description: Turn finished Gaussian scans (gaussian-scan's manifest and logs, or one scan log) into an energy table, a convergence report and a summary with minimum, maximum and barrier; optionally plots, xyz geometries, thermochemistry and counterpoise tables, a comparison of scans, an interaction-energy curve. Use when the user says analyze my scan, plot the PES, torsion or dihedral profile, minimum of the scan, rotation barrier, energy vs distance curve, compare the scan in gas and solvent, interaction-energy curve, or the lowest-energy geometry of a scan. Not for building scans (use gaussian-scan).
+metadata:
+  optional: matplotlib
 ---
 
 # gaussian-scan-analysis

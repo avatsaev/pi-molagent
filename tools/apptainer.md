@@ -9,6 +9,7 @@ modules: apptainer singularity
 conda: apptainer
 check: {exe} --version
 version: version ([0-9][^\s]*)
+runs: job
 ---
 
 ## Find

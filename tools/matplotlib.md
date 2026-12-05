@@ -9,6 +9,7 @@ modules: none
 conda: matplotlib
 check: python3 -c "import matplotlib; print(matplotlib.__version__)"
 version: ^([0-9][0-9.]*)
+interpreter: python
 ---
 
 ## Find

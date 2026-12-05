@@ -2,7 +2,8 @@
 name: solvent-pack
 description: Pack copies of one molecule into an orthorhombic box from two of a count, a density and a box, every copy whole, in the format of the input. A LAMMPS atom_style full data file gives a data file with its force field, optionally packed from conformers of a vacuum LAMMPS run. A mol2, pdb or xyz gives the same format, geometry only. Use when the user says build a solvent box, pack 500 DME at 0.87 g/cm3, make a bulk box of this molecule, fill a 25 A cube with 100 water, a loose box of chains to compress with NPT, or an initial configuration for MD. Not for two species in one box (use merge-data).
 metadata:
-  requires: lammps numpy
+  requires: numpy
+  optional: lammps
 ---
 
 # solvent-pack

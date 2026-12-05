@@ -44,7 +44,8 @@
               "properties": {
                 "skill": { "type": "string" },
                 "loaded": { "type": "boolean" },
-                "via": { "type": "string" }
+                "via": { "type": "string" },
+                "optional": { "const": true, "description": "the skill names the program in metadata optional: only one of its modes needs it, and it never blocks the skill" }
               }
             }
           },
@@ -58,7 +59,8 @@
           },
           "kind": { "enum": ["program", "python-package", "container-runtime"] },
           "note": { "type": "string" },
-          "version_checked": { "type": ["string", "null"] }
+          "version_checked": { "type": ["string", "null"] },
+          "user_pack": { "type": "string", "description": "<field>/<pack> of the user's own pack (<agent folder>/molagent/packs) whose tools file this is" }
         }
       }
     },
@@ -74,7 +76,8 @@
           "loaded": { "type": "boolean" },
           "state": { "enum": ["ready", "blocked"] },
           "waiting_for": { "type": "array", "items": { "type": "string" } },
-          "own": { "enum": [null, "based", "unknown"] }
+          "own": { "enum": [null, "based", "unknown"] },
+          "user_pack": { "type": "string", "description": "<field>/<pack> of the user's own pack that names this skill; its folder is <agent folder>/skills/<name>" }
         }
       }
     },

@@ -55,7 +55,7 @@
  {
   "id": "programs_now",
   "method": "select",
-  "title": "molagent did not find 4 of the programs the loaded skills need: BOSS (for forcefield-opls), LigParGen (for forcefield-opls), RDKit (for forcefield-opls), VMD (for forcefield-opls). Set them now, one by one, or later? Later asks nothing now; /molagent:doctor and each skill that needs one name its config key and its guide.",
+  "title": "molagent did not find 4 of the programs the loaded skills need: BOSS (for forcefield-opls), LigParGen (for forcefield-opls), RDKit (for forcefield-opls, gaussian-structure-check (optional: only some of its modes)), VMD (for forcefield-opls). Set them now, one by one, or later? Later asks nothing now; /molagent:doctor and each skill that needs one name its config key and its guide.",
   "options": [
    "Later",
    "Now, one by one"
@@ -86,7 +86,7 @@
  {
   "id": "program:lammps",
   "method": "select",
-  "title": "molagent found LAMMPS in 2 places; dihedral-fit-pipeline, lammps-run, solvent-pack need it. Which should molagent's jobs use?",
+  "title": "molagent found LAMMPS in 2 places; dihedral-fit-pipeline, extract-molecules (optional: only some of its modes), lammps-run, solvent-pack (optional: only some of its modes) need it. Which should molagent's jobs use?",
   "options": [
    "lammps/7Feb2024 — the module lammps/7Feb2024, seen by the probe",
    "lammps/22Jul2025 — the module lammps/22Jul2025, seen by the probe",
@@ -110,7 +110,7 @@
  {
   "id": "program:rdkit",
   "method": "select",
-  "title": "molagent did not find RDKit here, and forcefield-opls needs it. Where do your jobs get it?",
+  "title": "molagent did not find RDKit here, and forcefield-opls, gaussian-structure-check (optional: only some of its modes) need it. Where do your jobs get it?",
   "options": [
    "Type the paths",
    "Not installed here",

@@ -1,6 +1,6 @@
 ---
 name: lammps
-description: Entry point of the LAMMPS skills - which skill does what, whether LAMMPS is set up, and LAMMPS knowledge no skill covers - an input deck by hand, a crashed run and its continuation, GPU, KOKKOS, PLUMED and Colvars runs, workflows across skills. Use when the user asks which LAMMPS skill to use, is LAMMPS installed, fix my LAMMPS input, my LAMMPS run crashed, continue a stopped run, or what this LAMMPS error means. Not for minimise, NVT or NPT runs (use lammps-run), a solvent box (use solvent-pack), merging data files (use merge-data) or extracting molecules (use extract-molecules).
+description: Entry point of the LAMMPS skills - which skill does what, if LAMMPS is set up, and what no skill covers - a deck by hand, a crash and its restart, GPU, KOKKOS, PLUMED and Colvars runs, multi-skill workflows. Use when the user asks which LAMMPS skill to use, is LAMMPS installed, set up LAMMPS for molagent, add LAMMPS to molagent, fix my LAMMPS input, my LAMMPS run crashed, continue a stopped run, or what a LAMMPS error means. Not for minimise, NVT or NPT (use lammps-run), a solvent box (use solvent-pack), merging data files (use merge-data) or extracting molecules (use extract-molecules).
 ---
 
 # lammps

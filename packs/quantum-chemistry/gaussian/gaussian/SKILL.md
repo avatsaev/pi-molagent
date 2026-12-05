@@ -1,6 +1,6 @@
 ---
 name: gaussian
-description: Entry point of the Gaussian skills - which gaussian-* skill does what, whether Gaussian is set up, the skills of a workflow of several jobs, and Gaussian knowledge no skill covers - an input by hand, Link 0 lines, a failed job and its restart from the checkpoint. Use when the user asks which Gaussian skill to use, is Gaussian set up, how to get from a structure to a UV spectrum, fix my Gaussian input, my Gaussian job failed, or restart from the checkpoint. Not for a new input (use gaussian-input-builder), reading a log (use gaussian-parse-output) or a scan (use gaussian-scan).
+description: Entry point of the Gaussian skills - which gaussian-* skill does what, if Gaussian is set up, the skills of a multi-job workflow, and what no skill covers - an input by hand, Link 0 lines, a failed job and its restart. Use when the user asks which Gaussian skill to use, is Gaussian set up, set up Gaussian for molagent, add Gaussian to molagent, how to get from a structure to a UV spectrum, fix my Gaussian input, my Gaussian job failed, or restart from the checkpoint. Not for a new input (use gaussian-input-builder), reading a log (use gaussian-parse-output) or a scan (use gaussian-scan).
 ---
 
 # gaussian

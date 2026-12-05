@@ -14,7 +14,7 @@ Every skill in `packs/<field>/<pack>/` follows this file. skill-standard's `scri
 | `packs/<field>/<pack>/<name>/data/` | reference data the scripts read |
 | `test/skills/<name>/check.mjs` | the permanent checks of the skill, one per fixed problem (`references/sharpen.md` of skill-standard) |
 
-A skill that needs outside programs names them in its frontmatter (`metadata`, below).
+A skill that needs outside programs names them in its frontmatter (`metadata`, below): `requires` for those it always starts, `optional` for those only some modes start.
 
 ## Reuse
 
@@ -88,7 +88,7 @@ description: <What it does>. Use when <trigger phrases>. Not for <case> (use <sk
 |---|---|
 | `name` | the folder name; lowercase letters, digits and single hyphens; at most 64 characters |
 | `description` | one line; at most 600 characters; starts with a letter; contains `Use when`; no `: ` or ` #` inside; `Not for` only when another skill covers the case |
-| other keys | only `disable-model-invocation: true`, for a skill that only other skills run; and `metadata:` with one line `  requires: <ids>` (lowercase program ids separated by spaces) for a skill that needs outside programs, not counted in the length |
+| other keys | only `disable-model-invocation: true`, for a skill that only other skills run; and `metadata:` with the line `  requires: <ids>` (lowercase program ids separated by spaces) for the outside programs a skill needs, then the line `  optional: <ids>` for those only some of its modes start (named by the script and the mode; the skill is ready without them), each at most once, not counted in the length |
 | sections | the six above, in this order, no others; `###` subheadings allowed; an empty section reads `None.`; Steps and Results are never empty |
 | Inputs `from` | `user`: the step asks the user · `config`: a `molagent.json` key · `file`: a file from the user or an earlier step · `run`: the command just run or its output · `default`: the value in the default column |
 | Results | every STATE, VERDICT and NEED value the scripts print, and every exit code they return |

@@ -9,6 +9,8 @@ modules: none
 conda: rdkit
 check: python3 -c "import rdkit; print(rdkit.__version__)"
 version: ^([0-9][0-9.]*)
+condaenv: yes
+interpreter: python
 ---
 
 ## Find

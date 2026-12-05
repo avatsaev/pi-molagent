@@ -14,6 +14,7 @@ import { resolve, join } from "node:path";
 import { homedir } from "node:os";
 import { unsafeKey } from "../lib/keys.mjs";
 import { isAvoided } from "../lib/partitions.mjs";
+import { ownPackage as toolsPackage, userConfigKeys } from "../lib/tools.mjs";
 
 // ─── Schema ───────────────────────────────────────────────────────────────────
 
@@ -269,6 +270,24 @@ export const ConfigSchema = Type.Object(
 
 export type MolagentConfig = Static<typeof ConfigSchema>;
 
+/**
+ * The schema with the keys of the user's own programs: each binaries.<id> or binaries.<id>_<word> the config line of a
+ * tools/<id>.md of the user's packs names (<agent folder>/molagent/packs/<field>/<pack>/tools/, lib/tools.mjs
+ * userConfigKeys), a string. The rest is ConfigSchema, so an unknown key is still refused.
+ */
+export function configSchemaFor(agentDir?: string | null): any {
+  if (!agentDir) return ConfigSchema;
+  let names: string[] = [];
+  try { names = (userConfigKeys(toolsPackage(), agentDir).binaries ?? []) as string[]; } catch { names = []; }
+  names = names.filter(n => !Object.hasOwn(BinariesSchema.properties, n));
+  if (!names.length) return ConfigSchema;
+  const own = Object.fromEntries(names.map(n => [n, Type.Optional(Type.String({
+    description: n.endsWith("_module") ? "Module that provides a program of your own pack (module load <this>)"
+                                       : "A program of your own pack: its path, or its command on PATH" }))]));
+  const binaries = Type.Object({ ...BinariesSchema.properties, ...own }, { additionalProperties: false });
+  return Type.Object({ ...ConfigSchema.properties, binaries: Type.Optional(binaries) }, { additionalProperties: true });
+}
+
 // ─── Built-in defaults ────────────────────────────────────────────────────────
 
 export const DEFAULTS: MolagentConfig = {
@@ -489,14 +508,14 @@ export interface LoadResult {
  * "unknown key" at session start, instead of a confusing
  * "Missing LigParGen config keys" from a job script an hour later.
  */
-function validateConfig(cfg: unknown, path: string): string[] {
+function validateConfig(cfg: unknown, path: string, schema: any = ConfigSchema): string[] {
   const out: string[] = [];
 
   // Resolve a JSON-pointer schemaPath (e.g. "#/properties/runner/properties/slurm")
   // back to its schema node, so an unknown key can be reported alongside the keys
   // that section actually accepts.
   const schemaAt = (schemaPath: string): Record<string, unknown> | null => {
-    let node: unknown = ConfigSchema;
+    let node: unknown = schema;
     for (const seg of schemaPath.replace(/^#\/?/, "").split("/").filter(Boolean)) {
       node = (node as Record<string, unknown> | undefined)?.[seg];
       if (!node) return null;
@@ -504,7 +523,7 @@ function validateConfig(cfg: unknown, path: string): string[] {
     return node as Record<string, unknown>;
   };
 
-  for (const err of Errors(ConfigSchema, cfg)) {
+  for (const err of Errors(schema, cfg)) {
     const where = err.instancePath
       ? err.instancePath.replace(/^\//, "").replace(/\//g, ".")
       : "(root)";
@@ -648,12 +667,13 @@ export async function loadConfig(cwd: string, agentDir: string): Promise<LoadRes
   const warnings: string[] = [];
   const userFile = userConfigPath(agentDir);
   const fileLayers: Layer[] = [];
+  const schema = configSchemaFor(agentDir);
 
   const add = (layer: LayerName, path: string): void => {
     const r = readLayerFile(path);
     if (r.error) { warnings.push(r.error); return; }
     if (!r.config) return;
-    warnings.push(...validateConfig(r.config, path));
+    warnings.push(...validateConfig(r.config, path, schema));
     let config = r.config;
     if (layer === "project") {
       const own = USER_ONLY_KEYS.filter(k => k in config);

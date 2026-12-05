@@ -9,6 +9,9 @@ modules: openbabel
 conda: openbabel
 check: {exe} -V
 version: Open Babel ([0-9][0-9.]*)
+runs: here
+exe: none
+condaenv: yes
 ---
 
 ## Find
