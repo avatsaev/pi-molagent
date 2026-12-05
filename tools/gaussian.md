@@ -9,6 +9,9 @@ modules: gaussian
 conda: none
 check: grep -a -o -m1 'Gaussian 16' "$(dirname {exe})/l1.exe"
 version: Gaussian ([0-9]+)
+runs: job
+exe: binaries.gaussian
+path: no
 ---
 
 ## Find

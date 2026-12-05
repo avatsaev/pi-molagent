@@ -9,6 +9,8 @@ modules: none
 conda: none
 check: {exe} --version
 version: conda ([0-9][0-9.]*)
+runs: here
+exe: ligpargen.conda_profile:file
 ---
 
 ## Find

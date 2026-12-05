@@ -9,6 +9,7 @@ modules: python
 conda: python
 check: {exe} --version
 version: Python ([0-9][0-9.]*)
+runs: here
 ---
 
 ## Find

@@ -9,6 +9,7 @@ modules: none
 conda: pandas
 check: python3 -c "import pandas; print(pandas.__version__)"
 version: ^([0-9][0-9.]*)
+interpreter: python
 ---
 
 ## Find

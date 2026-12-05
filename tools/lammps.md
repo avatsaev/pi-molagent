@@ -9,6 +9,8 @@ modules: lammps
 conda: lammps
 check: {exe} -h | grep -m1 Simulator
 version: Simulator - ([0-9]+ [A-Za-z]+ [0-9]{4})
+runs: job
+path: no
 ---
 
 ## Find

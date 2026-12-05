@@ -9,6 +9,7 @@ modules: git
 conda: git
 check: {exe} --version
 version: git version ([0-9][^\s]*)
+runs: here
 ---
 
 ## Find

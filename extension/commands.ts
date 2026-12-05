@@ -21,7 +21,7 @@ import type { ConfigSources } from "./context.js";
 import { probeEnvironment } from "./env-check.js";
 import type { PreflightResult } from "./preflight.js";
 import { listSkills } from "../lib/skills_view.mjs";
-import { keyHelp, neededBy, ROUTES } from "../lib/status.mjs";
+import { keyHelp, neededBy } from "../lib/status.mjs";
 import { isAvoided } from "../lib/partitions.mjs";
 import { updateNotes } from "../lib/updates.mjs";
 import type { ProfileState } from "./onboarding.js";
@@ -149,10 +149,10 @@ export function renderDoctorReport(
       lines.push(`      *How to find it:* ${k.how}`);
     }
     // one entry per key of a program a loaded skill waits for; a program reached through keys that must all be
-    // set (ROUTES need) asks for each, any other for one of them; a Python package for its Python
+    // set (tools/<id>.md need) asks for each, any other for one of them; a Python package for its Python
     for (const p of programs) {
       const t = p.tool, help = KEY_HELP.get(t.fix.guide) ?? {};
-      const all = Array.isArray((ROUTES as any)[t.id]?.need);
+      const all = Array.isArray((t as any).need);
       const head = `${t.name} (\`${t.id}\`) is ${t.state}${t.note ? `: ${t.note}` : ""} — needed by ${p.skills.join(", ")}`;
       const guide = `\`${t.fix.guide}\`, section Find; installing follows its section Install, only after the user's yes`;
       if (!p.keys.length) {
