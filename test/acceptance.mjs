@@ -5289,6 +5289,33 @@ try { await (await import("./feedback/p6b.mjs")).run({ check, assert, PKG, MIRRO
     return `sweep: ${sw.out.trim().split("\n").find(l => l.startsWith("CLOSED"))}; check without the view: STALE (a skill not in the package); with it: ${chkV.out.trim().split("\n").pop()}`;
   });
 
+  // skill_check on a skill of a user's pack with its own scripts/: its options are looked up in its own scripts too
+  const agC = join(T7, "agC"), CL = "count-lines", SKC = join(skillDir("skill-standard"), "scripts", "skill_check.py");
+  const clMd = (opt) => ["---", `name: ${CL}`, "description: Count the lines of one text file, blank lines left out on request. Use when the user asks how many lines a file has.", "---", "",
+    `# ${CL}`, "", "Counts the lines of one text file.", "", "## Inputs", "", "| input | from | default |", "|---|---|---|", "| the file | user | — |", "",
+    "## Steps", "", `1. Run \`python3 $MOLAGENT_SKILLS/${CL}/scripts/count_lines.py <file> ${opt}\`.`, "2. Report the number; then stop.", "",
+    "## Results", "", "| printed | next action |", "|---|---|", "| `LINES=<n>` | report n |", "",
+    "## Options", "", "| option | default | meaning |", "|---|---|---|", `| \`${opt}\` | off | blank lines are not counted |`, "",
+    "## Outputs", "", "| file | content |", "|---|---|", "| none | — |", "",
+    "## Limits", "", "| cannot do | use instead |", "|---|---|", "| count words | none |", ""].join("\n");
+  const clPy = ["#!/usr/bin/env python3", '"""count_lines.py FILE [--skip-blank]: prints LINES=<n> for FILE."""', "import argparse",
+    "p = argparse.ArgumentParser()", 'p.add_argument("file")', 'p.add_argument("--skip-blank", action="store_true")', "a = p.parse_args()",
+    "with open(a.file) as f:", "    n = sum(1 for ln in f if ln.strip() or not a.skip_blank)", 'print("LINES=%d" % n)', ""].join("\n");
+  for (const [d, opt] of [["good", "--skip-blank"], ["bad", "--skip-blanks"]]) {
+    put7(join(agC, d, "skills", CL, "SKILL.md"), clMd(opt));
+    put7(join(agC, d, "skills", CL, "scripts", "count_lines.py"), clPy, 0o755);
+  }
+  const skc = (d) => { const r = spawnSync("python3", ["-B", SKC, join(agC, d, "skills", CL)], { encoding: "utf8", timeout: 60000 }); return { code: r.status, out: (r.stdout ?? "") + (r.stderr ?? "") }; };
+  const skGood = skc("good"), skBad = skc("bad");
+  check("A213", "skill_check checks a skill of a user's pack against its own scripts too: an option only its own script has passes, an option in no script still fails", () => {
+    const pkgCode = ["lib", "extension", "packs"].flatMap(d => { const out = []; const walk = x => { for (const e of readdirSync(x, { withFileTypes: true })) {
+      if (e.name === "node_modules" || e.name === "__pycache__") continue; const q = join(x, e.name); if (e.isDirectory()) walk(q); else if (e.isFile()) out.push(q); } }; walk(join(PKG, d)); return out; });
+    assert(!pkgCode.some(f => /(?<![\w-])--skip-blanks?(?![\w-])/.test(readFileSync(f, "latin1"))), "the package's own code has --skip-blank: pick another option for this test");
+    assert(skGood.code === 0 && skGood.out.includes(`VERDICT=PASS ${CL}`), `own option: exit ${skGood.code} ${skGood.out}`);
+    assert(skBad.code === 1 && skBad.out.includes("FAIL  option --skip-blanks is in no script") && skBad.out.includes(`VERDICT=FAIL ${CL} (1 problem)`), `option in no script: exit ${skBad.code} ${skBad.out}`);
+    return `own option: VERDICT=PASS; option in no script: ${skBad.out.trim().split("\n").filter(l => l.includes("FAIL")).join("; ")}`;
+  });
+
   rmSync(T7, { recursive: true, force: true });
   if (savedCfg7 === undefined) delete process.env.MOLAGENT_CONFIG; else process.env.MOLAGENT_CONFIG = savedCfg7;
 }

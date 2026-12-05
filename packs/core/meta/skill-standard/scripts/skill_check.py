@@ -224,6 +224,15 @@ class Index:
         self.text = "\n".join(parts)
         self.options = set(OPTION.findall(self.text))
 
+    def with_skill(self, skill_dir):
+        """This index and the skill's own scripts: a skill of a user's pack is checked against its own options."""
+        own = scripts_text(skill_dir)
+        ix = Index.__new__(Index)
+        ix.files = self.files | {os.path.basename(f) for f in skill_files(skill_dir)}
+        ix.text = self.text + "\n" + own
+        ix.options = self.options | set(OPTION.findall(own))
+        return ix
+
 
 def package_root(start):
     """The package of start: the first folder above it that holds lib/molagent_paths.py, else the package of
@@ -1175,7 +1184,8 @@ def run(a):
     index = Index(package_root(a.skills[0]))
     failed = 0
     for d in a.skills:
-        name, probs = check_skill(d, index)
+        ix = index.with_skill(d)
+        name, probs = check_skill(d, ix)
         print("CHECK %s" % name)
         for p in probs:
             print("  FAIL  %s" % p)
@@ -1184,7 +1194,7 @@ def run(a):
             refs = references(d)
             new_text = read(os.path.join(d, "SKILL.md")) + "\n" + "\n".join(refs.values())
             accept = {t.strip() for x in a.accept for t in x.split(",") if t.strip()}
-            out, lost = compare(old_text, new_text, accept, index)
+            out, lost = compare(old_text, new_text, accept, ix)
             print("COMPARE %s against %s" % (name, a.against))
             print("\n".join(out) if out else "  nothing lost")
             bad += lost
