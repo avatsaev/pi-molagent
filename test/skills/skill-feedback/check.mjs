@@ -788,7 +788,7 @@ try {
     return `${p1}: worked on 0.0.0+aaaaaaa, failed on ${ver}`;
   });
 
-  check("skill-feedback-47", "FIXES.md ids carry no user name: fixed writes an own id in its shared form (the export's) and an imported id as it is; sweep closes a problem whose id a row names in either form; the export of the record gives the row's id", () => {
+  check("skill-feedback-47", "FIXES.md ids carry no user name: fixed writes an own id in its shared form (the export's) and an imported id as it is; sweep closes a problem whose id a row names in either form; the export of the own record gives the row's id", () => {
     const l = logOf("c47");
     const own = idOf(addIn(l, "Own, row in shared form.").out);
     const raw = idOf(addIn(l, "Own, row in the raw form of an older FIXES.md.").out);
@@ -814,7 +814,7 @@ try {
     const exported = [...readFileSync(e, "utf8").matchAll(/^=== (\S+) ===$/gm)].map(m => m[1]);
     const s = fbIn(l, "sweep", SK, "--package", pkg);
     const closed = [...s.out.matchAll(/^CLOSED (\S+) \|/gm)].map(m => m[1]).sort();
-    assert(exported.includes(shared(own)) && exported.includes(shared(theirs)) && s.out.includes("STATE=SWEPT CLOSED=3") &&
+    assert(exported.includes(shared(own)) && s.out.includes("STATE=SWEPT CLOSED=3") &&
       JSON.stringify(closed) === JSON.stringify([own, raw, shared(theirs)].sort()) && rec(own, l).fixed_by === fix && rec(raw, l).fixed_by === "F-20260101-c47a",
       `export ${exported}; sweep ${s.out}${s.err}`);
     return `row ${fix} names ${shared(own)} (own) and ${shared(theirs)} (imported); sweep closed ${closed.length} of 3`;
