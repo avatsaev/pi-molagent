@@ -381,21 +381,26 @@ export async function run({ check, assert, PKG, MIRROR, loadConfig }) {
     });
   }
 
-  // ─── A253: /reload in the app ───
+  // ─── A253: /reload outside the terminal ───
   {
     const { registerReload } = await mir("reload.mts");
-    const start = async (mode) => {
-      const cmds = {}, on = {}, calls = [];
-      registerReload({ on: (ev, fn) => { (on[ev] ??= []).push(fn); }, registerCommand: (n, d) => { cmds[n] = d; } });
+    const start = async (mode, { others = [], idle = true } = {}) => {
+      const cmds = {}, on = {}, calls = [], notes = [];
+      registerReload({ on: (ev, fn) => { (on[ev] ??= []).push(fn); }, registerCommand: (n, d) => { cmds[n] = d; },
+                       getCommands: () => others.map(name => ({ name, source: "extension" })) });
       for (const fn of on.session_start ?? []) await fn({ type: "session_start", reason: "startup" }, { mode });
-      if (cmds.reload) await cmds.reload.handler("", { waitForIdle: async () => calls.push("idle"), reload: async () => calls.push("reload") });
-      return { names: Object.keys(cmds), calls };
+      if (cmds.reload) await cmds.reload.handler("", { isIdle: () => idle, reload: async () => calls.push("reload"),
+                                                       ui: { notify: (t) => notes.push(t) } });
+      return { names: Object.keys(cmds), calls, notes };
     };
-    const tui = await start("tui"), rpc = await start("rpc");
-    check("A253", "/reload in the app: in RPC mode the session start registers /reload, which waits for the run to end and then reloads (ctx.reload); in the terminal (tui) it registers nothing, so pi's own /reload runs", () => {
+    const tui = await start("tui"), rpc = await start("rpc"), busy = await start("rpc", { idle: false });
+    const other = await start("rpc", { others: ["reload"] }), split = await start("rpc", { others: ["reload:1", "reload:2"] });
+    check("A253", "/reload outside the terminal: in RPC mode the session start registers /reload, which reloads (ctx.reload) when no run is on and says to wait during one; in the terminal (tui), or when another extension has a reload command, it registers nothing", () => {
       assert(tui.names.length === 0, `tui registered: ${tui.names}`);
-      assert(rpc.names.join() === "reload" && rpc.calls.join() === "idle,reload", `rpc: ${JSON.stringify(rpc)}`);
-      return `rpc: ${rpc.names} -> ${rpc.calls.join(", ")}; tui: none`;
+      assert(rpc.names.join() === "reload" && rpc.calls.join() === "reload", `rpc: ${JSON.stringify(rpc)}`);
+      assert(busy.calls.length === 0 && /Wait for the current response/.test(busy.notes.join()), `busy: ${JSON.stringify(busy)}`);
+      assert(other.names.length === 0 && split.names.length === 0, `taken: ${JSON.stringify([other, split])}`);
+      return `rpc: reload -> ${rpc.calls}; during a run: ${busy.notes[0]}; tui and taken: none`;
     });
   }
 
