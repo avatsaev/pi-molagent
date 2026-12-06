@@ -78,7 +78,9 @@
   (before any MD) and dft-charges-v2. Every molecule must add up to a whole number within 0.001 e, the whole system
   within 0.01 e of a whole number and to the expected net charge (0 unless the user confirmed an ion:
   `--net-charge`), and H must be positive, O and F negative (exceptions: H on B, Si or metals, O on F). A failure
-  quarantines the output; an unexpected net charge is a NEED question. Replaces the old `|SUM_Q| <= 0.5` checks.
+  quarantines the output; an unexpected net charge is a NEED question, and so are negative H charges in a file the
+  user gave (`--min-h-charge` then accepts H down to the value the user confirmed). Replaces the old
+  `|SUM_Q| <= 0.5` checks.
 - `lib/spread_charge.py`: spreads a molecule's charge leftover evenly over its atoms, only after the user said yes.
   forcefield-opls: a leftover of at most 0.5 e, the only failed check, ends the run `STATE=NEEDS_DECISION` with the
   question; `opls.sh neutralize <outdir>` applies it, checks again and finishes the run. lammps-run: `--uncharged`
@@ -95,6 +97,19 @@
 - Reference databases bundled with their skills: `gaussian-input-builder/data/{functionals,basis_sets,solvents}.txt`
   and `gaussian-ir-raman/data/vibrational_scaling.txt`, overridable with `GAUSSIAN_FUNCTIONAL_DB`,
   `GAUSSIAN_BASIS_DB`, `GAUSSIAN_SOLVENT_DB`, `GAUSSIAN_SCALING_DB` and command-line options.
+- **`structure-convert`**, a new skill: converts a structure file to another format (mol2, sdf, pdb, mmCIF, CIF,
+  xyz, extxyz, gro, LAMMPS data and dump, POSCAR, Gaussian and ORCA files; every other format through OpenBabel),
+  keeps every atom in its order with its id, writes charges exactly and reads each result back as a check.
+  `--template` puts new positions into an existing file; `--minimize` removes atom overlaps with UFF. Every skill
+  that reads or writes structure files now does it through its readers and writers.
+- **`dft-charges-v2`**: Hirshfeld-CM5 charges from a Gaussian optimisation, written into the molecule's mol2 and into
+  forcefield-opls's `final.lmp` and `final.mol2`; for a polymer repeat unit, interior, head and tail charge sets that
+  charge a chain of any length.
+- **The core skills `skill-feedback` and `skill-standard`.** `skill-feedback` keeps your own log of problems with
+  skills: one file per problem, open ones in `open/`, closed ones with their reason and proof in `done/`, ideas in
+  `ideas.md`; it closes by itself each problem a package update fixes and exports the log with your name redacted.
+  `skill-standard` creates or changes a skill to the package's standard, keeping the old version's results unless a
+  logged fix changes them.
 
 ### Changed
 
@@ -138,6 +153,27 @@
 - **The website's docs** (`site/docs/`) are the package's `INSTALL.md`, `CONFIG.md` and `QUANTUM.md`, copied by
   `site/sync-docs.sh`, which removes any other doc there and turns links to package files and to the other docs into
   links that work on the site.
+- **`forcefield-opls` does the whole OPLS-AA job**, in place of `opls-pipeline` and `ligpargen-from-mol`. It takes
+  any 3D format `structure-convert` reads and builds a polymer chain itself from your HEAD and TAIL atom ids and the
+  chain length. Impropers: `--improper-style cvff` (default) or `harmonic`, both on LigParGen's own atoms in
+  LigParGen's order; LigParGen's V4 torsion term is written. A ring bond is cut only with `--allow-ring-cuts`, after
+  your yes.
+- **The improper style goes with the data file.** `final.lmp` names it after `Improper Coeffs`
+  (`Improper Coeffs  # cvff`); lammps-run, solvent-pack and dihedral-fit-pipeline take it from there, and merge-data
+  stops on two files written for different improper styles.
+- **`polymer-builder` builds one chain, mol2 in and out**; other formats go through `structure-convert`, a data file
+  with a force field through `forcefield-opls`. Units are placed along the replaced C-H bonds, with the junction
+  torsion you give and real tacticity at sp3 stereocentres.
+- **The LAMMPS data tools keep everything.** extract-molecules has `list` and `check` commands and keeps velocities,
+  every other section and tilted boxes; merge-data writes charges exactly, keeps molecules whole and takes inputs of
+  other box lengths; wrap-unwrap writes charges exactly and keeps the PairIJ and class2 Coeffs.
+- **The Gaussian skills share one reader and one writer**: logs through `gaussian-parse-output`, inputs through
+  `gaussian-input-builder`, with `%mem` and `%nprocshared` from your config. Counterpoise and `Guess=Fragment` inputs
+  keep their whole charge line, and an Opt Freq job with IOp words is written as an Opt step and a `--Link1--` Freq
+  step that repeats them, since Gaussian passes no route IOp to the Freq step of Opt Freq.
+- **`plot-standards`** ships its plot and `rebuild_all.py` templates as scripts (`scripts/plot_template.py`,
+  `scripts/rebuild_all_template.py`).
+- **A shortened option stops a skill's script** instead of running as another option: options are typed whole.
 
 ### Removed
 
@@ -149,6 +185,9 @@
 - `gaussian-tuned-omega` is no longer shipped, and with it the config key `binaries.xtune`: molagent does not tune
   omega. Tuned IOPs already in an input are still kept (`gaussian-tddft --tuned-omega`, `gaussian-adiabatic-ip-ea`).
   `binaries.xtune` in your `molagent.json` is an unknown key, unless a pack of your own has `tools/xtune.md`.
+- The skills `opls-pipeline` and `ligpargen-from-mol` (use `forcefield-opls`), `dft-charges` (use `dft-charges-v2`),
+  `polymer-csp` and `demo-mode`.
+- `polymer-builder`'s LAMMPS input, several chains and `.data` output.
 
 ---
 
