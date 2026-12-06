@@ -102,7 +102,7 @@
     <div class="flex items-center gap-3 font-bold tracking-tight">
       <span class="w-7 h-7 rounded-md bg-ink text-bg grid place-items-center font-mono text-xs">π</span>
       <span>pi-molagent</span>
-      <span class="font-mono text-[10px] text-muted">v2.0.0</span>
+      <span class="font-mono text-[10px] text-muted">v2.0.1</span>
     </div>
     <nav class="flex flex-wrap gap-6 font-mono text-[12px] text-muted">
       <a href="index.html" class="hover:text-ink">Home</a>
@@ -136,7 +136,7 @@ pi extension for **OPLS-AA force fields, LAMMPS molecular dynamics and Gaussian 
    - Molecular dynamics (5) and Force fields (3): loaded by the work choice "Molecular dynamics".
    - Quantum chemistry (15): loaded by the work choice "Quantum chemistry". See the [Quantum skillset](#quantum).
 2. **Six commands** — `/molagent:onboarding`, `/molagent:init`, `/molagent:doctor`, `/molagent:config`,
-   `/molagent:test` and `/molagent:update`. See [Slash commands](#commands).
+   `/molagent:test` and `/molagent:update`; in the app also `/reload`. See [Slash commands](#commands).
 3. **The rules** — one file, `AGENTS.md` at the package root, put whole into every session; guards in code back
    two of them. See the [Rules reference](#rules-ref).
 4. **One settings file** — `molagent.json`: your programs, account, partition and job settings. See
@@ -428,6 +428,7 @@ The extension registers these commands. Type them inside pi.
 | `/molagent:config` | Every value in effect, with the file it comes from (`/molagent:config edit`: the files that are read) |
 | `/molagent:test <skill>` | Checks that a skill is ready and that its `SKILL.md` and `scripts/` are there; for `forcefield-opls`, a dry run of its job on ethanol, nothing submitted |
 | `/molagent:update` | After a package update: your own versions of changed skills (keep, take the new one, merge), links that point to old paths, the one move of the problem log |
+| `/reload` | In the MolAgent app or pi-studio: loads the skills, the rules and the extensions again from disk and keeps the conversation; in pi's terminal it is pi's own `/reload` |
 
 The commands that ask (onboarding, init, update) need a dialog: pi's terminal or the MolAgent app.
 
