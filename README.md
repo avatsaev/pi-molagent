@@ -67,6 +67,7 @@ Quantum chemistry (`catalog.json`). The choices "Coarse-grained" and "Machine-le
 | `/molagent:config` | Every value in effect, with the file it comes from (`/molagent:config edit`: the files that are read) |
 | `/molagent:test <skill>` | Checks that a skill is ready and that its `SKILL.md` and `scripts/` are there; for `forcefield-opls`, a dry run of its job on ethanol, nothing submitted |
 | `/molagent:update` | After a package update: your own versions of changed skills (keep, take the new one, merge), links that point to old paths, the one move of the problem log |
+| `/reload` | Outside pi's terminal (the MolAgent app, pi-studio): loads the skills, the rules and the extensions again from disk and keeps the conversation; in pi's terminal it is pi's own `/reload` |
 
 The commands that ask (onboarding, init, update) need a dialog: pi's terminal or the MolAgent app.
 

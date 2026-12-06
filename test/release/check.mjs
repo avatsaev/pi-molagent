@@ -1,4 +1,4 @@
-// The checks of release 2.0.0: A240 onward. Run from test/acceptance.mjs with its check and assert.
+// The checks of release 2.0.0 and 2.0.1: A240 onward. Run from test/acceptance.mjs with its check and assert.
 // An agent folder with an earlier package's traces and no state.json is an update; links in agents/; the doctor's
 // text on setting values; no time a job asks for by default; the version and the CHANGELOG heading; the problem log's
 // move and its locks; a relative $MOLAGENT_FEEDBACK_DIR; one rule on loose files; no site names outside the
@@ -179,13 +179,13 @@ export async function run({ check, assert, PKG, MIRROR, loadConfig }) {
     writeFileSync(UP.statePath(a), JSON.stringify(st));
     const up = UP.atSessionStart({ pkgRoot: PKG, agentDir: a, env: cleanEnv() });
     const shown = ["index.html", "docs.html"].map(f => (read(join(PKG, "site", f)).match(/>v(\d+\.\d+\.\d+)</g) ?? []));
-    check("A244", "the version is 2.0.0 in package.json, package-lock.json and the site's pages; the CHANGELOG's newest heading is [2.0.0] with its date; its entries keep their ids under the heading [Unreleased], and an update shows the entries not seen yet", () => {
-      assert(pj.version === "2.0.0" && lock.version === "2.0.0" && lock.packages[""].version === "2.0.0", `package.json ${pj.version}, lock ${lock.version}`);
-      assert(heads[0] === "## [2.0.0] - 2026-12-05" && !changelog.includes("[Unreleased]"), `heading: ${heads[0]}`);
-      assert(shown.every(s => s.length && s.every(x => x === ">v2.0.0<")), `site: ${JSON.stringify(shown)}`);
+    check("A244", "the version is 2.0.1 in package.json, package-lock.json and the site's pages; the CHANGELOG's newest heading is [2.0.1] with its date; its entries keep their ids under the heading [Unreleased], and an update shows the entries not seen yet", () => {
+      assert(pj.version === "2.0.1" && lock.version === "2.0.1" && lock.packages[""].version === "2.0.1", `package.json ${pj.version}, lock ${lock.version}`);
+      assert(heads[0] === "## [2.0.1] - 2026-12-06" && !changelog.includes("[Unreleased]"), `heading: ${heads[0]}`);
+      assert(shown.every(s => s.length && s.every(x => x === ">v2.0.1<")), `site: ${JSON.stringify(shown)}`);
       assert(JSON.stringify(asUnreleased.map(e => e.id)) === JSON.stringify(entries.map(e => e.id)), "an id changed with the heading");
       assert(up.kind === "update" && up.text.includes("What is new in molagent (1 entry") && up.text.includes(entries[0].text.split("\n")[0]), `news: ${up.text}`);
-      return `2.0.0 in 4 places; ${entries.length} entries keep their ids; 1 unseen entry shown`;
+      return `2.0.1 in 4 places; ${entries.length} entries keep their ids; 1 unseen entry shown`;
     });
   }
 
@@ -378,6 +378,29 @@ export async function run({ check, assert, PKG, MIRROR, loadConfig }) {
       assert(!/\blammps-run\b/.test(ready) && /lammps-run \(needs [^)]*SLURM: lammps runs only in a job/.test(waiting), `ready: ${ready} / waiting: ${waiting}`);
       assert(/\bmerge-data\b/.test(ready), `ready: ${ready}`);
       return `waiting: ${waiting.slice(0, 160)}`;
+    });
+  }
+
+  // ─── A253: /reload outside the terminal ───
+  {
+    const { registerReload } = await mir("reload.mts");
+    const start = async (mode, { others = [], idle = true } = {}) => {
+      const cmds = {}, on = {}, calls = [], notes = [];
+      registerReload({ on: (ev, fn) => { (on[ev] ??= []).push(fn); }, registerCommand: (n, d) => { cmds[n] = d; },
+                       getCommands: () => others.map(name => ({ name, source: "extension" })) });
+      for (const fn of on.session_start ?? []) await fn({ type: "session_start", reason: "startup" }, { mode });
+      if (cmds.reload) await cmds.reload.handler("", { isIdle: () => idle, reload: async () => calls.push("reload"),
+                                                       ui: { notify: (t) => notes.push(t) } });
+      return { names: Object.keys(cmds), calls, notes };
+    };
+    const tui = await start("tui"), rpc = await start("rpc"), busy = await start("rpc", { idle: false });
+    const other = await start("rpc", { others: ["reload"] }), split = await start("rpc", { others: ["reload:1", "reload:2"] });
+    check("A253", "/reload outside the terminal: in RPC mode the session start registers /reload, which reloads (ctx.reload) when no run is on and says to wait during one; in the terminal (tui), or when another extension has a reload command, it registers nothing", () => {
+      assert(tui.names.length === 0, `tui registered: ${tui.names}`);
+      assert(rpc.names.join() === "reload" && rpc.calls.join() === "reload", `rpc: ${JSON.stringify(rpc)}`);
+      assert(busy.calls.length === 0 && /Wait for the current response/.test(busy.notes.join()), `busy: ${JSON.stringify(busy)}`);
+      assert(other.names.length === 0 && split.names.length === 0, `taken: ${JSON.stringify([other, split])}`);
+      return `rpc: reload -> ${rpc.calls}; during a run: ${busy.notes[0]}; tui and taken: none`;
     });
   }
 

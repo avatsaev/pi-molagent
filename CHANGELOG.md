@@ -1,5 +1,14 @@
 # Changelog
 
+## [2.0.1] - 2026-12-06
+
+### Fixed
+
+- **`/reload` in the MolAgent app and pi-studio.** pi has its own `/reload` only in the terminal; in the app the
+  word went to the model. molagent now adds `/reload` there: it loads the skills, the rules and the extensions
+  again from disk and keeps the conversation; during a run it says to wait. In the terminal pi's own `/reload` stays.
+  When another extension already has a `/reload`, molagent leaves it that one.
+
 ## [2.0.0] - 2026-12-05
 
 ### Added
