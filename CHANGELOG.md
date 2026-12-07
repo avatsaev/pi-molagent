@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.0.4] - 2026-12-07
+
+### Fixed
+
+- **The guard line of the rules names every guard.** It listed three; it now also names forcefield-opls's partial
+  polymer request, the account, the avoided partition and the login node.
+
 ## [2.0.3] - 2026-12-07
 
 ### Fixed

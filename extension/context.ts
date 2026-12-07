@@ -280,9 +280,12 @@ export function buildContextBlock(
                                                   (!loading?.loaded || loading.loaded.includes(n)));
   lines.push("");
   lines.push(...[
-    "ENFORCED IN CODE, not advised — blocked: scripts of a",
-    "  not-ready skill, build_polymer.py without --head/--tail, submitting before",
-    "  the allocation check returned FULL or UNPARSEABLE.",
+    "ENFORCED IN CODE, not advised — blocked: a script of a not-ready skill;",
+    "  build_polymer.py without --head and --tail; forcefield-opls with only some of",
+    "  --head, --tail, --n-monomers; a submission before the allocation check has run",
+    "  or after it said FULL or UNPARSEABLE, with no account where the site uses",
+    "  accounts, or to a partition of runner.slurm.avoid_partitions; on a login node,",
+    "  python sent to the background, or run when there is no room for it.",
     `MORE ON DEMAND — /molagent:doctor${entry.map(n => ` · the skill ${n}`).join("")}`,
   ]);
 

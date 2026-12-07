@@ -1,4 +1,4 @@
-// The checks of releases 2.0.0 to 2.0.3: A240 onward. Run from test/acceptance.mjs with its check and assert.
+// The checks of releases 2.0.0 to 2.0.4: A240 onward. Run from test/acceptance.mjs with its check and assert.
 // An agent folder with an earlier package's traces and no state.json is an update; links in agents/; the doctor's
 // text on setting values; no time a job asks for by default; the version and the CHANGELOG heading; the problem log's
 // move and its locks; a relative $MOLAGENT_FEEDBACK_DIR; one rule on loose files; no site names outside the
@@ -179,13 +179,13 @@ export async function run({ check, assert, PKG, MIRROR, loadConfig }) {
     writeFileSync(UP.statePath(a), JSON.stringify(st));
     const up = UP.atSessionStart({ pkgRoot: PKG, agentDir: a, env: cleanEnv() });
     const shown = ["index.html", "docs.html"].map(f => (read(join(PKG, "site", f)).match(/>v(\d+\.\d+\.\d+)</g) ?? []));
-    check("A244", "the version is 2.0.3 in package.json, package-lock.json and the site's pages; the CHANGELOG's newest heading is [2.0.3] with its date; its entries keep their ids under the heading [Unreleased], and an update shows the entries not seen yet", () => {
-      assert(pj.version === "2.0.3" && lock.version === "2.0.3" && lock.packages[""].version === "2.0.3", `package.json ${pj.version}, lock ${lock.version}`);
-      assert(heads[0] === "## [2.0.3] - 2026-12-07" && !changelog.includes("[Unreleased]"), `heading: ${heads[0]}`);
-      assert(shown.every(s => s.length && s.every(x => x === ">v2.0.3<")), `site: ${JSON.stringify(shown)}`);
+    check("A244", "the version is 2.0.4 in package.json, package-lock.json and the site's pages; the CHANGELOG's newest heading is [2.0.4] with its date; its entries keep their ids under the heading [Unreleased], and an update shows the entries not seen yet", () => {
+      assert(pj.version === "2.0.4" && lock.version === "2.0.4" && lock.packages[""].version === "2.0.4", `package.json ${pj.version}, lock ${lock.version}`);
+      assert(heads[0] === "## [2.0.4] - 2026-12-07" && !changelog.includes("[Unreleased]"), `heading: ${heads[0]}`);
+      assert(shown.every(s => s.length && s.every(x => x === ">v2.0.4<")), `site: ${JSON.stringify(shown)}`);
       assert(JSON.stringify(asUnreleased.map(e => e.id)) === JSON.stringify(entries.map(e => e.id)), "an id changed with the heading");
       assert(up.kind === "update" && up.text.includes("What is new in molagent (1 entry") && up.text.includes(entries[0].text.split("\n")[0]), `news: ${up.text}`);
-      return `2.0.3 in 4 places; ${entries.length} entries keep their ids; 1 unseen entry shown`;
+      return `2.0.4 in 4 places; ${entries.length} entries keep their ids; 1 unseen entry shown`;
     });
   }
 

@@ -5493,7 +5493,7 @@ try { await (await import("./feedback/rulesoff.mjs")).run({ check, assert, PKG, 
   rmSync(T20, { recursive: true, force: true });
 }
 
-// A240-A255 — the checks of releases 2.0.0 to 2.0.3 (test/release/check.mjs)
+// A240-A255 — the checks of releases 2.0.0 to 2.0.4 (test/release/check.mjs)
 try { await (await import("./release/check.mjs")).run({ check, assert, PKG, MIRROR, loadConfig }); } catch (e) { check("A240-A255", "the release checks ran", () => { throw e; }); }
 
 // ─── report ──────────────────────────────────────────────────────────────────
