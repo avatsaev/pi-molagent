@@ -280,7 +280,7 @@ export function buildContextBlock(
                                                   (!loading?.loaded || loading.loaded.includes(n)));
   lines.push("");
   lines.push(...[
-    "ENFORCED IN CODE, not advised — blocked: unfilled placeholders, scripts of a",
+    "ENFORCED IN CODE, not advised — blocked: scripts of a",
     "  not-ready skill, build_polymer.py without --head/--tail, submitting before",
     "  the allocation check returned FULL or UNPARSEABLE.",
     `MORE ON DEMAND — /molagent:doctor${entry.map(n => ` · the skill ${n}`).join("")}`,

@@ -102,7 +102,7 @@
     <div class="flex items-center gap-3 font-bold tracking-tight">
       <span class="w-7 h-7 rounded-md bg-ink text-bg grid place-items-center font-mono text-xs">π</span>
       <span>pi-molagent</span>
-      <span class="font-mono text-[10px] text-muted">v2.0.1</span>
+      <span class="font-mono text-[10px] text-muted">v2.0.2</span>
     </div>
     <nav class="flex flex-wrap gap-6 font-mono text-[12px] text-muted">
       <a href="index.html" class="hover:text-ink">Home</a>
@@ -531,7 +531,6 @@ Some rules are also enforced in the extension, on every command the model runs:
 
 | Guard | Stops |
 |-------|-------|
-| G1 | a command with an unfilled placeholder, such as `<your account>` |
 | G2 | a script of a skill that is not ready (a program it needs is missing), with the key and guide of each program |
 | G3 | a submission when the site's allocation check said full or could not be read, or could not run at all |
 | G3b | a submission with no account where `cluster.accounts` lists accounts |
@@ -540,7 +539,7 @@ Some rules are also enforced in the extension, on every command the model runs:
 | G5 | on a login node: parallel fan-out, and Python or compute when memory is short or busy Python processes run; everything else runs inside a CPU-time budget at low priority |
 
 G5 is off when `cluster.login_node_compute_policy` is `"off"`, when `cluster.scheduler` is `"none"` (a desktop),
-and inside a batch job. G1 to G4 cannot be turned off.
+and inside a batch job. G2 to G4 cannot be turned off.
 
 The full text of the rules:
 [`AGENTS.md`](https://github.com/avatsaev/pi-molagent/blob/main/AGENTS.md).

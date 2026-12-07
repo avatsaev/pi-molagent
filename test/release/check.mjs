@@ -1,4 +1,4 @@
-// The checks of release 2.0.0 and 2.0.1: A240 onward. Run from test/acceptance.mjs with its check and assert.
+// The checks of releases 2.0.0 to 2.0.2: A240 onward. Run from test/acceptance.mjs with its check and assert.
 // An agent folder with an earlier package's traces and no state.json is an update; links in agents/; the doctor's
 // text on setting values; no time a job asks for by default; the version and the CHANGELOG heading; the problem log's
 // move and its locks; a relative $MOLAGENT_FEEDBACK_DIR; one rule on loose files; no site names outside the
@@ -179,13 +179,13 @@ export async function run({ check, assert, PKG, MIRROR, loadConfig }) {
     writeFileSync(UP.statePath(a), JSON.stringify(st));
     const up = UP.atSessionStart({ pkgRoot: PKG, agentDir: a, env: cleanEnv() });
     const shown = ["index.html", "docs.html"].map(f => (read(join(PKG, "site", f)).match(/>v(\d+\.\d+\.\d+)</g) ?? []));
-    check("A244", "the version is 2.0.1 in package.json, package-lock.json and the site's pages; the CHANGELOG's newest heading is [2.0.1] with its date; its entries keep their ids under the heading [Unreleased], and an update shows the entries not seen yet", () => {
-      assert(pj.version === "2.0.1" && lock.version === "2.0.1" && lock.packages[""].version === "2.0.1", `package.json ${pj.version}, lock ${lock.version}`);
-      assert(heads[0] === "## [2.0.1] - 2026-12-06" && !changelog.includes("[Unreleased]"), `heading: ${heads[0]}`);
-      assert(shown.every(s => s.length && s.every(x => x === ">v2.0.1<")), `site: ${JSON.stringify(shown)}`);
+    check("A244", "the version is 2.0.2 in package.json, package-lock.json and the site's pages; the CHANGELOG's newest heading is [2.0.2] with its date; its entries keep their ids under the heading [Unreleased], and an update shows the entries not seen yet", () => {
+      assert(pj.version === "2.0.2" && lock.version === "2.0.2" && lock.packages[""].version === "2.0.2", `package.json ${pj.version}, lock ${lock.version}`);
+      assert(heads[0] === "## [2.0.2] - 2026-12-07" && !changelog.includes("[Unreleased]"), `heading: ${heads[0]}`);
+      assert(shown.every(s => s.length && s.every(x => x === ">v2.0.2<")), `site: ${JSON.stringify(shown)}`);
       assert(JSON.stringify(asUnreleased.map(e => e.id)) === JSON.stringify(entries.map(e => e.id)), "an id changed with the heading");
       assert(up.kind === "update" && up.text.includes("What is new in molagent (1 entry") && up.text.includes(entries[0].text.split("\n")[0]), `news: ${up.text}`);
-      return `2.0.1 in 4 places; ${entries.length} entries keep their ids; 1 unseen entry shown`;
+      return `2.0.2 in 4 places; ${entries.length} entries keep their ids; 1 unseen entry shown`;
     });
   }
 
@@ -401,6 +401,22 @@ export async function run({ check, assert, PKG, MIRROR, loadConfig }) {
       assert(busy.calls.length === 0 && /Wait for the current response/.test(busy.notes.join()), `busy: ${JSON.stringify(busy)}`);
       assert(other.names.length === 0 && split.names.length === 0, `taken: ${JSON.stringify([other, split])}`);
       return `rpc: reload -> ${rpc.calls}; during a run: ${busy.notes[0]}; tui and taken: none`;
+    });
+  }
+
+  // ─── A254: no guard blocks a redirection or a comparison ───
+  {
+    const { evaluateGuards } = await mir("guards.mts");
+    const guard = cmd => evaluateGuards(cmd, { cfg: { runner: { mode: "slurm", slurm: {} } }, probe: null, preflightDone: true, preflightVerdict: "OK" });
+    const pass = ["tr '\\0' ' ' < /proc/1/cmdline 2>/dev/null", "lmp < in.lammps > out.log", "python3 x.py < in.txt > out.txt",
+      "cmd <in.txt 2>/dev/null", "wc -l < f.txt | head > x", "grep '<i name=\"e_fr_energy\">' vasprun.xml",
+      "awk '$1<cut && $2>0' log.lammps", "awk 'NR>1 {if ($2<min || min==\"\") min=$2; if ($2>max) max=$2}' log.lammps",
+      "cat > a.py <<'EOF'\nif a<b and c>d:\n    print(1)\nEOF", "cat > in.lammps <<EOF\nvariable c equal \"v_x<v_y && v_z>0\"\nEOF",
+      "(( n<max && n>0 ))", "grep -c '^@<TRIPOS>ATOM' m.mol2 > n.txt"];
+    check("A254", "no guard blocks a command for its < and >: lmp < in.lammps > out.log, a redirection of stderr, a VASP grep for <i name=...>, awk and (( )) comparisons, a Python or LAMMPS heredoc with < and >", () => {
+      const blocked = pass.map(c => [c, guard(c)]).filter(([, v]) => v).map(([c, v]) => `${v.guard}: ${c.split("\n")[0]}`);
+      assert(blocked.length === 0, blocked.join(" | "));
+      return `${pass.length} commands, none blocked`;
     });
   }
 

@@ -104,6 +104,14 @@ def parse_mol2_atoms(path):
     return [(a["id"], a["name"], a["type"].split(".")[0]) for a in mol2_rows(path)[0]]
 
 
+def unknown_bonds(path):
+    """[(bond id, atom id, atom name, atom id, atom name)] of the mol2's bonds of order 'un' (unknown)."""
+    atoms, bonds = mol2_rows(path)
+    name = {a["id"]: a["name"] for a in atoms}
+    return [(b["id"], b["a"], name.get(b["a"], "?"), b["b"], name.get(b["b"], "?"))
+            for b in bonds if b["order"].lower() == "un"]
+
+
 def non_sybyl(path):
     """[(atom id, type)] of the atoms of a mol2 whose type is no SYBYL type."""
     return [(a["id"], a["type"]) for a in mol2_rows(path)[0]
@@ -221,7 +229,7 @@ def build_argparser():
 
     ap.add_argument("--confirm-perceived", action="store_true",
                     help="the user has confirmed the bond orders perceived from a "
-                         "format that carries none (pdb/xyz)")
+                         "format that carries none (pdb/xyz) or a mol2 with bonds of order un")
     ap.add_argument("--force-fragment", action="store_true",
                     help="fragment even if the molecule fits the whole route")
     ap.add_argument("--water-model", choices=("tip4p", "tip4p-2005"), default="tip4p",
@@ -426,9 +434,11 @@ def route_reason(design_txt, route, args, n_atoms):
 def resolve_structure_source(src, outdir, args):
     """Return (mol2 to work from, provenance dict).
 
-    A .mol2 is used directly, exactly as today. Anything else has to come
-    through `prep`, which runs OpenBabel and RDKit in a scheduler job because
-    neither may run on a login node.
+    A .mol2 is used directly, unless a bond has the order 'un' (unknown): LigParGen
+    reads such a bond as one with no order. That mol2, and anything that is not a
+    mol2, has to come through `prep`, which runs OpenBabel and RDKit in a scheduler
+    job because neither may run on a login node; for the mol2 it perceives every
+    bond order from the geometry.
 
     Conversion targets mol2 and never xyz. xyz carries no bonds at all, and
     bond orders are what LigParGen types from, what VMD builds angles,
@@ -437,9 +447,27 @@ def resolve_structure_source(src, outdir, args):
     """
     prep_path = Path(outdir) / "prep.json"
 
-    if src.suffix.lower() == ".mol2":
+    un = unknown_bonds(src) if src.suffix.lower() == ".mol2" else []
+    if src.suffix.lower() == ".mol2" and not un:
         return src, {"source_format": "mol2", "converted": False,
                      "bond_orders": "read", "prep": None}
+
+    if un and not prep_path.is_file():
+        raise Need(
+            f"This mol2 has {len(un)} bond(s) of order 'un' (unknown), which LigParGen reads as",
+            "a bond with no order, so the job would stop at its identity check:",
+            *[f"    bond {i}: atoms {a} {na} and {b} {nb}" for i, a, na, b, nb in un[:10]],
+            *([f"    and {len(un) - 10} more"] if len(un) > 10 else []),
+            "",
+            "Its bond orders are worked out from the geometry instead, as for a pdb or xyz",
+            "file. That needs OpenBabel and RDKit, which may not run on a login node, so it",
+            "happens in a short scheduler job.",
+            "",
+            "Run this, wait for it to finish, then re-run plan unchanged:",
+            "",
+            f"    opls.sh prep {src} {outdir}",
+            "",
+            "Nothing was submitted by this command.")
 
     if not prep_path.is_file():
         raise Need(
@@ -489,6 +517,8 @@ def resolve_structure_source(src, outdir, args):
             (f"This input is a '{prep['source']['format']}' file. This skill does not know "
              f"whether that format carries bond orders,"
              if unknown else
+             "This input is a 'mol2' file with bonds of order 'un' (unknown)."
+             if prep["source"]["format"] == "mol2" else
              f"This input is a '{prep['source']['format']}' file, which carries no bond orders."),
             ("so they may have been read from the file or inferred from the geometry."
              if unknown else
@@ -1166,7 +1196,8 @@ def render(plan):
                 L.append(f"                 {label:<6} {verdict:<16} {detail}")
     prov = plan.get("provenance") or {}
     if prov.get("converted"):
-        L.append(f"  source         {prov['source_format']} converted to mol2 by prep")
+        L.append(f"  source         {prov['source_format']} converted to mol2 by prep"
+                 + ("  (bonds of order un)" if prov["source_format"] == "mol2" else ""))
         L.append(f"                 bond orders {prov['bond_orders'].upper()}"
                  + ("  <-- PERCEIVED from geometry, you confirmed them"
                     if prov["bond_orders"] == "perceived" else "  (read from the file)"))

@@ -119,7 +119,7 @@ export async function run({ check, assert, PKG, MIRROR, renderDoctorReport, extP
     const on = renderDoctorReport({ rules: { off: ["Ask the user which filesystem", "Always reply in verse", "A README.md"] } }, probe, null, PKG, {}, T);
     assert(none.includes("**Rules switched off (rules.off):** none"), "none");
     assert(on.includes(`**Rules switched off (rules.off):** \`${target.slice(2)}\``) && /"Always reply in verse" matches no rule/.test(on) &&
-           /"A README.md" matches \d+ rules/.test(on) && on.includes("does not switch off molagent's code guards: G1 to G5 have their own keys (G5, the login-node budget: cluster.login_node_compute_policy)"), "with entries");
+           /"A README.md" matches \d+ rules/.test(on) && on.includes("does not switch off molagent's code guards: G2 to G5 have their own keys (G5, the login-node budget: cluster.login_node_compute_policy)"), "with entries");
     return "none; 1 rule off, 2 entries named, the guard line";
   });
 

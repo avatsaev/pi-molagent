@@ -1,5 +1,17 @@
 # Changelog
 
+## [2.0.2] - 2026-12-07
+
+### Fixed
+
+- **forcefield-opls: a mol2 with a bond of order `un`.** `plan` names each such bond and sends the file through
+  `opls.sh prep`, which perceives every bond order from the geometry; `plan` then needs `--confirm-perceived`, as for
+  a pdb or xyz.
+
+### Removed
+
+- **The placeholder guard (G1).** It refused normal commands with `<` and `>`, such as `lmp < in.lammps > out.log`.
+
 ## [2.0.1] - 2026-12-06
 
 ### Fixed

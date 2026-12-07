@@ -278,7 +278,7 @@ export function renderDoctorReport(
     const ro = rulesOff(extractRules(pkgRoot) ?? "", offList);
     lines.push(`**Rules switched off (rules.off):** ${ro.off.length ? ro.off.map(o => `\`${o.line.replace(/^- /, "")}\``).join(" · ") : "none"}`);
     for (const p of ro.problems) lines.push(`  - ${p}`);
-    lines.push("  A rule's text switched off does not switch off molagent's code guards: G1 to G5 have their own keys " +
+    lines.push("  A rule's text switched off does not switch off molagent's code guards: G2 to G5 have their own keys " +
                "(G5, the login-node budget: cluster.login_node_compute_policy).");
   } else {
     lines.push("**Rules switched off (rules.off):** none");

@@ -1,5 +1,6 @@
 // forcefield-opls: one check per fixed problem of its scripts (the problem id is in each description).
-import { writeFileSync, readFileSync, existsSync, mkdirSync, rmSync, copyFileSync, readdirSync, symlinkSync, cpSync } from "node:fs";
+import { writeFileSync, readFileSync, existsSync, mkdirSync, rmSync, copyFileSync, readdirSync, symlinkSync, cpSync, realpathSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { PKG, check, assert, run, tempDir, report, readMol2, dist, skillDir, skillNames } from "../lib.mjs";
@@ -895,6 +896,56 @@ try {
       got.push(line.trim());
     }
     return got.join(" | ");
+  });
+  check("forcefield-opls-44", "dcc4: a mol2 with a bond of order un: plan stops with NEEDS_INPUT naming the bond and opls.sh prep; a mol2 with more than 10 names 10 and the count of the rest; prep perceives its bond orders and converts it with structure-convert (bond orders: perceived, converted), a mol2 with every order set is copied (read, copied verbatim); after prep, plan shows the perceived molecule for the user's confirmation and goes on with --confirm-perceived; the mol2 with every order set plans as before", () => {
+    mkdirSync(join(tmp, "dcc4"), { recursive: true });
+    const dir = realpathSync(join(tmp, "dcc4"));   // plan prints resolved paths
+    const un = join(dir, "pm6_un.mol2");
+    const text = readFileSync(join(IN, "pm6.mol2"), "utf8");
+    writeFileSync(un, text.replace(/^(@<TRIPOS>BOND\r?\n\s*1\s+2\s+1\s+)1\b/m, "$1un"));
+    assert(/^@<TRIPOS>BOND\r?\n\s*1\s+2\s+1\s+un\b/m.test(readFileSync(un, "utf8")), "the fixture's bond 1 is not of order un");
+    // plan before prep
+    const out = join(dir, "out");
+    const p1 = run("python3", [join(SCRIPTS, "opls_plan.py"), un, out], env);
+    const t1 = p1.out + p1.err;
+    assert(p1.code === 10 && /1 bond\(s\) of order 'un'/.test(t1) && /bond 1: atoms 2 \S+ and 1 \S+/.test(t1)
+           && t1.includes(`opls.sh prep ${un} ${out}`), `plan before prep: exit ${p1.code}\n${t1.slice(-500)}`);
+    // every bond of order un: 10 named, then the count of the rest
+    const all = join(dir, "pm6_all_un.mol2");
+    const [head, bonds] = text.split(/(?<=@<TRIPOS>BOND\r?\n)/);
+    writeFileSync(all, head + bonds.replace(/^(\s*\d+\s+\d+\s+\d+\s+)\S+/gm, "$1un"));
+    const nb = (bonds.match(/^\s*\d+\s+\d+\s+\d+\s+\S+/gm) || []).length;
+    const pa = run("python3", [join(SCRIPTS, "opls_plan.py"), all, join(dir, "out_all")], env);
+    const ta = pa.out + pa.err;
+    assert(pa.code === 10 && nb > 10 && new RegExp(`${nb} bond\\(s\\) of order 'un'`).test(ta)
+           && (ta.match(/^NEED: +bond \d+: atoms /gm) || []).length === 10 && new RegExp(`^NEED: +and ${nb - 10} more$`, "m").test(ta),
+           `plan on ${nb} bonds of order un: exit ${pa.code}\n${ta.slice(0, 900)}`);
+    // what prep does with each, in its first line (the test config has no RDKit env, so it stops soon after)
+    const said = (src, name) => {
+      const d = join(dir, name);
+      mkdirSync(join(d, ".job"), { recursive: true });
+      const r = run("bash", [join(SCRIPTS, "opls_prep.sh"), src, d], env);
+      return (r.out.match(/^format: mol2 +bond orders: (\S+ +(?:copied verbatim|converted by structure-convert))$/m) || [])[1];
+    };
+    const sun = said(un, "prep_un"), sset = said(join(IN, "pm6.mol2"), "prep_set");
+    assert(/^perceived +converted by structure-convert$/.test(sun) && /^read +copied verbatim$/.test(sset),
+           `prep says "${sun}" for the un mol2, "${sset}" for pm6.mol2`);
+    // plan after prep: the prep.json a finished prep leaves (bond orders perceived), then --confirm-perceived
+    const sha = createHash("sha256").update(readFileSync(un)).digest("hex");
+    writeFileSync(join(out, "prep.json"), JSON.stringify({
+      source: { path: un, format: "mol2", sha256: sha }, mol2: join(IN, "pm6.mol2"), converted: true,
+      bond_orders: "perceived", formula: "test", net_charge: 0, atoms: 158, hydrogens: 60, smiles: "test" }));
+    const p2 = run("python3", [join(SCRIPTS, "opls_plan.py"), un, out], env);
+    const t2 = p2.out + p2.err;
+    assert(p2.code === 10 && /This input is a 'mol2' file with bonds of order 'un' \(unknown\)\./.test(t2)
+           && /PERCEIVED from the geometry/.test(t2) && /--confirm-perceived/.test(t2), `plan after prep: exit ${p2.code}\n${t2.slice(-500)}`);
+    const p3 = run("python3", [join(SCRIPTS, "opls_plan.py"), un, out, "--confirm-perceived"], env);
+    const pl = readPlan(out) || {};
+    const prov = pl.provenance || {};
+    assert(p3.code === 0 && prov.bond_orders === "perceived" && prov.source_format === "mol2",
+           `plan --confirm-perceived: exit ${p3.code}, provenance ${JSON.stringify(prov)}\n${(p3.out + p3.err).slice(-500)}`);
+    const p4 = plan("pm6.mol2");
+    assert(p4.code === 0 && !/order 'un'/.test(p4.text), `pm6.mol2: exit ${p4.code}\n${p4.text.slice(-300)}`);
   });
 } finally {
   rmSync(tmp, { recursive: true, force: true });

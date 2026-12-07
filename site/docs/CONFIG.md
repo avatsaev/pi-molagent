@@ -123,7 +123,7 @@ Your file only.
 
 An entry that matches no rule, or more than one, leaves every rule in and is named at the session start and in
 `/molagent:doctor`, which also lists the rules switched off. A section whose rules are all off loses its heading too.
-A rule switched off does not switch off molagent's code guards (G1 to G5), which have their own keys; the login-node
+A rule switched off does not switch off molagent's code guards (G2 to G5), which have their own keys; the login-node
 budget (G5) is `cluster.login_node_compute_policy`. The model writes the key with `molagent_config_write`, after your
 yes in its dialog (`rules-standard`).
 

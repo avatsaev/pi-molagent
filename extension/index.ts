@@ -12,7 +12,7 @@
  *                         effective config to a tempfile, build the skill view
  *                         (MOLAGENT_SKILLS), set env vars, write
  *                         <agent folder>/molagent/status.json (lib/status.mjs).
- * 3. tool_call          — RULE #0 login-node budget (G5) and the G1-G4 guards (with G3b, G3c).
+ * 3. tool_call          — RULE #0 login-node budget (G5) and the G2-G4 guards (with G3b, G3c).
  * 4. before_agent_start — inject the rules (AGENTS.md), the site facts and which
  *                         skills are ready (context.ts).
  * 5. Commands           — /molagent:doctor, :config, :test (commands.ts), :onboarding (onboarding.ts),
@@ -314,7 +314,7 @@ export default function molagentExtension(pi: ExtensionAPI) {
         }
       }
 
-    // G1-G4 protect correctness, not policy, so they are NOT configurable and
+    // G2-G4 protect correctness, not policy, so they are NOT configurable and
     // run before the RULE #0 check (R3.3).
     if (sessionState) {
       const verdict = evaluateGuards(cmd, {

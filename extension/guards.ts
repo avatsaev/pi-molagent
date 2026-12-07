@@ -18,7 +18,7 @@
  *   R3.1  every message says what is missing and who to ask — never just "denied"
  *   R3.2  use session state where available rather than guessing from text
  *   R3.3  login_node_compute_policy: "off" disables G5 ONLY.
- *         G1-G4 are not configurable: they protect correctness, not policy.
+ *         G2-G4 are not configurable: they protect correctness, not policy.
  */
 
 import { readFileSync, statSync } from "node:fs";
@@ -43,51 +43,6 @@ export interface GuardContext {
 export interface GuardVerdict {
   guard:  string;
   reason: string;
-}
-
-// ─── G1 — unfilled placeholders ───────────────────────────────────────────────
-//
-// Detection must survive real shell syntax used constantly by these skills:
-//   awk '/@<TRIPOS>MOLECULE/{...}'     mol2 section headers
-//   grep -c "^@<TRIPOS>ATOM" "$MOL"
-//   cmd < file   2>&1   <<'EOF'   <(...)   ${VAR}   {1..10}   find -exec {} \;
-//
-// So a bare <WORD> is NOT treated as a placeholder — that would fire on every
-// mol2 command in the package. What marks a real placeholder is prose inside
-// the brackets (a space), a lowercase-hyphenated slug, or explicit filler.
-
-const PLACEHOLDER_PATTERNS: Array<{ re: RegExp; what: (m: RegExpMatchArray) => string }> = [
-  // <absolute path to the input .mol2>, <short molecule name>, <your slurm account>
-  { re: /<[^<>\n]*\s[^<>\n]*>/, what: m => m[0] },
-  // <your-slurm-account>, <cluster-name>, <partition-name>
-  { re: /<[a-z]+(?:-[a-z]+)+>/, what: m => m[0] },
-  // explicit filler tokens
-  { re: /\b(CHANGEME|FIXME|TODO_[A-Z_]+|XXXXX+)\b/, what: m => m[0] },
-  { re: /<your-[^<>\n]*>|\byour-(?:slurm-)?account\b|<\.\.\.>/, what: m => m[0] },
-];
-
-function checkPlaceholder(cmd: string): GuardVerdict | null {
-  // Strip constructs that legitimately contain angle brackets before scanning.
-  const scrubbed = cmd
-    .replace(/@<[A-Za-z_]+>/g, "")      // @<TRIPOS>ATOM and friends
-    .replace(/<<-?\s*['"]?\w+['"]?/g, "") // heredocs
-    .replace(/<\(|>\(/g, "")            // process substitution
-    .replace(/\d*>&\d*/g, "");          // fd redirection
-
-  for (const { re, what } of PLACEHOLDER_PATTERNS) {
-    const m = scrubbed.match(re);
-    if (m) {
-      return {
-        guard: "G1",
-        reason:
-          `This command still contains an unfilled placeholder: ${what(m).trim()}\n\n` +
-          `Do not substitute a value of your own. Ask the user what it should be, ` +
-          `or read it from a file or from molagent.json, then run the command again ` +
-          `with the real value.`,
-      };
-    }
-  }
-  return null;
 }
 
 // ─── G2 — invoking a blocked skill ────────────────────────────────────────────
@@ -734,7 +689,7 @@ function checkPolymerHeadTail(cmd: string): GuardVerdict | null {
 // ─── Entry point ──────────────────────────────────────────────────────────────
 
 /**
- * Evaluate G1-G4 (and G3b, G3c) against a bash command. G5 (login-node compute) stays in
+ * Evaluate G2-G4 (and G3b, G3c) against a bash command. G5 (login-node compute) stays in
  * index.ts because it is policy-configurable and needs the confirm dialog.
  *
  * Returns the first verdict, or null when the command is allowed.
@@ -745,7 +700,6 @@ export function evaluateGuards(cmd: string, ctx: GuardContext): GuardVerdict | n
     checkBlockedSkill(cmd, ctx) ??
     checkAvoidedPartition(cmd, ctx) ??
     checkPreflight(cmd, ctx) ??
-    checkAccountRequired(cmd, ctx) ??
-    checkPlaceholder(cmd)
+    checkAccountRequired(cmd, ctx)
   );
 }

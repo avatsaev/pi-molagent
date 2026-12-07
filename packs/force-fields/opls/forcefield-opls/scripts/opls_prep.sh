@@ -80,7 +80,20 @@ case "$EXT" in
     pdb|ent|xyz|gro)  ORDERS=perceived ;;  # no bond orders; inferred from geometry
     *)                ORDERS=unknown ;;    # do not guess on the user's behalf
 esac
-echo "format: $EXT   bond orders: $ORDERS"
+# a mol2 with a bond of order 'un' (unknown) does not carry all its bond orders: perceive every one
+if [ "$EXT" = "mol2" ]; then
+    NUN=$(python3 - "$CONVERT/scripts" "$IN" <<'PY'
+import sys
+sys.path.insert(0, sys.argv[1])
+from molio.mol2_rows import rows
+print(sum(1 for b in rows(sys.argv[2])[1] if b["order"].lower() == "un"))
+PY
+) || fail "could not read the bonds of $IN"
+    case $NUN in ''|*[!0-9]*) fail "could not count the bonds of order un in $IN" ;; esac
+    [ "$NUN" -gt 0 ] && ORDERS=perceived
+fi
+if [ "$EXT" = "mol2" ] && [ "$ORDERS" = read ]; then ACTION=copy; else ACTION=convert; fi
+echo "format: $EXT   bond orders: $ORDERS   $([ "$ACTION" = copy ] && echo "copied verbatim" || echo "converted by structure-convert")"
 
 # A format without positions (structure-convert's list: SMILES, InChI, ...) has no 3D coordinates
 # and no hydrogens; every later step works on the 3D structure with all its hydrogens.
@@ -103,11 +116,18 @@ rdkit_env 2> "$LOGS/rdkit_env.log" || fail "$(cat "$LOGS/rdkit_env.log")
 
 # ── convert ─────────────────────────────────────────────────────────────────
 MOL2="$PREPD/input.converted.mol2"
-if [ "$EXT" = "mol2" ]; then
+CONV_IN=$IN
+if [ "$ACTION" = copy ]; then
     echo "already a mol2 — copied verbatim, not re-written"
     cp -- "$IN" "$MOL2" || fail "could not copy the input into $PREPD"
     CONVERTED=no
 else
+    if [ "$EXT" = "mol2" ]; then
+        # convert.py keeps the SYBYL types: fix an ester's O.co2 first (RDKit cannot read it), as the job does
+        CONV_IN="$PREPD/input.sanitized.mol2"
+        python3 "$SCRIPTS/ff_design.py" 00_sanitize_sybyl.py "$IN" "$CONV_IN" > "$LOGS/sanitize.log" 2>&1 \
+            || fail "could not sanitize the SYBYL types of $IN. See logs/sanitize.log."
+    fi
     echo "converting $EXT -> mol2 with structure-convert"
     case "$ORDERS" in perceived) BONDS=guess ;; *) BONDS=auto ;; esac
     # this already runs as the prep job: structure-convert runs OpenBabel here, not as a job of its own
@@ -117,7 +137,7 @@ c = json.load(open(sys.argv[1])); c.setdefault("runner", {})["mode"] = "local"
 json.dump(c, open(sys.argv[2], "w"), indent=2)
 PY
     MOLAGENT_EFFECTIVE_CONFIG="$PREPD/config.local.json" \
-        python3 "$CONVERT/scripts/convert.py" "$IN" "$MOL2" --bonds "$BONDS" \
+        python3 "$CONVERT/scripts/convert.py" "$CONV_IN" "$MOL2" --bonds "$BONDS" \
         > "$LOGS/convert.log" 2>&1
     rc=$?
     sed 's/^/      /' "$LOGS/convert.log"

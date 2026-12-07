@@ -31,7 +31,7 @@ Turns one molecule, or one polymer chain it builds from a monomer, into an OPLS-
    S=$MOLAGENT_SKILLS/forcefield-opls/scripts/opls.sh; bash $S water <outdir>
    ```
 
-2. An input that is not `.mol2`: convert it with structure-convert and check that LigParGen reads it as the input molecule, in a short job. It prints `STATE=PREPARING` and `JOB=<job_id>`.
+2. An input that is not `.mol2`, or a `.mol2` with bonds of order `un` (`plan` names them): convert it with structure-convert and check that LigParGen reads it as the input molecule, in a short job. It prints `STATE=PREPARING` and `JOB=<job_id>`.
 
    ```bash
    S=$MOLAGENT_SKILLS/forcefield-opls/scripts/opls.sh; bash $S prep <input> <outdir>
@@ -76,7 +76,8 @@ The plan prints its route and the reason: WHOLE, STANDIN, FRAGMENTED, REUSE, or 
 | printed | next action |
 |---|---|
 | `plan`: `STATE=PLANNED` and `NEED: nothing`, exit 0 | step 4 |
-| `plan`: `STATE=NEEDS_INPUT` and `NEED:` lines, exit 10 | ask each NEED with ask_user_question, options as listed; run `plan` again with the answers as options |
+| `plan`: `NEED:` lines naming bonds of order `un` and `opls.sh prep`, exit 10 | step 2 on this `.mol2`, then `plan` again |
+| `plan`: `STATE=NEEDS_INPUT` and any other `NEED:` lines, exit 10 | ask each NEED with ask_user_question, options as listed; run `plan` again with the answers as options |
 | exit 2 and an `ERROR:` line or the usage text, from any command | fix the path or the command as it says, or ask the user for a readable input |
 | exit 3 | report the message and the log it names |
 | exit 4 | report the missing molagent.json key; the user sets it, then runs `/molagent:doctor` |
@@ -109,7 +110,7 @@ The plan prints its route and the reason: WHOLE, STANDIN, FRAGMENTED, REUSE, or 
 | `--name` `--resname` | input basename; its first 3 letters | file names; 3-character residue code |
 | `--charge-model CM1A\|CM1A-LBCC` | `ligpargen.charge_model`, else CM1A-LBCC | LigParGen charge model |
 | `--opt 0\|1\|2\|3` | 0 | BOSS optimization level; 0 = single point at the input geometry |
-| `--confirm-perceived` | off | the user confirmed bond orders perceived from a pdb or xyz |
+| `--confirm-perceived` | off | the user confirmed bond orders perceived from a pdb, an xyz or a mol2 with bonds of order `un` |
 | `--fresh-bundle` | off | parameterize again instead of reusing a stored polymer force field |
 | `--accept-contacts` | off | keep a built chain with overlapping atoms instead of relaxing it |
 | `--force-fragment` | off | skip the whole-molecule route; no stand-ins |
