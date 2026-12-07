@@ -98,28 +98,25 @@ export async function run(c) {
     });
   }
 
-  // ─── A133: $MOLAGENT_FEEDBACK_DIR set: no move offered ───────────────────
+  // ─── A133: $MOLAGENT_FEEDBACK_DIR set: no move ────────────────────────────
   {
     const a = ag("envdir");
     const old = join(a, "skill-feedback");
     const E = { MOLAGENT_FEEDBACK_DIR: old };
     const ids = [1, 2].map(k => idOf(fbIn(a, ["add", "alpha", "--type", "bug", "--problem", `A133 problem ${k}.`, "--fix", "Fix it.", "--model", "t"], E)));
     oldState(a);
-    let s1 = null, s2 = null, r = null, p = null, err = null; const said = [], asked = [];
+    let s1 = null, s2 = null, err = null;
     try {
       s1 = UP.atSessionStart({ pkgRoot: P, agentDir: a, env: cleanEnv(E) });
       s2 = UP.atSessionStart({ pkgRoot: P, agentDir: a, env: cleanEnv(E) });
-      p = UP.pending(P, a, cleanEnv(E));
-      r = await UP.runUpdate({ pkgRoot: P, agentDir: a, env: cleanEnv(E), say: t => said.push(t),
-                               ui: { select: async () => undefined, confirm: async (_t, m) => { asked.push(m); return true; } } });
     } catch (e) { err = e; }
     const summ = fbIn(a, ["summary"], E);
-    check("A133", "$MOLAGENT_FEEDBACK_DIR set (here to the old place, with 2 records): no move is offered or done; the session start names the old folder once (not at the next session); the records stay readable where the variable points", () => {
+    check("A133", "$MOLAGENT_FEEDBACK_DIR set (here to the old place, with 2 records): no move is done; the session start names the old folder once (not at the next session); the records stay readable where the variable points", () => {
       assert(!err, `${err?.stack}`);
-      assert(ids.every(Boolean) && p.log === null && asked.length === 0 && r.done.length === 0 && said.join(" ").includes("nothing waits"), `pending ${JSON.stringify(p?.log)} asked ${asked} said ${said}`);
+      assert(ids.every(Boolean) && s1.moved === null && s2.moved === null, `moved ${JSON.stringify(s1?.moved)} ${JSON.stringify(s2?.moved)}`);
       assert((s1.text ?? "").includes(old) && s1.text.includes("MOLAGENT_FEEDBACK_DIR") && !(s2.text ?? "").includes("MOLAGENT_FEEDBACK_DIR"), `s1 ${s1.text} / s2 ${s2.text}`);
       assert(existsSync(old) && !existsSync(UP.feedbackDir(a)) && counts(summ) === "SKILLS=1 OPEN=2 DONE=0", `summary ${counts(summ)}`);
-      return `nothing offered; named once; summary ${counts(summ)}`;
+      return `not moved; named once; summary ${counts(summ)}`;
     });
   }
 
@@ -137,18 +134,17 @@ export async function run(c) {
     const ok = mk("cut"), bad = mk("cut-differs");
     const id3 = idOf(fbIn(ok.a, ["add", "alpha", "--type", "bug", "--problem", "A134 added since.", "--fix", "Fix it.", "--model", "t"]));
     writeFileSync(join(bad.old, "alpha", "open", `${bad.ids[1]}.md`), read(join(bad.old, "alpha", "open", `${bad.ids[1]}.md`)) + "note: edited in the old place\n");
-    const go = async a => { const said = []; const r = await UP.runUpdate({ pkgRoot: P, agentDir: a, env: cleanEnv({}), say: t => said.push(t),
-                                                                     ui: { select: async () => undefined, confirm: async () => true } }); return { r, said }; };
+    const go = a => UP.atSessionStart({ pkgRoot: P, agentDir: a, env: cleanEnv({}) });
     let r1 = null, r2 = null, err = null;
-    try { r1 = await go(ok.a); r2 = await go(bad.a); } catch (e) { err = e; }
-    check("A134", "a move cut short (the new folder in place, the old one partly removed, a record added since in the new place): asked again, a yes finishes it, the old folder goes after a complete backup archive; when a file of the old folder is not in the new one with the same bytes nothing is removed, the message names that file and advises deleting neither", () => {
+    try { r1 = go(ok.a); r2 = go(bad.a); } catch (e) { err = e; }
+    check("A134", "a move cut short (the new folder in place, the old one partly removed, a record added since in the new place): the next session start finishes it, the old folder goes after a complete backup archive; when a file of the old folder is not in the new one with the same bytes nothing is removed, the message names that file and advises deleting neither", () => {
       assert(!err, `${err?.stack}`);
-      assert(r1.r.done.find(d => d.id === "log")?.action === "moved" && !existsSync(ok.old) && counts(fbIn(ok.a, ["summary"])) === "SKILLS=1 OPEN=3 DONE=0" &&
-             existsSync(join(UP.feedbackDir(ok.a), "alpha", "open", `${id3}.md`)), `finish: ${r1.said.join(" | ")}`);
+      assert(r1.moved?.ok && !existsSync(ok.old) && counts(fbIn(ok.a, ["summary"])) === "SKILLS=1 OPEN=3 DONE=0" &&
+             existsSync(join(UP.feedbackDir(ok.a), "alpha", "open", `${id3}.md`)), `finish: ${JSON.stringify(r1?.moved)} ${r1?.text}`);
       const arch = readdirSync(join(ok.a, "molagent", "backups")).filter(n => n.startsWith("skill-feedback."));
       assert(arch.length === 1, `archive ${arch}`);
-      const msg = r2.said.join(" | ");
-      assert(r2.r.done.find(d => d.id === "log")?.action === "failed" && existsSync(bad.old) && existsSync(UP.feedbackDir(bad.a)) &&
+      const msg = r2.text ?? "";
+      assert(r2.moved && !r2.moved.ok && existsSync(bad.old) && existsSync(UP.feedbackDir(bad.a)) &&
              msg.includes(`alpha/open/${bad.ids[1]}.md`) && !/delete|keep one/i.test(msg), `differs: ${msg}`);
       return `finished (OPEN=3 with the record added since); the other case kept both: ${msg.slice(0, 160)}`;
     });
@@ -225,14 +221,14 @@ export async function run(c) {
     const a = ag("linked");
     const before = JSON.stringify(readdirSync(src).sort());
     const r = sh("node", [join(PKG, "lib", "user_skills.mjs"), "mine", "linked", "--agent", a, "--pkg", Q]);
-    check("A137", "make it mine of a shipped skill folder that is itself a link: the own version and the kept base are real folders with its content, the recorded hash is the hash of that content, nothing is written into the package (the link's target)", () => {
-      const own = join(a, "skills", "linked"), base = join(a, "molagent", "bases", "linked");
+    check("A137", "make it mine of a shipped skill folder that is itself a link: the own version is a real folder with its content, the recorded hash is the hash of that content, nothing is written into the package (the link's target)", () => {
+      const own = join(a, "skills", "linked");
       assert(r.code === 0 && r.out.includes("STATE=MINE"), `mine: ${r.code} ${r.out}${r.err}`);
-      assert(!lstatSync(own).isSymbolicLink() && !lstatSync(base).isSymbolicLink(), "a link was copied as a link");
+      assert(!lstatSync(own).isSymbolicLink(), "a link was copied as a link");
       const h = US.hashFolder(src);
-      assert(US.hashFolder(own) === h && US.hashFolder(base) === h && JSON.parse(read(join(own, ".molagent-base.json"))).hash === h, "hashes");
+      assert(US.hashFolder(own) === h && JSON.parse(read(join(own, ".molagent-base.json"))).hash === h, "hashes");
       assert(JSON.stringify(readdirSync(src).sort()) === before && !existsSync(join(src, ".molagent-base.json")), `the package's folder: ${readdirSync(src)}`);
-      return `own and base real folders, hash ${h.slice(0, 19)}…`;
+      return `own version a real folder, hash ${h.slice(0, 19)}…`;
     });
   }
 
@@ -260,7 +256,7 @@ export async function run(c) {
       yes = keep("Yes", "It worked.");
       no1 = keep("No", "A193 it failed.");
       no2 = keep("No", "A193 it failed.");
-      // history (the regression check, run because the log now holds a worked.md) and move (/molagent:update)
+      // history (the regression check, run because the log now holds a worked.md) and move (the session start)
       regs = UP.regressions(P, a, { env: cleanEnv({}) });
       mv = UP.runFeedback(P, a, ["move"], { env: cleanEnv({}) });
     } catch (e) { err = e; }

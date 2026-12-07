@@ -182,19 +182,20 @@ pi update --extensions
 
 The first session after an update says in one message: the problems in your log the update fixed (now closed),
 config keys renamed in your file (with a backup), what is new in `CHANGELOG.md`, your own versions pi does not load,
-and links in the agent folder (`AGENTS.md`, `skills/*`, `agents/*`) that point to package paths that no longer exist. Then
-`/molagent:update` asks, one item at a time:
+links in the agent folder (`AGENTS.md`, `skills/*`, `agents/*`) to package paths that no longer exist (moved to the
+backups), and your own versions whose shipped skill changed. For each changed skill, the message names the switch:
 
-| Item | Choices |
-|------|---------|
-| your own version of a skill whose shipped version changed | keep yours, take the new one (yours goes to the backups), merge the new changes into yours, or decide later |
-| your own version that now equals the shipped one | drop it (it goes to the backups) |
-| a link to a package path that no longer exists | remove it (it goes to the backups) |
-| your own pack that has a program or skill the package now ships | use the shipped one (your pack goes to the backups), keep mine, or decide later |
-| your problem log, still in `<agent folder>/skill-feedback` | move it once to `<agent folder>/molagent/feedback`, with a backup (not offered while `$MOLAGENT_FEEDBACK_DIR` is set) |
+```bash
+node $MOLAGENT_PKG_ROOT/lib/user_skills.mjs use <name> ours   # the shipped skill; yours goes to molagent/your-versions/<name>
+node $MOLAGENT_PKG_ROOT/lib/user_skills.mjs use <name> mine   # yours, named no more until the shipped one changes again
+```
 
-A merge that conflicts leaves your version unchanged and writes the merged files, with conflict markers, to
-`<agent folder>/molagent/merges/`. A merge needs git.
+Your own version stays in use until you switch; either switch can be undone with the other, and `/reload` applies it.
+An own version that equals the shipped one, or that you never edited, goes to the backups (5 kept of each). Your
+problem log, if still in `<agent folder>/skill-feedback`, moves once to `<agent folder>/molagent/feedback`, with a
+backup archive (not while `$MOLAGENT_FEEDBACK_DIR` is set). Each update resets the package folder: guard G6 blocks the
+agent's edits there, and a skill edited there by hand is saved as your own version at the next session start, when
+that comes before the next update.
 
 ---
 

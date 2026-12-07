@@ -183,7 +183,8 @@ function siteBlock(cfg: MolagentConfig, userCfg: Record<string, any>, src: Confi
 }
 
 /** The skills the work profile loads (null: every skill), and the kinds of work it leaves out. */
-export interface Loading { loaded: string[] | null; notLoaded: string[] }
+/** newer: the skills pi uses the user's own version of while the package's changed since (lib/updates.mjs newerShipped). */
+export interface Loading { loaded: string[] | null; notLoaded: string[]; newer?: { name: string; dir: string }[] }
 
 /** Part C — readiness, naming the exact key that blocks each skill. Only the skills that load. */
 function skillBlock(probe: EnvironmentProbe | null, skillsView: string | null, pkgRoot: string, loading: Loading | null): string[] {
@@ -285,9 +286,20 @@ export function buildContextBlock(
     "  --head, --tail, --n-monomers; a submission before the allocation check has run",
     "  or after it said FULL or UNPARSEABLE, with no account where the site uses",
     "  accounts, or to a partition of runner.slurm.avoid_partitions; on a login node,",
-    "  python sent to the background, or run when there is no room for it.",
+    "  python sent to the background, or run when there is no room for it; an edit",
+    "  or write inside the package folder (make the skill your own first).",
     `MORE ON DEMAND — /molagent:doctor${entry.map(n => ` · the skill ${n}`).join("")}`,
   ]);
+
+  const newer = loading?.newer ?? [];
+  if (newer.length) {
+    lines.push("");
+    lines.push("THE USER'S OWN VERSIONS — pi uses them; the package's version changed since:");
+    for (const n of newer) lines.push(`  ${n.name}: ${n.dir}`);
+    lines.push("  When you use one, tell the user once. Their switch, run only when they ask, then /reload:",
+               "  node $MOLAGENT_PKG_ROOT/lib/user_skills.mjs use <name> ours (the package's; theirs goes to",
+               "  molagent/your-versions/<name>) or use <name> mine (theirs, named no more).");
+  }
 
   return lines.join("\n");
 }

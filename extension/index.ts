@@ -12,12 +12,12 @@
  *                         effective config to a tempfile, build the skill view
  *                         (MOLAGENT_SKILLS), set env vars, write
  *                         <agent folder>/molagent/status.json (lib/status.mjs).
- * 3. tool_call          — RULE #0 login-node budget (G5) and the G2-G4 guards (with G3b, G3c).
+ * 3. tool_call          — RULE #0 login-node budget (G5) and the G2-G4 and G6 guards (with G3b, G3c).
  * 4. before_agent_start — inject the rules (AGENTS.md), the site facts and which
  *                         skills are ready (context.ts).
  * 5. Commands           — /molagent:doctor, :config, :test (commands.ts), :onboarding (onboarding.ts),
- *                         :init (init.ts, lib/init.mjs), :update (updates.ts, lib/updates.mjs)
- * 6. The first session after an update (updates.ts): its own session_start, run before this one.
+ *                         :init (init.ts, lib/init.mjs)
+ * 6. The session start of updates.ts (lib/updates.mjs): run before this one.
  */
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
@@ -32,7 +32,7 @@ import { probeEnvironment, envSummary } from "./env-check.js";
 import type { EnvironmentProbe }         from "./env-check.js";
 import { registerCommands }   from "./commands.js";
 import { buildContextBlock, extractRules, rulesOff }  from "./context.js";
-import { evaluateGuards, isSubmission } from "./guards.js";
+import { evaluateGuards, evaluateToolGuards, isSubmission } from "./guards.js";
 import { loginGuardActive, judgeLoginCommand, budgetKillNote, BUDGET_MARK, readJobVars } from "./loginguard.js";
 import { runPreflight }      from "./preflight.js";
 import { getPkgRoot, scriptSkill, expandSkillsVar } from "./paths.js";
@@ -44,6 +44,7 @@ import { readProfile, loadedSkills, notLoadedKinds, registerOnboarding } from ".
 import { registerInit }       from "./init.js";
 import { startChecks }        from "./startchecks.js";
 import { registerUpdates }    from "./updates.js";
+import { newerShipped }       from "../lib/updates.mjs";
 import { registerAfterSkill } from "./afterskill.js";
 import { registerReload }     from "./reload.js";
 import type { ProfileState }  from "./onboarding.js";
@@ -80,7 +81,7 @@ export default function molagentExtension(pi: ExtensionAPI) {
   // every skill of the package, for the failure note's match
   let skillNames: string[] = [];
   try { skillNames = listSkills(pkgRoot).map(s => s.name); } catch { /* reported at session start */ }
-  // The first session after an update and /molagent:update (updates.ts); its session_start runs before this file's.
+  // updates.ts: its session_start runs before this file's
   registerUpdates(pi, pkgRoot, agentDir);
   registerAfterSkill(pi, pkgRoot, agentDir);   // the question after a skill's work (afterskill.ts)
   registerReload(pi);                          // /reload in the app, where pi has none (reload.ts)
@@ -110,6 +111,7 @@ export default function molagentExtension(pi: ExtensionAPI) {
     profile:     ProfileState;              // the work profile of the global config (onboarding)
     loaded:      string[] | null;           // the skills the profile loads; null: every skill
     notLoaded:   string[];                  // the kinds of work whose skills do not load
+    newer:       { name: string; dir: string }[];  // own versions pi uses while the package's changed since
   } | null = null;
 
   // Expose state to commands module via a getter
@@ -191,10 +193,12 @@ export default function molagentExtension(pi: ExtensionAPI) {
       if (!profile.all) loaded = loadedSkills(all, profile).map(s => s.name);
       notLoaded = notLoadedKinds(all, profile);
     } catch { /* the skill list's error is shown above */ }
+    let newer: { name: string; dir: string }[] = [];
+    try { newer = newerShipped(pkgRoot, agentDir); } catch { /* named by the doctor */ }
     if (!profile.profile && ctx.hasUI) ctx.ui.notify("Run /molagent:onboarding to choose the skills for your work.", "info");
 
     sessionState = { cfg, probe, sourceFile, userConfig, userFile, files, sources,
-                     preflightDone: false, preflightVerdict: null, profile, loaded, notLoaded };
+                     preflightDone: false, preflightVerdict: null, profile, loaded, notLoaded, newer };
 
     // status.json: every program and skill with its state, for the app's tools window; rewritten at every start,
     // atomically (a reader sees the old file or the new one). It never stops the session.
@@ -274,6 +278,15 @@ export default function molagentExtension(pi: ExtensionAPI) {
   });
 
   pi.on("tool_call", async (event, ctx) => {
+    // G6: the edit and write tools inside the package folder
+    if (event.toolName === "edit" || event.toolName === "write") {
+      const verdict = evaluateToolGuards(event.toolName, (event as any).input, { pkgRoot, agentDir, cwd: ctx.cwd });
+      if (verdict) {
+        ctx.ui.notify(`${verdict.guard} blocked — see reason`, "error");
+        return { block: true, reason: `[molagent ${verdict.guard}] ${verdict.reason}` };
+      }
+    }
+
     // bg_start runs a shell command too; RULE #0 holds for it (run in the
     // background is still run on the login node).
     if ((event as any).toolName === "bg_start") {
@@ -314,7 +327,7 @@ export default function molagentExtension(pi: ExtensionAPI) {
         }
       }
 
-    // G2-G4 protect correctness, not policy, so they are NOT configurable and
+    // G2-G4, G6 protect correctness, not policy, so they are NOT configurable and
     // run before the RULE #0 check (R3.3).
     if (sessionState) {
       const verdict = evaluateGuards(cmd, {
@@ -323,6 +336,8 @@ export default function molagentExtension(pi: ExtensionAPI) {
         preflightDone: sessionState.preflightDone,
         preflightVerdict: sessionState.preflightVerdict,
         cwd:           ctx.cwd,
+        pkgRoot,
+        agentDir,
       });
       if (verdict) {
         ctx.ui.notify(`${verdict.guard} blocked — see reason`, "error");
@@ -347,14 +362,14 @@ export default function molagentExtension(pi: ExtensionAPI) {
     const state = sessionState;
     if (!state) return;
 
-    const { cfg, probe, sourceFile, userConfig, loaded, notLoaded, files, sources } = state;
+    const { cfg, probe, sourceFile, userConfig, loaded, notLoaded, newer, files, sources } = state;
 
     // the rules, the resolved site facts and the ask-don't-guess directive
     // reach the model automatically. Everything a weak model needs in order to
     // act correctly must be in context BEFORE it acts; advertising a slash
     // command it will never invoke is not delivery.
     const content = buildContextBlock(cfg, probe, pkgRoot, sourceFile, userConfig, _ctx?.cwd, skillsView,
-                                      { loaded, notLoaded }, { files, sources });
+                                      { loaded, notLoaded, newer }, { files, sources });
 
     return {
       message: {

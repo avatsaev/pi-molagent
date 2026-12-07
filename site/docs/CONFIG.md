@@ -123,9 +123,9 @@ Your file only.
 
 An entry that matches no rule, or more than one, leaves every rule in and is named at the session start and in
 `/molagent:doctor`, which also lists the rules switched off. A section whose rules are all off loses its heading too.
-A rule switched off does not switch off molagent's code guards (G2 to G5), which have their own keys; the login-node
-budget (G5) is `cluster.login_node_compute_policy`. The model writes the key with `molagent_config_write`, after your
-yes in its dialog (`rules-standard`).
+A rule switched off does not switch off molagent's code guards (G2, G3, G3b, G3c, G4, G5, G6), which have their own
+keys; the login-node budget (G5) is `cluster.login_node_compute_policy`. The model writes the key with
+`molagent_config_write`, after your yes in its dialog (`rules-standard`).
 
 ### `feedback`
 
@@ -305,12 +305,11 @@ The main paths:
 | `skills/<name>/` | your own versions of shipped skills, and the skills of your own packs (pi loads this folder itself) |
 | `molagent/init.json` | where each value init or `molagent_config_write` wrote came from, and your last answers |
 | `molagent/site/` | the job scripts and site documents init reads |
-| `molagent/backups/` | the dated copies of your file before each write, and what `/molagent:update` moved away |
+| `molagent/backups/` | the dated copies of your file before each write, and items moved away (keeps the 5 newest of each) |
 | `molagent/checks/` | the last check job of the programs |
 | `molagent/status.json` | the state of each program and skill, written at each session start |
 | `molagent/state.json` | the package version last seen, for the first session after an update |
 | `molagent/feedback/` | your problem log (unless `$MOLAGENT_FEEDBACK_DIR` is set) |
-| `molagent/bases/<name>/` | the shipped skill each own version was made from, for a merge |
-| `molagent/merges/` | merges with conflicts, for you to read |
+| `molagent/your-versions/<name>/` | your version of a skill set aside by `use <name> ours` |
 | `molagent/packs/<field>/<pack>/` | your own packs |
 | `molagent/active-skills/` | the skill view `$MOLAGENT_SKILLS` points to (`active-skills-<hash>` for a package installed outside the agent folder) |

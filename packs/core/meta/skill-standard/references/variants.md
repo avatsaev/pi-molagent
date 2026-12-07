@@ -26,7 +26,7 @@ git -C <work_dir> format-patch -1 -o <work_dir>/..
 
 ## An own version, for this user only: make it mine (step 13)
 
-The changed skill becomes the user's own version, `<agent folder>/skills/<name>/` (the agent folder is `$PI_CODING_AGENT_DIR`, else `~/.pi/agent`), with `.molagent-base.json`: the package version and commit, the hash of the shipped folder, the date. The shipped folder as it is now is kept in `<agent folder>/molagent/bases/<name>/`. pi uses the own version in place of the shipped skill after `/reload`, and other skills reach it at `$MOLAGENT_SKILLS/<name>`. After a package update that changes the shipped skill, `/molagent:update` asks once: keep it, take the new one, or merge. Without `--from` the own version is a copy of the shipped folder, for the user to change by hand.
+The changed skill becomes the user's own version, `<agent folder>/skills/<name>/` (the agent folder is `$PI_CODING_AGENT_DIR`, else `~/.pi/agent`), with `.molagent-base.json`: the package version and commit, the hash of the shipped folder, the date. pi uses the own version in place of the shipped skill after `/reload`, and other skills reach it at `$MOLAGENT_SKILLS/<name>`. After a package update that changes the shipped skill, yours stays in use and the first session names the switch command (`node $MOLAGENT_PKG_ROOT/lib/user_skills.mjs use <name> ours` for the shipped skill, `use <name> mine` for yours). Without `--from` the own version is a copy of the shipped folder, for the user to change by hand.
 
 ```bash
 node $MOLAGENT_PKG_ROOT/lib/user_skills.mjs mine <name> --from <work_dir>/packs/<field>/<pack>/<name>
@@ -34,7 +34,7 @@ node $MOLAGENT_PKG_ROOT/lib/user_skills.mjs mine <name> --from <work_dir>/packs/
 
 | printed | next action |
 |---|---|
-| `STATE=MINE NAME=… DIR=… BASE=… HASH=…` | tell the user the folder `DIR` and to run `/reload`; then step 15 |
+| `STATE=MINE NAME=… DIR=… HASH=…` | tell the user the folder `DIR` and to run `/reload`; then step 15 |
 | `STATE=ALREADY_MINE NAME=… DIR=… BASE=…` (exit 4) | the user has an own version already (`BASE=unknown`: copied by hand); ask whether to put the change into `DIR` by hand or to stop |
 | `STATE=NO_SKILL NAME=… PACKAGE=…` (exit 3) | the package ships no skill of that name: a new skill of the user is copied as it is to `<agent folder>/skills/<name>/` |
 | `ERROR: …` (exit 1) | show the message to the user; nothing was made |

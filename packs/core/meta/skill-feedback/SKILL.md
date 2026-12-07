@@ -99,7 +99,7 @@ Writes and reads the user's problem log in `<agent folder>/molagent/feedback/<sk
 | `STATE=OLD_LAYOUT COUNT=… LOG=… NEXT=…` (exit 7) | step 11: run the `migrate` command it names |
 | `BEFORE RECORDS=…`, `MOVED OPEN=… DONE=… IDEAS=…` and `STATE=MIGRATED …` | report the counts: `RECORDS` equals the sum of the three `MOVED` numbers |
 | `STATE=FIX_ADDED FIX=… FILE=…` | commit `FIXES.md` with the change (skill-standard) |
-| `CHECKED FILES=…`, `STATE=MOVED FROM=… TO=… BACKUP=…` or `STATE=NOTHING_TO_MOVE …` (`move`, which `/molagent:update` runs once after the user's yes) | report the counts and the backup: the log is in its new place |
+| `CHECKED FILES=…`, `STATE=MOVED FROM=… TO=… BACKUP=…` or `STATE=NOTHING_TO_MOVE …` (`move`, which the session start runs once) | report the counts and the backup: the log is in its new place |
 | `WARNING: … runs without the lock`, `WARNING: cannot open the lock file …` or `WARNING: cannot write the log …` | report it to the user once and go on: without the lock, commands run at the same time can lose updates |
 | `ERROR: another command has held …` or `ERROR: … records have the id …` (exit 2) | run the command again; for the second, with `--skill` and the skill of the record meant |
 | `ERROR: the lock file … was removed …` (exit 2) | look at the record the command changes; run the command again only when the record lacks the change |
@@ -124,7 +124,7 @@ Writes and reads the user's problem log in `<agent folder>/molagent/feedback/<sk
 | `--comment`, `--answer-no`, `--script`, `--exit`, `--job` | empty, off, —, —, — | `worked`: the user's comment, at most 300 characters · `add`: the user's No to molagent's question; the fix waits for `complete` · `run` (molagent): the script's file name, and the call's exit code or the end state of the job it submitted |
 | `--repair` | off | `check`: add missing fields to old records, rewrite INDEX.md, remove temporary files of stopped commands; no value changes |
 | `--out`, `--all` | —, off | `export`: the file it writes; with `--all` it also writes the closed problems |
-| `--lock-wait` | 120 | `sweep`, `run`, `move`: seconds to wait for the log's lock (`move`: the locks of both folders together) before `ERROR: another command has held …` (the session start after an update waits 3, the move of /molagent:update 30) |
+| `--lock-wait` | 120 | `sweep`, `run`, `move`: seconds to wait for the log's lock (`move`: the locks of both folders together) before `ERROR: another command has held …` (the session start waits 3) |
 | `--package` | the installed package | `sweep`, `summary`, `migrate`, `check`, `close`: package whose skills, checks, commits and `FIXES.md` are read · `fixed`: package copy that holds the change |
 | `--ids`, `--error`, `--change` | — | `fixed` (developers): ids of the logged problems the change fixes (required, each a logged problem of that skill), the error text it removes, one sentence of at most 400 characters on what changed |
 

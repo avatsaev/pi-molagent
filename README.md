@@ -66,10 +66,9 @@ Quantum chemistry (`catalog.json`). The choices "Coarse-grained" and "Machine-le
 | `/molagent:doctor` | A checklist of what is missing, with how to find each value; then the programs, the skills and every value with its source |
 | `/molagent:config` | Every value in effect, with the file it comes from (`/molagent:config edit`: the files that are read) |
 | `/molagent:test <skill>` | Checks that a skill is ready and that its `SKILL.md` and `scripts/` are there; for `forcefield-opls`, a dry run of its job on ethanol, nothing submitted |
-| `/molagent:update` | After a package update: your own versions of changed skills (keep, take the new one, merge), links that point to old paths, the one move of the problem log |
 | `/reload` | Outside pi's terminal (the MolAgent app, pi-studio): loads the skills, the rules and the extensions again from disk and keeps the conversation; in pi's terminal it is pi's own `/reload` |
 
-The commands that ask (onboarding, init, update) need a dialog: pi's terminal or the MolAgent app.
+The commands that ask (onboarding, init) need a dialog: pi's terminal or the MolAgent app.
 
 ---
 
@@ -89,9 +88,10 @@ own dialog first. Details: [`docs/CONFIG.md`](docs/CONFIG.md).
 - **Make it mine.** To change a shipped skill for yourself only, ask for the change: the skill `skill-standard` makes
   it and can deliver it as your own version, a copy in `<agent folder>/skills/<name>/` with a `.molagent-base.json`
   that names the package commit it was made from. After `/reload`, pi loads yours in place of the shipped one. When a
-  package update changes the shipped skill, `/molagent:update` asks once: keep yours, take the new one, or merge the
-  new changes into yours. An own version pi cannot load (its frontmatter does not parse, or has no description) is
-  named at each session start, and the shipped one is used.
+  package update changes the shipped skill, your version stays in use and the first session names the switch command
+  (`node $MOLAGENT_PKG_ROOT/lib/user_skills.mjs use <name> ours` for the shipped skill, `use <name> mine` for yours).
+  An own version pi cannot load (its frontmatter does not parse, or has no description) is named at each session start,
+  and the shipped one is used.
 - **Your own pack.** For a program molagent does not cover, the skill `tool-pack` finds it, checks that it starts
   where your jobs run, and writes a pack, after your yes at each step: `<agent folder>/molagent/packs/<field>/<pack>/`
   with its `tools/<id>.md` and `pack.json`, an entry skill in `<agent folder>/skills/<id>/`, and the config key
@@ -125,8 +125,9 @@ pi update --extensions
 ```
 
 The first session after an update says in one message what changed for you: the problems the update closed, config
-keys renamed in your file (with a backup), what is new in `CHANGELOG.md`, and links in the agent folder to paths the
-package no longer has. What needs your answer waits for `/molagent:update`.
+keys renamed in your file (with a backup), what is new in `CHANGELOG.md`, links in the agent folder to paths the
+package no longer has (moved to the backups), and your own versions whose shipped skill changed (with the switch
+command for each).
 
 ---
 

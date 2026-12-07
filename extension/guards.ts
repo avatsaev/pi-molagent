@@ -18,11 +18,11 @@
  *   R3.1  every message says what is missing and who to ask — never just "denied"
  *   R3.2  use session state where available rather than guessing from text
  *   R3.3  login_node_compute_policy: "off" disables G5 ONLY.
- *         G2-G4 are not configurable: they protect correctness, not policy.
+ *         G2-G4 and G6 are not configurable: they protect correctness, not policy.
  */
 
-import { readFileSync, statSync } from "node:fs";
-import { isAbsolute, resolve } from "node:path";
+import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { basename, dirname, isAbsolute, relative, resolve } from "node:path";
 import type { MolagentConfig } from "./config.js";
 import type { EnvironmentProbe } from "./env-check.js";
 import { scriptSkill } from "./paths.js";
@@ -38,6 +38,9 @@ export interface GuardContext {
   preflightVerdict?: string | null;
   /** The folder the command runs in: a job script named by a relative path is read from here (G3c). */
   cwd?: string;
+  /** The package folder and the agent folder: G6 is on when the first is inside the second. */
+  pkgRoot?: string;
+  agentDir?: string | null;
 }
 
 export interface GuardVerdict {
@@ -326,10 +329,10 @@ const shCopy = (s: ShState): ShState => ({ cwd: s.cwd, start: s.start, oldpwd: s
  * whether it runs on a compute node (a job script, sbatch --wrap, the command srun runs), whether it runs inside an
  * allocation (those, and the command salloc runs), what fans it out (xargs -P, GNU parallel), the index in argv of the
  * script it runs (-1: none), and, for sbatch, srun and salloc, whether it only prints its help or version and whether
- * it names an account.
+ * it names an account; writes: the files its redirections write.
  */
 export interface ShRun { prog: string; argv: string[]; cwd: string | null; bg: boolean; remote: boolean; inJob: boolean; fan?: string;
-                         script: number; submit?: { info: boolean; account: boolean } }
+                         script: number; submit?: { info: boolean; account: boolean }; writes?: string[] }
 
 const expandVars = (text: string, st: ShState): string =>
   text.replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}|\$([A-Za-z_][A-Za-z0-9_]*)/g, (m, a, b) => {
@@ -357,10 +360,20 @@ function scriptIndex(prog: string, argv: string[], from = 0): number {
   return -1;
 }
 
-function pushRun(st: ShState, ws: ShWord[], cwd: string | null, how: ShHow, extra: Partial<ShRun> = {}): ShRun {
+const WRITE_OPS = new Set([">", ">>", ">|", ">&", "&>", "&>>", "<>"]);
+
+function pushRun(st: ShState, ws: ShWord[], redirs: ShRedir[], cwd: string | null, how: ShHow, extra: Partial<ShRun> = {}): ShRun {
   const argv = ws.map(x => (x.dyn ? expandVars(x.text, st) : x.text));
   const prog = argv[0]?.split("/").pop() ?? "";
-  const r: ShRun = { prog, argv, cwd, bg: !!how.bg, remote: !!how.remote, inJob: !!how.inJob, script: scriptIndex(prog, argv), ...extra };
+  const writes: string[] = [];
+  for (const x of redirs) {
+    if (!WRITE_OPS.has(x.op) || !x.target) continue;
+    const text = x.target.dyn ? expandVars(x.target.text, st) : x.target.text;
+    if (x.op === ">&" && /^(\d+|-)$/.test(text)) continue;   // >&2: a copy of another output
+    const path = /[$`*?[]/.test(text) ? null : shPath(text, cwd, x.target.raw);
+    if (path) writes.push(path);
+  }
+  const r: ShRun = { prog, argv, cwd, bg: !!how.bg, remote: !!how.remote, inJob: !!how.inJob, script: scriptIndex(prog, argv), writes: writes.length ? writes : undefined, ...extra };
   st.runs.push(r);
   return r;
 }
@@ -507,7 +520,7 @@ function shCommand(words: ShWord[], k: number, redirs: ShRedir[], st: ShState, v
     const progText = w.dyn ? expandVars(w.text, st) : w.text;
     if (w.dyn && /[$`*?[]/.test(progText)) {   // a program not known here ($PYTHON): its first operand may be the script
       const argv = words.slice(k).map(x => (x.dyn ? expandVars(x.text, st) : x.text));
-      pushRun(st, words.slice(k), cwd, how, { script: scriptIndex("python", argv) });
+      pushRun(st, words.slice(k), redirs, cwd, how, { script: scriptIndex("python", argv) });
       return;
     }
     const prog = progText.split("/").pop() ?? "";
@@ -537,11 +550,11 @@ function shCommand(words: ShWord[], k: number, redirs: ShRedir[], st: ShState, v
       j += pre.operands ?? 0;
       if (prog === "xargs") how = { ...how, argsFromStdin: true };
       if (prog === "nohup") how = { ...how, bg: true };
-      if (fan.by) pushRun(st, words.slice(k), cwd, how, { fan: fan.by, script: -1 });
+      if (fan.by) pushRun(st, words.slice(k), redirs, cwd, how, { fan: fan.by, script: -1 });
       k = j;
       continue;
     }
-    const run = pushRun(st, words.slice(k), cwd, how);
+    const run = pushRun(st, words.slice(k), redirs, cwd, how);
     if (prog === "parallel") run.fan = "GNU parallel";
     const inner = (): ShState => ({ ...shCopy(st), cwd, vars: { ...vars }, bg: !!how.bg, remote: !!how.remote, inJob: !!how.inJob });
     if (SHELLS.has(prog)) {
@@ -818,10 +831,124 @@ function headTailOf(r: ShRun): GuardVerdict | null {
   return null;
 }
 
+// ─── G6 — writes inside the package folder ────────────────────────────────────
+//
+// pi's package update resets the installed package folder (git reset --hard): a change made there is lost. G6 blocks
+// the edit and write tools and the shell commands that write there (redirections, tee, sed -i, perl -i, cp, mv, ln,
+// rsync, install, rm, rmdir, unlink, touch, chmod, chown, chgrp); a link into the package is itself not the package. It is on when the package is inside the agent folder
+// (an install) and off for a checkout elsewhere. What a script writes is not judged.
+
+/** The package folder's real path when G6 is on, else null. */
+function packageFolder(pkgRoot?: string, agentDir?: string | null): string | null {
+  if (!pkgRoot || !agentDir) return null;
+  try {
+    const p = realpathSync(pkgRoot), a = realpathSync(agentDir);
+    return p.startsWith(a + "/") ? p : null;
+  } catch { return null; }
+}
+
+/** The path with the links of its nearest existing folder resolved (the file itself need not exist); entry: a link
+ *  as the last part is itself what changes (rm, mv), so only its folder is resolved. */
+function realPath(path: string, entry = false): string {
+  if (entry) return resolve(realPath(dirname(path)), basename(path));
+  let p = path;
+  while (!existsSync(p) && dirname(p) !== p) p = dirname(p);
+  try { return resolve(realpathSync(p), relative(p, path)); } catch { return path; }
+}
+const isDir = (path: string): boolean => { try { return statSync(path).isDirectory(); } catch { return false; } };
+
+const inside = (path: string, dir: string): boolean => path === dir || path.startsWith(dir + "/");
+
+function packageVerdict(what: string, path: string, pkg: string): GuardVerdict {
+  const parts = relative(pkg, path).split("/");
+  const skill = parts[0] === "packs" && parts.length >= 4 ? parts[3] : null;
+  return {
+    guard: "G6",
+    reason: `${what} inside the package folder, which the next package update resets: the change would be lost.\n\n` +
+      (skill
+        ? `To change ${skill}: node $MOLAGENT_PKG_ROOT/lib/user_skills.mjs mine ${skill} copies it to ` +
+          `<agent folder>/skills/${skill}/, which pi uses after /reload; make the change there.`
+        : "This file changes only with a package release: tell the user what you would change."),
+  };
+}
+
+const TARGET_LAST = new Set(["cp", "mv", "ln", "rsync", "install"]);
+const TARGET_ALL = new Set(["tee", "rm", "rmdir", "unlink", "touch"]);
+const MODE_FIRST = new Set(["chmod", "chown", "chgrp"]);
+const VALUE_OPTS: Record<string, Set<string>> = { touch: new Set(["-d", "-t", "-r"]), install: new Set(["-m", "-o", "-g"]) };
+
+/** The files a run writes besides its redirections, as written; how: "file" (written through a link), "entry" (the
+ *  link itself: rm, mv's sources), "dest" (cp, mv, ln's target: into it when it is a folder, else the entry or file). */
+type Target = { path: string; how: "file" | "entry" | "dest" };
+function runTargets(r: ShRun): Target[] {
+  const args = r.argv.slice(1), ops: string[] = [];
+  let target: string | null = null, script = false, inPlace = false;
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    if (a === "--") { ops.push(...args.slice(i + 1)); break; }
+    if (r.prog === "sed" || r.prog === "perl") {
+      if ((r.prog === "sed" ? /^-[nErsuz]*i/ : /^-[aclnpstwTWX0-9]*i/).test(a) || a.startsWith("--in-place")) inPlace = true;
+      if (r.prog === "sed" && /^(-e|-f|--expression|--file)$/.test(a)) { script = true; i++; continue; }
+      if (r.prog === "sed" && /^--(expression|file)=/.test(a)) { script = true; continue; }
+      if (r.prog === "perl" && /^-[A-Za-z]*[eE]$/.test(a)) { script = true; i++; continue; }
+    }
+    if (TARGET_LAST.has(r.prog) && (a === "-t" || a === "--target-directory")) { target = args[++i] ?? null; continue; }
+    if (TARGET_LAST.has(r.prog) && a.startsWith("--target-directory=")) { target = a.slice(19); continue; }
+    if (VALUE_OPTS[r.prog]?.has(a)) { i++; continue; }
+    if (!a.startsWith("-") || (r.prog === "chmod" && /^-[rwxXst]+$/.test(a))) ops.push(a);   // chmod -x: a mode
+  }
+  const as = (how: Target["how"]) => (path: string): Target => ({ path, how: path.endsWith("/") ? "file" : how });
+  if (r.prog === "sed" || r.prog === "perl") return inPlace ? (script ? ops : ops.slice(1)).map(as("file")) : [];
+  if (TARGET_LAST.has(r.prog)) {
+    const dest = target ?? (ops.length >= 2 ? ops[ops.length - 1] : null);
+    const out = dest && !/^[^/]*:/.test(dest) ? [as(r.prog === "mv" || r.prog === "ln" ? "dest" : "file")(dest)] : [];
+    if (r.prog === "mv") out.push(...(target ? ops : ops.slice(0, -1)).map(as("entry")));   // a source leaves its folder
+    return out;
+  }
+  if (r.prog === "rm" || r.prog === "rmdir" || r.prog === "unlink") return ops.map(as("entry"));
+  if (TARGET_ALL.has(r.prog)) return ops.map(as("file"));
+  if (MODE_FIRST.has(r.prog)) return ops.slice(1).map(as("file"));
+  return [];
+}
+
+function checkPackageWrite(runs: ShRun[], pkg: string | null): GuardVerdict | null {
+  if (!pkg) return null;
+  for (const r of runs) {
+    for (const w of r.writes ?? []) {
+      const p = realPath(w);
+      if (inside(p, pkg)) return packageVerdict(`The command writes ${w}`, p, pkg);
+    }
+    for (const t of runTargets(r)) {
+      const abs = /[$`*?[]/.test(t.path) ? null : shPath(t.path, r.cwd);
+      const p = abs && realPath(abs, t.how === "entry" || (t.how === "dest" && !isDir(abs)));
+      if (p && inside(p, pkg)) return packageVerdict(`${r.prog} changes ${t.path}`, p, pkg);
+    }
+  }
+  return null;
+}
+
+/** G6 for the edit and write tools: input.path, relative to cwd. */
+export function evaluateToolGuards(toolName: string, input: any, ctx: { pkgRoot?: string; agentDir?: string | null; cwd?: string }): GuardVerdict | null {
+  if (toolName !== "edit" && toolName !== "write") return null;
+  const pkg = packageFolder(ctx.pkgRoot, ctx.agentDir);
+  const path = typeof input?.path === "string" ? input.path.replace(/^@/, "") : "";
+  const abs = pkg && path ? shPath(path, ctx.cwd ?? null) : null;
+  const p = abs && realPath(abs);
+  return p && pkg && inside(p, pkg) ? packageVerdict(`The ${toolName} tool changes ${path}`, p, pkg) : null;
+}
+
+/** G6 alone, for the tests: a shell command or an edit or write tool call. */
+export function packageWrite(cmdOrTool: string | { toolName: string; input: any },
+                             ctx: { pkgRoot: string; agentDir: string | null; cwd?: string }): GuardVerdict | null {
+  return typeof cmdOrTool === "string"
+    ? checkPackageWrite(shellRuns(cmdOrTool, ctx.cwd), packageFolder(ctx.pkgRoot, ctx.agentDir))
+    : evaluateToolGuards(cmdOrTool.toolName, cmdOrTool.input, ctx);
+}
+
 // ─── Entry point ──────────────────────────────────────────────────────────────
 
 /**
- * Evaluate G2-G4 (and G3b, G3c) against a bash command. G5 (login-node compute) stays in
+ * Evaluate G2-G4, G6 (and G3b, G3c) against a bash command. G5 (login-node compute) stays in
  * index.ts because it is policy-configurable and needs the confirm dialog.
  *
  * Returns the first verdict, or null when the command is allowed.
@@ -833,6 +960,7 @@ export function evaluateGuards(cmd: string, ctx: GuardContext): GuardVerdict | n
     checkBlockedSkill(runs, ctx) ??
     checkAvoidedPartition(cmd, ctx) ??
     checkPreflight(runs, ctx) ??
-    checkAccountRequired(runs, ctx)
+    checkAccountRequired(runs, ctx) ??
+    checkPackageWrite(runs, packageFolder(ctx.pkgRoot, ctx.agentDir))
   );
 }

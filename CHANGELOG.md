@@ -1,5 +1,25 @@
 # Changelog
 
+## [2.0.5] - 2026-12-07
+
+### Changed
+
+- **A package update needs no command.** Your own version of a skill stays in use when the package's changes; the
+  first session names the switch: `node $MOLAGENT_PKG_ROOT/lib/user_skills.mjs use <name> ours` (the package's;
+  yours goes to `<agent folder>/molagent/your-versions/<name>`) or `use <name> mine` (yours, named no more). An own
+  version equal to the package's or never edited, and links to package paths that no longer exist, go to the backups
+  by themselves, and the problem log moves once by itself. The backups keep the 5 newest of each item.
+
+### Added
+
+- **Guard G6: no edits inside the package folder.** Each update resets that folder, so the agent's edit and write
+  tools and the shell commands that write there are blocked, with the way to make the skill your own. A skill edited
+  there by hand is saved as your own version at the next session start, when that comes before the next update.
+
+### Removed
+
+- **`/molagent:update`**, with its merge.
+
 ## [2.0.4] - 2026-12-07
 
 ### Fixed

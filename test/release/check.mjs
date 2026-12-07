@@ -1,4 +1,4 @@
-// The checks of releases 2.0.0 to 2.0.4: A240 onward. Run from test/acceptance.mjs with its check and assert.
+// The checks of releases 2.0.0 to 2.0.5: A240 onward. Run from test/acceptance.mjs with its check and assert.
 // An agent folder with an earlier package's traces and no state.json is an update; links in agents/; the doctor's
 // text on setting values; no time a job asks for by default; the version and the CHANGELOG heading; the problem log's
 // move and its locks; a relative $MOLAGENT_FEEDBACK_DIR; one rule on loose files; no site names outside the
@@ -69,20 +69,13 @@ export async function run({ check, assert, PKG, MIRROR, loadConfig }) {
     put(join(a, "agents", "mine.md"), "# mine\n");                              // a file of the user's
     const links = UP.brokenLinks(PKG, a);
     const start = UP.atSessionStart({ pkgRoot: PKG, agentDir: a, env: cleanEnv() });
-    const said = [];
-    let res = null, err = null;
-    try {
-      res = await UP.runUpdate({ pkgRoot: PKG, agentDir: a, env: cleanEnv(), say: t => said.push(t),
-                                 ui: { select: async () => undefined, confirm: async () => true } });
-    } catch (e) { err = e; }
     const kept = existsSync(join(a, "molagent", "backups", "links")) ? readdirSync(join(a, "molagent", "backups", "links")) : [];
-    check("A241", "a link in <agent>/agents/ into the package at a path that no longer exists is named at the session start and by /molagent:update, and removed on yes into molagent/backups/links like the AGENTS.md and skills/* links; a link that resolves and a file of the user's stay", () => {
-      assert(!err, `runUpdate: ${err?.stack}`);
+    const there = p => { try { lstatSync(p); return true; } catch { return false; } };
+    check("A241", "a link in <agent>/agents/ into the package at a path that no longer exists goes to molagent/backups/links at the session start, named, like the AGENTS.md and skills/* links; a link that resolves and a file of the user's stay", () => {
       assert(links.length === 1 && links[0].link === join(a, "agents", "critic.md") && links[0].rel === "agents/critic.md" && links[0].replaced === null, `brokenLinks: ${JSON.stringify(links)}`);
-      assert((start.text ?? "").includes(`${join(a, "agents", "critic.md")} points to ${gone}, which no longer exists`), `session start: ${start.text}`);
-      const done = res.done.find(d => d.id === `link:${join(a, "agents", "critic.md")}`);
-      assert(done?.action === "removed" && kept.length === 1 && kept[0].startsWith("critic.md.") && lstatSync(join(a, "molagent", "backups", "links", kept[0])).isSymbolicLink(), `removed: ${JSON.stringify(res.done)} ${kept}`);
-      assert(!existsSync(join(a, "agents", "critic.md")) && lstatSync(join(a, "agents", "here.md")).isSymbolicLink() && existsSync(join(a, "agents", "mine.md")), "the other entries of agents/ changed");
+      assert(start.settled?.links.length === 1 && kept.length === 1 && kept[0].startsWith("critic.md.") && lstatSync(join(a, "molagent", "backups", "links", kept[0])).isSymbolicLink(), `settled: ${JSON.stringify(start.settled)} ${kept}`);
+      assert((start.text ?? "").includes(`Links into the package at a path that no longer exists went to the backups:\n- ${join(a, "agents", "critic.md")}; `), `session start: ${start.text}`);
+      assert(!there(join(a, "agents", "critic.md")) && lstatSync(join(a, "agents", "here.md")).isSymbolicLink() && existsSync(join(a, "agents", "mine.md")), "the other entries of agents/ changed");
       return `agents/critic.md named and kept as molagent/backups/links/${kept[0]}; agents/here.md and agents/mine.md stay`;
     });
   }
@@ -179,13 +172,13 @@ export async function run({ check, assert, PKG, MIRROR, loadConfig }) {
     writeFileSync(UP.statePath(a), JSON.stringify(st));
     const up = UP.atSessionStart({ pkgRoot: PKG, agentDir: a, env: cleanEnv() });
     const shown = ["index.html", "docs.html"].map(f => (read(join(PKG, "site", f)).match(/>v(\d+\.\d+\.\d+)</g) ?? []));
-    check("A244", "the version is 2.0.4 in package.json, package-lock.json and the site's pages; the CHANGELOG's newest heading is [2.0.4] with its date; its entries keep their ids under the heading [Unreleased], and an update shows the entries not seen yet", () => {
-      assert(pj.version === "2.0.4" && lock.version === "2.0.4" && lock.packages[""].version === "2.0.4", `package.json ${pj.version}, lock ${lock.version}`);
-      assert(heads[0] === "## [2.0.4] - 2026-12-07" && !changelog.includes("[Unreleased]"), `heading: ${heads[0]}`);
-      assert(shown.every(s => s.length && s.every(x => x === ">v2.0.4<")), `site: ${JSON.stringify(shown)}`);
+    check("A244", "the version is 2.0.5 in package.json, package-lock.json and the site's pages; the CHANGELOG's newest heading is [2.0.5] with its date; its entries keep their ids under the heading [Unreleased], and an update shows the entries not seen yet", () => {
+      assert(pj.version === "2.0.5" && lock.version === "2.0.5" && lock.packages[""].version === "2.0.5", `package.json ${pj.version}, lock ${lock.version}`);
+      assert(heads[0] === "## [2.0.5] - 2026-12-07" && !changelog.includes("[Unreleased]"), `heading: ${heads[0]}`);
+      assert(shown.every(s => s.length && s.every(x => x === ">v2.0.5<")), `site: ${JSON.stringify(shown)}`);
       assert(JSON.stringify(asUnreleased.map(e => e.id)) === JSON.stringify(entries.map(e => e.id)), "an id changed with the heading");
       assert(up.kind === "update" && up.text.includes("What is new in molagent (1 entry") && up.text.includes(entries[0].text.split("\n")[0]), `news: ${up.text}`);
-      return `2.0.4 in 4 places; ${entries.length} entries keep their ids; 1 unseen entry shown`;
+      return `2.0.5 in 4 places; ${entries.length} entries keep their ids; 1 unseen entry shown`;
     });
   }
 
@@ -217,28 +210,29 @@ export async function run({ check, assert, PKG, MIRROR, loadConfig }) {
     const held2 = flockHold(join(c, "skill-feedback.lock"), 60);
     const sw = UP.sweepOnce(PKG, c, { env: cleanEnv(), lockWait: 1 });
     release(held2);
-    // /molagent:update's move: pi is told that it waits, and the timeout is well above the lock wait
-    const d = ag("update-move");
+    // the session start's move with the new folder's lock held: it gives up after MOVE_LOCK_WAIT_S; the next start moves it
+    const d = ag("start-move");
     record(join(d, "skill-feedback"), "alpha", "20260101-user1-0e0e");
-    const said = [];
-    let res = null, err = null;
-    try {
-      res = await UP.runUpdate({ pkgRoot: PKG, agentDir: d, env: cleanEnv(), say: t => said.push(t),
-                                 ui: { select: async () => undefined, confirm: async () => true } });
-    } catch (e) { err = e; }
+    mkdirSync(join(d, "molagent"), { recursive: true });
+    const held3 = flockHold(join(d, "molagent", "feedback.lock"), 60);
+    const t1 = Date.now();
+    const s1 = UP.atSessionStart({ pkgRoot: PKG, agentDir: d, env: cleanEnv() });
+    const ms1 = Date.now() - t1, stayed = existsSync(join(d, "skill-feedback", "alpha", "open", "20260101-user1-0e0e.md"));
+    release(held3);
+    const s2 = UP.atSessionStart({ pkgRoot: PKG, agentDir: d, env: cleanEnv() });
     check("A245", "move: the copy of a move cut short during the copy (molagent/.feedback.<hex>.tmp) is removed by the rerun, which moves the log; with the new folder's lock held, --lock-wait 1 gives up after about 1 s, nothing moved", () => {
       assert(mv.code === 0 && mv.out.includes(`REMOVED ${join(a, "molagent", ".feedback.0123abcd.tmp")}: the copy of a move cut short`) && /STATE=MOVED .*RECORDS=1/.test(mv.out), `move: ${mv.code} ${mv.out}${mv.err}`);
       assert(!existsSync(join(a, "molagent", ".feedback.0123abcd.tmp")) && !existsSync(stray) && existsSync(join(a, "molagent", "feedback", "alpha", "open", "20260101-user1-0b0b.md")) && !existsSync(join(a, "skill-feedback")), "the stray copy or the log is not where it should be");
       assert(lk.code === 2 && /another command has held .*feedback\.lock for 1 s/.test(lk.err) && ms < 15000 && existsSync(join(b, "skill-feedback", "alpha", "open", "20260101-user1-0c0c.md")), `locked: ${lk.code} ${lk.err} ${ms} ms`);
       return `stray copy removed, 1 record moved; locked: refused in ${ms} ms`;
     });
-    check("A246", "the sweep's locked message names the lock really held (the old folder's, before the move); /molagent:update's move tells pi it waits up to MOVE_LOCK_WAIT_S for the lock, passes --lock-wait, and its timeout is well above that wait", () => {
-      assert(!err, `runUpdate: ${err?.stack}`);
+    check("A246", "the sweep's locked message names the lock really held (the old folder's, before the move); the session start's move, with the new folder's lock held, gives up after about MOVE_LOCK_WAIT_S, says the next start tries again, and the next start moves the log; its timeout is well above that wait", () => {
       assert(sw.rec.state === "LOCKED" && [c, realpathSync(c)].some(x => sw.msg.includes(`another process holds ${join(x, "skill-feedback.lock")}.`)) && !sw.msg.includes(join("molagent", "feedback.lock")), `sweep: ${JSON.stringify(sw)}`);
-      assert(UP.MOVE_TIMEOUT_MS >= (UP.MOVE_LOCK_WAIT_S + 300) * 1000, `timeout ${UP.MOVE_TIMEOUT_MS} ms for a wait of ${UP.MOVE_LOCK_WAIT_S} s`);
-      const i = said.findIndex(t => t.startsWith(`Moving the problem log: it waits up to ${UP.MOVE_LOCK_WAIT_S} s`));
-      assert(i >= 0 && said.slice(i + 1).some(t => t.startsWith("Your problem log is now in")) && res.done.some(x => x.id === "log" && x.action === "moved"), `said: ${said.join(" | ")}`);
-      return `sweep names ${relative(T, join(c, "skill-feedback.lock"))}; move: wait ${UP.MOVE_LOCK_WAIT_S} s said first, timeout ${UP.MOVE_TIMEOUT_MS / 1000} s, moved`;
+      assert(UP.MOVE_TIMEOUT_MS >= (UP.MOVE_LOCK_WAIT_S + 60) * 1000, `timeout ${UP.MOVE_TIMEOUT_MS} ms for a wait of ${UP.MOVE_LOCK_WAIT_S} s`);
+      assert(s1.moved && !s1.moved.ok && ms1 < (UP.MOVE_LOCK_WAIT_S + 10) * 1000 && (s1.text ?? "").includes("The next session start tries again.") && stayed,
+             `held: ${JSON.stringify(s1.moved)} ${ms1} ms, the log stayed: ${stayed}; ${(s1.text ?? "").split("\n\n").filter(x => x.includes("problem log")).join(" | ")}`);
+      assert(s2.moved?.ok && existsSync(join(d, "molagent", "feedback", "alpha", "open", "20260101-user1-0e0e.md")) && !existsSync(join(d, "skill-feedback")), `next: ${JSON.stringify(s2.moved)} ${s2.text}`);
+      return `sweep names ${relative(T, join(c, "skill-feedback.lock"))}; move: gave up in ${ms1} ms while locked, moved at the next start (timeout ${UP.MOVE_TIMEOUT_MS / 1000} s)`;
     });
   }
 
@@ -465,6 +459,99 @@ export async function run({ check, assert, PKG, MIRROR, loadConfig }) {
       ].filter(([want, got]) => want !== got).map(([want, got, cmd]) => `want ${want} got ${got}: ${cmd.split("\n")[0]}`);
       assert(wrong.length === 0, wrong.join(" | "));
       return `${cases.length + login.length} commands, each judged as intended`;
+    });
+  }
+
+  // ─── A256: G6 blocks writes to the package folder ───
+  {
+    const { packageWrite } = await mir("guards.mts");
+    const agent = join(T, "agent");
+    const pkg = join(agent, "git", "github.com", "x", "pi-molagent");   // where pi installs a git package
+    mkdirSync(join(pkg, "packs", "core", "meta", "skill-feedback"), { recursive: true });
+    mkdirSync(join(agent, "skills"), { recursive: true });
+    put(join(pkg, "packs", "core", "meta", "skill-feedback", "SKILL.md"), "---\nname: skill-feedback\n---\n");
+    const viewDir = join(agent, "molagent", "active-skills");
+    mkdirSync(viewDir, { recursive: true });
+    symlinkSync(join(pkg, "packs", "core", "meta", "skill-feedback"), join(viewDir, "skill-feedback"));
+    symlinkSync(join(pkg, "packs", "core", "meta", "skill-feedback", "SKILL.md"), join(agent, "legacy.md"));   // a link into the package
+
+    const cases = [
+      // edit/write tools
+      ["G6", { toolName: "edit", input: { path: join(pkg, "packs/core/meta/skill-feedback/SKILL.md") } }],
+      ["G6", { toolName: "write", input: { path: join(pkg, "packs/core/meta/skill-feedback/scripts/new.py") } }],
+      ["-", { toolName: "edit", input: { path: join(agent, "skills/skill-feedback/SKILL.md") } }],
+      ["-", { toolName: "edit", input: { path: "/tmp/test.txt" } }],
+      ["G6", { toolName: "edit", input: { path: join(viewDir, "skill-feedback/SKILL.md") } }],
+      ["G6", { toolName: "write", input: { path: join(viewDir, "skill-feedback/references/new.md") } }],
+      ["G6", { toolName: "write", input: { path: "@" + join(pkg, "lib/new.mjs") } }],
+      // bash redirections
+      ["G6", `echo x > ${pkg}/packs/core/meta/skill-feedback/notes.txt`],
+      ["G6", `cat data.txt >> ${pkg}/packs/core/meta/skill-feedback/log.txt`],
+      ["-", `cat ${pkg}/packs/core/meta/skill-feedback/SKILL.md > /tmp/out.txt`],
+      ["-", `echo test > /tmp/test.txt`],
+      ["G6", `echo x > $MOLAGENT_PKG_ROOT/packs/core/meta/skill-feedback/notes.txt`],
+      ["G6", `echo x | tee -a ${viewDir}/skill-feedback/notes.txt`],
+      ["-", `echo x | tee /tmp/a.txt`],
+      ["-", `echo done >&2`],
+      // sed -i
+      ["G6", `sed -i 's/a/b/' ${pkg}/packs/core/meta/skill-feedback/SKILL.md`],
+      ["G6", `perl -i -pe 's/x/y/' ${pkg}/packs/core/meta/skill-feedback/SKILL.md`],
+      ["-", `sed -n '/pattern/p' ${pkg}/packs/core/meta/skill-feedback/SKILL.md`],
+      ["-", `cd ${pkg} && sed -i 's/a/b/' /tmp/f.txt`],
+      ["-", `cd ${pkg} && perl -pi -e 's/a/b/' /tmp/f.txt`],
+      // cp, mv
+      ["G6", `cp a.txt ${pkg}/packs/core/meta/skill-feedback/`],
+      ["G6", `mv temp.txt ${pkg}/packs/core/meta/skill-feedback/notes.txt`],
+      ["-", `cp ${pkg}/packs/core/meta/skill-feedback/SKILL.md /tmp/`],
+      ["G6", `cp -t ${pkg}/lib a.mjs`],
+      ["-", `ln -s ${pkg}/packs/core/meta/skill-feedback /tmp/sf-link`],
+      ["-", `rsync -a ${pkg}/ host:${pkg}/`],
+      ["-", `rm ${agent}/legacy.md`],
+      ["-", `mv ${agent}/legacy.md /tmp/legacy.md`],
+      ["-", `ln -sf ${pkg}/packs/core/meta/skill-feedback/SKILL.md ${agent}/legacy.md`],
+      ["G6", `rm -r ${viewDir}/skill-feedback/`],
+      ["G6", `mv ${pkg}/packs/core/meta/skill-feedback/SKILL.md /tmp/`],
+      ["G6", `mv a.md ${viewDir}/skill-feedback`],
+      ["G6", `chmod -x ${pkg}/packs/core/meta/skill-feedback/SKILL.md`],
+      ["-", `perl -Mstrict -ne 'print' ${pkg}/packs/core/meta/skill-feedback/SKILL.md`],
+      ["-", `perl -Ilib -ne 'print' ${pkg}/packs/core/meta/skill-feedback/SKILL.md`],
+      // rm, touch, chmod
+      ["G6", `rm ${pkg}/packs/core/meta/skill-feedback/old.txt`],
+      ["G6", `touch ${pkg}/packs/core/meta/skill-feedback/new.txt`],
+      ["G6", `chmod +x ${pkg}/packs/core/meta/skill-feedback/scripts/run.sh`],
+      // Relative path after cd
+      ["G6", `cd ${pkg}/packs/core/meta && echo test > skill-feedback/notes.txt`],
+      // Reading/listing - should pass
+      ["-", `cat ${pkg}/packs/core/meta/skill-feedback/SKILL.md`],
+      ["-", `ls ${pkg}/packs/core/meta/skill-feedback/`],
+      ["-", `grep -n name ${pkg}/packs/core/meta/skill-feedback/SKILL.md`],
+      ["-", `python3 ${pkg}/packs/core/meta/skill-feedback/scripts/skill_feedback.py`],
+    ];
+
+    // Package outside agent folder - G6 off
+    const devPkg = join(T, "dev-pkg");
+    const devAgent = join(T, "dev-agent");
+    mkdirSync(join(devPkg, "packs", "core", "meta", "skill-feedback"), { recursive: true });
+    mkdirSync(devAgent, { recursive: true });
+    const offCases = [
+      ["-", { toolName: "edit", input: { path: join(devPkg, "packs/core/meta/skill-feedback/SKILL.md") } }],
+      ["-", `echo x > ${devPkg}/packs/core/meta/skill-feedback/notes.txt`],
+    ];
+
+    check("A256", "G6 blocks the edit and write tools and the shell commands (redirections, tee, sed -i, perl -i, cp, mv, rm, touch, chmod) that write inside the package folder, by its path, through the skills view's links, with $MOLAGENT_PKG_ROOT and after cd, also for a file not there yet; it passes reads, listings, script runs, links out of it, removing or replacing a link into it, and writes outside; its message names the skill and make it mine; it is off when the package is not inside the agent folder", () => {
+      const ctx = { pkgRoot: pkg, agentDir: agent, cwd: agent };
+      const was = process.env.MOLAGENT_PKG_ROOT;
+      process.env.MOLAGENT_PKG_ROOT = pkg;
+      const offCtx = { pkgRoot: devPkg, agentDir: devAgent, cwd: devAgent };
+      const wrong = [
+        ...cases.map(([want, c]) => [want, packageWrite(c, ctx)?.guard ?? "-", typeof c === "string" ? c.split("\n")[0] : `${c.toolName} ${c.input.path.slice(-40)}`]),
+        ...offCases.map(([want, c]) => [want, packageWrite(c, offCtx)?.guard ?? "-", typeof c === "string" ? c.split("\n")[0] : `${c.toolName} off`]),
+      ].filter(([want, got]) => want !== got).map(([want, got, desc]) => `want ${want} got ${got}: ${desc}`);
+      const msg = packageWrite(cases[0][1], ctx)?.reason ?? "", lib = packageWrite(`touch ${pkg}/lib/x.mjs`, ctx)?.reason ?? "";
+      if (was === undefined) delete process.env.MOLAGENT_PKG_ROOT; else process.env.MOLAGENT_PKG_ROOT = was;
+      assert(wrong.length === 0, wrong.join(" | "));
+      assert(msg.includes("user_skills.mjs mine skill-feedback") && msg.includes("/reload") && lib.includes("package release") && !lib.includes("mine"), `messages: ${msg} / ${lib}`);
+      return `${cases.length + offCases.length} cases, each blocked or passed as intended`;
     });
   }
 

@@ -4804,9 +4804,9 @@ try { await (await import("./feedback/rulesoff.mjs")).run({ check, assert, PKG, 
   const agR = join(T7, "agentR");
   makePack(agR, "a-field", "first", { lammps: toolMd("lammps"), "zz-prog": toolMd("zz-prog"), "zz-key": toolMd("zz-key", { key: "binaries.other" }) }, {});
   makePack(agR, "b-field", "second", { "zz-prog": toolMd("zz-prog") }, {});
-  check("A162", "named: a user's tools file of a shipped id (the package's is used until the user chooses in /molagent:update); refused: an id an earlier pack has, a config key not binaries.<id> or binaries.<id>_<word>; the shipped program stays the package's", () => {
+  check("A162", "named: a user's tools file of a shipped id (the package's is used until the user chooses with use <id> mine|ours); refused: an id an earlier pack has, a config key not binaries.<id> or binaries.<id>_<word>; the shipped program stays the package's", () => {
     const p = TL.checkUserTools(PKG, agR);
-    assert(p.some(l => l.includes("first/tools/lammps.md: the package ships tools/lammps.md too; until you choose in /molagent:update")), `shipped id: ${p.join(" | ")}`);
+    assert(p.some(l => l.includes("first/tools/lammps.md: the package ships tools/lammps.md too; the package's is used and your keys stay accepted. Yours instead: node $MOLAGENT_PKG_ROOT/lib/user_skills.mjs use lammps mine")), `shipped id: ${p.join(" | ")}`);
     assert(p.some(l => l.includes("second/tools/zz-prog.md: refused:") && l.includes("has the id zz-prog already")), `twice: ${p.join(" | ")}`);
     assert(p.some(l => l.includes("zz-key.md: refused:") && l.includes("config key binaries.other is not binaries.zz_key or binaries.zz_key_<word>")), `key: ${p.join(" | ")}`);
     const lm = TL.listTools(PKG, agR).filter(t => t.id === "lammps");
@@ -5007,7 +5007,7 @@ try { await (await import("./feedback/rulesoff.mjs")).run({ check, assert, PKG, 
     return `merge-data left out of the pack (named), own version ${own.state}; zz-prog loads`;
   });
 
-  // A171: an update with a user's pack present (P6's update path: the session start after a new commit, /molagent:update)
+  // A171: an update with a user's pack present (the session start after a new commit, then the switch both ways)
   const P7 = join(T7, "pkg");
   cpSync(join(PKG, "lib"), join(P7, "lib"), { recursive: true });
   cpSync(join(PKG, "tools"), join(P7, "tools"), { recursive: true });
@@ -5043,32 +5043,35 @@ try { await (await import("./feedback/rulesoff.mjs")).run({ check, assert, PKG, 
   const upE = UP7.atSessionStart({ pkgRoot: P7, agentDir: agE, env: envE });
   const upE1 = UP7.atSessionStart({ pkgRoot: P7, agentDir: agE, env: envE });
   const keysE0 = TL.userConfigKeys(P7, agE), toolE0 = TL.listTools(P7, agE).find(t => t.id === "zz-prog"), probE0 = TL.checkUserTools(P7, agE);
-  const pickE = label => ({ select: async (t, o) => o.find(x => x.startsWith(t.startsWith("Your own pack") ? label : "Keep mine")), confirm: async () => false });
-  const runE = await UP7.runUpdate({ pkgRoot: P7, agentDir: agE, env: envE, say: () => {}, ui: pickE("Keep mine") });
   const h1 = hashes(agE);
+  const use7 = (ag, n, which) => spawnSync(process.execPath, [join(P7, "lib", "user_skills.mjs"), "use", n, which, "--agent", ag, "--pkg", P7], { encoding: "utf8", env: envE });
+  const mineE = ["zz-prog", "zz-run", "alpha"].map(n => use7(agE, n, "mine"));
   const scE = SV7.scanSkills(P7, agE);
   const pjE = JSON.parse(readFileSync(join(packE, "pack.json"), "utf8"));
-  const runE1 = await UP7.runUpdate({ pkgRoot: P7, agentDir: agE, env: envE, say: () => {}, ui: pickE("Keep mine") });
-  await UP7.runUpdate({ pkgRoot: P7, agentDir: agE2, env: envE, say: () => {}, ui: pickE("Use the shipped one") });
-  const bk2 = join(agE2, "molagent", "backups");
-  const scE2 = SV7.scanSkills(P7, agE2);
-  check("A171", "an update with a user's pack present: nothing of the pack changes; when the package now ships the pack's program and skills, the first session names it once, the user's keys stay accepted, and /molagent:update asks: keep mine (recorded in pack.json, the user's tools file and skills in use) or use the shipped one (the pack's folder and its skill folders moved whole to the backups)", () => {
-    assert(upE.kind === "update" && /Your own pack my-field\/zz-pack .* has zz-prog, zz-run, which the package now ships too/.test(upE.text ?? "") && /\/molagent:update asks/.test(upE.text), `session start: ${upE.text}`);
-    assert(upE1.kind === "same" && !/ships too/.test(upE1.text ?? ""), `the next session: ${upE1.text}`);
-    assert((keysE0.binaries ?? []).includes("zz_prog_module") && toolE0.file === join(P7, "tools", "zz-prog.md") && probE0.some(l => /ships tools\/zz-prog\.md too/.test(l)), `before the answer: ${JSON.stringify(keysE0)} ${toolE0.file}`);
-    assert(runE.asked.some(a => a.id === "pack:my-field/zz-pack") && runE.asked.some(a => /alpha/.test(a.title)), `asked: ${runE.asked.map(a => a.id)}`);
+  const newerE = UP7.newerShipped(P7, agE);
+  const oursE2 = ["zz-prog", "zz-run"].map(n => use7(agE2, n, "ours"));
+  const scE2 = SV7.scanSkills(P7, agE2), pjE2 = JSON.parse(readFileSync(join(agE2, "molagent", "packs", "my-field", "zz-pack", "pack.json"), "utf8"));
+  const toolE2 = TL.listTools(P7, agE2).find(t => t.id === "zz-prog"), keysE2 = TL.userConfigKeys(P7, agE2);
+  const asideE2 = ["zz-prog", "zz-run"].every(n => existsSync(join(agE2, "molagent", "your-versions", n, "SKILL.md")) && !existsSync(join(agE2, "skills", n)));
+  const backE2 = use7(agE2, "zz-prog", "mine");
+  const scE3 = SV7.scanSkills(P7, agE2);
+  check("A171", "an update with a user's pack present: nothing of the pack changes; when the package now ships the pack's program and skills, the first session names them once, with the switch, and the user's keys stay accepted; use <name> mine keeps the pack's (recorded in pack.json, its tools file and skills in use, named no more); use <name> ours uses the package's (recorded in pack.json, the pack's skill folders set aside in molagent/your-versions, the keys still accepted); use <name> mine brings the pack's back", () => {
+    assert(upE.kind === "update" && /- zz-prog: \S+ \(your pack my-field\/zz-pack\)/.test(upE.text ?? "") && /- zz-run: \S+ \(your pack my-field\/zz-pack\)/.test(upE.text) &&
+           /Your pack my-field\/zz-pack .* has the tools file of zz-prog, which the package now ships too/.test(upE.text) && upE.text.includes("user_skills.mjs use <name> ours"), `session start: ${upE.text}`);
+    assert(upE1.kind === "same" && !/ships too|your pack/.test(upE1.text ?? ""), `the next session: ${upE1.text}`);
+    assert((keysE0.binaries ?? []).includes("zz_prog_module") && toolE0.file === join(P7, "tools", "zz-prog.md") && probE0.some(l => /ships tools\/zz-prog\.md too/.test(l)), `before the choice: ${JSON.stringify(keysE0)} ${toolE0.file}`);
     for (const k of Object.keys(h0)) assert(h0[k] === h1[k], `${k} changed by the update`);
-    assert(JSON.stringify(pjE.kept) === '["zz-prog","zz-run"]', `pack.json: ${JSON.stringify(pjE)}`);
+    assert(mineE.every(r => r.status === 0 && /^STATE=MINE /.test(r.stdout)) && mineE[0].stdout.includes("PACK=my-field/zz-pack"), `mine: ${mineE.map(r => r.stdout + r.stderr).join(" | ")}`);
+    assert(JSON.stringify(pjE.kept) === '["zz-prog","zz-run"]' && !pjE.shipped, `pack.json: ${JSON.stringify(pjE)}`);
     const zt = TL.listTools(P7, agE).find(t => t.id === "zz-prog");
     assert(zt.user_pack === "my-field/zz-pack" && zt.name === "ZZ zz-prog" && TL.listTools(P7, agE).filter(t => t.id === "zz-prog").length === 1, `kept tool: ${zt.file}`);
     for (const n of ["zz-prog", "zz-run"]) assert(scE.skills.find(s => s.name === n)?.user_pack === "my-field/zz-pack" && scE.skills.find(s => s.name === n).dir === join(agE, "skills", n), `${n}: ${JSON.stringify(scE.skills.find(s => s.name === n))}`);
-    assert(!runE1.asked.length, `asked again: ${runE1.asked.map(a => a.id)}`);
-    const bp = readdirSync(join(bk2, "packs")), bs = readdirSync(join(bk2, "skills"));
-    assert(bp.length === 1 && bp[0].startsWith("my-field.zz-pack.") && bs.some(n => n.startsWith("zz-prog.")) && bs.some(n => n.startsWith("zz-run.")) &&
-           !existsSync(join(agE2, "molagent", "packs", "my-field", "zz-pack")) && !existsSync(join(agE2, "skills", "zz-prog")), `backups: ${bp} / ${bs}`);
-    assert(TL.listTools(P7, agE2).find(t => t.id === "zz-prog").file === join(P7, "tools", "zz-prog.md") && !(TL.userConfigKeys(P7, agE2).binaries ?? []).includes("zz_prog_module") &&
-           scE2.skills.find(s => s.name === "zz-prog").dir === join(P7, "packs", "building-analysis", "structures", "zz-prog"), "the shipped one");
-    return `the first session names the pack's zz-prog, zz-run once; before the answer zz_prog_module accepted, the package's tools file used; Keep mine: kept ${pjE.kept} in pack.json, tools file, skills and molagent.json byte-equal, listed as the user's, not asked again; Use the shipped one: ${bp[0]} and the skill folders in the backups, the package's used`;
+    assert(newerE.length === 0 && !TL.checkUserTools(P7, agE).some(l => /ships tools/.test(l)), `still named: ${JSON.stringify(newerE)}`);
+    assert(oursE2.every(r => r.status === 0 && /^STATE=OURS /.test(r.stdout)) && JSON.stringify(pjE2.shipped) === '["zz-prog","zz-run"]' && asideE2, `ours: ${oursE2.map(r => r.stdout + r.stderr).join(" | ")} ${JSON.stringify(pjE2)}`);
+    assert(toolE2.file === join(P7, "tools", "zz-prog.md") && (keysE2.binaries ?? []).includes("zz_prog_module") &&
+           scE2.skills.find(s => s.name === "zz-prog").dir === join(P7, "packs", "building-analysis", "structures", "zz-prog") && !scE2.problems.some(p => /zz-p|zz-r/.test(p)), `the package's: ${toolE2.file} ${JSON.stringify(keysE2)} ${scE2.problems}`);
+    assert(backE2.status === 0 && /^STATE=MINE /.test(backE2.stdout) && scE3.skills.find(s => s.name === "zz-prog")?.dir === join(agE2, "skills", "zz-prog") && TL.listTools(P7, agE2).find(t => t.id === "zz-prog").user_pack === "my-field/zz-pack", `back: ${backE2.stdout}${backE2.stderr}`);
+    return `named once at the first session, nothing of the pack changed; mine: kept ${pjE.kept} in pack.json, the pack's used, named no more; ours: the package's used, the pack's skills in your-versions, keys accepted; mine again: the pack's back`;
   });
 
   // A172: the fields tool-pack offers: the shipped ones of catalog.json first, then the user's own, then a new one
@@ -5493,8 +5496,8 @@ try { await (await import("./feedback/rulesoff.mjs")).run({ check, assert, PKG, 
   rmSync(T20, { recursive: true, force: true });
 }
 
-// A240-A255 — the checks of releases 2.0.0 to 2.0.4 (test/release/check.mjs)
-try { await (await import("./release/check.mjs")).run({ check, assert, PKG, MIRROR, loadConfig }); } catch (e) { check("A240-A255", "the release checks ran", () => { throw e; }); }
+// A240-A256 — the checks of releases 2.0.0 to 2.0.5 (test/release/check.mjs)
+try { await (await import("./release/check.mjs")).run({ check, assert, PKG, MIRROR, loadConfig }); } catch (e) { check("A240-A256", "the release checks ran", () => { throw e; }); }
 
 // ─── report ──────────────────────────────────────────────────────────────────
 console.log("\nmolagent acceptance suite\n" + "─".repeat(72));

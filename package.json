@@ -1,6 +1,6 @@
 {
   "name": "molagent",
-  "version": "2.0.4",
+  "version": "2.0.5",
   "description": "OPLS-AA / LAMMPS / Gaussian molecular simulation skills for pi coding agent",
   "keywords": [
     "pi-package",
