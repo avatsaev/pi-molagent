@@ -1,5 +1,14 @@
 # Changelog
 
+## [2.0.3] - 2026-12-07
+
+### Fixed
+
+- **The guards judge only the commands that run.** Reading, listing or grepping a skill's scripts, `grep sbatch`,
+  `man sbatch`, `sbatch --account=X`, `build_polymer.py --help`, a note or heredoc that names a script, and a grep
+  for "python" are no longer blocked. A script run through a variable, `cd`, `bash -c`, `conda run`, `sbatch --wrap`
+  or a job script being submitted is now checked, and so is python sent to the background by `| tee log &`.
+
 ## [2.0.2] - 2026-12-07
 
 ### Fixed

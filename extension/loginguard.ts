@@ -20,7 +20,7 @@
  * What G5 does, for every bash and bg_start command on a login node
  * ─────────────────────────────────────────────────────────────────
  *   1. BLOCK parallel fan-out: python or a compute program sent to the
- *      background (&, nohup, setsid, disown), `xargs -P N` with N ≠ 1, GNU
+ *      background (&, nohup, setsid), `xargs -P N` with N ≠ 1, GNU
  *      parallel. This is the 2026-04-09 incident (55 forked python processes).
  *   2. BLOCK a python / compute command when there is no room for it: free
  *      memory in the user's cgroup below the reserve, or already
@@ -43,6 +43,8 @@
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { getPkgRoot } from "./paths.js";
+import { shellRuns } from "./guards.js";
+import type { ShRun } from "./guards.js";
 
 export interface LoginBudget {
   /** CPU seconds one process may use before it is stopped. */
@@ -125,54 +127,30 @@ export function loginGuardActive(cfg: any, env: NodeJS.ProcessEnv = process.env,
 }
 
 // ─── reading the command ──────────────────────────────────────────────────────
-
-/**
- * The part of a command the shell runs HERE. Heredoc bodies are dropped (a job
- * script being written is not run), `bash -c '…'` is opened up (it is run), and
- * other quoted strings are emptied (sbatch --wrap "…" runs elsewhere; awk and
- * sed programs are full of & and | that mean nothing to the shell).
- */
-export function runnablePart(cmd: string): string {
-  const out: string[] = [];
-  let end: string | null = null;
-  for (const line of cmd.split("\n")) {
-    if (end !== null) {
-      if (line.replace(/^\t+/, "").trim() === end) end = null;
-      continue;
-    }
-    const m = line.match(/(?<!<)<<(?!<)-?\s*(['"]?)([A-Za-z_][A-Za-z0-9_]*)\1/);
-    if (m) end = m[2];
-    out.push(line);
-  }
-  return out.join("\n")
-    .replace(/\b(?:ba)?sh\s+-c\s+'([^']*)'/g, " $1 ")
-    .replace(/\b(?:ba)?sh\s+-c\s+"((?:[^"\\]|\\.)*)"/g, " $1 ")
-    .replace(/'[^']*'/g, "''")
-    .replace(/"(?:[^"\\]|\\.)*"/g, '""');
-}
+//
+// Only the commands the shell runs HERE count, read by the shell reader of
+// guards.ts: a heredoc being written is not run, bash -c '…' is, a quoted text
+// (an awk or grep pattern) is not a command, and sbatch --wrap "…" and the
+// command srun runs go to a compute node.
 
 /** Python, or a program that computes rather than inspects. */
-const COMPUTE =
-  /(^|[\s;|&(`\/])(python[0-9.]*|ipython|lmp\w*|mpirun|mpiexec|obabel|g16|g09|apptainer|singularity|Rscript|julia|matlab)(?=[\s;|&)`]|$)/m;
+const COMPUTE = /^(python[0-9.]*|ipython|lmp\w*|mpirun|mpiexec|obabel|g16|g09|apptainer|singularity|Rscript|julia|matlab)$/;
+/** Programs that run another one in an environment: conda run python …, uv run python …. */
+const ENV_RUNNERS = /^(conda|mamba|micromamba|uv|pixi|poetry)$/;
 
-const XARGS_P      = /\bxargs\b[^\n;|]*?(?:-P\s*|--max-procs[=\s]*)(\d+)/;
-const GNU_PARALLEL = /(^|[\s;|&(])parallel\s/m;
-const LONE_AMP     = /(?<![&>|<])&(?![&>])/;            // `cmd &`, not && 2>&1 &> |&
-const DETACH       = /(^|[\s;|&(])(nohup|setsid|disown)\b/m;
+const computes = (r: ShRun) => !r.remote && (COMPUTE.test(r.prog) ||
+  (ENV_RUNNERS.test(r.prog) && r.argv[1] === "run" && r.argv.slice(2).some(a => COMPUTE.test(a.split("/").pop() ?? ""))));
 
 export function isCompute(cmd: string): boolean {
-  return COMPUTE.test(runnablePart(cmd));
+  return shellRuns(cmd).some(computes);
 }
 
 /** Why this command fans out in parallel, or null. */
 export function fanOut(cmd: string): string | null {
-  const run = runnablePart(cmd);
-  const x = run.match(XARGS_P);
-  if (x && x[1] !== "1") return `xargs -P ${x[1]}`;
-  if (GNU_PARALLEL.test(run)) return "GNU parallel";
-  if (COMPUTE.test(run) && (LONE_AMP.test(run) || DETACH.test(run))) {
-    return "a python/compute process sent to the background";
-  }
+  const runs = shellRuns(cmd).filter(r => !r.remote);
+  const fan = runs.find(r => r.fan);
+  if (fan) return fan.fan!;
+  if (runs.some(r => r.bg && computes(r))) return "a python/compute process sent to the background";
   return null;
 }
 

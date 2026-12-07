@@ -1,11 +1,16 @@
 {
   "submit_options": 1,
-  "about": "The options of sbatch, srun and salloc that take a value (value) and those whose value is optional (optional: a value only in the --option=value form, or joined to a short option), as their --help lists them (Slurm 25.11.8); from_man: the options whose man page shows another form than --help, or that only the man page lists, read the man page's way. Guard G3c reads a submission's options with these lists: an option in neither takes no value. partition_variable: the environment variable each command reads its partition from (man page, INPUT ENVIRONMENT VARIABLES). prefixes: the commands that run another command, with the options of theirs that take a value (their --help; time, command and exec are bash's, from help <name>).",
+  "about": "The options of sbatch, srun and salloc that take a value (value) and those whose value is optional (optional: a value only in the --option=value form, or joined to a short option), as their --help lists them (Slurm 25.11.8); from_man: the options whose man page shows another form than --help, or that only the man page lists, read the man page's way. Guard G3c reads a submission's options with these lists: an option in neither takes no value. partition_variable, account_variable: the environment variable each command reads its partition, its account from (man page, INPUT ENVIRONMENT VARIABLES). prefixes: the commands that run another command, with the options of theirs that take a value (their --help; time, command and exec are bash's, from help <name>).",
   "slurm_version": "25.11.8",
   "partition_variable": {
     "sbatch": "SBATCH_PARTITION",
     "srun": "SLURM_PARTITION",
     "salloc": "SALLOC_PARTITION"
+  },
+  "account_variable": {
+    "sbatch": "SBATCH_ACCOUNT",
+    "srun": "SLURM_ACCOUNT",
+    "salloc": "SALLOC_ACCOUNT"
   },
   "sbatch": {
     "value": [

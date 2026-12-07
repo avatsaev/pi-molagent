@@ -1,4 +1,4 @@
-// The checks of releases 2.0.0 to 2.0.2: A240 onward. Run from test/acceptance.mjs with its check and assert.
+// The checks of releases 2.0.0 to 2.0.3: A240 onward. Run from test/acceptance.mjs with its check and assert.
 // An agent folder with an earlier package's traces and no state.json is an update; links in agents/; the doctor's
 // text on setting values; no time a job asks for by default; the version and the CHANGELOG heading; the problem log's
 // move and its locks; a relative $MOLAGENT_FEEDBACK_DIR; one rule on loose files; no site names outside the
@@ -179,13 +179,13 @@ export async function run({ check, assert, PKG, MIRROR, loadConfig }) {
     writeFileSync(UP.statePath(a), JSON.stringify(st));
     const up = UP.atSessionStart({ pkgRoot: PKG, agentDir: a, env: cleanEnv() });
     const shown = ["index.html", "docs.html"].map(f => (read(join(PKG, "site", f)).match(/>v(\d+\.\d+\.\d+)</g) ?? []));
-    check("A244", "the version is 2.0.2 in package.json, package-lock.json and the site's pages; the CHANGELOG's newest heading is [2.0.2] with its date; its entries keep their ids under the heading [Unreleased], and an update shows the entries not seen yet", () => {
-      assert(pj.version === "2.0.2" && lock.version === "2.0.2" && lock.packages[""].version === "2.0.2", `package.json ${pj.version}, lock ${lock.version}`);
-      assert(heads[0] === "## [2.0.2] - 2026-12-07" && !changelog.includes("[Unreleased]"), `heading: ${heads[0]}`);
-      assert(shown.every(s => s.length && s.every(x => x === ">v2.0.2<")), `site: ${JSON.stringify(shown)}`);
+    check("A244", "the version is 2.0.3 in package.json, package-lock.json and the site's pages; the CHANGELOG's newest heading is [2.0.3] with its date; its entries keep their ids under the heading [Unreleased], and an update shows the entries not seen yet", () => {
+      assert(pj.version === "2.0.3" && lock.version === "2.0.3" && lock.packages[""].version === "2.0.3", `package.json ${pj.version}, lock ${lock.version}`);
+      assert(heads[0] === "## [2.0.3] - 2026-12-07" && !changelog.includes("[Unreleased]"), `heading: ${heads[0]}`);
+      assert(shown.every(s => s.length && s.every(x => x === ">v2.0.3<")), `site: ${JSON.stringify(shown)}`);
       assert(JSON.stringify(asUnreleased.map(e => e.id)) === JSON.stringify(entries.map(e => e.id)), "an id changed with the heading");
       assert(up.kind === "update" && up.text.includes("What is new in molagent (1 entry") && up.text.includes(entries[0].text.split("\n")[0]), `news: ${up.text}`);
-      return `2.0.2 in 4 places; ${entries.length} entries keep their ids; 1 unseen entry shown`;
+      return `2.0.3 in 4 places; ${entries.length} entries keep their ids; 1 unseen entry shown`;
     });
   }
 
@@ -417,6 +417,54 @@ export async function run({ check, assert, PKG, MIRROR, loadConfig }) {
       const blocked = pass.map(c => [c, guard(c)]).filter(([, v]) => v).map(([c, v]) => `${v.guard}: ${c.split("\n")[0]}`);
       assert(blocked.length === 0, blocked.join(" | "));
       return `${pass.length} commands, none blocked`;
+    });
+  }
+
+  // ─── A255: the guards judge the commands that run ───
+  {
+    const { evaluateGuards } = await mir("guards.mts");
+    const { judgeLoginCommand } = await mir("loginguard.mts");
+    const S = "/x/skills";
+    const slurm = (s = {}, c = {}) => ({ runner: { mode: "slurm", slurm: { account: "a1", ...s } }, cluster: c });
+    const C = {
+      g2:  { cfg: slurm(), probe: { skills: [{ skill: "gaussian-sp", status: "missing", missing: ["prog"] }], tools: [] }, preflightDone: true, preflightVerdict: "OK" },
+      g3:  { cfg: slurm(), probe: null, preflightDone: true, preflightVerdict: "FULL" },
+      g3b: { cfg: { runner: { mode: "slurm", slurm: {} }, cluster: { accounts: [{ name: "a1" }] } }, probe: null, preflightDone: true, preflightVerdict: "OK" },
+      g4:  { cfg: slurm(), probe: null, preflightDone: true, preflightVerdict: "OK" },
+    };
+    const cases = [
+      ["g2", "-", `ls ${S}/gaussian-sp/scripts/`], ["g2", "-", `grep -n route ${S}/gaussian-sp/scripts/sp.py`],
+      ["g2", "G2", `python3 ${S}/gaussian-sp/scripts/sp.py`], ["g2", "G2", `cd ${S}/gaussian-sp/scripts && python3 sp.py`],
+      ["g3", "-", "grep -n sbatch run.sh"], ["g3", "-", "man sbatch | head"], ["g3", "-", "cat job.sh | grep srun"],
+      ["g3", "-", "sbatch --help"], ["g3", "G3", "sbatch job.sh"], ["g3", "G3", "bash -c 'sbatch job.sh'"], ["g3", "G3", "srun -n 1 hostname"],
+      ["g3b", "-", "sbatch --account=a1 job.sh"], ["g3b", "-", "sbatch -A a1 job.sh"], ["g3b", "-", "SBATCH_ACCOUNT=a1 sbatch job.sh"],
+      ["g3b", "-", "sbatch <<EOF\n#!/bin/bash\n#SBATCH -A a1\nhostname\nEOF"], ["g3b", "G3b", "sbatch job.sh"],
+      ["g4", "-", `python3 ${S}/polymer-builder/scripts/build_polymer.py --help`],
+      ["g4", "-", `python3 ${S}/skill-feedback/scripts/skill_feedback.py add polymer-builder --problem "build_polymer.py stopped"`],
+      ["g4", "-", `cat > notes.md <<'EOF'\npython3 ${S}/polymer-builder/scripts/build_polymer.py m.mol2\nEOF`],
+      ["g4", "-", `python3 ${S}/dft-charges-v2/scripts/pick.py m.mol2 --head 1 --tail 2; bash ${S}/forcefield-opls/scripts/opls.sh status out`],
+      ["g4", "G4", `python3 ${S}/polymer-builder/scripts/build_polymer.py m.mol2 --n-monomers 3`],
+      ["g4", "G4", `S=${S}/forcefield-opls/scripts/opls.sh; bash $S plan m.mol2 out --head 1 --tail 9`],
+      ["g4", "G4", `bash <<'EOF'\npython3 ${S}/polymer-builder/scripts/build_polymer.py m.mol2 --head 1\nEOF`],
+      ["g4", "G4", `sbatch --wrap "python3 ${S}/polymer-builder/scripts/build_polymer.py m.mol2 --n-monomers 3"`],
+      ["g2", "G2", `cat > job.sh <<'EOF'\n#!/bin/bash\npython3 ${S}/gaussian-sp/scripts/sp.py\nEOF\nsbatch job.sh`],
+      ["g2", "G2", `conda run -n base python ${S}/gaussian-sp/scripts/sp.py`],
+      ["g3b", "-", "cat > job.sh <<'EOF'\n#!/bin/bash\n#SBATCH --account=a1\nsrun lmp -in in.lammps\nEOF\nsbatch job.sh"],
+    ];
+    const quiet = () => ({ freeMb: 8000, busyPython: 0 }), busy = () => ({ freeMb: 8000, busyPython: 2 });
+    const login = [
+      [quiet, "-", "grep -rn python src/ &"], [busy, "-", "cat x.py | grep python3"], [busy, "-", "sbatch --wrap 'python3 x.py'"],
+      [busy, "-", "srun python3 x.py"], [quiet, "G5", "python3 x.py &"], [quiet, "G5", "nohup python3 x.py > log 2>&1 &"],
+      [quiet, "G5", "(cd d && python3 x.py) &"], [quiet, "G5", "ls *.gz | xargs -P 4 gunzip"], [busy, "G5", "python3 -c 'print(1)'"],
+      [quiet, "G5", "python3 run.py 2>&1 | tee out.log &"], [quiet, "G5", "for i in 1 2; do python3 a.py $i; done &"],
+    ];
+    check("A255", "the guards judge only the commands that run: reading, listing or grepping a script, man and --help, sbatch with an account, a note or heredoc that names a script pass; a script run by a variable, bash -c, a heredoc fed to bash, after a cd, by conda run, sbatch --wrap or a job script is checked; G5 counts python only where it runs on the login node", () => {
+      const wrong = [
+        ...cases.map(([c, want, cmd]) => [want, evaluateGuards(cmd, C[c])?.guard ?? "-", cmd]),
+        ...login.map(([room, want, cmd]) => [want, judgeLoginCommand(cmd, slurm(), room).block ? "G5" : "-", cmd]),
+      ].filter(([want, got]) => want !== got).map(([want, got, cmd]) => `want ${want} got ${got}: ${cmd.split("\n")[0]}`);
+      assert(wrong.length === 0, wrong.join(" | "));
+      return `${cases.length + login.length} commands, each judged as intended`;
     });
   }
 

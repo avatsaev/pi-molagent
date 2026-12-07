@@ -47,9 +47,10 @@ export interface GuardVerdict {
 
 // ─── G2 — invoking a blocked skill ────────────────────────────────────────────
 
-function checkBlockedSkill(cmd: string, ctx: GuardContext): GuardVerdict | null {
+function checkBlockedSkill(runs: ShRun[], ctx: GuardContext): GuardVerdict | null {
   if (!ctx.probe) return null;
-  const name = scriptSkill(cmd, ctx.probe.skills.map(s => s.skill));
+  const names = ctx.probe.skills.map(s => s.skill);
+  const name = runs.map(r => runScript(r)).map(s => (s ? scriptSkill(s.path, names) : null)).find(Boolean);
   if (!name) return null;
 
   const skill = ctx.probe.skills.find(s => s.skill === name);
@@ -83,16 +84,17 @@ function checkBlockedSkill(cmd: string, ctx: GuardContext): GuardVerdict | null 
 
 // ─── G3 — submitting before the preflight has run ─────────────────────────────
 
-const SUBMIT_RE = /(^|[\s;|&(])(sbatch|srun)\b/;
+/** The sbatch, srun and salloc this command runs, but for their --help and --version and those inside an allocation. */
+const submissions = (runs: ShRun[]) => runs.filter(r => r.submit && !r.submit.info && !r.inJob);
 
 /** Does this command submit to a scheduler? Exported so the extension can run
  *  the preflight itself before G3 judges the verdict. */
-export function isSubmission(cmd: string): boolean {
-  return SUBMIT_RE.test(cmd);
+export function isSubmission(cmd: string, cwd?: string): boolean {
+  return submissions(shellRuns(cmd, cwd)).length > 0;
 }
 
-function checkPreflight(cmd: string, ctx: GuardContext): GuardVerdict | null {
-  if (!SUBMIT_RE.test(cmd)) return null;
+function checkPreflight(runs: ShRun[], ctx: GuardContext): GuardVerdict | null {
+  if (submissions(runs).length === 0) return null;
 
   // Nothing to check when there is no scheduler or no allocation command.
   const cluster = (ctx.cfg.cluster ?? {}) as any;
@@ -140,8 +142,9 @@ function checkPreflight(cmd: string, ctx: GuardContext): GuardVerdict | null {
 // clearly does, and the job will be rejected by the scheduler after the model
 // has already reported success. cluster.accounts is what distinguishes the two.
 
-function checkAccountRequired(cmd: string, ctx: GuardContext): GuardVerdict | null {
-  if (!SUBMIT_RE.test(cmd)) return null;
+function checkAccountRequired(runs: ShRun[], ctx: GuardContext): GuardVerdict | null {
+  const subs = submissions(runs);
+  if (subs.length === 0 || subs.every(r => r.submit!.account)) return null;
 
   const cluster = (ctx.cfg.cluster ?? {}) as any;
   if (cluster.scheduler === "none" || ctx.cfg.runner?.mode === "local") return null;
@@ -311,9 +314,56 @@ function shLex(src: string): ShTok[] {
 /** Where the reading is: the folder (null: not known), the folder the command starts in (a script read in another
  *  folder, after a cd, is named by its whole path), the partition variables set so far (null: set, not known), and
  *  the files written so far from a heredoc (path to text). A ( ) copies it; the files are shared. */
-interface ShState { cwd: string | null; start: string; oldpwd: string | null; dirs: (string | null)[]; vars: Record<string, string | null>; files: Map<string, string> }
-interface ShHow { piped: boolean; argsFromStdin?: boolean }
-const shCopy = (s: ShState): ShState => ({ cwd: s.cwd, start: s.start, oldpwd: s.oldpwd, dirs: [...s.dirs], vars: { ...s.vars }, files: s.files });
+interface ShState { cwd: string | null; start: string; oldpwd: string | null; dirs: (string | null)[]; vars: Record<string, string | null>; files: Map<string, string>;
+                   sv: Record<string, string | null>; runs: ShRun[]; bg: boolean; remote: boolean; inJob: boolean }
+interface ShHow { piped: boolean; argsFromStdin?: boolean; bg?: boolean; remote?: boolean; inJob?: boolean }
+const shCopy = (s: ShState): ShState => ({ cwd: s.cwd, start: s.start, oldpwd: s.oldpwd, dirs: [...s.dirs], vars: { ...s.vars }, files: s.files,
+                                           sv: { ...s.sv }, runs: s.runs, bg: s.bg, remote: s.remote, inJob: s.inJob });
+
+/**
+ * A command the text runs: its program (the last part of its path), its words with the variables set earlier in the
+ * text put in, its folder, whether it is sent to the background (&, nohup, setsid, a ( ) or bash -c sent there),
+ * whether it runs on a compute node (a job script, sbatch --wrap, the command srun runs), whether it runs inside an
+ * allocation (those, and the command salloc runs), what fans it out (xargs -P, GNU parallel), the index in argv of the
+ * script it runs (-1: none), and, for sbatch, srun and salloc, whether it only prints its help or version and whether
+ * it names an account.
+ */
+export interface ShRun { prog: string; argv: string[]; cwd: string | null; bg: boolean; remote: boolean; inJob: boolean; fan?: string;
+                         script: number; submit?: { info: boolean; account: boolean } }
+
+const expandVars = (text: string, st: ShState): string =>
+  text.replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}|\$([A-Za-z_][A-Za-z0-9_]*)/g, (m, a, b) => {
+    const name = a ?? b, v = name in st.sv ? st.sv[name] : process.env[name];
+    return typeof v === "string" ? v : m;
+  });
+const INTERPRETERS = /^(python[0-9.]*|bash|sh|dash|ksh|zsh|source|\.|perl|Rscript|node|julia)$/;
+/** Programs that run another program named among their words: conda run …, apptainer exec …, mpirun …. */
+const LAUNCHERS = /^(conda|mamba|micromamba|uv|pixi|poetry|apptainer|singularity|mpirun|mpiexec)$/;
+
+/** The script a command runs: the program itself, or an interpreter's first operand (none after a shell's -c). */
+function scriptIndex(prog: string, argv: string[], from = 0): number {
+  if (LAUNCHERS.test(prog) && from === 0) {
+    const j = argv.findIndex((a, i) => i > 0 && INTERPRETERS.test(a.split("/").pop() ?? ""));
+    return j < 0 ? 0 : scriptIndex(argv[j].split("/").pop()!, argv, j);
+  }
+  if (!INTERPRETERS.test(prog)) return from;
+  for (let j = from + 1; j < argv.length; j++) {
+    const a = argv[j];
+    if (SHELLS.has(prog) && /^-[A-Za-z]*c[A-Za-z]*$/.test(a)) return -1;
+    if (SHELLS.has(prog) && (a === "-o" || a === "+o" || a === "-O" || a === "+O")) { j++; continue; }
+    if (prog.startsWith("python") && (a === "-W" || a === "-X")) { j++; continue; }
+    if (!a.startsWith("-") && !a.startsWith("+")) return j;
+  }
+  return -1;
+}
+
+function pushRun(st: ShState, ws: ShWord[], cwd: string | null, how: ShHow, extra: Partial<ShRun> = {}): ShRun {
+  const argv = ws.map(x => (x.dyn ? expandVars(x.text, st) : x.text));
+  const prog = argv[0]?.split("/").pop() ?? "";
+  const r: ShRun = { prog, argv, cwd, bg: !!how.bg, remote: !!how.remote, inJob: !!how.inJob, script: scriptIndex(prog, argv), ...extra };
+  st.runs.push(r);
+  return r;
+}
 
 type OptTable = { value: Set<string>; optional: Set<string> };
 const optTable = (o: { value: string[]; optional: string[] }): OptTable => ({ value: new Set(o.value), optional: new Set(o.optional) });
@@ -321,7 +371,8 @@ const SUBMIT_TABLES = new Map<string, OptTable>([["sbatch", optTable(SUBMIT_OPTI
                                                    ["salloc", optTable(SUBMIT_OPTIONS.salloc)]]);
 const PREFIXES = new Map(Object.entries(SUBMIT_OPTIONS.prefixes).map(([k, v]) => [k, { ...v, t: optTable(v) }]));
 const PART_VARS = new Map<string, string>(Object.entries(SUBMIT_OPTIONS.partition_variable));
-const PART_VAR_NAMES = new Set(PART_VARS.values());
+const ACCT_VARS = new Map<string, string>(Object.entries(SUBMIT_OPTIONS.account_variable));
+const TRACKED_VARS = new Set([...PART_VARS.values(), ...ACCT_VARS.values()]);
 const RESERVED = new Set(["if", "then", "else", "elif", "fi", "do", "done", "while", "until", "!", "{", "}", "esac"]);
 const HEADERS = new Set(["for", "select", "case", "[["]);
 const SHELLS = new Set(["bash", "sh", "dash", "ksh", "zsh"]);
@@ -373,9 +424,9 @@ function readSmall(path: string): string | null {
   try { const s = statSync(path); return s.isFile() && s.size <= 1024 * 1024 ? readFileSync(path, "utf8") : null; } catch { return null; }
 }
 
-/** The partition of a job script's #SBATCH lines (the last one wins), read before its first command, as sbatch does. */
-function directivePartitions(text: string): string[] | null {
-  const got: { found: string[] | null } = { found: null };
+/** The value of an option in a job script's #SBATCH lines (the last one wins), read before its first command, as sbatch does. */
+function directiveValue(text: string, names: string[]): string | null {
+  const got: { found: string | null } = { found: null };
   for (const line of text.split("\n")) {
     const t = line.trim();
     if (!t) continue;
@@ -383,21 +434,32 @@ function directivePartitions(text: string): string[] | null {
     if (!/^#SBATCH(\s|$)/.test(t)) continue;
     const words = shLex(t.slice(7).replace(/\s#.*$/, "")).flatMap(x => (x.k === "w" ? [x.w] : []));
     readOpts(words, 0, SUBMIT_TABLES.get("sbatch")!, (name, value) => {
-      if ((name === "-p" || name === "--partition") && value !== null) got.found = partList(value);
+      if (names.includes(name) && value !== null) got.found = value;
     });
   }
   return got.found;
+}
+function directivePartitions(text: string): string[] | null {
+  const v = directiveValue(text, ["-p", "--partition"]);
+  return v === null ? null : partList(v);
 }
 
 /** Every command of a shell text, in order, with the folder and variables each one sees. */
 function shWalk(text: string, st: ShState, out: { name: string; where: string }[], depth: number): void {
   if (depth > 6) return;
-  const scopes: ShState[] = [];
-  let words: ShWord[] = [], redirs: ShRedir[] = [], before = "";
+  // a list ended by & runs in the background: every command since the list began (after ; or a newline, or the
+  // opening of a ( ), and a whole for, while, until, if, case or { } block ended by &
+  const scopes: { st: ShState; list: number }[] = [];
+  const blocks: number[] = [];
+  let words: ShWord[] = [], redirs: ShRedir[] = [], before = "", list = st.runs.length, closed: number | null = null;
   const flush = (after: string) => {
     if (words.length || redirs.length) {
+      const first = words[0] && !words[0].quoted ? words[0].text : "";
+      if (["for", "select", "while", "until", "if", "case", "{"].includes(first)) blocks.push(st.runs.length);
       const piped = before === "|" || before === "|&" || after === "|" || after === "|&" || after === "&";
-      shSimple(words, redirs, st, out, depth, { piped });
+      shSimple(words, redirs, st, out, depth, { piped, bg: st.bg || after === "&", remote: st.remote, inJob: st.inJob });
+      if (["done", "fi", "esac", "}"].includes(first)) closed = blocks.pop() ?? null;
+      else if (words.length) closed = null;
     }
     words = []; redirs = []; before = after;
   };
@@ -406,8 +468,10 @@ function shWalk(text: string, st: ShState, out: { name: string; where: string }[
     else if (t.k === "r") redirs.push(t.r);
     else {
       flush(t.v);
-      if (t.v === "(") { scopes.push(st); st = shCopy(st); }
-      else if (t.v === ")" && scopes.length) st = scopes.pop()!;
+      if (t.v === "&") { for (const r of st.runs.slice(closed ?? list)) r.bg = true; }
+      if (t.v === "(") { scopes.push({ st, list }); st = shCopy(st); list = st.runs.length; closed = null; }
+      else if (t.v === ")" && scopes.length) { const s = scopes.pop()!; st = s.st; list = s.list; closed = null; }
+      else if (t.v === ";" || t.v === "\n" || t.v === "&" || t.v === ";;") { list = st.runs.length; closed = null; }
     }
   }
   flush("");
@@ -424,13 +488,15 @@ function shSimple(words: ShWord[], redirs: ShRedir[], st: ShState, out: { name: 
   }
   if (k < words.length && !words[k].quoted && HEADERS.has(words[k].text)) return;
   // NAME=value words: for the command after them, or, with no command, for the rest of the text
-  const env: Record<string, string | null> = {};
+  const env: Record<string, string | null> = {}, sv: Record<string, string | null> = {};
   while (k < words.length && /^[A-Za-z_][A-Za-z0-9_]*\+?=/.test(words[k].raw)) {
     const w = words[k], name = w.raw.slice(0, w.raw.indexOf("=")).replace(/\+$/, "");
-    if (PART_VAR_NAMES.has(name)) env[name] = w.dyn ? null : w.text.slice(w.text.indexOf("=") + 1);
+    const value = w.text.slice(w.text.indexOf("=") + 1);
+    if (TRACKED_VARS.has(name)) env[name] = w.dyn ? null : value;
+    sv[name] = w.raw.includes("+=") ? null : w.dyn ? expandVars(value, st) : value;
     k++;
   }
-  if (k >= words.length) { if (!how.piped) Object.assign(st.vars, env); return; }
+  if (k >= words.length) { if (!how.piped) { Object.assign(st.vars, env); Object.assign(st.sv, sv); } return; }
   shCommand(words, k, redirs, st, { ...st.vars, ...env }, st.cwd, out, depth, how);
 }
 
@@ -438,11 +504,23 @@ function shCommand(words: ShWord[], k: number, redirs: ShRedir[], st: ShState, v
                    out: { name: string; where: string }[], depth: number, how: ShHow): void {
   for (let guard = 0; guard < 16 && k < words.length; guard++) {
     const w = words[k];
-    if (w.dyn) return;
-    const prog = w.text.split("/").pop() ?? "";
+    const progText = w.dyn ? expandVars(w.text, st) : w.text;
+    if (w.dyn && /[$`*?[]/.test(progText)) {   // a program not known here ($PYTHON): its first operand may be the script
+      const argv = words.slice(k).map(x => (x.dyn ? expandVars(x.text, st) : x.text));
+      pushRun(st, words.slice(k), cwd, how, { script: scriptIndex("python", argv) });
+      return;
+    }
+    const prog = progText.split("/").pop() ?? "";
+    if (prog === "setsid") {
+      how = { ...how, bg: true };
+      for (k++; k < words.length && words[k].text.startsWith("-"); k++);
+      continue;
+    }
     const pre = PREFIXES.get(prog);
     if (pre) {
+      const fan: { by: string | null } = { by: null };
       let j = readOpts(words, k + 1, pre.t, (name, value, known) => {
+        if (prog === "xargs" && (name === "-P" || name === "--max-procs") && value !== "1") fan.by = `xargs -P ${value ?? ""}`.trim();
         if (prog !== "env") return;
         if (name === "-i" || name === "--ignore-environment") vars = {};
         else if ((name === "-u" || name === "--unset") && value !== null) { vars = { ...vars }; delete vars[value]; }
@@ -453,33 +531,42 @@ function shCommand(words: ShWord[], k: number, redirs: ShRedir[], st: ShState, v
         if (words[j]?.text === "-") { vars = {}; j++; }
         for (; j < words.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[j].text); j++) {
           const t = words[j].text, name = t.slice(0, t.indexOf("="));
-          if (PART_VAR_NAMES.has(name)) vars = { ...vars, [name]: words[j].dyn ? null : t.slice(t.indexOf("=") + 1) };
+          if (TRACKED_VARS.has(name)) vars = { ...vars, [name]: words[j].dyn ? null : t.slice(t.indexOf("=") + 1) };
         }
       }
       j += pre.operands ?? 0;
       if (prog === "xargs") how = { ...how, argsFromStdin: true };
+      if (prog === "nohup") how = { ...how, bg: true };
+      if (fan.by) pushRun(st, words.slice(k), cwd, how, { fan: fan.by, script: -1 });
       k = j;
       continue;
     }
+    const run = pushRun(st, words.slice(k), cwd, how);
+    if (prog === "parallel") run.fan = "GNU parallel";
+    const inner = (): ShState => ({ ...shCopy(st), cwd, vars: { ...vars }, bg: !!how.bg, remote: !!how.remote, inJob: !!how.inJob });
     if (SHELLS.has(prog)) {
       for (let j = k + 1; j < words.length; j++) {
         const t = words[j].text;
         if (t === "-o" || t === "+o" || t === "-O" || t === "+O") { j++; continue; }
         if (/^-[A-Za-z]*c[A-Za-z]*$/.test(t)) {
-          if (words[j + 1]) shWalk(words[j + 1].text, { ...shCopy(st), cwd, vars: { ...vars } }, out, depth + 1);
+          if (words[j + 1]) shWalk(words[j + 1].text, inner(), out, depth + 1);
           return;
         }
         if (!t.startsWith("-") && !t.startsWith("+")) return;
       }
+      // no script named: the shell runs what is fed to it
+      const input = [...redirs].reverse().find(r => ["<<", "<<-", "<<<"].includes(r.op) && (!r.fd || r.fd === "0"));
+      const body = !input ? null : input.op === "<<<" ? (input.target?.text ?? null) : input.body;
+      if (body) shWalk(body, inner(), out, depth + 1);
       return;
     }
-    if (prog === "eval") { shWalk(words.slice(k + 1).map(x => x.text).join(" "), st, out, depth + 1); return; }
+    if (prog === "eval") { shWalk(words.slice(k + 1).map(x => x.text).join(" "), how.bg || how.remote ? inner() : st, out, depth + 1); return; }
     if (prog === "find") {
       for (let j = k + 1; j < words.length; j++) {
         if (!["-exec", "-execdir", "-ok", "-okdir"].includes(words[j].text)) continue;
         let e = j + 1;
         while (e < words.length && words[e].text !== ";" && words[e].text !== "+") e++;
-        shCommand(words.slice(j + 1, e), 0, [], st, { ...vars }, cwd, out, depth + 1, { piped: true, argsFromStdin: true });
+        shCommand(words.slice(j + 1, e), 0, [], st, { ...vars }, cwd, out, depth + 1, { piped: true, argsFromStdin: true, bg: how.bg, remote: how.remote, inJob: how.inJob });
         j = e;
       }
       return;
@@ -488,7 +575,7 @@ function shCommand(words: ShWord[], k: number, redirs: ShRedir[], st: ShState, v
     if (["export", "declare", "typeset", "local", "readonly"].includes(prog)) { if (!how.piped) shExport(prog, words.slice(k + 1), st); return; }
     if (prog === "unset") { if (!how.piped) for (const a of words.slice(k + 1)) delete st.vars[a.text]; return; }
     if (prog === "cat" || prog === "tee") { shWrites(prog, words.slice(k + 1), redirs, st, cwd); return; }
-    if (SUBMIT_TABLES.has(prog)) { shSubmit(prog, words.slice(k + 1), redirs, vars, cwd, st, out, how); return; }
+    if (SUBMIT_TABLES.has(prog)) { shSubmit(prog, words.slice(k + 1), redirs, vars, cwd, st, out, how, run, depth); return; }
     return;
   }
 }
@@ -499,11 +586,13 @@ function shCd(prog: string, args: ShWord[], st: ShState): void {
   while (k < args.length && /^-[LPe@]+$/.test(args[k].text)) k++;
   if (args[k]?.text === "--") k++;
   const a = args[k];
+  const text = a?.dyn ? expandVars(a.text, st) : a?.text;
   const to = !a ? (prog === "cd" ? process.env.HOME ?? null : null)
-           : a.dyn ? null : a.text === "-" ? st.oldpwd : shPath(a.text, st.cwd, a.raw);
+           : /[$`*?[]/.test(text!) && a.dyn ? null : text === "-" ? st.oldpwd : shPath(text!, st.cwd, a.dyn ? text : a.raw);
   if (prog === "pushd") st.dirs.push(st.cwd);
   st.oldpwd = st.cwd;
   st.cwd = to;
+  st.sv.PWD = to;
 }
 
 function shExport(prog: string, args: ShWord[], st: ShState): void {
@@ -511,7 +600,8 @@ function shExport(prog: string, args: ShWord[], st: ShState): void {
   for (const a of args) {
     if (/^[-+][A-Za-z]+$/.test(a.text)) { if (prog === "export" && /^-[A-Za-z]*n/.test(a.text)) unexport = true; continue; }
     const m = /^([A-Za-z_][A-Za-z0-9_]*)(\+?=)?/.exec(a.text);
-    if (!m || !PART_VAR_NAMES.has(m[1])) continue;
+    if (m?.[2] && !unexport) { const v = a.text.slice(a.text.indexOf("=") + 1); st.sv[m[1]] = m[2] === "+=" ? null : a.dyn ? expandVars(v, st) : v; }
+    if (!m || !TRACKED_VARS.has(m[1])) continue;
     if (unexport) delete st.vars[m[1]];
     else if (m[2]) st.vars[m[1]] = a.dyn ? null : a.text.slice(a.text.indexOf("=") + 1);
   }
@@ -537,13 +627,49 @@ function shWrites(prog: string, args: ShWord[], redirs: ShRedir[], st: ShState, 
   for (const t of targets) st.files.set(t.path, t.append ? (st.files.get(t.path) ?? readSmall(t.path) ?? "") + body : body);
 }
 
+/** The job script sbatch reads: the file named, else what is fed to it (a heredoc, a here-string, < file). */
+function jobScript(s: ShWord | undefined, redirs: ShRedir[], cwd: string | null, st: ShState, how: ShHow): { text: string | null; where: string } | null {
+  const named = (w: ShWord, path: string) => (cwd !== st.start && !isAbsolute(w.text) ? path : w.text);
+  if (s) {
+    const path = s.dyn ? null : shPath(s.text, cwd, s.raw);
+    if (!path) return null;
+    if (st.files.has(path)) return { text: st.files.get(path)!, where: `an #SBATCH line of ${named(s, path)}, as this command writes it` };
+    return { text: readSmall(path), where: `an #SBATCH line of ${named(s, path)}` };
+  }
+  if (how.argsFromStdin) return null;
+  const input = [...redirs].reverse().find(r => ["<<", "<<-", "<<<", "<"].includes(r.op) && (!r.fd || r.fd === "0"));
+  if (input?.op === "<") {
+    const path = !input.target || input.target.dyn ? null : shPath(input.target.text, cwd, input.target.raw);
+    if (!path) return null;
+    return { text: st.files.get(path) ?? readSmall(path), where: `an #SBATCH line of ${named(input.target!, path)}` };
+  }
+  if (input) return { text: input.op === "<<<" ? (input.target ? input.target.text + "\n" : null) : input.body,
+                      where: "an #SBATCH line of the heredoc fed to sbatch" };
+  return null;
+}
+
 function shSubmit(prog: string, args: ShWord[], redirs: ShRedir[], vars: Record<string, string | null>, cwd: string | null,
-                  st: ShState, out: { name: string; where: string }[], how: ShHow): void {
-  const got: { opt: string[] | "unknown" | null; wrap: boolean } = { opt: null, wrap: false };
+                  st: ShState, out: { name: string; where: string }[], how: ShHow, run: ShRun, depth: number): void {
+  const got: { opt: string[] | "unknown" | null; wrap: string | null; account: boolean; info: boolean } = { opt: null, wrap: null, account: false, info: false };
   const k = readOpts(args, 0, SUBMIT_TABLES.get(prog)!, (name, value, known) => {
     if (name === "-p" || name === "--partition") got.opt = known && value !== null && value !== "" ? partList(value) : "unknown";
-    else if (name === "--wrap") got.wrap = true;
+    else if (name === "--wrap") got.wrap = value ?? "";
+    else if (name === "-A" || name === "--account") got.account = value !== "";
+    else if (["-h", "--help", "--usage", "-V", "--version"].includes(name)) got.info = true;
   });
+  // the command srun or salloc runs, inside the allocation (srun's on a compute node)
+  run.script = prog === "sbatch" && args[k] && got.wrap === null ? k + 1 : -1;
+  if (prog !== "sbatch" && args[k] && !got.info) {
+    shCommand(args, k, [], st, { ...vars }, cwd, out, depth + 1, { piped: true, bg: how.bg, remote: how.remote || prog === "srun", inJob: true });
+  }
+  const script = prog === "sbatch" && got.wrap === null && !got.info ? jobScript(args[k], redirs, cwd, st, how) : null;
+  // what the job runs, on a compute node
+  const job = got.info ? null : got.wrap ?? script?.text ?? null;
+  if (job) shWalk(job, { ...shCopy(st), cwd, vars: {}, bg: false, remote: true, inJob: true }, [], depth + 1);
+  const av = ACCT_VARS.get(prog)!;
+  const account = got.account || (av in vars ? vars[av] !== "" : !!process.env[av]) ||
+                  (!!script?.text && directiveValue(script.text, ["-A", "--account"]) !== null);
+  run.submit = { info: got.info, account };
   if (got.opt === "unknown") return;
   if (got.opt) { for (const p of got.opt) out.push({ name: p, where: `the ${prog} option` }); return; }
   const vn = PART_VARS.get(prog)!;
@@ -552,43 +678,40 @@ function shSubmit(prog: string, args: ShWord[], redirs: ShRedir[], vars: Record<
     if (v === null) return;
     if (v !== "") { for (const p of partList(v)) out.push({ name: p, where: `${vn} in this command` }); return; }
   }
-  if (prog !== "sbatch" || got.wrap) return;
-  // the script: the file named, else what is fed to it (a heredoc, a here-string, < file)
-  let text: string | null = null, where = "";
-  const named = (w: ShWord, path: string) => (cwd !== st.start && !isAbsolute(w.text) ? path : w.text);
-  const s = args[k];
-  if (s) {
-    const path = s.dyn ? null : shPath(s.text, cwd, s.raw);
-    if (!path) return;
-    if (st.files.has(path)) { text = st.files.get(path)!; where = `an #SBATCH line of ${named(s, path)}, as this command writes it`; }
-    else { text = readSmall(path); where = `an #SBATCH line of ${named(s, path)}`; }
-  } else if (!how.argsFromStdin) {
-    const input = [...redirs].reverse().find(r => ["<<", "<<-", "<<<", "<"].includes(r.op) && (!r.fd || r.fd === "0"));
-    if (input?.op === "<") {
-      const path = !input.target || input.target.dyn ? null : shPath(input.target.text, cwd, input.target.raw);
-      if (!path) return;
-      text = st.files.get(path) ?? readSmall(path);
-      where = `an #SBATCH line of ${named(input.target!, path)}`;
-    } else if (input) {
-      text = input.op === "<<<" ? (input.target ? input.target.text + "\n" : null) : input.body;
-      where = "an #SBATCH line of the heredoc fed to sbatch";
-    }
-  }
-  const fp = text === null ? null : directivePartitions(text);
-  if (fp) for (const p of fp) out.push({ name: p, where });
+  const fp = script?.text ? directivePartitions(script.text) : null;
+  if (fp) for (const p of fp) out.push({ name: p, where: script!.where });
+}
+
+/** Read a command: the partitions its submissions name, with where each is named, and the commands it runs. */
+function readCommand(cmd: string, cwd?: string): { parts: { name: string; where: string }[]; runs: ShRun[] } {
+  const parts: { name: string; where: string }[] = [];
+  const start = resolve(cwd ?? process.cwd());
+  const st: ShState = { cwd: start, start, oldpwd: null, dirs: [], vars: {}, files: new Map(), sv: { PWD: start }, runs: [], bg: false, remote: false, inJob: false };
+  try { shWalk(cmd, st, parts, 0); }
+  catch { /* a text this reader cannot follow: what was read before it is kept */ }
+  return { parts, runs: st.runs };
 }
 
 /** Each partition a submission in this command names, with where it is named; cwd: the folder the command runs in. */
 export function submittedPartitions(cmd: string, cwd?: string): { name: string; where: string }[] {
-  const out: { name: string; where: string }[] = [];
-  const start = resolve(cwd ?? process.cwd());
-  try { shWalk(cmd, { cwd: start, start, oldpwd: null, dirs: [], vars: {}, files: new Map() }, out, 0); }
-  catch { /* a text this reader cannot follow: nothing is read from it */ }
-  return out;
+  return readCommand(cmd, cwd).parts;
+}
+
+/** Every command this text runs, in order (a heredoc being written, a quoted text and sbatch --wrap are not run here). */
+export function shellRuns(cmd: string, cwd?: string): ShRun[] {
+  return readCommand(cmd, cwd).runs;
+}
+
+/** The script a command runs, by its whole path where the folder is known, and the words after it. */
+function runScript(r: ShRun): { path: string; args: string[] } | null {
+  if (r.script < 0 || r.script >= r.argv.length) return null;
+  const t = r.argv[r.script];
+  const path = /^[^\s$`'"();|&<>]+$/.test(t) ? shPath(t, r.cwd) : null;
+  return { path: path ?? t, args: r.argv.slice(r.script + 1) };
 }
 
 function checkAvoidedPartition(cmd: string, ctx: GuardContext): GuardVerdict | null {
-  // a looser test than SUBMIT_RE: bash -c 'sbatch …' names sbatch after a quote
+  // a quick test first: bash -c 'sbatch …' names sbatch after a quote
   if (!/\b(sbatch|srun|salloc)\b/.test(cmd)) return null;
   const avoid = (ctx.cfg.runner?.slurm as any)?.avoid_partitions;
   if (!Array.isArray(avoid) || avoid.length === 0) return null;
@@ -636,24 +759,33 @@ const HEADTAIL_ASK =
   `are removed and never on WHICH, and the overlap check passes. Nothing ` +
   `downstream catches it.`;
 
-// A flag carries a value when something follows it that is not another flag.
-// The value may be bare (--head 182), quoted (--head "182"), joined
-// (--head=182) or a shell variable (--head "$HEAD"), which is how a caller that
-// set HEAD=182 earlier in the same script writes it. Matching digits alone
-// rejected that last spelling and blocked a command whose ids were already the
-// user's, which is the one thing this guard exists to protect.
-function carriesValue(cmd: string, flag: string): boolean {
-  return new RegExp(`${flag}[=\\s]+(?!-)\\S`).test(cmd);
+// A flag carries a value when a word that is not another flag follows it, or
+// after = : bare (--head 182), quoted (--head "182") or a shell variable
+// (--head "$HEAD"), which is how a caller that set HEAD=182 earlier writes it.
+function carriesValue(args: string[], flag: string): boolean {
+  return args.some((a, i) => a.startsWith(flag + "=") ? a.length > flag.length + 1
+                                                     : a === flag && i + 1 < args.length && !args[i + 1].startsWith("-"));
 }
 
-function checkPolymerHeadTail(cmd: string): GuardVerdict | null {
-  const head = carriesValue(cmd, "--head");
-  const tail = carriesValue(cmd, "--tail");
+function checkPolymerHeadTail(runs: ShRun[]): GuardVerdict | null {
+  for (const r of runs) {
+    const v = headTailOf(r);
+    if (v) return v;
+  }
+  return null;
+}
 
-  // Only when the script is being RUN. Naming it — ls, cat, grep — is not a
-  // polymer request, and blocking that costs a round trip and explains nothing.
-  if (/\bpython3?\b[^;|&]*\bbuild_polymer\.py/.test(cmd)) {
+// Only the run of the script, with its own options. Naming it (ls, cat, grep,
+// a note, a heredoc being written) is not a polymer request.
+function headTailOf(r: ShRun): GuardVerdict | null {
+  const s = runScript(r);
+  if (!s) return null;
+  const head = carriesValue(s.args, "--head");
+  const tail = carriesValue(s.args, "--tail");
+
+  if (/(^|\/)build_polymer\.py$/.test(s.path)) {
     if (head && tail) return null;
+    if (s.args.some(a => a === "-h" || a === "--help")) return null;
     const missing = [!head && "--head", !tail && "--tail"].filter(Boolean).join(" and ");
     return {
       guard: "G4",
@@ -666,8 +798,8 @@ function checkPolymerHeadTail(cmd: string): GuardVerdict | null {
   // not an error here — only a PARTIAL one is. A half-filled polymer request
   // means the remaining ids are about to be supplied from somewhere, and the
   // only permitted somewhere is the user.
-  if (/forcefield-opls\/scripts\//.test(cmd)) {
-    const nmon = carriesValue(cmd, "--n-monomers");
+  if (/forcefield-opls\/scripts\//.test(s.path)) {
+    const nmon = carriesValue(s.args, "--n-monomers");
     const given = [head, tail, nmon].filter(Boolean).length;
     if (given === 0 || given === 3) return null;
     const missing = [!head && "--head", !tail && "--tail", !nmon && "--n-monomers"]
@@ -695,11 +827,12 @@ function checkPolymerHeadTail(cmd: string): GuardVerdict | null {
  * Returns the first verdict, or null when the command is allowed.
  */
 export function evaluateGuards(cmd: string, ctx: GuardContext): GuardVerdict | null {
+  const runs = shellRuns(cmd, ctx.cwd);
   return (
-    checkPolymerHeadTail(cmd) ??   // most consequential, and silent — check first
-    checkBlockedSkill(cmd, ctx) ??
+    checkPolymerHeadTail(runs) ??   // most consequential, and silent — check first
+    checkBlockedSkill(runs, ctx) ??
     checkAvoidedPartition(cmd, ctx) ??
-    checkPreflight(cmd, ctx) ??
-    checkAccountRequired(cmd, ctx)
+    checkPreflight(runs, ctx) ??
+    checkAccountRequired(runs, ctx)
   );
 }
