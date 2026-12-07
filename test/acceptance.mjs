@@ -5026,7 +5026,7 @@ try { await (await import("./feedback/rulesoff.mjs")).run({ check, assert, PKG, 
   const envE = { ...process.env, MOLAGENT_FEEDBACK_DIR: "", MOLAGENT_SKILLS: "" }; delete envE.MOLAGENT_FEEDBACK_DIR; delete envE.MOLAGENT_SKILLS;
   UP7.atSessionStart({ pkgRoot: P7, agentDir: agE, env: envE });
   US7.makeMine(P7, agE, "alpha");
-  const fA = join(agE, "skills", "alpha", "SKILL.md");
+  const fA = join(agE, "skills", "alpha-local", "SKILL.md");
   writeFileSync(fA, readFileSync(fA, "utf8").replace("line two", "line two (mine)"));
   const hashes = ag => ({ tools: US7.hashFolder(join(ag, "molagent", "packs", "my-field", "zz-pack", "tools")), entry: US7.hashFolder(join(ag, "skills", "zz-prog")),
                           run: US7.hashFolder(join(ag, "skills", "zz-run")), cfg: readFileSync(join(ag, "molagent.json"), "utf8") });
@@ -5496,7 +5496,7 @@ try { await (await import("./feedback/rulesoff.mjs")).run({ check, assert, PKG, 
   rmSync(T20, { recursive: true, force: true });
 }
 
-// A240-A256 — the checks of releases 2.0.0 to 2.0.5 (test/release/check.mjs)
+// A240-A256 — the checks of releases 2.0.0 to 2.0.6 (test/release/check.mjs)
 try { await (await import("./release/check.mjs")).run({ check, assert, PKG, MIRROR, loadConfig }); } catch (e) { check("A240-A256", "the release checks ran", () => { throw e; }); }
 
 // ─── report ──────────────────────────────────────────────────────────────────

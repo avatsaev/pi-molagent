@@ -120,6 +120,29 @@ def agent_dir():
     return os.path.expanduser(os.environ.get("PI_CODING_AGENT_DIR") or "~/.pi/agent")
 
 
+LOCAL = "-local"
+
+
+def own_roots():
+    """The user's own places of fixes and checks, each with its FIXES.md and tests/*.mjs: each pack of the user
+    (<agent folder>/molagent/packs/<field>/<pack>/ with pack.json) and each local version of a shipped skill
+    (<agent folder>/skills/<name>-local/ with SKILL.md)."""
+    def read():
+        base = glob.escape(agent_dir())
+        packs = glob.glob(os.path.join(base, "molagent", "packs", "*", "*", "pack.json"))
+        local = glob.glob(os.path.join(base, "skills", "*" + LOCAL, "SKILL.md"))
+        return [os.path.dirname(p) for p in sorted(packs) + sorted(local)]
+    return cached(("own_roots", agent_dir()), read)
+
+
+def log_name(skill):
+    """The log folder of a skill: <skill>-local while the user's local version of it is in use
+    (<agent folder>/skills/<skill>-local/SKILL.md), else <skill>."""
+    if not skill.endswith(LOCAL) and os.path.isfile(os.path.join(agent_dir(), "skills", skill + LOCAL, "SKILL.md")):
+        return skill + LOCAL
+    return skill
+
+
 def new_log_dir():
     return os.path.join(agent_dir(), "molagent", "feedback")
 
@@ -508,17 +531,20 @@ def skill_exists(pkg, skill):
         ours = False
     if view and ours and os.path.isfile(os.path.join(view, skill, "SKILL.md")):
         return True
+    if skill.endswith(LOCAL) and os.path.isfile(os.path.join(agent_dir(), "skills", skill, "SKILL.md")):
+        return True
     return len(glob.glob(os.path.join(glob.escape(pkg), "packs", "*", "*", glob.escape(skill), "SKILL.md"))) == 1
 
 
 # ---------------- FIXES.md and sweep ----------------
 
 def fix_rows(pkg):
-    """Rows of <pkg>/FIXES.md as dicts."""
-    def read():
+    """Rows of <pkg>/FIXES.md, then of the FIXES.md of each of the user's own roots (own_roots), as dicts; a row of
+    an own root has own: that root."""
+    def read_file(folder, own):
         rows = []
         try:
-            with open(os.path.join(pkg, FIXES), encoding="utf-8") as fh:
+            with open(os.path.join(folder, FIXES), encoding="utf-8") as fh:
                 lines = fh.read().splitlines()
         except (OSError, UnicodeDecodeError):
             return rows
@@ -527,9 +553,19 @@ def fix_rows(pkg):
                 continue
             cells = [c.strip().replace("\\|", "|") for c in re.split(r"(?<!\\)\|", ln.strip().strip("|"))]
             if len(cells) >= 6:
-                rows.append({"fix": cells[0], "date": cells[1], "skill": cells[2],
-                             "ids": {i.strip() for i in cells[3].split(",") if i.strip()},
-                             "error": cells[4], "change": cells[5]})
+                row = {"fix": cells[0], "date": cells[1], "skill": cells[2],
+                       "ids": {i.strip() for i in cells[3].split(",") if i.strip()},
+                       "error": cells[4], "change": cells[5]}
+                if own:
+                    row["own"] = own
+                rows.append(row)
+        return rows
+
+    def read():
+        rows = read_file(pkg, None)
+        for root in own_roots():
+            if os.path.realpath(root) != os.path.realpath(pkg):
+                rows.extend(read_file(root, root))
         return rows
     return cached(("fixes", pkg), read)
 
@@ -548,7 +584,9 @@ def commit_exists(pkg, sha):
 def seen_with_fix(pkg, row, rec):
     """True when the problem was last seen on a package version that already held the row: in its FIXES.md,
     or in its skills/<skill>/fixes.md for the versions before FIXES.md. When the version is no commit of pkg:
-    True when the problem was last seen after the day of the row."""
+    True when the problem was last seen after the day of the row, as for every row of the user's own roots."""
+    if row.get("own"):
+        return rec.get("last", "")[:10] > row["date"]
     m = re.search(r"\+([0-9a-f]{4,40})$", rec.get("version", ""))
     if m and commit_exists(pkg, m.group(1)):
         for path in (FIXES, "skills/%s/fixes.md" % row["skill"]):
@@ -592,7 +630,8 @@ def sweep(pkg, recs, write=True):
         row = fix_for(pkg, rec)
         if row:
             rec["closed"], rec["fixed_by"] = "verified %s" % now(), row["fix"]
-            rec["proof"] = "fixed by %s in the installed package" % row["fix"]
+            rec["proof"] = ("fixed by %s in %s" % (row["fix"], row["own"]) if row.get("own")
+                            else "fixed by %s in the installed package" % row["fix"])
             if write:
                 write_record(rec, "done")
             out.append((rec, row))
@@ -790,6 +829,7 @@ def sharing_feedback():
 # ---------------- commands ----------------
 
 def cmd_add(a):
+    a.skill = log_name(a.skill)
     if not skill_exists(PKG, a.skill):
         raise Usage("no skill named %r in %s" % (a.skill, PKG))
     problem, fix = checked("problem", a.problem), checked("fix", a.fix)
@@ -914,18 +954,31 @@ def is_date(text):
 
 
 def checks_of(pkg, skill):
-    """{check id: description} of the check(...) lines of <pkg>/test/skills/<skill>/check.mjs, the first of
-    each id; None when pkg has no test/skills."""
+    """{check id: description} of the check(...) lines of <pkg>/test/skills/<skill>/check.mjs, then of the checks
+    <skill>-<n> in tests/*.mjs of the user's own roots (own_roots), the first of each id; None when pkg has no
+    test/skills and no own root has such a check."""
     def read():
-        if not os.path.isdir(os.path.join(pkg, "test", "skills")):
-            return None
-        found = {}
-        try:
-            with open(os.path.join(pkg, "test", "skills", skill, "check.mjs"), encoding="utf-8") as fh:
-                for m in CHECK_CALL.finditer(fh.read()):
-                    found.setdefault(m.group(2), m.group(4))
-        except (OSError, UnicodeDecodeError):
-            pass
+        found = None
+        if os.path.isdir(os.path.join(pkg, "test", "skills")):
+            found = {}
+            try:
+                with open(os.path.join(pkg, "test", "skills", skill, "check.mjs"), encoding="utf-8") as fh:
+                    for m in CHECK_CALL.finditer(fh.read()):
+                        found.setdefault(m.group(2), m.group(4))
+            except (OSError, UnicodeDecodeError):
+                pass
+        own = re.compile(r"^%s-\d+$" % re.escape(skill))
+        for root in own_roots():
+            for path in sorted(glob.glob(os.path.join(glob.escape(root), "tests", "*.mjs"))):
+                try:
+                    with open(path, encoding="utf-8") as fh:
+                        text = fh.read()
+                except (OSError, UnicodeDecodeError):
+                    continue
+                for m in CHECK_CALL.finditer(text):
+                    if own.match(m.group(2)):
+                        found = {} if found is None else found
+                        found.setdefault(m.group(2), m.group(4))
         return found
     return cached(("checks", pkg, skill), read)
 
@@ -1426,6 +1479,12 @@ def cmd_move(a):
 def cmd_fixed(a):
     if not skill_exists(a.package, a.skill):
         raise Usage("no skill named %r in %s" % (a.skill, a.package))
+    own = None
+    if a.own:
+        own = os.path.realpath(os.path.expanduser(a.own))
+        if own not in {os.path.realpath(r) for r in own_roots()}:
+            raise Usage("--own %s is neither a pack of yours (<agent folder>/molagent/packs/<field>/<pack>/ with pack.json) "
+                        "nor a local version (<agent folder>/skills/<name>-local/ with SKILL.md)" % a.own)
     ids = [i.strip() for i in (a.ids or "").split(",") if i.strip()]
     if not ids:
         raise Usage("--ids is required: log each problem the change fixes with add first")
@@ -1434,7 +1493,7 @@ def cmd_fixed(a):
     if unknown:
         raise Usage("no logged problem of %s with id %s: log it with add first" % (a.skill, ", ".join(unknown)))
     change, error = checked("change", a.change), checked("error", a.error)
-    path = os.path.join(a.package, FIXES)
+    path = os.path.join(own or a.package, FIXES)
     taken = {row["fix"] for row in fix_rows(a.package)}
     fid = None
     while not fid or fid in taken:
@@ -1451,6 +1510,7 @@ def cmd_fixed(a):
 
 
 def cmd_worked(a):
+    a.skill = log_name(a.skill)
     if not skill_exists(PKG, a.skill):
         raise Usage("no skill named %r in %s" % (a.skill, PKG))
     comment = checked("comment", a.comment)
@@ -1468,6 +1528,7 @@ def cmd_worked(a):
 
 
 def cmd_run(a):
+    a.skill = log_name(a.skill)
     if not skill_exists(PKG, a.skill):
         raise Usage("no skill named %r in %s" % (a.skill, PKG))
     if not SCRIPT_NAME.match(a.script or ""):
@@ -1607,6 +1668,7 @@ def main():
     p.add_argument("--ids", default="", help="ids of the logged problems it fixes, comma-separated (required)")
     p.add_argument("--error", default="", help="error text the fix removes")
     p.add_argument("--package", default=PKG, help="package copy that holds the change")
+    p.add_argument("--own", default="", help="a pack of yours or a local version (<name>-local): its FIXES.md gets the row")
     p = sub.add_parser("worked", allow_abbrev=False, help="the user's yes: the skill did what was needed")
     p.add_argument("skill")
     p.add_argument("--comment", default="", help="the user's comment, one line")

@@ -23,7 +23,7 @@ export async function run(c) {
     for (const k of ["yaml", "nodesc", "control"]) {
       const a = ag(`broken-${k}`);
       sh("node", [join(PKG, "lib", "user_skills.mjs"), "mine", "alpha", "--agent", a, "--pkg", P]);
-      const f = join(a, "skills", "alpha", "SKILL.md");
+      const f = join(a, "skills", "alpha-local", "SKILL.md");
       const d = /^description: .*$/m.exec(read(f))[0];
       // every case requires vmd, so readiness tells which requires line is read
       edit(f, d, k === "yaml" ? "description: Wrap atoms. Note: my own version.\nmetadata:\n  requires: vmd"
@@ -34,7 +34,7 @@ export async function run(c) {
       assert(piParser === true, "pi's parseFrontmatter could not be imported from @earendil-works/pi-coding-agent");
       const L = [];
       for (const [k, a] of Object.entries(cases)) {
-        const own = join(a, "skills", "alpha");
+        const own = join(a, "skills", "alpha-local");
         const { own: counted, broken } = SV.checkOwnVersions(a, ["alpha"]);
         const scan = SV.scanSkills(P, a).skills.find(s => s.name === "alpha");
         const view = join(T, "fix", `broken-${k}`, "view"); SV.buildView(view, P, a);
@@ -222,11 +222,11 @@ export async function run(c) {
     const before = JSON.stringify(readdirSync(src).sort());
     const r = sh("node", [join(PKG, "lib", "user_skills.mjs"), "mine", "linked", "--agent", a, "--pkg", Q]);
     check("A137", "make it mine of a shipped skill folder that is itself a link: the own version is a real folder with its content, the recorded hash is the hash of that content, nothing is written into the package (the link's target)", () => {
-      const own = join(a, "skills", "linked");
+      const own = join(a, "skills", "linked-local");
       assert(r.code === 0 && r.out.includes("STATE=MINE"), `mine: ${r.code} ${r.out}${r.err}`);
       assert(!lstatSync(own).isSymbolicLink(), "a link was copied as a link");
       const h = US.hashFolder(src);
-      assert(US.hashFolder(own) === h && JSON.parse(read(join(own, ".molagent-base.json"))).hash === h, "hashes");
+      assert(US.ownHash(own, "linked") === h && JSON.parse(read(join(own, ".molagent-base.json"))).hash === h, "hashes");
       assert(JSON.stringify(readdirSync(src).sort()) === before && !existsSync(join(src, ".molagent-base.json")), `the package's folder: ${readdirSync(src)}`);
       return `own version a real folder, hash ${h.slice(0, 19)}…`;
     });
@@ -241,7 +241,7 @@ export async function run(c) {
     const mine = sh("node", [join(PKG, "lib", "user_skills.mjs"), "mine", "skill-feedback", "--agent", a, "--pkg", P]);
     // the own version's script knows no --package and no --lock-wait (argparse: exit 2), and logs each call
     const calls = join(a, "own-script-calls.log");
-    write(join(a, "skills", "skill-feedback", "scripts", "skill_feedback.py"),
+    write(join(a, "skills", "skill-feedback-local", "scripts", "skill_feedback.py"),
           `import argparse, sys\nopen(${JSON.stringify(calls)}, "a").write(" ".join(sys.argv[1:]) + "\\n")\n` +
           `p = argparse.ArgumentParser()\ns = p.add_subparsers(dest="cmd")\ns.add_parser("sweep")\np.parse_args()\nprint("STATE=SWEPT")\n`);
     oldState(a);                                    // as if the last session saw another commit
@@ -266,7 +266,7 @@ export async function run(c) {
     check("A193", "every call molagent itself makes to skill_feedback.py (the sweep at the session start, history, move, and worked, add and seen of the question after a skill's work) runs the shipped script, never the user's own version of skill-feedback (here one whose script lacks their options and logs each call): the problem the update fixed is closed, the answers are kept, the own version's script is never called", () => {
       assert(!err, `session start: ${err?.stack}`);
       assert(s0.kind === "first" && id && fixed.code === 0 && mine.code === 0, `setup: ${s0.kind} ${id} ${fixed.out}${fixed.err} ${mine.out}${mine.err}`);
-      assert(own?.own === "based" && own.dir === join(a, "skills", "skill-feedback"), `the own version does not count: ${JSON.stringify(own)}`);
+      assert(own?.own === "based" && own.dir === join(a, "skills", "skill-feedback-local"), `the own version does not count: ${JSON.stringify(own)}`);
       assert(!called, `the own version's script was called: ${called}`);
       assert(up.kind === "update" && st.sweep?.state === "SWEPT" && st.sweep.due === false && st.sweep.closed === 1 && done,
              `update ${up?.kind}: ${JSON.stringify(st?.sweep)} done=${done} ${up?.text}`);

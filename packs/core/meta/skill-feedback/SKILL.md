@@ -11,14 +11,14 @@ Writes and reads the user's problem log in `<agent folder>/molagent/feedback/<sk
 
 | input | from | default |
 |---|---|---|
-| `<skill>`: the skill that had the problem | run | — |
+| `<skill>`: the skill that had the problem; while the user's local version `<agent folder>/skills/<name>-local/` is in use, `add`, `worked` and `run` of `<name>` write to `<name>-local` | run | — |
 | `<type>`, `<found>`, `<problem>`, `<fix>`, `<command>`, `<error>`, `<model>`: see Options | run | — |
 | `<export_file>`: file to write for the developers | user | — |
 | log folder | default | `$MOLAGENT_FEEDBACK_DIR` when set, an absolute path (a relative one is refused), else `<agent folder>/molagent/feedback`, the agent folder being `$PI_CODING_AGENT_DIR`, else `~/.pi/agent`; `<agent folder>/skill-feedback` while the log is still there (`move` moves it once, not while `$MOLAGENT_FEEDBACK_DIR` is set) |
 
 ## Steps
 
-1. Each time this skill is used, first close the problems the installed package has fixed. A problem is closed as `verified` when a row of the package's `FIXES.md` names its id or its error and the problem was last seen on a version without that row; its file moves to `done/` with the proof `fixed by <fix> in the installed package`. `summary` does the same.
+1. Each time this skill is used, first close the problems the installed package has fixed. A problem is closed as `verified` when a row of the package's `FIXES.md`, or of the `FIXES.md` of a pack of the user's (`<agent folder>/molagent/packs/<field>/<pack>/`) or a local version (`<agent folder>/skills/<name>-local/`), names its id or its error and the problem was last seen on a version without that row (for an own row: on an earlier day); its file moves to `done/` with the proof `fixed by <fix> in the installed package` (an own row: `in <folder>`). `summary` does the same.
 
    ```bash
    python3 $MOLAGENT_SKILLS/skill-feedback/scripts/skill_feedback.py sweep
@@ -55,7 +55,7 @@ Writes and reads the user's problem log in `<agent folder>/molagent/feedback/<sk
    python3 $MOLAGENT_SKILLS/skill-feedback/scripts/skill_feedback.py import <export_file>
    ```
 
-9. Close a problem by hand, with one sentence of proof, and its file moves to `done/`: `--reason not-a-problem` when the skill works as it should, with why; `--reason duplicate` when another record holds the same problem, with the other record's id. An open problem the user reports working: when a delivered change fixed it, the developers record that change with `fixed` (skill-standard), and `sweep` closes it after the update; otherwise close it `not-a-problem`, with what the user saw.
+9. Close a problem by hand, with one sentence of proof, and its file moves to `done/`: `--reason not-a-problem` when the skill works as it should, with why; `--reason duplicate` when another record holds the same problem, with the other record's id. An open problem the user reports working: when a delivered change fixed it, the developers record that change with `fixed` (skill-standard; a change of the user's own pack or local version: `fixed --own <folder>`), and `sweep` closes it after the update; otherwise close it `not-a-problem`, with what the user saw.
 
    ```bash
    python3 $MOLAGENT_SKILLS/skill-feedback/scripts/skill_feedback.py close <id> --reason <reason> --proof "<proof>"
@@ -126,7 +126,7 @@ Writes and reads the user's problem log in `<agent folder>/molagent/feedback/<sk
 | `--out`, `--all` | —, off | `export`: the file it writes; with `--all` it also writes the closed problems |
 | `--lock-wait` | 120 | `sweep`, `run`, `move`: seconds to wait for the log's lock (`move`: the locks of both folders together) before `ERROR: another command has held …` (the session start waits 3) |
 | `--package` | the installed package | `sweep`, `summary`, `migrate`, `check`, `close`: package whose skills, checks, commits and `FIXES.md` are read · `fixed`: package copy that holds the change |
-| `--ids`, `--error`, `--change` | — | `fixed` (developers): ids of the logged problems the change fixes (required, each a logged problem of that skill), the error text it removes, one sentence of at most 400 characters on what changed |
+| `--ids`, `--error`, `--change`, `--own` | — | `fixed` (developers): ids of the logged problems the change fixes (required, each a logged problem of that skill), the error text it removes, one sentence of at most 400 characters on what changed; `--own`: a pack of the user's or a local version, whose `FIXES.md` gets the row in place of the package's |
 
 ## Outputs
 
@@ -140,7 +140,7 @@ Writes and reads the user's problem log in `<agent folder>/molagent/feedback/<sk
 | `<agent folder>/molagent/feedback/<skill>/INDEX.md`, `<agent folder>/molagent/feedback/INDEX.md` | the open problems of the skill, or of every skill, and one line with the count in `done/`, or in the `done/` folders; written by the script |
 | `<agent folder>/molagent/feedback.lock` | held by each command while it runs, and by a hand edit of a record: `flock <agent folder>/molagent/feedback.lock <edit_command>`; remove it only while no command runs; when it cannot be opened or the log cannot be written, `check` without `--repair`, `export`, `summary`, `sweep` and `fixed` run without it and write nothing to the log |
 | `<export_file>` | the open problems, for the developers |
-| `$MOLAGENT_PKG_ROOT/FIXES.md` | the fixes shipped with the package, one row each: fix, date, skill, problem ids, error removed, change; read by `sweep` (step 1); `fixed` writes the user name in each id as its short hash, as `export` does, and `sweep` matches an id in either form |
+| `$MOLAGENT_PKG_ROOT/FIXES.md`, and `FIXES.md` and `tests/*.mjs` of each own pack and local version | the fixes shipped with the package, and the user's own, one row each: fix, date, skill, problem ids, error removed, change; read by `sweep` (step 1), the checks `<skill>-<n>` read by `check`; `fixed` writes the user name in each id as its short hash, as `export` does, and `sweep` matches an id in either form |
 
 ## Limits
 

@@ -1,5 +1,19 @@
 # Changelog
 
+## [2.0.6] - 2026-12-07
+
+### Changed
+
+- **Your version of a shipped skill is `<name>-local`.** Make it mine makes `<agent folder>/skills/<name>-local/`,
+  which pi uses in place of `<name>`; `node $MOLAGENT_PKG_ROOT/lib/user_skills.mjs use <name> package` and
+  `use <name> local` switch (`ours` and `mine` still work). Its log starts empty; the problems it fixes are closed in
+  `<name>`'s log, pointing to its own `FIXES.md`. Own versions named `<name>` keep working.
+
+### Fixed
+
+- **Fixes of your own packs and local versions close their problems.** skill-feedback reads their `FIXES.md` and
+  `tests/*.mjs`; `fixed --own <folder>` writes a row there.
+
 ## [2.0.5] - 2026-12-07
 
 ### Changed

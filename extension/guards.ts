@@ -867,7 +867,7 @@ function packageVerdict(what: string, path: string, pkg: string): GuardVerdict {
     reason: `${what} inside the package folder, which the next package update resets: the change would be lost.\n\n` +
       (skill
         ? `To change ${skill}: node $MOLAGENT_PKG_ROOT/lib/user_skills.mjs mine ${skill} copies it to ` +
-          `<agent folder>/skills/${skill}/, which pi uses after /reload; make the change there.`
+          `<agent folder>/skills/${skill}-local/, which pi uses in place of ${skill} after /reload; make the change there.`
         : "This file changes only with a package release: tell the user what you would change."),
   };
 }

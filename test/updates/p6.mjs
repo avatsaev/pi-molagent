@@ -92,7 +92,7 @@ export async function run({ check, assert, PKG, renderDoctorReport = null }) {
   {
     const a = ag("mine");
     const r1 = mine(a, "alpha");
-    const own = join(a, "skills", "alpha");
+    const own = join(a, "skills", "alpha-local");
     const b = (() => { try { return JSON.parse(read(join(own, ".molagent-base.json"))); } catch { return null; } })();
     const r2 = mine(a, "alpha");
     const r3 = mine(a, "no-such-skill");
@@ -100,17 +100,18 @@ export async function run({ check, assert, PKG, renderDoctorReport = null }) {
     const from = join(T, "mine-from", "beta"); cpSync(betaDir, from, { recursive: true }); write(join(from, "SKILL.md"), read(join(betaDir, "SKILL.md")) + "\nchanged\n");
     const a2 = ag("mine-from");
     const r5 = mine(a2, "beta", "--from", from);
-    const b5 = JSON.parse(read(join(a2, "skills", "beta", ".molagent-base.json")));
-    check("A121", "make it mine: the shipped folder copied to <agent>/skills/<name>/ with .molagent-base.json {base, name, package {version, commit}, shipped, hash, date}; again: ALREADY_MINE exit 4; an unknown name: NO_SKILL exit 3; --from: that folder's files on the shipped base", () => {
+    const b5 = JSON.parse(read(join(a2, "skills", "beta-local", ".molagent-base.json")));
+    check("A121", "make it mine: the shipped folder copied to <agent>/skills/<name>-local/ (its SKILL.md named <name>-local) with .molagent-base.json {base, name, package {version, commit}, shipped, hash, date}; again: ALREADY_MINE exit 4; an unknown name: NO_SKILL exit 3; --from: that folder's files on the shipped base", () => {
       assert(r1.code === 0 && /^STATE=MINE NAME=alpha DIR=\S+ HASH=sha256:/m.test(r1.out), `mine: ${r1.code} ${r1.out}${r1.err}`);
-      assert(US.hashFolder(own) === US.hashFolder(alphaDir) && !existsSync(join(a, "molagent", "bases")), "own differs from the shipped folder, or a bases folder was made");
+      assert(US.ownHash(own, "alpha") === US.hashFolder(alphaDir) && US.hashFolder(own) !== US.hashFolder(alphaDir) && !existsSync(join(a, "molagent", "bases")), "own differs from the shipped folder, or a bases folder was made");
+      assert(/^name: alpha-local$/m.test(read(join(own, "SKILL.md"))) && !existsSync(join(a, "skills", "alpha")), "SKILL.md not named alpha-local, or a folder skills/alpha made");
       assert(b && b.base === 1 && b.name === "alpha" && b.package?.version === "1.4.0" && b.package?.commit === A &&
              b.shipped === "packs/building-analysis/structures/alpha" && b.hash === US.hashFolder(alphaDir) && /^\d{4}-\d\d-\d\d$/.test(b.date) &&
              Object.keys(b).sort().join(",") === "base,date,hash,name,package,shipped", `base file ${JSON.stringify(b)}`);
       assert(r2.code === 4 && r2.out.includes("STATE=ALREADY_MINE NAME=alpha") && r2.out.includes("BASE=recorded"), `again: ${r2.code} ${r2.out}`);
       assert(r3.code === 3 && r3.out.includes("STATE=NO_SKILL NAME=no-such-skill"), `unknown: ${r3.code} ${r3.out}`);
-      assert(r4.code === 0 && existsSync(join(a, "skills", "beta", ".molagent-base.json")), `--agent: ${r4.code} ${r4.out}${r4.err}`);
-      assert(r5.code === 0 && US.hashFolder(join(a2, "skills", "beta")) === US.hashFolder(from) && b5.hash === US.hashFolder(betaDir), `--from: ${r5.out}${r5.err}`);
+      assert(r4.code === 0 && existsSync(join(a, "skills", "beta-local", ".molagent-base.json")), `--agent: ${r4.code} ${r4.out}${r4.err}`);
+      assert(r5.code === 0 && US.ownHash(join(a2, "skills", "beta-local"), "beta") === US.hashFolder(from) && b5.hash === US.hashFolder(betaDir), `--from: ${r5.out}${r5.err}`);
       return "made, refused twice, made with --agent and with --from";
     });
   }
@@ -119,7 +120,7 @@ export async function run({ check, assert, PKG, renderDoctorReport = null }) {
   {
     const a = ag("scan");
     mine(a, "alpha");
-    const own = join(a, "skills", "alpha");
+    const own = join(a, "skills", "alpha-local");
     edit(join(own, "SKILL.md"), "description: A test skill. Use when testing.", "description: A test skill. Use when testing.\nmetadata:\n  requires: vmd");
     cpSync(betaDir, join(a, "skills", "beta"), { recursive: true });          // a hand copy: unknown base
     write(join(a, "skills", "gamma", "SKILL.md"), "---\nname: gamma\n---\n");  // a skill of the user's own
@@ -136,7 +137,8 @@ export async function run({ check, assert, PKG, renderDoctorReport = null }) {
       assert(be.dir === join(a, "skills", "beta") && be.own === "unknown", `beta ${JSON.stringify(be)}`);
       assert(!scan.some(s => s.name === "gamma") && scan.length === plain.length, `names ${scan.map(s => s.name)}`);
       assert(plain.find(s => s.name === "alpha").dir === alphaDir && !("own" in plain.find(s => s.name === "alpha")), "without agent the shipped folder");
-      assert(readlinkSync(join(view, "alpha")) === own && readlinkSync(join(view0, "alpha")) === alphaDir, "view links");
+      assert(readlinkSync(join(view, "alpha")) === own && readlinkSync(join(view, "alpha-local")) === own && al.local === "alpha-local" &&
+             readlinkSync(join(view0, "alpha")) === alphaDir && !existsSync(join(view0, "alpha-local")), "view links");
       assert(withOwn.state === "blocked" && withOwn.waiting_for.join() === "vmd" && without.state === "ready", `ready: ${JSON.stringify(withOwn)} / ${JSON.stringify(without)}`);
       const st = status.skills.find(s => s.name === "alpha");
       assert(st.state === "blocked" && st.waiting_for.join() === "vmd", `status ${JSON.stringify(st)}`);
@@ -152,9 +154,9 @@ export async function run({ check, assert, PKG, renderDoctorReport = null }) {
     UP.atSessionStart({ pkgRoot: P, agentDir: a, env: cleanEnv({}) });
     if (c === "unknown") { cpSync(alphaDir, join(a, "skills", "alpha"), { recursive: true }); edit(join(a, "skills", "alpha", "SKILL.md"), "line 12 five", "line 12 five (hand)"); continue; }
     mine(a, "alpha");
-    const f = join(a, "skills", "alpha", "SKILL.md");
+    const f = join(a, "skills", "alpha-local", "SKILL.md");
     if (c === "edited" || c === "switch") edit(f, "line 12 five", "line 12 five (mine)");
-    if (c === "equal") { edit(f, "line 9 two", "line 9 TWO (B)"); write(join(a, "skills", "alpha", "references", "new.md"), "# new in B\n"); }
+    if (c === "equal") { edit(f, "line 9 two", "line 9 TWO (B)"); write(join(a, "skills", "alpha-local", "references", "new.md"), "# new in B\n"); }
     if (c === "pinned") US.useVersion(P, a, "alpha", "mine");         // unedited, kept by the user's choice
     if (c === "stuck") write(join(a, "molagent", "backups"), "a file where the backups folder goes\n");
   }
@@ -217,7 +219,7 @@ export async function run({ check, assert, PKG, renderDoctorReport = null }) {
 
   // ─── A125-A126: own versions after the update, and the user's switch ────
   {
-    const own = c => join(cases[c], "skills", "alpha");
+    const own = c => join(cases[c], "skills", c === "unknown" ? "alpha" : "alpha-local");   // unknown: a hand copy under the shipped name
     const before = Object.fromEntries(Object.keys(cases).map(c => [c, US.hashFolder(own(c))]));
     const states = Object.fromEntries(Object.keys(cases).map(c => [c, US.ownStates(P, cases[c]).find(s => s.name === "alpha")?.state]));
     const ups = Object.fromEntries(Object.keys(cases).map(c => [c, UP.atSessionStart({ pkgRoot: P, agentDir: cases[c], env: cleanEnv({}) })]));
@@ -263,7 +265,7 @@ export async function run({ check, assert, PKG, renderDoctorReport = null }) {
       return "moved from /dev/shm: same hash, the link kept, the source gone";
     });
     const use = (which, a = cases.switch) => sh("node", [join(P, "lib", "user_skills.mjs"), "use", "alpha", which], { env: cleanEnv({ PI_CODING_AGENT_DIR: a }) });
-    const aside = join(cases.switch, "molagent", "your-versions", "alpha");
+    const aside = join(cases.switch, "molagent", "your-versions", "alpha-local");
     const steps = [];
     const look = what => steps.push({ what, used: used("switch"), mine: existsSync(own("switch")), aside: existsSync(aside),
                                      newer: UP.newerShipped(P, cases.switch).length });
@@ -274,7 +276,7 @@ export async function run({ check, assert, PKG, renderDoctorReport = null }) {
     const o3 = use("ours"); look("ours 2");
     mine(cases.switch, "alpha"); edit(join(own("switch"), "SKILL.md"), "line 8 one", "line 8 one (second)");
     const o4 = use("ours"); look("a second version, ours");
-    const olderBackups = readdirSync(join(cases.switch, "molagent", "backups", "your-versions")).filter(n => n.startsWith("alpha."));
+    const olderBackups = readdirSync(join(cases.switch, "molagent", "backups", "your-versions")).filter(n => n.startsWith("alpha-local."));
     const none = use("mine", ag("switch-none")), noSkill = sh("node", [join(P, "lib", "user_skills.mjs"), "use", "nope", "ours"], { env: cleanEnv({ PI_CODING_AGENT_DIR: cases.switch }) });
     check("A126", "the user's switch, both ways and again: use <name> ours sets the own version aside in molagent/your-versions/<name> (pi uses the shipped one); use <name> mine brings it back and stops the newer-package note; twice the same is harmless; a second version set aside sends the first to the backups; nothing to bring back: NONE; no shipped skill: NO_SKILL", () => {
       const want = [["ours", alphaDir, false, true, 0], ["ours again", alphaDir, false, true, 0], ["mine", own("switch"), true, false, 0],
@@ -395,7 +397,7 @@ export async function run({ check, assert, PKG, renderDoctorReport = null }) {
     writeFileSync(join(a, "molagent.json"), '{"runner": {"old_mode": "local"}}\n');
     write(join(a, "molagent", "state.json"), JSON.stringify({ state: 1, package: { version: "1.4.0", commit: "0".repeat(40) } }));
     sh("node", [join(E, "lib", "user_skills.mjs"), "mine", "alpha", "--agent", a]);
-    writeFileSync(join(a, "skills", "alpha", "SKILL.md"), read(join(a, "skills", "alpha", "SKILL.md")) + "\nEdited by the user.\n");
+    writeFileSync(join(a, "skills", "alpha-local", "SKILL.md"), read(join(a, "skills", "alpha-local", "SKILL.md")) + "\nEdited by the user.\n");
     const saved = Object.fromEntries(["MOLAGENT_PKG_ROOT", "MOLAGENT_SKILLS", "MOLAGENT_EFFECTIVE_CONFIG", "PI_CODING_AGENT_DIR", "MOLAGENT_CONFIG", "MOLAGENT_FEEDBACK_DIR"].map(k => [k, process.env[k]]));
     process.env.PI_CODING_AGENT_DIR = a; delete process.env.MOLAGENT_CONFIG; delete process.env.MOLAGENT_FEEDBACK_DIR;
     const handlers = {}, commands = {}, messages = [], notes = [];
@@ -422,7 +424,7 @@ export async function run({ check, assert, PKG, renderDoctorReport = null }) {
       assert(!("molagent:update" in commands), `commands ${Object.keys(commands)}`);
       const paths = discovered?.skillPaths ?? [];
       assert(!paths.some(p => p.endsWith("/structures/alpha")) && paths.some(p => p.endsWith("/structures/beta")), `skillPaths ${paths}`);
-      assert(view && readlinkSync(join(view, "alpha")) === join(a, "skills", "alpha"), `view ${view}`);
+      assert(view && readlinkSync(join(view, "alpha")) === join(a, "skills", "alpha-local"), `view ${view}`);
       assert(status?.skills?.find(s => s.name === "alpha")?.own === "based", `status.json ${JSON.stringify(status?.skills?.find(s => s.name === "alpha"))}`);
       return `${paths.length} skill folders handed to pi, alpha's own version in the view`;
     });

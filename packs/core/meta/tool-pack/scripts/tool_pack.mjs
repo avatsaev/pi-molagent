@@ -100,6 +100,10 @@ function nameState(name) {
   if (shippedSkills().has(name)) {
     return { state: "SHIPPED", why: `${name} is a shipped skill; a change of it is an own version: skill-standard, make it mine (node lib/user_skills.mjs mine ${name})` };
   }
+  const base = name.endsWith(SV.LOCAL) ? name.slice(0, -SV.LOCAL.length) : null;
+  if (base && shippedSkills().has(base)) {
+    return { state: "SHIPPED", why: `${name} is the name of your local version of the shipped skill ${base}: skill-standard, make it mine (node lib/user_skills.mjs mine ${base})` };
+  }
   if (existsSync(join(SV.userSkillsDir(AGENT), name))) return { state: "TAKEN", why: `${join(SV.userSkillsDir(AGENT), name)} exists already` };
   return { state: "FREE" };
 }

@@ -819,6 +819,52 @@ try {
       `export ${exported}; sweep ${s.out}${s.err}`);
     return `row ${fix} names ${shared(own)} (own) and ${shared(theirs)} (imported); sweep closed ${closed.length} of 3`;
   });
+
+  check("skill-feedback-48", "a678: a problem of a skill of the user's own pack closes through the pack's own FIXES.md: fixed --own <pack> writes the row there and not into the package's, sweep closes it (fixed_by the row, proof in <pack>), check names no STALE for it; a proof's check <skill>-<n> is looked up in the pack's tests/*.mjs (one there passes, one missing is refused); --own of another folder is refused", () => {
+    const l = logOf("c48"), ag = join(root, "c48agent"), pack = join(ag, "molagent", "packs", "f48", "p48");
+    mkdirSync(join(pack, "tests"), { recursive: true });
+    writeFileSync(join(pack, "pack.json"), '{"pack": 1, "field": "f48", "name": "p48", "skills": []}\n');
+    writeFileSync(join(pack, "tests", "own.mjs"), `check("${SK}-901", "c48: a check of the user's own pack", () => {});\n`);
+    const env = { MOLAGENT_FEEDBACK_DIR: l, PI_CODING_AGENT_DIR: ag };
+    const sf = (...a) => run("python3", [SCRIPT, ...a], env);
+    const id = idOf(sf("add", SK, "--type", "bug", "--problem", "c48 fixed in the own pack.", "--fix", "Fix it.").out);
+    const id2 = idOf(sf("add", SK, "--type", "bug", "--problem", "c48 no problem.", "--fix", "Fix it.").out);
+    const before = existsSync(join(pkg, "FIXES.md")) ? readFileSync(join(pkg, "FIXES.md"), "utf8") : "";
+    const bad = sf("fixed", SK, "--ids", id, "--change", "c48", "--package", pkg, "--own", join(root, "c48elsewhere"));
+    const f = sf("fixed", SK, "--ids", id, "--change", "c48 change", "--package", pkg, "--own", pack);
+    const fix = (f.out.match(/FIX=(\S+)/) || [])[1];
+    const s = sf("sweep", SK, "--package", pkg);
+    const r = rec(id, l);
+    const c = sf("check", SK, "--package", pkg);
+    const missing = sf("close", id2, "--reason", "not-a-problem", "--proof", `check ${SK}-902 shows it works.`, "--package", pkg);
+    const found = sf("close", id2, "--reason", "not-a-problem", "--proof", `check ${SK}-901 shows it works.`, "--package", pkg);
+    assert(bad.code === 2 && /neither a pack of yours/.test(bad.err), `--own elsewhere: ${bad.code} ${bad.out}${bad.err}`);
+    assert(f.code === 0 && fix && f.out.includes(`FILE=${join(pack, "FIXES.md")}`) && readFileSync(join(pack, "FIXES.md"), "utf8").includes(`| ${fix} |`) &&
+      (existsSync(join(pkg, "FIXES.md")) ? readFileSync(join(pkg, "FIXES.md"), "utf8") : "") === before, `fixed: ${f.out}${f.err}`);
+    assert(s.out.includes(`CLOSED ${id} |`) && r.fixed_by === fix && r.proof === `fixed by ${fix} in ${pack}` && where(id, l).includes("/done/"), `sweep: ${s.out}${s.err} ${JSON.stringify(r)}`);
+    assert(!c.out.includes(`STALE ${id}`), `check: ${c.out}`);
+    assert(missing.code === 2 && missing.err.includes(`${SK}-902`) && found.code === 0 && found.out.includes(`STATE=CLOSED ID=${id2}`), `close: ${missing.err} / ${found.out}${found.err}`);
+    return `row ${fix} in the pack's FIXES.md; ${id} closed by sweep; check ${SK}-901 found in the pack's tests`;
+  });
+
+  check("skill-feedback-49", "a local version starts with an empty log: while <agent folder>/skills/<name>-local/SKILL.md is there, add, run and worked of <name> write to <log>/<name>-local/, and the log of <name> keeps its records as they are", () => {
+    const l = logOf("c49"), ag = join(root, "c49agent");
+    const env = { MOLAGENT_FEEDBACK_DIR: l, PI_CODING_AGENT_DIR: ag };
+    const sf = (...a) => run("python3", [SCRIPT, ...a], env);
+    const old = idOf(sf("add", SK, "--type", "bug", "--problem", "c49 before the local version.", "--fix", "Fix it.").out);
+    mkdirSync(join(ag, "skills", `${SK}-local`), { recursive: true });
+    writeFileSync(join(ag, "skills", `${SK}-local`, "SKILL.md"), `---\nname: ${SK}-local\ndescription: A local version. Use when testing.\n---\n`);
+    const a = sf("add", SK, "--type", "bug", "--problem", "c49 with the local version.", "--fix", "Fix it.");
+    const n = idOf(a.out);
+    const r1 = sf("run", SK, "--script", "x.py", "--exit", "0");
+    const w = sf("worked", SK);
+    const local = join(l, `${SK}-local`);
+    assert(existsSync(join(l, SK, "open", `${old}.md`)) && !existsSync(join(l, SK, "open", `${n}.md`)), `the log of ${SK}: ${readdirSync(join(l, SK, "open"))}`);
+    assert(a.out.includes(`FILE=${join(local, "open", `${n}.md`)}`) && existsSync(join(local, "open", `${n}.md`)), `add: ${a.out}${a.err}`);
+    assert(r1.code === 0 && existsSync(join(local, "runs.md")) && !existsSync(join(l, SK, "runs.md")), `run: ${r1.out}${r1.err}`);
+    assert(w.code === 0 && existsSync(join(local, "worked.md")) && !existsSync(join(l, SK, "worked.md")), `worked: ${w.out}${w.err}`);
+    return `${old} stays in ${SK}/; ${n}, a run and a Yes in ${SK}-local/`;
+  });
 } finally {
   rmSync(root, { recursive: true, force: true });
 }

@@ -66,7 +66,7 @@ Writes or changes one skill in a separate git working copy, tested against the o
     ```bash
     git -C <work_dir> add -A && git -C <work_dir> diff --cached
     ```
-12. Record the logged problems the change fixes (skip when it fixes none), then commit:
+12. Record the logged problems the change fixes (skip when it fixes none; an own version, `<name>-local`, records them in its own `FIXES.md` after step 13: `references/variants.md`), then commit:
 
     ```bash
     python3 $MOLAGENT_SKILLS/skill-feedback/scripts/skill_feedback.py fixed <name> --package <work_dir> --ids <id>,<id> --error "<error_text>" --change "<change_text>"
