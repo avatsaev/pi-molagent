@@ -19,7 +19,8 @@
  *   R2.5  the rules are the package's AGENTS.md, injected whole, so text and prompt cannot drift, less each
  *         rule line the user switched off (rules.off, their own file only)
  *
- * Budget: LINE_BUDGET lines. Enforced by acceptance test A8.
+ * Budget: LINE_BUDGET lines, and the skill map's own budget in characters (skill_map.budget). Enforced by
+ * acceptance test A8 and the map's tests.
  */
 
 import { readFileSync, existsSync } from "node:fs";
@@ -29,7 +30,8 @@ import type { EnvironmentProbe } from "./env-check.js";
 import { listSkills } from "../lib/skills_view.mjs";
 import { unsafeKey } from "../lib/keys.mjs";
 
-// The rules, the site facts and the skill list. Acceptance test A8 holds the block to this many lines.
+// The rules, the site facts and the skills by name. Acceptance test A8 holds the block to this many lines; the skill
+// map, when it takes the place of the names, has its own budget.
 export const LINE_BUDGET = 85;
 
 /** The block's section of the system prompt: pi wraps it in a tag of this name. */
@@ -186,7 +188,8 @@ function siteBlock(cfg: MolagentConfig, userCfg: Record<string, any>, src: Confi
 
 /** The skills the work profile loads (null: every skill), and the kinds of work it leaves out. */
 /** newer: the skills pi uses the user's own version of while the package's changed since (lib/updates.mjs newerShipped). */
-export interface Loading { loaded: string[] | null; notLoaded: string[]; newer?: { name: string; dir: string }[] }
+/** map: the skill map's lines (lib/skill_map.mjs renderMap), in place of the names of the ready skills. */
+export interface Loading { loaded: string[] | null; notLoaded: string[]; newer?: { name: string; dir: string }[]; map?: string[] | null }
 
 /** Part C — readiness, naming the exact key that blocks each skill. Only the skills that load. */
 function skillBlock(probe: EnvironmentProbe | null, skillsView: string | null, pkgRoot: string, loading: Loading | null): string[] {
@@ -197,24 +200,26 @@ function skillBlock(probe: EnvironmentProbe | null, skillsView: string | null, p
   const ready   = skills.filter(s => s.status === "ready").map(s => s.skill);
   const blocked = skills.filter(s => s.status !== "ready");
 
-  const out = [`SKILLS ready (${ready.length}): ${ready.join(", ") || "none"}`];
+  const out = loading?.map ? [...loading.map] : [`SKILLS ready (${ready.length}): ${ready.join(", ") || "none"}`];
 
   // A name with no address is what a filesystem scan looks like. The list above
   // is names only, so a model that has decided on one and wants to read it has
   // nowhere to go and falls back to `find /`, which walks the whole disk before
   // reaching an answer that was known all along.
-  // The view's absolute path: the read tool does not expand $MOLAGENT_SKILLS.
-  if (skillsView) {
-    out.push(`  each is ${skillsView}/<name-above>/SKILL.md — read it there, never search for it.`);
-  } else {
-    // No view: name each ready skill's folder under packs/, on one line, since <field>/<pack> is not in its name.
-    let where = new Map<string, string>();
-    try { where = new Map(listSkills(pkgRoot).map(s => [s.name, `${s.field}/${s.pack}/${s.name}`] as [string, string])); } catch { /* the error is shown at session start */ }
-    out.push(`  each is ${pkgRoot}/packs/<folder>/SKILL.md — read it there, never search for it (the skill view could not be made); folders: ` +
-      (ready.filter(n => where.has(n)).map(n => where.get(n)).join(", ") || "none"));
+  // The view's absolute path: the read tool does not expand $MOLAGENT_SKILLS. The map names each skill's place itself.
+  if (!loading?.map) {
+    if (skillsView) {
+      out.push(`  each is ${skillsView}/<name-above>/SKILL.md — read it there, never search for it.`);
+    } else {
+      // No view: name each ready skill's folder under packs/, on one line, since <field>/<pack> is not in its name.
+      let where = new Map<string, string>();
+      try { where = new Map(listSkills(pkgRoot).map(s => [s.name, `${s.field}/${s.pack}/${s.name}`] as [string, string])); } catch { /* the error is shown at session start */ }
+      out.push(`  each is ${pkgRoot}/packs/<folder>/SKILL.md — read it there, never search for it (the skill view could not be made); folders: ` +
+        (ready.filter(n => where.has(n)).map(n => where.get(n)).join(", ") || "none"));
+    }
   }
 
-  if (loading?.notLoaded.length) {
+  if (loading?.notLoaded.length && !loading.map) {
     out.push(`  not loaded, by the user's choice: the skills for ${loading.notLoaded.join(", ")} — /molagent:onboarding adds them.`);
   }
   if (blocked.length) {
@@ -237,6 +242,8 @@ function skillBlock(probe: EnvironmentProbe | null, skillsView: string | null, p
     }
     if (blocked.length > 6) out.push(`    …and ${blocked.length - 6} more — see /molagent:doctor`);
   }
+  // after the map, the NOT ready part is a part of its own: at the margin
+  if (loading?.map) return [...loading.map, ...out.slice(loading.map.length).map(l => l.replace(/^  /, ""))];
   return out;
 }
 

@@ -1,5 +1,5 @@
 // Types of skills_view.mjs, for the extension's TypeScript.
-export interface SkillEntry { name: string; dir: string; field: string; pack: string; requires: string[]; optional?: string[]; shipped?: string; own?: "based" | "unknown"; user_pack?: string }
+export interface SkillEntry { name: string; dir: string; field: string; pack: string; requires: string[]; optional?: string[]; shipped?: string; own?: "based" | "unknown"; local?: string; user_pack?: string }
 export interface OwnVersion { dir: string; requires: string[]; optional?: string[]; base: Record<string, unknown> | null }
 export interface ViewResult { viewDir: string; links: number; written: string[]; removed: string[]; foreign: string[]; problems: string[] }
 export const PACKS: string;

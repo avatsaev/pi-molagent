@@ -1619,6 +1619,15 @@ async function extSession(pkg, agentDir, { argv = null, env = {} } = {}) {
   return { emit, notes, env: { ...process.env }, restore };
 }
 
+// The skills the map names in one request, pi's list being every skill of the package (one line each: "  <name> — ...").
+async function mapNames(emit, pkg) {
+  const { scanSkills } = await import(pathToFileURL(join(PKG, "lib", "skills_view.mjs")).href);
+  const opts = { sections: {}, skills: scanSkills(pkg).skills.map(x => ({ name: x.name, description: "a test skill", filePath: join(x.dir, "SKILL.md") })) };
+  await emit("before_agent_start", { type: "before_agent_start", systemPromptOptions: opts });
+  const text = String(opts.sections.molagent ?? "");
+  return text.slice(Math.max(0, text.indexOf("SKILLS — "))).split("\n").filter(l => /^  \S+ — /.test(l)).map(l => l.trim().split(" — ")[0]).sort();
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // A49 — one bad SKILL.md leaves the others loaded
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1630,7 +1639,7 @@ async function extSession(pkg, agentDir, { argv = null, env = {} } = {}) {
   let res = null, notes = [], err = null;
   try {
     const s = await extSession(pkg, agent);
-    try { res = await s.emit("resources_discover", { type: "resources_discover", cwd: pkg, reason: "startup" }); notes = s.notes; }
+    try { res = await mapNames(s.emit, pkg); notes = s.notes; }
     finally { s.restore(); }
   } catch (e) { err = e; }
   check("A49", "a SKILL.md whose name is wrong or taken is left out with a message; the other skills load", () => {
@@ -1642,7 +1651,7 @@ async function extSession(pkg, agentDir, { argv = null, env = {} } = {}) {
     assert(scan.problems.length === 2 && /wrong\/SKILL\.md: name "other" is not the folder name "wrong"; left out/.test(scan.problems.join("\n")) &&
            /two skills named good-one: .*a\/b\/good-one stays, .*a\/c\/good-one is left out/.test(scan.problems.join("\n")),
            `problems: ${scan.problems.join(" | ")}`);
-    assert(res && Array.isArray(res.skillPaths) && res.skillPaths.length === 3, `resources_discover: ${JSON.stringify(res)}`);
+    assert(res?.join() === "good-one,quoted-d,quoted-s", `the skill map names: ${JSON.stringify(res)}`);
     const shown = notes.filter(n => /skill left out/.test(n));
     assert(shown.length === 2, `notes: ${notes.join(" | ")}`);
     const v = buildView(join(mkdtempSync(join(tmpdir(), "molagent-v-")), "v"), pkg);
@@ -1702,7 +1711,7 @@ async function extSession(pkg, agentDir, { argv = null, env = {} } = {}) {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// A51 — pi --no-skills: the extension adds no skill either
+// A51 — the skills are pi's: the package declares them, the extension hands pi none
 // ─────────────────────────────────────────────────────────────────────────────
 {
   const pkg = extPackage([["a/b/good-one", "good-one"], ["a/b/other-one", "other-one"]]);
@@ -1715,10 +1724,11 @@ async function extSession(pkg, agentDir, { argv = null, env = {} } = {}) {
       finally { s.restore(); }
     }
   } catch (e) { err = e; }
-  check("A51", "under pi --no-skills (-ns) resources_discover returns no skill; without it, every skill", () => {
+  check("A51", "the extension hands pi no skill folder, with or without pi --no-skills (-ns): the skills are the ones package.json declares, which pi loads and leaves out itself", () => {
     assert(!err, `the extension failed: ${err?.message}`);
-    assert(found.plain === 2 && found["--no-skills"] === 0 && found["-ns"] === 0, `skills returned: ${JSON.stringify(found)}`);
-    return `plain 2, --no-skills 0, -ns 0`;
+    assert(found.plain === 0 && found["--no-skills"] === 0 && found["-ns"] === 0, `skill folders returned: ${JSON.stringify(found)}`);
+    assert(JSON.stringify(JSON.parse(readFileSync(join(PKG, "package.json"), "utf8")).pi?.skills) === '["./packs"]', "package.json pi.skills");
+    return `plain 0, --no-skills 0, -ns 0; package.json declares ./packs`;
   });
   for (const d of [pkg, agent]) rmSync(d, { recursive: true, force: true });
 }
@@ -1927,13 +1937,15 @@ async function onbRun(pkg, agentDir, answers, { hasUI = true, cwd = pkg, mode = 
     const mod = await import(pathToFileURL(join(pkg, "extension", "index.mts")).href);
     mod.default(pi);
     await emit("session_start", { type: "session_start" });
-    const discovered = await emit("resources_discover", { type: "resources_discover", cwd, reason: "startup" });
+    // the skills the map names at this start; after the command, the skills its profile lists at the next start
+    const SVX = await import(pathToFileURL(join(PKG, "lib", "skills_view.mjs")).href);
+    const discovered = { skillPaths: await mapNames(emit, pkg) };
     const before = await emit("before_agent_start", { systemPrompt: "" });
     if (answers !== null) {
       process.stdout.write = s => { out.push(String(s)); return true; };
       try { await commands["molagent:onboarding"].handler("", ctx); } finally { process.stdout.write = w; }
     }
-    const after = await emit("resources_discover", { type: "resources_discover", cwd, reason: "reload" });
+    const after = { skillPaths: ONB.loadedSkills(SVX.scanSkills(pkg).skills, ONB.readProfile(agentDir, pkg)).map(x => x.name) };
     const extra = then ? await then(commands, ctx, emit) : null;
     return { commands, messages, notes, dialogs, reloads, printed: out.join(""), discovered, after, context: before?.message?.content ?? "", extra };
   } finally {
@@ -5496,8 +5508,8 @@ try { await (await import("./feedback/rulesoff.mjs")).run({ check, assert, PKG, 
   rmSync(T20, { recursive: true, force: true });
 }
 
-// A240-A257 — the checks of releases 2.0.0 to 2.0.7 (test/release/check.mjs)
-try { await (await import("./release/check.mjs")).run({ check, assert, PKG, MIRROR, loadConfig }); } catch (e) { check("A240-A257", "the release checks ran", () => { throw e; }); }
+// A240-A263 — the checks of releases 2.0.0 to 2.1.0 (test/release/check.mjs)
+try { await (await import("./release/check.mjs")).run({ check, assert, PKG, MIRROR, loadConfig }); } catch (e) { check("A240-A263", "the release checks ran", () => { throw e; }); }
 
 // ─── report ──────────────────────────────────────────────────────────────────
 console.log("\nmolagent acceptance suite\n" + "─".repeat(72));

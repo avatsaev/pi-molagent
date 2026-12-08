@@ -312,7 +312,7 @@ export function renderDoctorReport(
     for (const w of p.warnings) lines.push(`- ${w}`);
     const n = work.loaded ? `${work.loaded.length} of ${probe.skills.length} skills` : `every skill (${probe.skills.length})`;
     lines.push(`**Loaded fields:** ${p.all ? "every field" : p.fields.join(", ")} — ${n}`);
-    if (work.notLoaded.length) lines.push(`**Not loaded:** ${work.notLoaded.join(", ")} — \`/molagent:onboarding\` adds them`);
+    if (work.notLoaded.length) lines.push(`**Not loaded:** ${work.notLoaded.join(", ")} — pi finds one of their skills only when a request needs it; \`/molagent:onboarding\` adds them`);
     const share = p.sharing && typeof p.sharing.profile === "boolean" ? (p.sharing.profile ? "yes" : "no") : "no (not asked yet)";
     lines.push(`**Share the answers with the MolAgent team:** ${share}`);
     lines.push("");

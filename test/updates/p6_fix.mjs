@@ -30,7 +30,7 @@ export async function run(c) {
                  : k === "nodesc" ? "metadata:\n  requires: vmd" : `${d}\nmetadata:\n  requires: vmd`);
       cases[k] = a;
     }
-    check("A131", "an own version pi would not load (a frontmatter that does not parse: an unquoted ': ' in the description; no description) does not count: the view, resources_discover's list, readiness and status.json (own null) use the shipped skill; each session start names the file and pi's reason, and so does the doctor; a valid own version (the control) counts. pi's parser comes from the package's peer dependency", () => {
+    check("A131", "an own version pi would not load (a frontmatter that does not parse: an unquoted ': ' in the description; no description) does not count: the view, readiness and status.json (own null) use the shipped skill; each session start names the file and pi's reason, and so does the doctor; a valid own version (the control) counts. pi's parser comes from the package's peer dependency", () => {
       assert(piParser === true, "pi's parseFrontmatter could not be imported from @earendil-works/pi-coding-agent");
       const L = [];
       for (const [k, a] of Object.entries(cases)) {

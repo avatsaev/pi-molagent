@@ -43,6 +43,12 @@ The skills live in `packs/<field>/<pack>/<skill>/`. A field is a kind of work. C
 structures" always load; the other fields load when your work profile names them (`/molagent:onboarding`). With no
 profile, every skill loads.
 
+A loaded skill is in the skill map each chat starts with: its name and one line, by program, in a fixed number of
+characters however many skills there are (`skill_map` in `docs/CONFIG.md`). pi reads a skill's text when a request
+needs it. A skill that is not loaded is found with the tool `molagent_skills` when a request needs it, and
+`/skill:<name>` opens any skill. The skills are declared in `package.json`, so pi's settings list each one and switch
+it off or on (`pi config`, or the app's settings).
+
 | Field | Skills |
 |-------|--------|
 | Core (always) | `skill-standard` (make or change a skill), `skill-feedback` (your problem log), `rules-standard` (add or check a rule), `tool-pack` (your own pack for a program molagent does not cover), `plot-standards` (figures) |

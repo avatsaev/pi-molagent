@@ -1,9 +1,10 @@
-// The checks of releases 2.0.0 to 2.0.7: A240 onward. Run from test/acceptance.mjs with its check and assert.
+// The checks of releases 2.0.0 to 2.1.0: A240 onward. Run from test/acceptance.mjs with its check and assert.
 // An agent folder with an earlier package's traces and no state.json is an update; links in agents/; the doctor's
 // text on setting values; no time a job asks for by default; the version and the CHANGELOG heading; the problem log's
 // move and its locks; a relative $MOLAGENT_FEEDBACK_DIR; one rule on loose files; no site names outside the
 // recorded fixtures; the context's line for a program behind another; /molagent:test of a user's pack skill; init on
-// a site without SLURM; the context block as a system prompt section. Every case works in folders of its own under a temporary folder.
+// a site without SLURM; the context block as a system prompt section; the declared skills, the skill map and
+// molagent_skills. Every case works in folders of its own under a temporary folder.
 import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync,
          symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -571,9 +572,19 @@ export async function run({ check, assert, PKG, MIRROR, loadConfig }) {
     const KEYS = ["MOLAGENT_PKG_ROOT", "MOLAGENT_SKILLS", "MOLAGENT_EFFECTIVE_CONFIG", "PI_CODING_AGENT_DIR"];
     const saved = Object.fromEntries(KEYS.map(k => [k, process.env[k]]));
     process.env.PI_CODING_AGENT_DIR = a;
-    const handlers = {};
-    const pi = new Proxy({ on(ev, fn) { (handlers[ev] ??= []).push(fn); } }, { get: (t, k) => (k in t ? t[k] : () => {}) });
+    const handlers = {}, tools = {};
+    const pi = new Proxy({ on(ev, fn) { (handlers[ev] ??= []).push(fn); }, registerTool(t) { tools[t.name] = t; } }, { get: (t, k) => (k in t ? t[k] : () => {}) });
     const ctx = { cwd: pkg, hasUI: true, ui: new Proxy({}, { get: () => () => {} }) };
+    // pi's list of the skills it has on: the package's, one of the user's own, one hidden from the model
+    const piSkills = () => [
+      { name: "alpha", description: "A test skill for the first program - with more words. Use when testing.", filePath: join(pkg, "packs", "a", "b", "alpha", "SKILL.md") },
+      { name: "mine", description: "The user's own skill for notes.", filePath: join(a, "skills", "mine", "SKILL.md") },
+      { name: "hidden", description: "Not for the model.", filePath: join(a, "skills", "hidden", "SKILL.md"), disableModelInvocation: true }];
+    const withSkills = async extra => {
+      const opts = { sections: {}, skills: piSkills(), ...extra };
+      const returned = await emit("before_agent_start", { type: "before_agent_start", messageType: "user", prompt: "hello", systemPromptOptions: opts });
+      return { returned, opts };
+    };
     const emit = async (ev, event) => { const out = []; for (const h of handlers[ev] ?? []) out.push(await h(event, ctx)); return out.filter(r => r !== undefined); };
     // one run of pi: the event with the prompt options pi gives (null: a pi that gives none), what the handlers returned
     const run = async opts => {
@@ -581,11 +592,23 @@ export async function run({ check, assert, PKG, MIRROR, loadConfig }) {
       return { returned: await emit("before_agent_start", event), sections: opts?.sections };
     };
     let r = null, err = null;
+    const m = {};
     try {
       (await import(pathToFileURL(join(pkg, "extension", "index.mts")).href)).default(pi);
       await emit("session_start", { type: "session_start" });
       r = { first: await run({ sections: {} }), second: await run({ sections: { other: "kept" } }),
             forced: await run({ sections: {}, forceSystemPrompt: "a whole prompt" }), old: await run(null) };
+      m.before = (await tools.molagent_skills.execute("id", { query: "test" })).content[0].text;
+      m.on = await withSkills({});
+      m.again = await withSkills({});
+      m.forced = await withSkills({ forceSystemPrompt: "a whole prompt" });
+      m.found = (await tools.molagent_skills.execute("id", { query: "testing the first program" })).content[0].text;
+      m.program = (await tools.molagent_skills.execute("id", { program: "b" })).content[0].text;
+      m.none = (await tools.molagent_skills.execute("id", { query: "zebra" })).content[0].text;
+      put(join(a, "molagent.json"), '{"skill_map": {"on": false}}\n');
+      await emit("session_start", { type: "session_start" });
+      m.off = await withSkills({});
+      rmSync(join(a, "molagent.json"));
     } catch (e) { err = e; }
     for (const [k, v] of Object.entries(saved)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
     check("A257", "the rules and site facts go into one section of the system prompt, the same text at each run, with no message; a pi with no sections, or a prompt forced whole, gets the message", () => {
@@ -602,6 +625,170 @@ export async function run({ check, assert, PKG, MIRROR, loadConfig }) {
         assert(!x.sections || !(CONTEXT_SECTION in x.sections), `${name}: the section was set too`);
       }
       return `section <${CONTEXT_SECTION}>, ${s1.split("\n").length} lines, equal at 2 runs, no message; the message with a forced prompt and with no sections`;
+    });
+    check("A262", "with pi's list of skills, the section holds the skill map and pi's list is emptied; skill_map.on false, or a forced prompt, leaves pi's list; molagent_skills answers from the chat's skills", () => {
+      assert(!err, `the extension failed: ${err?.stack ?? err}`);
+      const s = m.on.opts.sections[CONTEXT_SECTION];
+      assert(m.on.returned.length === 0 && m.on.opts.skills.length === 0, `map on: returned ${m.on.returned.length}, pi's list ${m.on.opts.skills.length}`);
+      assert(s.includes("SKILLS — each holds") && !s.includes("SKILLS ready") && /^a \/ b \(1\)/m.test(s) && /^  alpha — A test skill for the first program$/m.test(s) &&
+             /^  mine — The user's own skill for notes/m.test(s) && !/hidden/.test(s) && s.includes("molagent_skills"), `map: ${s.slice(s.indexOf("SKILLS"), s.indexOf("SKILLS") + 700)}`);
+      assert(s.includes(join(a, "skills")) && s.includes("/alpha/SKILL.md") === false && /<name>\/SKILL\.md/.test(s), "the places of the skills are not named");
+      assert(m.again.opts.sections[CONTEXT_SECTION] === s, "the second run's section differs");
+      assert(m.forced.opts.skills.length === 3 && m.forced.returned[0]?.message?.content.includes("SKILLS ready") && !(CONTEXT_SECTION in m.forced.opts.sections), "a forced prompt: pi's list was touched");
+      const off = m.off.opts.sections[CONTEXT_SECTION];
+      assert(m.off.opts.skills.length === 3 && off.includes("SKILLS ready (1): alpha") && !off.includes("SKILLS — each holds"), `skill_map.on false: ${off.slice(off.indexOf("SKILLS"), off.indexOf("SKILLS") + 200)}`);
+      assert(/not known to molagent here/.test(m.before), `the tool before the first request: ${m.before}`);
+      assert(/^1 skill fits "testing the first program":\n- alpha — /.test(m.found) && m.found.includes("ready · a / b · ") && m.found.includes("/alpha/SKILL.md") && !m.found.includes("hidden"), `found: ${m.found}`);
+      assert(/^1 skill fits program b:/.test(m.program) && /^No skill fits "zebra"\.\nPrograms \(field \/ program, skills\):\n  a \/ b \(1\)$/.test(m.none), `program: ${m.program} / none: ${m.none}`);
+      return `map in the section (alpha, mine; hidden left out), pi's list 3 -> 0; off and forced: 3 kept; the tool: by query, by program, none`;
+    });
+  }
+
+  // ─── A258: the package declares its skills, so pi's package manager lists each one and its settings switch it ───
+  {
+    const PI = await import("@earendil-works/pi-coding-agent");
+    const SV = await lib("skills_view.mjs");
+    const shipped = SV.scanSkills(PKG).skills.map(s => join(s.dir, "SKILL.md")).sort();
+    const off = relative(PKG, SV.scanSkills(PKG).skills.find(s => s.name === "plot-standards").dir).split(sep).join("/");
+    const resolveWith = async (tag, packages) => {
+      const a = ag(`pm-${tag}`), cwd = ag(`pm-${tag}-cwd`);
+      put(join(a, "settings.json"), JSON.stringify({ packages }, null, 2) + "\n");
+      const pm = new PI.DefaultPackageManager({ cwd, agentDir: a, settingsManager: PI.SettingsManager.create(cwd, a) });
+      return (await pm.resolve()).skills.filter(x => x.metadata.origin === "package");
+    };
+    let all = null, one = null, err = null;
+    try {
+      all = await resolveWith("all", [PKG]);
+      one = await resolveWith("one", [{ source: PKG, skills: [`-${off}`] }]);
+    } catch (e) { err = e; }
+    check("A258", "package.json declares packs/ as the package's skills: pi's package manager lists every skill of the package as a package skill, on; a -path entry of the user's settings switches that one off", () => {
+      assert(!err, `pi's package manager failed: ${err?.stack ?? err}`);
+      assert(JSON.stringify(JSON.parse(read(join(PKG, "package.json"))).pi.skills) === '["./packs"]', "package.json pi.skills");
+      const real = l => l.map(x => realpathSync(x.path)).sort();
+      assert(JSON.stringify(real(all)) === JSON.stringify(shipped.map(x => realpathSync(x))) && all.every(x => x.enabled),
+             `listed ${all.length} of ${shipped.length}, on ${all.filter(x => x.enabled).length}`);
+      const offNow = one.filter(x => !x.enabled).map(x => relative(realpathSync(PKG), realpathSync(x.path)).split(sep).join("/"));
+      assert(one.length === shipped.length && JSON.stringify(offNow) === JSON.stringify([`${off}/SKILL.md`]), `off: ${offNow}`);
+      return `${all.length} package skills, all on; with -${off}: that one off`;
+    });
+  }
+
+  // ─── A259 to A261: the skill map and the search (lib/skill_map.mjs) ───
+  {
+    const PI = await import("@earendil-works/pi-coding-agent");
+    const SV = await lib("skills_view.mjs");
+    const SM = await lib("skill_map.mjs");
+    const scan = SV.scanSkills(PKG).skills;
+    const piSkills = PI.loadSkillsFromDir({ dir: join(PKG, "packs"), source: "path" }).skills;
+    const records = scan.map(s => ({ skill: s.name, status: "ready", missing: [], field: s.field, pack: s.pack }));
+    const fieldOrder = JSON.parse(read(join(PKG, "catalog.json"))).fields.map(f => f.folder.replace(/^packs\//, ""));
+    const view = "/agent/molagent/active-skills";
+    const text = l => l.join("\n");
+    const namedIn = l => l.filter(x => /^  \S+ — /.test(x)).map(x => x.trim().split(" — ")[0]);
+
+    check("A259", "the map names every skill pi has on, by program, with one line each and one place for all; a kind of work the profile leaves out is a count; a skill that is off, or hidden from the model, is left out; a local version shows under the skill's name; a skill of no pack is named with its place", () => {
+      const all = SM.buildEntries({ piSkills, skills: records, view });
+      const map = SM.renderMap(all, { fieldOrder });
+      assert(piSkills.length === scan.length && namedIn(map).sort().join() === scan.map(s => s.name).sort().join(), `named ${namedIn(map).length} of ${scan.length}`);
+      assert(text(map).length <= SM.MAP_BUDGET && map.every(l => l.length <= 190), `${text(map).length} characters, longest line ${Math.max(...map.map(l => l.length))}`);
+      assert(text(map).includes(`${view}/<name>/SKILL.md`) && !text(map).includes(PKG), "the place of the skills");
+      const heads = map.filter(l => /^\S.* \/ .* \(\d+\)/.test(l)).map(l => l.split(" (")[0]);
+      assert(heads[0] === "core / meta" && heads.indexOf("molecular-dynamics / lammps") < heads.indexOf("quantum-chemistry / gaussian"), `programs in catalog order: ${heads}`);
+      assert(map.includes("  gaussian-sp — Write one Gaussian single-point (SP) input from a finished optimization"), map.find(l => l.includes("gaussian-sp —")));
+      // a profile without quantum chemistry; gaussian-sp off in pi's settings; lammps not ready; merge-data hidden; a local wrap-unwrap; two more skills
+      const listed = new Set(scan.filter(s => s.field !== "quantum-chemistry").map(s => s.name));
+      const pi2 = [...piSkills.filter(s => s.name !== "gaussian-sp").map(s => (s.name === "merge-data" ? { ...s, disableModelInvocation: true } : s)),
+                   { name: "wrap-unwrap-local", description: "My own unwrap.", filePath: "/agent/skills/wrap-unwrap-local/SKILL.md" },
+                   { name: "vasp", description: "Run VASP relaxations.", filePath: "/agent/skills/vasp/SKILL.md" },
+                   { name: "loose", description: "A skill that is one file.", filePath: "/else/loose.md" }];
+      const rec2 = records.map(s => (s.skill === "lammps" ? { ...s, status: "blocked", missing: ["lammps"] } : s));
+      const e2 = SM.buildEntries({ piSkills: pi2, skills: rec2, locals: new Map([["wrap-unwrap", "wrap-unwrap-local"]]), view, listed });
+      const m2 = SM.renderMap(e2, { fieldOrder }), t2 = text(m2);
+      const n2 = namedIn(m2);
+      assert(!n2.some(n => n.startsWith("gaussian")) && /^outside the user's work profile, found with molagent_skills only:\n  quantum-chemistry \/ gaussian \(14\)$/m.test(t2), `profile: ${t2.slice(-300)}`);
+      assert(!n2.includes("merge-data") && !n2.includes("wrap-unwrap-local") && n2.filter(n => n === "wrap-unwrap").length === 1 && t2.includes("  wrap-unwrap — My own unwrap"), "hidden, or the local version");
+      assert(/^  lammps — .* \[NOT ready\]$/m.test(t2) && /^in no pack \(2\)$/m.test(t2) && t2.includes("  vasp — Run VASP relaxations — /agent/skills/vasp/SKILL.md") && t2.includes("  loose — A skill that is one file — /else/loose.md"), `not ready, no pack: ${t2.slice(-500)}`);
+      assert(e2.find(e => e.name === "wrap-unwrap").path === `${view}/wrap-unwrap/SKILL.md` && !e2.some(e => e.name === "gaussian-sp"), "entries");
+      assert(JSON.stringify(SM.renderMap([], {})) === '["SKILLS none: pi has no skill on in this chat."]', "no skill on");
+      return `${scan.length} skills named in ${text(map).length} of ${SM.MAP_BUDGET} characters; a profile without quantum chemistry: ${n2.length} named, gaussian a count of 14`;
+    });
+
+    // 1,000 skills of 60 programs in 6 fields, with descriptions as long as the package's
+    const many = [];
+    const long = piSkills.map(s => s.description);
+    for (let i = 0; i < 1000; i++) {
+      const f = i % 6, p = i % 60;
+      many.push({ name: `prog${p}-task-${i}`, description: long[i % long.length], path: `${view}/prog${p}-task-${i}/SKILL.md`,
+                  field: `field-${f}`, pack: `prog${p}`, listed: f < 3, ready: i % 7 !== 0, missing: [] });
+    }
+    check("A260", "the map stays within its budget for 1,000 skills at every budget, and is the same text for the same skills: full lines while they fit, then shorter ones, names, programs with counts, fields", () => {
+      const L = [];
+      for (const [n, budget] of [[20, 8000], [60, 8000], [100, 8000], [300, 8000], [1000, 8000], [1000, 2000], [1000, 1000], [1000, 500], [1000, 40000], [1000, 400000]]) {
+        const es = many.slice(0, n).map(e => ({ ...e, listed: n === 1000 ? e.listed : true }));
+        const map = SM.renderMap(es, { budget }), t = text(map), cap = Math.max(budget, SM.MAP_BUDGET_MIN);
+        assert(t.length <= cap, `${n} skills, budget ${budget}: ${t.length} characters`);
+        assert(t === text(SM.renderMap([...es].reverse(), { budget })), `${n} skills, budget ${budget}: the text depends on the order of the skills`);
+        assert(t.includes("molagent_skills"), `${n} skills, budget ${budget}: the tool is not named`);
+        const lines = namedIn(map).length, names = map.filter(l => /^  prog\d+-task-\d+(, |,$|$)/.test(l)).length;
+        L.push(`${n}@${budget}: ${t.length} ch, ${lines ? `${lines} lines` : names ? "names" : /^fields:$/m.test(t) ? "fields" : /\(\d+\)/.test(t) ? "counts" : "one line"}`);
+      }
+      const full = SM.renderMap(many.slice(0, 20).map(e => ({ ...e, listed: true })), { budget: 8000 });
+      assert(namedIn(full).length === 20, "20 skills are not named with a line each");
+      const big = text(SM.renderMap(many, { budget: 400000 }));
+      const inProfile = many.filter(e => e.listed).length;
+      assert((big.match(/^  prog\d+-task-\d+ — /gm) ?? []).length === inProfile && /^outside the user's work profile/m.test(big), `1,000 skills with room: the profile's ${inProfile} are not all named`);
+      const t0 = process.hrtime.bigint();
+      SM.renderMap(many, { budget: 8000 });
+      const ms = Number(process.hrtime.bigint() - t0) / 1e6;
+      assert(ms < 200, `the map of 1,000 skills took ${ms.toFixed(0)} ms`);
+      return `${L.join("; ")}; 1,000 skills in ${ms.toFixed(1)} ms`;
+    });
+
+    check("A261", "the search of molagent_skills: for each of 12 requests in plain words the skill for it is among the first 3; a program or a field alone lists its skills; at most 10 are returned; 1,000 skills are searched in under 50 ms", () => {
+      const idx = SM.buildIndex(SM.buildEntries({ piSkills, skills: records, view }));
+      const want = [["single point energy in a solvent", ["gaussian-sp"]], ["torsion scan of a dimer", ["gaussian-scan"]],
+                    ["fit dihedral parameters to DFT scans", ["dihedral-fit-pipeline"]], ["pack a polymer into a solvent box", ["solvent-pack"]],
+                    ["merge two LAMMPS data files", ["merge-data"]], ["UV-Vis absorption spectrum from excited states", ["gaussian-tddft", "gaussian-tddft-analysis"]],
+                    ["the optimization has an imaginary frequency", ["gaussian-fix-imag"]], ["unwrap molecules across the periodic box", ["wrap-unwrap"]],
+                    ["convert an xyz file to mol2", ["structure-convert"]], ["atomic charges for the force field", ["dft-charges-v2"]],
+                    ["ionization potential and electron affinity", ["gaussian-adiabatic-ip-ea"]], ["build a polymer chain from a monomer", ["polymer-builder"]]];
+      const ranks = [], miss = [];
+      for (const [query, names] of want) {
+        const got = SM.search(idx, { query }).results.map(e => e.name);
+        const at = got.findIndex(n => names.includes(n));
+        ranks.push(at + 1);
+        if (at < 0 || at > 2) miss.push(`${query}: ${got.slice(0, 4).join(", ")}`);
+      }
+      assert(!miss.length, `not among the first 3: ${miss.join(" | ")}`);
+      const g = SM.search(idx, { program: "gaussian" }), ff = SM.search(idx, { field: "force-fields" }), none = SM.search(idx, {}), tdd = SM.search(idx, { query: "td-dft", program: "Gaussian" });
+      assert(g.total === 15 && g.results.length === 10 && g.results.every(e => e.pack === "gaussian") && ff.total === 3 && none.total === 0 && none.programs.length === 6,
+             `program ${g.total}/${g.results.length}, field ${ff.total}, nothing asked ${none.total}, programs ${none.programs.length}`);
+      assert(tdd.results[0]?.name.startsWith("gaussian-tddft"), `td-dft: ${tdd.results.map(e => e.name)}`);
+      const out = SM.renderSearch(g, { program: "gaussian" }, 32);
+      assert(/^15 skills fit program gaussian; the first 10:\n- gaussian — /.test(out) && out.includes(`ready · quantum-chemistry / gaussian · ${view}/gaussian/SKILL.md`), out.slice(0, 300));
+      const big = SM.buildIndex(many);
+      const t0 = process.hrtime.bigint();
+      for (const [query] of want) SM.search(big, { query });
+      const ms = Number(process.hrtime.bigint() - t0) / 1e6 / want.length;
+      assert(ms < 50, `a search of 1,000 skills took ${ms.toFixed(1)} ms`);
+      return `ranks ${ranks.join(",")}; gaussian 15 (10 returned), force-fields 3; 1,000 skills: ${ms.toFixed(2)} ms a search`;
+    });
+  }
+
+  // ─── A263: the keys of the skill map ───
+  {
+    const cases = {};
+    for (const [tag, cfg] of [["ok", { skill_map: { on: false, budget: 4000 } }], ["unknown", { skill_map: { onn: true } }], ["small", { skill_map: { budget: 10 } }]]) {
+      const a = ag(`sm-${tag}`), cwd = ag(`sm-${tag}-cwd`);
+      put(join(a, "molagent.json"), JSON.stringify(cfg) + "\n");
+      cases[tag] = await loadConfig(cwd, a);
+    }
+    const { mapOn, mapBudget } = await mir("skillmap.mts");
+    check("A263", "skill_map.on and skill_map.budget are keys of molagent.json: read as set, the map on and 8,000 characters by default; an unknown key under skill_map, or a budget under 1,000, is named at the start", () => {
+      assert(!cases.ok.warnings.length && mapOn(cases.ok.config) === false && mapBudget(cases.ok.config) === 4000, `set: ${cases.ok.warnings}`);
+      assert(mapOn({}) === true && mapBudget({}) === 8000 && mapOn(null) === true, "defaults");
+      assert(cases.unknown.warnings.some(w => /skill_map/.test(w)) && cases.small.warnings.some(w => /skill_map/.test(w)), `unknown: ${cases.unknown.warnings} / small: ${cases.small.warnings}`);
+      return `set values read; defaults on, 8000; unknown key: ${cases.unknown.warnings[0]}`;
     });
   }
 

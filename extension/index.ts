@@ -5,16 +5,17 @@
  *
  * Responsibilities
  * ────────────────
- * 1. resources_discover — hand pi the folder of each skill the work profile loads
- *                         (packs/<field>/<pack>/<skill>, lib/skills_view.mjs; the profile
- *                         and catalog.json, extension/onboarding.ts). No profile: every skill.
+ * 1. The skills        — pi's own: package.json declares packs/, pi loads each skill and its settings switch
+ *                         it on or off. The extension hands pi none.
  * 2. session_start      — load molagent.json, probe environment, write the
  *                         effective config to a tempfile, build the skill view
  *                         (MOLAGENT_SKILLS), set env vars, write
  *                         <agent folder>/molagent/status.json (lib/status.mjs).
  * 3. tool_call          — RULE #0 login-node budget (G5) and the G2-G4 and G6 guards (with G3b, G3c).
- * 4. before_agent_start — the rules (AGENTS.md), the site facts and which skills are ready
- *                         (context.ts), as the system prompt section CONTEXT_SECTION.
+ * 4. before_agent_start — the rules (AGENTS.md), the site facts and the skill map (context.ts,
+ *                         skillmap.ts), as the system prompt section CONTEXT_SECTION; the map takes
+ *                         the place of pi's list of every skill. The tool molagent_skills finds the
+ *                         skills the map does not name.
  * 5. Commands           — /molagent:doctor, :config, :test (commands.ts), :onboarding (onboarding.ts),
  *                         :init (init.ts, lib/init.mjs)
  * 6. The session start of updates.ts (lib/updates.mjs): run before this one.
@@ -36,7 +37,7 @@ import { evaluateGuards, evaluateToolGuards, isSubmission } from "./guards.js";
 import { loginGuardActive, judgeLoginCommand, budgetKillNote, BUDGET_MARK, readJobVars } from "./loginguard.js";
 import { runPreflight }      from "./preflight.js";
 import { getPkgRoot, scriptSkill, expandSkillsVar } from "./paths.js";
-import { listSkills, scanSkills, ensureView, ownVersions, setFrontmatterParser } from "../lib/skills_view.mjs";
+import { listSkills, scanSkills, ensureView, setFrontmatterParser } from "../lib/skills_view.mjs";
 import { buildStatus, writeStatus, readStatus, statusPath } from "../lib/status.mjs";
 import { createJobWatch }    from "./jobwatch.js";
 import type { JobWatch }      from "./jobwatch.js";
@@ -47,6 +48,9 @@ import { registerUpdates }    from "./updates.js";
 import { newerShipped }       from "../lib/updates.mjs";
 import { registerAfterSkill } from "./afterskill.js";
 import { registerReload }     from "./reload.js";
+import { mapOn, mapBudget, registerSkillsTool } from "./skillmap.js";
+import { buildEntries, renderMap } from "../lib/skill_map.mjs";
+import type { MapEntry }      from "../lib/skill_map.mjs";
 import type { ProfileState }  from "./onboarding.js";
 
 // ─── failed skill scripts ─────────────────────────────────────────────────────
@@ -88,8 +92,8 @@ export default function molagentExtension(pi: ExtensionAPI) {
   let skillsView: string | null = null;
   // with no view: each skill's folder, put in place of $MOLAGENT_SKILLS/<name> in bash commands
   let skillDirs = new Map<string, string>();
-  // Messages already shown this process: the view, the probe and resources_discover read the same
-  // skills, so a SKILL.md left out is said once.
+  // Messages already shown this process: the view and the probe read the same skills, so a SKILL.md
+  // left out is said once.
   const told = new Set<string>();
   const tell = (ctx: any, m: string, level: "error" | "warning" = "error") => {
     if (told.has(m) || !ctx?.ui) return;
@@ -112,16 +116,21 @@ export default function molagentExtension(pi: ExtensionAPI) {
     loaded:      string[] | null;           // the skills the profile loads; null: every skill
     notLoaded:   string[];                  // the kinds of work whose skills do not load
     newer:       { name: string; dir: string }[];  // own versions pi uses while the package's changed since
+    locals:      Map<string, string>;       // skill -> the name pi gives the user's local version of it
   } | null = null;
 
   // Expose state to commands module via a getter
   const getState = () => sessionState;
+  // The skills pi has on, as of the chat's last request: what molagent_skills searches.
+  let skillEntries: MapEntry[] | null = null;
+  registerSkillsTool(pi, () => skillEntries);
 
 
   // ── session_start ──────────────────────────────────────────────────────────
   pi.on("session_start", async (_event, ctx) => {
     // Reset state
     sessionState = null;
+    skillEntries = null;
     told.clear();
 
     const { config: cfg, sourceFile, warnings, userConfig, userFile, files, sources } = await loadConfig(ctx.cwd, agentDir);
@@ -188,17 +197,19 @@ export default function molagentExtension(pi: ExtensionAPI) {
     const profile = readProfile(agentDir, pkgRoot);
     for (const w of profile.warnings) tell(ctx, w, "warning");
     let loaded: string[] | null = null, notLoaded: string[] = [];
+    const locals = new Map<string, string>();
     try {
       const all = listSkills(pkgRoot);
       if (!profile.all) loaded = loadedSkills(all, profile).map(s => s.name);
       notLoaded = notLoadedKinds(all, profile);
+      for (const s of listSkills(pkgRoot, agentDir)) if (s.local) locals.set(s.name, s.local);
     } catch { /* the skill list's error is shown above */ }
     let newer: { name: string; dir: string }[] = [];
     try { newer = newerShipped(pkgRoot, agentDir); } catch { /* named by the doctor */ }
     if (!profile.profile && ctx.hasUI) ctx.ui.notify("Run /molagent:onboarding to choose the skills for your work.", "info");
 
     sessionState = { cfg, probe, sourceFile, userConfig, userFile, files, sources,
-                     preflightDone: false, preflightVerdict: null, profile, loaded, notLoaded, newer };
+                     preflightDone: false, preflightVerdict: null, profile, loaded, notLoaded, newer, locals };
 
     // status.json: every program and skill with its state, for the app's tools window; rewritten at every start,
     // atomically (a reader sees the old file or the new one). It never stops the session.
@@ -212,29 +223,6 @@ export default function molagentExtension(pi: ExtensionAPI) {
 
     // Footer status
     ctx.ui.setStatus("molagent", envSummary(probe, cfg));
-  });
-
-  // ── resources_discover ─────────────────────────────────────────────────────
-  // The folder of each skill the work profile loads, one entry per skill (package.json lists no
-  // skills): the always fields of catalog.json and the chosen ones; no profile, or "everything",
-  // every skill. Read from packs/ itself, so it does not depend on the view. None under --no-skills.
-  // The profile is read here again, from the global config: a reload after onboarding sees the new one.
-  pi.on("resources_discover", async (_event, ctx) => {
-    // pi --no-skills (-ns) loads no skill it finds itself; these are found by the extension, so it
-    // leaves them out too. The event does not carry the flag; pi's command line does.
-    if (process.argv.slice(2).some(a => a === "--no-skills" || a === "-ns")) return {};
-    try {
-      const { skills, problems } = scanSkills(pkgRoot);
-      for (const p of problems) tell(ctx, `molagent: skill left out: ${p}`);
-      const profile = readProfile(agentDir, pkgRoot);
-      for (const w of profile.warnings) tell(ctx, w, "warning");
-      // a skill the user has an own version of (<agent folder>/skills/<name>, which pi loads first) is left out
-      const own = ownVersions(agentDir, skills.map(s => s.name));
-      return { skillPaths: loadedSkills(skills, profile).filter(s => !own.has(s.name)).map(s => s.dir) };
-    } catch (e: any) {
-      tell(ctx, `molagent: no skills loaded: ${e?.message ?? e}`);
-      return {};
-    }
   });
 
   // ── tool_call — correctness guards, then RULE #0 policy guard ────────────
@@ -361,25 +349,34 @@ export default function molagentExtension(pi: ExtensionAPI) {
   // The rules, the resolved site facts and the ask-don't-guess directive reach the model without
   // a command: everything a weak model needs in order to act correctly must be in context BEFORE it acts.
   // The block is a section of the system prompt: pi sends a section once, and again only when its
-  // text changes. A pi with no editable sections, or a prompt an earlier extension forced whole,
-  // takes the block as a message of the run instead.
+  // text changes. The skill map is part of it and takes the place of pi's list of every skill
+  // (skill_map.on false: pi's list stays). A pi with no editable sections, or a prompt an earlier
+  // extension forced whole, takes the block as a message of the run instead, beside pi's list.
   pi.on("before_agent_start", async (event: any, _ctx) => {
     const state = sessionState;
     if (!state) return;
-
     const { cfg, probe, sourceFile, userConfig, loaded, notLoaded, newer, files, sources } = state;
-    const content = buildContextBlock(cfg, probe, pkgRoot, sourceFile, userConfig, _ctx?.cwd, skillsView,
-                                      { loaded, notLoaded, newer }, { files, sources });
-
     const opts = event?.systemPromptOptions;
-    if (opts?.sections && typeof opts.sections === "object" && opts.forceSystemPrompt === undefined) {
+    const sections = Boolean(opts?.sections && typeof opts.sections === "object" && opts.forceSystemPrompt === undefined);
+    let map: string[] | null = null;
+    if (Array.isArray(opts?.skills)) {
+      skillEntries = buildEntries({ piSkills: opts.skills, skills: probe.skills, locals: state.locals, view: skillsView,
+                                    listed: loaded ? new Set(loaded) : null });
+      if (sections && mapOn(cfg)) {
+        const fieldOrder = (state.profile.catalog?.fields ?? []).map(f => f.folder.replace(/^packs\//, "").replace(/\/+$/, ""));
+        map = renderMap(skillEntries, { budget: mapBudget(cfg), fieldOrder });
+      }
+    }
+    const content = buildContextBlock(cfg, probe, pkgRoot, sourceFile, userConfig, _ctx?.cwd, skillsView,
+                                      { loaded, notLoaded, newer, map }, { files, sources });
+    if (sections) {
       opts.sections[CONTEXT_SECTION] = content;
+      if (map) opts.skills = [];
       return;
     }
     return { message: { customType: "molagent-context", content, display: false } };
   });
 
-  // ── Register commands ─────────────────────────────────────────────────────
   registerCommands(pi, pkgRoot, getState, agentDir);
   registerOnboarding(pi, pkgRoot, agentDir);
   registerInit(pi, pkgRoot, agentDir);

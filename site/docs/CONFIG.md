@@ -99,6 +99,19 @@ load, and the fields of each choice (`catalog.json`).
 { "profile": { "work": ["molecular-dynamics"] } }
 ```
 
+### `skill_map`
+
+The skill map: what each chat starts with in place of pi's list of every skill.
+
+| Key | Default | Meaning |
+|-----|---------|---------|
+| `on` | `true` | `true`: the map, and the tool `molagent_skills` for the skills it does not name. `false`: pi's own list, every skill with its full description |
+| `budget` | `8000` | the most characters the map takes (4 characters are about 1 token); at least 1000 |
+
+The map names each loaded skill with one line, by field and program. With more skills than the budget holds, the
+lines get shorter, then only names are given, then only programs with their number of skills. A program of a kind of
+work your profile leaves out is always a number. A skill you switched off in pi's settings is in neither.
+
 ### `sharing`
 
 Your file only. All `false` by default.

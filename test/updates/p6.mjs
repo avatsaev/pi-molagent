@@ -409,24 +409,29 @@ export async function run({ check, assert, PKG, renderDoctorReport = null }) {
       const mod = await import(pathToFileURL(join(E, "extension", "index.mts")).href);
       mod.default(pi);
       for (const h of handlers.session_start ?? []) await h({ type: "session_start" }, ctx);
-      for (const h of handlers.resources_discover ?? []) discovered = await h({}, ctx);
+      // one request, pi's list holding the shipped alpha and beta and the user's alpha-local
+      const opts = { sections: {}, skills: [...SV.scanSkills(E).skills.filter(x => ["alpha", "beta"].includes(x.name)).map(x => ({ name: x.name, description: "a test skill", filePath: join(x.dir, "SKILL.md") })),
+                                            { name: "alpha-local", description: "the user's alpha", filePath: join(a, "skills", "alpha-local", "SKILL.md") }] };
+      for (const h of handlers.before_agent_start ?? []) await h({ type: "before_agent_start", systemPromptOptions: opts }, ctx);
+      discovered = String(opts.sections.molagent ?? "");
       eff = JSON.parse(read(process.env.MOLAGENT_EFFECTIVE_CONFIG));
       view = process.env.MOLAGENT_SKILLS;
     } catch (e) { err = e; }
     const status = (() => { try { return JSON.parse(read(join(a, "molagent", "status.json"))); } catch { return null; } })();
     for (const [k, v] of Object.entries(saved)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
-    check("A130", "the extension: its update session start runs before the config is loaded (a moved key is read under its new name), says it in one molagent-update message (and, in rpc mode, one notification), registers no update command; resources_discover leaves out the shipped skill the user has an own version of; $MOLAGENT_SKILLS/<name> is the own version", () => {
+    check("A130", "the extension: its update session start runs before the config is loaded (a moved key is read under its new name), says it in one molagent-update message (and, in rpc mode, one notification), registers no update command; the skill map names a skill the user has an own version of once, with the own version's line; $MOLAGENT_SKILLS/<name> is the own version", () => {
       assert(!err, `session: ${err?.stack}`);
       assert(eff?.runner?.mode === "local", `effective runner ${JSON.stringify(eff?.runner)}`);
       const m = messages.filter(x => x.customType === "molagent-update");
       assert(m.length === 1 && m[0].content.includes("runner.old_mode is now runner.mode") && m[0].display === true, JSON.stringify(messages));
       assert(notes.filter(n => n.startsWith("info: ") && n.includes("runner.old_mode is now runner.mode")).length === 1, `rpc notify ${JSON.stringify(notes)}`);
       assert(!("molagent:update" in commands), `commands ${Object.keys(commands)}`);
-      const paths = discovered?.skillPaths ?? [];
-      assert(!paths.some(p => p.endsWith("/structures/alpha")) && paths.some(p => p.endsWith("/structures/beta")), `skillPaths ${paths}`);
+      const named = discovered.split("\n").filter(l => /^  \S+ — /.test(l)).map(l => l.trim());
+      assert(named.filter(l => l.startsWith("alpha")).join("|") === "alpha — the user's alpha" && named.some(l => l.startsWith("beta — ")) && discovered.includes(`${view}/<name>/SKILL.md`),
+             `the skill map: ${named.join(" | ")}`);
       assert(view && readlinkSync(join(view, "alpha")) === join(a, "skills", "alpha-local"), `view ${view}`);
       assert(status?.skills?.find(s => s.name === "alpha")?.own === "based", `status.json ${JSON.stringify(status?.skills?.find(s => s.name === "alpha"))}`);
-      return `${paths.length} skill folders handed to pi, alpha's own version in the view`;
+      return `the map names alpha once, with its own version's line, at the view; alpha's own version in the view`;
     });
   }
 
