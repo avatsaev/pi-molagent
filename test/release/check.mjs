@@ -1,10 +1,10 @@
-// The checks of releases 2.0.0 to 2.0.6: A240 onward. Run from test/acceptance.mjs with its check and assert.
+// The checks of releases 2.0.0 to 2.0.7: A240 onward. Run from test/acceptance.mjs with its check and assert.
 // An agent folder with an earlier package's traces and no state.json is an update; links in agents/; the doctor's
 // text on setting values; no time a job asks for by default; the version and the CHANGELOG heading; the problem log's
 // move and its locks; a relative $MOLAGENT_FEEDBACK_DIR; one rule on loose files; no site names outside the
 // recorded fixtures; the context's line for a program behind another; /molagent:test of a user's pack skill; init on
-// a site without SLURM. Every case works in folders of its own under a temporary folder.
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync,
+// a site without SLURM; the context block as a system prompt section. Every case works in folders of its own under a temporary folder.
+import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync,
          symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative, sep } from "node:path";
@@ -172,13 +172,13 @@ export async function run({ check, assert, PKG, MIRROR, loadConfig }) {
     writeFileSync(UP.statePath(a), JSON.stringify(st));
     const up = UP.atSessionStart({ pkgRoot: PKG, agentDir: a, env: cleanEnv() });
     const shown = ["index.html", "docs.html"].map(f => (read(join(PKG, "site", f)).match(/>v(\d+\.\d+\.\d+)</g) ?? []));
-    check("A244", "the version is 2.0.6 in package.json, package-lock.json and the site's pages; the CHANGELOG's newest heading is [2.0.6] with its date; its entries keep their ids under the heading [Unreleased], and an update shows the entries not seen yet", () => {
-      assert(pj.version === "2.0.6" && lock.version === "2.0.6" && lock.packages[""].version === "2.0.6", `package.json ${pj.version}, lock ${lock.version}`);
-      assert(heads[0] === "## [2.0.6] - 2026-12-07" && !changelog.includes("[Unreleased]"), `heading: ${heads[0]}`);
-      assert(shown.every(s => s.length && s.every(x => x === ">v2.0.6<")), `site: ${JSON.stringify(shown)}`);
+    check("A244", "the version is 2.0.7 in package.json, package-lock.json and the site's pages; the CHANGELOG's newest heading is [2.0.7] with its date; its entries keep their ids under the heading [Unreleased], and an update shows the entries not seen yet", () => {
+      assert(pj.version === "2.0.7" && lock.version === "2.0.7" && lock.packages[""].version === "2.0.7", `package.json ${pj.version}, lock ${lock.version}`);
+      assert(heads[0] === "## [2.0.7] - 2026-12-07" && !changelog.includes("[Unreleased]"), `heading: ${heads[0]}`);
+      assert(shown.every(s => s.length && s.every(x => x === ">v2.0.7<")), `site: ${JSON.stringify(shown)}`);
       assert(JSON.stringify(asUnreleased.map(e => e.id)) === JSON.stringify(entries.map(e => e.id)), "an id changed with the heading");
       assert(up.kind === "update" && up.text.includes("What is new in molagent (1 entry") && up.text.includes(entries[0].text.split("\n")[0]), `news: ${up.text}`);
-      return `2.0.6 in 4 places; ${entries.length} entries keep their ids; 1 unseen entry shown`;
+      return `2.0.7 in 4 places; ${entries.length} entries keep their ids; 1 unseen entry shown`;
     });
   }
 
@@ -552,6 +552,56 @@ export async function run({ check, assert, PKG, MIRROR, loadConfig }) {
       assert(wrong.length === 0, wrong.join(" | "));
       assert(msg.includes("user_skills.mjs mine skill-feedback") && msg.includes("/reload") && lib.includes("package release") && !lib.includes("mine"), `messages: ${msg} / ${lib}`);
       return `${cases.length + offCases.length} cases, each blocked or passed as intended`;
+    });
+  }
+
+  // ─── A257: the context block is a section of the system prompt, not a message of each run ───
+  {
+    const { CONTEXT_SECTION } = await mir("context.mts");
+    const pkg = join(T, "ctx-pkg"), a = ag("ctx-agent");
+    cpSync(join(PKG, "lib"), join(pkg, "lib"), { recursive: true });
+    mkdirSync(join(pkg, "extension"));
+    for (const f of readdirSync(join(PKG, "extension")).filter(f => f.endsWith(".ts"))) {
+      writeFileSync(join(pkg, "extension", f.replace(/\.ts$/, ".mts")),
+                    read(join(PKG, "extension", f)).replace(/from "\.\/([a-z-]+)\.js"/g, 'from "./$1.mts"'));
+    }
+    symlinkSync(join(PKG, "node_modules"), join(pkg, "node_modules"));
+    cpSync(join(PKG, "AGENTS.md"), join(pkg, "AGENTS.md"));
+    put(join(pkg, "packs", "a", "b", "alpha", "SKILL.md"), "---\nname: alpha\ndescription: a test skill\n---\n\nBody.\n");
+    const KEYS = ["MOLAGENT_PKG_ROOT", "MOLAGENT_SKILLS", "MOLAGENT_EFFECTIVE_CONFIG", "PI_CODING_AGENT_DIR"];
+    const saved = Object.fromEntries(KEYS.map(k => [k, process.env[k]]));
+    process.env.PI_CODING_AGENT_DIR = a;
+    const handlers = {};
+    const pi = new Proxy({ on(ev, fn) { (handlers[ev] ??= []).push(fn); } }, { get: (t, k) => (k in t ? t[k] : () => {}) });
+    const ctx = { cwd: pkg, hasUI: true, ui: new Proxy({}, { get: () => () => {} }) };
+    const emit = async (ev, event) => { const out = []; for (const h of handlers[ev] ?? []) out.push(await h(event, ctx)); return out.filter(r => r !== undefined); };
+    // one run of pi: the event with the prompt options pi gives (null: a pi that gives none), what the handlers returned
+    const run = async opts => {
+      const event = { type: "before_agent_start", messageType: "user", prompt: "hello", ...(opts ? { systemPromptOptions: opts } : {}) };
+      return { returned: await emit("before_agent_start", event), sections: opts?.sections };
+    };
+    let r = null, err = null;
+    try {
+      (await import(pathToFileURL(join(pkg, "extension", "index.mts")).href)).default(pi);
+      await emit("session_start", { type: "session_start" });
+      r = { first: await run({ sections: {} }), second: await run({ sections: { other: "kept" } }),
+            forced: await run({ sections: {}, forceSystemPrompt: "a whole prompt" }), old: await run(null) };
+    } catch (e) { err = e; }
+    for (const [k, v] of Object.entries(saved)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+    check("A257", "the rules and site facts go into one section of the system prompt, the same text at each run, with no message; a pi with no sections, or a prompt forced whole, gets the message", () => {
+      assert(!err, `the extension failed: ${err?.stack ?? err}`);
+      const builtin = ["preamble", "tools", "rules", "docs", "addendum", "project_context", "skills", "cwd"];
+      assert(/^[a-z][a-z0-9_-]*$/.test(CONTEXT_SECTION) && !builtin.includes(CONTEXT_SECTION), `section name ${CONTEXT_SECTION}`);
+      const s1 = r.first.sections[CONTEXT_SECTION], s2 = r.second.sections[CONTEXT_SECTION];
+      assert(typeof s1 === "string" && s1.startsWith("# molagent rules") && s1.includes("SITE — from molagent.json") && s1.includes("SKILLS ready"), `section: ${String(s1).slice(0, 200)}`);
+      assert(s1 === s2 && r.second.sections.other === "kept" && Object.keys(r.first.sections).length === 1, "the second run's section differs, or another section was touched");
+      assert(r.first.returned.length === 0 && r.second.returned.length === 0, `a run returned ${JSON.stringify(r.first.returned).slice(0, 200)}`);
+      for (const [name, x] of [["forced prompt", r.forced], ["no sections", r.old]]) {
+        const m = x.returned[0]?.message;
+        assert(x.returned.length === 1 && m?.customType === "molagent-context" && m.display === false && m.content === s1, `${name}: ${JSON.stringify(x.returned).slice(0, 200)}`);
+        assert(!x.sections || !(CONTEXT_SECTION in x.sections), `${name}: the section was set too`);
+      }
+      return `section <${CONTEXT_SECTION}>, ${s1.split("\n").length} lines, equal at 2 runs, no message; the message with a forced prompt and with no sections`;
     });
   }
 

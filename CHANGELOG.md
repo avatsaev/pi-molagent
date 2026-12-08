@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.0.7] - 2026-12-07
+
+### Changed
+
+- **The rules and your site's settings are sent once per chat.** They are a section of the system prompt, which pi
+  sends again only when its text changes; before, every message of yours added a new copy (about 2,000 tokens each).
+  A chat started before this release keeps the copies it has.
+
 ## [2.0.6] - 2026-12-07
 
 ### Changed

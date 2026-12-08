@@ -5496,8 +5496,8 @@ try { await (await import("./feedback/rulesoff.mjs")).run({ check, assert, PKG, 
   rmSync(T20, { recursive: true, force: true });
 }
 
-// A240-A256 — the checks of releases 2.0.0 to 2.0.6 (test/release/check.mjs)
-try { await (await import("./release/check.mjs")).run({ check, assert, PKG, MIRROR, loadConfig }); } catch (e) { check("A240-A256", "the release checks ran", () => { throw e; }); }
+// A240-A257 — the checks of releases 2.0.0 to 2.0.7 (test/release/check.mjs)
+try { await (await import("./release/check.mjs")).run({ check, assert, PKG, MIRROR, loadConfig }); } catch (e) { check("A240-A257", "the release checks ran", () => { throw e; }); }
 
 // ─── report ──────────────────────────────────────────────────────────────────
 console.log("\nmolagent acceptance suite\n" + "─".repeat(72));

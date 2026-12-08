@@ -1,7 +1,7 @@
 /**
  * molagent — context.ts
  *
- * Builds the block injected into EVERY session at before_agent_start.
+ * Builds the block every session carries: a section of the system prompt, set at before_agent_start.
  *
  * Why this exists
  * ───────────────
@@ -29,9 +29,11 @@ import type { EnvironmentProbe } from "./env-check.js";
 import { listSkills } from "../lib/skills_view.mjs";
 import { unsafeKey } from "../lib/keys.mjs";
 
-// The rules, the site facts and the skill list, carried on every turn. Acceptance
-// test A8 holds the block to this many lines.
+// The rules, the site facts and the skill list. Acceptance test A8 holds the block to this many lines.
 export const LINE_BUDGET = 85;
+
+/** The block's section of the system prompt: pi wraps it in a tag of this name. */
+export const CONTEXT_SECTION = "molagent";
 
 /** Rendered when a value the model would otherwise invent is absent. */
 const MISSING = "NOT CONFIGURED — ask the user";

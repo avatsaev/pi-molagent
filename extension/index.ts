@@ -13,8 +13,8 @@
  *                         (MOLAGENT_SKILLS), set env vars, write
  *                         <agent folder>/molagent/status.json (lib/status.mjs).
  * 3. tool_call          — RULE #0 login-node budget (G5) and the G2-G4 and G6 guards (with G3b, G3c).
- * 4. before_agent_start — inject the rules (AGENTS.md), the site facts and which
- *                         skills are ready (context.ts).
+ * 4. before_agent_start — the rules (AGENTS.md), the site facts and which skills are ready
+ *                         (context.ts), as the system prompt section CONTEXT_SECTION.
  * 5. Commands           — /molagent:doctor, :config, :test (commands.ts), :onboarding (onboarding.ts),
  *                         :init (init.ts, lib/init.mjs)
  * 6. The session start of updates.ts (lib/updates.mjs): run before this one.
@@ -31,7 +31,7 @@ import type { MolagentConfig, Source } from "./config.js";
 import { probeEnvironment, envSummary } from "./env-check.js";
 import type { EnvironmentProbe }         from "./env-check.js";
 import { registerCommands }   from "./commands.js";
-import { buildContextBlock, extractRules, rulesOff }  from "./context.js";
+import { buildContextBlock, extractRules, rulesOff, CONTEXT_SECTION }  from "./context.js";
 import { evaluateGuards, evaluateToolGuards, isSubmission } from "./guards.js";
 import { loginGuardActive, judgeLoginCommand, budgetKillNote, BUDGET_MARK, readJobVars } from "./loginguard.js";
 import { runPreflight }      from "./preflight.js";
@@ -358,26 +358,25 @@ export default function molagentExtension(pi: ExtensionAPI) {
   });
 
   // ── before_agent_start ────────────────────────────────────────────────────
-  pi.on("before_agent_start", async (_event, _ctx) => {
+  // The rules, the resolved site facts and the ask-don't-guess directive reach the model without
+  // a command: everything a weak model needs in order to act correctly must be in context BEFORE it acts.
+  // The block is a section of the system prompt: pi sends a section once, and again only when its
+  // text changes. A pi with no editable sections, or a prompt an earlier extension forced whole,
+  // takes the block as a message of the run instead.
+  pi.on("before_agent_start", async (event: any, _ctx) => {
     const state = sessionState;
     if (!state) return;
 
     const { cfg, probe, sourceFile, userConfig, loaded, notLoaded, newer, files, sources } = state;
-
-    // the rules, the resolved site facts and the ask-don't-guess directive
-    // reach the model automatically. Everything a weak model needs in order to
-    // act correctly must be in context BEFORE it acts; advertising a slash
-    // command it will never invoke is not delivery.
     const content = buildContextBlock(cfg, probe, pkgRoot, sourceFile, userConfig, _ctx?.cwd, skillsView,
                                       { loaded, notLoaded, newer }, { files, sources });
 
-    return {
-      message: {
-        customType: "molagent-context",
-        content,
-        display: false,
-      },
-    };
+    const opts = event?.systemPromptOptions;
+    if (opts?.sections && typeof opts.sections === "object" && opts.forceSystemPrompt === undefined) {
+      opts.sections[CONTEXT_SECTION] = content;
+      return;
+    }
+    return { message: { customType: "molagent-context", content, display: false } };
   });
 
   // ── Register commands ─────────────────────────────────────────────────────
