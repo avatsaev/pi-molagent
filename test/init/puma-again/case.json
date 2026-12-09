@@ -1,5 +1,5 @@
 {
- "about": "the puma login node a second time: init's first values in the file and in init.json; cluster.name edited by hand, request_walltime_h and fallback_partitions added by hand; the reserve was measured at 600 MB then. The account, partition, qos and time of the file are still valid, so they are kept without a question (kept from your file).",
+ "about": "the puma login node a second time: init's first values in the file and in init.json; cluster.name edited by hand, request_walltime_h and fallback_partitions added by hand; the login-node keys of the first init stay as they are. The account, partition, qos and time of the file are still valid, so they are kept without a question (kept from your file); nothing changes, so nothing is written.",
  "probe": "puma-login",
  "start": "{\n  \"profile\": {\n    \"work\": [\n      \"molecular-dynamics\"\n    ],\n    \"date\": \"2026-12-01\"\n  },\n  \"sharing\": {\n    \"profile\": false,\n    \"feedback\": false,\n    \"skills\": false,\n    \"records\": false\n  },\n  \"cluster\": {\n    \"scheduler\": \"slurm\",\n    \"name\": \"puma-by-hand\",\n    \"accounts\": [\n      {\n        \"name\": \"account1\",\n        \"partitions\": [\n          \"gpu_standard\",\n          \"high_priority\",\n          \"standard\"\n        ]\n      },\n      {\n        \"name\": \"account2\",\n        \"partitions\": [\n          \"gpu_standard\",\n          \"standard\"\n        ]\n      },\n      {\n        \"name\": \"account3\",\n        \"partitions\": [\n          \"gpu_standard\",\n          \"standard\"\n        ]\n      },\n      {\n        \"name\": \"account4\",\n        \"partitions\": [\n          \"gpu_standard\",\n          \"standard\"\n        ]\n      },\n      {\n        \"name\": \"user1\",\n        \"partitions\": [\n          \"gpu_standard\",\n          \"standard\"\n        ]\n      },\n      {\n        \"name\": \"account5\",\n        \"partitions\": [\n          \"gpu_standard\",\n          \"standard\"\n        ]\n      },\n      {\n        \"name\": \"standby\",\n        \"partitions\": [\n          \"gpu_standby\",\n          \"standby\"\n        ]\n      }\n    ],\n    \"login_node_cpu_seconds\": 60,\n    \"login_node_max_busy_python\": 2,\n    \"login_node_reserve_mb\": 600\n  },\n  \"runner\": {\n    \"mode\": \"slurm\",\n    \"slurm\": {\n      \"account\": \"account1\",\n      \"default_partition\": \"high_priority\",\n      \"qos\": \"user_qos_account1\",\n      \"request_walltime_h\": 24,\n      \"fallback_partitions\": [\"standard\"]\n    }\n  },\n  \"binaries\": {\n    \"apptainer\": \"/usr/bin/apptainer\",\n    \"lammps_module\": \"lammps/7Feb2024\",\n    \"vmd\": \"/home/user1/vmd/bin/vmd\"\n  },\n  \"ligpargen\": {\n    \"boss_dir\": \"/home/user1/boss\",\n    \"conda_python\": \"/home/user1/miniconda3/envs/ligpargen/bin/python\",\n    \"container\": \"/home/user1/boss_runtime.sif\",\n    \"src_dir\": \"/home/user1/ligpargen\"\n  }\n}\n",
  "init": {
@@ -281,16 +281,10 @@
   },
   {
    "pick": "Leave unset"
-  },
-  {
-   "value": true
   }
  ],
  "expect": {
-  "status": "written",
-  "backups": 1,
-  "changed": [
-   "cluster.login_node_reserve_mb"
-  ]
+  "status": "unchanged",
+  "backups": 0
  }
 }

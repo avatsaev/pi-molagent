@@ -60,8 +60,7 @@ The confirm dialog shows, in this order:
 
 | Line | When | Says |
 |------|------|------|
-| `GUARD:` | the key controls a guard | what the change does to it: turns it OFF, makes it WEAKER, makes it stricter, turns it on, or changes it; with the old and the new value |
-| `RUN:` | a `binaries.*` key, `runner.slurm.submitter` or a `cluster.preflight.*_cmd` key | that molagent will run this value as a program or command |
+| `RUN:` | a `binaries.*` key, `runner.slurm.submitter` or a `cluster.preflight.*_cmd` key | that molagent will run this value as a program or command; for a `cluster.preflight.*_cmd` key, the model runs it before the first submission of a chat |
 | `RUN:` | a `*_module` key | that molagent will load this module (`module load <value>`) |
 | `File:` | always | your file, and that a dated copy goes to `<agent folder>/molagent/backups/` first |
 | `Key:` | always | the key and what it means |
@@ -69,10 +68,6 @@ The confirm dialog shows, in this order:
 | `New value:` | always | the value to write |
 | a project line | a project file sets the key | that the project's value stays in effect in this folder, and what changes everywhere else |
 | the last line | always | that the model asked for this change, and that its question and the answer it reports are kept in `init.json` |
-
-The guards it names: G5, the login-node budget (`cluster.login_node_*`); G3 and G3b, the checks before a submission
-(`cluster.scheduler`, `runner.mode`, `cluster.preflight.*`, `cluster.accounts`); G3c, the partitions never to use
-(`runner.slurm.avoid_partitions`).
 
 After the write, `<agent folder>/molagent/init.json` records the key with the model's question and the answer it
 reports. A write that would make the config load with a new warning is undone, and the file is put back as it was.
@@ -136,9 +131,8 @@ Your file only.
 
 An entry that matches no rule, or more than one, leaves every rule in and is named at the session start and in
 `/molagent:doctor`, which also lists the rules switched off. A section whose rules are all off loses its heading too.
-A rule switched off does not switch off molagent's code guards (G2, G3, G3b, G3c, G4, G5, G6), which have their own
-keys; the login-node budget (G5) is `cluster.login_node_compute_policy`. The model writes the key with
-`molagent_config_write`, after your yes in its dialog (`rules-standard`).
+A rule switched off does not switch off molagent's one code guard: an edit or write inside the package folder stays
+blocked. The model writes the key with `molagent_config_write`, after your yes in its dialog (`rules-standard`).
 
 ### `feedback`
 
@@ -212,8 +206,7 @@ Where and how jobs run.
 | `account` | — | the account (`--account`); it pays for the jobs |
 | `default_partition` | — | the partition of a job when a skill names none; unset: the job names none and the scheduler's default applies, or the skill stops and names this key |
 | `qos` | — | the quality of service (`--qos`); unset: the job names none |
-| `avoid_partitions` | — | partitions molagent never sends a job to; a submission that names one is blocked (guard G3c) |
-| `fallback_partitions` | — | named by the check before a submission when the partition is full; never chosen by molagent |
+| `avoid_partitions` | — | partitions molagent never sends a job to; the chat's SITE line marks them never |
 | `submitter` | `sbatch` | the program that submits a job script (`sbatch`, or a wrapper of your site) |
 | `max_walltime_h` | — | the longest a job may run, in hours; unset: no cap. Init measures it from the partition you chose |
 | `request_walltime_h` | — | the hours a job asks for when a skill does not say; unset: the job script names no time, and the scheduler's default time applies |
@@ -229,20 +222,15 @@ A time in hours may have a fraction: `0.5` is `00:30:00` in a job script.
 
 ### `cluster`
 
-What the site is. Init measures the scheduler, the cluster's name, your accounts and the login-node budget.
+What the site is. Init measures the scheduler, the cluster's name and your accounts.
 
 | Key | Default | Meaning |
 |-----|---------|---------|
 | `name` | `unknown` | the cluster's name |
-| `scheduler` | `slurm` | `slurm`, or `none` (no scheduler: `runner.mode` must then be `local`, and guard G5 is off) |
+| `scheduler` | `slurm` | `slurm`, or `none` (no scheduler: `runner.mode` must then be `local`) |
 | `accounts` | — | your accounts: each `name`, and optional `partitions`, `qos` (a qos per partition) and `role` (`primary`, `backup`, `personal`) |
 | `partitions` | — | per partition: `cpu_limit`, `gpu_limit`, `max_walltime_h`, `requires_qos` (`runner.slurm.qos` must then be set), `notes` |
-| `preflight` | — | the check before the first submission of a session: `allocation_cmd`, `limits_cmd`, `queue_cmd` (`{account}` and `{user}` are filled in; `null`: the site has no such command) and `tight_headroom_fraction` (default `0.10`) |
-| `login_node_compute_policy` | `auto` | `auto`: the login-node budget (guard G5) is on; `off`: it is off. `warn` and `strict` are read as `auto` |
-| `login_node_cpu_seconds` | `60` | the CPU seconds one process may use on the login node; then it is stopped and the model submits the work as a job |
-| `login_node_reserve_mb` | `300` | the free memory (MB) kept for your pi sessions; below it, python and compute commands go to a job |
-| `login_node_max_busy_python` | `2` | at this many busy python processes of yours, new python commands go to a job |
-| `login_node_python_stdlib_only` | `true` | `plot-standards` reads it to choose where its figures are built |
+| `preflight` | — | the commands the model runs before the first submission of a chat: `allocation_cmd`, `limits_cmd`, `queue_cmd` (`{account}` and `{user}` are filled in; `null`: the site has no such command) |
 | `scratch_dir` | `/tmp/$SLURM_JOB_ID` | the scratch folder of jobs (`GAUSS_SCRDIR` for Gaussian) |
 | `module_load_cmd` | `module load` | how a job script loads a module |
 | `extra_modules` | — | modules loaded before the program's module in each job, such as `["<module>"]` |

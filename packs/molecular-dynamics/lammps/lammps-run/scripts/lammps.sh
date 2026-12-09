@@ -181,8 +181,13 @@ extract_jobid() {
         | grep -E '[0-9]' | head -1 | sed 's/[^0-9].*$//' | grep -E '^[0-9]+$'
 }
 
+# A skill the session found not ready (_resolvedEnv of the effective config): stop before a job goes out, and name
+# each missing program with its config key. A config without _resolvedEnv passes.
+need_ready() { python3 "$MOLAGENT_PKG_ROOT/lib/molagent_config.py" need-ready "$1" || exit 4; }
+
 dispatch() {   # $1 = job script, $2 = outdir, $3 = jobid file, $4 = running-state
     local js=$1 outdir=$2 idfile=$3 state=$4
+    [ "$MODE" = dry-run ] || need_ready lammps-run
     case "$MODE" in
       dry-run)
         printf 'DRY_RUN\n' > "$outdir/.job/STATE"

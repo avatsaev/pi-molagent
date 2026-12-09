@@ -50,6 +50,7 @@ Writes the LAMMPS deck `in.lammps` and the job script `job.sh` of one relax, NVT
 
 | printed | next action |
 |---|---|
+| `ERROR: lammps-run is not ready; nothing was submitted.` and a line per program with its config key (exit 4) | stop; tell the user the program and its key, and ask for its path or module |
 | `CHARGE CHECK …`, `ok`/`warn` lines and `VERDICT=PASS` (step 1) | the charges are usable; the plan follows |
 | `STATE=PLANNED`, `PLAN_JSON=…` and the plan (exit 0) | step 2 |
 | `ALERT` lines in the plan | show them with the plan; go on |

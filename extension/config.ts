@@ -54,8 +54,8 @@ const SlurmSchema = Type.Object(
     account:              Type.Optional(Type.String({ description: "SLURM account name" })),
     default_partition:    Type.Optional(Type.String({ description: "Partition of every job; unset: the job names none and the scheduler's default applies, or the skill stops and names this key" })),
     qos:                  Type.Optional(Type.String()),
-    fallback_partitions:  Type.Optional(Type.Array(Type.String())),
-    avoid_partitions:     Type.Optional(Type.Array(Type.String(), { description: "Partitions molagent never sends a job to; a submission that names one is blocked (guard G3c)" })),
+    fallback_partitions:  Type.Optional(Type.Array(Type.String(), { description: "accepted; molagent does not use it" })),
+    avoid_partitions:     Type.Optional(Type.Array(Type.String(), { description: "Partitions never to send a job to: the chat's SITE line marks them never, and /molagent:init's check job does not go there" })),
     submitter:            Type.Optional(Type.String({ default: "sbatch" })),
     max_walltime_h:       Type.Optional(Type.Number({ description: "The longest walltime this site allows (h); unset: no cap" })),
     request_walltime_h:   Type.Optional(Type.Number({ description: "The hours a job asks for when a skill does not say; unset: the job script names no time and the scheduler's default applies" })),
@@ -86,8 +86,7 @@ const RunnerSchema = Type.Object(
 
 // ─── Site facts ────────────────────────────────────────────────────────────────
 // cluster.* describes what the site IS. runner.* records what this user CHOSE.
-// Everything here is optional: a config without it behaves exactly as before,
-// and the preflight reports SKIPPED rather than inventing a substitute.
+// Everything here is optional: a config without it behaves exactly as before.
 
 const AccountSchema = Type.Object(
   {
@@ -122,8 +121,7 @@ const PartitionSchema = Type.Object(
 
 const PreflightSchema = Type.Object(
   {
-    // null means THIS SITE HAS NO SUCH COMMAND -> the step reports SKIPPED.
-    // It must never be replaced by a guessed equivalent.
+    // null means THIS SITE HAS NO SUCH COMMAND. It must never be replaced by a guessed equivalent.
     allocation_cmd: Type.Optional(Type.Union([Type.String(), Type.Null()], {
       description: "Allocation/usage command, e.g. \"va\". null = not available at this site",
     })),
@@ -133,10 +131,7 @@ const PreflightSchema = Type.Object(
     queue_cmd:      Type.Optional(Type.Union([Type.String(), Type.Null()], {
       description: "Running/pending jobs command. {account} and {user} are interpolated",
     })),
-    tight_headroom_fraction: Type.Optional(Type.Number({
-      default: 0.10,
-      description: "Below this fraction of a partition's cpu_limit free, preflight reports TIGHT",
-    })),
+    tight_headroom_fraction: Type.Optional(Type.Number({ description: "accepted; molagent does not use it" })),
   },
   { additionalProperties: false },
 );
@@ -158,14 +153,11 @@ const ClusterSchema = Type.Object(
       Type.Literal("strict"),
       Type.Literal("warn"),
       Type.Literal("off"),
-    ], { default: "auto", description: "\"auto\" = the login-node budget (G5, extension/loginguard.ts); \"off\" disables it. \"warn\"/\"strict\" are old names for \"auto\": nothing asks any more" })),
-    login_node_cpu_seconds:       Type.Optional(Type.Number({ default: 60,
-      description: "CPU seconds one process may use on the login node before it is stopped and sent to SLURM" })),
-    login_node_reserve_mb:        Type.Optional(Type.Number({ default: 300,
-      description: "Free memory (MB) kept for the pi sessions; below it python/compute commands go to SLURM" })),
-    login_node_max_busy_python:   Type.Optional(Type.Number({ default: 2,
-      description: "Busy python processes of the user at which new python commands go to SLURM" })),
-    login_node_python_stdlib_only: Type.Optional(Type.Boolean({ default: true })),
+    ], { description: "accepted; molagent does not use it" })),
+    login_node_cpu_seconds:       Type.Optional(Type.Number({ description: "accepted; molagent does not use it" })),
+    login_node_reserve_mb:        Type.Optional(Type.Number({ description: "accepted; molagent does not use it" })),
+    login_node_max_busy_python:   Type.Optional(Type.Number({ description: "accepted; molagent does not use it" })),
+    login_node_python_stdlib_only: Type.Optional(Type.Boolean({ description: "accepted; molagent does not use it" })),
     scratch_dir:                  Type.Optional(Type.String({ default: "/tmp/$SLURM_JOB_ID" })),
     module_load_cmd:              Type.Optional(Type.String({ default: "module load" })),
     extra_modules:                Type.Optional(Type.Array(Type.String(), {
@@ -253,7 +245,7 @@ const FeedbackSchema = Type.Object(
 // The rules of the package's AGENTS.md the user switched off for themselves (extension/context.ts rulesOff)
 const RulesSchema = Type.Object(
   {
-    off: Type.Optional(Type.Array(Type.String(), { description: "Rules of the package's AGENTS.md left out of your sessions: each entry the opening words of one rule line (without the leading \"- \"), case and spaces aside; an entry that matches no rule or several leaves every rule in and is named at session start; molagent's code guards stay on; read from the user's file only" })),
+    off: Type.Optional(Type.Array(Type.String(), { description: "Rules of the package's AGENTS.md left out of your sessions: each entry the opening words of one rule line (without the leading \"- \"), case and spaces aside; an entry that matches no rule or several leaves every rule in and is named at session start; molagent's code guard stays on; read from the user's file only" })),
   },
   { additionalProperties: false },
 );
@@ -328,11 +320,6 @@ export const DEFAULTS: MolagentConfig = {
   },
   cluster: {
     name:                          "unknown",
-    login_node_compute_policy:     "auto",
-    login_node_cpu_seconds:        60,
-    login_node_reserve_mb:         300,
-    login_node_max_busy_python:    2,
-    login_node_python_stdlib_only: true,
     scratch_dir:                   "/tmp/$SLURM_JOB_ID",
     module_load_cmd:               "module load",
   },
@@ -399,7 +386,7 @@ export function projectConfigPaths(cwd: string): string[] {
  * ONLY `~` and `$HOME`/`${HOME}` are expanded. Every other `$VAR` is left
  * untouched on purpose:
  *   cluster.scratch_dir = "/tmp/$SLURM_JOB_ID"  — expanded on the compute node
- *   cluster.preflight.* = "job-limits {account}" — interpolated by the preflight
+ *   cluster.preflight.* = "<command> {account}" — {account} and {user} are filled in when the command runs
  * Expanding those here would silently produce "/tmp/" on a login node.
  *
  * `~` is expanded only as a leading path segment, so a filename containing a
@@ -610,17 +597,12 @@ function validateCrossFields(cfg: Record<string, any>, path: string): string[] {
     ));
   }
 
-  // A partition never to use cannot be the default or a fallback one (the rule: lib/partitions.mjs isAvoided).
+  // A partition never to use cannot be the default one (the rule: lib/partitions.mjs isAvoided).
   if (chosen && isAvoided(cfg, chosen)) {
     out.push(at(
       `runner.slurm.default_partition "${chosen}" is also in runner.slurm.avoid_partitions, so every job ` +
-      `without a partition of its own is blocked. Remove it from one of the two.`,
+      `without a partition of its own goes to a partition never to use. Remove it from one of the two.`,
     ));
-  }
-  for (const f of Array.isArray(slurm.fallback_partitions) ? slurm.fallback_partitions : []) {
-    if (isAvoided(cfg, f)) {
-      out.push(at(`runner.slurm.fallback_partitions names "${f}", which runner.slurm.avoid_partitions says never to use.`));
-    }
   }
 
   // The chosen account must be one the site knows about.

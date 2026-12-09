@@ -102,7 +102,7 @@
     <div class="flex items-center gap-3 font-bold tracking-tight">
       <span class="w-7 h-7 rounded-md bg-ink text-bg grid place-items-center font-mono text-xs">π</span>
       <span>pi-molagent</span>
-      <span class="font-mono text-[10px] text-muted">v2.1.0</span>
+      <span class="font-mono text-[10px] text-muted">v3.0.0</span>
     </div>
     <nav class="flex flex-wrap gap-6 font-mono text-[12px] text-muted">
       <a href="index.html" class="hover:text-ink">Home</a>
@@ -126,7 +126,7 @@ pi extension for **OPLS-AA force fields, LAMMPS molecular dynamics and Gaussian 
   The model reads a skill when your request matches it; you ask in plain words.
 - **The extension** is the part of the package that runs inside pi. It loads the skills of your kind of work, sets
   up your machine with `/molagent:init`, puts the rules (`AGENTS.md`) and your site's settings into every session,
-  and guards the login node and the job submissions.
+  and blocks edits inside the package folder.
 
 ## What is in it
 
@@ -137,8 +137,8 @@ pi extension for **OPLS-AA force fields, LAMMPS molecular dynamics and Gaussian 
    - Quantum chemistry (15): loaded by the work choice "Quantum chemistry". See the [Quantum skillset](#quantum).
 2. **Five commands** — `/molagent:onboarding`, `/molagent:init`, `/molagent:doctor`, `/molagent:config`,
    `/molagent:test`; in the app also `/reload`. See [Slash commands](#commands).
-3. **The rules** — one file, `AGENTS.md` at the package root, put whole into every session; guards in code back
-   two of them. See the [Rules reference](#rules-ref).
+3. **The rules** — one file, `AGENTS.md` at the package root, put whole into every session; one guard in code blocks
+   edits inside the package folder. See the [Rules reference](#rules-ref).
 4. **One settings file** — `molagent.json`: your programs, account, partition and job settings. See
    [Configuration](#config).
 
@@ -439,8 +439,7 @@ The model never edits `molagent.json` itself. When you have confirmed a value (f
 - writes only your file, and only a key the schema knows; it refuses a key with a segment `__proto__`,
   `prototype` or `constructor`;
 - shows the change in molagent's own confirm dialog and writes only after your yes there, with a dated backup;
-- adds a `GUARD:` line when the key controls a guard (what the change does to it), and a `RUN:` line when molagent
-  will run the value as a program or load it as a module;
+- adds a `RUN:` line when molagent will run the value as a program or load it as a module;
 - needs a dialog: without one it writes nothing, and the model tells you the key and value to set.
 
 The new value is used after `/reload`. Details: the [configuration reference](#config).
@@ -478,6 +477,8 @@ your own goes into your own or a project's `AGENTS.md` through the skill `rules-
 
 - **RULE #0 — The login node is for light work.** The login node is the shared machine you log in to; jobs run on
   compute nodes. The agent decides what runs where; you are never asked.
+- Before Python on data or a compute program there, the agent checks the node's load and free memory; when it is busy,
+  or the work is long, multi-core or memory-heavy, it submits a job.
 - Run there: files, conversions, input decks, inspecting data, short Python, a seconds-long LAMMPS test.
 - Never fan out there: no Python sent to the background (`&`, `nohup`), no `xargs -P`, no `parallel`.
 - A heavy command started there by mistake is stopped at once by its process id, and you are told.
@@ -485,7 +486,9 @@ your own goes into your own or a project's `AGENTS.md` through the skill `rules-
 ## Jobs
 
 - Where jobs run through SLURM, anything long, multi-core or memory-heavy is submitted as a batch job, without asking.
-- A command the login-node guard blocks or stops is submitted as a job; it is not retried on the login node.
+- Before the first submission of a chat, the agent runs the allocation and limits commands of `cluster.preflight`;
+  when they show the account or the partition short or full, it tells you the numbers and asks before submitting.
+- It never submits to a partition the site settings mark never, and never changes account or partition itself.
 - A job is submitted as a script file (`sbatch job.sh`), never with `sbatch --wrap`.
 
 ## Programs
@@ -525,22 +528,11 @@ your own goes into your own or a project's `AGENTS.md` through the skill `rules-
 
 ---
 
-## The guards
+## The guard
 
-Some rules are also enforced in the extension, on every command the model runs:
-
-| Guard | Stops |
-|-------|-------|
-| G2 | a script of a skill that is not ready (a program it needs is missing), with the key and guide of each program |
-| G3 | a submission when the site's allocation check said full or could not be read, or could not run at all |
-| G3b | a submission with no account where `cluster.accounts` lists accounts |
-| G3c | a submission to a partition of `runner.slurm.avoid_partitions` |
-| G4 | a polymer build without HEAD or TAIL, or a partial polymer request to `forcefield-opls` |
-| G5 | on a login node: parallel fan-out, and Python or compute when memory is short or busy Python processes run; everything else runs inside a CPU-time budget at low priority |
-| G6 | edits and writes aimed inside the installed package folder |
-
-G5 is off when `cluster.login_node_compute_policy` is `"off"`, when `cluster.scheduler` is `"none"` (a desktop),
-and inside a batch job. G2, G3, G3b, G3c, G4, G6 cannot be turned off.
+One rule is enforced in the extension: the edit and write tools are blocked inside the installed package folder. A
+shipped skill changed there by other means is copied to your own skills at the next chat start. It cannot be turned
+off.
 
 The full text of the rules:
 [`AGENTS.md`](https://github.com/avatsaev/pi-molagent/blob/main/AGENTS.md).

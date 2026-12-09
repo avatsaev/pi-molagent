@@ -18,7 +18,7 @@ import sys
 
 def pause_gate(stage_label, summary_lines, plots_dir, report_path,
                 interactive=True):
-    """Pause for user validation. Show summary + key paths; require ENTER to continue.
+    """Pause for user validation. Show summary + key paths; the stage ends here and reads no answer.
 
     If `interactive=False`, prints the summary and continues (CI/non-interactive mode).
 
@@ -28,9 +28,9 @@ def pause_gate(stage_label, summary_lines, plots_dir, report_path,
     summary_lines : list of str (each printed as bullet)
     plots_dir : Path; printed as where plots live
     report_path : Path to REPORT.md
-    interactive : bool; if True, prompt user
+    interactive : bool; if False, the DIHFIT_ALLOW_AUTOPILOT check
 
-    Returns True if user OK'd, False if user said n/no/stop.
+    Returns True.
     """
     print()
     print("=" * 70)
@@ -62,21 +62,10 @@ def pause_gate(stage_label, summary_lines, plots_dir, report_path,
         print("=" * 70)
         return True
 
-    while True:
-        ans = input("  Approve and continue? [y/N/s(skip-this-gate-only)]: ").strip().lower()
-        if ans in ("y", "yes"):
-            print("  → approved, continuing.")
-            print("=" * 70)
-            return True
-        if ans in ("n", "no", "stop"):
-            print("  → halted by user. Edit the artifacts, then re-run this stage.")
-            print("=" * 70)
-            return False
-        if ans in ("s", "skip"):
-            print("  → skipped (auto-continue this gate only).")
-            print("=" * 70)
-            return True
-        print("  Please answer y, n, or s.")
+    print("  → the stage ends here: show the user the report and the plots, and wait for their answer")
+    print("    before the next step.")
+    print("=" * 70)
+    return True
 
 
 def is_symmetric_conformer(conformer_label):

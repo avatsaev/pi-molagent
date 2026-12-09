@@ -20,7 +20,6 @@ import { userConfigPath, isConfigured, leafPaths } from "./config.js";
 import type { ConfigSources } from "./context.js";
 import { extractRules, rulesOff } from "./context.js";
 import { probeEnvironment } from "./env-check.js";
-import type { PreflightResult } from "./preflight.js";
 import { listSkills, piSkillCheck } from "../lib/skills_view.mjs";
 import type { SkillEntry } from "../lib/skills_view.mjs";
 import { keyHelp, neededBy } from "../lib/status.mjs";
@@ -65,10 +64,10 @@ const REQUIRED_KEYS: KeySpec[] = [
     how: "`sacctmgr show associations user=$USER format=QOS` — omit if your partition needs none" },
   { key: "cluster.name", why: "reporting only",
     how: "free text: whatever you call this cluster" },
-  { key: "cluster.partitions", why: "preflight headroom check", when: isSlurm,
+  { key: "cluster.partitions", why: "the caps of the default partition, named at the start of each chat", when: isSlurm,
     how: "`scontrol show partition <name>` for caps; record cpu_limit / max_walltime_h / requires_qos per partition" },
-  { key: "cluster.preflight.limits_cmd", why: "preflight (guard G3)", when: isSlurm,
-    how: "your site's usage tool, e.g. `job-limits {account}`. **Set it to null** if the site has no such command — the preflight then reports SKIPPED instead of guessing" },
+  { key: "cluster.preflight.limits_cmd", why: "the allocation and limits check the model runs before the first submission of a chat", when: isSlurm,
+    how: "your site's command that shows the account's limits and use ({account} and {user} stand for the account and your user name). **Set it to null** if the site has no such command" },
 ];
 
 /** The skills that load: every one when loaded is null. */
@@ -191,8 +190,8 @@ export function renderDoctorReport(
   if (isAvoided(cfg, dpart)) {
     lines.push("## ❌ Default partition avoided");
     lines.push("");
-    lines.push(`runner.slurm.default_partition is \`${dpart}\`, and runner.slurm.avoid_partitions also lists it: no job of molagent goes there, ` +
-               "and a job without a partition of its own is blocked. Remove it from one of the two (`/molagent:init` asks the partition again).");
+    lines.push(`runner.slurm.default_partition is \`${dpart}\`, and runner.slurm.avoid_partitions also lists it: a job without a partition ` +
+               "of its own goes to a partition never to use. Remove it from one of the two (`/molagent:init` asks the partition again).");
     lines.push("");
   }
 
@@ -271,15 +270,13 @@ export function renderDoctorReport(
   lines.push(`**Scheduler reachable:** ${probe.slurmAvailable ? "✅" : "❌ (sbatch/squeue not on PATH)"}`);
   lines.push(`**Jobs run:** ${probe.jobsElsewhere ? "on other nodes (this is a login node): a program the jobs start is checked inside a job (/molagent:init)" : "here"}`);
   lines.push(`**Rules injected from:** ${probe.agentsmdPath ? `✅ \`${probe.agentsmdPath}\`` : "❌ AGENTS.md not found at the package root — sessions lose RULE #0/#1/#2"}`);
-  lines.push(`**RULE #0 policy:** ${cfg.cluster?.login_node_compute_policy ?? "auto"}`);
   // the rules the user switched off (rules.off): the lines left out, and each entry that left everything in
   const offList = (cfg as any).rules?.off;
   if (Array.isArray(offList) && offList.length) {
     const ro = rulesOff(extractRules(pkgRoot) ?? "", offList);
     lines.push(`**Rules switched off (rules.off):** ${ro.off.length ? ro.off.map(o => `\`${o.line.replace(/^- /, "")}\``).join(" · ") : "none"}`);
     for (const p of ro.problems) lines.push(`  - ${p}`);
-    lines.push("  A rule's text switched off does not switch off molagent's code guards: G2 to G5 have their own keys " +
-               "(G5, the login-node budget: cluster.login_node_compute_policy).");
+    lines.push("  A rule's text switched off does not switch off molagent's one code guard: an edit or write inside the package folder stays blocked.");
   } else {
     lines.push("**Rules switched off (rules.off):** none");
   }

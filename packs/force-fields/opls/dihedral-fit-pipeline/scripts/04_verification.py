@@ -505,6 +505,8 @@ def main():
                               run_root / "04_verification" / "phase1" / "ranking.json",
                               interactive=not args.no_interactive):
                 sys.exit("Halted by user at Phase 1 gate.")
+            if args.phase == 0 and internal_q is not None and not args.no_interactive:
+                return
 
     # ── PHASE 2 ──────────────────────────────────────────────────────────────
     if args.phase in (0, 2) and internal_q is not None:
@@ -535,6 +537,8 @@ def main():
                               run_root / "04_verification" / "phase2" / "ranking.json",
                               interactive=not args.no_interactive):
                 sys.exit("Halted by user at Phase 2 gate.")
+            if args.phase == 0 and not args.no_interactive:
+                return
 
     # ── PHASE 3 (crosscheck) ─────────────────────────────────────────────────
     # Plug top-1 terminal winner + each internal winner, rescan terminal paths.

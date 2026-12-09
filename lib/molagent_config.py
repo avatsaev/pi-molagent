@@ -205,3 +205,32 @@ def cluster_cfg() -> dict[str, Any]:
 def scratch_dir() -> str:
     """Return GAUSS_SCRDIR / scratch location (may contain $SLURM_JOB_ID)."""
     return cluster_cfg().get("scratch_dir", "/tmp/$SLURM_JOB_ID")
+
+
+def not_ready(skill: str) -> str | None:
+    """The stop message for a skill the session found not ready (_resolvedEnv of the effective config): each missing
+    program with its config key. None when the skill is ready, or when the config holds no verdict."""
+    env = config().get("_resolvedEnv") or {}
+    s = next((x for x in env.get("skills") or [] if x.get("skill") == skill), None)
+    if not s or s.get("status") == "ready":
+        return None
+    tools = {t.get("id"): t for t in env.get("tools") or []}
+    lines = [f"ERROR: {skill} is not ready; nothing was submitted."]
+    for i in s.get("missing") or []:
+        t = tools.get(i) or {}
+        keys = [k[0] for k in t.get("need") or []] or [(t.get("fix") or {}).get("config") or "none"]
+        lines.append(f"       {t.get('name', i)} is {t.get('state', 'missing')}"
+                     + (f" ({t['note']})" if t.get("note") else "") + f"; config key: {', '.join(keys)}")
+    lines += ["       Ask the user for the path or module of each; save it with molagent_config_write after their yes;",
+              "       then run this again."]
+    return "\n".join(lines)
+
+
+if __name__ == "__main__":
+    # python3 molagent_config.py need-ready <skill>: exit 1 with the stop message on stderr when the skill is not ready
+    import sys
+    if len(sys.argv) != 3 or sys.argv[1] != "need-ready":
+        sys.exit("usage: molagent_config.py need-ready <skill>")
+    msg = not_ready(sys.argv[2])
+    if msg:
+        sys.exit(msg)

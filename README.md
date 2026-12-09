@@ -4,9 +4,9 @@
 
 molagent is a pi package: 32 skills and a pi extension. A skill is a folder with a `SKILL.md`, which tells the model
 how to do one task, and the scripts that do it. The extension loads the skills of your kind of work, sets up your
-machine with `/molagent:init`, puts the rules (`AGENTS.md`) and your site's settings into every session, and guards
-the login node and the job submissions. A rule of `AGENTS.md` you do not want is left out of your sessions by its
-opening words in `rules.off` of your `molagent.json`; the code guards stay on.
+machine with `/molagent:init`, puts the rules (`AGENTS.md`) and your site's settings into every session, and blocks
+edits inside the package folder. A rule of `AGENTS.md` you do not want is left out of your sessions by its
+opening words in `rules.off` of your `molagent.json`; the code guard stays on.
 
 > **Private package.** Not published to npm. Install it with git.
 
@@ -137,20 +137,16 @@ command for each).
 
 ---
 
-## The login-node guard (RULE #0)
+## The login node and the jobs (RULE #0)
 
-On a login node, the extension judges every bash and bg_start command (guard G5). It decides on its own and never
-waits for an answer:
+The rules of `AGENTS.md` tell the model to keep the login node for light work: check its load and free memory before
+python on data or a compute program, no fan-out, and a job for anything long, multi-core or memory-heavy. Before the
+first submission of a chat it runs the allocation and limits commands of `cluster.preflight` and asks you when they
+show the account or the partition short or full; it never submits to a partition of `runner.slurm.avoid_partitions`.
+The model decides these; nothing is blocked.
 
-| Command | What happens |
-|---------|--------------|
-| python or a compute program sent to the background, `xargs -P`, `parallel` | blocked; the model submits it as a batch job |
-| python or compute while free memory is below `cluster.login_node_reserve_mb`, or while `cluster.login_node_max_busy_python` busy python processes run | blocked; the model submits it as a batch job |
-| anything else | runs inside a budget: `cluster.login_node_cpu_seconds` of CPU per process, low priority, killed first if memory runs out |
-
-G5 is off when `cluster.login_node_compute_policy` is `"off"`, when `cluster.scheduler` is `"none"`, and inside a
-batch job. The other guards cannot be turned off; one of them (G3c) blocks a submission that names a partition of
-`runner.slurm.avoid_partitions`.
+The one guard in code: the edit and write tools are blocked inside the installed package folder. A shipped skill
+changed there by other means is copied to your own skills at the next chat start.
 
 ---
 
@@ -178,7 +174,7 @@ install each one, and installing is always your step.
 
 ```
 pi-molagent/
-├── extension/     the pi extension: config, commands, init, updates, guards, the question after a skill's work
+├── extension/     the pi extension: config, commands, init, updates, the package-folder guard, the question after a skill's work
 ├── lib/           shared helpers (Node and Python) of the extension and the skills
 ├── packs/         the skills: packs/<field>/<pack>/<skill>/
 ├── tools/         one file per outside program: its config keys, how to find, check and install it

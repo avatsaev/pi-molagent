@@ -65,10 +65,7 @@
           "standby"
         ]
       }
-    ],
-    "login_node_cpu_seconds": 60,
-    "login_node_max_busy_python": 2,
-    "login_node_reserve_mb": 300
+    ]
   },
   "runner": {
     "mode": "slurm",

@@ -11,7 +11,8 @@
  *                         effective config to a tempfile, build the skill view
  *                         (MOLAGENT_SKILLS), set env vars, write
  *                         <agent folder>/molagent/status.json (lib/status.mjs).
- * 3. tool_call          — RULE #0 login-node budget (G5) and the G2-G4 and G6 guards (with G3b, G3c).
+ * 3. tool_call          — the one block (G6, guards.ts): the edit and write tools inside the package folder; and
+ *                         $MOLAGENT_SKILLS/<name> of bash and bg_start commands when there is no skill view.
  * 4. before_agent_start — the rules (AGENTS.md), the site facts and the skill map (context.ts,
  *                         skillmap.ts), as the system prompt section CONTEXT_SECTION; the map takes
  *                         the place of pi's list of every skill. The tool molagent_skills finds the
@@ -33,9 +34,7 @@ import { probeEnvironment, envSummary } from "./env-check.js";
 import type { EnvironmentProbe }         from "./env-check.js";
 import { registerCommands }   from "./commands.js";
 import { buildContextBlock, extractRules, rulesOff, CONTEXT_SECTION }  from "./context.js";
-import { evaluateGuards, evaluateToolGuards, isSubmission } from "./guards.js";
-import { loginGuardActive, judgeLoginCommand, budgetKillNote, BUDGET_MARK, readJobVars } from "./loginguard.js";
-import { runPreflight }      from "./preflight.js";
+import { evaluateToolGuards } from "./guards.js";
 import { getPkgRoot, scriptSkill, expandSkillsVar } from "./paths.js";
 import { listSkills, scanSkills, ensureView, setFrontmatterParser } from "../lib/skills_view.mjs";
 import { buildStatus, writeStatus, readStatus, statusPath } from "../lib/status.mjs";
@@ -110,9 +109,7 @@ export default function molagentExtension(pi: ExtensionAPI) {
     userFile:    string;                    // the user's file ($MOLAGENT_CONFIG, else <agent folder>/molagent.json)
     files:       Source[];                  // the files read, lowest layer first
     sources:     Record<string, Source>;    // every value's layer and file
-    preflightDone: boolean;                // the allocation check has run; gates G3
-    preflightVerdict: string | null;       // FULL / UNPARSEABLE block submission outright
-    profile:     ProfileState;              // the work profile of the global config (onboarding)
+    profile:    ProfileState;              // the work profile of the global config (onboarding)
     loaded:      string[] | null;           // the skills the profile loads; null: every skill
     notLoaded:   string[];                  // the kinds of work whose skills do not load
     newer:       { name: string; dir: string }[];  // own versions pi uses while the package's changed since
@@ -209,7 +206,7 @@ export default function molagentExtension(pi: ExtensionAPI) {
     if (!profile.profile && ctx.hasUI) ctx.ui.notify("Run /molagent:onboarding to choose the skills for your work.", "info");
 
     sessionState = { cfg, probe, sourceFile, userConfig, userFile, files, sources,
-                     preflightDone: false, preflightVerdict: null, profile, loaded, notLoaded, newer, locals };
+                     profile, loaded, notLoaded, newer, locals };
 
     // status.json: every program and skill with its state, for the app's tools window; rewritten at every start,
     // atomically (a reader sees the old file or the new one). It never stops the session.
@@ -225,15 +222,11 @@ export default function molagentExtension(pi: ExtensionAPI) {
     ctx.ui.setStatus("molagent", envSummary(probe, cfg));
   });
 
-  // ── tool_call — correctness guards, then RULE #0 policy guard ────────────
   // ─── job watch ────────────────────────────────────────────────────────────
   // A submitted job used to end in silence: the only way to learn the outcome
   // was for a person to run qstat and relay it. The watcher records the ids
   // this package submits and speaks when one reaches a terminal state.
   let jobWatch: JobWatch | null = null;
-  // Tool calls G5 ran inside the login-node budget, so their results can be
-  // read as "stopped by the budget" rather than "the script failed".
-  const budgeted = new Set<string>();
 
   pi.on("tool_result", async (event, ctx) => {
     // Everything here is wrapped: a throw in this handler is indistinguishable
@@ -250,15 +243,6 @@ export default function molagentExtension(pi: ExtensionAPI) {
         jobWatch = createJobWatch(pi, m => { if (ctx.hasUI) ctx.ui.notify(m, "info"); }, () => skillNames);
       }
       jobWatch.noteResult(cmd, output);
-      // A command the login-node budget stopped is not a skill fault: say what
-      // to do instead (submit it), and do not ask for a skill-feedback entry.
-      const id = String((event as any).toolCallId ?? "");
-      if (budgeted.delete(id) || cmd.includes(BUDGET_MARK)) {
-        const note = budgetKillNote(output, sessionState?.cfg);
-        if (note) {
-          return { content: [...(event.content ?? []), { type: "text" as const, text: note }] };
-        }
-      }
       return skillFailureNote(event, cmd, output, skillNames);
     } catch (e: any) {
       if (ctx.hasUI) ctx.ui.notify(`job watch hook failed: ${e?.message ?? e}`, "error");
@@ -275,15 +259,10 @@ export default function molagentExtension(pi: ExtensionAPI) {
       }
     }
 
-    // bg_start runs a shell command too; RULE #0 holds for it (run in the
-    // background is still run on the login node).
+    // bash and bg_start: with no skill view, $MOLAGENT_SKILLS/<name> is replaced by that skill's folder.
     if ((event as any).toolName === "bg_start") {
       const input = (event as any).input ?? {};
       if (!skillsView && skillDirs.size && typeof input.command === "string") input.command = expandSkillsVar(input.command, skillDirs);
-      if (!sessionState || !loginGuardActive(sessionState.cfg, process.env, readJobVars(pkgRoot))) return;
-      const v = judgeLoginCommand(String(input.command ?? ""), sessionState.cfg);
-      if (v.block) return { block: true, reason: v.reason };
-      input.command = v.command;
       return;
     }
 
@@ -292,57 +271,6 @@ export default function molagentExtension(pi: ExtensionAPI) {
     if (!skillsView && skillDirs.size && event.input.command) {
       event.input.command = expandSkillsVar(event.input.command, skillDirs);
     }
-    const cmd = event.input.command ?? "";
-
-      // The allocation check, run once per session before the first
-      // submission. It used to be a command a person had to type, which is not
-      // something a person should have to do. The verdict reaches G3 either way,
-      // so FULL still stops the submission and SKIPPED still has to be reported.
-      if (sessionState && !sessionState.preflightDone && isSubmission(cmd)) {
-        const cluster = (sessionState.cfg.cluster ?? {}) as any;
-        const rmode   = (sessionState.cfg.runner as any)?.mode ?? "slurm";
-        if (cluster.scheduler !== "none" && rmode !== "local") {
-          try {
-            const pf = runPreflight(sessionState.cfg);
-            sessionState.preflightDone    = true;
-            sessionState.preflightVerdict = pf.verdict;
-            ctx.ui.notify(`Preflight: ${pf.verdict}`,
-                          pf.verdict === "OK" ? "info" : "warning");
-          } catch {
-            // Leave preflightDone false. The guard then asks for the command,
-            // which is the previous behaviour and the right thing to fall back to.
-          }
-        }
-      }
-
-    // G2-G4, G6 protect correctness, not policy, so they are NOT configurable and
-    // run before the RULE #0 check (R3.3).
-    if (sessionState) {
-      const verdict = evaluateGuards(cmd, {
-        cfg:           sessionState.cfg,
-        probe:         sessionState.probe,
-        preflightDone: sessionState.preflightDone,
-        preflightVerdict: sessionState.preflightVerdict,
-        cwd:           ctx.cwd,
-        pkgRoot,
-        agentDir,
-      });
-      if (verdict) {
-        ctx.ui.notify(`${verdict.guard} blocked — see reason`, "error");
-        return { block: true, reason: `[molagent ${verdict.guard}] ${verdict.reason}` };
-      }
-    }
-
-    // G5 — the login-node budget. Decides on its own and never waits for a
-    // person: a block reason tells the model to submit through SLURM.
-    if (!sessionState || !loginGuardActive(sessionState.cfg, process.env, readJobVars(pkgRoot))) return;
-    const v = judgeLoginCommand(cmd, sessionState.cfg);
-    if (v.block) {
-      ctx.ui.notify("RULE #0: sent to SLURM instead of the login node", "info");
-      return { block: true, reason: v.reason };
-    }
-    event.input.command = v.command;
-    budgeted.add(event.toolCallId);
   });
 
   // ── before_agent_start ────────────────────────────────────────────────────

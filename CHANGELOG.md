@@ -1,5 +1,31 @@
 # Changelog
 
+## [3.0.0] - 2026-12-09
+
+### Removed
+
+- **The login-node guard (G5).** Rule lines of `AGENTS.md` tell the model to check the node's load and free memory
+  first, never to fan out, and to submit heavy work as a job; nothing is blocked or budgeted.
+- **The allocation check before a submission (G3, G3b).** A rule line has the model run the commands of
+  `cluster.preflight` before the first submission of a chat and ask you when the account or the partition is short
+  or full.
+- **The block of a submission to a partition of `runner.slurm.avoid_partitions` (G3c).** A rule line forbids it, and
+  the chat's SITE line marks those partitions never.
+- **The block of a script of a skill that is not ready (G2).** The chat's NOT ready lines tell the model not to run
+  such a skill; the scripts of lammps-run, forcefield-opls and dihedral-fit-pipeline stop before a submission and
+  name each missing program's config key.
+- **The block of a polymer build without HEAD or TAIL (G4).** RULE #3 has the model ask you for the two atom ids.
+- **The settings that only fed the guards.** `cluster.login_node_*`, `cluster.preflight.tight_headroom_fraction` and
+  `runner.slurm.fallback_partitions` are accepted and not used; the `GUARD:` line of the config tool's dialog is gone.
+
+### Changed
+
+- **The package-folder guard (G6) covers the edit and write tools.** It is the one guard in code; a shipped skill
+  changed in the package folder by other means is copied to your own skills at the next chat start.
+- **No script waits at the keyboard.** build_polymer.py requires `--head`, `--tail`, `--n-monomers` and
+  `--output-prefix`; a gate of dihedral-fit-pipeline prints its GATE block and ends the stage.
+- **plot-standards** picks its route from `runner.mode` and the node's load and free memory.
+
 ## [2.1.0] - 2026-12-08
 
 ### Added

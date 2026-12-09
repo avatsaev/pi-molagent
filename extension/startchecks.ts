@@ -6,7 +6,7 @@
  *
  * 1. The last check (<agent folder>/molagent/checks/<stamp>/result.json) is folded into this session's program states
  *    when it was made on this cluster (lib/checkjob.mjs sameCluster), for the config as it is now: a place that passed its check where the jobs run is found, with its version, where
- *    and the date; one that failed is broken, with the reason. status.json, the doctor and G2 then use it.
+ *    and the date; one that failed is broken, with the reason. status.json, the doctor and the chat's NOT ready lines then use it.
  * 2. A check job that ended after init (its result not yet said): the changes are said once, as a notice.
  * 3. After the reload that ends an init, its open items are handed to the model in one message (triggerTurn).
  *

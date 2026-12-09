@@ -25,11 +25,11 @@ Writes one rule, after the user's yes, into the file where it belongs, in the fo
 
    | the rule | home | what this skill does |
    |---|---|---|
-   | a value code can check: an account, the partitions jobs use (`runner.slurm.default_partition`, `runner.slurm.fallback_partitions`; a partition never to use goes in `runner.slurm.avoid_partitions`, which the submission guard enforces), the login-node budget, a program's path | `molagent.json`, under its key | name the key and the file, and stop; the user or `/molagent:init` writes it |
+   | a value code can check: an account, the partitions jobs use (`runner.slurm.default_partition`; a partition never to use goes in `runner.slurm.avoid_partitions`), a program's path | `molagent.json`, under its key | name the key and the file, and stop; the user or `/molagent:init` writes it |
    | about one skill | that skill | log it as an idea of that skill (the command below, `<skill>` in place of rules-standard), and stop; skill-standard changes the skill when the user asks |
    | for all the user's work | the user's file in pi's agent folder | step 4 |
    | for one project | the file pi loads in that project's folder | step 4, with that folder as `<work_dir>` |
-   | switch off a rule of the package's `AGENTS.md` for this user | `molagent.json`, `rules.off` | write the list `rules.off` as it is plus the rule's opening words (without `- `) with molagent_config_write, after the user's yes in its dialog, and stop; the line leaves the sessions after `/reload`, and molagent's code guards stay on |
+   | switch off a rule of the package's `AGENTS.md` for this user | `molagent.json`, `rules.off` | write the list `rules.off` as it is plus the rule's opening words (without `- `) with molagent_config_write, after the user's yes in its dialog, and stop; the line leaves the sessions after `/reload`, and molagent's guard in code stays on |
    | a change to a rule of the package's `AGENTS.md` | the package | log it as an idea of rules-standard, and stop; the package's file changes in a development copy of the package, as skill-standard changes a skill, and passes `rules_check.py` |
 
    ```bash
@@ -40,7 +40,7 @@ Writes one rule, after the user's yes, into the file where it belongs, in the fo
    ```bash
    python3 $MOLAGENT_PKG_ROOT/lib/rules_check.py --loaded <work_dir>
    ```
-5. Pick the section of the line: Machine (the login node and its budget), Jobs (batch jobs), Programs (programs, installs, skills), Files (folders, outputs, versions), Reporting (what to ask, what to report). Compare the line by meaning with the rules of the package's `AGENTS.md`, which every turn carries: a rule the package already has is not added; tell the user which package rule covers it, and stop. Show the user the line, `<rules_file>` and the section, for a change also the old line, for a new file in a git worktree inside its main repository also that it hides the main repository's file of the same name there, and wait for a yes (ask_user_question: write it, change it, drop it).
+5. Pick the section of the line: Machine (the login node), Jobs (batch jobs), Programs (programs, installs, skills), Files (folders, outputs, versions), Reporting (what to ask, what to report). Compare the line by meaning with the rules of the package's `AGENTS.md`, which every turn carries: a rule the package already has is not added; tell the user which package rule covers it, and stop. Show the user the line, `<rules_file>` and the section, for a change also the old line, for a new file in a git worktree inside its main repository also that it hides the main repository's file of the same name there, and wait for a yes (ask_user_question: write it, change it, drop it).
 6. After the yes, add the line at the end of its section, or for a change put it in place of the old line. A section the file lacks goes where the order of the standard puts it; a new file starts with the line `# Rules` and the section.
 7. Check the file, and report its `VERDICT` line and each `FAIL` line. A `FAIL` line of the new rule: write the rule again (step 2), show it, and wait for a yes before the change.
 

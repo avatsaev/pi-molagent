@@ -49,8 +49,8 @@ The key is the CSV stem with or without `_pes`. A missing key leaves its stage w
 | 04 phase 3 | `--phase 3` | rank-1 terminal plus each phase-2 winner over the terminal paths; `max_diff_vs_phase1` above 0.5 kcal/mol = coupled |
 | 05 | `05_ordering_test.py` | every terminal winner x internal winner over all paths of both families (phase 2 and 3 scans reused when the terminal index is rank 1); each family's paths ranked by minimum PE, against the DFT ranking |
 
-`winners.json` and `04_verification/REPORT.md` are written only when one interactive run of 04 passes every
-gate; `phase1/ranking.json` and `phase2/ranking.json` are the winner records stage 05 reads.
+`winners.json` and `04_verification/REPORT.md` are written by the run of 04 that ends with the last phase (3, or 1
+when there is no internal family); `phase1/ranking.json` and `phase2/ranking.json` are the winner records stage 05 reads.
 
 ## LAMMPS scan protocol (`scripts/lib/lammps_runner.py`)
 

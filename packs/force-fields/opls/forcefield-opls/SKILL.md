@@ -75,6 +75,7 @@ The plan prints its route and the reason: WHOLE, STANDIN, FRAGMENTED, REUSE, or 
 
 | printed | next action |
 |---|---|
+| `ERROR: forcefield-opls is not ready; nothing was submitted.` and a line per program with its config keys (exit 4) | stop; tell the user each program and its keys, and ask for their paths |
 | `plan`: `STATE=PLANNED` and `NEED: nothing`, exit 0 | step 4 |
 | `plan`: `NEED:` lines naming bonds of order `un` and `opls.sh prep`, exit 10 | step 2 on this `.mol2`, then `plan` again |
 | `plan`: `STATE=NEEDS_INPUT` and any other `NEED:` lines, exit 10 | ask each NEED with ask_user_question, options as listed; run `plan` again with the answers as options |

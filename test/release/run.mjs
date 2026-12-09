@@ -30,7 +30,7 @@ const check = (id, what, fn) => {
 const assert = (cond, msg) => { if (!cond) throw new Error(msg); };
 const t0 = Date.now();
 try { await (await import("./check.mjs")).run({ check, assert, PKG, MIRROR, loadConfig }); }
-catch (e) { check("A240-A263", "the release checks ran", () => { throw e; }); }
+catch (e) { check("A240-A264", "the release checks ran", () => { throw e; }); }
 rmSync(MIRROR, { recursive: true, force: true });
 console.log(`\n  ${pass} passed, ${fail} failed (${((Date.now() - t0) / 1000).toFixed(1)} s)`);
 process.exitCode = fail ? 1 : 0;

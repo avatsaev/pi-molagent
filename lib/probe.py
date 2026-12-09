@@ -39,7 +39,7 @@ ENV_KEYS = (
     "PBS_JOBID", "NCPUS", "PBS_NP", "LSB_JOBID", "LSB_DJOB_NUMPROC", "JOB_ID", "SGE_ROOT", "NSLOTS",
     "_CONDOR_JOB_AD", "FLUX_JOB_ID", "PJM_JOBID",
 )
-# The job variables of every scheduler, from the one list of them (lib/job_env.json; G5 reads it too):
+# The job variables of every scheduler, from the one list of them (lib/job_env.json; lib/status.mjs reads it too):
 # (scheduler, variable, the variable that must also be set or None).
 with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "job_env.json"), encoding="utf-8") as _fh:
     _JOB_ENV = json.load(_fh)

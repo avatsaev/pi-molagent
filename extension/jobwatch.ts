@@ -42,7 +42,7 @@ const ID_PATTERNS = [
 
 /** Only commands that ran one of this package's entry points count: they name
  *  $MOLAGENT_PKG_ROOT or $MOLAGENT_SKILLS, or run <known skill>/scripts/ by any
- *  path (the view, packs/..., a user's copy), as G2 reads them. A bare sbatch
+ *  path (the view, packs/..., a user's copy). A bare sbatch
  *  typed by hand is someone else's job and stays untracked. */
 const OURS = /MOLAGENT_PKG_ROOT|MOLAGENT_SKILLS|pack\.py/;
 function isOurs(cmd: string, names: readonly string[]): boolean {

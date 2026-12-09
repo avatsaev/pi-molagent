@@ -1,10 +1,11 @@
-// The checks of releases 2.0.0 to 2.1.0: A240 onward. Run from test/acceptance.mjs with its check and assert.
+// The checks of releases 2.0.0 to 3.0.0: A240 onward. Run from test/acceptance.mjs with its check and assert.
 // An agent folder with an earlier package's traces and no state.json is an update; links in agents/; the doctor's
 // text on setting values; no time a job asks for by default; the version and the CHANGELOG heading; the problem log's
 // move and its locks; a relative $MOLAGENT_FEEDBACK_DIR; one rule on loose files; no site names outside the
 // recorded fixtures; the context's line for a program behind another; /molagent:test of a user's pack skill; init on
 // a site without SLURM; the context block as a system prompt section; the declared skills, the skill map and
-// molagent_skills. Every case works in folders of its own under a temporary folder.
+// molagent_skills; AGENTS.md's lines on the login node and the allocation. Every case works in folders of its own
+// under a temporary folder.
 import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync,
          symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -105,7 +106,6 @@ export async function run({ check, assert, PKG, MIRROR, loadConfig }) {
   // ─── A243: no time a job asks for by default ───
   {
     const CFG = await mir("config.mts");
-    const { evaluateGuards } = await mir("guards.mts");
     const DR = await lib("dryrun.mjs");
     const W = ag("walltime");
     const py = (args, env = {}) => spawnSync("python3", ["-B", ...args], { encoding: "utf8", timeout: 120000, env: { ...process.env, MOLAGENT_PKG_ROOT: PKG, ...env } });
@@ -142,20 +142,16 @@ export async function run({ check, assert, PKG, MIRROR, loadConfig }) {
     };
     const got = { runner: [runner("r-unset", {}), runner("r-set", { request_walltime_h: 12 })], dft: [dft("d-unset", {}), dft("d-set", { request_walltime_h: 12 })],
                   scan: [scan("s-unset", {}), scan("s-cap", { max_walltime_h: 48 }), scan("s-set", { request_walltime_h: 12, max_walltime_h: 48 })] };
-    const job = put(join(W, "g3", "job.slurm"), "#!/bin/bash\n#SBATCH --account=a1\n#SBATCH --partition=p1\n#SBATCH --ntasks=1\nhostname\n");
-    const gcfg = { runner: { mode: "slurm", slurm: { account: "a1", default_partition: "p1" } }, cluster: { scheduler: "slurm" } };
-    const g3 = evaluateGuards(`sbatch ${job}`, { cfg: gcfg, probe: null, preflightDone: true, preflightVerdict: "OK", cwd: join(W, "g3") });
     const base = DR.baseScript({ runner: { slurm: { account: "a1", default_partition: "p1" } } });
     const Q = JSON.parse(read(join(PKG, "lib", "init_questions.json"))).questions.find(x => x.id === "time");
-    check("A243", "runner.slurm.request_walltime_h has no default: unset, the runner, dft-charges-v2's job and dihedral-fit-pipeline's 00b write no --time line (a cap alone writes none either), the dry run's script names no time, and G3 accepts a job script without one; set, each writes it", () => {
+    check("A243", "runner.slurm.request_walltime_h has no default: unset, the runner, dft-charges-v2's job and dihedral-fit-pipeline's 00b write no --time line (a cap alone writes none either), and the dry run's script names no time; set, each writes it", () => {
       assert(CFG.DEFAULTS.runner?.slurm && !("request_walltime_h" in CFG.DEFAULTS.runner.slurm), `DEFAULTS: ${JSON.stringify(CFG.DEFAULTS.runner?.slurm)}`);
       assert(got.runner[0].line === "no --time line" && got.runner[0].value === null && got.runner[1].line === "#SBATCH --time=12:00:00", `runner: ${JSON.stringify(got.runner)}`);
       assert(got.dft[0] === "no --time line" && got.dft[1] === "#SBATCH --time=12:00:00", `dft-charges-v2: ${JSON.stringify(got.dft)}`);
       assert(got.scan[0] === "no --time line" && got.scan[1] === "no --time line" && got.scan[2] === "#SBATCH --time=12:00:00", `00b: ${JSON.stringify(got.scan)}`);
       assert(!/--time/.test(base.text) && !/time /.test(base.what), `dry run: ${base.text}`);
-      assert(g3 === null, `G3: ${JSON.stringify(g3)}`);
       assert(Q.dont_know.unset_none && /names no time/.test(Q.dont_know.unset_none) && /scheduler's default/.test(Q.asked_when) && !/DEFAULTS/.test(Q.asked_when), `init_questions.json: ${JSON.stringify(Q.dont_know)} ${Q.asked_when}`);
-      return `unset: no --time line in 3 of 3 writers and the dry run, G3 accepts; set to 12 h: 12:00:00 in each`;
+      return `unset: no --time line in 3 of 3 writers and the dry run; set to 12 h: 12:00:00 in each`;
     });
   }
 
@@ -173,13 +169,13 @@ export async function run({ check, assert, PKG, MIRROR, loadConfig }) {
     writeFileSync(UP.statePath(a), JSON.stringify(st));
     const up = UP.atSessionStart({ pkgRoot: PKG, agentDir: a, env: cleanEnv() });
     const shown = ["index.html", "docs.html"].map(f => (read(join(PKG, "site", f)).match(/>v(\d+\.\d+\.\d+)</g) ?? []));
-    check("A244", "the version is 2.1.0 in package.json, package-lock.json and the site's pages; the CHANGELOG's newest heading is [2.1.0] with its date; its entries keep their ids under the heading [Unreleased], and an update shows the entries not seen yet", () => {
-      assert(pj.version === "2.1.0" && lock.version === "2.1.0" && lock.packages[""].version === "2.1.0", `package.json ${pj.version}, lock ${lock.version}`);
-      assert(heads[0] === "## [2.1.0] - 2026-12-08" && !changelog.includes("[Unreleased]"), `heading: ${heads[0]}`);
-      assert(shown.every(s => s.length && s.every(x => x === ">v2.1.0<")), `site: ${JSON.stringify(shown)}`);
+    check("A244", "the version is 3.0.0 in package.json, package-lock.json and the site's pages; the CHANGELOG's newest heading is [3.0.0] with its date; its entries keep their ids under the heading [Unreleased], and an update shows the entries not seen yet", () => {
+      assert(pj.version === "3.0.0" && lock.version === "3.0.0" && lock.packages[""].version === "3.0.0", `package.json ${pj.version}, lock ${lock.version}`);
+      assert(heads[0] === "## [3.0.0] - 2026-12-09" && !changelog.includes("[Unreleased]"), `heading: ${heads[0]}`);
+      assert(shown.every(s => s.length && s.every(x => x === ">v3.0.0<")), `site: ${JSON.stringify(shown)}`);
       assert(JSON.stringify(asUnreleased.map(e => e.id)) === JSON.stringify(entries.map(e => e.id)), "an id changed with the heading");
       assert(up.kind === "update" && up.text.includes("What is new in molagent (1 entry") && up.text.includes(entries[0].text.split("\n")[0]), `news: ${up.text}`);
-      return `2.1.0 in 4 places; ${entries.length} entries keep their ids; 1 unseen entry shown`;
+      return `3.0.0 in 4 places; ${entries.length} entries keep their ids; 1 unseen entry shown`;
     });
   }
 
@@ -269,6 +265,21 @@ export async function run({ check, assert, PKG, MIRROR, loadConfig }) {
       assert(files.includes("- Layout project → task → item → step") && files.includes("- Every output directory goes INSIDE the folder its input came from"), "a nesting rule changed");
       assert(rc.status === 0 && /VERDICT=PASS/.test(rc.stdout), `rules_check: ${rc.status} ${rc.stdout.slice(-300)}${rc.stderr}`);
       return "one rule, the nesting rules kept, rules_check PASS";
+    });
+  }
+
+  // ─── A264: AGENTS.md, the login-node line and the allocation line; no guard ───
+  {
+    const text = read(join(PKG, "AGENTS.md"));
+    const part = h => text.slice(text.indexOf(`## ${h}`), text.indexOf("\n## ", text.indexOf(`## ${h}`) + 3)).split("\n");
+    check("A264", "AGENTS.md: Machine holds the line to check the node's load and free memory before python on data or a compute program, Jobs the line to run SITE's allocation and limits commands before the first submission of a chat; no line names a guard", () => {
+      const machine = "- Before python on data or a compute program here, check the node's load and free memory (`uptime`, `free -m`); when it is busy, or the work is long, multi-core or memory-heavy, submit a job instead.";
+      const jobs = "- Before the first submission of a chat, run the allocation and limits commands SITE names (cluster.preflight, with {account} and {user} filled in), when it names any; when they show the account or the partition short or full, tell the user the numbers and ask before submitting.";
+      assert(part("Machine").filter(l => l === machine).length === 1, "Machine: the login-node line is not there once");
+      assert(part("Jobs").filter(l => l === jobs).length === 1, "Jobs: the allocation line is not there once");
+      const named = text.split("\n").filter(l => /\bguards?\b|\bG[1-9][a-z]?\b|budget/i.test(l));
+      assert(!named.length, `a line names a guard: ${named.join(" | ")}`);
+      return "both lines there once; no line names a guard, G1 to G9 or a budget";
     });
   }
 
@@ -399,71 +410,7 @@ export async function run({ check, assert, PKG, MIRROR, loadConfig }) {
     });
   }
 
-  // ─── A254: no guard blocks a redirection or a comparison ───
-  {
-    const { evaluateGuards } = await mir("guards.mts");
-    const guard = cmd => evaluateGuards(cmd, { cfg: { runner: { mode: "slurm", slurm: {} } }, probe: null, preflightDone: true, preflightVerdict: "OK" });
-    const pass = ["tr '\\0' ' ' < /proc/1/cmdline 2>/dev/null", "lmp < in.lammps > out.log", "python3 x.py < in.txt > out.txt",
-      "cmd <in.txt 2>/dev/null", "wc -l < f.txt | head > x", "grep '<i name=\"e_fr_energy\">' vasprun.xml",
-      "awk '$1<cut && $2>0' log.lammps", "awk 'NR>1 {if ($2<min || min==\"\") min=$2; if ($2>max) max=$2}' log.lammps",
-      "cat > a.py <<'EOF'\nif a<b and c>d:\n    print(1)\nEOF", "cat > in.lammps <<EOF\nvariable c equal \"v_x<v_y && v_z>0\"\nEOF",
-      "(( n<max && n>0 ))", "grep -c '^@<TRIPOS>ATOM' m.mol2 > n.txt"];
-    check("A254", "no guard blocks a command for its < and >: lmp < in.lammps > out.log, a redirection of stderr, a VASP grep for <i name=...>, awk and (( )) comparisons, a Python or LAMMPS heredoc with < and >", () => {
-      const blocked = pass.map(c => [c, guard(c)]).filter(([, v]) => v).map(([c, v]) => `${v.guard}: ${c.split("\n")[0]}`);
-      assert(blocked.length === 0, blocked.join(" | "));
-      return `${pass.length} commands, none blocked`;
-    });
-  }
-
-  // ─── A255: the guards judge the commands that run ───
-  {
-    const { evaluateGuards } = await mir("guards.mts");
-    const { judgeLoginCommand } = await mir("loginguard.mts");
-    const S = "/x/skills";
-    const slurm = (s = {}, c = {}) => ({ runner: { mode: "slurm", slurm: { account: "a1", ...s } }, cluster: c });
-    const C = {
-      g2:  { cfg: slurm(), probe: { skills: [{ skill: "gaussian-sp", status: "missing", missing: ["prog"] }], tools: [] }, preflightDone: true, preflightVerdict: "OK" },
-      g3:  { cfg: slurm(), probe: null, preflightDone: true, preflightVerdict: "FULL" },
-      g3b: { cfg: { runner: { mode: "slurm", slurm: {} }, cluster: { accounts: [{ name: "a1" }] } }, probe: null, preflightDone: true, preflightVerdict: "OK" },
-      g4:  { cfg: slurm(), probe: null, preflightDone: true, preflightVerdict: "OK" },
-    };
-    const cases = [
-      ["g2", "-", `ls ${S}/gaussian-sp/scripts/`], ["g2", "-", `grep -n route ${S}/gaussian-sp/scripts/sp.py`],
-      ["g2", "G2", `python3 ${S}/gaussian-sp/scripts/sp.py`], ["g2", "G2", `cd ${S}/gaussian-sp/scripts && python3 sp.py`],
-      ["g3", "-", "grep -n sbatch run.sh"], ["g3", "-", "man sbatch | head"], ["g3", "-", "cat job.sh | grep srun"],
-      ["g3", "-", "sbatch --help"], ["g3", "G3", "sbatch job.sh"], ["g3", "G3", "bash -c 'sbatch job.sh'"], ["g3", "G3", "srun -n 1 hostname"],
-      ["g3b", "-", "sbatch --account=a1 job.sh"], ["g3b", "-", "sbatch -A a1 job.sh"], ["g3b", "-", "SBATCH_ACCOUNT=a1 sbatch job.sh"],
-      ["g3b", "-", "sbatch <<EOF\n#!/bin/bash\n#SBATCH -A a1\nhostname\nEOF"], ["g3b", "G3b", "sbatch job.sh"],
-      ["g4", "-", `python3 ${S}/polymer-builder/scripts/build_polymer.py --help`],
-      ["g4", "-", `python3 ${S}/skill-feedback/scripts/skill_feedback.py add polymer-builder --problem "build_polymer.py stopped"`],
-      ["g4", "-", `cat > notes.md <<'EOF'\npython3 ${S}/polymer-builder/scripts/build_polymer.py m.mol2\nEOF`],
-      ["g4", "-", `python3 ${S}/dft-charges-v2/scripts/pick.py m.mol2 --head 1 --tail 2; bash ${S}/forcefield-opls/scripts/opls.sh status out`],
-      ["g4", "G4", `python3 ${S}/polymer-builder/scripts/build_polymer.py m.mol2 --n-monomers 3`],
-      ["g4", "G4", `S=${S}/forcefield-opls/scripts/opls.sh; bash $S plan m.mol2 out --head 1 --tail 9`],
-      ["g4", "G4", `bash <<'EOF'\npython3 ${S}/polymer-builder/scripts/build_polymer.py m.mol2 --head 1\nEOF`],
-      ["g4", "G4", `sbatch --wrap "python3 ${S}/polymer-builder/scripts/build_polymer.py m.mol2 --n-monomers 3"`],
-      ["g2", "G2", `cat > job.sh <<'EOF'\n#!/bin/bash\npython3 ${S}/gaussian-sp/scripts/sp.py\nEOF\nsbatch job.sh`],
-      ["g2", "G2", `conda run -n base python ${S}/gaussian-sp/scripts/sp.py`],
-      ["g3b", "-", "cat > job.sh <<'EOF'\n#!/bin/bash\n#SBATCH --account=a1\nsrun lmp -in in.lammps\nEOF\nsbatch job.sh"],
-    ];
-    const quiet = () => ({ freeMb: 8000, busyPython: 0 }), busy = () => ({ freeMb: 8000, busyPython: 2 });
-    const login = [
-      [quiet, "-", "grep -rn python src/ &"], [busy, "-", "cat x.py | grep python3"], [busy, "-", "sbatch --wrap 'python3 x.py'"],
-      [busy, "-", "srun python3 x.py"], [quiet, "G5", "python3 x.py &"], [quiet, "G5", "nohup python3 x.py > log 2>&1 &"],
-      [quiet, "G5", "(cd d && python3 x.py) &"], [quiet, "G5", "ls *.gz | xargs -P 4 gunzip"], [busy, "G5", "python3 -c 'print(1)'"],
-      [quiet, "G5", "python3 run.py 2>&1 | tee out.log &"], [quiet, "G5", "for i in 1 2; do python3 a.py $i; done &"],
-    ];
-    check("A255", "the guards judge only the commands that run: reading, listing or grepping a script, man and --help, sbatch with an account, a note or heredoc that names a script pass; a script run by a variable, bash -c, a heredoc fed to bash, after a cd, by conda run, sbatch --wrap or a job script is checked; G5 counts python only where it runs on the login node", () => {
-      const wrong = [
-        ...cases.map(([c, want, cmd]) => [want, evaluateGuards(cmd, C[c])?.guard ?? "-", cmd]),
-        ...login.map(([room, want, cmd]) => [want, judgeLoginCommand(cmd, slurm(), room).block ? "G5" : "-", cmd]),
-      ].filter(([want, got]) => want !== got).map(([want, got, cmd]) => `want ${want} got ${got}: ${cmd.split("\n")[0]}`);
-      assert(wrong.length === 0, wrong.join(" | "));
-      return `${cases.length + login.length} commands, each judged as intended`;
-    });
-  }
-
-  // ─── A256: G6 blocks writes to the package folder ───
+  // ─── A256: G6 blocks the edit and write tools inside the package folder ───
   {
     const { packageWrite } = await mir("guards.mts");
     const agent = join(T, "agent");
@@ -474,10 +421,8 @@ export async function run({ check, assert, PKG, MIRROR, loadConfig }) {
     const viewDir = join(agent, "molagent", "active-skills");
     mkdirSync(viewDir, { recursive: true });
     symlinkSync(join(pkg, "packs", "core", "meta", "skill-feedback"), join(viewDir, "skill-feedback"));
-    symlinkSync(join(pkg, "packs", "core", "meta", "skill-feedback", "SKILL.md"), join(agent, "legacy.md"));   // a link into the package
 
     const cases = [
-      // edit/write tools
       ["G6", { toolName: "edit", input: { path: join(pkg, "packs/core/meta/skill-feedback/SKILL.md") } }],
       ["G6", { toolName: "write", input: { path: join(pkg, "packs/core/meta/skill-feedback/scripts/new.py") } }],
       ["-", { toolName: "edit", input: { path: join(agent, "skills/skill-feedback/SKILL.md") } }],
@@ -485,48 +430,6 @@ export async function run({ check, assert, PKG, MIRROR, loadConfig }) {
       ["G6", { toolName: "edit", input: { path: join(viewDir, "skill-feedback/SKILL.md") } }],
       ["G6", { toolName: "write", input: { path: join(viewDir, "skill-feedback/references/new.md") } }],
       ["G6", { toolName: "write", input: { path: "@" + join(pkg, "lib/new.mjs") } }],
-      // bash redirections
-      ["G6", `echo x > ${pkg}/packs/core/meta/skill-feedback/notes.txt`],
-      ["G6", `cat data.txt >> ${pkg}/packs/core/meta/skill-feedback/log.txt`],
-      ["-", `cat ${pkg}/packs/core/meta/skill-feedback/SKILL.md > /tmp/out.txt`],
-      ["-", `echo test > /tmp/test.txt`],
-      ["G6", `echo x > $MOLAGENT_PKG_ROOT/packs/core/meta/skill-feedback/notes.txt`],
-      ["G6", `echo x | tee -a ${viewDir}/skill-feedback/notes.txt`],
-      ["-", `echo x | tee /tmp/a.txt`],
-      ["-", `echo done >&2`],
-      // sed -i
-      ["G6", `sed -i 's/a/b/' ${pkg}/packs/core/meta/skill-feedback/SKILL.md`],
-      ["G6", `perl -i -pe 's/x/y/' ${pkg}/packs/core/meta/skill-feedback/SKILL.md`],
-      ["-", `sed -n '/pattern/p' ${pkg}/packs/core/meta/skill-feedback/SKILL.md`],
-      ["-", `cd ${pkg} && sed -i 's/a/b/' /tmp/f.txt`],
-      ["-", `cd ${pkg} && perl -pi -e 's/a/b/' /tmp/f.txt`],
-      // cp, mv
-      ["G6", `cp a.txt ${pkg}/packs/core/meta/skill-feedback/`],
-      ["G6", `mv temp.txt ${pkg}/packs/core/meta/skill-feedback/notes.txt`],
-      ["-", `cp ${pkg}/packs/core/meta/skill-feedback/SKILL.md /tmp/`],
-      ["G6", `cp -t ${pkg}/lib a.mjs`],
-      ["-", `ln -s ${pkg}/packs/core/meta/skill-feedback /tmp/sf-link`],
-      ["-", `rsync -a ${pkg}/ host:${pkg}/`],
-      ["-", `rm ${agent}/legacy.md`],
-      ["-", `mv ${agent}/legacy.md /tmp/legacy.md`],
-      ["-", `ln -sf ${pkg}/packs/core/meta/skill-feedback/SKILL.md ${agent}/legacy.md`],
-      ["G6", `rm -r ${viewDir}/skill-feedback/`],
-      ["G6", `mv ${pkg}/packs/core/meta/skill-feedback/SKILL.md /tmp/`],
-      ["G6", `mv a.md ${viewDir}/skill-feedback`],
-      ["G6", `chmod -x ${pkg}/packs/core/meta/skill-feedback/SKILL.md`],
-      ["-", `perl -Mstrict -ne 'print' ${pkg}/packs/core/meta/skill-feedback/SKILL.md`],
-      ["-", `perl -Ilib -ne 'print' ${pkg}/packs/core/meta/skill-feedback/SKILL.md`],
-      // rm, touch, chmod
-      ["G6", `rm ${pkg}/packs/core/meta/skill-feedback/old.txt`],
-      ["G6", `touch ${pkg}/packs/core/meta/skill-feedback/new.txt`],
-      ["G6", `chmod +x ${pkg}/packs/core/meta/skill-feedback/scripts/run.sh`],
-      // Relative path after cd
-      ["G6", `cd ${pkg}/packs/core/meta && echo test > skill-feedback/notes.txt`],
-      // Reading/listing - should pass
-      ["-", `cat ${pkg}/packs/core/meta/skill-feedback/SKILL.md`],
-      ["-", `ls ${pkg}/packs/core/meta/skill-feedback/`],
-      ["-", `grep -n name ${pkg}/packs/core/meta/skill-feedback/SKILL.md`],
-      ["-", `python3 ${pkg}/packs/core/meta/skill-feedback/scripts/skill_feedback.py`],
     ];
 
     // Package outside agent folder - G6 off
@@ -536,20 +439,17 @@ export async function run({ check, assert, PKG, MIRROR, loadConfig }) {
     mkdirSync(devAgent, { recursive: true });
     const offCases = [
       ["-", { toolName: "edit", input: { path: join(devPkg, "packs/core/meta/skill-feedback/SKILL.md") } }],
-      ["-", `echo x > ${devPkg}/packs/core/meta/skill-feedback/notes.txt`],
+      ["-", { toolName: "write", input: { path: join(devPkg, "packs/core/meta/skill-feedback/notes.txt") } }],
     ];
 
-    check("A256", "G6 blocks the edit and write tools and the shell commands (redirections, tee, sed -i, perl -i, cp, mv, rm, touch, chmod) that write inside the package folder, by its path, through the skills view's links, with $MOLAGENT_PKG_ROOT and after cd, also for a file not there yet; it passes reads, listings, script runs, links out of it, removing or replacing a link into it, and writes outside; its message names the skill and make it mine; it is off when the package is not inside the agent folder", () => {
+    check("A256", "G6 blocks the edit and write tools inside the package folder, by its path and through the skills view's links, also for a file not there yet; it passes the tools outside; its message names the skill and make it mine; it is off when the package is not inside the agent folder", () => {
       const ctx = { pkgRoot: pkg, agentDir: agent, cwd: agent };
-      const was = process.env.MOLAGENT_PKG_ROOT;
-      process.env.MOLAGENT_PKG_ROOT = pkg;
       const offCtx = { pkgRoot: devPkg, agentDir: devAgent, cwd: devAgent };
       const wrong = [
-        ...cases.map(([want, c]) => [want, packageWrite(c, ctx)?.guard ?? "-", typeof c === "string" ? c.split("\n")[0] : `${c.toolName} ${c.input.path.slice(-40)}`]),
-        ...offCases.map(([want, c]) => [want, packageWrite(c, offCtx)?.guard ?? "-", typeof c === "string" ? c.split("\n")[0] : `${c.toolName} off`]),
+        ...cases.map(([want, c]) => [want, packageWrite(c, ctx)?.guard ?? "-", `${c.toolName} ${c.input.path.slice(-40)}`]),
+        ...offCases.map(([want, c]) => [want, packageWrite(c, offCtx)?.guard ?? "-", `${c.toolName} off`]),
       ].filter(([want, got]) => want !== got).map(([want, got, desc]) => `want ${want} got ${got}: ${desc}`);
-      const msg = packageWrite(cases[0][1], ctx)?.reason ?? "", lib = packageWrite(`touch ${pkg}/lib/x.mjs`, ctx)?.reason ?? "";
-      if (was === undefined) delete process.env.MOLAGENT_PKG_ROOT; else process.env.MOLAGENT_PKG_ROOT = was;
+      const msg = packageWrite(cases[0][1], ctx)?.reason ?? "", lib = packageWrite({ toolName: "write", input: { path: join(pkg, "lib/x.mjs") } }, ctx)?.reason ?? "";
       assert(wrong.length === 0, wrong.join(" | "));
       assert(msg.includes("user_skills.mjs mine skill-feedback") && msg.includes("/reload") && lib.includes("package release") && !lib.includes("mine"), `messages: ${msg} / ${lib}`);
       return `${cases.length + offCases.length} cases, each blocked or passed as intended`;

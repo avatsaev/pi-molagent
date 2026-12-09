@@ -54,7 +54,7 @@ Builds `<outdir>/polymer.mol2`: one chain of N repeat units joined at HEAD and T
        --output-prefix <outdir>/polymer 2>&1 | tee <outdir>/build.log; echo "BUILD_EXIT=$?"
    ```
 
-   Add `--torsion`, `--torsion-pattern`, `--tacticity` and `--bond-length` when step 3 or the user set them. Give all four of `--head`, `--tail`, `--n-monomers` and `--output-prefix`; a missing one makes the script wait for keyboard input. `--output-prefix` is a path without extension. Then read the log:
+   Add `--torsion`, `--torsion-pattern`, `--tacticity` and `--bond-length` when step 3 or the user set them. Give all four of `--head`, `--tail`, `--n-monomers` and `--output-prefix`; a missing one stops the script at once (Results). `--output-prefix` is a path without extension. Then read the log:
    - `# junction atoms:` names an atom other than C: ask "What junction bond length in Å should I use for a `<el1>`–`<el2>` bond?", set `--bond-length` to the answer and build again.
    - `# backbone stereocentres: atom …` and the user named no tacticity: ask "The backbone has stereocentres (atoms `<ids>`): isotactic, syndiotactic or atactic? The chain is built isotactic." On syndiotactic or atactic, build again with `--tacticity syn` or `atac`.
    - Report the `# junction bond:` and `# building:` values the user did not set, as the defaults.
@@ -95,7 +95,7 @@ Builds `<outdir>/polymer.mol2`: one chain of N repeat units joined at HEAD and T
 | `ERROR: --torsion-pattern random needs both junction atoms sp2` (exit 1) | tell the user: random syn and anti exist for conjugated ring junctions only; build with one `--torsion` |
 | `# junction check: … (WARNING)` (exit 0) | stop and keep the file from further use; report the line: a junction bond length or angle came out other than built |
 | `ok=False`, `# WARNING: atom or bond count mismatch — check logic` or `#   WARNING: inconsistency — inspect the output file.` (exit 0) | stop and keep the file from further use; report the actual and expected atom and bond counts and the component count. More than one component means a junction bond is missing |
-| the run waits at `HEAD atom id (1-based) ?`, `TAIL atom id (1-based) ?`, `number of monomers ?` or `output path without extension`, or stops there with `EOFError: EOF when reading a line` (exit 1) | stop it; build again with all four required options |
+| `error: the following arguments are required: <options>` (exit 2) | an id the user has not given: step 2; then build again with all four of `--head`, `--tail`, `--n-monomers` and `--output-prefix` |
 | `Unknown extension: <ext>. Use a .mol2 monomer; structure-convert converts other formats.` (exit 1) | step 1 |
 | `ERROR: head and tail resolve to the same heavy atom` or `KeyError: <id>` (exit 1) | step 2: ask for two different sites whose ids exist in the monomer |
 | `RuntimeError: atom <id> has no bonded H` (exit 1) | the monomer has no terminal H at that site, or the id is wrong: step 2, ask for the capped monomer or the right site |

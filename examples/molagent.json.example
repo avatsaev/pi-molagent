@@ -39,7 +39,6 @@
       "account":             "<account>",
       "default_partition":   "<partition>",
       "qos":                 "<qos>",
-      "fallback_partitions": ["<other partition>"],
       "avoid_partitions":    ["<partition never to use>"],
       "submitter":           "sbatch",
       "max_walltime_h":      48,
@@ -64,14 +63,8 @@
     "preflight": {
       "allocation_cmd":          null,
       "limits_cmd":              null,
-      "queue_cmd":               "squeue -u {user}",
-      "tight_headroom_fraction": 0.10
+      "queue_cmd":               "squeue -u {user}"
     },
-    "login_node_compute_policy":     "auto",
-    "login_node_cpu_seconds":        60,
-    "login_node_reserve_mb":         300,
-    "login_node_max_busy_python":    2,
-    "login_node_python_stdlib_only": true,
     "scratch_dir":                   "/tmp/$SLURM_JOB_ID",
     "module_load_cmd":               "module load",
     "extra_modules":                 ["<module>"]

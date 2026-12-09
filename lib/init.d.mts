@@ -31,7 +31,6 @@ export function backupFile(agentDir: string, file: string, raw: string, name: st
 export function writeAtomic(file: string, text: string): void;
 export function backupDir(agentDir: string): string;
 export function stamps(d?: Date): { date: string; stamp: string };
-export function loginBudget(probe: unknown): { values: Array<{ key: string; value: number; facts: string[]; rule: string }>; why: string | null };
 export function unsourcedKeys(written: unknown, before: unknown, record: unknown, file: string): string[];
 export function readRecord(agentDir: string): { init: 1; files: Record<string, unknown> };
 export function initPath(agentDir: string): string;
@@ -47,9 +46,7 @@ export function writeConfigValue(o: {
   by?: "model" | "user";
 }): Promise<{ status: "written" | "unchanged" | "stopped" | "refused"; why?: string; backup?: string | null; higher?: Higher | null }>;
 export const SHARED_KEYS: string[];
-export const GUARD_KEYS: Array<{ key: string; guard: string; dir: (a: unknown, b: unknown) => string | null }>;
 export const RUN_KEYS: RegExp[];
-export function guardEffects(key: string, old: unknown, value: unknown): Array<{ key: string; guard: string; dir: string; text: string }>;
 export function configChangeText(o: { file: string; key: string; value: unknown; meaning?: string | null;
   effective?: { value: unknown; layer: string | null; file: string | null } | null; higher?: Higher | null; backups: string;
   base?: { value: unknown; layer: string | null; file: string | null } | null }): string;

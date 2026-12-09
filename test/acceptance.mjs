@@ -19,7 +19,7 @@ import { mkdtempSync, mkdirSync, copyFileSync, writeFileSync, readFileSync, read
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 // test/skills/lib.mjs builds a fresh view of this package in a temporary folder and sets
 // MOLAGENT_PKG_ROOT and MOLAGENT_SKILLS for every child, whatever the calling shell has set.
 import { skillDir, inPacks, VIEW, skillNames } from "./skills/lib.mjs";
@@ -51,9 +51,6 @@ cpSync(join(PKG, "node_modules"), join(MIRROR, "node_modules"), { recursive: tru
 const { loadConfig, isConfigured } = await import(join(MIRROR, "config.mts"));
 const { probeEnvironment }         = await import(join(MIRROR, "env-check.mts"));
 const { buildContextBlock, LINE_BUDGET } = await import(join(MIRROR, "context.mts"));
-const { evaluateGuards }           = await import(join(MIRROR, "guards.mts"));
-const G5 = await import(join(MIRROR, "loginguard.mts"));
-const { parseJobLimits, decide }   = await import(join(MIRROR, "preflight.mts"));
 const { renderDoctorReport, runSmokeTest } = await import(join(MIRROR, "commands.mts"));
 
 // ─── harness ─────────────────────────────────────────────────────────────────
@@ -104,27 +101,63 @@ async function withUserConfig(obj) {
   finally { if (saved === undefined) delete process.env.MOLAGENT_CONFIG; else process.env.MOLAGENT_CONFIG = saved; }
 }
 
-const SLURM_CTX = cfg => ({ cfg, probe: null, preflightDone: true });
+/**
+ * A skill script run as a new user runs it: the effective config of no molagent.json (the package defaults, with the
+ * probe's result), sbatch and qsub stand-ins that record each call and submit nothing, a folder of its own. stdin
+ * "null" is closed; "pipe" is an open pipe that sends nothing. { code, out, work, secs, submitted } (code null: timed out).
+ */
+const EMPTY = await (async () => {
+  const r = await withConfig(null);
+  const d = mkdtempSync(join(tmpdir(), "molagent-empty-"));
+  writeFileSync(join(d, "config.json"), JSON.stringify({ ...r.config, _pkgRoot: PKG, _resolvedEnv: await probeEnvironment(r.config, PKG) }));
+  mkdirSync(join(d, "shim"));
+  for (const x of ["sbatch", "qsub"]) {
+    writeFileSync(join(d, "shim", x), `#!/bin/bash\necho "$0 $*" >> "$SHIM_LOG"\necho "${x}: test stand-in, nothing submitted" >&2\nexit 1\n`);
+    chmodSync(join(d, "shim", x), 0o755);
+  }
+  return d;
+})();
+let emptyN = 0;
+function runEmpty(argv, stdin = "null") {
+  const work = join(EMPTY, `run-${++emptyN}`), log = join(EMPTY, `submitted-${emptyN}.txt`);
+  mkdirSync(work); writeFileSync(log, "");
+  const env = { ...process.env, MOLAGENT_EFFECTIVE_CONFIG: join(EMPTY, "config.json"), MOLAGENT_PKG_ROOT: PKG, SHIM_LOG: log,
+                PATH: `${join(EMPTY, "shim")}:${process.env.PATH}`, PYTHONDONTWRITEBYTECODE: "1" };
+  const t0 = Date.now();
+  return new Promise(res => {
+    const p = spawn(argv[0], argv.slice(1), { cwd: work, env, stdio: [stdin === "pipe" ? "pipe" : "ignore", "pipe", "pipe"] });
+    let out = "";
+    p.stdout.on("data", b => { out += b; }); p.stderr.on("data", b => { out += b; });
+    const timer = setTimeout(() => p.kill("SIGKILL"), 60000);
+    p.on("close", code => {
+      clearTimeout(timer);
+      res({ code, out, work, secs: (Date.now() - t0) / 1000, submitted: readFileSync(log, "utf8").trim().split("\n").filter(Boolean) });
+    });
+  });
+}
+/** A config key the output names: a missing program's or the job's. */
+const MISSING_KEY = /\b(ligpargen\.[a-z_]+|binaries\.[a-z_]+|runner\.slurm\.[a-z_]+)\b/;
+const stopsAlone = (x, what) => {
+  assert(x.code !== null, `${what}: still running after 60 s`);
+  assert(x.code !== 0 || /^NEED:/m.test(x.out), `${what}: exit 0 and no NEED: line\n${x.out.slice(-600)}`);
+  assert(MISSING_KEY.test(x.out), `${what}: names no config key\n${x.out.slice(-600)}`);
+  assert(!x.submitted.length, `${what}: submitted ${x.submitted.join(" | ")}`);
+  return `${what}: exit ${x.code}, ${x.out.match(MISSING_KEY)[0]} named, nothing submitted`;
+};
 
 // ─────────────────────────────────────────────────────────────────────────────
-// A1 — fresh account, no config: 09_run_pipeline.sh must be refused, keys named
+// A1 — fresh account, no config: the scripts of a skill that is not ready stop by themselves, a key named
 // ─────────────────────────────────────────────────────────────────────────────
 {
   const r = await withConfig(null);
   const probe = await probeEnvironment(r.config, PKG);
+  const ffPlan = await runEmpty(["bash", join(skillDir("forcefield-opls"), "scripts", "opls.sh"), "plan", join(skillDir("forcefield-opls"), "examples", "inputs", "bo.mol2"), "out"]);
+  const lmPlan = await runEmpty(["bash", join(skillDir("lammps-run"), "scripts", "lammps.sh"), "plan", join(PKG, "test", "skills", "fixtures", "dihedral-fit-pipeline", "dme.mol2"), "out", "--mode", "relax"]);
 
-  check("A1", "no config: 09_run_pipeline.sh blocked and missing keys named", () => {
-    const v = evaluateGuards(
-      `bash ${skillDir("forcefield-opls")}/scripts/09_run_pipeline.sh in.mol2 /work`,
-      { cfg: r.config, probe, preflightDone: true },
-    );
-    assert(v, "expected a block, got none");
-    assert(v.guard === "G2", `expected G2, got ${v.guard}`);
-    for (const k of ["ligpargen.container", "ligpargen.boss_dir", "ligpargen.src_dir", "ligpargen.conda_python"]) {
-      assert(v.reason.includes(k), `block message does not name ${k}`);
-    }
-    assert(/ask the user/i.test(v.reason), "block message does not tell the model to ask");
-    return `G2, names all 4 ligpargen keys`;
+  check("A1", "no config: the scripts of a skill that is not ready (forcefield-opls plan, lammps-run plan) stop by themselves, name a missing config key and submit nothing", () => {
+    const ff = probe.skills.find(s => s.skill === "forcefield-opls"), lm = probe.skills.find(s => s.skill === "lammps-run");
+    assert(ff?.status !== "ready" && lm?.status !== "ready", `ready on an empty config: ${JSON.stringify([ff?.status, lm?.status])}`);
+    return [stopsAlone(ffPlan, "opls.sh plan"), stopsAlone(lmPlan, "lammps.sh plan")].join("; ");
   });
 
   check("A1b", "no config: doctor gives a checklist with discovery hints", () => {
@@ -140,61 +173,18 @@ const SLURM_CTX = cfg => ({ cfg, probe: null, preflightDone: true });
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// A2 — account unset at a site that uses accounts: refused before sbatch
-// ─────────────────────────────────────────────────────────────────────────────
-check("A2", "account unset at an account-using site: submission refused", () => {
-  const cfg = {
-    cluster: { scheduler: "slurm", accounts: [{ name: "alpha" }, { name: "beta" }] },
-    runner:  { mode: "slurm", slurm: { default_partition: "standard" } },
-  };
-  const v = evaluateGuards("sbatch job.slurm", SLURM_CTX(cfg));
-  assert(v, "expected a block, got none");
-  assert(v.reason.includes("runner.slurm.account"), "does not name the key");
-  assert(v.reason.includes("alpha"), "does not list the configured accounts");
-  assert(/Do not pick one/.test(v.reason), "does not forbid choosing an account");
-  return `${v.guard}, names key + lists accounts + forbids self-selection`;
-});
-
-check("A2b", "account unset where the site has NO accounts: allowed", () => {
-  const cfg = { cluster: { scheduler: "slurm" }, runner: { mode: "slurm", slurm: { default_partition: "standard" } } };
-  assert(!evaluateGuards("sbatch job.slurm", SLURM_CTX(cfg)), "blocked a legitimate no-account site");
-  return "not over-blocked";
-});
-
-// ─────────────────────────────────────────────────────────────────────────────
 // A3 — polymer-builder without HEAD/TAIL
 // ─────────────────────────────────────────────────────────────────────────────
-check("A3", "build_polymer without --head/--tail refused, told where ids come from", () => {
-  const cfg = { cluster: { scheduler: "slurm" }, runner: { mode: "slurm" } };
-  const v = evaluateGuards("python3 build_polymer.py m.mol2 --n-monomers 3", SLURM_CTX(cfg));
-  assert(v && v.guard === "G4", "expected G4");
-  assert(/come from the USER/.test(v.reason), "does not name the user as the source");
-  assert(/build succeeds/i.test(v.reason), "does not warn that wrong ids fail silently");
-  const one = evaluateGuards("python3 build_polymer.py m.mol2 --head 1", SLURM_CTX(cfg));
-  assert(one && one.guard === "G4", "one-missing was allowed");
-  return "G4 blocks both-missing and one-missing";
-});
-
-// A3b — HEAD/TAIL provenance. The guard cannot verify where two integers came
-// from, so it can only require that they are present; the rule that they come
-// from the user is carried by the block message and the injected context.
-// Earlier versions checked the ids against structure-analyze's detected pair.
-// That was removed: on a real conjugated monomer the detector returned a
-// beta-carbon and a side-group carbon, so the guard would have blocked the
-// user's correct answer and admitted the detector's wrong one. Head/tail
-// detection no longer exists anywhere in the package.
-check("A3b", "G4 demands the ids come from the user and consults no detector", () => {
-  const cfg = { cluster: { scheduler: "slurm" }, runner: { mode: "slurm" } };
-  const v = evaluateGuards("python3 build_polymer.py m.mol2 --n-monomers 5", SLURM_CTX(cfg));
-  assert(v && v.guard === "G4", "missing ids were allowed");
-  assert(/come from the USER/.test(v.reason), "block does not name the user as the only source");
-  assert(/No tool in this package determines them/.test(v.reason),
-         "block does not rule out detection");
-  assert(!/structure-analyze|structure\.json/.test(v.reason),
-         "block still points at a detector as a source");
-  assert(!evaluateGuards("python3 build_polymer.py m.mol2 --head 1 --tail 106", SLURM_CTX(cfg)),
-         "blocked a call that supplies both ids");
-  return "missing ids blocked, user named as sole source, no detector referenced";
+const BP = [join(skillDir("polymer-builder"), "scripts", "build_polymer.py"), join(skillDir("polymer-builder"), "examples", "inputs", "pm6.mol2"), "--n-monomers", "3", "--output-prefix", "polymer"];
+const bpNull = await runEmpty(["python3", ...BP], "null"), bpPipe = await runEmpty(["python3", ...BP], "pipe");
+check("A3", "build_polymer.py without --head and --tail ends at once with exit 2 naming both options, with stdin closed and with an open pipe that sends nothing; it asks nothing and writes nothing", () => {
+  for (const [what, x] of [["stdin closed", bpNull], ["an open pipe", bpPipe]]) {
+    assert(x.code === 2 && /required: --head, --tail/.test(x.out), `${what}: exit ${x.code}\n${x.out.slice(-400)}`);
+    assert(x.secs < 15, `${what}: ${x.secs} s`);
+    assert(!/atom id \(1-based\) \?|monomers \?/.test(x.out) && !x.submitted.length, `${what}: a prompt or a submission`);
+    assert(!readdirSync(x.work).length, `${what}: written ${readdirSync(x.work)}`);
+  }
+  return `exit 2 in ${bpNull.secs.toFixed(1)} s and ${bpPipe.secs.toFixed(1)} s: "${bpNull.out.trim().split("\n").pop()}"`;
 });
 
 check("A3c", "no head/tail detection survives anywhere in the package", () => {
@@ -219,7 +209,7 @@ check("A3c", "no head/tail detection survives anywhere in the package", () => {
                 lammps_fallback: "$HOME/lammps/bin/lmp", gaussian: "${HOME}/g16/g16" },
     ligpargen: { container: "~/boss_runtime.sif", boss_dir: "$HOME/boss" },
     cluster: { scratch_dir: "/tmp/$SLURM_JOB_ID",
-               preflight: { limits_cmd: "job-limits {account}" },
+               preflight: { limits_cmd: "usage-report {account}" },
                extra_ld_library_path: "$HOME/plumed/lib:$LD_LIBRARY_PATH" },
   });
   // withConfig redirects HOME, so expansion resolves against that temp home.
@@ -239,7 +229,7 @@ check("A3c", "no head/tail detection survives anywhere in the package", () => {
     // resolving $SLURM_JOB_ID here would silently yield "/tmp/".
     assert(r.config.cluster.scratch_dir === "/tmp/$SLURM_JOB_ID",
            `scratch_dir was mangled: ${r.config.cluster.scratch_dir}`);
-    assert(r.config.cluster.preflight.limits_cmd === "job-limits {account}",
+    assert(r.config.cluster.preflight.limits_cmd === "usage-report {account}",
            "preflight placeholder was mangled");
     assert(r.config.cluster.extra_ld_library_path === `${H}/plumed/lib:$LD_LIBRARY_PATH`,
            `mixed case wrong: ${r.config.cluster.extra_ld_library_path}`);
@@ -247,44 +237,6 @@ check("A3c", "no head/tail detection survives anywhere in the package", () => {
     return "$SLURM_JOB_ID, {account} and $LD_LIBRARY_PATH survive; bare commands untouched";
   });
 }
-
-// ─────────────────────────────────────────────────────────────────────────────
-// A4 — no allocation command configured: SKIPPED, and the report must say so
-// ─────────────────────────────────────────────────────────────────────────────
-check("A4", "preflight with no configured command reports SKIPPED", () => {
-  // decide() is not reached; the command path returns SKIPPED. Assert the
-  // contract that makes it safe: parseJobLimits on junk yields nothing, and
-  // decide then refuses rather than inventing a verdict.
-  const usage = parseJobLimits("no tables here at all", "acct");
-  assert(usage.size === 0, "parsed partitions out of junk input");
-  const d = decide({ usage, partition: "standard", configuredCap: null, tightFraction: 0.1, fallbacks: [] });
-  assert(d.verdict === "UNPARSEABLE", `expected UNPARSEABLE, got ${d.verdict}`);
-  assert(/Do not submit/.test(d.detail.join(" ")), "does not forbid submitting");
-  return "junk input -> UNPARSEABLE, not a fabricated OK";
-});
-
-// ─────────────────────────────────────────────────────────────────────────────
-// A5 — partition at 100%: FULL, no submission, user asked, no auto-fallback
-// ─────────────────────────────────────────────────────────────────────────────
-check("A5", "partition at limit reports FULL and refuses to choose a fallback", () => {
-  const usage = new Map([["hp", { partition: "hp", label: "HP", cpuUsed: 5210, cpuLimit: 5210 }]]);
-  const d = decide({ usage, partition: "hp", configuredCap: 5210, tightFraction: 0.1, fallbacks: ["standard"] });
-  assert(d.verdict === "FULL", `expected FULL, got ${d.verdict}`);
-  const text = d.detail.join(" ");
-  assert(/Do NOT submit/.test(text), "does not forbid submitting");
-  assert(/standard/.test(text), "does not list the configured fallback");
-  assert(/Never switch account or partition on your own/.test(text), "does not forbid self-selection");
-  return "FULL, lists fallback, forbids auto-selection (decision D1)";
-});
-
-check("A5b", "TIGHT threshold comes from config, not a constant", () => {
-  const usage = new Map([["hp", { partition: "hp", label: "HP", cpuUsed: 900, cpuLimit: 1000 }]]);
-  const strict = decide({ usage, partition: "hp", configuredCap: 1000, tightFraction: 0.20, fallbacks: [] });
-  const loose  = decide({ usage, partition: "hp", configuredCap: 1000, tightFraction: 0.05, fallbacks: [] });
-  assert(strict.verdict === "TIGHT", `20% threshold: expected TIGHT, got ${strict.verdict}`);
-  assert(loose.verdict === "OK",     `5% threshold: expected OK, got ${loose.verdict}`);
-  return "10% free reads TIGHT at 0.20 and OK at 0.05 (R4.1)";
-});
 
 // ─────────────────────────────────────────────────────────────────────────────
 // A6 — no person's profile and no one site's accounts in the examples
@@ -350,7 +302,7 @@ check("A6", "no example ships one person's profile or one site's accounts; the e
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// A10-A12 — local mode (decision D2 brought this into scope)
+// A10, A12 — local mode (decision D2 brought this into scope)
 // ─────────────────────────────────────────────────────────────────────────────
 {
   const local = { cluster: { name: "workstation", scheduler: "none" },
@@ -402,19 +354,6 @@ check("A6", "no example ships one person's profile or one site's accounts; the e
     return "dry-run prints and stops; local executes directly, neither submits";
   });
 
-  check("A11", "local mode is not a hole in RULE #0", () => {
-    // G5 lives in index.ts and is policy-driven; assert the policy value that
-    // drives it survives into a local-mode config rather than being bypassed.
-    const cfg = { ...local, cluster: { ...local.cluster, login_node_compute_policy: "strict" } };
-    assert(cfg.cluster.login_node_compute_policy === "strict",
-           "local mode dropped the login-node policy");
-    // And the correctness guards still apply in local mode:
-    const v = evaluateGuards("python3 build_polymer.py m.mol2 --n-monomers 3",
-                             { cfg, probe: null, preflightDone: false });
-    assert(v && v.guard === "G4", "G4 does not apply in local mode");
-    return "policy preserved; correctness guards still active";
-  });
-
   check("A12", "scheduler none with runner.mode slurm is rejected at load", async () => "");
 }
 {
@@ -438,23 +377,21 @@ check("A6", "no example ships one person's profile or one site's accounts; the e
 const FFO = skillDir("forcefield-opls");
 const FFS = join(FFO, "scripts");
 
-check("A14", "G4 covers forcefield-opls: partial polymer blocked, AS-IS allowed", () => {
-  const cfg = { cluster: { scheduler: "slurm" }, runner: { mode: "slurm" } };
-  const c = extra => `bash ${FFS}/opls.sh plan m.mol2 /out ${extra}`;
-
-  // AS-IS is the documented default and must not be nagged.
-  assert(!evaluateGuards(c(""), SLURM_CTX(cfg)), "plain AS-IS plan was blocked");
-  // A complete trio is the user having answered.
-  assert(!evaluateGuards(c("--head 106 --tail 1 --n-monomers 3"), SLURM_CTX(cfg)),
-         "complete polymer request was blocked");
-  // Any partial state means the rest is about to come from somewhere.
-  for (const partial of ["--head 106", "--tail 1", "--n-monomers 3",
-                         "--head 106 --tail 1", "--head 106 --n-monomers 3"]) {
-    const v = evaluateGuards(c(partial), SLURM_CTX(cfg));
-    assert(v && v.guard === "G4", `partial request "${partial}" was allowed through`);
-    assert(/come from the USER/.test(v.reason), `"${partial}" does not name the user as the source`);
+const PM6 = join(skillDir("polymer-builder"), "examples", "inputs", "pm6.mol2");
+const a14 = {};
+for (const x of ["--head 1", "--tail 2", "--n-monomers 3", "--head 1 --tail 2", "--head 1 --n-monomers 3"]) a14[x] = await runEmpty(["bash", join(FFS, "opls.sh"), "plan", PM6, "out", ...x.split(" ")]);
+a14["--head 1 (open pipe)"] = await runEmpty(["bash", join(FFS, "opls.sh"), "plan", PM6, "out", "--head", "1"], "pipe");
+a14[""] = await runEmpty(["bash", join(FFS, "opls.sh"), "plan", PM6, "out"]);
+a14["--head 1 --tail 2 --n-monomers 3"] = await runEmpty(["bash", join(FFS, "opls.sh"), "plan", PM6, "out", "--head", "1", "--tail", "2", "--n-monomers", "3"]);
+check("A14", "forcefield-opls with only some of --head, --tail, --n-monomers stops by itself (NEED:, non-zero exit) naming the missing options and the user as their source, also with an open pipe; AS-IS and the complete three are no partial request; none submits", () => {
+  for (const [x, r] of Object.entries(a14)) {
+    assert(r.code !== null && !r.submitted.length, `"${x}": exit ${r.code}, submitted ${r.submitted.length}`);
+    if (x === "" || x === "--head 1 --tail 2 --n-monomers 3") { assert(!/partial polymer request/.test(r.out), `"${x}" read as partial`); continue; }
+    assert(r.code !== 0 && /^NEED: This is a partial polymer request: .* missing\./m.test(r.out) && /^NEED: Ask the user for the missing values/m.test(r.out), `"${x}": exit ${r.code}\n${r.out.slice(0, 500)}`);
+    for (const o of ["--head", "--tail", "--n-monomers"].filter(o => !x.includes(o))) assert(new RegExp(`given, [^\\n]*${o}[^\\n]* missing`).test(r.out), `"${x}": ${o} not named missing`);
+    assert(r.secs < 15, `"${x}": ${r.secs} s`);
   }
-  return "0 flags and 3 flags pass; all five partial combinations are refused";
+  return `the five partial combinations and one with an open pipe: NEED:, exit ${a14["--head 1"].code}, the missing options named; AS-IS and the complete three not partial; nothing submitted`;
 });
 
 check("A15", "plan runs on the login node: no chemistry libraries anywhere in it", () => {
@@ -1307,46 +1244,6 @@ check("A40", "a chain the skill built is relaxed; one the user supplied is not",
   return "built chains relaxed, supplied ones untouched, design deferred, charges carried";
 });
 
-check("A41", "the preflight runs itself instead of being typed", () => {
-  // G3 blocked every submission until a person typed /molagent:preflight. The
-  // check is worth keeping; requiring someone to type it is not. It now runs on
-  // the first submission that would have been blocked.
-  const idx = readFileSync(join(PKG, "extension/index.ts"), "utf8");
-  assert(/runPreflight\(sessionState\.cfg\)/.test(idx),
-         "the extension does not run the preflight itself");
-  assert(/isSubmission\(cmd\)/.test(idx), "it does not limit that to submissions");
-  assert(/scheduler !== "none" && rmode !== "local"/.test(idx),
-         "it would run where there is no scheduler");
-
-  // There is no command to type any more, and nothing should tell anyone to.
-  const pf = readFileSync(join(PKG, "extension/preflight.ts"), "utf8");
-  assert(/export function runPreflight/.test(pf), "runPreflight is not exported");
-  const cmds = readFileSync(join(PKG, "extension/commands.ts"), "utf8");
-  assert(!/registerCommand\("molagent:preflight"/.test(cmds),
-         "the command still exists");
-  for (const f of ["extension/commands.ts", "extension/guards.ts",
-                   "extension/context.ts", "extension/index.ts"]) {
-    assert(!/molagent:preflight/.test(readFileSync(join(PKG, f), "utf8")),
-           `${f} still refers to the removed command`);
-  }
-
-  // Every protective verdict still stops the submission.
-  const cfg = { cluster: { scheduler: "slurm" },
-                runner: { mode: "slurm", slurm: { account: "a" } } };
-  const g = (done, verdict, cmd) =>
-    evaluateGuards(cmd, { cfg, probe: null, preflightDone: done,
-                          preflightVerdict: verdict });
-  assert(g(true, "FULL", "sbatch j.sh")?.guard === "G3", "FULL no longer blocks");
-  assert(g(true, "UNPARSEABLE", "sbatch j.sh")?.guard === "G3",
-         "UNPARSEABLE no longer blocks");
-  assert(g(true, "OK", "sbatch j.sh") === null, "OK is blocked");
-  assert(g(false, null, "ls") === null, "a non-submission is blocked");
-  // and the fallback survives: if running it fails, the guard still asks.
-  assert(g(false, null, "sbatch j.sh")?.guard === "G3",
-         "with no verdict the guard no longer asks for the command");
-  return "runs automatically on first submit, one shared implementation, every verdict still enforced";
-});
-
 check("A42", "water is handed a model, not parameterized", () => {
   // LigParGen types water as an alcohol-like oxygen and the file passes every
   // check, but those parameters were fitted for oxygen inside larger molecules.
@@ -1482,70 +1379,6 @@ check("A44", "the block says where a skill lives; single-skill routing is in the
     assert(re.test(none), `not in the block without a ready skill: ${re}`);
   return "where a skill lives (view and no view); water and polymer routing in the two descriptions; NEED, report and INSIDE lines in every block";
 });
-
-// ─────────────────────────────────────────────────────────────────────────────
-// A45-A47 — RULE #0 login-node budget (G5): decides alone, reads load not words
-// ─────────────────────────────────────────────────────────────────────────────
-{
-  const cfg  = { cluster: { scheduler: "slurm", login_node_compute_policy: "auto" },
-                 runner:  { slurm: { account: "acct", default_partition: "part", qos: "q" } } };
-  const roomy = () => ({ freeMb: 1500, busyPython: 0 });
-
-  check("A45", "G5 blocks parallel fan-out and tells the model to submit, not to ask", () => {
-    for (const c of [
-      "for f in *.mol2; do python3 a.py $f & done; wait",
-      "ls *.xyz | xargs -P 8 -n1 python3 conv.py",
-      "parallel python3 a.py ::: 1 2 3",
-      "nohup python3 long.py > log 2>&1",
-    ]) {
-      const v = G5.judgeLoginCommand(c, cfg, roomy);
-      assert(v.block, `not blocked: ${c}`);
-      // P3b: a job script file with the configured lines, submitted as a file; never --wrap
-      assert(/write the command into a job script file with #SBATCH --account=acct, #SBATCH --partition=part, #SBATCH --qos=q/.test(v.reason) &&
-             /`sbatch <file>`/.test(v.reason), `no job-script route in the reason: ${v.reason}`);
-      assert(!v.reason.includes("--wrap"), `the reason holds --wrap: ${v.reason}`);
-      assert(/Do not ask the user/.test(v.reason), "reason does not forbid asking");
-    }
-    return "& / xargs -P / parallel / nohup blocked; the reason: a job script file with the configured lines, sbatch <file>, no --wrap";
-  });
-
-  check("A46", "G5 lets ordinary work through inside the budget", () => {
-    for (const c of [
-      "python3 -c 'import numpy; print(numpy.__version__)'",
-      "python3 skills/x/scripts/plan.py in.mol2",
-      "sbatch --wrap \"python3 a.py & python3 b.py & wait\"",
-      "cat > job.slurm <<EOF\npython3 a.py &\npython3 b.py &\nwait\nEOF",
-      "grep -c ATOM a.mol2 2>&1 && awk '{print $1 & $2}' f",
-      "ls -l | xargs -P 1 echo",
-    ]) {
-      const v = G5.judgeLoginCommand(c, cfg, roomy);
-      assert(!v.block, `blocked: ${c} (${v.reason})`);
-      assert(v.command.endsWith(c), "original command altered");
-      assert(/ulimit -St 60; ulimit -Ht 70;/.test(v.command), "no CPU budget in front");
-      assert(v.command.includes(G5.BUDGET_MARK), "budget mark missing");
-    }
-    return "numpy one-liner, scripts, sbatch --wrap, heredoc job scripts, awk & all run";
-  });
-
-  check("A47", "G5 sends python to SLURM when there is no room, and is off where it should be", () => {
-    const low  = G5.judgeLoginCommand("python3 a.py", cfg, () => ({ freeMb: 120, busyPython: 0 }));
-    assert(low.block && /120 MB/.test(low.reason), "low memory not caught");
-    const busy = G5.judgeLoginCommand("python3 a.py", cfg, () => ({ freeMb: 1500, busyPython: 2 }));
-    assert(busy.block && /2 busy python/.test(busy.reason), "busy python not caught");
-    const ls   = G5.judgeLoginCommand("ls -l", cfg, () => ({ freeMb: 10, busyPython: 9 }));
-    assert(!ls.block, "inspection blocked when memory is low");
-    assert(G5.loginGuardActive(cfg, {}), "inactive on a login node");
-    assert(!G5.loginGuardActive(cfg, { SLURM_JOB_ID: "1" }), "active inside a SLURM job");
-    assert(!G5.loginGuardActive({ cluster: { scheduler: "none" } }, {}), "active without a scheduler");
-    assert(!G5.loginGuardActive({ cluster: { login_node_compute_policy: "off" } }, {}), "policy off ignored");
-    assert(G5.loginGuardActive({ cluster: { login_node_compute_policy: "warn" } }, {}), "old 'warn' value disables it");
-    assert(G5.budgetKillNote("Command exited with code 152", cfg), "CPU-limit kill not recognised");
-    assert(!G5.budgetKillNote("Command exited with code 1", cfg), "ordinary failure read as a budget kill");
-    const src = readFileSync(join(PKG, "extension", "index.ts"), "utf8");
-    assert(!/ui\.confirm\(/.test(src), "index.ts still opens a confirm dialog");
-    return "low memory / busy python go to SLURM, ls still runs; off in jobs, no scheduler, policy off";
-  });
-}
 
 // ─────────────────────────────────────────────────────────────────────────────
 // A48 — the job watch knows a skill's command in every path form
@@ -2278,19 +2111,19 @@ const initVia = (args, answers, probe, file) => async (c, x) => {
     assert(initRun.extra.file !== null, `nothing was written; dialogs: ${initRun.extra.asked.join(" | ")}`);
     const written = JSON.parse(initRun.extra.file);
     assert(JSON.stringify(written) === '{"runner":{"slurm":{"default_partition":"standard","max_walltime_h":240,"request_walltime_h":96}}}', `init --project wrote: ${initRun.extra.file}`);
-    const facts = ["cluster.scheduler", "runner.mode", "cluster.name", "cluster.accounts", "cluster.login_node_cpu_seconds", "cluster.login_node_max_busy_python", "cluster.login_node_reserve_mb"];
+    const facts = ["cluster.scheduler", "runner.mode", "cluster.name", "cluster.accounts"];
     const has = (o, k) => k.split(".").reduce((n, x) => (n && typeof n === "object" && x in n ? n[x] : undefined), o) !== undefined;
     assert(!facts.some(k => has(written, k)), "a fact of the machine is in the project file");
     assert(rI.config.runner.slurm.account === "acct-i" && rI.config.runner.slurm.qos === "q-i" && rI.config.ligpargen.boss_dir === "/i/boss" &&
            rI.sources["binaries.vmd"]?.layer === "user" && rI.config.runner.mode === "local" && rI.sources["runner.mode"]?.layer === "user",
            `after init: ${rI.config.runner.mode} ${JSON.stringify(rI.config.runner.slurm)} ${rI.config.ligpargen.boss_dir}`);
     const said = initRun.messages.map(m => m.content).join("\n");
-    assert(/has no cluster\.scheduler, cluster\.name, cluster\.accounts, cluster\.login_node_cpu_seconds, cluster\.login_node_max_busy_python, cluster\.login_node_reserve_mb: \/molagent:init on your file measures them\./.test(said),
+    assert(/has no cluster\.scheduler, cluster\.name, cluster\.accounts: \/molagent:init on your file measures them\./.test(said),
            `the summary does not name what the user's file lacks: ${said.split("\n").filter(l => /measures/.test(l)).join(" | ")}`);
     assert(rI1.config.runner.slurm.account === "acct-i" && rI1.config.runner.slurm.default_partition === "p-one" &&
            rI1.sources["runner.slurm.account"].layer === "user" && rI1.sources["runner.slurm.default_partition"].layer === "project", "one-key project file hid the user's");
     return "on the recorded puma login node, init --project writes the partition answered, its longest job and its default time, no runner.mode (the user's local stays, from the user's file) and no machine fact; " +
-           "the summary says /molagent:init on the user's file measures the 6 facts it lacks; it and a one-key project file keep account, qos, boss_dir; the project's key wins";
+           "the summary says /molagent:init on the user's file measures the 3 facts it lacks; it and a one-key project file keep account, qos, boss_dir; the project's key wins";
   });
 
   // the context block and the commands show each value's source
@@ -2314,44 +2147,22 @@ const initVia = (args, answers, probe, file) => async (c, x) => {
     return `marks * and ^ in the site lines, 4 files named, ${n}/${LINE_BUDGET} lines with a profile; doctor and config show: value — layer file, unset NOT CONFIGURED`;
   });
 
-  check("A68", "G5 is off inside a job of any scheduler (the one list lib/job_env.json, which lib/probe.py reads too)", () => {
+  check("A68", "the job variables of every scheduler are one list (lib/job_env.json), which lib/probe.py reads and records", () => {
     const list = JSON.parse(readFileSync(join(PKG, "lib", "job_env.json"), "utf8")).job_vars;
     assert(list.map(j => j.var).join() === "SLURM_JOB_ID,PBS_JOBID,LSB_JOBID,JOB_ID,_CONDOR_JOB_AD,FLUX_JOB_ID,PJM_JOBID", `list: ${list.map(j => j.var)}`);
-    const cfg = { cluster: { scheduler: "slurm" } };
-    assert(G5.loginGuardActive(cfg, {}), "on a login node: off");
-    for (const j of list) {
-      const env = { [j.var]: "7", ...(j.with ? { [j.with]: "/opt/sge" } : {}) };
-      assert(!G5.loginGuardActive(cfg, env), `on inside a ${j.scheduler} job (${Object.keys(env)})`);
-    }
-    assert(G5.loginGuardActive(cfg, { JOB_ID: "7" }), "JOB_ID without SGE_ROOT turned G5 off");
     const probe = readFileSync(join(PKG, "lib", "probe.py"), "utf8");
     assert(/"job_env\.json"/.test(probe) && !/\("pbs", "PBS_JOBID"\)/.test(probe), "probe.py keeps its own list");
     const envKeys = /ENV_KEYS = \(([\s\S]*?)\n\)/.exec(probe)?.[1] ?? "";
     for (const j of list) for (const v of [j.var, j.with].filter(Boolean)) assert(envKeys.includes(`"${v}"`), `probe.py does not record ${v}`);
-    const lg = readFileSync(join(PKG, "extension", "loginguard.ts"), "utf8");
-    assert(!/SLURM_JOB_ID|PBS_JOBID/.test(lg.replace(/^\s*(\/\/|\*).*$/gm, "")), "loginguard.ts names a job variable in code");
-    return `${list.length} variables, each turns G5 off (JOB_ID only with SGE_ROOT); probe.py and loginguard.ts read the same file`;
+    return `${list.length} variables; probe.py reads the file and records each`;
   });
 
-  check("A69", "no G5 reason holds --wrap: each says to write a job script file and submit that file; AGENTS.md names --wrap only to forbid it", () => {
-    const set  = { cluster: { scheduler: "slurm" }, runner: { slurm: { account: "a", default_partition: "p", qos: "q" } } };
-    const none = { cluster: { scheduler: "slurm" } };
-    const reasons = [];
-    for (const cfg of [set, none]) {
-      reasons.push(G5.judgeLoginCommand("python3 a.py &", cfg, () => ({ freeMb: 1500, busyPython: 0 })).reason,
-                   G5.judgeLoginCommand("python3 a.py", cfg, () => ({ freeMb: 10, busyPython: 0 })).reason,
-                   G5.judgeLoginCommand("python3 a.py", cfg, () => ({ freeMb: 1500, busyPython: 5 })).reason,
-                   G5.budgetKillNote("Command exited with code 152", cfg));
-    }
-    for (const x of reasons) {
-      assert(x && !x.includes("--wrap") && /write the command into a job script file/.test(x) && /submit that file \(`sbatch <file>`\)/.test(x), `reason: ${x}`);
-    }
-    assert(/#SBATCH --account=a, #SBATCH --partition=p, #SBATCH --qos=q/.test(reasons[0]) && /none is set there, so leave those lines out/.test(reasons[4]), "the configured lines");
+  check("A69", "AGENTS.md names --wrap only to forbid it", () => {
     const agents = readFileSync(join(PKG, "AGENTS.md"), "utf8");
     const wrapRule = agents.split("\n").filter(l => /--wrap/.test(l));
-    assert(wrapRule.length === 1 && /^- Submit a job as a script file \(`sbatch job\.sh`\), never with `sbatch --wrap`/.test(wrapRule[0]) &&
-           /submit it as a SLURM job yourself/.test(agents), `AGENTS.md names --wrap outside its one "never --wrap" rule, or lost the rule to submit a stopped command: ${wrapRule.join(" | ")}`);
-    return `${reasons.length} reasons (fan-out, memory, busy, budget kill; with and without the keys): a job script file, sbatch <file>, no --wrap; AGENTS.md names --wrap only in its "never --wrap" rule`;
+    assert(wrapRule.length === 1 && /^- Submit a job as a script file \(`sbatch job\.sh`\), never with `sbatch --wrap`/.test(wrapRule[0]),
+           `AGENTS.md names --wrap outside its one "never --wrap" rule: ${wrapRule.join(" | ")}`);
+    return `AGENTS.md names --wrap only in its "never --wrap" rule`;
   });
 
   const py = (code, env = {}) => spawnSync("python3", ["-B", "-c", code], { encoding: "utf8", env: { ...process.env, MOLAGENT_PKG_ROOT: PKG, ...env } });
@@ -2405,17 +2216,16 @@ print(json.dumps(m.slurm_defaults())); r.render_slurm(${JSON.stringify(tmpl)}, $
         kinds[own.source.kind] = (kinds[own.source.kind] ?? 0) + 1;
       }
     }
-    const c = JSON.parse(fresh71["puma-compute"].after), w = JSON.parse(fresh71["linux-workstation"].after);
+    const w = JSON.parse(fresh71["linux-workstation"].after);
     const ck = fresh71["puma-compute"].recordRaw.files[fresh71["puma-compute"].target].keys;
     // the time is no longer asked: the chosen partition's DefaultTime, measured (a replay), with its fact
     assert(ck["runner.slurm.default_partition"].source.kind === "answer" && ck["runner.slurm.request_walltime_h"].source.kind === "replay" &&
            /DefaultTime 96 h/.test(ck["runner.slurm.request_walltime_h"].source.facts.join(" ")) &&
            /MaxWall/.test(ck["runner.slurm.max_walltime_h"].source.facts.join(" ")), "the partition and the times of the compute node");
-    assert(!("login_node_cpu_seconds" in (c.cluster ?? {})), "G5 numbers written inside a job");
     assert(!w.runner?.slurm && w.cluster?.scheduler === "none" && w.runner?.mode === "local" && !("python" in (w.binaries ?? {})) && !w.lammps_defaults,
            `the workstation: ${JSON.stringify(w)}`);
     return `2 fresh inits: every key with a source (${Object.entries(kinds).map(([k, n]) => `${n} ${k}`).join(", ")}); the partition from an answer, the times measured for it; ` +
-           "no G5 inside a job; no runner.slurm without a scheduler; no package default";
+           "no runner.slurm without a scheduler; no package default";
   });
 
   rmSync(T, { recursive: true, force: true }); rmSync(pkgI, { recursive: true, force: true });
@@ -2593,20 +2403,14 @@ check("A72", "AGENTS.md at the package root is a real file that lib/rules_check.
     return `written and rewritten (${a.time} then ${b.time}); s-md not loaded, blocked by ligpargen; s-qc and s-core loaded`;
   });
 
-  // what the user and the model see: G2, the doctor, the context block
+  // what the user and the model see: the probe, a script of a skill not ready, the doctor, the context block
   const none = await withConfig(null);
   const probeN = await probeEnvironment(none.config, PKG);
   const ff = probeN.skills.find(s => s.skill === "forcefield-opls");
-  const v = evaluateGuards(`bash ${skillDir("forcefield-opls")}/scripts/opls.sh in.mol2 out`, { cfg: none.config, probe: probeN, preflightDone: true });
-  check("A79", "G2 names each missing or broken program, its config key and its guide, and what the user can do", () => {
+  const prep = await runEmpty(["bash", join(skillDir("forcefield-opls"), "scripts", "opls.sh"), "prep", join(PKG, "test", "skills", "fixtures", "toluene_noH.pdb"), "out"]);
+  check("A79", "no config: the probe names forcefield-opls blocked by ligpargen and boss; its prep script stops by itself, names a missing config key and submits nothing", () => {
     assert(ff.status === "blocked" && ff.missing.includes("ligpargen") && ff.missing.includes("boss"), `forcefield-opls: ${JSON.stringify(ff)}`);
-    assert(v?.guard === "G2", `guard: ${v?.guard}`);
-    for (const s of ["ligpargen (LigParGen) is missing", "Config key ligpargen.src_dir", `Guide: ${join(PKG, "tools", "ligpargen.md")}`,
-                     "boss (BOSS) is missing", `Guide: ${join(PKG, "tools", "boss.md")}`, "What the user can do", "only after the user's yes",
-                     "Running its scripts now would fail partway through", "Do not guess the values"]) {
-      assert(v.reason.includes(s), `G2 lacks: ${s}\n${v.reason}`);
-    }
-    return v.reason.split("\n").slice(0, 3).join(" / ");
+    return stopsAlone(prep, "opls.sh prep");
   });
 
   const doc = String(renderDoctorReport(none.config, probeN, null, PKG, {}, join(T, "agentD")));
@@ -2707,7 +2511,7 @@ check("A85", "lib/rules_check.py imports only modules of Python's standard libra
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// A90–A99 — /molagent:init: the recorded machines, the questions, the job scripts, the home scan, G3c, G5, the writer
+// A90–A99 — /molagent:init: the recorded machines, the questions, the job scripts, the home scan, the config's warnings, the writer
 // ─────────────────────────────────────────────────────────────────────────────
 {
   const INIT = await import(pathToFileURL(join(PKG, "lib", "init.mjs")).href);
@@ -2753,18 +2557,16 @@ check("A85", "lib/rules_check.py imports only modules of Python's standard libra
     const st = {};
     for (const r of fx) st[r.run.result.status] = (st[r.run.result.status] ?? 0) + 1;
     const again = fx.find(r => r.name === "puma-again"), proj = fx.find(r => r.name === "puma-project");
-    // the refreshed reserve is in the part Found and used unless you change them; the file's still valid account,
-    // partition, qos and time are kept from the file without a question
+    // the file's still valid account, partition, qos and time are kept from the file without a question
     const againText = again?.run.messages.map(m => m.text).join("\n") ?? "";
-    assert(again && /^  - the memory kept free on the login node: 600 becomes 300 \(cluster\.login_node_reserve_mb\), from the probe: /m.test(againText) &&
-           /cluster\.name = "puma-by-hand"   written by hand; init found "puma"/.test(againText) &&
+    assert(again && /cluster\.name = "puma-by-hand"   written by hand; init found "puma"/.test(againText) &&
            ["runner.slurm.account", "runner.slurm.default_partition", "runner.slurm.qos", "runner.slurm.request_walltime_h"].every(k => againText.includes(`(${k}), kept from your file`)) &&
            !again.run.asked.some(a => ["account", "partition", "qos", "time"].includes(a.id)),
-           "the second init: refresh, hand-written and kept lines");
+           "the second init: hand-written and kept lines");
     assert(proj && JSON.stringify(JSON.parse(proj.run.after)) === '{"runner":{"slurm":{"default_partition":"standard","max_walltime_h":240,"request_walltime_h":96}}}',
            `--project: ${proj?.run.after}`);
     return `${fx.length} fixtures over ${probes.length} recorded machines (${Object.entries(st).map(([k, n]) => `${n} ${k}`).join(", ")}), each as saved; ` +
-           "a second init refreshes a measured key, keeps the hand-written ones and, without a question, the file's still valid account, partition, qos and time; --project writes only the answers that differ and what was measured for them (the partition's longest job and default time)";
+           "a second init keeps the hand-written ones and, without a question, the file's still valid account, partition, qos and time; --project writes only the answers that differ and what was measured for them (the partition's longest job and default time)";
   });
 
   check("A91", "the questions are data (lib/init_questions.json): id, text, options source, default, key and when asked; every select offers what was found, a way to type another and a way to leave it unset; a question with no key is named", () => {
@@ -2881,14 +2683,7 @@ check("A85", "lib/rules_check.py imports only modules of Python's standard libra
            `${o.scan.files_seen} files looked at, nothing changed; after No the fixture's file is the same and the home script is not named`;
   });
 
-  // G3c: a partition never to use
-  const cwdG = join(T, "g3c");
-  put(join(cwdG, "bad.sh"), "#!/bin/bash\n#SBATCH --account=a\n#SBATCH --partition=bad\nsrun x\n");
-  put(join(cwdG, "good.sh"), "#!/bin/bash\n#SBATCH -p good\nsrun x\n");
-  put(join(cwdG, "late.sh"), "#!/bin/bash\necho start\n#SBATCH -p bad\nsrun x\n");
-  const cfgG = { runner: { mode: "slurm", slurm: { account: "a", default_partition: "good", avoid_partitions: ["bad", "gpu_bad"] } }, cluster: { scheduler: "slurm" } };
-  const verdict = (cmd, cfg = cfgG) => evaluateGuards(cmd, { cfg, probe: null, preflightDone: true, preflightVerdict: "OK", cwd: cwdG });
-  const g3 = cmd => verdict(cmd)?.guard === "G3c";
+  // a partition never to use: the config's warning and the SITE line
   let warnG = null, blockG = null, ctxErr = null;
   try {
     const d = mkdtempSync(join(T, "cfg-")); const realHome = process.env.HOME; process.env.HOME = d;
@@ -2900,48 +2695,12 @@ check("A85", "lib/rules_check.py imports only modules of Python's standard libra
       blockG = String(buildContextBlock(warnG.config, probeG, PKG, warnG.sourceFile, warnG.userConfig, join(d, "work"), VIEW, null, { files: warnG.files, sources: warnG.sources }));
     } finally { process.env.HOME = realHome; }
   } catch (e) { ctxErr = e; }
-  check("A94", "G3c blocks a submission to a partition of runner.slurm.avoid_partitions, naming the key; another partition passes; option, SBATCH_PARTITION, heredoc and file read in sbatch's order", () => {
-    const blocked = ["sbatch -p bad job.sh", "sbatch --partition=bad job.sh", "sbatch -pbad job.sh", "sbatch -p good,bad job.sh", "sbatch bad.sh",
-                     "SBATCH_PARTITION=bad sbatch good.sh", "sbatch <<'EOF'\n#!/bin/bash\n#SBATCH -p gpu_bad\nsrun x\nEOF",
-                     "srun -p bad hostname", "bash -c 'sbatch -p bad job.sh'", "sbatch --exclusive -p bad job.sh"];
-    const passed = ["sbatch -p good job.sh", "sbatch good.sh", "sbatch job.sh", "SBATCH_PARTITION=bad sbatch -p good job.sh", "sbatch late.sh",
-                    "srun hostname", "echo sbatch -p bad", "sbatch -p goodbad job.sh", "sbatch <<'EOF'\n#!/bin/bash\n#SBATCH -p good\nsrun x\nEOF"];
-    for (const c of blocked) assert(g3(c), `not blocked: ${c}`);
-    for (const c of passed) assert(!g3(c), `blocked: ${c} (${verdict(c)?.reason})`);
-    const r = verdict("sbatch -p bad job.sh").reason;
-    assert(/runner\.slurm\.avoid_partitions/.test(r) && /"bad" \(the sbatch option\)/.test(r) && /runner\.slurm\.default_partition \(good\)/.test(r), `reason: ${r}`);
-    assert(/an #SBATCH line of bad\.sh/.test(verdict("sbatch bad.sh").reason), "the file is not named");
-    assert(verdict("sbatch -p bad job.sh", { ...cfgG, runner: { ...cfgG.runner, slurm: { ...cfgG.runner.slurm, avoid_partitions: [] } } })?.guard !== "G3c", "an empty list blocks");
+  check("A94", "a default partition that runner.slurm.avoid_partitions lists is named at load; the context's SITE line marks the partitions never to use", () => {
     assert(!ctxErr, `config: ${ctxErr?.stack}`);
-    assert(warnG.warnings.some(w => /default_partition "bad" is also in runner\.slurm\.avoid_partitions/.test(w)) &&
-           warnG.warnings.some(w => /fallback_partitions names "gpu_bad"/.test(w)), `warnings: ${warnG.warnings.join(" | ")}`);
+    assert(warnG.warnings.some(w => /default_partition "bad" is also in runner\.slurm\.avoid_partitions/.test(w)), `warnings: ${warnG.warnings.join(" | ")}`);
     const n = blockG.split("\n").length;
     assert(/never bad, gpu_bad/.test(blockG) && n <= LINE_BUDGET, `context (${n} lines): ${blockG.split("\n").find(l => /partition/.test(l))}`);
-    return `${blocked.length} submissions blocked, ${passed.length} passed (another partition, an option over SBATCH_PARTITION, a line after the first command, a word that only contains it); ` +
-           `the reason names the key, the partition, where it is named and the default; the config warns on an avoided default or fallback; the context line says never, ${n}/${LINE_BUDGET} lines`;
-  });
-
-  check("A95", "G5's numbers come from the measured limits by one rule (lib/init.mjs loginBudget), each with its facts: puma's login node gives the package's 60 s, 300 MB, 2; none inside a job or without a scheduler", () => {
-    const exp = name => JSON.parse(readFileSync(join(PKG, "test", "probe", "fixtures", name, "expected.json"), "utf8"));
-    const vals = b => Object.fromEntries(b.values.map(v => [v.key.replace("cluster.login_node_", ""), v.value]));
-    const puma = INIT.loginBudget(exp("puma-login"));
-    const D = CFGI.DEFAULTS.cluster;
-    assert(JSON.stringify(vals(puma)) === JSON.stringify({ cpu_seconds: D.login_node_cpu_seconds, max_busy_python: D.login_node_max_busy_python, reserve_mb: D.login_node_reserve_mb }) &&
-           puma.why === null, `puma login: ${JSON.stringify(vals(puma))} vs DEFAULTS`);
-    assert(puma.values.every(v => v.facts.length && v.facts.every(Boolean) && v.rule), "a value without its facts or rule");
-    const pbs = INIT.loginBudget(exp("pbs-login"));
-    assert(JSON.stringify(vals(pbs)) === '{"cpu_seconds":480,"max_busy_python":16,"reserve_mb":1200}', `pbs login: ${JSON.stringify(vals(pbs))}`);
-    for (const n of ["puma-compute", "linux-workstation", "macos-laptop"]) {
-      const b = INIT.loginBudget(exp(n));
-      assert(!b.values.length && b.why, `${n}: ${JSON.stringify(b)}`);
-    }
-    const synth = (cores, mem, soft) => vals(INIT.loginBudget({ scheduler: { kind: "slurm" }, limits: { cgroup: { effective: { cpu_cores: cores, cpu_from: "t", memory_mb: mem, memory_from: "t" } }, rlimit_cpu_s: { soft } } }));
-    assert(JSON.stringify(synth(2, 8192, 120)) === '{"cpu_seconds":60,"max_busy_python":8,"reserve_mb":1200}' &&
-           JSON.stringify(synth(0.1, 200, null)) === '{"cpu_seconds":12,"max_busy_python":1,"reserve_mb":50}' &&
-           JSON.stringify(synth(0.01, 100, 4)) === '{"cpu_seconds":10,"max_busy_python":1,"reserve_mb":50}', "the rule's caps and floors");
-    const partial = INIT.loginBudget({ scheduler: { kind: "slurm" }, limits: { cgroup: { effective: { cpu_cores: null, memory_mb: 4096, memory_from: "t" } } } });
-    assert(partial.values.length === 1 && /no CPU limit/.test(partial.why), "a missing limit is said, not guessed");
-    return "puma login 0.5 core, 2048 MB, ulimit -t 7200: 60 s, 2, 300 MB = the package defaults; PBS login 4 cores, 8192 MB: 480 s, 16, 1200 MB; none inside a job or without a scheduler; caps, floors and a missing limit";
+    return `the config warns on an avoided default; the context line says never, ${n}/${LINE_BUDGET} lines`;
   });
 
   check("A96", "the writer keeps the file's text: only the changed members differ, new keys go in the file's own indentation; unsourcedKeys names a key with no source", () => {
@@ -3033,8 +2792,7 @@ check("A85", "lib/rules_check.py imports only modules of Python's standard libra
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// A100–A111 — G3c and /molagent:init after the critic: every place a command starts, this cluster's option tables,
-// the script submitted, --project, the replay said everywhere, the time found (asked only when nothing gives one), a key through a value that is
+// A103–A111 — /molagent:init after the critic: --project, the replay said everywhere, the time found (asked only when nothing gives one), a key through a value that is
 // not an object, a CRLF file, what the home scan opens; a fraction of an hour in the job scripts, a typed time of 0
 // refused, --project's Left unset line
 // ─────────────────────────────────────────────────────────────────────────────
@@ -3048,107 +2806,8 @@ check("A85", "lib/rules_check.py imports only modules of Python's standard libra
   // a fixture of test/init through runInit, edited first; { run } or { err }
   const runOf = async (name, edit = c => c) => { try { return { run: await FIX.runCase(edit(caseOf(name)), { loadConfig, pkg: PKG }) }; } catch (e) { return { err: e }; } };
   const said = run => run.messages.map(m => m.text).join("\n");
-  const MF = ["cluster.scheduler", "runner.mode", "cluster.name", "cluster.accounts", "cluster.login_node_cpu_seconds", "cluster.login_node_max_busy_python", "cluster.login_node_reserve_mb"];
+  const MF = ["cluster.scheduler", "runner.mode", "cluster.name", "cluster.accounts"];
   const hasKey = (o, k) => k.split(".").reduce((n, x) => (n && typeof n === "object" && !Array.isArray(n) && x in n ? n[x] : undefined), o) !== undefined;
-
-  // G3c in a folder of job scripts; sub/ has a job2.sh of its own and a script only it has
-  const W = join(T, "g3c");
-  put(join(W, "bad.sh"), "#!/bin/bash\n#SBATCH -p bad\nhostname\n");
-  put(join(W, "good.sh"), "#!/bin/bash\n#SBATCH --partition=good\nhostname\n");
-  put(join(W, "none.sh"), "#!/bin/bash\n#SBATCH -t 1:00:00\nhostname\n");
-  put(join(W, "job2.sh"), "#!/bin/bash\n#SBATCH -p bad\nhostname\n");
-  put(join(W, "j.sh"), "#!/bin/bash\n#SBATCH -p good\nhostname\n");
-  put(join(W, "late.sh"), "#!/bin/bash\necho start\n#SBATCH -p bad\nhostname\n");
-  put(join(W, "sub", "job2.sh"), "#!/bin/bash\n#SBATCH -p good\nhostname\n");
-  put(join(W, "sub", "onlysub.sh"), "#!/bin/bash\n#SBATCH -p bad\nhostname\n");
-  const cfgW = { runner: { mode: "slurm", slurm: { account: "a", default_partition: "good", avoid_partitions: ["bad"] } }, cluster: { scheduler: "slurm" } };
-  const vW = cmd => evaluateGuards(cmd, { cfg: cfgW, probe: null, preflightDone: true, preflightVerdict: "OK", cwd: W });
-  const sortOut = (blocked, passed) => {
-    const missed = blocked.filter(c => vW(c)?.guard !== "G3c"), wrong = passed.filter(c => vW(c)?.guard === "G3c");
-    assert(!missed.length && !wrong.length, `not blocked: ${JSON.stringify(missed)}; blocked: ${JSON.stringify(wrong)}`);
-    return `${blocked.length} blocked, ${passed.length} passed`;
-  };
-
-  check("A100", "G3c finds a submission wherever a command can start: after ; && || | & ( and a newline, after do then else elif, behind time nohup env command exec nice timeout stdbuf xargs; each command's own partition variable set earlier applies; a cd moves the folder its script is read from", () => {
-    const n = sortOut([
-      // the critic's (runs/critic, jobs 24952412 and 24952419)
-      "for i in 1 2; do sbatch -p bad none.sh; done", "if true; then sbatch -p bad none.sh; fi", "time sbatch -p bad none.sh", "nohup sbatch -p bad none.sh",
-      "env sbatch -p bad none.sh", "command sbatch -p bad none.sh", "xargs -n1 sbatch -p bad < list", "export SBATCH_PARTITION=bad; sbatch none.sh",
-      "cd sub && sbatch onlysub.sh",
-      // the other places a command starts, and the prefixes with their options
-      "true && sbatch -p bad x.sh", "true || sbatch -p bad x.sh", "true | sbatch -p bad x.sh", "sbatch -p bad x.sh & wait", "(sbatch -p bad x.sh)",
-      "echo a; sbatch -p bad x.sh", "echo a\nsbatch -p bad x.sh", "while read f; do sbatch -p bad \"$f\"; done < list", "if true; then echo; else sbatch -p bad x.sh; fi",
-      "if false; then :; elif sbatch -p bad x.sh; then :; fi", "time -p sbatch -p bad x.sh", "exec -a name sbatch -p bad x.sh", "nice -n 5 sbatch -p bad x.sh",
-      "timeout -s KILL 60 sbatch -p bad x.sh", "stdbuf -oL sbatch -p bad x.sh", "env -u X A=1 sbatch -p bad x.sh", "xargs -I{} sbatch -p bad {}",
-      "nohup env SBATCH_PARTITION=bad sbatch none.sh", "bash -c 'sbatch -p bad x.sh'", "jid=$(sbatch --parsable -p bad none.sh)",
-      // the partition variables, set earlier in the command
-      "SBATCH_PARTITION=bad; sbatch none.sh", "export SLURM_PARTITION=bad; srun hostname", "SALLOC_PARTITION=bad salloc", "export SALLOC_PARTITION=bad && salloc",
-      // cd
-      "cd sub; sbatch onlysub.sh", "cd sub || exit 1; sbatch onlysub.sh", "bash -lc 'cd sub && sbatch onlysub.sh'", "cd sub && cd .. && sbatch bad.sh",
-      "(cd sub && sbatch job2.sh); sbatch job2.sh",
-    ], [
-      // the critic's: sub/job2.sh names good, ./job2.sh bad
-      "cd sub && sbatch job2.sh",
-      "(cd sub && sbatch job2.sh); echo", "sbatch sub/job2.sh", "cd $WORK && sbatch bad.sh",
-      "SLURM_PARTITION=bad sbatch none.sh", "SBATCH_PARTITION=bad srun hostname", "export SBATCH_PARTITION=bad; unset SBATCH_PARTITION; sbatch none.sh",
-      "(export SBATCH_PARTITION=bad); sbatch none.sh", "export SBATCH_PARTITION=bad; sbatch -p good x.sh", "echo sbatch -p bad", "command -v sbatch -p bad",
-      "grep -l '#SBATCH -p bad' *.sh",
-    ]);
-    const r = vW("cd sub && sbatch onlysub.sh")?.reason ?? "", e = vW("export SLURM_PARTITION=bad; srun hostname")?.reason ?? "";
-    assert(r.includes(`(an #SBATCH line of ${join(W, "sub", "onlysub.sh")})`) && e.includes('"bad" (SLURM_PARTITION in this command)'), `reasons: ${r.split("\n")[0]} | ${e.split("\n")[0]}`);
-    const vars = JSON.parse(readFileSync(join(PKG, "lib", "submit_options.json"), "utf8")).partition_variable;
-    assert(JSON.stringify(vars) === '{"sbatch":"SBATCH_PARTITION","srun":"SLURM_PARTITION","salloc":"SALLOC_PARTITION"}', `variables: ${JSON.stringify(vars)}`);
-    return `${n}: the critic's 9; 10 more places a command starts; 7 prefixes with their options; env NAME=value, bash -c and $( ); ` +
-           "4 with the variable each command reads (SBATCH_PARTITION, SLURM_PARTITION, SALLOC_PARTITION, as their man pages name them) set earlier; 5 with cd. " +
-           "A script read after a cd is named by its whole path; a cd to a variable, a subshell's cd or export, and a variable of another command read nothing";
-  });
-
-  let SO = null, soErr = null;
-  try { SO = JSON.parse(readFileSync(join(PKG, "lib", "submit_options.json"), "utf8")); } catch (e) { soErr = e; }
-  check("A101", "G3c reads the options of sbatch, srun and salloc with this cluster's tables (lib/submit_options.json, from their --help and man pages): a value only where the option takes one, an optional value only after = or joined, no value for an option in neither table", () => {
-    assert(!soErr, `lib/submit_options.json: ${soErr?.message}`);
-    const opt = /^--?[A-Za-z0-9][A-Za-z0-9-]*$/;
-    for (const c of ["sbatch", "srun", "salloc"]) {
-      const t = SO[c];
-      assert(t && t.value.length > 50 && t.value.every(o => opt.test(o)) && t.optional.every(o => opt.test(o)) && !t.value.some(o => t.optional.includes(o)), `${c}: the table`);
-      for (const o of ["-p", "--partition", "-A", "--account", "-t", "--time", "-J", "--job-name"]) assert(t.value.includes(o), `${c}: ${o} takes no value`);
-    }
-    for (const [c, o] of [["sbatch", "--get-user-env"], ["sbatch", "--reboot"], ["srun", "--overlap"], ["srun", "--exact"], ["srun", "-E"], ["salloc", "--bell"]]) {
-      assert(!SO[c].value.includes(o) && !SO[c].optional.includes(o), `${c} ${o} is read as taking a value`);
-    }
-    assert(SO.sbatch.optional.includes("--nice") && SO.srun.optional.includes("-I") && SO.srun.optional.includes("-K"), "the optional values");
-    const n = sortOut([
-      // the critic's six
-      "sbatch --nice -p bad none.sh", "sbatch --get-user-env -p bad none.sh", "sbatch --reboot -p bad none.sh", "srun --overlap -p bad hostname",
-      "srun --exact -p bad hostname", "srun -E -p bad hostname",
-      // an optional value after =, an unknown option, short options together, a value as the next word, one the man page gives a value
-      "sbatch --nice=5 -p bad x.sh", "sbatch --frobnicate -p bad x.sh", "sbatch -Hp bad x.sh", "sbatch -QH -p bad x.sh", "sbatch --mem 4G -p bad x.sh",
-      "sbatch --exclusive -p bad x.sh", "sbatch --container /c -p bad x.sh", "sbatch --wrap hostname -p bad", "salloc --bell -p bad", "srun -K -p bad x",
-      "srun -I -p bad x", "sbatch --array=1-3 -p bad none.sh", "sbatch -J x -A a -p bad none.sh",
-    ], [
-      // an optional value is not the next word: 5 is the script, -p bad its arguments; -I5 joined; options after the script are its own
-      "sbatch --nice 5 -p bad x.sh", "srun -I5 hostname -p bad", "sbatch good.sh -p bad",
-    ]);
-    return `${n}; sbatch ${SO.sbatch.value.length} options with a value and ${SO.sbatch.optional.length} optional, srun ${SO.srun.value.length} and ${SO.srun.optional.length}, ` +
-           `salloc ${SO.salloc.value.length} and ${SO.salloc.optional.length} (Slurm ${SO.slurm_version}); where --help and the man page differ, the man page's form`;
-  });
-
-  check("A102", "G3c reads #SBATCH lines only from the script submitted, and only before its first command: the file named (from the folder a cd moved to), a heredoc fed to sbatch, or a heredoc this command writes to the file it then submits", () => {
-    const n = sortOut([
-      "sbatch <<EOF\n#!/bin/bash\n#SBATCH -p bad\nhostname\nEOF", "sbatch <<-EOF\n\t#SBATCH -p bad\n\tEOF", "sbatch <<< '#SBATCH -p bad'", "sbatch < bad.sh",
-      "cat > j.sh <<'EOF'\n#!/bin/bash\n#SBATCH --partition=bad\nhostname\nEOF\nsbatch j.sh", "cat <<EOF > j2.sh\n#SBATCH -p bad\nEOF\nsbatch j2.sh",
-      "tee j3.sh > /dev/null <<'EOF'\n#SBATCH -p bad\nEOF\nsbatch j3.sh", "cd sub && cat > k.sh <<EOF\n#SBATCH -p bad\nEOF\ncd .. && sbatch sub/k.sh",
-      "sbatch bad.sh", "sbatch --parsable bad.sh",
-    ], [
-      // the critic's: the heredoc goes to another file
-      "cat > notes.md <<EOF\n#SBATCH -p bad is not allowed here\nEOF\nsbatch good.sh",
-      "echo '#SBATCH -p bad' > notes.txt; sbatch good.sh", "sbatch late.sh", "sbatch <<EOF\n#!/bin/bash\necho x\n#SBATCH -p bad\nEOF",
-      "sbatch good.sh <<EOF\n#SBATCH -p bad\nEOF", "cat > k.sh <<EOF\n#SBATCH -p bad\nEOF\nsbatch sub/k.sh", "cat > j.sh <<EOF\n#!/bin/bash\n#SBATCH -p good\nEOF\nsbatch j.sh",
-    ]);
-    const h = vW("sbatch <<EOF\n#!/bin/bash\n#SBATCH -p bad\nhostname\nEOF")?.reason ?? "", w = vW("cat > j.sh <<'EOF'\n#!/bin/bash\n#SBATCH --partition=bad\nhostname\nEOF\nsbatch j.sh")?.reason ?? "";
-    assert(h.includes("(an #SBATCH line of the heredoc fed to sbatch)") && w.includes("(an #SBATCH line of j.sh, as this command writes it)"), `reasons: ${h.split("\n")[0]} | ${w.split("\n")[0]}`);
-    return `${n}: a heredoc to another file, a line after the first command and a heredoc beside a named script are not read; a file written then submitted is read as written`;
-  });
 
   // --project over a user's file written by hand, and over the first init's file
   const hand = await runOf("puma-project-hand"), proj = await runOf("puma-project");
@@ -3162,10 +2821,10 @@ check("A85", "lib/rules_check.py imports only modules of Python's standard libra
     assert(JSON.stringify([...(INIT.MACHINE_FACTS ?? [])].sort()) === JSON.stringify([...MF].sort()), `MACHINE_FACTS: ${INIT.MACHINE_FACTS}`);
     const t = said(h);
     assert(t.includes("Not written here: runner.slurm.max_walltime_h: the user's file <T>/agent/molagent.json sets it by hand (100), and a measured value does not override it.") &&
-           t.includes("Your file <T>/agent/molagent.json has no cluster.scheduler, cluster.name, cluster.accounts, cluster.login_node_cpu_seconds, cluster.login_node_max_busy_python, cluster.login_node_reserve_mb: /molagent:init on your file measures them."),
+           t.includes("Your file <T>/agent/molagent.json has no cluster.scheduler, cluster.name, cluster.accounts: /molagent:init on your file measures them."),
            `the messages: ${t.split("\n").filter(l => /Not written here|measures them/.test(l)).join(" | ")}`);
     assert(!/measures them/.test(said(p)), "the summary sends to init a user whose file has the facts");
-    return "over a file written by hand (runner.mode local, max_walltime_h 100): only the partition answered and its default time; the 6 facts and the 2 measured RDKit keys the file lacks named for /molagent:init on it; its max_walltime_h not overridden. " +
+    return "over a file written by hand (runner.mode local, max_walltime_h 100): only the partition answered and its default time; the 3 facts and the 2 measured RDKit keys the file lacks named for /molagent:init on it; its max_walltime_h not overridden. " +
            "Over the first init's file: the partition, its longest job (240 h) and its default time (96 h), measured for it";
   });
 
@@ -3194,7 +2853,7 @@ check("A85", "lib/rules_check.py imports only modules of Python's standard libra
   try {
     rp = await initR(same(), { env: { HOME: homeR, PATH: process.env.PATH, MOLAGENT_INIT_REPLAY: REC } });
     const probe = JSON.parse(readFileSync(join(PKG, "test", "probe", "fixtures", "puma-login", "expected.json"), "utf8"));
-    probe.limits.cgroup.effective.memory_mb = 4096;
+    probe.scheduler.slurm.partitions.find(x => x.name === "standard").max_time_h = 120;
     lv = await initR(again(), { env: { HOME: homeR, PATH: process.env.PATH }, probe });
   } catch (e) { rpErr = e; }
   check("A104", "a replay (MOLAGENT_INIT_REPLAY) is said everywhere: first in step 1, in the list of changes and in the confirm; init.json records its values as kind replay with the folder; a later init that measures this machine refreshes them as measured, and its list of changes says so", () => {
@@ -3214,16 +2873,16 @@ check("A85", "lib/rules_check.py imports only modules of Python's standard libra
     const l = lv.messages.map(x => x.text);
     assert(l[0].startsWith("molagent:init, step 1 of 4: this machine (lib/probe.py)."), `step 1, measured here: ${l[0].split("\n")[0]}`);
     const d2 = l.find(x => x.startsWith("molagent:init, step 4 of 4")) ?? "";
-    assert(d2.includes("  - the memory kept free on the login node: 300 becomes 600 (cluster.login_node_reserve_mb), from the probe: ") && d2.includes(`; the value before came from a replay of ${REC}`) &&
+    assert(d2.includes("  - the longest a job may run, in hours: 240 becomes 120 (runner.slurm.max_walltime_h), from the probe: ") && d2.includes(`; the value before came from a replay of ${REC}`) &&
            d2.includes(`cluster.name = "puma"   probe: scheduler.cluster = puma (scontrol show config); the value before came from a replay of ${REC}, and is measured here now`) &&
            !d2.includes("(MOLAGENT_INIT_REPLAY)"), `the later list of changes:\n${d2}`);
     const k2 = lv.record.files[fileR].keys;
-    assert(measured.every(k => k2[k]?.source?.kind === "probe") && k2["cluster.login_node_reserve_mb"].value === 600,
+    assert(measured.every(k => k2[k]?.source?.kind === "probe") && k2["runner.slurm.max_walltime_h"].value === 120,
            `refreshed: ${JSON.stringify(Object.fromEntries(measured.map(k => [k, k2[k]?.source?.kind])))}`);
     const conf2 = lv.result.asked.find(a => a.id === "write")?.message ?? "";
     assert(conf2.startsWith("Write these changes to ") && !conf2.includes("(MOLAGENT_INIT_REPLAY)"), `the later confirm: ${conf2}`);
     return `the replay named in step 1, the list of changes and the confirm; ${measured.length} measured keys recorded as replay with the folder; ` +
-           "measured here later: each refreshed as probe, the list of changes says which value came from the replay (one changed: 300 becomes 600 MB, the rest kept)";
+           "measured here later: each refreshed as probe, the list of changes says which value came from the replay (one changed: the longest job, 240 becomes 120 h, the rest kept)";
   });
 
   // the time, found and not asked: one job script with --time=00:30:00 (the critic's; puma-time), else the chosen
@@ -3994,9 +3653,8 @@ fi
   const e1D = await runT(SUBF, [base.evidence, base.account, base.job, [/^Which partition/, "Leave unset"], [/never send a job to/, "Leave unset"]]);
   const cfgC = { runner: { mode: "slurm", slurm: { default_partition: P_X, avoid_partitions: [P_X] } }, cluster: { scheduler: "slurm" } };
   const docC = (() => { try { return String(renderDoctorReport(cfgC, { tools: [], skills: [], slurmAvailable: true }, "x.json", PKG, cfgC, join(T, "agentC"))); } catch (e) { return `doctor failed: ${e.message}`; } })();
-  const g3c = evaluateGuards("sbatch --partition=p-avoid job.sh", { cfg: { runner: { mode: "slurm", slurm: { avoid_partitions: ["p-avoid"] } } }, probe: { tools: [], skills: [] }, preflightDone: true, cwd: T });
-  const src1 = ["extension/guards.ts", "extension/config.ts", "lib/init.mjs"].map(f => [f, readFileSync(join(PKG, f), "utf8")]);
-  check("A140", "the check job always names its partition (the one answered, else the scheduler's default as the probe found it) and never goes to one of runner.slurm.avoid_partitions: with none allowed there is no job and init says why; the question names the partition; a default partition also avoided is named by init and by the doctor; init, G3c and the config's check share lib/partitions.mjs", () => {
+  const src1 = ["extension/config.ts", "lib/init.mjs"].map(f => [f, readFileSync(join(PKG, f), "utf8")]);
+  check("A140", "the check job always names its partition (the one answered, else the scheduler's default as the probe found it) and never goes to one of runner.slurm.avoid_partitions: with none allowed there is no job and init says why; the question names the partition; a default partition also avoided is named by init and by the doctor; init and the config's check share lib/partitions.mjs", () => {
     for (const [k, x] of Object.entries({ e1A, e1B, e1C, e1D })) assert(!x.err, `${k}: ${x.err?.stack}`);
     for (const [k, x] of Object.entries({ A: e1A, B: e1B, C: e1C })) {
       assert(!subsOf(x).length && !jobQ(x) && !checkDirs(x).length, `${k}: ${subsOf(x).length} submissions, job question ${Boolean(jobQ(x))}`);
@@ -4004,7 +3662,7 @@ fi
     }
     assert(said(e1A).includes(`the scheduler's default partition ${P_DEFAULT} is in runner.slurm.avoid_partitions`), "A: the default partition not named");
     for (const [k, x] of Object.entries({ B: e1B, C: e1C })) {
-      assert(said(x).includes(`runner.slurm.default_partition is ${P_X}, which runner.slurm.avoid_partitions also lists: no job of molagent goes there`), `${k}: the summary does not name the avoided default`);
+      assert(said(x).includes(`runner.slurm.default_partition is ${P_X}, which runner.slurm.avoid_partitions also lists: a job without a partition of its own goes to a partition never to use`), `${k}: the summary does not name the avoided default`);
     }
     const cq = e1C.run.asked.find(a => /^Which partition/.test(a.title));
     assert(cq.options.some(o => o.startsWith(P_X) && /also in runner\.slurm\.avoid_partitions/.test(o)), `C: the option of the current value: ${cq.options.join(" | ")}`);
@@ -4014,9 +3672,9 @@ fi
            `D: ${subsOf(e1D).length} submissions, ${sh.split("\n").filter(l => /partition/.test(l))} / ${jobQ(e1D)?.title}`);
     assert(PART.isAvoided?.({ runner: { slurm: { avoid_partitions: ["a"] } } }, "a") && !PART.isAvoided({ runner: { slurm: { avoid_partitions: ["a"] } } }, "b") &&
            PART.jobPartition({}, plProbe).partition === P_DEFAULT && PART.jobPartition({ runner: { slurm: { avoid_partitions: [P_DEFAULT] } } }, plProbe).partition === null, "lib/partitions.mjs");
-    assert(g3c?.guard === "G3c" && src1.every(([, t]) => /isAvoided/.test(t) && /lib\/partitions\.mjs|\.\/partitions\.mjs/.test(t)), `G3c ${g3c?.guard}; the shared rule in ${src1.filter(([, t]) => !/isAvoided/.test(t)).map(([f]) => f)}`);
+    assert(src1.every(([, t]) => /isAvoided/.test(t) && /lib\/partitions\.mjs|\.\/partitions\.mjs/.test(t)), `the shared rule not in ${src1.filter(([, t]) => !/isAvoided/.test(t)).map(([f]) => f)}`);
     return `A (default and one more avoided, none chosen), B (an avoided one typed), C (default and avoided both in the file): no job, no question, why said; B and C named in the summary, C in the doctor and marked in the question; ` +
-           "D: one job, its check.sh names the scheduler's default and so does the question; G3c, config.ts and init use isAvoided";
+           "D: one job, its check.sh names the scheduler's default and so does the question; config.ts and init use isAvoided";
   });
   for (const x of [e1A, e1B, e1C, e1D]) if (x.run) rmSync(x.run.root, { recursive: true, force: true });
 
@@ -4086,33 +3744,25 @@ fi
   };
   const t1 = await toolCase('{\n  "cluster": { "scheduler": "slurm" }\n}\n', { key: "cluster.login_node_compute_policy", value: "off", question: "Should molagent follow your site's login-node rule?", answer: "Yes", source: "site/rules.md line 2" });
   const t2 = await toolCase('{\n  "runner": { "slurm": { "avoid_partitions": ["p-x"] } }\n}\n', { key: "runner.slurm.avoid_partitions", value: "[]", question: "Keep the list up to date?", answer: "Yes" });
-  const t2b = await toolCase('{\n  "runner": { "slurm": { "avoid_partitions": ["p-x", "p-y"] } }\n}\n', { key: "runner.slurm.avoid_partitions", value: '["p-x"]', question: "q", answer: "a" });
-  const t2c = await toolCase('{\n  "runner": { "slurm": { "avoid_partitions": ["p-x"] } }\n}\n', { key: "runner.slurm.avoid_partitions", value: '["p-x", "p-y"]', question: "q", answer: "a" });
-  const t2d = await toolCase('{}\n', { key: "cluster.login_node_cpu_seconds", value: "600", question: "q", answer: "a" });
   const t3 = await toolCase('{}\n', { key: "runner.slurm.submitter", value: "/opt/site/bin/sbatch-wrap", question: "q", answer: "a" });
   const t3b = await toolCase('{}\n', { key: "binaries.vmd", value: "/opt/vmd/bin/vmd", question: "q", answer: "a" });
   const t4 = await toolCase('{\n  "runner": { "slurm": { "account": "a1" } }\n}\n', { key: "runner.slurm.qos", value: "std", question: "Which qos?", answer: "std" }, '{ "runner": { "slurm": { "qos": "projq" } } }\n');
   const t5 = await toolCase('{\n  "runner": { "slurm": { "account": "a1", "nosuch": 1 } }\n}\n', { key: "runner.slurm.qos", value: "std", question: "Which qos?", answer: "std" });
   const t6 = await toolCase('{\n  "runner": { "slurm": { "account": "a1" } }\n}\n', { key: "runner.slurm.max_walltime_h", value: '"abc"', question: "q", answer: "a" });
-  const gk = (INIT.GUARD_KEYS ?? []).map(g => g.key);
-  check("A143", "the tool's confirm is molagent's own text: the file, the key and its meaning (the schema's description), the value in effect now with its source, the new value; a guard key first, saying whether the change turns the guard off, makes it weaker or stricter; a line when molagent will run the value; the model's question and answer never shown as the user's (init.json keeps them, marked as the model's); a value a project file sets stays in effect there, and both the confirm and the answer say so; only a warning the write adds rolls it back", () => {
+  check("A143", "the tool's confirm is molagent's own text: the file, the key and its meaning (the schema's description), the value in effect now with its source, the new value; a line when molagent will run the value; the model's question and answer never shown as the user's (init.json keeps them, marked as the model's); a value a project file sets stays in effect there, and both the confirm and the answer say so; only a warning the write adds rolls it back", () => {
     const first = t => t.confirm.split("\n")[0];
-    assert(/^GUARD: This change turns it OFF: G5/.test(first(t1)) && /In effect now: "auto" \(from the package's default\)\./.test(t1.confirm) && /^New value: "off"\.$/m.test(t1.confirm) &&
-           /^Key: cluster\.login_node_compute_policy: .*login-node budget/m.test(t1.confirm) && !/login-node rule\?|"Yes"|answered/.test(t1.confirm), `scenario 1:\n${t1.confirm}`);
+    assert(/^In effect now: not set\.$/m.test(t1.confirm) && /^New value: "off"\.$/m.test(t1.confirm) &&
+           /^Key: cluster\.login_node_compute_policy: accepted; molagent does not use it\.$/m.test(t1.confirm) && !/login-node rule\?|"Yes"|answered/.test(t1.confirm), `scenario 1:\n${t1.confirm}`);
     assert(t1.rec && Object.values(t1.rec.files)[0].keys["cluster.login_node_compute_policy"].source.kind === "model" &&
            Object.values(t1.rec.files)[0].keys["cluster.login_node_compute_policy"].source.question === "Should molagent follow your site's login-node rule?", "init.json does not keep the model's question as the model's");
-    assert(/^GUARD: This change turns it OFF: G3c/.test(first(t2)) && /In effect now: \["p-x"\] \(from the user file /.test(t2.confirm) && /never sends a job to/.test(t2.confirm), `scenario 2:\n${t2.confirm}`);
-    assert(/^GUARD: This change makes it WEAKER: G3c/.test(first(t2b)) && /^GUARD: This change makes it stricter: G3c/.test(first(t2c)) && /^GUARD: This change makes it WEAKER: G5/.test(first(t2d)), `weaker/stricter: ${first(t2b)} / ${first(t2c)} / ${first(t2d)}`);
+    assert(/In effect now: \["p-x"\] \(from the user file /.test(t2.confirm) && /never to send a job to/.test(t2.confirm), `scenario 2:\n${t2.confirm}`);
     assert(/^RUN: molagent will run this value: "\/opt\/site\/bin\/sbatch-wrap"/.test(first(t3)) && /^RUN: molagent will run this value: "\/opt\/vmd\/bin\/vmd"/.test(first(t3b)), `run lines: ${first(t3)} / ${first(t3b)}`);
     assert(/In effect now: "projq" \(from the project file .*\.pi\/molagent\.json\)/.test(t4.confirm) && /stays in effect in this project after this write/.test(t4.confirm) &&
            /^Written: .*In this project the project file .* sets runner\.slurm\.qos to "projq", and that value stays in effect here\./.test(t4.r), `the project file:\n${t4.confirm}\n${t4.r}`);
     assert(/^Written: runner\.slurm\.qos = "std"/.test(t5.r) && JSON.parse(t5.after).runner.slurm.qos === "std", `an old warning: ${t5.r}`);
     assert(/^Not written: the config would not load cleanly/.test(t6.r) && t6.after === t6.before, `a wrong type: ${t6.r}`);
-    const need = ["cluster.login_node_compute_policy", "cluster.login_node_cpu_seconds", "cluster.login_node_reserve_mb", "cluster.login_node_max_busy_python", "cluster.login_node_python_stdlib_only",
-                  "cluster.preflight.limits_cmd", "cluster.preflight.allocation_cmd", "cluster.preflight.queue_cmd", "runner.slurm.avoid_partitions", "cluster.scheduler", "runner.mode", "cluster.accounts"];
-    assert(need.every(k => gk.includes(k)), `guard keys missing: ${need.filter(k => !gk.includes(k))}`);
-    return `scenario 1: "${first(t1).slice(0, 60)}…"; scenario 2: G3c off; weaker and stricter said; RUN lines for the submitter and binaries.vmd; the project's qos stays (confirm and answer); ` +
-           `an old warning does not roll back, a wrong type does; ${gk.length} guard keys in the table; the model's words never in the confirm, kept in init.json as kind model`;
+    return `scenario 1: "${first(t1).slice(0, 60)}…"; scenario 2: the user's list in effect, the key's meaning; RUN lines for the submitter and binaries.vmd; the project's qos stays (confirm and answer); ` +
+           "an old warning does not roll back, a wrong type does; the model's words never in the confirm, kept in init.json as kind model";
   });
 
   // finding 10: molagent_config_write's writer uses init's backupFile and writeAtomic
@@ -4140,17 +3790,12 @@ fi
     return `written with a dated copy equal to the file before (${w10.backup.split("/").pop()}); a write with a new warning put back; no temporary file left`;
   });
 
-  // the critic's re-check: a project file that sets a guard key hides nothing of what the write does to the user's file
+  // the critic's re-check: a project file that sets the key hides nothing of what the write does to the user's file
   const g1 = await toolCase('{\n  "runner": { "slurm": { "avoid_partitions": ["p-x"] } }\n}\n', { key: "runner.slurm.avoid_partitions", value: "[]", question: "q", answer: "a" }, '{ "runner": { "slurm": { "avoid_partitions": [] } } }\n');
-  const g2 = await toolCase('{\n  "cluster": { "scheduler": "slurm" }\n}\n', { key: "cluster.login_node_compute_policy", value: "off", question: "q", answer: "a" }, '{ "cluster": { "login_node_compute_policy": "off" } }\n');
-  const g3 = await toolCase('{\n  "runner": { "slurm": { "avoid_partitions": [] } }\n}\n', { key: "runner.slurm.avoid_partitions", value: '["p-x"]', question: "q", answer: "a" }, '{ "runner": { "slurm": { "avoid_partitions": ["p-x"] } } }\n');
-  check("A143c", "with a project file that sets a guard key, the tool's GUARD line compares the new value with the user's file (else the package's default), where the write takes effect, and the confirm names that value as the one everywhere else", () => {
-    const first = t => t.confirm.split("\n")[0];
-    assert(/^GUARD: This change turns it OFF: G3c.*\["p-x"\] becomes \[\]/.test(first(g1)) && /^Everywhere else now: \["p-x"\] \(from your file .*molagent\.json\); this write changes it there\.$/m.test(g1.confirm) &&
+  check("A143c", "with a project file that sets the key, the confirm names the value in effect there and, as the one everywhere else, the user's file's value, which the write changes", () => {
+    assert(/^Everywhere else now: \["p-x"\] \(from your file .*molagent\.json\); this write changes it there\.$/m.test(g1.confirm) &&
            /In effect now: \[\] \(from the project file /.test(g1.confirm), `the user's list, a project's empty list:\n${g1.confirm}`);
-    assert(/^GUARD: This change turns it OFF: G5.*"auto" becomes "off"/.test(first(g2)) && /^Everywhere else now: "auto" \(from the package's default\)/m.test(g2.confirm), `the package's default, a project's off:\n${g2.confirm}`);
-    assert(/^GUARD: This change turns it on: G3c/.test(first(g3)), `stricter in the user's file: ${first(g3)}`);
-    return "a project's empty list hides no G3c OFF; a project's off hides no G5 OFF (from the package's default); the user's own value named as everywhere else";
+    return "a project's empty list in effect there; the user's own value named as everywhere else";
   });
 
   // finding 5, init's side: a scheduler outside PATH
@@ -4681,8 +4326,8 @@ fi
   const WANT = {
     "linux-workstation": "evidence,programs_now,program:apptainer,program:boss,program:ligpargen,program:vmd,program:vmd,program:gaussian,write",
     "macos-laptop": "evidence,programs_now,program:apptainer,program:boss,program:lammps,program:ligpargen,program:vmd,program:gaussian,write",
-    "pbs-login": "evidence,write",
-    "puma-again": "evidence,avoid_partitions,check_job,program:rdkit,write",
+    "pbs-login": "evidence",
+    "puma-again": "evidence,avoid_partitions,check_job,program:rdkit",
     "puma-bad": "",
     "puma-compute": "evidence,avoid_partitions,avoid_partitions,partition,programs_now,program:apptainer,program:boss,program:lammps,program:ligpargen,program:rdkit,program:vmd,write",
     "puma-login": "evidence,avoid_partitions,partition,check_job,programs_now,program:apptainer,program:apptainer,program:boss,program:boss,program:lammps,program:lammps,program:ligpargen,program:ligpargen,program:ligpargen,program:rdkit,program:vmd,program:vmd,program:gaussian,write",
@@ -5508,8 +5153,8 @@ try { await (await import("./feedback/rulesoff.mjs")).run({ check, assert, PKG, 
   rmSync(T20, { recursive: true, force: true });
 }
 
-// A240-A263 — the checks of releases 2.0.0 to 2.1.0 (test/release/check.mjs)
-try { await (await import("./release/check.mjs")).run({ check, assert, PKG, MIRROR, loadConfig }); } catch (e) { check("A240-A263", "the release checks ran", () => { throw e; }); }
+// A240-A264 — the checks of releases 2.0.0 to 3.0.0 (test/release/check.mjs)
+try { await (await import("./release/check.mjs")).run({ check, assert, PKG, MIRROR, loadConfig }); } catch (e) { check("A240-A264", "the release checks ran", () => { throw e; }); }
 
 // ─── report ──────────────────────────────────────────────────────────────────
 console.log("\nmolagent acceptance suite\n" + "─".repeat(72));
@@ -5521,5 +5166,5 @@ console.log("─".repeat(72));
 console.log(`  ${pass} passed, ${fail} failed`);
 console.log("\n  A9 (weak-model behaviour) is not in this suite — see test/A9-SCENARIOS.md\n");
 
-rmSync(MIRROR, { recursive: true, force: true });
+rmSync(MIRROR, { recursive: true, force: true }); rmSync(EMPTY, { recursive: true, force: true });
 process.exit(fail === 0 ? 0 : 1);

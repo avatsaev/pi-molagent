@@ -169,7 +169,7 @@ the job's scheduler lines and the container command, and stops before anything i
 ### A machine without a scheduler
 
 On a desktop, init finds no scheduler and writes `cluster.scheduler` `"none"`, `runner.mode` `"local"` and the cores
-runs may use (`runner.local.ntasks`). The login-node guard is off there.
+runs may use (`runner.local.ntasks`).
 `examples/molagent.local-desktop.json` is a starting point for such a file.
 
 ---
@@ -193,9 +193,9 @@ node $MOLAGENT_PKG_ROOT/lib/user_skills.mjs use <name> mine   # yours, named no 
 Your own version stays in use until you switch; either switch can be undone with the other, and `/reload` applies it.
 An own version that equals the shipped one, or that you never edited, goes to the backups (5 kept of each). Your
 problem log, if still in `<agent folder>/skill-feedback`, moves once to `<agent folder>/molagent/feedback`, with a
-backup archive (not while `$MOLAGENT_FEEDBACK_DIR` is set). Each update resets the package folder: guard G6 blocks the
-agent's edits there, and a skill edited there by hand is saved as your own version at the next session start, when
-that comes before the next update.
+backup archive (not while `$MOLAGENT_FEEDBACK_DIR` is set). Each update resets the package folder: the edit and write tools are blocked
+there, and a skill edited there by hand is saved as your own version at the next session start, when that comes
+before the next update.
 
 ---
 

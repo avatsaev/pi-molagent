@@ -98,43 +98,6 @@
      },
      "date": "<date>"
     },
-    "cluster.login_node_cpu_seconds": {
-     "value": 60,
-     "source": {
-      "kind": "replay",
-      "folder": "<PKG>/test/probe/fixtures/puma-login/record",
-      "facts": [
-       "limits.cgroup.effective.cpu_cores = 0.5 (/user.slice/user-1001.slice)",
-       "limits.rlimit_cpu_s.soft = 7200"
-      ],
-      "rule": "120 CPU seconds per core of your share, at most half of ulimit -t, at least 10"
-     },
-     "date": "<date>"
-    },
-    "cluster.login_node_max_busy_python": {
-     "value": 2,
-     "source": {
-      "kind": "replay",
-      "folder": "<PKG>/test/probe/fixtures/puma-login/record",
-      "facts": [
-       "limits.cgroup.effective.cpu_cores = 0.5 (/user.slice/user-1001.slice)"
-      ],
-      "rule": "4 busy python processes per core of your share, at least 1"
-     },
-     "date": "<date>"
-    },
-    "cluster.login_node_reserve_mb": {
-     "value": 300,
-     "source": {
-      "kind": "replay",
-      "folder": "<PKG>/test/probe/fixtures/puma-login/record",
-      "facts": [
-       "limits.cgroup.effective.memory_mb = 2048 (/user.slice/user-1001.slice)"
-      ],
-      "rule": "15 % of your memory share, rounded down to 50 MB"
-     },
-     "date": "<date>"
-    },
     "runner.slurm.account": {
      "value": "user1",
      "source": {

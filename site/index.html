@@ -4,7 +4,7 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>pi-molagent — Molecular simulation skills for the pi coding agent</title>
-<meta name="description" content="32 skills for OPLS-AA force fields, LAMMPS molecular dynamics and Gaussian DFT / TDDFT, and a pi extension that loads the skills of your kind of work, sets up your machine, puts the rules into every session and guards the login node and the job submissions." />
+<meta name="description" content="32 skills for OPLS-AA force fields, LAMMPS molecular dynamics and Gaussian DFT / TDDFT, and a pi extension that loads the skills of your kind of work, sets up your machine, puts the rules into every session and blocks edits inside the package folder." />
 
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -49,7 +49,7 @@
     <a href="/" class="flex items-center gap-3 font-bold tracking-tight">
       <span class="w-7 h-7 rounded-md bg-ink text-bg grid place-items-center font-mono text-xs">π</span>
       <span>pi-molagent</span>
-      <span class="font-mono text-[10px] text-muted hidden sm:inline">v2.1.0</span>
+      <span class="font-mono text-[10px] text-muted hidden sm:inline">v3.0.0</span>
     </a>
 
     <nav class="hidden md:flex gap-7 font-mono text-[13px] font-medium text-muted">
@@ -92,7 +92,7 @@
       to do one task, and the scripts that do it: <strong class="text-ink">OPLS-AA force fields</strong>,
       <strong class="text-ink">LAMMPS</strong> runs and boxes, and <strong class="text-ink">Gaussian DFT / TDDFT</strong>
       inputs and results. The extension loads the skills of your kind of work, sets up your machine,
-      puts the rules into every session, and guards the login node and the job submissions.
+      puts the rules into every session, and blocks edits inside the package folder.
     </p>
 
     <div class="flex flex-wrap gap-3 mb-20">
@@ -113,7 +113,7 @@
       </div>
       <div class="px-6 md:border-r border-line border-t md:border-t-0 pt-5 md:pt-0 mt-5 md:mt-0">
         <div class="text-[36px] font-bold leading-none tracking-[-0.03em] mb-2">RULE #0</div>
-        <div class="font-mono text-[11px] text-muted uppercase tracking-wider">Login-node budget</div>
+        <div class="font-mono text-[11px] text-muted uppercase tracking-wider">Login node: light work</div>
       </div>
       <div class="px-6 border-t md:border-t-0 pt-5 md:pt-0 mt-5 md:mt-0">
         <div class="text-[36px] font-bold leading-none tracking-[-0.03em] mb-2">0 <span class="text-[18px] text-muted font-medium">installs</span></div>
@@ -486,7 +486,7 @@
     </div>
 
     <p class="text-[13px] text-muted-2 font-mono mt-4 max-w-[820px]">
-      // anything long, multi-core or memory-heavy runs as a batch job; the login node runs only light work, inside a budget (RULE #0).
+      // anything long, multi-core or memory-heavy runs as a batch job; the login node runs only light work (RULE #0).
     </p>
   </div>
 </section>
@@ -521,17 +521,17 @@
       <div class="card p-6">
         <div class="font-mono text-[11px] text-accent mb-3">03</div>
         <h3 class="text-[20px] font-semibold mb-2 tracking-tight">No silent config edits</h3>
-        <p class="text-[14px] text-muted">The model never edits <code>molagent.json</code>. It writes a value you confirmed through the tool <code>molagent_config_write</code>, which shows the change in molagent's own confirm dialog, with a <code>GUARD:</code> or <code>RUN:</code> line when it matters.</p>
+        <p class="text-[14px] text-muted">The model never edits <code>molagent.json</code>. It writes a value you confirmed through the tool <code>molagent_config_write</code>, which shows the change in molagent's own confirm dialog, with a <code>RUN:</code> line when molagent will run the value.</p>
       </div>
       <div class="card p-6">
         <div class="font-mono text-[11px] text-accent mb-3">04</div>
-        <h3 class="text-[20px] font-semibold mb-2 tracking-tight">Login-node budget</h3>
-        <p class="text-[14px] text-muted">Guard G5 judges every command on a login node: parallel fan-out is blocked, everything else runs inside a CPU-time budget at low priority. It never waits for an answer.</p>
+        <h3 class="text-[20px] font-semibold mb-2 tracking-tight">The login node</h3>
+        <p class="text-[14px] text-muted">A rule tells the model to check the node's load and free memory first, never to fan out, and to submit anything heavy as a job. The model decides; nothing is blocked.</p>
       </div>
       <div class="card p-6">
         <div class="font-mono text-[11px] text-accent mb-3">05</div>
-        <h3 class="text-[20px] font-semibold mb-2 tracking-tight">Guards before a command runs</h3>
-        <p class="text-[14px] text-muted">Stopped, with what is missing: a script of a skill that is not ready, a submission while the site's allocation check says full, with no account where the site uses accounts, or to a partition you never use.</p>
+        <h3 class="text-[20px] font-semibold mb-2 tracking-tight">One guard in code</h3>
+        <p class="text-[14px] text-muted">The edit and write tools are blocked inside the installed package folder. A shipped skill changed there by other means is copied to your own skills at the next chat start.</p>
       </div>
       <div class="card p-6">
         <div class="font-mono text-[11px] text-accent mb-3">06</div>
@@ -639,8 +639,7 @@
         </h2>
         <p class="text-[17px] text-muted max-w-[720px]">
           The rules live in one file, <code>AGENTS.md</code> at the package root, and the extension puts it whole into
-          every session: no link to make. RULE #0 and RULE #3 are also enforced in code, by guards G5 and G4.
-          A rule of your own is added through the skill <code>rules-standard</code>.
+          every session: no link to make.          A rule of your own is added through the skill <code>rules-standard</code>.
         </p>
       </div>
     </div>
@@ -656,7 +655,7 @@
           there: no Python sent to the background, no <code>xargs -P</code>, no <code>parallel</code>. Anything long,
           multi-core or memory-heavy goes to a batch job, submitted as a script file. The agent decides; you are never asked.
         </p>
-        <div class="font-mono text-[11px] uppercase tracking-widest text-accent px-2.5 py-1.5 rounded bg-accent/10 inline-block">Enforced · guard G5</div>
+        <div class="font-mono text-[11px] uppercase tracking-widest text-accent px-2.5 py-1.5 rounded bg-accent/10 inline-block">Rules · AGENTS.md</div>
       </div>
 
       <div class="card p-7 md:p-9">
@@ -694,12 +693,12 @@
           an analysis. The agent asks for two integers and waits. A wrong pair builds without an error, so nothing later
           would catch it.
         </p>
-        <div class="font-mono text-[11px] uppercase tracking-widest text-accent px-2.5 py-1.5 rounded bg-accent/10 inline-block">Enforced · guard G4</div>
+        <div class="font-mono text-[11px] uppercase tracking-widest text-accent px-2.5 py-1.5 rounded bg-accent/10 inline-block">Rules · AGENTS.md</div>
       </div>
     </div>
 
     <div class="mt-10 flex flex-wrap gap-3">
-      <a href="docs.html#rules-ref" class="btn btn-ghost">Every rule and guard →</a>
+      <a href="docs.html#rules-ref" class="btn btn-ghost">Every rule →</a>
     </div>
   </div>
 </section>
@@ -731,7 +730,7 @@
     <div class="flex items-center gap-3 font-bold tracking-tight">
       <span class="w-7 h-7 rounded-md bg-ink text-bg grid place-items-center font-mono text-xs">π</span>
       <span>pi-molagent</span>
-      <span class="font-mono text-[10px] text-muted">v2.1.0</span>
+      <span class="font-mono text-[10px] text-muted">v3.0.0</span>
     </div>
     <nav class="flex flex-wrap gap-6 font-mono text-[12px] text-muted">
       <a href="docs.html#install" class="hover:text-ink">Install</a>
@@ -809,7 +808,7 @@ const PIPELINES = {
     summary: 'From one monomer to a chain in an equilibrated solvent box. forcefield-opls builds the chain itself from the HEAD and TAIL atom ids you give and the chain length; no polymer-builder step first.',
     skills: ['forcefield-opls', 'solvent-pack', 'lammps-run', 'merge-data'],
     decisions: [
-      'HEAD and TAIL are your two integers (RULE #3). Guard G4 stops a polymer request with one of them, or the chain length, missing.',
+      'HEAD and TAIL are your two integers (RULE #3). The model asks for them and does not build without them.',
       'merge-data keeps the chain whole (of the two files, the one with more atoms per molecule); when half or more of the solvent molecules are deleted, it asks whether to lower the 3.0 Å overlap cutoff.',
       'The structure of a chain alone, without a force field: polymer-builder. A loose box of several chains: solvent-pack on the chain, then lammps-run npt.',
     ],

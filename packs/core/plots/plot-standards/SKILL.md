@@ -17,7 +17,7 @@ Builds `figures_standard/<plot_name>/` (`<plot_name>.py`, `data.csv`, `info.txt`
 | `<plot_name>`, the plot type (bar, line, scatter, heatmap, …), what each axis means | user | — |
 | the project folder, where every command below runs; the figure folder | user | the current folder; `figures_standard/` |
 | `<python>`: Python with numpy, pandas and matplotlib | config | `binaries.python`, resolved in step 1 |
-| the build route (step 2); the batch job of the SLURM route | config | `cluster.login_node_python_stdlib_only`, `runner.mode`; `runner.slurm.account`, `runner.slurm.default_partition`, `runner.slurm.qos`, `runner.slurm.submitter` |
+| the build route (step 2); the batch job of the SLURM route | config | `runner.mode`; `runner.slurm.account`, `runner.slurm.default_partition`, `runner.slurm.qos`, `runner.slurm.submitter` |
 
 ## Steps
 
@@ -28,19 +28,19 @@ Builds `figures_standard/<plot_name>/` (`<plot_name>.py`, `data.csv`, `info.txt`
    echo "PY=$PY"
    "$PY" -c "import numpy, pandas, matplotlib; print('deps-ok')"
    ```
-2. Read the route flags, then decide the route once, for the whole task, by the first condition that holds:
+2. Read the route flag and the node's load and free memory, then decide the route once, for the whole task, by the first condition that holds:
 
    ```bash
    <python> - <<'EOF'
    import json, os
    c = json.load(open(os.environ["MOLAGENT_EFFECTIVE_CONFIG"]))
-   print("stdlib_only=", (c.get("cluster") or {}).get("login_node_python_stdlib_only", False))
    print("runner_mode=", (c.get("runner") or {}).get("mode", "local"))
    EOF
+   uptime; free -m
    ```
 
    1. If the build imports `sklearn`, or does scipy curve-fitting/optimization, or any single figure's data slice takes > 60 s to compute → SLURM route.
-   2. Else if `stdlib_only= True` and the build runs figure builders concurrently (multiprocessing, threads, or `xargs -P`), or the whole `rebuild_all.py` run exceeds 60 s wall time → SLURM route. The one sequential `subprocess.run` per figure inside `rebuild_all.py` counts as single-threaded and stays on the local route.
+   2. Else if `runner_mode= slurm` and the build runs figure builders concurrently (multiprocessing, threads, or `xargs -P`), the whole `rebuild_all.py` run exceeds 60 s wall time, or `uptime` and `free -m` show the node busy → SLURM route. The one sequential `subprocess.run` per figure inside `rebuild_all.py` counts as single-threaded and stays on the local route.
    3. Else → local route: every command below runs directly with `<python>`. The SLURM route: `references/rebuild_all.md`.
 3. Match the request to exactly one row and go to its step; one route per pass. Every plot request takes this standard layout, unless the user explicitly says "do not use the standard layout":
 

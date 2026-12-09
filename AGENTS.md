@@ -2,14 +2,15 @@
 
 ## Machine
 - RULE #0 — The login node is for light work; you decide, the user is never asked.
-- Every bash and bg_start command here runs inside a budget (guard G5): CPU seconds per process from cluster.login_node_cpu_seconds, low priority, killed first if memory runs out.
+- Before python on data or a compute program here, check the node's load and free memory (`uptime`, `free -m`); when it is busy, or the work is long, multi-core or memory-heavy, submit a job instead.
 - Run here: files, conversions, input decks, inspecting data, short python (numpy/rdkit too), a seconds-long LAMMPS test.
 - Never fan out here: no python sent to the background (&, nohup), no xargs -P, no parallel, and bg_start does NOT change that.
 - A heavy command started here by mistake: stop it at once (its pid from `pgrep -u $USER -a`, then `kill <pid>`) and tell the user.
 
 ## Jobs
 - Where jobs run through SLURM (runner.mode slurm): submit to SLURM, without asking, anything long, multi-core or memory-heavy.
-- If G5 blocks or stops a command, submit it as a SLURM job yourself, wait for it and carry on; do not retry here.
+- Before the first submission of a chat, run the allocation and limits commands SITE names (cluster.preflight, with {account} and {user} filled in), when it names any; when they show the account or the partition short or full, tell the user the numbers and ask before submitting.
+- Never submit to a partition SITE marks never; never change account or partition yourself.
 - Submit a job as a script file (`sbatch job.sh`), never with `sbatch --wrap`: inside --wrap the login node's shell fills in $VARIABLES and runs $(...) before the job exists, and some sites' sbatch splits the text again.
 
 ## Programs

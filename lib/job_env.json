@@ -1,5 +1,5 @@
 {
-  "about": "The environment variables that mean: this process runs inside a batch job, one per scheduler. The one list of them: lib/probe.py (the job fact) and extension/loginguard.ts (G5 is off inside a job) read it. \"with\": the variable counts only when this one is set too. \"scheduler_signs\": the signs of a scheduler outside PATH (an environment variable, a file or folder, a glob), read by lib/probe.py (scheduler.outside_path, where no scheduler command is on PATH) and lib/check_job.py (it refuses to check outside a job on any sign).",
+  "about": "The environment variables that mean: this process runs inside a batch job, one per scheduler. The one list of them: lib/probe.py (the job fact) and lib/status.mjs (whether the jobs run on other nodes) read it. \"with\": the variable counts only when this one is set too. \"scheduler_signs\": the signs of a scheduler outside PATH (an environment variable, a file or folder, a glob), read by lib/probe.py (scheduler.outside_path, where no scheduler command is on PATH) and lib/check_job.py (it refuses to check outside a job on any sign).",
   "job_vars": [
     { "scheduler": "slurm",    "var": "SLURM_JOB_ID" },
     { "scheduler": "pbs",      "var": "PBS_JOBID" },

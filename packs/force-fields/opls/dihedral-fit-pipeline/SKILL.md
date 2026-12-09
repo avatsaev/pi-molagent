@@ -27,7 +27,7 @@ Writes `nharmonic` coefficients for at most two dihedral families of one molecul
 
 ## Steps
 
-1. Every stage script writes its files, prints `GATE: <stage>` and waits for an answer; run it without `--no-interactive` and with nothing piped in. After each stage show the user its `REPORT.md` and `plots/` and wait for `next`. Analysis steps (stage 01, stage 03, every `--mode collect`) run as short batch jobs through `on_node.sh`; `prepare` and `submit` run on the login node. Give `--mode` every time. A step that waits for jobs waits until this prints nothing, with that stage's `job_ids.json`:
+1. Every stage script writes its files, prints `GATE: <stage>` and ends; run it without `--no-interactive`. After each stage show the user its `REPORT.md` and `plots/` and wait for `next`. Analysis steps (stage 01, stage 03, every `--mode collect`) run as short batch jobs through `on_node.sh`; `prepare` and `submit` run on the login node. Give `--mode` every time. A step that waits for jobs waits until this prints nothing, with that stage's `job_ids.json`:
 
    ```bash
    squeue -h -j "$(python3 -c "import json,sys; print(','.join(j['job_id'] for j in json.load(open(sys.argv[1]))))" <job_ids_json>)"
@@ -91,10 +91,10 @@ Writes `nharmonic` coefficients for at most two dihedral families of one molecul
 
 | printed | next action |
 |---|---|
-| `GATE: <stage>`, then `→ approved` or an `EOFError` traceback (no input) | the stage finished: step 1, review |
+| `GATE: <stage>`, then `→ the stage ends here` | the stage finished: step 1, review |
+| `ERROR: dihedral-fit-pipeline is not ready; nothing was submitted.` and a line per program with its config key (exit 1) | stop; tell the user the program and its key, and ask for its path or module |
 | a traceback with no `GATE:` banner before it | the stage failed: report the traceback; a `KeyError` on an atom id: `paths_meta.scanned_atoms` does not match `molecule.data`, ask the user |
 | `HARD STOP: --no-interactive was passed but DIHFIT_ALLOW_AUTOPILOT …` (exit 2) | run the stage without `--no-interactive` |
-| `Halted by user at … gate` (exit 1) | change what the user asks, run the stage again |
 | `ERROR: no molecule.{mol2,data,lmp} found`, `gaussian_template.gjf missing` (exit 1) | ask the user for the file |
 | `ERROR: <dir> already populated. Pass --force`, `ERROR: run_root '<p>' is not empty` (exit 1) | ask "Overwrite the existing run?"; `overwrite` → `--force`, else a new path |
 | `structure-analyze failed`, `ERROR: structure-analyze produced no JSON` (exit 1), `opls.in render failed validation` | report the stderr, or the listed issues |
@@ -139,7 +139,7 @@ Writes `nharmonic` coefficients for at most two dihedral families of one molecul
 | `run/01_dft_outlier_audit/` | `REPORT.md`, `plots/`, `corrections.json`, `diagnosis_<scan>.md` |
 | `run/02_lammps_initial_scan/` | a folder per (path, T, K); `submit_specs.json`, `job_ids.json`, `sweep_results.csv`, `best_choices.json`, `REPORT.md`, `plots/` |
 | `run/Fitting/` | `candidates.json`, `REPORT.md`, `plots/` |
-| `run/04_verification/phase<n>/` | `submit_specs.json`, `job_ids.json`, `ranking.json` (phase 3 `summary.json`), `plots/`; `winners.json` and `REPORT.md` after one interactive run through all gates (`references/pipeline.md`) |
+| `run/04_verification/phase<n>/` | `submit_specs.json`, `job_ids.json`, `ranking.json` (phase 3 `summary.json`), `plots/`; `winners.json` and `REPORT.md` after the run of the last phase (`references/pipeline.md`) |
 | `run/05_Ordering_test/` | `all_specs.json`, `ordering.json`, `REPORT.md`, `plots/` |
 | `run/all_plots/` | every PNG |
 

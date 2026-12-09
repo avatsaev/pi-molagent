@@ -113,13 +113,13 @@ export async function run({ check, assert, PKG, MIRROR, renderDoctorReport, extP
   });
 
   // ─── A235: the doctor ─────────────────────────────────────────────────────────
-  check("A235", "doctor: none without rules.off; with it, the rules switched off, each entry that matches no rule or several, and that the code guards stay on (G5: cluster.login_node_compute_policy)", () => {
+  check("A235", "doctor: none without rules.off; with it, the rules switched off, each entry that matches no rule or several, and that the one code guard stays on (an edit or write inside the package folder)", () => {
     const probe = { tools: [], skills: [], skillsProblems: [], slurmAvailable: false, jobsElsewhere: false, agentsmdPath: null };
     const none = renderDoctorReport({}, probe, null, PKG, {}, T);
     const on = renderDoctorReport({ rules: { off: ["Ask the user which filesystem", "Always reply in verse", "A README.md"] } }, probe, null, PKG, {}, T);
     assert(none.includes("**Rules switched off (rules.off):** none"), "none");
     assert(on.includes(`**Rules switched off (rules.off):** \`${target.slice(2)}\``) && /"Always reply in verse" matches no rule/.test(on) &&
-           /"A README.md" matches \d+ rules/.test(on) && on.includes("does not switch off molagent's code guards: G2 to G5 have their own keys (G5, the login-node budget: cluster.login_node_compute_policy)"), "with entries");
+           /"A README.md" matches \d+ rules/.test(on) && on.includes("does not switch off molagent's one code guard: an edit or write inside the package folder stays blocked."), "with entries");
     return "none; 1 rule off, 2 entries named, the guard line";
   });
 

@@ -515,30 +515,14 @@ def sanity_check(atoms, bonds, n_monomer_atoms, n_monomer_bonds, n_monomers):
 
 # ---------------- main ----------------
 
-def prompt_int(msg):
-    while True:
-        s = input(msg).strip()
-        try:
-            return int(s)
-        except ValueError:
-            print('  (expected an integer)')
-
-
-def prompt_str(msg):
-    while True:
-        s = input(msg).strip()
-        if s:
-            return s
-
-
 def main():
     ap = argparse.ArgumentParser(allow_abbrev=False)
     ap.add_argument('monomer', help='the repeat unit, a .mol2 file')
-    ap.add_argument('--head', type=int, default=None,
+    ap.add_argument('--head', type=int, required=True,
                     help='HEAD atom id (1-based; dangling H or heavy parent)')
-    ap.add_argument('--tail', type=int, default=None,
+    ap.add_argument('--tail', type=int, required=True,
                     help='TAIL atom id (1-based; dangling H or heavy parent)')
-    ap.add_argument('--n-monomers', type=int, default=None)
+    ap.add_argument('--n-monomers', type=int, required=True)
     ap.add_argument('--tacticity', choices=['iso', 'syn', 'atac'], default='iso',
                     help='stereo arrangement at the backbone stereocentres (sp3 atoms of the path from '
                     'HEAD to TAIL whose two substituents off the path differ): iso = every unit as the '
@@ -563,7 +547,7 @@ def main():
     ap.add_argument('--torsion-pattern', choices=['same', 'random'], default='same',
                     help='same = every junction at --torsion; random = each junction at --torsion or '
                     '--torsion + 180 at random (both junction atoms sp2 only)')
-    ap.add_argument('--output-prefix', default=None,
+    ap.add_argument('--output-prefix', required=True,
                     help='output path stem; writes <stem>.mol2')
     args = ap.parse_args()
 
@@ -579,20 +563,7 @@ def main():
     }
     for k, v in shown.items():
         print(f'#   {k:<22s} = {v}')
-    print('# (override any of these on the command line; missing required '
-          'values will be prompted below)\n')
-
-    # Prompt for any missing required values.
-    if args.head is None:
-        args.head = prompt_int('  HEAD atom id (1-based) ? ')
-    if args.tail is None:
-        args.tail = prompt_int('  TAIL atom id (1-based) ? ')
-    if args.n_monomers is None:
-        args.n_monomers = prompt_int('  number of monomers ? ')
-    if args.output_prefix is None:
-        args.output_prefix = prompt_str(
-            '  output path without extension (e.g. out/pm6_5mer; '
-            'writes <prefix>.mol2) ? ')
+    print('# (override any of these on the command line)\n')
 
     # Parse
     ext = Path(args.monomer).suffix.lower()

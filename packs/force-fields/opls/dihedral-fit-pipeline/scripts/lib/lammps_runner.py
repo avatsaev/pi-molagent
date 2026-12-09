@@ -407,6 +407,9 @@ def parse_new_txt(path):
 def submit_dirs(specs, script="submit.slurm"):
     """Submit <dir>/<script> of every spec from its own directory; the specs that went out,
     each with its "job_id". A rejected job prints `[submit ERROR] <dir>: <sbatch stderr>`."""
+    msg = molagent_config.not_ready("dihedral-fit-pipeline")
+    if msg:
+        raise SystemExit(msg)
     molagent_runner.preflight(molagent_config.slurm_defaults().get("account"))
     out = []
     for s in specs:
