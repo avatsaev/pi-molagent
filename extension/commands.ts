@@ -81,7 +81,7 @@ export function programEntries(probe: EnvironmentProbe, userCfg: Record<string, 
   const on = isLoadedIn(loaded);
   const out: Array<{ tool: EnvironmentProbe["tools"][number]; skills: string[]; unset: string[]; keys: string[] }> = [];
   for (const t of probe.tools ?? []) {
-    const skills = probe.skills.filter(s => (on(s.skill) || s.user_pack) && s.missing.includes(t.id)).map(s => s.skill);
+    const skills = probe.skills.filter(s => (on(s.skill) || s.user_pack || s.field === null) && s.missing.includes(t.id)).map(s => s.skill);
     if (!skills.length) continue;
     const keys = toolKeys(t);
     out.push({ tool: t, skills, keys, unset: keys.filter(k => !isConfigured(userCfg, k)) });
@@ -95,7 +95,7 @@ export function optionalEntries(probe: EnvironmentProbe, loaded: string[] | null
   const out: Array<{ tool: EnvironmentProbe["tools"][number]; skills: string[] }> = [];
   for (const t of probe.tools ?? []) {
     if (t.state !== "missing" && t.state !== "broken") continue;
-    const skills = probe.skills.filter(s => (on(s.skill) || s.user_pack) && (s.optional ?? []).includes(t.id) && !(s.requires ?? []).includes(t.id)).map(s => s.skill);
+    const skills = probe.skills.filter(s => (on(s.skill) || s.user_pack || s.field === null) && (s.optional ?? []).includes(t.id) && !(s.requires ?? []).includes(t.id)).map(s => s.skill);
     if (skills.length) out.push({ tool: t, skills });
   }
   return out;
@@ -219,7 +219,7 @@ export function renderDoctorReport(
     const on = isLoadedIn(loaded);
     for (const s of notReady) {
       const what = s.missing.map(id => `${id} (${tools.get(id)?.state ?? `no tools file for ${id}`})`).join(", ");
-      lines.push(`- \`${s.skill}\`${on(s.skill) || s.user_pack ? "" : " (not loaded)"} — waits for ${what}`);
+      lines.push(`- \`${s.skill}\`${on(s.skill) || s.user_pack || s.field === null ? "" : " (not loaded)"} — waits for ${what}`);
     }
     lines.push("");
   }
@@ -324,7 +324,7 @@ export function renderDoctorReport(
   lines.push("|---------|-------|----------------|---------|--------|-----------|");
   const on = isLoadedIn(loaded);
   const needs = neededBy(probe.skills.map(s => ({ name: s.skill, requires: s.requires ?? [], optional: s.optional ?? [] })) as any, probe.tools ?? []);
-  const mine = new Set(probe.skills.filter(s => s.user_pack).map(s => s.skill));
+  const mine = new Set(probe.skills.filter(s => s.user_pack || s.field === null).map(s => s.skill));
   for (const t of probe.tools ?? []) {
     const mark  = t.state === "found" ? "✅" : t.state === "missing" || t.state === "broken" ? "❌" : "·";
     const where = t.path ? `\`${t.path}\`` : t.module ? `module \`${t.module}\`` : "—";
@@ -524,7 +524,7 @@ export function registerCommands(
   agentDir: string,
 ): void {
 
-  // Skill names for /molagent:test: every skill of the package and of the user's own packs, read when asked, so a
+  // Skill names for /molagent:test: every skill of the package, of the user's own packs and in no pack, read when asked, so a
   // pack installed during the session counts
   const skillNames = (): string[] => {
     try { return listSkills(pkgRoot, agentDir).map(s => s.name); }

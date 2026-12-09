@@ -43,10 +43,26 @@ python3 $MOLAGENT_SKILLS/skill-feedback/scripts/skill_feedback.py fixed <name> -
 | `STATE=MINE NAME=… DIR=… HASH=…` | tell the user the folder `DIR` and to run `/reload`; then the fixes above; then step 15 |
 | `STATE=FIX_ADDED FIX=… FILE=…`, `CLOSED …` lines and `STATE=SWEPT …` | report the closed problems; step 15 |
 | `STATE=ALREADY_MINE NAME=… DIR=… BASE=…` (exit 4) | the user has an own version already (`BASE=unknown`: copied by hand); ask whether to put the change into `DIR` by hand or to stop |
-| `STATE=NO_SKILL NAME=… PACKAGE=…` (exit 3) | the package ships no skill of that name: a new skill of the user is copied as it is to `<agent folder>/skills/<name>/` |
+| `STATE=NO_SKILL NAME=… PACKAGE=…` (exit 3) | the package ships no skill of that name: a new skill of the user's own takes the own-skill route |
 | `ERROR: …` (exit 1) | show the message to the user; nothing was made |
 
-## A new skill's name, and a skill of the user's own pack (step 6)
+## A new skill of the user's own: the own-skill route
+
+A new skill of the user's own is written into `<agent folder>/skills/<name>/`, tested on real cases (the chat's, the user's files) and checked by the form check, with no working copy of the package, no package tests and no merge. The steps of SKILL.md on this route:
+
+| step | on this route |
+|---|---|
+| 1, 2 | as written; `<task_dir>` holds the tests in `<test_dir>` |
+| 3, 4, 5 | skipped |
+| 6 | check the name (below), then write `<agent folder>/skills/<name>/SKILL.md` and its `scripts/` |
+| 7 | test on the real cases as `references/sharpen.md` describes; each command of the new skill starts with `export MOLAGENT_SKILLS=<test_dir>/runs/skills;`, the view that `node $MOLAGENT_PKG_ROOT/lib/skills_view.mjs build <test_dir>/runs/skills --agent <agent folder>` writes, which links the new skill |
+| 8 | as written, on `<agent folder>/skills/<name>` |
+| 9, 10 | skipped |
+| 11 | write `report.md`; show it with the skill's files and wait for a yes |
+| 12 | skipped: a new skill has no logged problems |
+| 13 | a skill tied to a program of the user's pack goes into that pack (below); any other needs no pack and is live after `/reload` |
+| 14 | skipped |
+| 15 | `rm -rf <test_dir>/runs` |
 
 A new skill takes no name of a shipped skill; a change of a shipped skill is an own version (make it mine, step 13). Check the name first:
 
@@ -58,10 +74,10 @@ node $MOLAGENT_SKILLS/tool-pack/scripts/tool_pack.mjs name <name>
 |---|---|
 | `STATE=FREE NAME=…` | go on with step 6 |
 | `STATE=SHIPPED NAME=…` (exit 4) | a shipped skill has this name: ask whether to change that skill (make it mine) or to take another name |
-| `STATE=TAKEN NAME=…` (exit 5) | `<agent folder>/skills/<name>/` exists: ask for another name |
+| `STATE=TAKEN NAME=…` (exit 5) | `<agent folder>/skills/<name>/` exists, or the name is `rules`, the problem log's name for the misses of the rules: ask for another name |
 | `STATE=BAD_NAME NAME=…` (exit 2) | lowercase letters, digits and single hyphens, at most 64 characters: ask for another name |
 
-A skill of the user's own pack (tool-pack's pack of a program no pack covers) is written into `<agent folder>/skills/<name>/` in the form of the standard, its scripts calling the core skills' scripts for the steps they own, checked by step 8, then put into the pack:
+A skill tied to a program of the user's own pack (tool-pack's pack of a program no pack covers) calls the core skills' scripts for the steps they own, and after step 8 goes into the pack:
 
 ```bash
 node $MOLAGENT_SKILLS/tool-pack/scripts/tool_pack.mjs add-skill --pack <field>/<pack> --name <name> --task "<task>"

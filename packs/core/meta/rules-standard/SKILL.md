@@ -1,11 +1,11 @@
 ---
 name: rules-standard
-description: Add, change or check the rules of the user's own AGENTS.md and of a project's AGENTS.md in the one form of every rule file - pick each rule's home with the user (molagent.json, a skill, the user's file, a project's file), write it only after a yes, then run lib/rules_check.py on the rule files pi loads. Use when the user says add a rule, from now on always or never, make this a rule, check my rules or my AGENTS.md, or where should this rule go. Not for a problem with a skill (use skill-feedback) or changing a skill (use skill-standard).
+description: Add, change or check the rules of the user's own AGENTS.md and of a project's AGENTS.md in the one form of every rule file - pick each rule's home with the user (molagent.json, a skill, the user's file, a project's file), write it only after a yes, then run lib/rules_check.py on the rule files pi loads. Use when the user says add a rule, from now on always or never, make this a rule, check my rules or my AGENTS.md, fix the rules from the log, review the misses, or where should this rule go. Not for a problem with a skill (use skill-feedback) or changing a skill (use skill-standard).
 ---
 
 # rules-standard
 
-Writes one rule, after the user's yes, into the file where it belongs, in the form of `references/standard.md`, and checks the rule files pi loads with `lib/rules_check.py`.
+Writes one rule, after the user's yes, into the file where it belongs, in the form of `references/standard.md`, checks the rule files pi loads with `lib/rules_check.py`, and fixes the rules from the log of misses.
 
 ## Inputs
 
@@ -26,14 +26,14 @@ Writes one rule, after the user's yes, into the file where it belongs, in the fo
    | the rule | home | what this skill does |
    |---|---|---|
    | a value code can check: an account, the partitions jobs use (`runner.slurm.default_partition`; a partition never to use goes in `runner.slurm.avoid_partitions`), a program's path | `molagent.json`, under its key | name the key and the file, and stop; the user or `/molagent:init` writes it |
-   | about one skill | that skill | log it as an idea of that skill (the command below, `<skill>` in place of rules-standard), and stop; skill-standard changes the skill when the user asks |
+   | about one skill | that skill | log it as an idea of that skill (the command below, `<skill>` in place of `rules`), and stop; skill-standard changes the skill when the user asks |
    | for all the user's work | the user's file in pi's agent folder | step 4 |
    | for one project | the file pi loads in that project's folder | step 4, with that folder as `<work_dir>` |
    | switch off a rule of the package's `AGENTS.md` for this user | `molagent.json`, `rules.off` | write the list `rules.off` as it is plus the rule's opening words (without `- `) with molagent_config_write, after the user's yes in its dialog, and stop; the line leaves the sessions after `/reload`, and molagent's guard in code stays on |
-   | a change to a rule of the package's `AGENTS.md` | the package | log it as an idea of rules-standard, and stop; the package's file changes in a development copy of the package, as skill-standard changes a skill, and passes `rules_check.py` |
+   | a change to a rule of the package's `AGENTS.md` | the package | log it under `rules` with the command below, and stop; the package's file changes in a development copy of the package, as skill-standard changes a skill, and passes `rules_check.py` |
 
    ```bash
-   python3 $MOLAGENT_SKILLS/skill-feedback/scripts/skill_feedback.py add rules-standard --type idea --problem "<rule_text>"
+   python3 $MOLAGENT_SKILLS/skill-feedback/scripts/skill_feedback.py add rules --type idea --problem "<rule_text>"
    ```
 4. List the rule files pi loads for `<work_dir>`. pi's agent folder is `$PI_CODING_AGENT_DIR`, else `~/.pi/agent`; in it and in each folder from `/` down to `<work_dir>`, pi loads the first of `AGENTS.override.md`, `AGENTS.md`, `AGENTS.MD`, `CLAUDE.md`, `CLAUDE.MD` that is a file, and a rule goes into that file; in a git worktree inside its main repository, the worktree's own file stands in for the main repository's file of the same name. The `(agent folder)` line is the user's file; the `(project)` line in `<work_dir>` is the project's file; a `LOADED none in` line names the file to create there.
 
@@ -62,12 +62,25 @@ Writes one rule, after the user's yes, into the file where it belongs, in the fo
     ```bash
     cp <rules_file> <rules_file>.bak && mv <rules_file>.new <rules_file>
     ```
+11. Fix the rules from the log: the user asks to fix the rules from the log, or to review the misses. Read the open entries of `rules`; each names its type, how often it was seen, and the line that led there with its file (`text`); its file in `<agent folder>/molagent/feedback/rules/open/` holds the proposed fix.
+
+    ```bash
+    python3 $MOLAGENT_SKILLS/skill-feedback/scripts/skill_feedback.py summary rules
+    ```
+12. For each entry, propose one change by its type: `wrong` or `unclear`, the quoted line rewritten; `missing`, a new line (steps 2 and 5); `ignored` seen once, no change, and say so; `ignored` seen twice or more, a sharper line or a place higher up in its file. Show the file, the line before and the line after, and wait for a yes (ask_user_question: change it, leave it).
+13. After the yes, a line of the user's file or of a project's file changes as steps 6 and 7 say; then close the entry with the new line as its proof. A line of the package's `AGENTS.md` stays open for the developers: tell the user to send it with skill-feedback's `export`, or to change it in a development copy of the package.
+
+    ```bash
+    python3 $MOLAGENT_SKILLS/skill-feedback/scripts/skill_feedback.py close <id> --reason fixed --proof "<rules_file>: <new_line>"
+    ```
 
 ## Results
 
 | printed | next action |
 |---|---|
 | `STATE=IDEA FILE=…` (step 3) | tell the user where the idea is logged; done |
+| `SKILL rules: …`, its entry lines and `STATE=SUMMARY …` (step 11) | the open entries of `rules`: step 12 for each; `OPEN=0`: no miss to fix, done |
+| `STATE=CLOSED ID=…` (step 13) | the entry is closed: the next entry, or done |
 | `LOADED <file> (agent folder)` | the user's file (step 4) |
 | `LOADED <file> (project)` | a project's file pi loads; the one in `<work_dir>` is that project's file (step 4) |
 | `LOADED none in the agent folder …` or `LOADED none in <work_dir> …` | no file there yet; the line names the file to create (step 6) |
@@ -96,13 +109,13 @@ Writes one rule, after the user's yes, into the file where it belongs, in the fo
 |---|---|
 | `<rules_file>` | the rule file with the new line, or in the new form |
 | `<rules_file>.bak` | the file as it was before a new form (step 10) |
-| the idea in the problem log (step 3) | a rule for a skill or for the package, for skill-standard |
+| the idea in the problem log (step 3) | a rule for a skill, for skill-standard; a change to the package's `AGENTS.md`, under `rules` |
 
 ## Limits
 
 | cannot do | use instead |
 |---|---|
-| change the package's `AGENTS.md` in an installed package | a development copy of the package; the idea logged in step 3 |
+| change the package's `AGENTS.md` in an installed package | a development copy of the package; the entry logged under `rules` (steps 3 and 13) |
 | write `molagent.json`, except `rules.off` (step 3) | the user, or `/molagent:init` |
 | change a skill | skill-standard |
 | log a problem with a skill | skill-feedback |

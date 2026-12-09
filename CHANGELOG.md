@@ -1,5 +1,24 @@
 # Changelog
 
+## [3.1.0] - 2026-12-09
+
+### Added
+
+- **A skill from a chat.** `skill-standard` starts from the chat when you say so, writes a brief and waits for your
+  yes (`references/from_chat.md`); `scripts/chat_facts.py` reads the chat's session file for it.
+- **A skill of yours in no pack has its `$MOLAGENT_SKILLS` path and its log.** Other skills call it the usual way.
+- **The log takes misses about rules.** The name `rules`, the type `ignored` and the option `--text` (the line that
+  led there).
+- **A note after an answer you typed to a question.** The model logs it when it shows that its proposal did not fit.
+- **`rules-standard` fixes the rules from the log.** One proposed change per entry, written after your yes.
+
+### Changed
+
+- **The Reuse rules of the skill standard and the `AGENTS.md` line "One skill, one job".** A job of its own is its own
+  small skill.
+- **The `AGENTS.md` line on logging** covers your correction and your typed answer.
+- **Rule ideas are logged under `rules`.**
+
 ## [3.0.0] - 2026-12-09
 
 ### Removed

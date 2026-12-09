@@ -123,26 +123,32 @@ export async function run({ check, assert, PKG, renderDoctorReport = null }) {
     const own = join(a, "skills", "alpha-local");
     edit(join(own, "SKILL.md"), "description: A test skill. Use when testing.", "description: A test skill. Use when testing.\nmetadata:\n  requires: vmd");
     cpSync(betaDir, join(a, "skills", "beta"), { recursive: true });          // a hand copy: unknown base
-    write(join(a, "skills", "gamma", "SKILL.md"), "---\nname: gamma\n---\n");  // a skill of the user's own
-    const scan = SV.scanSkills(P, a).skills, plain = SV.scanSkills(P).skills;
+    write(join(a, "skills", "gamma", "SKILL.md"), "---\nname: gamma\ndescription: A skill of the user's own. Use when testing.\n---\n");  // a skill of the user's own, in no pack
+    write(join(a, "skills", "delta", "SKILL.md"), "---\nname: delta\n---\n");  // no description: pi does not load it
+    const scanned = SV.scanSkills(P, a);
+    const scan = scanned.skills, plain = SV.scanSkills(P).skills;
     const view = join(T, "scan", "view"), view0 = join(T, "scan", "view0");
     SV.buildView(view, P, a); SV.buildView(view0, P);
     const tools = await ST.toolStates(P, {}, { env: { PATH: "" }, elsewhere: false });
     const withOwn = ST.skillStates(scan, tools).find(s => s.name === "alpha");
     const without = ST.skillStates(plain, tools).find(s => s.name === "alpha");
     const status = ST.buildStatus({ pkgRoot: P, tools, skills: scan });
-    check("A122", "scanSkills(pkg, agent): an own version takes the shipped one's place (folder, requires line, own based or unknown); the view links to it; readiness and status.json read its requires line; the user's own new skill is not listed", () => {
+    check("A122", "scanSkills(pkg, agent): an own version takes the shipped one's place (folder, requires line, own based or unknown); the view links to it; readiness and status.json read its requires line; the user's own new skill is listed in no pack and linked, one pi does not load is left out with its line", () => {
       const al = scan.find(s => s.name === "alpha"), be = scan.find(s => s.name === "beta");
       assert(al.dir === own && al.shipped === alphaDir && al.own === "based" && al.requires.join(" ") === "vmd", `alpha ${JSON.stringify(al)}`);
       assert(be.dir === join(a, "skills", "beta") && be.own === "unknown", `beta ${JSON.stringify(be)}`);
-      assert(!scan.some(s => s.name === "gamma") && scan.length === plain.length, `names ${scan.map(s => s.name)}`);
+      const ga = scan.find(s => s.name === "gamma");
+      assert(ga && ga.dir === join(a, "skills", "gamma") && ga.field === null && ga.pack === null && !("own" in ga) && !scan.some(s => s.name === "delta") &&
+             scan.length === plain.length + 1, `names ${scan.map(s => s.name)}; gamma ${JSON.stringify(ga)}`);
+      assert(scanned.problems.filter(p => p.startsWith(join(a, "skills", "delta", "SKILL.md"))).length === 1 && !scanned.problems.some(p => p.includes("gamma")), `problems: ${scanned.problems.join(" | ")}`);
       assert(plain.find(s => s.name === "alpha").dir === alphaDir && !("own" in plain.find(s => s.name === "alpha")), "without agent the shipped folder");
       assert(readlinkSync(join(view, "alpha")) === own && readlinkSync(join(view, "alpha-local")) === own && al.local === "alpha-local" &&
-             readlinkSync(join(view0, "alpha")) === alphaDir && !existsSync(join(view0, "alpha-local")), "view links");
+             readlinkSync(join(view0, "alpha")) === alphaDir && !existsSync(join(view0, "alpha-local")) &&
+             readlinkSync(join(view, "gamma")) === join(a, "skills", "gamma") && !existsSync(join(view, "delta")) && !existsSync(join(view0, "gamma")), "view links");
       assert(withOwn.state === "blocked" && withOwn.waiting_for.join() === "vmd" && without.state === "ready", `ready: ${JSON.stringify(withOwn)} / ${JSON.stringify(without)}`);
       const st = status.skills.find(s => s.name === "alpha");
       assert(st.state === "blocked" && st.waiting_for.join() === "vmd", `status ${JSON.stringify(st)}`);
-      return "alpha own (based, requires vmd: blocked), beta own (unknown), gamma not listed";
+      return "alpha own (based, requires vmd: blocked), beta own (unknown), gamma in no pack and linked, delta left out";
     });
   }
 

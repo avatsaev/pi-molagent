@@ -51,7 +51,7 @@ it off or on (`pi config`, or the app's settings).
 
 | Field | Skills |
 |-------|--------|
-| Core (always) | `skill-standard` (make or change a skill), `skill-feedback` (your problem log), `rules-standard` (add or check a rule), `tool-pack` (your own pack for a program molagent does not cover), `plot-standards` (figures) |
+| Core (always) | `skill-standard` (make or change a skill, also from a chat), `skill-feedback` (your problem log), `rules-standard` (add, check or fix a rule), `tool-pack` (your own pack for a program molagent does not cover), `plot-standards` (figures) |
 | Building and analysing structures (always) | `structure-analyze`, `structure-convert`, `polymer-builder`, `wrap-unwrap` |
 | Molecular dynamics | `lammps` (the entry skill: which LAMMPS skill does what), `lammps-run`, `solvent-pack`, `merge-data`, `extract-molecules` |
 | Force fields | `forcefield-opls` (OPLS-AA through LigParGen and BOSS), `dft-charges-v2`, `dihedral-fit-pipeline` |
@@ -102,7 +102,13 @@ own dialog first. Details: [`docs/CONFIG.md`](docs/CONFIG.md).
   where your jobs run, and writes a pack, after your yes at each step: `<agent folder>/molagent/packs/<field>/<pack>/`
   with its `tools/<id>.md` and `pack.json`, an entry skill in `<agent folder>/skills/<id>/`, and the config key
   `binaries.<id>`. A package update never writes there. A new skill never takes a shipped skill's name: a change of a
-  shipped skill is an own version (make it mine).
+  shipped skill is an own version (make it mine). A pack is a list of skills in one folder that belong to a program.
+- **A skill from a chat.** Ask "make a skill from this chat": `skill-standard` reads the chat, writes a brief (the
+  job, the steps that worked, what failed), shows it and waits for your yes. The new skill is written into
+  `<agent folder>/skills/<name>/`, with no pack and no working copy of the package. It is a small skill of one job,
+  which other skills can call. molagent links it at `$MOLAGENT_SKILLS/<name>`, the skill view (the folder of links
+  through which skills find each other), and its problems go into your log. A pack is needed only for a skill tied to
+  a program.
 
 ---
 
@@ -121,6 +127,12 @@ version. `feedback.count_runs` set to `false` in your file stops the count.
 Your problem log is `<agent folder>/molagent/feedback/<skill>/`, or the folder `$MOLAGENT_FEEDBACK_DIR` names. The
 skill `skill-feedback` keeps it: open problems in `open/`, closed ones in `done/`. At the first session after an
 update, molagent closes the problems the update fixed.
+
+The log also holds misses of the rules, under the name `rules`. A miss is something the model did or proposed that you
+had to correct. It is logged when you correct the model, or type an answer of your own to one of its questions. Its
+type is `wrong` or `unclear` (a rule line led there), `missing` (no text covers it) or `ignored` (the line is right and
+was not followed), with the line itself in the field `text`. The skill `rules-standard` fixes the rules from the log:
+it proposes one change per entry, shows before and after, and writes only after your yes.
 
 ---
 

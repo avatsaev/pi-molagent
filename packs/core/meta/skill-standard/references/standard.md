@@ -37,8 +37,8 @@ A skill is a building block. Each step that a skill of the package already does 
 | read `molagent.json`; submit a job | the package | `lib/molagent_config.py`; `lib/molagent_runner.py` |
 
 1. Before writing a script, find the step in the table and in the skills' descriptions; call the owner's script with its options.
-2. A step the owner cannot do yet: add it to the owner, through skill-standard, then call it.
-3. A new step that a second skill will need becomes its own skill and a row of this table.
+2. A step the owner cannot do yet, and that is part of the owner's job: add it to the owner, through skill-standard, then call it.
+3. A step that is a job of its own becomes its own skill and a row of this table, even when one skill calls it so far.
 4. A skill's scripts are as few as its jobs: steps that always run together are one script; a function used by two scripts lives in one module of the skill.
 5. A change that moves a step to its owner proves itself as `references/sharpen.md` says: the old and the new code give the same output files, or the same numbers, on the same inputs.
 

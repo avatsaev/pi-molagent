@@ -303,14 +303,14 @@ The main paths:
 | Path | Holds |
 |------|-------|
 | `molagent.json` | your settings |
-| `skills/<name>/` | your own versions of shipped skills, and the skills of your own packs (pi loads this folder itself) |
+| `skills/<name>/` | your own versions of shipped skills, the skills of your own packs and your own skills in no pack (pi loads this folder itself) |
 | `molagent/init.json` | where each value init or `molagent_config_write` wrote came from, and your last answers |
 | `molagent/site/` | the job scripts and site documents init reads |
 | `molagent/backups/` | the dated copies of your file before each write, and items moved away (keeps the 5 newest of each) |
 | `molagent/checks/` | the last check job of the programs |
 | `molagent/status.json` | the state of each program and skill, written at each session start |
 | `molagent/state.json` | the package version last seen, for the first session after an update |
-| `molagent/feedback/` | your problem log (unless `$MOLAGENT_FEEDBACK_DIR` is set) |
+| `molagent/feedback/` | your problem log, with the misses of the rules under `rules/` (unless `$MOLAGENT_FEEDBACK_DIR` is set) |
 | `molagent/your-versions/<name>/` | your version of a skill set aside by `use <name> ours` |
 | `molagent/packs/<field>/<pack>/` | your own packs |
 | `molagent/active-skills/` | the skill view `$MOLAGENT_SKILLS` points to (`active-skills-<hash>` for a package installed outside the agent folder) |

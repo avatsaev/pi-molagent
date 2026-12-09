@@ -1,18 +1,18 @@
 ---
 name: skill-feedback
-description: Keep the user's own log of problems with skills, one file per problem, open problems in open/ and closed ones with their reason and proof in done/, ideas in ideas.md, the times a skill worked in worked.md; close by itself each problem a package update fixes, and list stale entries. Use when a skill's script fails, its SKILL.md is wrong or unclear, a step needs a workaround, a test of a change finds a problem, or the user says log this problem, what problems does this skill have, review the skill logs, or send the problems to the developers. Not for changing a skill (use skill-standard).
+description: Keep the user's own log of problems with skills and of misses of the rules, open ones in open/, closed ones with their proof in done/, ideas in ideas.md; close each problem a package update fixes, list stale entries. Use when a skill's script fails, its SKILL.md is wrong or unclear, a step needs a workaround, a test finds a problem, the user corrects what the AI did or proposed or types an answer of their own, or the user says log this problem, what problems does this skill have, review the skill logs, or send the problems to the developers. Not for changing a skill (use skill-standard).
 ---
 
 # skill-feedback
 
-Writes and reads the user's problem log in `<agent folder>/molagent/feedback/<skill>/`: each open problem in `open/<id>.md`, each closed one in `done/<id>.md`, ideas as lines of `ideas.md`, each time a skill did what the user needed as a line of `worked.md`, each run of a skill's script as a line of `runs.md`, and an `INDEX.md` of the open problems in each skill folder and in the log.
+Writes and reads the user's problem log in `<agent folder>/molagent/feedback/<skill>/`, the misses of the rules in `rules/`: each open problem in `open/<id>.md`, each closed one in `done/<id>.md`, ideas as lines of `ideas.md`, each time a skill did what the user needed as a line of `worked.md`, each run of a skill's script as a line of `runs.md`, and an `INDEX.md` of the open problems in each skill folder and in the log.
 
 ## Inputs
 
 | input | from | default |
 |---|---|---|
-| `<skill>`: the skill that had the problem; while the user's local version `<agent folder>/skills/<name>-local/` is in use, `add`, `worked` and `run` of `<name>` write to `<name>-local` | run | — |
-| `<type>`, `<found>`, `<problem>`, `<fix>`, `<command>`, `<error>`, `<model>`: see Options | run | — |
+| `<skill>`: the skill that had the problem, or `rules` for a miss of a rule file or of no text (`references/misses.md`); while the user's local version `<agent folder>/skills/<name>-local/` is in use, `add`, `worked` and `run` of `<name>` write to `<name>-local` | run | — |
+| `<type>`, `<found>`, `<problem>`, `<fix>`, `<command>`, `<error>`, `<text>`, `<model>`: see Options | run | — |
 | `<export_file>`: file to write for the developers | user | — |
 | log folder | default | `$MOLAGENT_FEEDBACK_DIR` when set, an absolute path (a relative one is refused), else `<agent folder>/molagent/feedback`, the agent folder being `$PI_CODING_AGENT_DIR`, else `~/.pi/agent`; `<agent folder>/skill-feedback` while the log is still there (`move` moves it once, not while `$MOLAGENT_FEEDBACK_DIR` is set) |
 
@@ -24,7 +24,7 @@ Writes and reads the user's problem log in `<agent folder>/molagent/feedback/<sk
    python3 $MOLAGENT_SKILLS/skill-feedback/scripts/skill_feedback.py sweep
    ```
 
-2. Log a problem the moment it happens, before the work goes on: a skill's script fails or gives a wrong result, its SKILL.md is wrong, unclear or incomplete, a step has to be done by hand, the user corrects what a skill did, or a test of a change finds a problem (add `--found test`). A `NEED:` question or a wrong input from the user is part of normal work, not a problem of the skill.
+2. Log a problem the moment it happens, before the work goes on: a skill's script fails or gives a wrong result, its SKILL.md is wrong, unclear or incomplete, a step has to be done by hand, the user corrects what a skill did, or a test of a change finds a problem (add `--found test`). A correction of the user, or molagent's note of an answer the user typed, is a miss: log it as `references/misses.md` says. A `NEED:` question or a wrong input from the user is part of normal work, not a problem of the skill.
 3. Look for the same problem in the log:
 
    ```bash
@@ -55,7 +55,7 @@ Writes and reads the user's problem log in `<agent folder>/molagent/feedback/<sk
    python3 $MOLAGENT_SKILLS/skill-feedback/scripts/skill_feedback.py import <export_file>
    ```
 
-9. Close a problem by hand, with one sentence of proof, and its file moves to `done/`: `--reason not-a-problem` when the skill works as it should, with why; `--reason duplicate` when another record holds the same problem, with the other record's id. An open problem the user reports working: when a delivered change fixed it, the developers record that change with `fixed` (skill-standard; a change of the user's own pack or local version: `fixed --own <folder>`), and `sweep` closes it after the update; otherwise close it `not-a-problem`, with what the user saw.
+9. Close a problem by hand, with one sentence of proof, and its file moves to `done/`: `--reason not-a-problem` when the skill works as it should, with why; `--reason duplicate` when another record holds the same problem, with the other record's id. Under `rules`, `--reason fixed` when a line of the user's or a project's rule file changed, with the file and the new line. An open problem the user reports working: when a delivered change fixed it, the developers record that change with `fixed` (skill-standard; a change of the user's own pack or local version: `fixed --own <folder>`), and `sweep` closes it after the update; otherwise close it `not-a-problem`, with what the user saw.
 
    ```bash
    python3 $MOLAGENT_SKILLS/skill-feedback/scripts/skill_feedback.py close <id> --reason <reason> --proof "<proof>"
@@ -110,15 +110,15 @@ Writes and reads the user's problem log in `<agent folder>/molagent/feedback/<sk
 
 | option | default | meaning |
 |---|---|---|
-| `--type` | — | `bug`: a script fails or gives a wrong result · `wrong`: SKILL.md says something false · `unclear`: SKILL.md is unclear or incomplete · `missing`: a needed feature does not exist · `workaround`: a step had to be done by hand · `idea`: an improvement, a line of `ideas.md` |
+| `--type` | — | `bug`: a script fails or gives a wrong result · `wrong`: the text (SKILL.md, a rule line) says something false · `unclear`: the text is unclear or incomplete · `missing`: a needed feature or rule does not exist · `ignored`: the text is right and was not followed · `workaround`: a step had to be done by hand · `idea`: an improvement, a line of `ideas.md`; `rules` takes `wrong`, `unclear`, `missing`, `ignored` and `idea` |
 | `--found` | `use` | `use`: found in real work · `test`: found while testing a change before its release |
 | `--problem` | — | one sentence, at most 400 characters: what went wrong, as observed; for an idea, the idea |
-| `--fix` | — | one sentence, at most 300 characters: what to change in the skill; required for a problem |
+| `--fix` | — | one sentence, at most 300 characters: what to change in the skill, or for `rules` the line to change, its file and how; required for a problem |
 | `--command` | empty | the exact command that failed, at most 500 characters |
-| `--error` | empty | the last error line, word for word, at most 300 characters |
+| `--error`, `--text` | empty, empty | the last error line, word for word, at most 300 characters · `--text`: the line that led there, word for word, and its file, at most 400 characters; required for `rules` with `wrong`, `unclear` and `ignored`; none with `missing` and `idea` |
 | `--project` | current folder | the project folder |
 | `--model` | `$PI_MODEL` | the AI model that ran the skill |
-| `--reason` | — | `not-a-problem` or `duplicate` (step 9) |
+| `--reason` | — | `not-a-problem`, `duplicate`, or `fixed` (`rules` only) (step 9) |
 | `--proof` | empty | one sentence, at most 300 characters, as step 9 says; required; a check written after the word check or checks (`check <skill>-3`, `checks <skill>-2 and -3`) exists in the package; a commit written `(abc1234)` or after the word commit exists in the package |
 | `--skill` | — | `seen`, `close`, `complete`: the skill of the record, when two records have the id |
 | `--comment`, `--answer-no`, `--script`, `--exit`, `--job` | empty, off, —, —, — | `worked`: the user's comment, at most 300 characters · `add`: the user's No to molagent's question; the fix waits for `complete` · `run` (molagent): the script's file name, and the call's exit code or the end state of the job it submitted |
@@ -126,13 +126,13 @@ Writes and reads the user's problem log in `<agent folder>/molagent/feedback/<sk
 | `--out`, `--all` | —, off | `export`: the file it writes; with `--all` it also writes the closed problems |
 | `--lock-wait` | 120 | `sweep`, `run`, `move`: seconds to wait for the log's lock (`move`: the locks of both folders together) before `ERROR: another command has held …` (the session start waits 3) |
 | `--package` | the installed package | `sweep`, `summary`, `migrate`, `check`, `close`: package whose skills, checks, commits and `FIXES.md` are read · `fixed`: package copy that holds the change |
-| `--ids`, `--error`, `--change`, `--own` | — | `fixed` (developers): ids of the logged problems the change fixes (required, each a logged problem of that skill), the error text it removes, one sentence of at most 400 characters on what changed; `--own`: a pack of the user's or a local version, whose `FIXES.md` gets the row in place of the package's |
+| `--ids`, `--error`, `--change`, `--own` | — | `fixed` (developers): ids of the logged problems the change fixes (required, each a logged problem of that skill), the error text it removes, one sentence of at most 400 characters on what changed; `--own`: a pack of the user's, a local version, or a skill of the user's in no pack (required for it), whose `FIXES.md` gets the row in place of the package's |
 
 ## Outputs
 
 | file | content |
 |---|---|
-| `<agent folder>/molagent/feedback/<skill>/open/<id>.md` | one open problem: id, skill, type, found, status, seen, first, last, user, model, version, project, command, error, problem, fix, fixed_by, closed, proof; times as `2026-11-27T10:15-0700`; a command that changes a record rewrites only the lines of the fields it sets, and adds a line for each field the record lacks |
+| `<agent folder>/molagent/feedback/<skill>/open/<id>.md` | one open problem: id, skill, type, found, status, seen, first, last, user, model, version, project, command, error, text, problem, fix, fixed_by, closed, proof; times as `2026-11-27T10:15-0700`; a command that changes a record rewrites only the lines of the fields it sets, and adds a line for each field the record lacks |
 | `<agent folder>/molagent/feedback/<skill>/done/<id>.md` | one closed problem, the same fields: `closed` holds the reason and the time, `proof` the proof, `fixed_by` the fix of a `verified` one |
 | `<agent folder>/molagent/feedback/<skill>/ideas.md` | one line per idea: `- <date>: <text>` |
 | `<agent folder>/molagent/feedback/<skill>/worked.md` | one line per Yes to molagent's question after a skill's work (`worked`): `- <time> \| <version>+<commit> \| shipped or own@<base commit> \| <comment>`; `sweep` never closes it |

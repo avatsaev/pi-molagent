@@ -122,10 +122,13 @@ export function registerInit(pi: ExtensionAPI, pkgRoot: string, agentDir: string
           const options = [...(params.options ?? []).map(String).slice(0, 4), other];
           const a = await ctx.ui.select(String(params.question), options);
           if (a === undefined || a === null) return text("The user closed the question without an answer (Escape). Do not act on it.");
-          if (a !== other) return text(`The user answered: ${a}`);
+          // details.answers as other ask_user_question tools give it, so one rule reads both (lib/typed_answer.mjs)
+          const answered = (t: string, kind: "option" | "custom", answer: string) =>
+            ({ ...text(t), details: { answers: [{ question: String(params.question), kind, answer }] } });
+          if (a !== other) return answered(`The user answered: ${a}`, "option", String(a));
           const t = await ctx.ui.input(String(params.question), "");
           if (t === undefined || t === null || String(t).trim() === "") return text("The user gave no answer. Do not act on it.");
-          return text(`The user answered (typed): ${String(t).trim()}`);
+          return answered(`The user answered (typed): ${String(t).trim()}`, "custom", String(t).trim());
         },
       } as any);
       askToolOk = true;

@@ -5,21 +5,24 @@
 exists and the new folder does not (the place before; move moves it once), the agent folder being
 $PI_CODING_AGENT_DIR, else ~/.pi/agent. One file per problem, fixed fields, one
 "key: value" per line: <log>/<skill>/open/<id>.md while the problem is open, <log>/<skill>/done/<id>.md once it
-is closed. A command that changes a record rewrites only the lines of the fields it sets and keeps every other
-line where it stands. Ideas are lines of <log>/<skill>/ideas.md. After every change the script rewrites
+is closed. <skill> is a skill's name, or rules: the misses of no skill's text (the rule files, and what no text
+covers); rules takes --type wrong, unclear, missing or ignored, and idea. A command that changes a record
+rewrites only the lines of the fields it sets and keeps every other line where it stands. Ideas are lines of <log>/<skill>/ideas.md. After every change the script rewrites
 <log>/<skill>/INDEX.md and <log>/INDEX.md: the open problems and the count of closed ones. The fixes of the
 package are the rows of <package>/FIXES.md. Each command holds an exclusive lock on <log>.lock while it runs;
 when that file cannot be opened, check without --repair, export, summary, sweep and fixed read the log without
 the lock and write nothing to it.
 
   sweep [<skill>] [--package DIR]     close as verified each open problem that a FIXES.md row fixes
-  add <skill> --type T --problem P --fix F [--found use|test] [--command C] [--error E] [--project D] [--model M]
+  add <skill> --type T --problem P --fix F [--found use|test] [--command C] [--error E] [--text X] [--project D]
+      [--model M]   --text: the line that led there, word for word, with its file; under rules required for wrong,
+                    unclear and ignored, refused for missing
   add <skill> --type idea --problem P [--fix F]   one line of ideas.md, no record
   add <skill> --type T --problem P --answer-no   the user's No: the fix is ANSWER_FIX until complete sets it
   seen <id> [--error E] [--skill S]   --skill: which record, when two records have the id
   summary [<skill>] [--package DIR]   sweep, then the open problems
   close <id> --reason R --proof P [--package DIR] [--skill S]   not-a-problem, or duplicate (the proof names
-                                      the other record)
+                                      the other record), or for rules fixed (the proof names the file and the new line)
   check [<skill>] [--repair] [--package DIR]   stale or broken entries, of one skill or all; changes
                                       nothing; --repair adds missing fields and rewrites INDEX.md
   export --out FILE [<skill>] [--all]   user names in ids and absolute paths replaced
@@ -78,18 +81,21 @@ except ImportError:
     fcntl = None
 
 FIELDS = ["id", "skill", "type", "found", "status", "seen", "first", "last", "user", "model", "version",
-          "project", "command", "error", "problem", "fix", "fixed_by", "closed", "proof"]
-TYPES = ["bug", "wrong", "unclear", "missing", "workaround"]
+          "project", "command", "error", "text", "problem", "fix", "fixed_by", "closed", "proof"]
+QUIET = {"text"}  # a record without these fields is whole: check names no such lack, only check --repair adds them
+TYPES = ["bug", "wrong", "unclear", "missing", "workaround", "ignored"]
+RULES = "rules"  # the log's name for the misses of no skill's text: the rule files and what no text covers
+RULE_TYPES = ["wrong", "unclear", "missing", "ignored"]
 FOUND = ["use", "test"]
 PLACES = {"open": "open", "done": "closed"}  # folder of a record: its status
-REASONS = ["not-a-problem", "duplicate"]
+REASONS = ["not-a-problem", "duplicate", "fixed"]  # fixed: rules only, a line changed in the user's or a project's file
 PKG = str(molagent_paths.PKG)  # the package that holds the lib/ found above
 FIXES = "FIXES.md"
 FIX_HEADER = ["fix", "date", "skill", "problem ids", "error removed", "change"]
 FIXES_HEAD = ("# Fixes\n\nOne row per fix of logged problems, written by `skill_feedback.py fixed`. After an update, "
               "`skill_feedback.py sweep` closes in each user's log the problems a row names.\n\n| %s |\n|%s\n"
               % (" | ".join(FIX_HEADER), "---|" * len(FIX_HEADER)))
-LIMITS = {"problem": 400, "fix": 300, "error": 300, "command": 500, "proof": 300, "change": 400,
+LIMITS = {"problem": 400, "fix": 300, "error": 300, "text": 400, "command": 500, "proof": 300, "change": 400,
           "model": 120, "project": 300, "comment": 300}
 ID_RE = re.compile(r"^\d{8}-[a-z0-9]+-[0-9a-f]{4}$")
 ID_IN_TEXT = re.compile(r"(?<![\w-])(\d{8}-[a-z0-9]+-[0-9a-f]{4}|[0-9a-f]{4})(?![\w-])")
@@ -98,7 +104,7 @@ ABS_PATH = re.compile(r"(?<![\w.~:/\\>}$-])/(?=[\w.~-])[^\s'\"`|;,()<>\[\]{}]*[^
 CHECK_IN_TEXT = re.compile(r"\b[Cc]hecks? ([a-z][a-z0-9]*(?:-[a-z0-9]+)*?)-(\d+)\b((?:\s*(?:,\s*and|,|and|or)\s+-\d+\b)*)")
 COMMIT_MARKED = re.compile(r"\(([0-9a-f]{7,40})\)|\bcommits? ([0-9a-f]{7,40})\b")
 CHECK_CALL = re.compile(r"""^\s*check\(\s*(["'`])([^"'`]+)\1\s*,\s*(["'`])((?:\\.|(?!\3).)*)\3""", re.M)
-CLOSED_RE = re.compile(r"^(verified|confirmed|not-a-problem|duplicate) (\d{4}-\d\d-\d\d)")
+CLOSED_RE = re.compile(r"^(verified|confirmed|not-a-problem|duplicate|fixed) (\d{4}-\d\d-\d\d)")
 MOVE_TMP_RE = re.compile(r"^\.feedback\.[0-9a-f]{8}\.tmp$")
 TMP_RE = re.compile(r"^(INDEX\.md|ideas\.md|\d{8}-[a-z0-9]+-[0-9a-f]{4}\.md)(\.[0-9a-f]{8})?\.tmp$")
 INDEX = "INDEX.md"
@@ -126,19 +132,22 @@ LOCAL = "-local"
 def own_roots():
     """The user's own places of fixes and checks, each with its FIXES.md and tests/*.mjs: each pack of the user
     (<agent folder>/molagent/packs/<field>/<pack>/ with pack.json) and each local version of a shipped skill
-    (<agent folder>/skills/<name>-local/ with SKILL.md)."""
+    (<agent folder>/skills/<name>-local/ with SKILL.md), and each skill of the user's that the package does not ship
+    (<agent folder>/skills/<name>/ with SKILL.md)."""
     def read():
         base = glob.escape(agent_dir())
         packs = glob.glob(os.path.join(base, "molagent", "packs", "*", "*", "pack.json"))
         local = glob.glob(os.path.join(base, "skills", "*" + LOCAL, "SKILL.md"))
-        return [os.path.dirname(p) for p in sorted(packs) + sorted(local)]
+        mine = [f for f in glob.glob(os.path.join(base, "skills", "*", "SKILL.md"))
+                if not f.endswith(LOCAL + os.sep + "SKILL.md") and not shipped(PKG, os.path.basename(os.path.dirname(f)))]
+        return [os.path.dirname(p) for p in sorted(packs) + sorted(local) + sorted(mine)]
     return cached(("own_roots", agent_dir()), read)
 
 
 def log_name(skill):
     """The log folder of a skill: <skill>-local while the user's local version of it is in use
-    (<agent folder>/skills/<skill>-local/SKILL.md), else <skill>."""
-    if not skill.endswith(LOCAL) and os.path.isfile(os.path.join(agent_dir(), "skills", skill + LOCAL, "SKILL.md")):
+    (<agent folder>/skills/<skill>-local/SKILL.md), else <skill>; rules stays rules."""
+    if skill != RULES and not skill.endswith(LOCAL) and os.path.isfile(os.path.join(agent_dir(), "skills", skill + LOCAL, "SKILL.md")):
         return skill + LOCAL
     return skill
 
@@ -382,7 +391,8 @@ def read_record(path):
 
 def render(rec):
     """The text of rec: the lines it was read from, each field whose value changed on its own line in place
-    of its old lines, and each field the lines lack after the field before it."""
+    of its old lines, and each field the lines lack after the field before it (a field of QUIET only when rec
+    holds it)."""
     layout = rec.get("_layout")
     if layout is None:
         return "".join("%s: %s\n" % (k, rec.get(k, "")) for k in FIELDS)
@@ -396,7 +406,7 @@ def render(rec):
             raw = "%s: %s%s" % (key, rec.get(key, ""), eol(raw))
         out.append([raw, None if kind == "other" else key])
     for i, k in enumerate(FIELDS):
-        if k in read:
+        if k in read or (k in QUIET and k not in rec):
             continue
         before = set(FIELDS[:i])
         at = max([j for j, (t, key) in enumerate(out) if key in before], default=None)
@@ -534,6 +544,16 @@ def skill_exists(pkg, skill):
     if skill.endswith(LOCAL) and os.path.isfile(os.path.join(agent_dir(), "skills", skill, "SKILL.md")):
         return True
     return len(glob.glob(os.path.join(glob.escape(pkg), "packs", "*", "*", glob.escape(skill), "SKILL.md"))) == 1
+
+
+def shipped(pkg, name):
+    """True when the package ships a skill of this name (packs/<field>/<pack>/<name>/SKILL.md)."""
+    return bool(glob.glob(os.path.join(glob.escape(pkg), "packs", "*", "*", glob.escape(name), "SKILL.md")))
+
+
+def log_known(pkg, name):
+    """True for a name the log takes: rules, or a skill (skill_exists)."""
+    return name == RULES or skill_exists(pkg, name)
 
 
 # ---------------- FIXES.md and sweep ----------------
@@ -830,9 +850,16 @@ def sharing_feedback():
 
 def cmd_add(a):
     a.skill = log_name(a.skill)
-    if not skill_exists(PKG, a.skill):
+    if not log_known(PKG, a.skill):
         raise Usage("no skill named %r in %s" % (a.skill, PKG))
-    problem, fix = checked("problem", a.problem), checked("fix", a.fix)
+    problem, fix, text = checked("problem", a.problem), checked("fix", a.fix), checked("text", a.text)
+    if a.skill == RULES and a.type not in RULE_TYPES + ["idea"]:
+        raise Usage("rules takes --type %s, or idea: %s is a type of a skill's problem" % (
+            ", ".join(RULE_TYPES[:-1]) + " or " + RULE_TYPES[-1], a.type))
+    if a.skill == RULES and a.type in ("wrong", "unclear", "ignored") and not text:
+        raise Usage("--type %s of rules needs --text: the line that led there, word for word, and its file" % a.type)
+    if text and (a.type == "idea" or (a.skill == RULES and a.type == "missing")):
+        raise Usage("--type %s takes no --text%s" % (a.type, ": no text covers it" if a.type == "missing" else ""))
     if a.answer_no:
         if a.type == "idea" or fix:
             raise Usage("--answer-no takes no --fix and no --type idea: complete sets the fix later")
@@ -851,7 +878,9 @@ def cmd_add(a):
     project = checked("project", a.project or os.getcwd())
     err = error.lower()
     same = [rec for rec in records(a.skill) if not broken(rec) and (
-        (err and rec.get("error", "").lower() == err) or rec.get("problem", "").lower() == problem.lower())]
+        (err and rec.get("error", "").lower() == err) or rec.get("problem", "").lower() == problem.lower() or
+        (a.skill == RULES and text and place_of(rec) == "open" and rec.get("type") == a.type and
+         rec.get("text", "").lower() == text.lower()))]
     if same:
         rec = min(same, key=lambda r: (place_of(r) == "done", r.get("closed", "").startswith("duplicate")))
         print("STATE=DUPLICATE ID=%s FILE=%s" % (rec["id"], rec["_path"]))
@@ -861,7 +890,7 @@ def cmd_add(a):
     t = now()
     rec = {"id": rid, "skill": a.skill, "type": a.type, "found": a.found, "status": "open", "seen": "1",
            "first": t, "last": t, "user": user(), "model": model, "version": version(PKG),
-           "project": project, "command": command, "error": error, "problem": problem, "fix": fix,
+           "project": project, "command": command, "error": error, "text": text, "problem": problem, "fix": fix,
            "_path": os.path.join(log_dir(), a.skill, "open", rid + ".md")}
     write_record(rec)
     write_indexes()
@@ -938,6 +967,8 @@ def cmd_summary(a):
                 continue
             print("  %s | %s | seen %s | last %s | %s" % (
                 name_of(r), r.get("type"), r.get("seen"), r.get("last"), r.get("problem")))
+            if r.get("text"):
+                print("    text: %s" % r["text"])
     if LOCK["write"]:
         write_indexes()
     print("STATE=SUMMARY SKILLS=%d OPEN=%d DONE=%d" % (
@@ -1064,11 +1095,15 @@ def delivered_findings(pkg, rec):
 
 def cmd_close(a):
     rec = find(a.id, a.skill)
+    if a.reason == "fixed" and rec["skill"] != RULES:
+        raise Usage("--reason fixed is for rules only: a fix of %s is a row of FIXES.md (fixed), and sweep closes the "
+                    "problem" % rec["skill"])
     proof = checked("proof", a.proof)
     if not proof:
         raise Usage("--reason %s needs --proof: %s" % (a.reason, {
             "not-a-problem": "one sentence on why",
-            "duplicate": "one sentence with the id of the record it repeats"}[a.reason]))
+            "duplicate": "one sentence with the id of the record it repeats",
+            "fixed": "one sentence naming the file and the new line"}[a.reason]))
     bad = proof_findings(a.package, rec, a.reason, proof, {r["id"] for r in records() if not broken(r)})
     if bad:
         raise Usage("%s: correct --proof" % "; ".join(bad))
@@ -1090,7 +1125,7 @@ def check_findings(pkg, skill=None):
             continue
         path = os.path.join(base, name)
         if os.path.isdir(path):
-            if not skill_exists(pkg, name):
+            if not log_known(pkg, name):
                 stale.append("STALE %s: folder of a skill that is not in %s" % (name, pkg))
             if not records(name) and not any(os.path.isfile(os.path.join(path, f)) for f in (IDEAS, WORKED, RUNS)):
                 stale.append("STALE %s: folder without records" % name)
@@ -1129,8 +1164,9 @@ def check_findings(pkg, skill=None):
                          + r["_notes"])
             continue
         stale.extend("STALE %s: %s" % (rid, n) for n in r["_notes"])
-        if r["_missing"]:
-            fixable.append("OLD %s: fields missing: %s" % (rid, ", ".join(r["_missing"])))
+        lack = [k for k in r["_missing"] if k not in QUIET]
+        if lack:
+            fixable.append("OLD %s: fields missing: %s" % (rid, ", ".join(lack)))
         if rid + ".md" != os.path.basename(r["_path"]) or r.get("skill") != folder:
             stale.append("STALE %s: file %s/%s/%s holds skill %s" % (
                 rid, folder, place, os.path.basename(r["_path"]), r.get("skill")))
@@ -1180,15 +1216,17 @@ def check_findings(pkg, skill=None):
 
 def cmd_check(a):
     if a.skill and not os.path.isdir(os.path.join(log_dir(), a.skill)):
-        if not skill_exists(a.package, a.skill):
+        if not log_known(a.package, a.skill):
             raise Usage("no skill named %r in %s, and no folder of that name in the log" % (a.skill, a.package))
         print("STATE=CLEAN")
         return 0
     stale, fixable = check_findings(a.package, a.skill)
-    if a.repair and fixable:
-        for r in records(a.skill):
-            if r["_missing"] and not broken(r):
-                write_record(r)
+    quiet = [r for r in records(a.skill) if r["_missing"] and not broken(r)] if a.repair else []
+    if a.repair and (fixable or quiet):
+        for r in quiet:
+            for k in QUIET:
+                r.setdefault(k, "")
+            write_record(r)
         if LOCK["fd"] is not None:
             for f in fixable:
                 m = re.match(r"^TMP (\S+):", f)
@@ -1477,14 +1515,18 @@ def cmd_move(a):
 
 
 def cmd_fixed(a):
-    if not skill_exists(a.package, a.skill):
+    if not log_known(a.package, a.skill):
         raise Usage("no skill named %r in %s" % (a.skill, a.package))
     own = None
     if a.own:
         own = os.path.realpath(os.path.expanduser(a.own))
         if own not in {os.path.realpath(r) for r in own_roots()}:
-            raise Usage("--own %s is neither a pack of yours (<agent folder>/molagent/packs/<field>/<pack>/ with pack.json) "
-                        "nor a local version (<agent folder>/skills/<name>-local/ with SKILL.md)" % a.own)
+            raise Usage("--own %s is no pack of yours (<agent folder>/molagent/packs/<field>/<pack>/ with pack.json), "
+                        "no local version (<agent folder>/skills/<name>-local/ with SKILL.md) and no skill of yours "
+                        "(<agent folder>/skills/<name>/ with SKILL.md)" % a.own)
+    elif a.skill != RULES and not shipped(a.package, a.skill):
+        raise Usage("%s is a skill of yours, not of the package: record its fix with --own <the folder that holds the "
+                    "change>" % a.skill)
     ids = [i.strip() for i in (a.ids or "").split(",") if i.strip()]
     if not ids:
         raise Usage("--ids is required: log each problem the change fixes with add first")
@@ -1625,7 +1667,7 @@ def main():
     p.add_argument("--package", default=PKG, help="package whose FIXES.md is read")
     p.add_argument("--lock-wait", type=float, default=LOCK_WAIT, help="seconds to wait for the log's lock (default %d)" % LOCK_WAIT)
     p = sub.add_parser("add", allow_abbrev=False, help="log a new problem, or an idea")
-    p.add_argument("skill")
+    p.add_argument("skill", help="the skill, or rules: a miss of no skill's text")
     p.add_argument("--type", required=True, choices=TYPES + ["idea"])
     p.add_argument("--problem", required=True, help="one sentence: what went wrong, as observed; or the idea")
     p.add_argument("--fix", default="", help="one sentence: what to change in the skill (required for a problem)")
@@ -1633,6 +1675,7 @@ def main():
                    help="use: in real work (default); test: while testing a change before its release")
     p.add_argument("--command", default="", help="the exact command that failed")
     p.add_argument("--error", default="", help="the last error line, verbatim")
+    p.add_argument("--text", default="", help="the line that led there, word for word, and its file")
     p.add_argument("--project", default="", help="project folder (default: current folder)")
     p.add_argument("--model", default="", help="AI model (default: $PI_MODEL)")
     p.add_argument("--answer-no", action="store_true",
@@ -1647,7 +1690,8 @@ def main():
     p = sub.add_parser("close", allow_abbrev=False, help="close a problem")
     p.add_argument("id")
     p.add_argument("--reason", required=True, choices=REASONS)
-    p.add_argument("--proof", default="", help="one sentence: why it is no problem, or the record it repeats")
+    p.add_argument("--proof", default="", help="one sentence: why it is no problem, the record it repeats, or (fixed) "
+                   "the file and the new line")
     p.add_argument("--skill", default="", help="the skill of the record, when two records have the id")
     p.add_argument("--package", default=PKG, help="package whose checks and commits a proof may name")
     p = sub.add_parser("check", allow_abbrev=False, help="list stale or broken entries of the log")

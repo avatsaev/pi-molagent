@@ -1,6 +1,6 @@
 ---
 name: skill-standard
-description: Create a new skill or change an existing one so that it follows the package's skill standard, gives the old version's results unless a logged fix changes them, passes the checker and loses nothing of the old version. Use when the user says make a new skill, change a skill, fix a skill, standardize or rewrite a SKILL.md, improve a skill from its problem log, or check a skill. Not for logging a problem with a skill (use skill-feedback).
+description: Create a new skill or change an existing one so that it follows the package's skill standard, gives the old version's results unless a logged fix changes them, passes the checker and loses nothing of the old version. Use when the user says make a new skill, make a skill from this chat or from the work of a chat, change a skill, fix a skill, standardize or rewrite a SKILL.md, improve a skill from its problem log, or check a skill. Not for logging a problem with a skill (use skill-feedback).
 metadata:
   requires: git
 ---
@@ -24,12 +24,12 @@ Writes or changes one skill in a separate git working copy, tested against the o
 ## Steps
 
 1. Read `references/standard.md`. Every rule in it applies to the new SKILL.md.
-2. Ask the user for `<name>`, the change wanted and `<task_dir>`, and wait for the answer. Read the problems logged for the skill; the change fixes the open ones the user wants fixed.
+2. A skill from the work of a chat: write its brief first, show it and wait for the answer (`references/from_chat.md`). Ask the user for `<name>`, the change wanted and `<task_dir>`, as far as the brief leaves them open, and wait for the answer. A new skill of the user's own takes the own-skill route (`references/variants.md`), whose table names the steps it runs. Read the problems logged for the skill; the change fixes the open ones the user wants fixed.
 
    ```bash
    python3 $MOLAGENT_SKILLS/skill-feedback/scripts/skill_feedback.py summary <name>
    ```
-3. Make the working copy on its own branch, with the installed `node_modules` linked in for the tests. All later work happens in the copy. A change that needs another skill's change that is not merged yet starts from that skill's branch (`references/variants.md`).
+3. Make the working copy on its own branch, with the installed `node_modules` linked in for the tests (the own-skill route has none). All later work happens in the copy. A change that needs another skill's change that is not merged yet starts from that skill's branch (`references/variants.md`).
 
    ```bash
    git -C $MOLAGENT_PKG_ROOT worktree add <work_dir> -b skill/<name> && ln -s $MOLAGENT_PKG_ROOT/node_modules <work_dir>/node_modules
@@ -44,7 +44,7 @@ Writes or changes one skill in a separate git working copy, tested against the o
    ```bash
    git -C <work_dir> show HEAD:packs/<field>/<pack>/<name>/SKILL.md > <test_dir>/runs/old_SKILL.md
    ```
-6. Write `<work_dir>/packs/<field>/<pack>/<name>/SKILL.md` in the form of the standard; details needed only in some runs go to `references/`. Make the scripts follow Reuse in `references/standard.md`: each step another skill owns calls that skill's script, and the skill has one script per job. Show the user the planned script changes and wait for the answer; then change them as `references/sharpen.md` describes. A new skill names the outside programs it needs in its frontmatter (`metadata`: `requires`, and `optional` for one that only some of its modes start); its name, and a skill of the user's own pack: `references/variants.md`.
+6. Write `<work_dir>/packs/<field>/<pack>/<name>/SKILL.md` in the form of the standard; details needed only in some runs go to `references/`. Make the scripts follow Reuse in `references/standard.md`: each step another skill owns calls that skill's script, and the skill has one script per job. A job of its own (watching jobs, a check, a conversion) is a skill of its own: propose it as one, name the skills whose scripts it calls, and join it to an existing skill or to a pack only when the user asks. Show the user the planned script changes and wait for the answer; then change them as `references/sharpen.md` describes. A new skill names the outside programs it needs in its frontmatter (`metadata`: `requires`, and `optional` for one that only some of its modes start); its name, and a new skill of the user's own: `references/variants.md`.
 7. Test until a full run finds no new problem, as `references/sharpen.md` describes. The old skill runs with the session's `MOLAGENT_PKG_ROOT` and `MOLAGENT_SKILLS`, the installed package; each command of the new skill starts with `export MOLAGENT_PKG_ROOT=<work_dir> MOLAGENT_SKILLS=<test_dir>/runs/skills;`, the view of `<work_dir>` that `node <work_dir>/lib/skills_view.mjs build <test_dir>/runs/skills` writes.
 8. Check the form:
 
@@ -100,6 +100,7 @@ Writes or changes one skill in a separate git working copy, tested against the o
 | printed | next action |
 |---|---|
 | `STATE=SUMMARY …` (step 2) | the totals of the problem lines above it; step 3 |
+| `USER`, `RAN`, `TYPED` and `CUT` lines and `STATE=FACTS …`, or `STATE=NO_SESSION` (exit 3, step 2) | the facts of the chat for its brief: `references/from_chat.md` |
 | `EXIT=0` and `STATE=DONE` (steps 4, 10) | the `FAIL` lines of the file are the failing tests; go on |
 | `EXIT=3` and `STATE=INCOMPLETE`, or a file whose last line is not `STATE=DONE` (steps 4, 10) | a test suite stopped before its totals, or the job ended early: read the file and the job's output, fix the cause, run the step again |
 | `EXIT=1`, the submitter's error and `tail: cannot open` (no file; steps 4, 10) | the job was refused: show the error to the user, who corrects `runner.slurm`; run the step again |

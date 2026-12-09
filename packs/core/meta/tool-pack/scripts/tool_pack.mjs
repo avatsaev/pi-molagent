@@ -97,6 +97,7 @@ function shippedSkills() { return new Set(SV.scanSkills(PKG).skills.map(s => s.n
 /** A skill name for the user's pack: FREE, SHIPPED (a shipped skill: make it mine), TAKEN or BAD_NAME. */
 function nameState(name) {
   if (!ID.test(name) || name.length > 64) return { state: "BAD_NAME", why: "lowercase letters, digits and single hyphens, at most 64 characters" };
+  if (name === "rules") return { state: "TAKEN", why: "rules is the problem log's name for the misses of the rules: a skill takes another name" };
   if (shippedSkills().has(name)) {
     return { state: "SHIPPED", why: `${name} is a shipped skill; a change of it is an own version: skill-standard, make it mine (node lib/user_skills.mjs mine ${name})` };
   }

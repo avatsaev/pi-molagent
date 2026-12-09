@@ -27,8 +27,9 @@ export interface SkillReadiness {
   missing: string[];
   /** The required tool ids that do not block it. */
   resolved: string[];
-  field: string;
-  pack: string;
+  /** null for a skill in no pack (<agent folder>/skills/<name> that no pack.json names). */
+  field: string | null;
+  pack: string | null;
   requires: string[];
   /** The tool ids only one mode of it needs (metadata optional): never blocking. */
   optional: string[];

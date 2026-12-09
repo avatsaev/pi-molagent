@@ -49,6 +49,7 @@ import { registerAfterSkill } from "./afterskill.js";
 import { registerReload }     from "./reload.js";
 import { mapOn, mapBudget, registerSkillsTool } from "./skillmap.js";
 import { buildEntries, renderMap } from "../lib/skill_map.mjs";
+import { typedAnswerNote }   from "../lib/typed_answer.mjs";
 import type { MapEntry }      from "../lib/skill_map.mjs";
 import type { ProfileState }  from "./onboarding.js";
 
@@ -233,6 +234,8 @@ export default function molagentExtension(pi: ExtensionAPI) {
     // from the watcher simply not noticing, and one of those is a bug while the
     // other is not.
     try {
+      // a typed answer to a question: a note to log it when it shows the proposal did not fit
+      if ((event as any).toolName === "ask_user_question") return typedAnswerNote(event);
       if ((event as any).toolName !== "bash") return;
       const cmd = String((event.input as any)?.command ?? "");
       if (!cmd) return;

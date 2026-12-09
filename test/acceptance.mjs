@@ -5153,8 +5153,11 @@ try { await (await import("./feedback/rulesoff.mjs")).run({ check, assert, PKG, 
   rmSync(T20, { recursive: true, force: true });
 }
 
-// A240-A264 — the checks of releases 2.0.0 to 3.0.0 (test/release/check.mjs)
-try { await (await import("./release/check.mjs")).run({ check, assert, PKG, MIRROR, loadConfig }); } catch (e) { check("A240-A264", "the release checks ran", () => { throw e; }); }
+// A240-A269 — the checks of releases 2.0.0 to 3.1.0 (test/release/check.mjs)
+try { await (await import("./release/check.mjs")).run({ check, assert, PKG, MIRROR, loadConfig }); } catch (e) { check("A240-A269", "the release checks ran", () => { throw e; }); }
+
+// A270-A273 — the log of misses about rules (test/feedback/rules.mjs)
+try { await (await import("./feedback/rules.mjs")).run({ check, assert, PKG }); } catch (e) { check("A270-A273", "the tests of the log of rules ran", () => { throw e; }); }
 
 // ─── report ──────────────────────────────────────────────────────────────────
 console.log("\nmolagent acceptance suite\n" + "─".repeat(72));

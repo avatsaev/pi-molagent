@@ -1,6 +1,7 @@
 // rules-standard: lib/rules_check.py on the package's AGENTS.md, one fixture per rule of references/standard.md, the
 // site values of a config, the user's own folders and job sizes, the files pi loads (git worktrees too), the repeat
-// threshold and the history and P8 rows of the rewrite's leftovers.md (fixtures/rules-standard/leftovers.json).
+// threshold, the history and P8 rows of the rewrite's leftovers.md (fixtures/rules-standard/leftovers.json), and the
+// commands of the steps that log a rule idea and fix the rules from the log.
 import { chmodSync, mkdirSync, readFileSync, realpathSync, writeFileSync, rmSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { PKG, check, assert, run, tempDir, fixture, report, skillDir } from "../lib.mjs";
@@ -313,6 +314,37 @@ try {
            `a number in a scheduler option and a path in a job script line, in a user's file:\n${pat.map(x => x.text).join("\n")}`);
     return "r5_own.md passes as a user's file with and without the config and fails on lines 7, 8, 14, 15 as the package's file; " +
       "a path and hours of the config fail in a user's file; --mem=4G and a #SBATCH path fail there without a config";
+  });
+
+  check("rules-standard-11", "the commands of SKILL.md run as written under `rules`: step 3 logs a rule idea (STATE=IDEA), step 11 lists the open misses with their text (SKILL rules, STATE=SUMMARY), step 13 closes one with --reason fixed (STATE=CLOSED); step 12 proposes a change by each of the four types; the Results rows name those lines", () => {
+    const md = readFileSync(join(skillDir("rules-standard"), "SKILL.md"), "utf8");
+    const cmd = re => (md.split("\n").map(l => l.trim()).filter(l => re.test(l)));
+    const FB = "python3 $MOLAGENT_SKILLS/skill-feedback/scripts/skill_feedback.py";
+    const idea = cmd(/skill_feedback\.py add /), list = cmd(/skill_feedback\.py summary /), close = cmd(/skill_feedback\.py close /);
+    assert(idea.length === 1 && idea[0] === `${FB} add rules --type idea --problem "<rule_text>"`, `step 3: ${idea.join(" | ")}`);
+    assert(list.length === 1 && list[0] === `${FB} summary rules`, `step 11: ${list.join(" | ")}`);
+    assert(close.length === 1 && close[0] === `${FB} close <id> --reason fixed --proof "<rules_file>: <new_line>"`, `step 13: ${close.join(" | ")}`);
+    const agent = join(tmp, "agent-fix");
+    mkdirSync(agent);
+    const sh = line => run("bash", ["-c", line], { PI_CODING_AGENT_DIR: agent, MOLAGENT_FEEDBACK_DIR: "", MOLAGENT_EFFECTIVE_CONFIG: "" });
+    const TEXT = "AGENTS.md: - Name every job after its folder.";
+    const r1 = sh(idea[0].replace("<rule_text>", "Name every job after the folder it runs in."));
+    assert(r1.code === 0 && /^STATE=IDEA FILE=.*\/rules\/\S+$/m.test(r1.out), `step 3: ${r1.code} ${r1.out}${r1.err}`);
+    const added = sh(`${FB} add rules --type unclear --problem "The AI named a job after the input file; the user said after its folder." --fix "Say which folder." --text "${TEXT}"`);
+    const id = (/STATE=LOGGED ID=(\S+)/.exec(added.out) ?? [])[1];
+    assert(added.code === 0 && id, `add: ${added.out}${added.err}`);
+    const r2 = sh(list[0]);
+    assert(r2.code === 0 && /^SKILL rules: open=1 done=0/m.test(r2.out) && r2.out.includes(`    text: ${TEXT}`) && /^STATE=SUMMARY SKILLS=1 OPEN=1 DONE=0$/m.test(r2.out), `step 11: ${r2.out}${r2.err}`);
+    const r3 = sh(close[0].replace("<id>", id).replace("<rules_file>", join(agent, "AGENTS.md")).replace("<new_line>", "- Name every job after the folder it runs in."));
+    assert(r3.code === 0 && r3.out.trim() === `STATE=CLOSED ID=${id}`, `step 13: ${r3.code} ${r3.out}${r3.err}`);
+    const r4 = sh(list[0]);
+    assert(/^STATE=SUMMARY SKILLS=0 OPEN=0 DONE=1$/m.test(r4.out), `after the close: ${r4.out}${r4.err}`);
+    const step12 = (md.match(/^12\. .*$/m) ?? [""])[0];
+    for (const t of ["`wrong` or `unclear`", "`missing`", "`ignored` seen once", "`ignored` seen twice or more"]) assert(step12.includes(t), `step 12 lacks ${t}: ${step12}`);
+    for (const row of ["| `STATE=IDEA FILE=…` (step 3) |", "| `SKILL rules: …`, its entry lines and `STATE=SUMMARY …` (step 11) |", "| `STATE=CLOSED ID=…` (step 13) |"]) {
+      assert(md.includes(row), `Results lacks ${row}`);
+    }
+    return `STATE=IDEA, SKILL rules: open=1 with its text, STATE=CLOSED ID=${id}; the four types in step 12; 3 Results rows`;
   });
 } finally {
   try { chmodSync(join(tmp, "a3", "AGENTS.MD"), 0o644); } catch { /* not made */ }

@@ -102,7 +102,7 @@
     <div class="flex items-center gap-3 font-bold tracking-tight">
       <span class="w-7 h-7 rounded-md bg-ink text-bg grid place-items-center font-mono text-xs">π</span>
       <span>pi-molagent</span>
-      <span class="font-mono text-[10px] text-muted">v3.0.0</span>
+      <span class="font-mono text-[10px] text-muted">v3.1.0</span>
     </div>
     <nav class="flex flex-wrap gap-6 font-mono text-[12px] text-muted">
       <a href="index.html" class="hover:text-ink">Home</a>
@@ -289,16 +289,18 @@ Each skill names the programs it needs in its frontmatter (the header of its `SK
 
 #### skill-standard
 Create a new skill or change one so that it follows the package's skill standard, keeps the old version's results
-unless a logged fix changes them, and passes the checker. Can deliver the change as your own version. Needs git.
+unless a logged fix changes them, and passes the checker. Can start from a chat ("make a skill from this chat") and
+write the skill into your own skills. Can deliver the change as your own version. Needs git.
 
 #### skill-feedback
 Your own log of problems with skills: one file per problem, open ones in `open/`, closed ones with their reason and
-proof in `done/`, ideas in `ideas.md`, the times a skill worked in `worked.md`. Closes by itself each problem a
-package update fixes.
+proof in `done/`, ideas in `ideas.md`, the times a skill worked in `worked.md`. Also holds the misses of the rules
+under the name `rules`. Closes by itself each problem a package update fixes.
 
 #### rules-standard
 Add, change or check the rules of your own `AGENTS.md` and of a project's, in one form. It picks each rule's home
-with you (`molagent.json`, a skill, your file, a project's file) and writes only after your yes.
+with you (`molagent.json`, a skill, your file, a project's file) and writes only after your yes. Fixes the rules from
+the log of misses, one proposed change per entry.
 
 #### tool-pack
 Your own pack for a program molagent does not cover: finds it as init does, checks that it starts where your jobs
@@ -407,7 +409,12 @@ Gaussian logs (step 4-x). They do **not** start Gaussian: each input runs as a b
   load is named at each session start, and the shipped one is used.
 - **Your own pack.** `tool-pack` writes `<agent folder>/molagent/packs/<field>/<pack>/` with its `tools/<id>.md` and
   `pack.json`, an entry skill in `<agent folder>/skills/<id>/`, and the config key `binaries.<id>`. A package update
-  never writes there. A new skill never takes a shipped skill's name.
+  never writes there. A new skill never takes a shipped skill's name. A pack is a list of skills in one folder that
+  belong to a program.
+- **A skill from a chat.** Ask "make a skill from this chat": `skill-standard` writes a brief from the chat, shows it
+  and waits for your yes. The skill is written into `<agent folder>/skills/<name>/`, with no pack and no working copy
+  of the package. molagent links it at `$MOLAGENT_SKILLS/<name>`, the skill view (the folder of links through which
+  skills find each other), and its problems go into your log.
 
 The agent folder is pi's own folder: `$PI_CODING_AGENT_DIR`, else `~/.pi/agent`.
 
@@ -455,6 +462,11 @@ Your problem log is `<agent folder>/molagent/feedback/<skill>/`, or the folder `
 skill `skill-feedback` keeps it. At the first session after an update, molagent closes the problems the update
 fixed.
 
+The log also holds misses of the rules, under the name `rules`. A miss is something the model did or proposed that you
+had to correct; it is logged when you correct the model or type an answer of your own to one of its questions. Its type
+is `wrong`, `unclear`, `missing` or `ignored`, with the line that led there in the field `text`. `rules-standard`
+fixes the rules from the log after your yes.
+
 ## Updating
 
 ```bash
@@ -501,9 +513,10 @@ your own goes into your own or a project's `AGENTS.md` through the skill `rules-
   with `molagent_config_write` after your yes.
 - The model never produces a skill's output itself: no force fields, atom types, charges, geometries or data files
   from memory.
-- A failing skill script, a wrong or unclear `SKILL.md`, or a workaround is logged at once with `skill-feedback`.
+- A failing skill script, a wrong or unclear `SKILL.md`, or a workaround is logged at once with `skill-feedback`, and
+  so is a correction by you, or an answer you typed because the model's options did not fit.
 - Skills are created or changed only through `skill-standard`, rules only through `rules-standard`. A step a skill
-  already does is done by calling that skill's script.
+  already does is done by calling that skill's script. A job of its own is its own small skill.
 
 ## Files
 

@@ -1,13 +1,13 @@
-// The checks of releases 2.0.0 to 3.0.0: A240 onward. Run from test/acceptance.mjs with its check and assert.
+// The checks of releases 2.0.0 to 3.1.0: A240 onward. Run from test/acceptance.mjs with its check and assert.
 // An agent folder with an earlier package's traces and no state.json is an update; links in agents/; the doctor's
 // text on setting values; no time a job asks for by default; the version and the CHANGELOG heading; the problem log's
 // move and its locks; a relative $MOLAGENT_FEEDBACK_DIR; one rule on loose files; no site names outside the
 // recorded fixtures; the context's line for a program behind another; /molagent:test of a user's pack skill; init on
 // a site without SLURM; the context block as a system prompt section; the declared skills, the skill map and
-// molagent_skills; AGENTS.md's lines on the login node and the allocation. Every case works in folders of its own
-// under a temporary folder.
-import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync,
-         symlinkSync, writeFileSync } from "node:fs";
+// molagent_skills; AGENTS.md's lines on the login node and the allocation; a skill of the user's in no pack, the note
+// after a typed answer and AGENTS.md's lines of 3.1.0. Every case works in folders of its own under a temporary folder.
+import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync,
+         statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative, sep } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -169,13 +169,13 @@ export async function run({ check, assert, PKG, MIRROR, loadConfig }) {
     writeFileSync(UP.statePath(a), JSON.stringify(st));
     const up = UP.atSessionStart({ pkgRoot: PKG, agentDir: a, env: cleanEnv() });
     const shown = ["index.html", "docs.html"].map(f => (read(join(PKG, "site", f)).match(/>v(\d+\.\d+\.\d+)</g) ?? []));
-    check("A244", "the version is 3.0.0 in package.json, package-lock.json and the site's pages; the CHANGELOG's newest heading is [3.0.0] with its date; its entries keep their ids under the heading [Unreleased], and an update shows the entries not seen yet", () => {
-      assert(pj.version === "3.0.0" && lock.version === "3.0.0" && lock.packages[""].version === "3.0.0", `package.json ${pj.version}, lock ${lock.version}`);
-      assert(heads[0] === "## [3.0.0] - 2026-12-09" && !changelog.includes("[Unreleased]"), `heading: ${heads[0]}`);
-      assert(shown.every(s => s.length && s.every(x => x === ">v3.0.0<")), `site: ${JSON.stringify(shown)}`);
+    check("A244", "the version is 3.1.0 in package.json, package-lock.json and the site's pages; the CHANGELOG's newest heading is [3.1.0] with its date; its entries keep their ids under the heading [Unreleased], and an update shows the entries not seen yet", () => {
+      assert(pj.version === "3.1.0" && lock.version === "3.1.0" && lock.packages[""].version === "3.1.0", `package.json ${pj.version}, lock ${lock.version}`);
+      assert(/^## \[3\.1\.0\] - \d{4}-\d{2}-\d{2}$/.test(heads[0]) && heads[1] === "## [3.0.0] - 2026-12-09" && !changelog.includes("[Unreleased]"), `headings: ${heads.slice(0, 2).join(" | ")}`);
+      assert(shown.every(s => s.length && s.every(x => x === ">v3.1.0<")), `site: ${JSON.stringify(shown)}`);
       assert(JSON.stringify(asUnreleased.map(e => e.id)) === JSON.stringify(entries.map(e => e.id)), "an id changed with the heading");
       assert(up.kind === "update" && up.text.includes("What is new in molagent (1 entry") && up.text.includes(entries[0].text.split("\n")[0]), `news: ${up.text}`);
-      return `3.0.0 in 4 places; ${entries.length} entries keep their ids; 1 unseen entry shown`;
+      return `3.1.0 in 4 places, ${heads[0]}; ${entries.length} entries keep their ids; 1 unseen entry shown`;
     });
   }
 
@@ -698,6 +698,139 @@ export async function run({ check, assert, PKG, MIRROR, loadConfig }) {
       assert(mapOn({}) === true && mapBudget({}) === 8000 && mapOn(null) === true, "defaults");
       assert(cases.unknown.warnings.some(w => /skill_map/.test(w)) && cases.small.warnings.some(w => /skill_map/.test(w)), `unknown: ${cases.unknown.warnings} / small: ${cases.small.warnings}`);
       return `set values read; defaults on, 8000; unknown key: ${cases.unknown.warnings[0]}`;
+    });
+  }
+
+
+  // ─── A265-A269 (3.1.0): AGENTS.md's two lines, a skill of the user's in no pack, the note after a typed answer ───
+  {
+    const SV = await lib("skills_view.mjs");
+    const AG = ag("np-agent"), S = join(AG, "skills");
+    const skill = (dir, fm) => put(join(dir, "SKILL.md"), `---\n${fm}\n---\n\n# body\n`);
+    // the user's skills: one of a pack, one in no pack, a folder named rules; a skill of another package; a work profile
+    // without most fields
+    put(join(AG, "molagent", "packs", "my-field", "my-pack", "pack.json"), JSON.stringify({ pack: 1, field: "my-field", name: "my-pack", skills: ["zz-packed"] }) + "\n");
+    skill(join(S, "zz-packed"), "name: zz-packed\ndescription: A skill of a pack. Use when testing.");
+    skill(join(S, "zz-loose"), "name: zz-loose\ndescription: A skill in no pack. Use when watching jobs.");
+    skill(join(S, "rules"), "name: rules\ndescription: A folder named rules. Use when testing.");
+    const OTHER = join(T, "np-other-package", "skills", "zz-other");
+    skill(OTHER, "name: zz-other\ndescription: A skill of another package. Use when testing.");
+    put(join(AG, "molagent.json"), JSON.stringify({ profile: { work: ["other"] } }) + "\n");
+    const RULES_MD = join(S, "rules", "SKILL.md");
+    const RULES_LINE = `${RULES_MD}: rules is the name of the problem log's entries of the rules, which no skill takes; left out`;
+    // the extension as pi loads it: extension/*.mts beside links to the package's other entries
+    const pkg = join(T, "np-pkg");
+    mkdirSync(join(pkg, "extension"), { recursive: true });
+    for (const e of readdirSync(PKG)) if (e !== "extension" && e !== ".git") symlinkSync(join(PKG, e), join(pkg, e));
+    for (const f of readdirSync(join(PKG, "extension")).filter(f => f.endsWith(".ts"))) {
+      writeFileSync(join(pkg, "extension", f.replace(/\.ts$/, ".mts")), read(join(PKG, "extension", f)).replace(/from "\.\/([a-z-]+)\.js"/g, 'from "./$1.mts"'));
+    }
+    const KEYS = ["MOLAGENT_PKG_ROOT", "MOLAGENT_SKILLS", "MOLAGENT_EFFECTIVE_CONFIG", "MOLAGENT_FEEDBACK_DIR", "MOLAGENT_CONFIG", "PI_CODING_AGENT_DIR"];
+    const saved = Object.fromEntries(KEYS.map(k => [k, process.env[k]]));
+    for (const k of KEYS) delete process.env[k];
+    process.env.PI_CODING_AGENT_DIR = AG;
+    const handlers = {}, tools = [], notes = [];
+    const pi = new Proxy({ on(ev, fn) { (handlers[ev] ??= []).push(fn); }, registerTool(t) { tools.push(t); }, getAllTools: () => tools },
+                         { get: (t, k) => (k in t ? t[k] : () => {}) });
+    const ctx = { cwd: AG, hasUI: true, ui: new Proxy({ notify: (m, l) => notes.push(`${l}: ${m}`) }, { get: (t, k) => (k in t ? t[k] : () => {}) }) };
+    // every handler's answer to an event, the undefined ones left out
+    const emit = async (ev, event) => { const out = []; for (const h of handlers[ev] ?? []) { const r = await h(event, ctx); if (r !== undefined) out.push(r); } return out; };
+    const scan = SV.scanSkills(PKG, AG);
+    const got = {};
+    let err = null;
+    try {
+      (await import(pathToFileURL(join(pkg, "extension", "index.mts")).href)).default(pi);
+      await emit("session_start", { type: "session_start", reason: "startup" });
+      got.view = process.env.MOLAGENT_SKILLS;
+      const piSkills = [...scan.skills.map(s => ({ name: s.name, description: `The skill ${s.name}. Use when testing.`, filePath: join(s.dir, "SKILL.md") })),
+                        { name: "zz-other", description: "A skill of another package. Use when testing.", filePath: join(OTHER, "SKILL.md") }];
+      const opts = { sections: {}, skills: piSkills };
+      await emit("before_agent_start", { type: "before_agent_start", messageType: "user", prompt: "hello", systemPromptOptions: opts });
+      got.section = String(opts.sections.molagent ?? "");
+      // molagent's own ask_user_question, registered at the session start when no other tool of that name is loaded
+      const ask = tools.find(t => t.name === "ask_user_question");
+      const own = (sel, inp) => ask.execute("id", { question: "Which folder?", options: ["A", "B"] }, null, null,
+                                            { hasUI: true, ui: { select: async () => sel, input: async () => inp } });
+      got.own = { option: await own("B"), typed: await own("Type another answer", "  the run folder  ") };
+      // another extension's ask_user_question: details.answers with questionIndex, kind option or custom, and cancelled
+      const studio = (kind, answer) => ({ content: [{ type: "text", text: "User has answered." }],
+        details: { answers: [{ questionIndex: 0, question: "Put the new step into an existing skill?", kind, answer }], cancelled: false } });
+      const result = r => ({ type: "tool_result", toolName: "ask_user_question", toolCallId: "call-1", input: {}, isError: false, ...r });
+      got.hook = {};
+      for (const [k, r] of [["ownOption", got.own.option], ["ownTyped", got.own.typed], ["option", studio("option", "Yes")],
+                            ["typed", studio("custom", "No, a skill of its own.")]]) got.hook[k] = await emit("tool_result", result(r));
+    } catch (e) { err = e; }
+    for (const [k, v] of Object.entries(saved)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+    const lines = got.section?.split("\n") ?? [];
+
+    check("A265", "AGENTS.md holds the two lines of 3.1.0 word for word, once each, in their places (logging a correction after the line on logging a failing skill; one skill, one job after the line on building blocks); a chat's context holds each once", () => {
+      const L1 = "- When the user corrects what you did or proposed, or types an answer of their own because your options did not fit, log it at once with skill-feedback, with the text that led you there, then go on.";
+      const L2 = "- One skill, one job: a job of its own (watching jobs, a check, a conversion) is its own small skill that other skills call; a step joins an existing skill only when it is part of that skill's job.";
+      const text = read(join(PKG, "AGENTS.md")).split("\n");
+      for (const [l, before] of [[L1, "- Log a failing skill script"], [L2, "- Skills are building blocks:"]]) {
+        const at = text.indexOf(l);
+        assert(text.filter(x => x === l).length === 1, `not there once: ${l.slice(0, 60)}`);
+        assert(text[at - 1]?.startsWith(before), `${l.slice(0, 40)}: the line before is ${text[at - 1]}`);
+      }
+      assert(!err, `the extension failed: ${err?.stack ?? err}`);
+      assert(lines.filter(l => l === L1).length === 1 && lines.filter(l => l === L2).length === 1, "a chat's context does not hold both lines once");
+      return `both lines once, in their places; the context holds both (${got.section.length} characters)`;
+    });
+
+    check("A266", "a skill of the user's in no pack (<agent>/skills/<name>, no pack.json names it) is in the skill list with field and pack null and linked at $MOLAGENT_SKILLS/<name>; a skill of another package is not linked; a folder named rules is left out with its line, shown once at the session start", () => {
+      assert(!err, `the extension failed: ${err?.stack ?? err}`);
+      const by = n => scan.skills.find(s => s.name === n);
+      const lo = by("zz-loose");
+      assert(lo && lo.field === null && lo.pack === null && !("user_pack" in lo) && lo.dir === join(S, "zz-loose"), `zz-loose: ${JSON.stringify(lo)}`);
+      assert(by("zz-packed")?.user_pack === "my-field/my-pack", `zz-packed: ${JSON.stringify(by("zz-packed"))}`);
+      assert(got.view && readlinkSync(join(got.view, "zz-loose")) === join(S, "zz-loose"), `the view ${got.view}: no link zz-loose`);
+      assert(!by("zz-other") && !existsSync(join(got.view, "zz-other")), "zz-other is listed or linked");
+      assert(!by("rules") && !existsSync(join(got.view, "rules")), "rules is listed or linked");
+      assert(scan.problems.filter(p => p.startsWith(RULES_MD)).join() === RULES_LINE, `problems: ${scan.problems.join(" | ")}`);
+      assert(notes.filter(n => n.includes(RULES_MD)).length === 1 && notes.some(n => n.endsWith(RULES_LINE)), `notes: ${notes.filter(n => n.includes("rules")).join(" | ")}`);
+      return `$MOLAGENT_SKILLS/zz-loose -> ${join("<agent>", "skills", "zz-loose")}; zz-other and rules not linked; ${RULES_LINE.slice(RULES_MD.length + 2)}`;
+    });
+
+    check("A267", "the map of a chat names a skill in no pack once, under \"in no pack\", at the view's place, also when the work profile leaves out most fields; a skill of another package there with its own place", () => {
+      assert(!err, `the extension failed: ${err?.stack ?? err}`);
+      const at = lines.findIndex(l => /^in no pack \(\d+\)/.test(l));
+      assert(at >= 0, `no group "in no pack": ${got.section.slice(got.section.indexOf("SKILLS"), got.section.indexOf("SKILLS") + 600)}`);
+      const grp = [];
+      for (let i = at + 1; i < lines.length && /^\s/.test(lines[i]); i++) grp.push(lines[i]);
+      assert(lines.filter(l => /^\s+zz-loose\b/.test(l)).length === 1 && grp.includes("  zz-loose — The skill zz-loose. Use when testing"), `zz-loose: ${grp.join(" | ")}`);
+      assert(grp.includes(`  zz-other — A skill of another package. Use when testing — ${join(OTHER, "SKILL.md")}`), `zz-other: ${grp.join(" | ")}`);
+      assert(got.section.includes(`A skill named below is ${got.view}/<name>/SKILL.md unless another place is given.`), "the view's place is not named");
+      assert(/^outside the user's work profile/m.test(got.section), "the profile leaves no field out");
+      return `${lines[at]}: ${grp.map(l => l.trim().split(" — ")[0]).join(", ")}`;
+    });
+
+    // the log of a skill in no pack, as the AI types the command, through a view of the package and the agent folder
+    const VIEW = join(T, "np-view");
+    SV.buildView(VIEW, PKG, AG);
+    const logEnv = cleanEnv({ PI_CODING_AGENT_DIR: AG, MOLAGENT_SKILLS: VIEW, MOLAGENT_PKG_ROOT: PKG, MOLAGENT_EFFECTIVE_CONFIG: "" });
+    const addLine = n => spawnSync("bash", ["-c", `python3 $MOLAGENT_SKILLS/skill-feedback/scripts/skill_feedback.py add ${n} --type unclear --problem "Step 2 names no folder." --fix "Name the run folder in step 2." --model t`],
+                                   { encoding: "utf8", timeout: 60000, cwd: AG, env: logEnv });
+    const loose = addLine("zz-loose"), other = addLine("zz-other");
+    check("A268", "the problem log takes a skill in no pack by its name (add <name> through $MOLAGENT_SKILLS: one record in <log>/<name>/open/); a skill of another package is refused (exit 2), nothing written", () => {
+      const id = (/STATE=LOGGED ID=(\S+)/.exec(loose.stdout) ?? [])[1];
+      assert(loose.status === 0 && id && existsSync(join(AG, "molagent", "feedback", "zz-loose", "open", `${id}.md`)), `zz-loose: ${loose.status} ${loose.stdout}${loose.stderr}`);
+      assert(other.status === 2 && /no skill named 'zz-other'/.test(other.stderr) && !existsSync(join(AG, "molagent", "feedback", "zz-other")), `zz-other: ${other.status} ${other.stdout}${other.stderr}`);
+      return `zz-loose: ${loose.stdout.trim().split(" FILE=")[0]}; zz-other: ${other.stderr.trim().split("\n").pop()}`;
+    });
+
+    check("A269", "a typed answer to ask_user_question gets the note of the plan, word for word, with the question, from the tool_result hook: for another extension's tool (kind custom) and for molagent's own (its details.answers); an option answer gets none", () => {
+      assert(!err, `the extension failed: ${err?.stack ?? err}`);
+      const NOTE = q => `[molagent] The user typed an answer of their own to "${q}". When it only gives another value (a path, a name, a number), go on. When it shows that what you proposed, or how you asked, did not fit: log it now with skill-feedback (add rules, or the skill whose text led there), then go on.`;
+      const o = got.own;
+      assert(o.option.content[0].text === "The user answered: B" && JSON.stringify(o.option.details) === '{"answers":[{"question":"Which folder?","kind":"option","answer":"B"}]}', `own, option: ${JSON.stringify(o.option)}`);
+      assert(o.typed.content[0].text === "The user answered (typed): the run folder" && JSON.stringify(o.typed.details) === '{"answers":[{"question":"Which folder?","kind":"custom","answer":"the run folder"}]}', `own, typed: ${JSON.stringify(o.typed)}`);
+      const h = got.hook;
+      assert(h.ownOption.length === 0 && h.option.length === 0, `an option answer got ${JSON.stringify([h.ownOption, h.option])}`);
+      for (const [k, q, first] of [["ownTyped", "Which folder?", "The user answered (typed): the run folder"], ["typed", "Put the new step into an existing skill?", "User has answered."]]) {
+        const c = h[k][0]?.content ?? [];
+        assert(h[k].length === 1 && c.length === 2 && c[0].text === first && c[1].type === "text" && c[1].text === NOTE(q), `${k}: ${JSON.stringify(h[k])}`);
+      }
+      return h.typed[0].content[1].text;
     });
   }
 

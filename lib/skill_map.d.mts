@@ -1,7 +1,7 @@
 // Types of skill_map.mjs, for the extension's TypeScript.
 export interface MapEntry { name: string; description: string; path: string; field: string | null; pack: string | null; listed: boolean; ready: boolean; missing: string[] }
 export interface PiSkill { name: string; description?: string; filePath: string; disableModelInvocation?: boolean }
-export interface SkillRecord { skill: string; status: string; missing?: string[]; field: string; pack: string; user_pack?: string }
+export interface SkillRecord { skill: string; status: string; missing?: string[]; field: string | null; pack: string | null; user_pack?: string }
 export const MAP_BUDGET: number;
 export const MAP_BUDGET_MIN: number;
 export const ONE_LINE: number;

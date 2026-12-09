@@ -838,7 +838,7 @@ try {
     const c = sf("check", SK, "--package", pkg);
     const missing = sf("close", id2, "--reason", "not-a-problem", "--proof", `check ${SK}-902 shows it works.`, "--package", pkg);
     const found = sf("close", id2, "--reason", "not-a-problem", "--proof", `check ${SK}-901 shows it works.`, "--package", pkg);
-    assert(bad.code === 2 && /neither a pack of yours/.test(bad.err), `--own elsewhere: ${bad.code} ${bad.out}${bad.err}`);
+    assert(bad.code === 2 && /is no pack of yours .*no local version .*no skill of yours/.test(bad.err), `--own elsewhere: ${bad.code} ${bad.out}${bad.err}`);
     assert(f.code === 0 && fix && f.out.includes(`FILE=${join(pack, "FIXES.md")}`) && readFileSync(join(pack, "FIXES.md"), "utf8").includes(`| ${fix} |`) &&
       (existsSync(join(pkg, "FIXES.md")) ? readFileSync(join(pkg, "FIXES.md"), "utf8") : "") === before, `fixed: ${f.out}${f.err}`);
     assert(s.out.includes(`CLOSED ${id} |`) && r.fixed_by === fix && r.proof === `fixed by ${fix} in ${pack}` && where(id, l).includes("/done/"), `sweep: ${s.out}${s.err} ${JSON.stringify(r)}`);
@@ -865,6 +865,171 @@ try {
     assert(w.code === 0 && existsSync(join(local, "worked.md")) && !existsSync(join(l, SK, "worked.md")), `worked: ${w.out}${w.err}`);
     return `${old} stays in ${SK}/; ${n}, a run and a Yes in ${SK}-local/`;
   });
+  // ── rules: the misses of no skill's text; the type ignored; the field text ──
+  const R = "rules";
+  const TEXT = "AGENTS.md: - Skills are building blocks: a step a skill already does is done by calling that skill's script.";
+  const recIn = (dir, id, skill = R) => Object.fromEntries(readFileSync(where(id, dir, skill), "utf8").trim().split("\n")
+    .map(l => { const i = l.indexOf(": "); return i < 0 ? [l.replace(/:$/, ""), ""] : [l.slice(0, i), l.slice(i + 2)]; }));
+  const addR = (dir, type, problem, ...extra) => fbIn(dir, "add", R, "--type", type, "--problem", problem, ...extra);
+  const opens = (dir, skill = R) => existsSync(join(dir, skill, "open")) ? readdirSync(join(dir, skill, "open")).length : 0;
+
+  check("skill-feedback-50", "add rules: wrong, unclear and ignored with --text, missing without, each a record of rules/open/ with its type and its text on the line after error; idea a line of rules/ideas.md; ignored taken for a skill too", () => {
+    const l = logOf("c50"), got = [];
+    for (const t of ["wrong", "unclear", "ignored"]) {
+      const r = addR(l, t, `c50 ${t}: the AI joined a new job to a pack.`, "--fix", "Rewrite the line.", "--text", `${TEXT} (${t})`);
+      const id = idOf(r.out), x = r.code === 0 && id ? recIn(l, id) : {};
+      assert(r.out.includes("STATE=LOGGED") && x.skill === R && x.type === t && x.text === `${TEXT} (${t})` && x.status === "open", `${t}: ${r.code} ${r.out}${r.err} ${JSON.stringify(x)}`);
+      const lines = readFileSync(where(id, l, R), "utf8").split("\n").map(s => s.split(":")[0]);
+      assert(lines.indexOf("text") === lines.indexOf("error") + 1, `${t}: the fields ${lines.join(",")}`);
+      got.push(t);
+    }
+    const m = addR(l, "missing", "c50 missing: no text covers a job of its own.", "--fix", "Add a line to AGENTS.md.");
+    assert(m.code === 0 && recIn(l, idOf(m.out)).type === "missing" && recIn(l, idOf(m.out)).text === "", `missing: ${m.code} ${m.out}${m.err}`);
+    const i = addR(l, "idea", "c50: a rule for small skills.");
+    const ideas = existsSync(join(l, R, "ideas.md")) ? readFileSync(join(l, R, "ideas.md"), "utf8") : "";
+    assert(i.code === 0 && i.out.includes("STATE=IDEA") && ideas.includes("c50: a rule for small skills.") && opens(l) === 4, `idea: ${i.code} ${i.out}${i.err}`);
+    const s = fbIn(l, "add", SK, "--type", "ignored", "--problem", "c50: the step of SKILL.md was skipped.", "--fix", "Move the step up.");
+    assert(s.code === 0 && recIn(l, idOf(s.out), SK).type === "ignored", `ignored for ${SK}: ${s.code} ${s.out}${s.err}`);
+    return `${got.join(", ")} and missing logged under rules; an idea in rules/ideas.md; ignored for ${SK}`;
+  });
+
+  check("skill-feedback-51", "add rules refuses bug and workaround (a usage line that names wrong, unclear, missing and ignored), wrong, unclear and ignored without --text, missing with --text, a text over 400 characters and a problem without --fix; nothing is written", () => {
+    const l = logOf("c51");
+    const cases = [
+      ["bug", ["--fix", "F.", "--text", TEXT], "wrong, unclear, missing or ignored"],
+      ["workaround", ["--fix", "F.", "--text", TEXT], "wrong, unclear, missing or ignored"],
+      ["wrong", ["--fix", "F."], "needs --text"],
+      ["unclear", ["--fix", "F."], "needs --text"],
+      ["ignored", ["--fix", "F."], "needs --text"],
+      ["missing", ["--fix", "F.", "--text", TEXT], "takes no --text"],
+      ["wrong", ["--fix", "F.", "--text", "x".repeat(401)], "limit is 400"],
+      ["wrong", ["--text", TEXT], "--problem and --fix"],
+    ];
+    const bad = cases.map(([t, extra, want]) => [t, addR(l, t, "c51 refused.", ...extra), want])
+      .filter(([, r, want]) => !(r.code === 2 && r.err.includes(want))).map(([t, r, want]) => `${t}: exit ${r.code}, ${r.err.trim()} (wanted ${want})`);
+    assert(!bad.length, bad.join("; "));
+    assert(opens(l) === 0, `records written: ${opens(l)}`);
+    return `${cases.length} refusals, exit 2, nothing written`;
+  });
+
+  check("skill-feedback-52", "rules: an entry with the type and the text of an open one is the same problem (STATE=DUPLICATE, exit 3, its id); the same text with another type is a new entry; seen counts it", () => {
+    const l = logOf("c52");
+    const a = idOf(addR(l, "ignored", "c52: the AI proposed a pack for a new job.", "--fix", "A sharper line.", "--text", TEXT).out);
+    const again = addR(l, "ignored", "c52: the AI joined the monitor to a skill.", "--fix", "A sharper line.", "--text", TEXT);
+    const other = addR(l, "unclear", "c52: the line reads as reuse only.", "--fix", "Say small.", "--text", TEXT);
+    const s = fbIn(l, "seen", a);
+    assert(again.code === 3 && again.out.includes(`STATE=DUPLICATE ID=${a}`), `again: ${again.code} ${again.out}${again.err}`);
+    assert(other.code === 0 && other.out.includes("STATE=LOGGED"), `another type: ${other.code} ${other.out}${other.err}`);
+    assert(s.code === 0 && s.out.includes(`STATE=SEEN ID=${a} SEEN=2`) && recIn(l, a).seen === "2" && opens(l) === 2, `seen: ${s.code} ${s.out}${s.err}`);
+    return `the repeat answered with ${a}; seen 2`;
+  });
+
+  check("skill-feedback-53", "summary rules lists the open entries of rules, each with its text on the line below; close takes an entry of rules to done/", () => {
+    const l = logOf("c53");
+    const a = idOf(addR(l, "wrong", "c53: the AI proposed a pack.", "--fix", "Rewrite the line.", "--text", TEXT).out);
+    const b = idOf(addR(l, "missing", "c53: no text covers a job of its own.", "--fix", "Add a line.").out);
+    const s = fbIn(l, "summary", R, "--package", pkg);
+    const lines = s.out.split("\n");
+    const at = lines.findIndex(x => x.startsWith(`  ${a} | wrong |`));
+    assert(s.code === 0 && s.out.includes(`SKILL ${R}: open=2 done=0`) && at >= 0 && lines[at + 1] === `    text: ${TEXT}` &&
+      lines.some(x => x.startsWith(`  ${b} | missing |`)) && s.out.includes("STATE=SUMMARY SKILLS=1 OPEN=2 DONE=0"), `summary: ${s.code} ${s.out}${s.err}`);
+    const c = fbIn(l, "close", b, "--reason", "not-a-problem", "--proof", "The user meant another folder.", "--package", pkg);
+    assert(c.code === 0 && c.out.includes(`STATE=CLOSED ID=${b}`) && where(b, l, R).includes("/done/") && recIn(l, b).status === "closed", `close: ${c.code} ${c.out}${c.err}`);
+    return `${a} with its text; ${b} closed`;
+  });
+
+  check("skill-feedback-54", "check on a log with rules in it: the folder rules is no stale skill folder, check and check rules are clean, check rules on a log without it is clean", () => {
+    const l = logOf("c54");
+    addR(l, "ignored", "c54: the rule was not followed.", "--fix", "A sharper line.", "--text", TEXT);
+    addR(l, "idea", "c54: an idea of a rule.");
+    addIn(l, "c54 a problem of the skill.");
+    const all = fbIn(l, "check", "--package", pkg), one = fbIn(l, "check", R, "--package", pkg);
+    const none = fbIn(logOf("c54b"), "check", R, "--package", pkg);
+    assert(all.code === 0 && all.out.trim() === "STATE=CLEAN", `check: ${all.code} ${all.out}${all.err}`);
+    assert(one.code === 0 && one.out.trim() === "STATE=CLEAN", `check rules: ${one.code} ${one.out}${one.err}`);
+    assert(none.code === 0 && none.out.trim() === "STATE=CLEAN", `check rules, no folder: ${none.code} ${none.out}${none.err}`);
+    const top = readFileSync(join(l, "INDEX.md"), "utf8");
+    assert(top.includes(`| ${R} |`) && readFileSync(join(l, R, "INDEX.md"), "utf8").includes("c54: the rule was not followed."), top);
+    return "clean three times; rules in both INDEX.md";
+  });
+
+  check("skill-feedback-55", "export of a log with rules, then import into an empty log: the entries of rules come back with their type and their text", () => {
+    const l = logOf("c55"), l2 = logOf("c55b"), e = join(root, "c55.txt");
+    const a = idOf(addR(l, "ignored", "c55: the AI joined a job to a pack.", "--fix", "A sharper line.", "--text", TEXT).out);
+    const b = idOf(addR(l, "missing", "c55: no line covers it.", "--fix", "Add a line.").out);
+    const x = fbIn(l, "export", "--out", e), i = fbIn(l2, "import", e);
+    assert(x.code === 0 && x.out.includes("STATE=EXPORTED COUNT=2") && readFileSync(e, "utf8").includes(`text: ${TEXT}\n`), `export: ${x.code} ${x.out}${x.err}`);
+    assert(i.code === 0 && i.out.includes("STATE=IMPORTED NEW=2"), `import: ${i.code} ${i.out}${i.err}`);
+    const ra = recIn(l2, shared(a)), rb = recIn(l2, shared(b));
+    assert(ra.text === TEXT && ra.type === "ignored" && rb.text === "" && rb.type === "missing" && where(shared(a), l2, R).includes("/open/"), `imported: ${JSON.stringify(ra)} ${JSON.stringify(rb)}`);
+    assert(fbIn(l2, "check", "--package", pkg).out.trim() === "STATE=CLEAN", "check of the imported log");
+    return `${shared(a)} and ${shared(b)} imported, text equal`;
+  });
+
+  check("skill-feedback-56", "fixed rules writes a row of FIXES.md for rules; sweep then closes the entry as verified", () => {
+    const l = logOf("c56");
+    const a = idOf(addR(l, "wrong", "c56: the line led to a pack.", "--fix", "Rewrite the line.", "--text", TEXT).out);
+    const f = fbIn(l, "fixed", R, "--change", "c56: the line says one skill, one job.", "--ids", a, "--package", pkg);
+    git("add", "-A"); git("commit", "-qm", "fix 56");
+    const s = fbIn(l, "sweep", "--package", pkg);
+    const r = recIn(l, a);
+    assert(f.code === 0 && f.out.includes("STATE=FIX_ADDED") && readFileSync(join(pkg, "FIXES.md"), "utf8").includes(`| ${R} |`), `fixed: ${f.code} ${f.out}${f.err}`);
+    assert(s.code === 0 && s.out.includes(`CLOSED ${a} | ${R} |`) && where(a, l, R).includes("/done/") && r.closed.startsWith("verified ") && r.fixed_by.startsWith("F-"), `sweep: ${s.code} ${s.out}${s.err} ${JSON.stringify(r)}`);
+    assert(fbIn(l, "check", "--package", pkg).out.trim() === "STATE=CLEAN", "check after the sweep");
+    return `${a} closed by ${r.fixed_by}`;
+  });
+
+  check("skill-feedback-57", "a record without the field text is whole: check reports nothing, seen and summary keep it so, check --repair adds the line text empty after error and changes no other line", () => {
+    const l = logOf("c57"), id = "20261201-old-0057";
+    const head = `id: ${id}\nskill: ${R}\ntype: missing\nfound: use\nstatus: open\nseen: 1\nfirst: ${new Date().toISOString().slice(0, 10)}T10:00-0700\n` +
+      `last: ${new Date().toISOString().slice(0, 10)}T10:00-0700\nuser: u\nmodel: m\nversion: v\nproject: p\ncommand:\nerror:\n`;
+    const tail = "problem: c57 an old record.\nfix: Add a line.\nfixed_by:\nclosed:\nproof:\n";
+    mkdirSync(join(l, R, "open"), { recursive: true });
+    writeFileSync(join(l, R, "open", `${id}.md`), head + tail);
+    fbIn(l, "check", "--repair", "--package", pkg);  // the INDEX.md files first
+    const before = readFileSync(join(l, R, "open", `${id}.md`), "utf8");
+    writeFileSync(join(l, R, "open", `${id}.md`), head + tail);
+    const c = fbIn(l, "check", "--package", pkg), s = fbIn(l, "summary", R, "--package", pkg);
+    const unchanged = readFileSync(join(l, R, "open", `${id}.md`), "utf8") === head + tail;
+    const n = fbIn(l, "seen", id), seen = readFileSync(join(l, R, "open", `${id}.md`), "utf8"), c2 = fbIn(l, "check", "--package", pkg);
+    writeFileSync(join(l, R, "open", `${id}.md`), head + tail);
+    const f = fbIn(l, "check", "--repair", "--package", pkg);
+    const after = readFileSync(join(l, R, "open", `${id}.md`), "utf8");
+    assert(before === head + "text: \n" + tail, `the first repair: ${before}`);
+    assert(c.code === 0 && c.out.trim() === "STATE=CLEAN" && unchanged, `check: ${c.code} ${c.out}${c.err}`);
+    assert(s.code === 0 && s.out.includes(`  ${id} | missing |`) && !s.err.trim(), `summary: ${s.code} ${s.out}${s.err}`);
+    assert(n.code === 0 && seen.includes("seen: 2\n") && !/^text:/m.test(seen) && c2.out.trim() === "STATE=CLEAN", `seen: ${n.out}${n.err}${c2.out}\n${seen}`);
+    assert(f.code === 0 && /STATE=CLEAN\s*$/.test(f.out) && !/^OLD /m.test(f.out) && after === head + "text: \n" + tail, `repair: ${f.code} ${f.out}${f.err}\n${after}`);
+    return "check clean, the record untouched, seen keeps it without text; --repair: text added after error";
+  });
+
+  check("skill-feedback-59", "close --reason fixed: an entry of rules goes to done/ with closed fixed and its proof (the file and the new line), check clean; without --proof refused; seen opens it again; for a skill's problem refused with a line that points to sweep", () => {
+    const l = logOf("c59");
+    const a = idOf(addR(l, "unclear", "c59: the AI read reuse as join.", "--fix", "Reword the line.", "--text", TEXT).out);
+    const p = idOf(addIn(l, "c59 a problem of the skill.").out);
+    const proof = "AGENTS.md of the project: the line reads - One skill, one job.";
+    const none = fbIn(l, "close", a, "--reason", "fixed", "--package", pkg), stays = where(a, l, R).includes("/open/");
+    const c = fbIn(l, "close", a, "--reason", "fixed", "--proof", proof, "--package", pkg);
+    const r = recIn(l, a), k = fbIn(l, "check", "--package", pkg);
+    const sk = fbIn(l, "close", p, "--reason", "fixed", "--proof", proof, "--package", pkg);
+    assert(none.code === 2 && none.err.includes("--reason fixed needs --proof") && stays, `no proof: ${none.code} ${none.err}`);
+    assert(c.code === 0 && c.out.trim() === `STATE=CLOSED ID=${a}` && where(a, l, R).includes("/done/") && /^fixed \d{4}-\d\d-\d\dT/.test(r.closed) &&
+      r.proof === proof && r.status === "closed" && r.fixed_by === "", `close: ${c.code} ${c.out}${c.err} ${JSON.stringify(r)}`);
+    assert(k.code === 0 && k.out.trim() === "STATE=CLEAN", `check: ${k.out}${k.err}`);
+    assert(sk.code === 2 && /for rules only/.test(sk.err) && /sweep/.test(sk.err) && where(p, l, SK).includes("/open/"), `a skill's problem: ${sk.code} ${sk.out}${sk.err}`);
+    const n = fbIn(l, "seen", a);
+    assert(n.code === 0 && n.out.trim() === `STATE=SEEN ID=${a} SEEN=2` && where(a, l, R).includes("/open/") && recIn(l, a).closed === "", `seen: ${n.out}${n.err}`);
+    return `${c.out.trim()}; refused for ${SK}; seen opened it again`;
+  });
+
+  check("skill-feedback-58", "tool_pack.mjs name rules: STATE=TAKEN NAME=rules, exit 5: no skill takes the name", () => {
+    const ag = join(root, "c58agent");
+    mkdirSync(ag, { recursive: true });
+    const r = run(process.execPath, [join(skillDir("tool-pack"), "scripts", "tool_pack.mjs"), "name", R], { PI_CODING_AGENT_DIR: ag, MOLAGENT_EFFECTIVE_CONFIG: "" });
+    assert(r.code === 5 && r.out.split("\n")[0] === `STATE=TAKEN NAME=${R}`, `${r.code} ${r.out}${r.err}`);
+    return r.out.split("\n")[0];
+  });
+
 } finally {
   rmSync(root, { recursive: true, force: true });
 }
