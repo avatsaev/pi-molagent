@@ -1,5 +1,18 @@
 # Changelog
 
+## [3.1.1] - 2026-12-09
+
+### Fixed
+
+- **A miss of the rules that comes back after its fix is found again.** `summary rules` lists the entries closed as
+  `fixed` with their fix; `add rules` on the same line answers `STATE=DUPLICATE`; `seen` opens the entry again with
+  `STATE=CAME_BACK` and keeps the earlier fix. The text match ignores case and a note in brackets after the line.
+- **The chat start names a pack.json that does not parse**, and a pack.json that names `rules`, which no skill takes.
+- **A skill folder whose frontmatter name differs from the folder** gets a line that says pi loads it under that name,
+  that it has no `$MOLAGENT_SKILLS` path and no log, and to make the two names the same.
+- **status.json keeps contract 1:** a skill in no pack has field and pack `""`.
+- The chat-start lines about skills read `molagent: skills:`; the doctor's section is "Skill problems".
+
 ## [3.1.0] - 2026-12-09
 
 ### Added

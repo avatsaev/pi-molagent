@@ -346,6 +346,28 @@ try {
     }
     return `STATE=IDEA, SKILL rules: open=1 with its text, STATE=CLOSED ID=${id}; the four types in step 12; 3 Results rows`;
   });
+
+  check("rules-standard-12", "an entry that came back names its earlier fix: after step 13's close, step 11's summary lists the entry as fixed with its fix; seen opens it again as CAME_BACK with that fix in fixed_by; step 12 says to show it and propose another change", () => {
+    const md = readFileSync(join(skillDir("rules-standard"), "SKILL.md"), "utf8");
+    const step12 = (md.match(/^12\. .*$/m) ?? [""])[0];
+    assert(step12.includes("An entry that came back holds its earlier fix in `fixed_by` of its file: show it, and propose another change than that one."), `step 12: ${step12}`);
+    assert(step12.includes("the entries listed as fixed are done: leave them"), `step 12 does not leave the fixed entries alone: ${step12}`);
+    const FB = "python3 $MOLAGENT_SKILLS/skill-feedback/scripts/skill_feedback.py";
+    const agent = join(tmp, "agent-back");
+    mkdirSync(agent);
+    const sh = line => run("bash", ["-c", line], { PI_CODING_AGENT_DIR: agent, MOLAGENT_FEEDBACK_DIR: "", MOLAGENT_EFFECTIVE_CONFIG: "" });
+    const added = sh(`${FB} add rules --type unclear --problem "The AI named a job after the input file; the user said after its folder." --fix "Say which folder." --text "AGENTS.md: - Name every job after its folder."`);
+    const id = (/STATE=LOGGED ID=(\S+)/.exec(added.out) ?? [])[1];
+    const file = join(agent, "AGENTS.md"), line = "- Name every job after the folder it runs in.";
+    const c = sh(`${FB} close ${id} --reason fixed --proof "${file}: ${line}"`);
+    const s = sh(`${FB} summary rules`);
+    assert(id && c.code === 0 && new RegExp(`^  ${id} \\| fixed \\d{4}-\\d\\d-\\d\\d \\| unclear \\| seen 1 \\| `, "m").test(s.out) &&
+           s.out.includes(`\n    fix: ${file}: ${line}\n`) && /^STATE=SUMMARY SKILLS=0 OPEN=0 DONE=1$/m.test(s.out), `step 11 after step 13: ${added.out}${c.out}${c.err}${s.out}${s.err}`);
+    const n = sh(`${FB} seen ${id}`);
+    const rec = readFileSync(join(agent, "molagent", "feedback", "rules", "open", `${id}.md`), "utf8");
+    assert(n.code === 0 && n.out.trim() === `STATE=CAME_BACK ID=${id} SEEN=2 FIXED_BY=${file}: ${line}` && rec.includes(`\nfixed_by: ${file}: ${line}\n`), `seen: ${n.out}${n.err}\n${rec}`);
+    return `${id}: listed as fixed, CAME_BACK with FIXED_BY its proof; step 12 names fixed_by`;
+  });
 } finally {
   try { chmodSync(join(tmp, "a3", "AGENTS.MD"), 0o644); } catch { /* not made */ }
   rmSync(tmp, { recursive: true, force: true });

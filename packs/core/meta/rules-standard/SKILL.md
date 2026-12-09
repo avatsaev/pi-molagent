@@ -67,7 +67,7 @@ Writes one rule, after the user's yes, into the file where it belongs, in the fo
     ```bash
     python3 $MOLAGENT_SKILLS/skill-feedback/scripts/skill_feedback.py summary rules
     ```
-12. For each entry, propose one change by its type: `wrong` or `unclear`, the quoted line rewritten; `missing`, a new line (steps 2 and 5); `ignored` seen once, no change, and say so; `ignored` seen twice or more, a sharper line or a place higher up in its file. Show the file, the line before and the line after, and wait for a yes (ask_user_question: change it, leave it).
+12. For each open entry (the entries listed as fixed are done: leave them), propose one change by its type: `wrong` or `unclear`, the quoted line rewritten; `missing`, a new line (steps 2 and 5); `ignored` seen once, no change, and say so; `ignored` seen twice or more, a sharper line or a place higher up in its file. An entry that came back holds its earlier fix in `fixed_by` of its file: show it, and propose another change than that one. Show the file, the line before and the line after, and wait for a yes (ask_user_question: change it, leave it).
 13. After the yes, a line of the user's file or of a project's file changes as steps 6 and 7 say; then close the entry with the new line as its proof. A line of the package's `AGENTS.md` stays open for the developers: tell the user to send it with skill-feedback's `export`, or to change it in a development copy of the package.
 
     ```bash

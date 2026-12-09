@@ -171,7 +171,7 @@ export default function molagentExtension(pi: ExtensionAPI) {
       if (r.view && r.built) {
         process.env.MOLAGENT_SKILLS = r.view;
         skillsView = r.view;
-        for (const p of r.built.problems) tell(ctx, `molagent: skill left out: ${p}`);
+        for (const p of r.built.problems) tell(ctx, `molagent: skills: ${p}`);
         if (r.place === "temp") {
           tell(ctx, `molagent: the skill view could not be made in the agent folder (${r.errors.join("; ")}); it is in ${r.view} instead.`, "warning");
         }
@@ -189,7 +189,7 @@ export default function molagentExtension(pi: ExtensionAPI) {
       tell(ctx, `molagent: the skill view could not be made (${e?.message ?? e}); scripts find other skills in their own package.`);
     }
     if (probe.skillsError) tell(ctx, `molagent: ${probe.skillsError}`);
-    for (const p of probe.skillsProblems ?? []) tell(ctx, `molagent: skill left out: ${p}`);
+    for (const p of probe.skillsProblems ?? []) tell(ctx, `molagent: skills: ${p}`);
 
     // The work profile (/molagent:onboarding), from the user's file only, whatever project files there are.
     const profile = readProfile(agentDir, pkgRoot);

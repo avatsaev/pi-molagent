@@ -1485,7 +1485,7 @@ async function mapNames(emit, pkg) {
            /two skills named good-one: .*a\/b\/good-one stays, .*a\/c\/good-one is left out/.test(scan.problems.join("\n")),
            `problems: ${scan.problems.join(" | ")}`);
     assert(res?.join() === "good-one,quoted-d,quoted-s", `the skill map names: ${JSON.stringify(res)}`);
-    const shown = notes.filter(n => /skill left out/.test(n));
+    const shown = notes.filter(n => /molagent: skills: /.test(n));
     assert(shown.length === 2, `notes: ${notes.join(" | ")}`);
     const v = buildView(join(mkdtempSync(join(tmpdir(), "molagent-v-")), "v"), pkg);
     assert(v.links === 3 && v.problems.length === 2, `view: ${v.links} links, ${v.problems.length} problems`);
@@ -1498,9 +1498,9 @@ async function mapNames(emit, pkg) {
     assert((probe.skillsProblems ?? []).length === 2, `probe.skillsProblems: ${JSON.stringify(probe.skillsProblems)}`);
     assert(probe.skills.length === 3, `probe skills: ${probe.skills.length}`);
     const doc = String(renderDoctorReport(cfgNone, probe, null, pkg, {}, agent));
-    assert(/## Skills left out/.test(doc) && doc.includes(probe.skillsProblems[0]) && doc.includes(probe.skillsProblems[1]),
+    assert(/## Skill problems/.test(doc) && doc.includes(probe.skillsProblems[0]) && doc.includes(probe.skillsProblems[1]),
            "the doctor does not list them");
-    return "probe: 3 skills, 2 messages; doctor: a 'Skills left out' section with both";
+    return "probe: 3 skills, 2 messages; doctor: a 'Skill problems' section with both";
   });
   rmSync(pkg, { recursive: true, force: true }); rmSync(agent, { recursive: true, force: true });
 }
@@ -5156,7 +5156,7 @@ try { await (await import("./feedback/rulesoff.mjs")).run({ check, assert, PKG, 
 // A240-A269 — the checks of releases 2.0.0 to 3.1.0 (test/release/check.mjs)
 try { await (await import("./release/check.mjs")).run({ check, assert, PKG, MIRROR, loadConfig }); } catch (e) { check("A240-A269", "the release checks ran", () => { throw e; }); }
 
-// A270-A273 — the log of misses about rules (test/feedback/rules.mjs)
+// A270-A274 — the log of misses about rules (test/feedback/rules.mjs)
 try { await (await import("./feedback/rules.mjs")).run({ check, assert, PKG }); } catch (e) { check("A270-A273", "the tests of the log of rules ran", () => { throw e; }); }
 
 // ─── report ──────────────────────────────────────────────────────────────────

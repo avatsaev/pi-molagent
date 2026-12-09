@@ -13,7 +13,7 @@ export function userSkillsDir(agentDir: string): string;
 export function ownVersions(agentDir: string | null, names: string[]): Map<string, OwnVersion>;
 export interface BrokenOwnVersion { name: string; dir: string; file: string; reason: string }
 export function checkOwnVersions(agentDir: string | null, names: string[]): { own: Map<string, OwnVersion>; broken: BrokenOwnVersion[] };
-export function piSkillCheck(dir: string, name: string): { skill: boolean; ok?: boolean; reason?: string; requires?: string[]; optional?: string[] };
+export function piSkillCheck(dir: string, name: string): { skill: boolean; declared?: string; ok?: boolean; reason?: string; requires?: string[]; optional?: string[] };
 export function setFrontmatterParser(fn: ((content: string) => { frontmatter: Record<string, unknown> }) | null): void;
 export function loadPiParser(agentDir?: string | null): Promise<boolean>;
 export function viewDirFor(agentDir: string, pkgRoot: string): string;

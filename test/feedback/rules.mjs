@@ -1,5 +1,5 @@
 // The log of misses about rules (skill_feedback.py add rules, the type ignored, the field text; tool_pack.mjs name
-// rules): A270 to A273. Run from test/acceptance.mjs with its check and assert. The package under test, a view of its
+// rules): A270 to A274. Run from test/acceptance.mjs with its check and assert. The package under test, a view of its
 // skills and agent folders of their own under a temporary folder; nothing outside them is written.
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -84,6 +84,27 @@ export async function run({ check, assert, PKG }) {
       assert(r.code === 5 && r.out.split("\n")[0] === "STATE=TAKEN NAME=rules", `${r.code} ${r.out}${r.err}`);
       assert(!SV.scanSkills(PKG).skills.some(s => s.name === "rules"), "a skill named rules");
       return r.out.split("\n")[0];
+    });
+
+    // ─── A274: a miss that comes back after its fix ──────────────────────────────
+    check("A274", "a miss of rules closed as fixed that happens again, typed through $MOLAGENT_SKILLS: summary rules lists it as fixed with its fix; add of the same miss on the line the fix wrote, the file in a note, answers STATE=DUPLICATE with its id; seen opens it again as CAME_BACK, the fix in fixed_by; check clean", () => {
+      const a = ag("a274");
+      const OLD = "Answer in tables when numbers are compared.", NEW = "Answer in plain text; a table only when the user asks.";
+      const r = bash(a, `${FB} add rules --type wrong --problem "The AI answered with a table; the user wanted plain text." --fix "Rewrite the line of the user's AGENTS.md." --text "${OLD} (the user's AGENTS.md)"`);
+      const id = idOf(r.out), proof = `${join(a, "AGENTS.md")}: ${NEW}`;
+      const c = bash(a, `${FB} close ${id} --reason fixed --proof "${proof}"`);
+      const s = bash(a, `${FB} summary rules`);
+      assert(r.code === 0 && c.code === 0 && s.code === 0 && new RegExp(`^  ${id} \\| fixed \\d{4}-\\d\\d-\\d\\d \\| wrong \\| seen 1 \\| `, "m").test(s.out) &&
+        s.out.includes(`\n    fix: ${proof}\n`) && s.out.includes("STATE=SUMMARY SKILLS=0 OPEN=0 DONE=1"), `summary: ${r.out}${c.out}${c.err}${s.out}${s.err}`);
+      const d = bash(a, `${FB} add rules --type wrong --problem "A table again although the rule says plain text." --fix "Rewrite the line again." --text "${NEW} (molagent rules, AGENTS.md)"`);
+      const opened = existsSync(join(log(a), "rules", "open")) ? readdirSync(join(log(a), "rules", "open")).length : 0;
+      assert(d.code === 3 && d.out.startsWith(`STATE=DUPLICATE ID=${id} `) && opened === 0, `add again: ${d.code} ${d.out}${d.err}; ${opened} open`);
+      const n = bash(a, `${FB} seen ${id}`), p = join(log(a), "rules", "open", `${id}.md`);
+      assert(n.code === 0 && n.out.trim() === `STATE=CAME_BACK ID=${id} SEEN=2 FIXED_BY=${proof}` && existsSync(p) && fields(p).fixed_by === proof &&
+        fields(p).closed === "", `seen: ${n.code} ${n.out}${n.err}`);
+      const k = bash(a, `${FB} check`);
+      assert(k.code === 0 && k.out.trim() === "STATE=CLEAN", `check: ${k.code} ${k.out}${k.err}`);
+      return `${id}: listed as fixed, DUPLICATE on the new line, CAME_BACK with its fix`;
     });
   } finally {
     rmSync(T, { recursive: true, force: true });

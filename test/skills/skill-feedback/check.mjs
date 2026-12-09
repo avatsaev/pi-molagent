@@ -1003,7 +1003,7 @@ try {
     return "check clean, the record untouched, seen keeps it without text; --repair: text added after error";
   });
 
-  check("skill-feedback-59", "close --reason fixed: an entry of rules goes to done/ with closed fixed and its proof (the file and the new line), check clean; without --proof refused; seen opens it again; for a skill's problem refused with a line that points to sweep", () => {
+  check("skill-feedback-59", "close --reason fixed: an entry of rules goes to done/ with closed fixed and its proof (the file and the new line), check clean; without --proof refused; seen opens it again as CAME_BACK, the proof in fixed_by; for a skill's problem refused with a line that points to sweep", () => {
     const l = logOf("c59");
     const a = idOf(addR(l, "unclear", "c59: the AI read reuse as join.", "--fix", "Reword the line.", "--text", TEXT).out);
     const p = idOf(addIn(l, "c59 a problem of the skill.").out);
@@ -1018,8 +1018,111 @@ try {
     assert(k.code === 0 && k.out.trim() === "STATE=CLEAN", `check: ${k.out}${k.err}`);
     assert(sk.code === 2 && /for rules only/.test(sk.err) && /sweep/.test(sk.err) && where(p, l, SK).includes("/open/"), `a skill's problem: ${sk.code} ${sk.out}${sk.err}`);
     const n = fbIn(l, "seen", a);
-    assert(n.code === 0 && n.out.trim() === `STATE=SEEN ID=${a} SEEN=2` && where(a, l, R).includes("/open/") && recIn(l, a).closed === "", `seen: ${n.out}${n.err}`);
-    return `${c.out.trim()}; refused for ${SK}; seen opened it again`;
+    assert(n.code === 0 && n.out.trim() === `STATE=CAME_BACK ID=${a} SEEN=2 FIXED_BY=${proof}` && where(a, l, R).includes("/open/") &&
+      recIn(l, a).closed === "" && recIn(l, a).fixed_by === proof, `seen: ${n.out}${n.err}`);
+    return `${c.out.trim()}; refused for ${SK}; seen opened it again as CAME_BACK`;
+  });
+
+  check("skill-feedback-60", "a miss of rules closed as fixed that happens again: summary rules lists it after the open entries, with its text and its fix, and the open entries and the STATE line as before; add of the same miss on the line the fix wrote, or on the old line, answers STATE=DUPLICATE with its id (exit 3) and writes nothing; seen opens it again as CAME_BACK with the fix in fixed_by, check clean; a skill's problem closed as verified comes back as before; SKILL.md and misses.md say so", () => {
+    const l = logOf("c60");
+    const OLD = "Answer in tables when numbers are compared.", NEW = "Answer in plain text; a table only when the user asks.";
+    const open = idOf(addR(l, "ignored", "c60: an open entry.", "--fix", "A sharper line.", "--text", TEXT).out);
+    const a = idOf(addR(l, "wrong", "c60: answered with a table, the user wanted plain text.", "--fix", "Rewrite the line of the user's AGENTS.md.",
+      "--text", `${OLD} (the user's AGENTS.md)`).out);
+    const proof = `the user's AGENTS.md: ${NEW}`;
+    const c = fbIn(l, "close", a, "--reason", "fixed", "--proof", proof, "--package", pkg);
+    const day = recIn(l, a).closed.slice(6, 16);
+    const s = fbIn(l, "summary", R, "--package", pkg), lines = s.out.split("\n");
+    const o = lines.indexOf(`  ${open} | ignored | seen 1 | last ${recIn(l, open).last} | c60: an open entry.`);
+    const at = lines.indexOf(`  ${a} | fixed ${day} | wrong | seen 1 | c60: answered with a table, the user wanted plain text.`);
+    assert(c.code === 0 && s.code === 0 && lines.includes(`SKILL ${R}: open=1 done=1  FILES=${join(l, R)}`) && o >= 0 &&
+      lines[o + 1] === `    text: ${TEXT}` && at === o + 2 && lines[at + 1] === `    text: ${OLD} (the user's AGENTS.md)` &&
+      lines[at + 2] === `    fix: ${proof}` && lines[at + 3] === "STATE=SUMMARY SKILLS=1 OPEN=1 DONE=1", `summary: ${s.code} ${s.out}${s.err}`);
+    const again = addR(l, "wrong", "c60: a table again although the rule says plain text.", "--fix", "Rewrite the line again.",
+      "--text", `${NEW} (the user's AGENTS.md)`);
+    const before = addR(l, "wrong", "c60: a table, the old line in a project's file.", "--fix", "Rewrite it there.",
+      "--text", `AGENTS.md of the project: ${OLD}`);
+    for (const [tag, r] of [["the new line", again], ["the old line", before]]) {
+      assert(r.code === 3 && r.out.trim() === `STATE=DUPLICATE ID=${a} FILE=${join(l, R, "done", `${a}.md`)}`, `${tag}: ${r.code} ${r.out}${r.err}`);
+    }
+    assert(opens(l) === 1, `records written: ${readdirSync(join(l, R, "open"))}`);
+    const n = fbIn(l, "seen", a), r = recIn(l, a), k = fbIn(l, "check", "--package", pkg);
+    assert(n.code === 0 && n.out.trim() === `STATE=CAME_BACK ID=${a} SEEN=2 FIXED_BY=${proof}` && where(a, l, R).includes("/open/") &&
+      r.status === "open" && r.fixed_by === proof && r.closed === "" && r.proof === "" && r.text === `${OLD} (the user's AGENTS.md)`,
+      `seen: ${n.code} ${n.out}${n.err} ${JSON.stringify(r)}`);
+    assert(k.code === 0 && k.out.trim() === "STATE=CLEAN", `check: ${k.code} ${k.out}${k.err}`);
+    const s2 = fbIn(l, "summary", R, "--package", pkg);
+    assert(s2.out.includes(`  ${a} | wrong | seen 2 | last `) && !s2.out.includes("| fixed ") && s2.out.includes("STATE=SUMMARY SKILLS=1 OPEN=2 DONE=0"),
+      `summary after seen: ${s2.out}${s2.err}`);
+    // a skill's problem closed as verified: as before
+    const v = idOf(addIn(l, "c60 a problem of the skill, fixed, then back.").out);
+    const f = fbIn(l, "fixed", SK, "--change", "c60", "--ids", v, "--package", pkg), fid = (f.out.match(/FIX=(\S+)/) || [])[1];
+    git("add", "-A"); git("commit", "-qm", "fix 60");
+    const w = fbIn(l, "sweep", "--package", pkg), vb = fbIn(l, "seen", v);
+    assert(w.out.includes(`CLOSED ${v} |`) && vb.out.trim() === `STATE=CAME_BACK ID=${v} SEEN=2 FIXED_BY=${fid}` && rec(v, l).fixed_by === fid &&
+      where(v, l).includes("/open/"), `verified: ${w.out}${vb.out}${vb.err}`);
+    const md = readFileSync(join(skillDir(SK), "SKILL.md"), "utf8"), ms = readFileSync(join(skillDir(SK), "references", "misses.md"), "utf8");
+    assert(md.includes("`CAME_BACK`, a problem closed as `verified` or an entry of `rules` closed as `fixed`") &&
+      md.includes("`summary rules` lists after them each entry closed as `fixed`") && ms.includes("a miss listed as fixed has come back") &&
+      ms.includes("`STATE=DUPLICATE` from `add` (step 4) names the entry to count"), "SKILL.md or misses.md does not name the entries fixed");
+    return `${a}: listed as fixed, the new and the old line DUPLICATE, CAME_BACK with its fix; ${v} CAME_BACK FIXED_BY=${fid}`;
+  });
+
+  check("skill-feedback-61", "add rules compares the lines without case, spaces at the ends, quotes and a note in brackets that names the file: the three ways of writing the file note answer STATE=DUPLICATE for an open entry and for one closed as fixed; a line under 6 words that differs, a part of the fixed line, another type and an entry closed as not-a-problem are new entries", () => {
+    const l = logOf("c61");
+    const LINE = "Submit every job as a script file from the folder it runs in.", F = "Answer in plain text; a table only when the user asks.";
+    const NOTES = ["(molagent rules, AGENTS.md)", "(file: /path/AGENTS.md)", "(AGENTS.md of the package)"];
+    const o = idOf(addR(l, "unclear", "c61: an open entry.", "--fix", "Say which folder.", "--text", `AGENTS.md: - ${LINE}`).out);
+    const fx = idOf(addR(l, "wrong", "c61: answered with a table.", "--fix", "Rewrite the line.", "--text", "AGENTS.md: - Answer in tables when numbers are compared.").out);
+    const c = fbIn(l, "close", fx, "--reason", "fixed", "--proof", `/work/agent/AGENTS.md: - ${F}`, "--package", pkg);
+    assert(c.code === 0, `close: ${c.out}${c.err}`);
+    const bad = [];
+    NOTES.forEach((note, k) => {
+      const r1 = addR(l, "unclear", `c61 open ${k}: the same line again.`, "--fix", "Say which folder.", "--text", `  "${LINE.toUpperCase()}" ${note}  `);
+      const r2 = addR(l, "wrong", `c61 fixed ${k}: a table again.`, "--fix", "Rewrite it.", "--text", `'${F}' ${note}`);
+      if (!(r1.code === 3 && r1.out.includes(`STATE=DUPLICATE ID=${o} `))) bad.push(`open, ${note}: ${r1.code} ${r1.out}${r1.err}`);
+      if (!(r2.code === 3 && r2.out.includes(`STATE=DUPLICATE ID=${fx} `))) bad.push(`fixed, ${note}: ${r2.code} ${r2.out}${r2.err}`);
+    });
+    assert(!bad.length, bad.join(" / "));
+    const short = idOf(addR(l, "wrong", "c61: short names.", "--fix", "Say how short.", "--text", "AGENTS.md: - Use short names.").out);
+    const same = addR(l, "wrong", "c61: short names, the same text.", "--fix", "Say how short.", "--text", "agents.md: - use short names.");
+    assert(same.code === 3 && same.out.includes(`ID=${short} `), `the same short text: ${same.code} ${same.out}${same.err}`);
+    const npa = idOf(addR(l, "ignored", "c61: not a problem.", "--fix", "None.", "--text", `AGENTS.md: - ${F}`).out);
+    fbIn(l, "close", npa, "--reason", "not-a-problem", "--proof", "The user changed their mind.", "--package", pkg);
+    const n0 = opens(l);
+    const fresh = [
+      ["a short line in another form", "wrong", "Use short names. (AGENTS.md of the package)"],
+      ["a part of the fixed line", "wrong", "a table only when the user asks. (AGENTS.md)"],
+      ["the fixed line under another type", "unclear", `${F} (AGENTS.md)`],
+      ["the line of an entry closed as not-a-problem", "ignored", `${F} (AGENTS.md of the package)`],
+    ].map(([tag, type, text], k) => [tag, addR(l, type, `c61 new ${k}: ${tag}.`, "--fix", "A fix.", "--text", text)])
+      .filter(([, r]) => !(r.code === 0 && r.out.startsWith("STATE=LOGGED"))).map(([tag, r]) => `${tag}: ${r.code} ${r.out}${r.err}`);
+    assert(!fresh.length && opens(l) === n0 + 4, fresh.join(" / "));
+    return `3 notes x (open, fixed) DUPLICATE; 4 look-alikes logged as new entries`;
+  });
+
+  check("skill-feedback-62", "an old record (no field text) of rules closed as fixed: check clean and the file unchanged; summary rules lists it with its fix and no text line; seen opens it again as CAME_BACK and adds no text line; check clean", () => {
+    const l = logOf("c62"), id = "20261201-old-0062", day = new Date().toISOString().slice(0, 10);
+    const proof = "AGENTS.md: - Name each job after the folder it runs in.";
+    const body = `id: ${id}\nskill: ${R}\ntype: missing\nfound: use\nstatus: closed\nseen: 1\nfirst: ${day}T10:00-0700\nlast: ${day}T10:00-0700\n` +
+      `user: u\nmodel: m\nversion: v\nproject: p\ncommand:\nerror:\nproblem: c62 an old record.\nfix: Add a line.\nfixed_by:\n` +
+      `closed: fixed ${day}T11:00-0700\nproof: ${proof}\n`;
+    const file = join(l, R, "done", `${id}.md`);
+    mkdirSync(join(l, R, "done"), { recursive: true });
+    writeFileSync(file, body);
+    fbIn(l, "check", "--repair", "--package", pkg);  // the INDEX.md files first
+    writeFileSync(file, body);
+    const c = fbIn(l, "check", "--package", pkg), s = fbIn(l, "summary", R, "--package", pkg);
+    const lines = s.out.split("\n"), at = lines.indexOf(`  ${id} | fixed ${day} | missing | seen 1 | c62 an old record.`);
+    assert(c.code === 0 && c.out.trim() === "STATE=CLEAN" && readFileSync(file, "utf8") === body, `check: ${c.code} ${c.out}${c.err}`);
+    assert(s.code === 0 && at >= 0 && lines[at + 1] === `    fix: ${proof}` && s.out.includes("STATE=SUMMARY SKILLS=0 OPEN=0 DONE=1"), `summary: ${s.out}${s.err}`);
+    const n = fbIn(l, "seen", id), open = join(l, R, "open", `${id}.md`);
+    const text = existsSync(open) ? readFileSync(open, "utf8") : "";
+    assert(n.code === 0 && n.out.trim() === `STATE=CAME_BACK ID=${id} SEEN=2 FIXED_BY=${proof}` && !existsSync(file) &&
+      !/^text:/m.test(text) && text.includes(`fixed_by: ${proof}\n`), `seen: ${n.out}${n.err}\n${text}`);
+    const k = fbIn(l, "check", "--package", pkg);
+    assert(k.code === 0 && k.out.trim() === "STATE=CLEAN", `check after seen: ${k.out}${k.err}`);
+    return `${id}: listed as fixed, CAME_BACK, no text line added`;
   });
 
   check("skill-feedback-58", "tool_pack.mjs name rules: STATE=TAKEN NAME=rules, exit 5: no skill takes the name", () => {

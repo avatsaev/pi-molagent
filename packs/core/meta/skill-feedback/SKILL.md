@@ -79,10 +79,10 @@ Writes and reads the user's problem log in `<agent folder>/molagent/feedback/<sk
 |---|---|
 | `CLOSED …` lines and `STATE=SWEPT CLOSED=… OPEN=…` | report the `CLOSED` lines: problems the installed package fixed, now in `done/` |
 | `STATE=LOGGED ID=… FILE=…`, `STATE=IDEA FILE=…` or `STATE=COMPLETED ID=… FILE=…` | step 5 |
-| `STATE=SEEN ID=… SEEN=…` or `STATE=CAME_BACK ID=… FIXED_BY=…` | step 5, with the count; `ID` is the record counted, for a record closed as `duplicate` the record its proof names; a problem closed as `not-a-problem` is open again; `CAME_BACK`: tell the user the problem happened again after its fix |
+| `STATE=SEEN ID=… SEEN=…` or `STATE=CAME_BACK ID=… FIXED_BY=…` | step 5, with the count; `ID` is the record counted, for a record closed as `duplicate` the record its proof names; a problem closed as `not-a-problem` is open again; `CAME_BACK`, a problem closed as `verified` or an entry of `rules` closed as `fixed`: tell the user the problem happened again after its fix, `FIXED_BY`, which the record keeps in `fixed_by` |
 | `STATE=DUPLICATE ID=…` (exit 3) | the problem is already logged, open or closed: run `seen` with that id |
 | `STATE=NOT_FOUND` (exit 4) | run `summary` and use an id it lists |
-| `SKILL …` and problem lines, and `STATE=SUMMARY …` | report them: the open problems and the totals; `not readable`: a broken record, which `check` lists |
+| `SKILL …` and problem lines, and `STATE=SUMMARY …` | report them: the open problems and the totals; `summary rules` lists after them each entry closed as `fixed`, with its text and its `fix:` (the file and the line it wrote); `not readable`: a broken record, which `check` lists |
 | `RUN RECORDS=… SHARING=…`, `WORKED RECORDS=… SHARING=…` and `STATE=EXPORTED COUNT=… FILE=…` | give the user the file path, as step 7 says; the file holds the `runs.md` and `worked.md` lines only with `sharing.feedback` true in `molagent.json` |
 | `WORKED …`, `HISTORY …` and `REGRESSION …` lines, and `STATE=HISTORY SKILLS=… WORKED=… FAILED=… REGRESSIONS=… RUNS=… RUNS_OK=… RUNS_FAILED=…` | report them: per skill and package version the Yes answers (`worked`), the problems (`failed`) and the runs, ok and failed; `REGRESSION`: a Yes or an ok run on `WORKED`, and on `FAILED` an open problem or at least 2 failed runs and neither a Yes nor an ok run; likely broken by the update |
 | `STATE=IMPORTED NEW=… UPDATED=… IDEAS=…` | report the counts |

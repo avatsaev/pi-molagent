@@ -16,11 +16,13 @@ the lock and write nothing to it.
   sweep [<skill>] [--package DIR]     close as verified each open problem that a FIXES.md row fixes
   add <skill> --type T --problem P --fix F [--found use|test] [--command C] [--error E] [--text X] [--project D]
       [--model M]   --text: the line that led there, word for word, with its file; under rules required for wrong,
-                    unclear and ignored, refused for missing
+                    unclear and ignored, refused for missing; the line of an entry of rules of the same type, open
+                    (its text) or closed as fixed (its text or its proof), is a duplicate (same_line)
   add <skill> --type idea --problem P [--fix F]   one line of ideas.md, no record
   add <skill> --type T --problem P --answer-no   the user's No: the fix is ANSWER_FIX until complete sets it
-  seen <id> [--error E] [--skill S]   --skill: which record, when two records have the id
-  summary [<skill>] [--package DIR]   sweep, then the open problems
+  seen <id> [--error E] [--skill S]   --skill: which record, when two records have the id; a problem closed as
+                                      verified, or under rules as fixed, opens again as CAME_BACK, its fix in fixed_by
+  summary [<skill>] [--package DIR]   sweep, then the open problems; summary rules also the entries closed as fixed
   close <id> --reason R --proof P [--package DIR] [--skill S]   not-a-problem, or duplicate (the proof names
                                       the other record), or for rules fixed (the proof names the file and the new line)
   check [<skill>] [--repair] [--package DIR]   stale or broken entries, of one skill or all; changes
@@ -846,6 +848,49 @@ def sharing_feedback():
         return False, path
 
 
+# ---------------- the line of a miss of the rules ----------------
+
+# a note or a prefix that names a file: a .md file, the word file, or a path
+FILE_NAMED = re.compile(r"\.md\b|\bfile\b|(?:^|\s)~?/\S")
+NOTE_AT_END = re.compile(r"\s*[(\[]([^()\[\]]*)[)\]]$")
+FILE_BEFORE = re.compile(r"^([^:]{1,200}):\s+")
+QUOTES = "\"'`“”‘’ "
+SAME_WORDS = 6  # a shorter line is the same line only when the whole texts are equal, as rules_check.py's NEAR_WORDS
+
+
+def line_of(text):
+    """The rule line a --text or a proof quotes, lower case: without a note in brackets after it that names a file,
+    without the file named before it (`<file>: `, at most 6 words), without quotes around it and a `- ` before it."""
+    t = one_line(text).lower()
+    m = NOTE_AT_END.search(t)
+    if m and FILE_NAMED.search(m.group(1)):
+        t = t[:m.start()]
+    t = t.strip(QUOTES)
+    for _ in range(2):
+        m = FILE_BEFORE.match(t)
+        if m and FILE_NAMED.search(m.group(1)) and len(m.group(1).split()) <= 6:
+            t = t[m.end():].strip(QUOTES)
+    if t.startswith("- "):
+        t = t[2:].strip(QUOTES)
+    return t
+
+
+def same_line(old, new):
+    """True when old and new quote the same line: equal but for the case, or the same line_of of at least
+    SAME_WORDS words. A line that is only a part of the other is no match."""
+    if not old or not new:
+        return False
+    if old.lower() == new.lower():
+        return True
+    o, n = line_of(old), line_of(new)
+    return o == n and len(n.split()) >= SAME_WORDS
+
+
+def closed_as(rec):
+    """The reason a record of done/ was closed for (verified, fixed, ...); "" for an open record."""
+    return rec.get("closed", "").split(" ")[0] if place_of(rec) == "done" else ""
+
+
 # ---------------- commands ----------------
 
 def cmd_add(a):
@@ -877,10 +922,18 @@ def cmd_add(a):
     model = checked("model", a.model or os.environ.get("PI_MODEL") or "unknown")
     project = checked("project", a.project or os.getcwd())
     err = error.lower()
+
+    def same_miss(rec):
+        """Under rules: an entry of the same type, open with the line as its text, or closed as fixed with the
+        line as its text or its proof (the line the fix wrote)."""
+        if a.skill != RULES or not text or rec.get("type") != a.type:
+            return False
+        if place_of(rec) == "open":
+            return same_line(rec.get("text", ""), text)
+        return closed_as(rec) == "fixed" and (same_line(rec.get("text", ""), text) or same_line(rec.get("proof", ""), text))
     same = [rec for rec in records(a.skill) if not broken(rec) and (
         (err and rec.get("error", "").lower() == err) or rec.get("problem", "").lower() == problem.lower() or
-        (a.skill == RULES and text and place_of(rec) == "open" and rec.get("type") == a.type and
-         rec.get("text", "").lower() == text.lower()))]
+        same_miss(rec))]
     if same:
         rec = min(same, key=lambda r: (place_of(r) == "done", r.get("closed", "").startswith("duplicate")))
         print("STATE=DUPLICATE ID=%s FILE=%s" % (rec["id"], rec["_path"]))
@@ -921,7 +974,9 @@ def cmd_seen(a):
     rec["last"], rec["version"] = now(), version(PKG)
     if a.error:
         rec["error"] = checked("error", a.error)
-    came_back = place_of(rec) == "done" and rec.get("closed", "").split(" ")[0] in ("verified", "confirmed")
+    came_back = closed_as(rec) in ("verified", "confirmed", "fixed")
+    if closed_as(rec) == "fixed":  # an entry of rules: its proof, the file and the line the fix wrote, is its fix
+        rec["fixed_by"] = rec.get("proof", "")
     if place_of(rec) == "done":
         rec["closed"], rec["proof"] = "", ""
         write_record(rec, "open")
@@ -969,6 +1024,14 @@ def cmd_summary(a):
                 name_of(r), r.get("type"), r.get("seen"), r.get("last"), r.get("problem")))
             if r.get("text"):
                 print("    text: %s" % r["text"])
+    if a.skill == RULES:  # the misses fixed: one that happens again is counted on its entry (seen)
+        fixed = [r for r in recs if not broken(r) and closed_as(r) == "fixed" and id(r) not in gone]
+        for r in sorted(fixed, key=lambda r: (r.get("closed", ""), name_of(r)), reverse=True):
+            print("  %s | fixed %s | %s | seen %s | %s" % (
+                name_of(r), (r["closed"].split(" ", 1) + [""])[1][:10], r.get("type"), r.get("seen"), r.get("problem")))
+            if r.get("text"):
+                print("    text: %s" % r["text"])
+            print("    fix: %s" % r.get("proof", ""))
     if LOCK["write"]:
         write_indexes()
     print("STATE=SUMMARY SKILLS=%d OPEN=%d DONE=%d" % (

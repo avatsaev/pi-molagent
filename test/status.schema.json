@@ -71,8 +71,8 @@
         "required": ["name", "field", "pack", "loaded", "state", "waiting_for"],
         "properties": {
           "name": { "type": "string" },
-          "field": { "type": "string" },
-          "pack": { "type": "string" },
+          "field": { "type": "string", "description": "the skill's field; \"\" for a skill of the user's in no pack (<agent folder>/skills/<name>, named by no pack.json)" },
+          "pack": { "type": "string", "description": "the skill's pack; \"\" for a skill of the user's in no pack" },
           "loaded": { "type": "boolean" },
           "state": { "enum": ["ready", "blocked"] },
           "waiting_for": { "type": "array", "items": { "type": "string" } },

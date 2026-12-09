@@ -197,9 +197,9 @@ export function renderDoctorReport(
 
   const leftOut = [...(probe.skillsError ? [probe.skillsError] : []), ...(probe.skillsProblems ?? [])];
   if (leftOut.length > 0) {
-    lines.push("## Skills left out");
+    lines.push("## Skill problems");
     lines.push("");
-    lines.push("pi does not load these; fix the SKILL.md each line names.");
+    lines.push("Each line names its file and what to do.");
     for (const m of leftOut) lines.push(`- ${m}`);
     lines.push("");
   }

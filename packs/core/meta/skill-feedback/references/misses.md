@@ -14,7 +14,7 @@ A miss: the AI did or proposed something the user had to correct. It shows as a 
    | a right line that was not followed | its skill, else `rules` | `ignored` |
    | no text covers it | `rules` | `missing` |
 
-3. Look for the same miss with `summary <name>` (step 3). Listed: count it with `seen <id>` (step 4); from the second time (`SEEN=2` or more) offer the fix, rules-standard for `rules`, skill-standard for a skill.
+3. Look for the same miss with `summary <name>` (step 3). Listed: count it with `seen <id>` (step 4); a miss listed as fixed has come back, and `seen` opens it again with its earlier fix. `STATE=DUPLICATE` from `add` (step 4) names the entry to count. From the second time (`SEEN=2` or more) offer the fix, rules-standard for `rules`, skill-standard for a skill.
 4. Not listed: log it. `<type>` is `wrong`, `unclear`, `missing` or `ignored`; `--text` is left out for `missing`. A line of a skill: the same command with the skill's name in place of `rules`.
 
    ```bash

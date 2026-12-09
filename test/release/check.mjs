@@ -1,11 +1,12 @@
-// The checks of releases 2.0.0 to 3.1.0: A240 onward. Run from test/acceptance.mjs with its check and assert.
+// The checks of releases 2.0.0 to 3.1.1: A240 onward. Run from test/acceptance.mjs with its check and assert.
 // An agent folder with an earlier package's traces and no state.json is an update; links in agents/; the doctor's
 // text on setting values; no time a job asks for by default; the version and the CHANGELOG heading; the problem log's
 // move and its locks; a relative $MOLAGENT_FEEDBACK_DIR; one rule on loose files; no site names outside the
 // recorded fixtures; the context's line for a program behind another; /molagent:test of a user's pack skill; init on
 // a site without SLURM; the context block as a system prompt section; the declared skills, the skill map and
 // molagent_skills; AGENTS.md's lines on the login node and the allocation; a skill of the user's in no pack, the note
-// after a typed answer and AGENTS.md's lines of 3.1.0. Every case works in folders of its own under a temporary folder.
+// after a typed answer and AGENTS.md's lines of 3.1.0; the lines of the user's skills and packs, and status.json of a
+// skill in no pack. Every case works in folders of its own under a temporary folder.
 import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync,
          statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -169,13 +170,13 @@ export async function run({ check, assert, PKG, MIRROR, loadConfig }) {
     writeFileSync(UP.statePath(a), JSON.stringify(st));
     const up = UP.atSessionStart({ pkgRoot: PKG, agentDir: a, env: cleanEnv() });
     const shown = ["index.html", "docs.html"].map(f => (read(join(PKG, "site", f)).match(/>v(\d+\.\d+\.\d+)</g) ?? []));
-    check("A244", "the version is 3.1.0 in package.json, package-lock.json and the site's pages; the CHANGELOG's newest heading is [3.1.0] with its date; its entries keep their ids under the heading [Unreleased], and an update shows the entries not seen yet", () => {
-      assert(pj.version === "3.1.0" && lock.version === "3.1.0" && lock.packages[""].version === "3.1.0", `package.json ${pj.version}, lock ${lock.version}`);
-      assert(/^## \[3\.1\.0\] - \d{4}-\d{2}-\d{2}$/.test(heads[0]) && heads[1] === "## [3.0.0] - 2026-12-09" && !changelog.includes("[Unreleased]"), `headings: ${heads.slice(0, 2).join(" | ")}`);
-      assert(shown.every(s => s.length && s.every(x => x === ">v3.1.0<")), `site: ${JSON.stringify(shown)}`);
+    check("A244", "the version is 3.1.1 in package.json, package-lock.json and the site's pages; the CHANGELOG's newest heading is [3.1.1] with its date, above [3.1.0] of 2026-12-09; its entries keep their ids under the heading [Unreleased], and an update shows the entries not seen yet", () => {
+      assert(pj.version === "3.1.1" && lock.version === "3.1.1" && lock.packages[""].version === "3.1.1", `package.json ${pj.version}, lock ${lock.version}`);
+      assert(/^## \[3\.1\.1\] - \d{4}-\d{2}-\d{2}$/.test(heads[0]) && heads[1] === "## [3.1.0] - 2026-12-09" && !changelog.includes("[Unreleased]"), `headings: ${heads.slice(0, 2).join(" | ")}`);
+      assert(shown.every(s => s.length && s.every(x => x === ">v3.1.1<")), `site: ${JSON.stringify(shown)}`);
       assert(JSON.stringify(asUnreleased.map(e => e.id)) === JSON.stringify(entries.map(e => e.id)), "an id changed with the heading");
       assert(up.kind === "update" && up.text.includes("What is new in molagent (1 entry") && up.text.includes(entries[0].text.split("\n")[0]), `news: ${up.text}`);
-      return `3.1.0 in 4 places, ${heads[0]}; ${entries.length} entries keep their ids; 1 unseen entry shown`;
+      return `3.1.1 in 4 places, ${heads[0]}; ${entries.length} entries keep their ids; 1 unseen entry shown`;
     });
   }
 
@@ -831,6 +832,69 @@ export async function run({ check, assert, PKG, MIRROR, loadConfig }) {
         assert(h[k].length === 1 && c.length === 2 && c[0].text === first && c[1].type === "text" && c[1].text === NOTE(q), `${k}: ${JSON.stringify(h[k])}`);
       }
       return h.typed[0].content[1].text;
+    });
+  }
+
+  // ─── A266b-A266e (3.1.1): the lines of the user's skills and packs; status.json of a skill in no pack ───
+  {
+    const SV = await lib("skills_view.mjs"), ST = await lib("status.mjs");
+    const { checkStatusText } = await import(pathToFileURL(join(PKG, "test", "status_check.mjs")).href);
+    const skill = (dir, fm) => put(join(dir, "SKILL.md"), `---\n${fm}\n---\n\n# body\n`);
+    const pack = (a, text) => put(join(a, "molagent", "packs", "my-field", "my-pack", "pack.json"), text);
+
+    // a folder whose frontmatter name is another; one more that pi does not load (no description)
+    const A1 = ag("nm-declared"), MD1 = join(A1, "skills", "zz-folder", "SKILL.md"), MD0 = join(A1, "skills", "zz-nodesc", "SKILL.md");
+    skill(join(A1, "skills", "zz-folder"), "name: zz-declared\ndescription: Named otherwise. Use when testing.");
+    skill(join(A1, "skills", "zz-nodesc"), "name: zz-other-name");
+    const s1 = SV.scanSkills(PKG, A1);
+    check("A266b", "a folder of <agent>/skills whose frontmatter name is another: its line says that pi loads it under that name, that molagent links a skill under its folder name only (no $MOLAGENT_SKILLS path, no log), and to make the two names the same; it is not listed; one that pi does not load keeps its line", () => {
+      const LINE = `${MD1}: pi loads it as the skill "zz-declared", its frontmatter name; molagent links a skill under its folder name "zz-folder" only, so it has no $MOLAGENT_SKILLS path and no log; make the two names the same`;
+      const got = s1.problems.filter(p => p.startsWith(MD1));
+      assert(got.length === 1 && got[0] === LINE, `the line: ${got.join(" | ")}`);
+      assert(!s1.skills.some(s => ["zz-folder", "zz-declared", "zz-nodesc", "zz-other-name"].includes(s.name)), `listed: ${s1.skills.filter(s => s.name.startsWith("zz-")).map(s => s.name)}`);
+      const got0 = s1.problems.filter(p => p.startsWith(MD0));
+      assert(got0.join(" | ") === `${MD0}: its frontmatter name is not the folder name "zz-nodesc"; left out`, `no description: ${got0.join(" | ")}`);
+      return got[0].slice(MD1.length + 2);
+    });
+
+    // a pack.json that does not parse, with a skill folder it would name
+    const A2 = ag("nm-broken-pack"), PJ2 = pack(A2, "{ not json\n");
+    skill(join(A2, "skills", "zz-alpha"), "name: zz-alpha\ndescription: A skill of the broken pack. Use when testing.");
+    const s2 = SV.scanSkills(PKG, A2);
+    check("A266c", "a pack.json that does not parse: one line names the file and the parse error and says that the skill folders it names count as in no pack; its skill is listed in no pack", () => {
+      const got = s2.problems.filter(p => p.includes(PJ2));
+      assert(got.length === 1 && got[0].startsWith(`${PJ2}: does not parse (`) && got[0].endsWith("); the skill folders it names count as in no pack"), `the line: ${got.join(" | ")}`);
+      const al = s2.skills.find(s => s.name === "zz-alpha");
+      assert(al && al.field === null && al.pack === null && !("user_pack" in al), `zz-alpha: ${JSON.stringify(al)}`);
+      return got[0].slice(PJ2.length + 2);
+    });
+
+    // a pack.json that names rules, and a skill of that pack
+    const A3 = ag("nm-pack-r"), PJ3 = pack(A3, JSON.stringify({ pack: 1, field: "my-field", name: "my-pack", skills: ["rules", "zz-packed"] }) + "\n");
+    skill(join(A3, "skills", "rules"), "name: rules\ndescription: A skill named rules. Use when testing.");
+    skill(join(A3, "skills", "zz-packed"), "name: zz-packed\ndescription: A skill of a pack. Use when testing.");
+    const s3 = SV.scanSkills(PKG, A3);
+    check("A266d", "a pack.json that names rules: one line, with the words for a folder named rules, and rules is left out; the pack's other skill stays in the pack", () => {
+      const got = s3.problems.filter(p => p.includes(PJ3) || p.includes(join(A3, "skills", "rules")));
+      assert(got.join(" | ") === `${PJ3} names rules: rules is the name of the problem log's entries of the rules, which no skill takes; left out`, `the lines: ${got.join(" | ")}`);
+      assert(!s3.skills.some(s => s.name === "rules"), "rules is listed");
+      assert(s3.skills.find(s => s.name === "zz-packed")?.user_pack === "my-field/my-pack", `zz-packed: ${JSON.stringify(s3.skills.find(s => s.name === "zz-packed"))}`);
+      return got[0].slice(PJ3.length + 1);
+    });
+
+    // status.json of an agent folder with a skill in no pack
+    const A8 = ag("nm-status");
+    skill(join(A8, "skills", "zz-loose"), "name: zz-loose\ndescription: A skill in no pack. Use when testing.");
+    const sk8 = SV.scanSkills(PKG, A8).skills;
+    const st8 = ST.buildStatus({ pkgRoot: PKG, tools: [], skills: sk8, loaded: ST.loadedByWork(PKG, sk8, null) });
+    check("A266e", "status.json of an agent folder with a skill in no pack: that skill has field and pack \"\", and the file is valid against test/status.schema.json; scanSkills keeps null; the package's skills keep their field and pack", () => {
+      const e = st8.skills.find(s => s.name === "zz-loose"), lo = sk8.find(s => s.name === "zz-loose");
+      assert(e && e.field === "" && e.pack === "", `status: ${JSON.stringify(e)}`);
+      const probs = checkStatusText(JSON.stringify(st8));
+      assert(!probs.length, `invalid: ${probs.slice(0, 3).join(" | ")}`);
+      assert(lo && lo.field === null && lo.pack === null, `scanSkills: ${JSON.stringify(lo)}`);
+      assert(st8.skills.length === sk8.length && st8.skills.filter(s => s.name !== "zz-loose").every(s => s.field && s.pack), "a skill of the package has no field or pack");
+      return `zz-loose: field "", pack ""; ${st8.skills.length} skills, valid`;
     });
   }
 

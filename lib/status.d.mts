@@ -21,7 +21,7 @@ export interface StatusFile {
     fix: { config: string | null; guide: string };
     kind: string; note: string; version_checked: string | null;
   }>;
-  skills: Array<{ name: string; field: string | null; pack: string | null; loaded: boolean; state: "ready" | "blocked"; waiting_for: string[] }>;
+  skills: Array<{ name: string; field: string; pack: string; loaded: boolean; state: "ready" | "blocked"; waiting_for: string[] }>;
 }
 export const STATES: string[];
 export const BLOCKING: Set<string>;
