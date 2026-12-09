@@ -12,7 +12,7 @@ Sends a LAMMPS request to the skill of the pack that does it, tells whether LAMM
 | input | from | default |
 |---|---|---|
 | the user's request | user | — |
-| the session's readiness lines: `SKILLS ready (…)` and `NOT ready …` | run | — |
+| the session's readiness lines: the `SKILLS` part and `NOT ready …` | run | — |
 | LAMMPS: `binaries.lammps`, `binaries.lammps_module`, `binaries.lammps_fallback` | config | — |
 | the input deck, data file, `log.lammps` and job output of a hand-made or crashed run | file | — |
 
@@ -29,7 +29,7 @@ Sends a LAMMPS request to the skill of the pack that does it, tells whether LAMM
    | several of these in a row, with the skills of other packs (a polymer in a solvent box) | `references/workflows.md` |
 
 2. Tell whether LAMMPS is set up, from the readiness lines of the session:
-   - lammps-run in `SKILLS ready`: LAMMPS was found.
+   - lammps-run not under `NOT ready`: LAMMPS was found.
    - `lammps-run: missing lammps` under `NOT ready`: LAMMPS was found neither in molagent.json nor on PATH. Tell the user, name the config keys and the routes of `$MOLAGENT_PKG_ROOT/tools/lammps.md` (sections Find, Install and Config), and wait for the answer. molagent installs nothing; an install needs the user's own yes.
 
    `/molagent:doctor` shows the same, with the path found. To see that LAMMPS starts, run the `check:` line of that file, `{exe} -h | grep -m1 Simulator`, with `{exe}` replaced by `binaries.lammps` after the module of `binaries.lammps_module` is loaded. It runs where that module loads: on this machine, or, when the module system exists only on the compute nodes, as a short batch job after the user's yes.
@@ -42,7 +42,7 @@ Sends a LAMMPS request to the skill of the pack that does it, tells whether LAMM
 
 | printed | next action |
 |---|---|
-| `SKILLS ready (…)` with lammps-run in it | LAMMPS was found; step 1 |
+| lammps-run not under `NOT ready` | LAMMPS was found; step 1 |
 | `lammps-run: missing lammps` under `NOT ready` | step 2: the keys and the guide of `tools/lammps.md`; wait for the user |
 | `Large-scale Atomic/Molecular Massively Parallel Simulator - <release>` (step 2) | LAMMPS starts; read the documentation of that release |
 | `command not found` or `error while loading shared libraries` (step 2) | the usual failures of the Check section of `tools/lammps.md`; tell the user and wait |

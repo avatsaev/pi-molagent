@@ -1,5 +1,26 @@
 # Changelog
 
+## [2.1.0] - 2026-12-08
+
+### Added
+
+- **A skill map in place of the list of every skill.** Each chat starts with a map of the skills in at most
+  `skill_map.budget` characters (8,000 by default): the loaded skills by program, a name and one line each; with
+  more skills the lines shorten, then names only, then a count per program. With the shipped skills a chat starts
+  at about half its size. `skill_map.on: false` gives pi's own list back.
+- **The tool `molagent_skills`.** pi finds a skill by a query, a program or a field among every skill that is on,
+  also one the map does not name.
+
+### Changed
+
+- **pi's settings list every shipped skill.** `package.json` declares `packs/`, so `pi config` and the app's
+  settings show each skill and switch it off or on.
+- **A skill that is not loaded can still be found.** The map gives the skills of a kind of work your profile leaves
+  out as a count per program; `molagent_skills` finds one when a request needs it, and `/skill:<name>` opens it.
+- **pi knows both versions of a skill you made your own.** The map names `<name>` once, with your version's line and
+  path; `/skill:<name>` opens the shipped text. An own version that keeps the shipped name gets pi's name-collision
+  notice at the start, and pi uses yours.
+
 ## [2.0.7] - 2026-12-07
 
 ### Changed

@@ -261,7 +261,7 @@ const RulesSchema = Type.Object(
 // The skill map of the molagent section (extension/skillmap.ts, lib/skill_map.mjs)
 const SkillMapSchema = Type.Object(
   {
-    on: Type.Optional(Type.Boolean({ default: true, description: "true: each chat starts with a short map of the skills, by program, and pi finds the others with the tool molagent_skills; false: pi lists every skill with its full description, as before 2.1.0" })),
+    on: Type.Optional(Type.Boolean({ default: true, description: "true: each chat starts with a short map of the skills, by program, and pi finds the others with the tool molagent_skills; false: pi lists every skill that is on, with its full description" })),
     budget: Type.Optional(Type.Number({ default: 8000, minimum: 1000, description: "The most characters the skill map takes at the start of a chat (4 characters are about 1 token); with more skills than fit, their lines get shorter, then only names, then only programs" })),
   },
   { additionalProperties: false },

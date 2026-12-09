@@ -105,7 +105,7 @@ The skill map: what each chat starts with in place of pi's list of every skill.
 
 | Key | Default | Meaning |
 |-----|---------|---------|
-| `on` | `true` | `true`: the map, and the tool `molagent_skills` for the skills it does not name. `false`: pi's own list, every skill with its full description |
+| `on` | `true` | `true`: the map, and the tool `molagent_skills` for the skills it does not name. `false`: pi's own list: every skill that is on with its full description, also the ones your profile leaves out and the shipped text of a skill you made your own |
 | `budget` | `8000` | the most characters the map takes (4 characters are about 1 token); at least 1000 |
 
 The map names each loaded skill with one line, by field and program. With more skills than the budget holds, the

@@ -2118,9 +2118,9 @@ const initVia = (args, answers, probe, file) => async (c, x) => {
     const ctxt = String(r.proj.context);
     const line = /SKILLS ready \(\d+\): (.*)/.exec(ctxt)?.[1] ?? "";
     assert(line.split(", ").sort().join() === "s-build,s-core,s-ff,s-md", `ready line: ${line}`);
-    assert(/not loaded, by the user's choice: the skills for Quantum chemistry \(molecules and solids\) — \/molagent:onboarding adds them\./.test(ctxt), "no not-loaded line");
+    assert(/outside the user's work profile: the skills for Quantum chemistry \(molecules and solids\) — \/molagent:onboarding adds them\./.test(ctxt), "no not-loaded line");
     const all = /SKILLS ready \(\d+\): (.*)/.exec(String(r.md.context))?.[1] ?? "";
-    assert(all.split(", ").length === 5 && !/not loaded, by the user's choice/.test(String(r.md.context)), `no profile: ${all}`);
+    assert(all.split(", ").length === 5 && !/outside the user's work profile/.test(String(r.md.context)), `no profile: ${all}`);
     return "notice once with no profile, none with one; context: 4 loaded skills + one not-loaded line; no profile: 5, no line";
   });
   rmSync(pkg, { recursive: true, force: true }); rmSync(T, { recursive: true, force: true });
@@ -2147,7 +2147,7 @@ const initVia = (args, answers, probe, file) => async (c, x) => {
     assert(valid.warnings.length === 0, `a valid profile warns: ${valid.warnings}`);
     assert(invalid.warnings.some(w => /profile\.color/.test(w)) && invalid.warnings.some(w => /sharing\.telemetry/.test(w)), `unknown keys not named: ${invalid.warnings}`);
     const n = block.split("\n").length;
-    assert(n <= LINE_BUDGET && /not loaded, by the user's choice/.test(block) && !/gaussian-/.test(block.slice(block.indexOf("SKILLS ready"))), `context: ${n} lines`);
+    assert(n <= LINE_BUDGET && /outside the user's work profile/.test(block) && !/gaussian-/.test(block.slice(block.indexOf("SKILLS ready"))), `context: ${n} lines`);
     return `doctor: work, date, 4 fields, ${loaded.length} of ${ALL.length}, not loaded; no profile: every skill; schema: valid file clean, unknown keys named; context ${n}/${LINE_BUDGET} lines, no gaussian skill`;
   });
   rmSync(T, { recursive: true, force: true });

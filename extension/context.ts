@@ -220,7 +220,7 @@ function skillBlock(probe: EnvironmentProbe | null, skillsView: string | null, p
   }
 
   if (loading?.notLoaded.length && !loading.map) {
-    out.push(`  not loaded, by the user's choice: the skills for ${loading.notLoaded.join(", ")} — /molagent:onboarding adds them.`);
+    out.push(`  outside the user's work profile: the skills for ${loading.notLoaded.join(", ")} — /molagent:onboarding adds them.`);
   }
   if (blocked.length) {
     out.push("  NOT ready — do not invoke these; report the missing key and ask the user; a value the user gives is set only with the tool molagent_config_write, after the user's yes in its dialog:");

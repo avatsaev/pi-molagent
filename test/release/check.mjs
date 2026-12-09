@@ -173,13 +173,13 @@ export async function run({ check, assert, PKG, MIRROR, loadConfig }) {
     writeFileSync(UP.statePath(a), JSON.stringify(st));
     const up = UP.atSessionStart({ pkgRoot: PKG, agentDir: a, env: cleanEnv() });
     const shown = ["index.html", "docs.html"].map(f => (read(join(PKG, "site", f)).match(/>v(\d+\.\d+\.\d+)</g) ?? []));
-    check("A244", "the version is 2.0.7 in package.json, package-lock.json and the site's pages; the CHANGELOG's newest heading is [2.0.7] with its date; its entries keep their ids under the heading [Unreleased], and an update shows the entries not seen yet", () => {
-      assert(pj.version === "2.0.7" && lock.version === "2.0.7" && lock.packages[""].version === "2.0.7", `package.json ${pj.version}, lock ${lock.version}`);
-      assert(heads[0] === "## [2.0.7] - 2026-12-07" && !changelog.includes("[Unreleased]"), `heading: ${heads[0]}`);
-      assert(shown.every(s => s.length && s.every(x => x === ">v2.0.7<")), `site: ${JSON.stringify(shown)}`);
+    check("A244", "the version is 2.1.0 in package.json, package-lock.json and the site's pages; the CHANGELOG's newest heading is [2.1.0] with its date; its entries keep their ids under the heading [Unreleased], and an update shows the entries not seen yet", () => {
+      assert(pj.version === "2.1.0" && lock.version === "2.1.0" && lock.packages[""].version === "2.1.0", `package.json ${pj.version}, lock ${lock.version}`);
+      assert(heads[0] === "## [2.1.0] - 2026-12-08" && !changelog.includes("[Unreleased]"), `heading: ${heads[0]}`);
+      assert(shown.every(s => s.length && s.every(x => x === ">v2.1.0<")), `site: ${JSON.stringify(shown)}`);
       assert(JSON.stringify(asUnreleased.map(e => e.id)) === JSON.stringify(entries.map(e => e.id)), "an id changed with the heading");
       assert(up.kind === "update" && up.text.includes("What is new in molagent (1 entry") && up.text.includes(entries[0].text.split("\n")[0]), `news: ${up.text}`);
-      return `2.0.7 in 4 places; ${entries.length} entries keep their ids; 1 unseen entry shown`;
+      return `2.1.0 in 4 places; ${entries.length} entries keep their ids; 1 unseen entry shown`;
     });
   }
 
@@ -737,6 +737,12 @@ export async function run({ check, assert, PKG, MIRROR, loadConfig }) {
       const big = text(SM.renderMap(many, { budget: 400000 }));
       const inProfile = many.filter(e => e.listed).length;
       assert((big.match(/^  prog\d+-task-\d+ — /gm) ?? []).length === inProfile && /^outside the user's work profile/m.test(big), `1,000 skills with room: the profile's ${inProfile} are not all named`);
+      // names alone: a skill at a place of its own keeps the place
+      const apart = { field: null, pack: null, listed: true, ready: true, missing: [] };
+      const tm = text(SM.renderMap([...many, { ...apart, name: "vasp", description: "Run VASP relaxations.", path: "/agent/skills/vasp/SKILL.md" },
+                                    { ...apart, name: "loose", description: "A skill that is one file.", path: "/else/loose.md" }], { budget: 8000 }));
+      assert(tm.length <= 8000 && /^  prog\d+-task-\d+,/m.test(tm) && /^in no pack \(2\):\n  loose — \/else\/loose\.md\n  vasp — \/agent\/skills\/vasp\/SKILL\.md$/m.test(tm),
+             `names alone, a place of its own: ${tm.slice(-300)}`);
       const t0 = process.hrtime.bigint();
       SM.renderMap(many, { budget: 8000 });
       const ms = Number(process.hrtime.bigint() - t0) / 1e6;
@@ -764,6 +770,9 @@ export async function run({ check, assert, PKG, MIRROR, loadConfig }) {
       assert(g.total === 15 && g.results.length === 10 && g.results.every(e => e.pack === "gaussian") && ff.total === 3 && none.total === 0 && none.programs.length === 6,
              `program ${g.total}/${g.results.length}, field ${ff.total}, nothing asked ${none.total}, programs ${none.programs.length}`);
       assert(tdd.results[0]?.name.startsWith("gaussian-tddft"), `td-dft: ${tdd.results.map(e => e.name)}`);
+      const printed = SM.search(idx, { program: "quantum-chemistry / gaussian (15)" });
+      assert(printed.total === 15 && printed.results.every(e => e.pack === "gaussian") && SM.search(idx, { program: "force-fields / gaussian" }).total === 0,
+             `a program as the map prints it: ${printed.total}`);
       const out = SM.renderSearch(g, { program: "gaussian" }, 32);
       assert(/^15 skills fit program gaussian; the first 10:\n- gaussian — /.test(out) && out.includes(`ready · quantum-chemistry / gaussian · ${view}/gaussian/SKILL.md`), out.slice(0, 300));
       const big = SM.buildIndex(many);
