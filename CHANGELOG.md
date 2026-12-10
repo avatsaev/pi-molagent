@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [3.3.0] - 2026-12-10
 
 ### Changed
 
@@ -11,6 +11,13 @@
 - **`plot-standards` shows each figure it builds.** Each build or restyle ends with the `show_figure` tool for the
   figures you asked about (`path`, `script`, `data`, `title`, `caption`); where the tool does not exist (plain Pi) the
   step is skipped.
+- **Every session names the Python for plots and sends figures through `plot-standards`.** The block each chat
+  starts with has a PLOTS part: a plot the model makes goes through `plot-standards` unless you ask otherwise, and
+  the Python it uses is the one the doctor found, with where it came from. A model no longer probes interpreters or
+  offers a conda install when Pi-Studio's Python is there.
+- **The plots of `gaussian-scan-analysis`, `gaussian-tddft-analysis`, `gaussian-ir-raman` and
+  `dihedral-fit-pipeline` run on that Python and are shown in the chat** with `show_figure` where Pi-Studio provides
+  it; elsewhere the answer names each PNG's path.
 
 ## [3.2.2] - 2026-12-10
 

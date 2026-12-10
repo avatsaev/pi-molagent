@@ -158,9 +158,9 @@ try {
   check("plot-standards-4", "step 10 ends every build with show_figure, path, script and data of the figure folder, and is skipped where the tool is absent", () => {
     const t = readFileSync(join(SK, "SKILL.md"), "utf8");
     const step = t.slice(t.indexOf("\n10. Show:"), t.indexOf("\n## Results"));
-    for (const k of ["`show_figure`", "`path`", "`script`", "`data`", "`title`", "`caption`", "`look`"]) assert(step.includes(k), `step 10 does not name ${k}`);
+    for (const k of ["`show_figure`", "`path`", "`script`", "`data`", "`title`", "`caption`", "`look: false`"]) assert(step.includes(k), `step 10 does not name ${k}`);
     assert(step.includes("<name>.py") && step.includes("data.csv") && step.includes("<name>.png"), "step 10 does not name the figure folder's files");
-    assert(/skip this step/.test(step) && /only the ones the request named/.test(step), "step 10 has no skip or no only-the-asked-ones rule");
+    assert(/Without the tool `show_figure`: name each PNG's absolute path/.test(step) && /the ones the request named/.test(step), "step 10 has no rule without the tool or no only-the-asked-ones rule");
   });
 } finally {
   rmSync(tmp, { recursive: true, force: true });

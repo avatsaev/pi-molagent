@@ -248,6 +248,28 @@ function skillBlock(probe: EnvironmentProbe | null, skillsView: string | null, p
 }
 
 /**
+ * Part D — plots: every figure goes through plot-standards, on the Python the probe resolved (binaries.python, else
+ * $PI_STUDIO_PYTHON, else python3; tools/python.md), so a model never probes interpreters or installs one itself.
+ * Rendered only when plot-standards loads.
+ */
+function plotsBlock(probe: EnvironmentProbe | null, loading: Loading | null): string[] {
+  if (!probe?.skills.some(s => s.skill === "plot-standards") || (loading?.loaded && !loading.loaded.includes("plot-standards"))) return [];
+  const tool = new Map(probe.tools.map(t => [t.id, t] as [string, any]));
+  const py = tool.get("python");
+  const from = py?.source === "PI_STUDIO_PYTHON" ? "the Pi-Studio daemon's managed Python" : py?.source;
+  const lacking = ["numpy", "pandas", "matplotlib"].filter(id => tool.get(id)?.state !== "found");
+  const python = py?.state === "found" && py.path
+    ? `${py.path} (${from})${lacking.length ? `, missing ${lacking.join(", ")}: ask the user which Python to use, install nothing` : ""}`
+    : "NOT FOUND — ask the user which Python to use, install nothing; /molagent:doctor";
+  return [
+    "PLOTS — a plot or figure you make goes through the skill plot-standards (figures_standard/<name>/, one plot per",
+    "  PNG, rebuilt by rebuild_all.py), also a quick one, unless the user says \"do not use the standard layout\";",
+    "  the PNGs an analysis skill writes itself (--plot) stay as they are.",
+    `  python for plots and analysis scripts: ${python}`,
+  ];
+}
+
+/**
  * Assemble the full block. `probe` may be null when the environment has not
  * been probed yet; the block still renders, saying so.
  */
@@ -284,6 +306,8 @@ export function buildContextBlock(
 
   lines.push("");
   lines.push(...skillBlock(probe, skillsView, pkgRoot, loading));
+  const plots = plotsBlock(probe, loading);
+  if (plots.length) lines.push("", ...plots);
 
   // The entry skills of the programs (they name the skills of their pack and hold the program's knowledge), when loaded and ready.
   const entry = ["lammps", "gaussian"].filter(n => probe?.skills.some(s => s.skill === n && s.status === "ready") &&

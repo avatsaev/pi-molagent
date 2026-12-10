@@ -18,6 +18,7 @@ Writes `<prefix>_ir_sticks.dat`, `<prefix>_ir_spectrum.dat` and `<prefix>_ir_sum
 | the peak width (HWHM or FWHM, cm^-1), the line shape, the grid | user | HWHM 4.0, gaussian, 0 to 4000 step 1 |
 | the activity table and its thresholds; a PNG | user | none; 1.0 km/mol, 1.0 A^4/amu; none |
 | the scaling database | default | `$GAUSSIAN_SCALING_DB`, else `data/vibrational_scaling.txt` of this skill |
+| `<python>`: the Python that runs the script, with matplotlib for `--plot` | config | what `"$MOLAGENT_PKG_ROOT/lib/resolve_binary.sh" python` prints: `binaries.python`, else `$PI_STUDIO_PYTHON`, else `python3` |
 
 ## Steps
 
@@ -28,14 +29,14 @@ Writes `<prefix>_ir_sticks.dat`, `<prefix>_ir_spectrum.dat` and `<prefix>_ir_sum
 5. Run once, in the folder where the files go (or `--output-prefix <path>/<name>`):
 
    ```bash
-   python3 $MOLAGENT_SKILLS/gaussian-ir-raman/scripts/ir_spectrum.py <log> <flags of steps 3-4>
+   <python> $MOLAGENT_SKILLS/gaussian-ir-raman/scripts/ir_spectrum.py <log> <flags of steps 3-4>
    ```
 
    Check `Gaussian IR spectrum files written` and the files under `Saved files:`; with `--write-activity-table`, `grep "^# IR active threshold" <prefix>_ir_raman_activity.txt` shows the threshold asked for.
 6. With `--use-scaling-factor`, by the `Scale factor :` line: a factor with `(<database file>: <source>)` → step 7. `scaling database not found (<path>)` or `scaling database has no entries (<path>)` → tell the user; step 5 with `--scaling-db <the file the user names>`, else `--scaling-db $MOLAGENT_SKILLS/gaussian-ir-raman/data/vibrational_scaling.txt`. `method/basis not detected from route` → ask "No method/basis could be read from the log route. Give an explicit scale factor, or proceed unscaled?" and wait; `no exact scaling-factor match for <method>/<basis>` (the lookup is exact, `references/spectrum.md`) → ask "The scaling database has no factor for <method>/<basis>. Give an explicit scale factor, or proceed unscaled?" and wait. A number → step 5 with `--scale-factor <number>` in place of `--use-scaling-factor`; unscaled → step 7.
 7. `Imaginary    :` above 0: the geometry is not a minimum; the imaginary modes are in the sticks and the table, not in the spectrum; offer gaussian-fix-imag and a new frequency job before the spectrum is used. `--include-imaginary` only when the user asks for it.
 8. An `Overflow     :` line: Gaussian printed those Raman activities as `************` (above 9999999.9999 A^4/amu, too wide for its field); tell the user their values are not in the log and the files show `************`.
-9. With `--plot`: `- IR plot: <prefix>_ir_spectrum.png` under `Saved files:` → the figure; no such line → matplotlib does not import in this Python: tell the user no PNG was made and `<prefix>_ir_spectrum.dat` (`wavenumber_cm-1`, `broadened_IR_intensity`) plots with any tool.
+9. With `--plot`: `- IR plot: <prefix>_ir_spectrum.png` under `Saved files:` → the figure: show it: when the tool `show_figure` is among your tools, call it once per PNG (`path` the PNG, `script` this skill's script, `data` the table it plots, a short `title`, a plain-text `caption`; `look: false` after the first); without it, give each PNG's absolute path. no such line → matplotlib does not import in this Python: tell the user no PNG was made and `<prefix>_ir_spectrum.dat` (`wavenumber_cm-1`, `broadened_IR_intensity`) plots with any tool.
 10. Report in one message: the log; `Method/basis`; the scale factor and its source as printed; line shape, HWHM, grid; modes parsed, imaginary modes; Raman available or not; the thresholds; every file under `Saved files:`. Say that the broadened spectrum is a reconstruction from the sticks, the frequencies harmonic (unless the job was anharmonic), and the activities set by thresholds, not by symmetry.
 
 ## Results

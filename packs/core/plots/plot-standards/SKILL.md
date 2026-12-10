@@ -51,8 +51,6 @@ Builds `figures_standard/<plot_name>/` (`<plot_name>.py`, `data.csv`, `info.txt`
    | change font/size/color/limits/ticks/margin on an existing plot | 6 |
    | refresh plots because the source data changed | 7 |
    | rename category labels (short names, canonical order, color keys) | 8 |
-
-   Every row ends with step 10 for the figures the user asked about.
 4. Bootstrap. 4.1 Create the skeleton; check `test -d figures_standard/_templates && test -d figures_standard/all_plots`:
 
    ```bash
@@ -98,18 +96,7 @@ Builds `figures_standard/<plot_name>/` (`<plot_name>.py`, `data.csv`, `info.txt`
    grep -n "<old_name>" figures_standard/rebuild_all.py figures_standard/_templates/*.py
    ```
 9. Provenance: each subfolder carries `info.txt` in the form of `references/rebuild_all.md`. Check: `test -s figures_standard/<name>/info.txt`, the `Data source:` line holds an absolute path that exists, and `grep -nE '^(Project|Description): *(<|$)' figures_standard/<name>/info.txt` prints nothing.
-10. Show: each build, add, tweak, rebuild or rename ends here, for the figures the user asked about and no others: after `rebuild_all.py` (step 4.4 or 7), only the ones the request named, never every figure of the folder. If the tool `show_figure` is not among your tools, skip this step and name each PNG's absolute path in your answer. Otherwise call `show_figure` once per figure, after its PNG and `info.txt` exist (step 9 passed), with absolute paths:
-
-    | parameter | value |
-    |---|---|
-    | `path` | `<project>/figures_standard/<name>/<name>.png` |
-    | `script` | `<project>/figures_standard/<name>/<name>.py` |
-    | `data` | `<project>/figures_standard/<name>/data.csv` |
-    | `title` | a short title, the plot's `TITLE` or what it shows |
-    | `caption` | one or two plain-text sentences: what is plotted and, after a tweak, what changed |
-    | `look` | omit for one figure; `false` when you show more than one in this reply (the tool lets you see at most three per reply) |
-
-    Show each figure once per reply; do not also embed its PNG as a Markdown image. A call that returns an error: read it, fix the path, call again; the figure files stay as they are. Check: every figure the user asked about was shown once, or its path named when the tool is absent.
+10. Show: each build, add, tweak, rebuild or rename ends here, for exactly the figures the user asked about (after `rebuild_all.py`, the ones the request named). Without the tool `show_figure`: name each PNG's absolute path in your answer. With it, once step 9 passed, one call per figure with absolute paths: `path` `<project>/figures_standard/<name>/<name>.png`, `script` its `<name>.py`, `data` its `data.csv`, `title` the plot's `TITLE` or what it shows, `caption` one or two plain-text sentences (after a tweak: what changed), `look: false` when this reply shows more than one. The tool alone shows the figure, once per reply. An error from it: fix the path, call again; the figure files stay as they are. Check: every figure the user asked about was shown once, or its path named.
 
 ## Results
 
@@ -122,7 +109,6 @@ Builds `figures_standard/<plot_name>/` (`<plot_name>.py`, `data.csv`, `info.txt`
 | `KeyError: 'MOLAGENT_EFFECTIVE_CONFIG'` (step 2), `RuntimeError: MOLAGENT_EFFECTIVE_CONFIG is not set.` | stop: tell the user the molagent extension is not loaded; load it and run `/molagent:doctor` |
 | `KeyError: '<name>'`, `FileNotFoundError: … _templates/<name>.py` from `rebuild_all.py` | the builder is not in `BUILDERS`: add `"<name>": build_<name>` there and an entry to `DESCRIPTIONS`; the template was never copied: copy and fill it (step 4.3), then `rebuild_all.py <name>` |
 | `SyntaxError` from `py_compile`, any other traceback of `rebuild_all.py` or a plot script | read it; fix `rebuild_all.py` or the plot script; compile again, rerun |
-| `show_figure` is not among your tools (step 10) | skip the step; give the absolute path of each PNG in the answer |
 | `1 figures_standard/<name>/data.csv` (step 4.5) | the slicing filter matched nothing, usually a renamed label left stale: step 8; ship no blank plot |
 | a PNG path from the `find` of step 7 | stale, its builder did not run: `rebuild_all.py <name>`, then the check again |
 | a line from the `grep -nE` of step 9 | `Project:` unfilled → set `PROJECT`; empty `Description:` → add `DESCRIPTIONS["<name>"]`; a bad path → fix `SRC`; then rerun that builder |
@@ -154,8 +140,7 @@ Builds `figures_standard/<plot_name>/` (`<plot_name>.py`, `data.csv`, `info.txt`
 | `figures_standard/_templates/<plot_name>.py` | the master copy of each plot script |
 | `figures_standard/all_plots/<plot_name>.png` | the gallery: COPIES of every rendered PNG |
 | `figures_standard/rebuild_all.py`, `README.md` | project-specific: raw data → per-plot `data.csv`; the generated index of all plots |
-| `figures_standard/rebuild_ml.py`, `rebuild_ml.sh` | only on the SLURM route (step 2) |
-| `figures_standard/tune_and_preview.ipynb` | only if the user asks for a Jupyter preview loop (step 6) |
+| `figures_standard/rebuild_ml.py`, `rebuild_ml.sh`; `figures_standard/tune_and_preview.ipynb` | only on the SLURM route (step 2); only if the user asks for a Jupyter preview loop (step 6) |
 
 ## Limits
 

@@ -299,6 +299,24 @@ check("A6", "no example ships one person's profile or one site's accounts; the e
     assert(/Never infer/.test(blockNone), "ask-don't-guess directive absent");
     return "RULE #0/#1/#2 full text + ask-don't-guess directive present";
   });
+
+  check("A8d", "the block sends plots through plot-standards and names the resolved Python and where it came from", () => {
+    const managed = "/opt/pi-studio/python/bin/python3";
+    const withTools = (states) => ({ ...noneProbe, tools: noneProbe.tools.map(t =>
+      t.id === "python" ? { ...t, state: "found", path: managed, source: "PI_STUDIO_PYTHON" }
+      : t.id in states ? { ...t, state: states[t.id] } : t) });
+    const ready = buildContextBlock(none.config, withTools({ numpy: "found", pandas: "found", matplotlib: "found" }),
+                                    PKG, none.sourceFile, none.userConfig);
+    assert(/PLOTS — a plot or figure you make goes through the skill plot-standards/.test(ready), "no PLOTS line");
+    assert(ready.includes(`python for plots and analysis scripts: ${managed} (the Pi-Studio daemon's managed Python)\n`),
+           "the resolved Python or its source is not named");
+    assert(ready.split("\n").length <= LINE_BUDGET, "the block with the PLOTS lines exceeds the budget");
+    const lacking = buildContextBlock(none.config, withTools({ numpy: "found", pandas: "found", matplotlib: "missing" }),
+                                      PKG, none.sourceFile, none.userConfig);
+    assert(lacking.includes(`${managed} (the Pi-Studio daemon's managed Python), missing matplotlib: ask the user which Python to use, install nothing`),
+           "a missing package is not named");
+    return "PLOTS names plot-standards, the managed Python and a missing package";
+  });
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
