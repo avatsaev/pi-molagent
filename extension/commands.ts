@@ -165,6 +165,7 @@ export function renderDoctorReport(
     }
     // one entry per key of a program a loaded skill waits for; a program reached through keys that must all be
     // set (tools/<id>.md need) asks for each, any other for one of them; a Python package for its Python
+    const managedPython = Boolean(process.env.PI_STUDIO_PYTHON);
     for (const p of programs) {
       const t = p.tool, help = KEY_HELP.get(t.fix.guide) ?? {};
       const all = Array.isArray((t as any).need);
@@ -172,7 +173,7 @@ export function renderDoctorReport(
       const guide = `\`${t.fix.guide}\`, section Find; installing follows its section Install, only after the user's yes`;
       if (!p.keys.length) {
         lines.push(`- [ ] **${t.id}** — ${head}`);
-        lines.push(`      *How to find it:* it comes with the Python of \`binaries.python\`: install it there, or set \`binaries.python\` to a Python that has it; ${guide}.`);
+        lines.push(`      *How to find it:* ${managedPython ? "Pi-Studio manages this Python: ask the user to open Settings → Extensions and use Try again on the Python row, or else " : ""}it comes with the Python of \`binaries.python\`: install it there, or set \`binaries.python\` to a Python that has it; ${guide}.`);
         continue;
       }
       const keys = p.unset.length ? p.unset : p.keys;

@@ -1,5 +1,17 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- **The Python of the skills follows the Pi-Studio daemon.** `binaries.python` still wins when you set it; else
+  `$PI_STUDIO_PYTHON`, the Python the daemon manages, when that file is executable; else `python3` on `PATH`. The
+  built-in default `binaries.python = "python3"` is gone, so an unset key means "not chosen". The doctor names
+  Settings → Extensions first for a missing Python when the variable is set.
+- **`plot-standards` shows each figure it builds.** Each build or restyle ends with the `show_figure` tool for the
+  figures you asked about (`path`, `script`, `data`, `title`, `caption`); where the tool does not exist (plain Pi) the
+  step is skipped.
+
 ## [3.2.2] - 2026-12-10
 
 ### Fixed

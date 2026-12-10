@@ -18,10 +18,11 @@ Every skill script is Python 3. Most need only the standard library; the Python 
 their own files (rdkit, numpy, pandas, matplotlib). `binaries.python` is the Python the batch jobs and the plotting
 steps start.
 
-1. Config: `binaries.python`, a command name looked up on PATH, or a path.
-2. PATH: `python3`, then `python`.
-3. Modules: a module whose name starts with `python`.
-4. Conda environments: `bin/python` of an environment.
+1. Config: `binaries.python`, a command name looked up on PATH, or a path. A value set here always wins.
+2. `$PI_STUDIO_PYTHON`, the Python the Pi-Studio daemon manages, when that file is executable.
+3. PATH: `python3`, then `python`.
+4. Modules: a module whose name starts with `python`.
+5. Conda environments: `bin/python` of an environment.
 
 Instead, the user can give the path of the Python to use, such as one of a conda environment that holds numpy,
 pandas and matplotlib.
