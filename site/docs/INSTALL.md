@@ -69,9 +69,9 @@ The agent folder is pi's own folder: `$PI_CODING_AGENT_DIR`, else `~/.pi/agent`.
 It asks what kinds of work you do (one at a time, then Done): Molecular dynamics, Quantum chemistry, Coarse-grained,
 Machine-learned potentials, Something else (you type a few words) or Everything. Then it asks whether these answers
 may be shared with the MolAgent team (No is the default; nothing is sent yet). It writes `profile` and `sharing` into
-your file, with a dated backup, and the session reloads. Only the skills of your work load, plus Core and "Building
-and analysing structures", which always load. Until you run it, every skill loads, and each session start reminds
-you of it.
+your file, with a dated backup, and the session reloads. Every skill stays loaded; the skill map at the start of
+each chat names the skills of your work, plus Core and "Building and analysing structures", which it always names.
+Until you run it, the map names every skill, and each session start reminds you of it.
 
 ### 2. Your machine: `/molagent:init`
 
@@ -82,7 +82,7 @@ Escape at any question to stop: nothing is written.
 |------|----------------|
 | 1 of 4, this machine | `lib/probe.py` reads the scheduler, your accounts and partitions, their qos and time limits, and the login node's limits |
 | 2 of 4, your job scripts | It asks where the job scripts that worked for you are: only the site folder; also a folder or a documentation link you type; or also a search of your home folder (at most 4 folders deep, the first 4 KB of each file, files up to 256 KB, hidden folders and the agent folder skipped; only files with `#SBATCH` or `#PBS` lines are read). It reads the account, partition, qos, time, module lines and how each program starts. It only reads. |
-| 3 of 4, the programs | The state of each program the loaded skills need (found, configured, unchecked, missing, broken), and the places found for it |
+| 3 of 4, the programs | The state of each program the skills of your profile need (found, configured, unchecked, missing, broken), and the places found for it |
 | the questions | Only what was not found or is a real choice (below); the program questions come after the check |
 | the check of the programs | On a SLURM login node, after your yes: one job of 1 core and 5 minutes at most on a compute node checks each program where your jobs run, and init waits up to 3 minutes for it. On a machine where the jobs run here, the same checks run here, without a question. |
 | 4 of 4, the changes | The values found, then what is added, changed and kept, each with its source; then "Write these changes to <file>?" |
@@ -109,7 +109,7 @@ one; otherwise none is written, and a job that names no qos gets the scheduler's
 | the hours a job asks for | neither your job scripts nor the partition give a time | `runner.slurm.request_walltime_h` |
 | the cores of runs on this machine | no scheduler, and your file's value is not a whole number of 1 or more | `runner.local.ntasks` |
 | the check job on a compute node | a SLURM login node, once the settings passed `sbatch --test-only`; "No" is first | nothing |
-| set the missing programs now or later | two or more programs the loaded skills need were not found; "Later" is first | nothing |
+| set the missing programs now or later | two or more programs the skills of your profile need were not found; "Later" is first | nothing |
 | each program | it was not found (when two or more were not found, only after "Now"), or it was found in two or more places | its keys in `tools/<id>.md` |
 
 The account, partition, qos, hours and cores questions start with the option "I don't know: decide for me". Its text
@@ -154,7 +154,7 @@ the facts of the machine. Init still asks the account and the partition there wh
 
 ### 3. Check: `/molagent:doctor`
 
-The report starts with what to do: each key still unset that the loaded skills need, with how to find its value, and
+The report starts with what to do: each key still unset that the skills of your profile need, with how to find its value, and
 each program a loaded skill waits for, with its config key and guide (`tools/<id>.md`). It also shows the skills left
 out, your own versions that pi does not load, the skills waiting and for what, the optional programs not found, your
 own packs, every value with the file it comes from, the work profile, the programs with their state, path or module

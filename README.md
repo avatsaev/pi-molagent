@@ -3,7 +3,7 @@
 **OPLS-AA / LAMMPS / Gaussian molecular simulation skills for the [pi coding agent](https://github.com/earendil-works/pi-mono).**
 
 molagent is a pi package: 32 skills and a pi extension. A skill is a folder with a `SKILL.md`, which tells the model
-how to do one task, and the scripts that do it. The extension loads the skills of your kind of work, sets up your
+how to do one task, and the scripts that do it. The extension names the skills of your kind of work to the model, sets up your
 machine with `/molagent:init`, puts the rules (`AGENTS.md`) and your site's settings into every session, and blocks
 edits inside the package folder. A rule of `AGENTS.md` you do not want is left out of your sessions by its
 opening words in `rules.off` of your `molagent.json`; the code guard stays on.
@@ -28,7 +28,7 @@ pi install git:github.com/avatsaev/pi-molagent        # SSH: pi install git:git@
 Then, inside pi:
 
 ```
-/molagent:onboarding     choose your kinds of work: only their skills load
+/molagent:onboarding     choose your kinds of work: the skill map of each chat names their skills
 /molagent:init           measure this machine, find your programs, write molagent.json after your yes
 /molagent:doctor         what is set, what is missing, and how to find it
 ```
@@ -39,13 +39,13 @@ Step by step: [`docs/INSTALL.md`](docs/INSTALL.md). Every setting: [`docs/CONFIG
 
 ## Skills
 
-The skills live in `packs/<field>/<pack>/<skill>/`. A field is a kind of work. Core and "Building and analysing
-structures" always load; the other fields load when your work profile names them (`/molagent:onboarding`). With no
-profile, every skill loads.
+The skills live in `packs/<field>/<pack>/<skill>/`. A field is a kind of work. Every skill is loaded in every
+session. Each chat starts with a skill map: the skills of Core and "Building and analysing structures", and of the
+fields your work profile names (`/molagent:onboarding`); with no profile, every skill.
 
-A loaded skill is in the skill map each chat starts with: its name and one line, by program, in a fixed number of
-characters however many skills there are (`skill_map` in `docs/CONFIG.md`). pi reads a skill's text when a request
-needs it. A skill that is not loaded is found with the tool `molagent_skills` when a request needs it, and
+The map gives a skill's name and one line, by program, in a fixed number of characters however many skills there are
+(`skill_map` in `docs/CONFIG.md`). pi reads a skill's text when a request needs it. A skill outside your profile is
+found with the tool `molagent_skills` when a request needs it, and
 `/skill:<name>` opens any skill. The skills are declared in `package.json`, so pi's settings list each one and switch
 it off or on (`pi config`, or the app's settings).
 
@@ -57,8 +57,8 @@ it off or on (`pi config`, or the app's settings).
 | Force fields | `forcefield-opls` (OPLS-AA through LigParGen and BOSS), `dft-charges-v2`, `dihedral-fit-pipeline` |
 | Quantum chemistry | `gaussian` (the entry skill) and 14 `gaussian-*` skills that write Gaussian inputs and read Gaussian logs: [`docs/QUANTUM.md`](docs/QUANTUM.md) |
 
-The work choice "Molecular dynamics" loads the fields Molecular dynamics and Force fields; "Quantum chemistry" loads
-Quantum chemistry (`catalog.json`). The choices "Coarse-grained" and "Machine-learned potentials" have no skills yet.
+The work choice "Molecular dynamics" puts the fields Molecular dynamics and Force fields into the map; "Quantum
+chemistry" puts Quantum chemistry (`catalog.json`). The choices "Coarse-grained" and "Machine-learned potentials" have no skills yet.
 
 ---
 
@@ -66,8 +66,8 @@ Quantum chemistry (`catalog.json`). The choices "Coarse-grained" and "Machine-le
 
 | Command | What it does |
 |---------|--------------|
-| `/molagent:onboarding` | Asks the kinds of work you do and writes `profile` into your file; the session reloads with their skills |
-| `/molagent:init` | Measures this machine, reads your job scripts, finds the programs the loaded skills need, asks only what it could not find, shows the changes and writes them after your yes, with a dated backup |
+| `/molagent:onboarding` | Asks the kinds of work you do and writes `profile` into your file; the session reloads with their skills in its skill map |
+| `/molagent:init` | Measures this machine, reads your job scripts, finds the programs the skills of your profile need, asks only what it could not find, shows the changes and writes them after your yes, with a dated backup |
 | `/molagent:init --project` | The same for this folder's `.pi/molagent.json`: only the answers that differ from your file |
 | `/molagent:doctor` | A checklist of what is missing, with how to find each value; then the programs, the skills and every value with its source |
 | `/molagent:config` | Every value in effect, with the file it comes from (`/molagent:config edit`: the files that are read) |

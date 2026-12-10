@@ -170,13 +170,13 @@ export async function run({ check, assert, PKG, MIRROR, loadConfig }) {
     writeFileSync(UP.statePath(a), JSON.stringify(st));
     const up = UP.atSessionStart({ pkgRoot: PKG, agentDir: a, env: cleanEnv() });
     const shown = ["index.html", "docs.html"].map(f => (read(join(PKG, "site", f)).match(/>v(\d+\.\d+\.\d+)</g) ?? []));
-    check("A244", "the version is 3.2.1 in package.json, package-lock.json and the site's pages; the CHANGELOG's newest heading is [3.2.1] with its date, above [3.2.0] of 2026-12-09; its entries keep their ids under the heading [Unreleased], and an update shows the entries not seen yet", () => {
-      assert(pj.version === "3.2.1" && lock.version === "3.2.1" && lock.packages[""].version === "3.2.1", `package.json ${pj.version}, lock ${lock.version}`);
-      assert(/^## \[3\.2\.1\] - \d{4}-\d{2}-\d{2}$/.test(heads[0]) && heads[1] === "## [3.2.0] - 2026-12-09" && !changelog.includes("[Unreleased]"), `headings: ${heads.slice(0, 2).join(" | ")}`);
-      assert(shown.every(s => s.length && s.every(x => x === ">v3.2.1<")), `site: ${JSON.stringify(shown)}`);
+    check("A244", "the version is 3.2.2 in package.json, package-lock.json and the site's pages; the CHANGELOG's newest heading is [3.2.2] with its date, above [3.2.1] of 2026-12-10; its entries keep their ids under the heading [Unreleased], and an update shows the entries not seen yet", () => {
+      assert(pj.version === "3.2.2" && lock.version === "3.2.2" && lock.packages[""].version === "3.2.2", `package.json ${pj.version}, lock ${lock.version}`);
+      assert(/^## \[3\.2\.2\] - \d{4}-\d{2}-\d{2}$/.test(heads[0]) && heads[1] === "## [3.2.1] - 2026-12-10" && !changelog.includes("[Unreleased]"), `headings: ${heads.slice(0, 2).join(" | ")}`);
+      assert(shown.every(s => s.length && s.every(x => x === ">v3.2.2<")), `site: ${JSON.stringify(shown)}`);
       assert(JSON.stringify(asUnreleased.map(e => e.id)) === JSON.stringify(entries.map(e => e.id)), "an id changed with the heading");
       assert(up.kind === "update" && up.text.includes("What is new in molagent (1 entry") && up.text.includes(entries[0].text.split("\n")[0]), `news: ${up.text}`);
-      return `3.2.1 in 4 places, ${heads[0]}; ${entries.length} entries keep their ids; 1 unseen entry shown`;
+      return `3.2.2 in 4 places, ${heads[0]}; ${entries.length} entries keep their ids; 1 unseen entry shown`;
     });
   }
 

@@ -2,9 +2,9 @@
  * molagent — onboarding.ts
  *
  * /molagent:onboarding asks the kinds of work the user does and writes "profile" and "sharing" into
- * the user's global config (<agent folder>/molagent.json). The profile chooses which skills pi
- * loads: the fields catalog.json marks "always", plus the fields of the chosen work. No profile, or
- * the choice "everything", loads every skill.
+ * the user's global config (<agent folder>/molagent.json). The profile chooses which skills the skill
+ * map at the start of each chat names (pi loads every skill whatever the profile): the fields catalog.json
+ * marks "always", plus the fields of the chosen work. No profile, or the choice "everything", names every skill.
  *
  * catalog.json (package root) is the contract the app's screens read too; it is read here, never
  * copied into code. Dialogs are select and input only, so they work in the terminal and in RPC mode
@@ -24,7 +24,7 @@ export interface CatalogField { id: string; title: string; folder: string; alway
 export interface CatalogChoice {
   id: string; label: string; description: string; fields: string[];
   input?: boolean;   // the choice asks for a text ("other")
-  all?: boolean;     // the choice loads every skill ("everything")
+  all?: boolean;     // the choice names every skill ("everything")
 }
 export interface Catalog { fields: CatalogField[]; choices: CatalogChoice[] }
 
@@ -53,7 +53,7 @@ export function readCatalog(pkgRoot: string): Catalog {
   return { fields: c.fields, choices: c.choices };
 }
 
-// ─── the profile and what it loads ───────────────────────────────────────────
+// ─── the profile and the skills the map names ────────────────────────────────
 
 export interface Profile { work: string[]; other?: string; date?: string }
 
@@ -62,8 +62,8 @@ export interface ProfileState {
   profile: Profile | null;         // null: none (or not readable: see warnings)
   sharing: Record<string, unknown> | null;
   catalog: Catalog | null;
-  all: boolean;                    // every skill loads
-  fields: string[];                // the fields that load, in catalog order (every field of the catalog when all)
+  all: boolean;                    // the map names every skill
+  fields: string[];                // the fields the map names, in catalog order (every field of the catalog when all)
   unknown: string[];               // choice ids of the profile the catalog does not know
   warnings: string[];
 }
@@ -72,20 +72,20 @@ const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 
 
 /**
  * The profile of the user's file (userConfigPath: $MOLAGENT_CONFIG, else <agent folder>/molagent.json; never a
- * project's), and the fields it loads.
- * Never throws: whatever cannot be read loads every skill, with a warning.
+ * project's), and the fields the skill map names.
+ * Never throws: whatever cannot be read names every skill, with a warning.
  */
 export function readProfile(agentDir: string, pkgRoot: string): ProfileState {
   const file = userConfigPath(agentDir);
   const st: ProfileState = { file, profile: null, sharing: null, catalog: null, all: true, fields: [], unknown: [], warnings: [] };
   try { st.catalog = readCatalog(pkgRoot); }
-  catch (e: any) { st.warnings.push(`molagent: ${e.message}; every skill loads.`); }
+  catch (e: any) { st.warnings.push(`molagent: ${e.message}; the skill map names every skill.`); }
   if (st.catalog) st.fields = st.catalog.fields.map(f => f.id);
   if (!existsSync(file)) return st;
   let cfg: unknown;
   try { cfg = JSON.parse(readFileSync(file, "utf8")); }
   catch (e: any) {
-    st.warnings.push(`molagent: ${file} is not plain JSON (${e?.message ?? e}); no work profile is read and every skill loads.`);
+    st.warnings.push(`molagent: ${file} is not plain JSON (${e?.message ?? e}); no work profile is read and the skill map names every skill.`);
     return st;
   }
   if (!isObj(cfg)) return st;
@@ -93,7 +93,7 @@ export function readProfile(agentDir: string, pkgRoot: string): ProfileState {
   if (cfg.profile === undefined) return st;
   const p = cfg.profile;
   if (!isObj(p) || !Array.isArray(p.work) || !p.work.every(w => typeof w === "string")) {
-    st.warnings.push(`molagent: "profile" in ${file} has no list of work ids; every skill loads. Run /molagent:onboarding to set it again.`);
+    st.warnings.push(`molagent: "profile" in ${file} has no list of work ids; the skill map names every skill. Run /molagent:onboarding to set it again.`);
     return st;
   }
   st.profile = { work: p.work as string[], ...(typeof p.other === "string" ? { other: p.other } : {}),
@@ -109,7 +109,7 @@ export function readProfile(agentDir: string, pkgRoot: string): ProfileState {
   return st;
 }
 
-/** The fields a work list loads: every field when a choice of it loads all, else the always fields and the chosen ones. */
+/** The fields a work list names in the map: every field when a choice of it names all, else the always fields and the chosen ones. */
 export function fieldsFor(work: string[], catalog: Catalog): { all: boolean; fields: string[] } {
   const chosen = catalog.choices.filter(c => work.includes(c.id));
   if (chosen.some(c => c.all)) return { all: true, fields: catalog.fields.map(f => f.id) };
@@ -120,7 +120,7 @@ export function fieldsFor(work: string[], catalog: Catalog): { all: boolean; fie
 /** The folder of a field, as the skill list names it (packs/<name>). */
 const fieldFolderName = (f: CatalogField) => f.folder.replace(/^packs\//, "").replace(/\/+$/, "");
 
-/** The skills of the fields that load; every skill when all. */
+/** The skills of the fields the map names; every skill when all. */
 export function loadedSkills(skills: SkillEntry[], st: ProfileState): SkillEntry[] {
   if (st.all || !st.catalog) return skills;
   const folders = new Set(st.catalog.fields.filter(f => st.fields.includes(f.id)).map(fieldFolderName));
@@ -133,8 +133,8 @@ export function fieldSkills(skills: SkillEntry[], f: CatalogField): SkillEntry[]
 }
 
 /**
- * The kinds of work whose skills do not load: the choices (other than "everything") with at least
- * one skill outside the loaded set, by label. Empty when every skill loads.
+ * The kinds of work whose skills the map does not name: the choices (other than "everything") with at
+ * least one skill outside the named set, by label. Empty when the map names every skill.
  */
 export function notLoadedKinds(skills: SkillEntry[], st: ProfileState): string[] {
   if (st.all || !st.catalog) return [];
@@ -282,7 +282,7 @@ export function onboardingSummary(o: {
   const lines: string[] = [];
   lines.push("MolAgent onboarding is saved.");
   lines.push(`Your work: ${workLabels(o.work, o.other, o.catalog).join(", ")}.`);
-  lines.push(st.all ? `Skills that load: every skill (${loaded.length}).` : `Skills that load (${loaded.length}):`);
+  lines.push(st.all ? `Skills in the skill map: every skill (${loaded.length}).` : `Skills in the skill map (${loaded.length}):`);
   const shown = new Set<string>();
   for (const f of o.catalog.fields) {
     const names = fieldSkills(loaded, f).map(s => s.name);
@@ -296,16 +296,17 @@ export function onboardingSummary(o: {
     const has = c.fields.some(id => fieldSkills(o.skills, byId.get(id)!).length > 0);
     if (!has) lines.push(`${workLabels([c.id], o.other, o.catalog)[0]}: ${NO_SKILLS}.`);
   }
+  if (!st.all) lines.push("Every other skill stays loaded: the model finds it when a request needs it.");
   lines.push(`Sharing these answers with the MolAgent team: ${o.share ? "yes" : "no"}. Nothing is sent until MolAgent adds a way to send it.`);
   lines.push(`Saved in ${o.file}${o.backup ? `; the file as it was before is in ${o.backup}` : " (there was no file before, so there is no backup)"}.`);
-  lines.push(o.reload ? "The session reloads now, so these skills are the ones loaded." : "Run /reload to load these skills.");
+  lines.push(o.reload ? "The session reloads now, with this skill map." : "Run /reload to use this skill map.");
   lines.push("Next: /molagent:init");
   return lines.join("\n");
 }
 
 export function registerOnboarding(pi: ExtensionAPI, pkgRoot: string, agentDir: string): void {
   pi.registerCommand("molagent:onboarding", {
-    description: "Choose the kinds of work you do; only their skills load",
+    description: "Choose the kinds of work you do; the skill map names their skills",
     handler: async (_args, ctx: any) => {
       const file = userConfigPath(agentDir);
       const say = (text: string, level: "info" | "warning" | "error" = "info") => {

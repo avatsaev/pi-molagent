@@ -111,8 +111,8 @@ export default function molagentExtension(pi: ExtensionAPI) {
     files:       Source[];                  // the files read, lowest layer first
     sources:     Record<string, Source>;    // every value's layer and file
     profile:    ProfileState;              // the work profile of the global config (onboarding)
-    loaded:      string[] | null;           // the skills the profile loads; null: every skill
-    notLoaded:   string[];                  // the kinds of work whose skills do not load
+    loaded:      string[] | null;           // the skills the profile names in the skill map; null: every skill
+    notLoaded:   string[];                  // the kinds of work whose skills the map does not name
     newer:       { name: string; dir: string }[];  // own versions pi uses while the package's changed since
     locals:      Map<string, string>;       // skill -> the name pi gives the user's local version of it
   } | null = null;

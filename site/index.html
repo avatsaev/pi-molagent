@@ -4,7 +4,7 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>pi-molagent — Molecular simulation skills for the pi coding agent</title>
-<meta name="description" content="32 skills for OPLS-AA force fields, LAMMPS molecular dynamics and Gaussian DFT / TDDFT, and a pi extension that loads the skills of your kind of work, sets up your machine, puts the rules into every session and blocks edits inside the package folder." />
+<meta name="description" content="32 skills for OPLS-AA force fields, LAMMPS molecular dynamics and Gaussian DFT / TDDFT, and a pi extension that names the skills of your kind of work to the model, sets up your machine, puts the rules into every session and blocks edits inside the package folder." />
 
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -49,7 +49,7 @@
     <a href="/" class="flex items-center gap-3 font-bold tracking-tight">
       <span class="w-7 h-7 rounded-md bg-ink text-bg grid place-items-center font-mono text-xs">π</span>
       <span>pi-molagent</span>
-      <span class="font-mono text-[10px] text-muted hidden sm:inline">v3.2.1</span>
+      <span class="font-mono text-[10px] text-muted hidden sm:inline">v3.2.2</span>
     </a>
 
     <nav class="hidden md:flex gap-7 font-mono text-[13px] font-medium text-muted">
@@ -91,7 +91,7 @@
       A skill is a folder with a <span class="font-mono text-ink text-[0.85em]">SKILL.md</span>, which tells the model how
       to do one task, and the scripts that do it: <strong class="text-ink">OPLS-AA force fields</strong>,
       <strong class="text-ink">LAMMPS</strong> runs and boxes, and <strong class="text-ink">Gaussian DFT / TDDFT</strong>
-      inputs and results. The extension loads the skills of your kind of work, sets up your machine,
+      inputs and results. The extension names the skills of your kind of work to the model, sets up your machine,
       puts the rules into every session, and blocks edits inside the package folder.
     </p>
 
@@ -181,10 +181,10 @@
         <p class="text-[17px] text-muted max-w-[820px]">
           The skills live in packs, and the packs in fields:
           <span class="font-mono text-ink text-[15px]">packs/&lt;field&gt;/&lt;pack&gt;/&lt;skill&gt;/</span>.
-          A field is a kind of work; a pack holds the skills of one program or task. Core and
-          "Building and analysing structures" always load. The other fields load when your work profile
-          names them (<span class="font-mono text-ink text-[15px]">/molagent:onboarding</span>); with no
-          profile, every skill loads. The model reads a skill when your request matches it: you ask in plain words.
+          A field is a kind of work; a pack holds the skills of one program or task. Every skill
+          is loaded. The skill map at the start of each chat names Core, "Building and analysing structures",
+          and the fields your work profile names (<span class="font-mono text-ink text-[15px]">/molagent:onboarding</span>);
+          with no profile, every skill. The model reads a skill when your request matches it: you ask in plain words.
         </p>
       </div>
     </div>
@@ -194,7 +194,7 @@
       <h3 class="text-[22px] md:text-[26px] font-semibold tracking-tight">
         <span class="font-mono text-accent text-[13px] mr-3">A</span>
         Core
-        <span class="font-mono text-muted text-[13px] ml-2">5 skills · always loaded</span>
+        <span class="font-mono text-muted text-[13px] ml-2">5 skills · always in the skill map</span>
       </h3>
       <a href="docs.html#skills-ref" class="font-mono text-[12px] text-muted hover:text-ink underline decoration-accent decoration-2 underline-offset-4">skills reference →</a>
     </div>
@@ -232,7 +232,7 @@
       <h3 class="text-[22px] md:text-[26px] font-semibold tracking-tight">
         <span class="font-mono text-accent text-[13px] mr-3">B</span>
         Building and analysing structures
-        <span class="font-mono text-muted text-[13px] ml-2">4 skills · always loaded</span>
+        <span class="font-mono text-muted text-[13px] ml-2">4 skills · always in the skill map</span>
       </h3>
     </div>
 
@@ -307,7 +307,7 @@
     </div>
     <p class="text-[14px] text-muted max-w-[820px] mb-5">
       A force field is the set of parameters (atom types, charges, bonds, angles, dihedrals) that tells LAMMPS how atoms
-      interact. The work choice "Molecular dynamics" loads this field together with field C.
+      interact. The work choice "Molecular dynamics" puts this field into the skill map together with field C.
     </p>
 
     <div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-4 mb-14">
@@ -501,7 +501,7 @@
           Disciplined by <span class="text-accent">construction</span>.
         </h2>
         <p class="text-[17px] text-muted max-w-[720px]">
-          Skills are only half the story. The extension around them decides which skills load, what is
+          Skills are only half the story. The extension around them decides which skills the model sees first, what is
           written to your settings, and what may run where.
         </p>
       </div>
@@ -511,7 +511,7 @@
       <div class="card p-6">
         <div class="font-mono text-[11px] text-accent mb-3">01</div>
         <h3 class="text-[20px] font-semibold mb-2 tracking-tight">Only your work's skills</h3>
-        <p class="text-[14px] text-muted"><code>/molagent:onboarding</code> asks what kinds of work you do and writes your work profile (<code>profile</code>). Only those fields load, plus the two that always do.</p>
+        <p class="text-[14px] text-muted"><code>/molagent:onboarding</code> asks what kinds of work you do and writes your work profile (<code>profile</code>). The skill map names those fields, plus the two it always names; every skill stays loaded.</p>
       </div>
       <div class="card p-6">
         <div class="font-mono text-[11px] text-accent mb-3">02</div>
@@ -588,9 +588,9 @@
     <div class="grid lg:grid-cols-2 gap-6">
       <div class="card p-6">
         <div class="font-mono text-[11px] text-muted mb-3">STEP 2 · Your kind of work</div>
-        <h3 class="text-[18px] font-semibold mb-3">Choose which skills load</h3>
+        <h3 class="text-[18px] font-semibold mb-3">Choose which skills the skill map names</h3>
 <pre><span class="tok-p">›</span> <span class="tok-k">/molagent:onboarding</span>   <span class="tok-c"># inside pi</span></pre>
-        <p class="text-[14px] text-muted mt-3">Molecular dynamics, Quantum chemistry, Coarse-grained, Machine-learned potentials, Something else, or Everything. Until you answer, every skill loads.</p>
+        <p class="text-[14px] text-muted mt-3">Molecular dynamics, Quantum chemistry, Coarse-grained, Machine-learned potentials, Something else, or Everything. Until you answer, the skill map names every skill.</p>
       </div>
 
       <div class="card p-6">
@@ -730,7 +730,7 @@
     <div class="flex items-center gap-3 font-bold tracking-tight">
       <span class="w-7 h-7 rounded-md bg-ink text-bg grid place-items-center font-mono text-xs">π</span>
       <span>pi-molagent</span>
-      <span class="font-mono text-[10px] text-muted">v3.2.1</span>
+      <span class="font-mono text-[10px] text-muted">v3.2.2</span>
     </div>
     <nav class="flex flex-wrap gap-6 font-mono text-[12px] text-muted">
       <a href="docs.html#install" class="hover:text-ink">Install</a>

@@ -26,7 +26,7 @@
       "description": "you type what you do in a few words",
       "fields": [], "input": true },
     { "id": "everything", "label": "Everything",
-      "description": "skip the choice and load every skill",
+      "description": "skip the choice: the skill map names every skill",
       "fields": [], "all": true }
   ]
 }

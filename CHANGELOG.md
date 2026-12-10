@@ -1,5 +1,14 @@
 # Changelog
 
+## [3.2.2] - 2026-12-10
+
+### Fixed
+
+- The texts on the work profile say what it does: every skill is loaded in every session; the profile chooses which
+  skills the skill map at the start of each chat names, and the model finds the others when a request needs one.
+  README, the docs, the site, onboarding's summary and warnings, and the doctor ("Fields in the skill map",
+  "Outside your profile").
+
 ## [3.2.1] - 2026-12-10
 
 ### Fixed

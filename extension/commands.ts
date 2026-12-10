@@ -233,7 +233,7 @@ export function renderDoctorReport(
     const on = isLoadedIn(loaded);
     for (const s of notReady) {
       const what = s.missing.map(id => `${id} (${tools.get(id)?.state ?? `no tools file for ${id}`})`).join(", ");
-      lines.push(`- \`${s.skill}\`${on(s.skill) || s.user_pack || s.field === null ? "" : " (not loaded)"} — waits for ${what}`);
+      lines.push(`- \`${s.skill}\`${on(s.skill) || s.user_pack || s.field === null ? "" : " (outside your profile)"} — waits for ${what}`);
     }
     lines.push("");
   }
@@ -305,21 +305,21 @@ export function renderDoctorReport(
     lines.push("");
   }
 
-  // The work profile (/molagent:onboarding) and the fields it loads
+  // The work profile (/molagent:onboarding) and the fields the skill map names
   if (work) {
     const p = work.profile;
     lines.push("## Work profile");
     lines.push("");
     if (!p.profile) {
-      lines.push(`No work profile in \`${p.file}\`: every skill loads. Run \`/molagent:onboarding\` to choose the skills for your work.`);
+      lines.push(`No work profile in \`${p.file}\`: the skill map names every skill. Run \`/molagent:onboarding\` to choose the skills for your work.`);
     } else {
       const labels = p.catalog ? workLabels(p.profile.work, p.profile.other, p.catalog) : p.profile.work;
       lines.push(`**Work:** ${labels.join(", ") || "none chosen"}${p.profile.date ? ` (chosen ${p.profile.date})` : ""} — from \`${p.file}\``);
     }
     for (const w of p.warnings) lines.push(`- ${w}`);
     const n = work.loaded ? `${work.loaded.length} of ${probe.skills.length} skills` : `every skill (${probe.skills.length})`;
-    lines.push(`**Loaded fields:** ${p.all ? "every field" : p.fields.join(", ")} — ${n}`);
-    if (work.notLoaded.length) lines.push(`**Not loaded:** ${work.notLoaded.join(", ")} — pi finds one of their skills only when a request needs it; \`/molagent:onboarding\` adds them`);
+    lines.push(`**Fields in the skill map:** ${p.all ? "every field" : p.fields.join(", ")} — ${n}`);
+    if (work.notLoaded.length) lines.push(`**Outside your profile:** ${work.notLoaded.join(", ")} — loaded, not named in the skill map: the model finds one of their skills when a request needs it; \`/molagent:onboarding\` adds them to the map`);
     const share = p.sharing && typeof p.sharing.profile === "boolean" ? (p.sharing.profile ? "yes" : "no") : "no (not asked yet)";
     lines.push(`**Share the answers with the MolAgent team:** ${share}`);
     lines.push("");
@@ -338,7 +338,7 @@ export function renderDoctorReport(
   for (const t of probe.tools ?? []) {
     const mark  = t.state === "found" ? "✅" : t.state === "missing" || t.state === "broken" ? "❌" : "·";
     const where = t.path ? `\`${t.path}\`` : t.module ? `module \`${t.module}\`` : "—";
-    const need  = (needs[t.id] ?? []).map(n => `${n.skill}${n.via ? ` (via ${n.via})` : ""}${(n as any).optional ? " (optional)" : ""}${on(n.skill) || mine.has(n.skill) ? "" : " (not loaded)"}`);
+    const need  = (needs[t.id] ?? []).map(n => `${n.skill}${n.via ? ` (via ${n.via})` : ""}${(n as any).optional ? " (optional)" : ""}${on(n.skill) || mine.has(n.skill) ? "" : " (outside your profile)"}`);
     lines.push(`| \`${t.id}\` ${t.name} | ${mark} ${t.state}${t.note ? ` — ${t.note}` : ""} | ${where} | ${t.version ?? "—"} | ${t.source ?? "—"} | ${need.join(", ") || "—"} |`);
   }
   lines.push("");

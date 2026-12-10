@@ -1694,7 +1694,7 @@ check("A55", "catalog.json names every pack folder as a field, its choices in or
   assert(ch["molecular-dynamics"].fields.join(",") === "molecular-dynamics,force-fields" && ch["quantum-chemistry"].fields.join(",") === "quantum-chemistry",
          "the fields of molecular-dynamics or quantum-chemistry are wrong");
   assert(ch.other.input === true && ch.other.fields.length === 0 && ch.everything.all === true, "other or everything is wrong");
-  assert(ch.everything.label === "Everything" && ch.everything.description === "skip the choice and load every skill" &&
+  assert(ch.everything.label === "Everything" && ch.everything.description === "skip the choice: the skill map names every skill" &&
          ch["quantum-chemistry"].description === "Gaussian inputs and results (optimizations, frequencies, scans, excited states, energies)",
          "the texts of everything or quantum-chemistry differ from the agreed ones");
   const pj = JSON.parse(readFileSync(join(PKG, "package.json"), "utf8"));
@@ -1873,7 +1873,7 @@ const initVia = (args, answers, probe, file) => async (c, x) => {
     assert(bk.length === 1 && /^molagent\.\d{8}-\d{6}\.json$/.test(bk[0]) && readFileSync(join(m.dir, "molagent", "backups", bk[0]), "utf8") === START,
            `backup: ${bk}`);
     const sum = m.messages.at(-1)?.content ?? "";
-    assert(m.messages.length === 1 && m.messages[0].display === true && /^MolAgent onboarding is saved\.\nYour work: Molecular dynamics\.\nSkills that load \(4\):/.test(sum) &&
+    assert(m.messages.length === 1 && m.messages[0].display === true && /^MolAgent onboarding is saved\.\nYour work: Molecular dynamics\.\nSkills in the skill map \(4\):/.test(sum) &&
            /Next: \/molagent:init$/.test(sum) && /The session reloads now/.test(sum) && m.reloads === 1, `summary: ${sum}`);
     assert(names(m.discovered) === "s-build,s-core,s-ff,s-md,s-qc" && names(m.after) === "s-build,s-core,s-ff,s-md", `loaded: ${names(m.discovered)} -> ${names(m.after)}`);
     return "3 selects (6 options, then Done first), file: 2 keys added after the others, bytes before them kept; backup = file before; " +
@@ -1974,9 +1974,9 @@ const initVia = (args, answers, probe, file) => async (c, x) => {
   const block = String(buildContextBlock({}, probe, PKG, null, {}, undefined, VIEW, { loaded, notLoaded: ONB.notLoadedKinds(ALL, st) }));
   check("A61", "the doctor shows the profile and the loaded fields; the schema knows profile and sharing", () => {
     assert(/## Work profile/.test(doc) && /\*\*Work:\*\* Molecular dynamics, Something else \(polymer crystals\) \(chosen 2026-12-04\)/.test(doc) &&
-           new RegExp(`\\*\\*Loaded fields:\\*\\* core, building-analysis, molecular-dynamics, force-fields — ${loaded.length} of ${ALL.length} skills`).test(doc) &&
-           /\*\*Not loaded:\*\* Quantum chemistry \(molecules and solids\)/.test(doc), `doctor:\n${doc.slice(doc.indexOf("## Work profile"), doc.indexOf("## Work profile") + 600)}`);
-    assert(/No work profile in .*: every skill loads\. Run `\/molagent:onboarding`/.test(none) && new RegExp(`every skill \\(${ALL.length}\\)`).test(none), "doctor without a profile");
+           new RegExp(`\\*\\*Fields in the skill map:\\*\\* core, building-analysis, molecular-dynamics, force-fields — ${loaded.length} of ${ALL.length} skills`).test(doc) &&
+           /\*\*Outside your profile:\*\* Quantum chemistry \(molecules and solids\) — loaded, not named in the skill map/.test(doc), `doctor:\n${doc.slice(doc.indexOf("## Work profile"), doc.indexOf("## Work profile") + 600)}`);
+    assert(/No work profile in .*: the skill map names every skill\. Run `\/molagent:onboarding`/.test(none) && new RegExp(`every skill \\(${ALL.length}\\)`).test(none), "doctor without a profile");
     assert(valid.warnings.length === 0, `a valid profile warns: ${valid.warnings}`);
     assert(invalid.warnings.some(w => /profile\.color/.test(w)) && invalid.warnings.some(w => /sharing\.telemetry/.test(w)), `unknown keys not named: ${invalid.warnings}`);
     const n = block.split("\n").length;

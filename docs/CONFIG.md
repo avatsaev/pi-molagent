@@ -79,7 +79,7 @@ The new value is used after `/reload`.
 
 ### `profile`
 
-Which skills load, from `/molagent:onboarding`. Your file only.
+Which skills the skill map names, from `/molagent:onboarding`. Every skill is loaded whatever it says. Your file only.
 
 | Key | Value |
 |-----|-------|
@@ -87,8 +87,8 @@ Which skills load, from `/molagent:onboarding`. Your file only.
 | `other` | the words typed for `other` |
 | `date` | the day of the answers, YYYY-MM-DD |
 
-No `profile`, or `everything`: every skill loads. Otherwise the fields Core and "Building and analysing structures"
-load, and the fields of each choice (`catalog.json`).
+No `profile`, or `everything`: the map names every skill. Otherwise it names the fields Core and "Building and
+analysing structures", and the fields of each choice (`catalog.json`).
 
 ```jsonc
 { "profile": { "work": ["molecular-dynamics"] } }
@@ -103,7 +103,7 @@ The skill map: what each chat starts with in place of pi's list of every skill.
 | `on` | `true` | `true`: the map, and the tool `molagent_skills` for the skills it does not name. `false`: pi's own list: every skill that is on with its full description, also the ones your profile leaves out and the shipped text of a skill you made your own |
 | `budget` | `8000` | the most characters the map takes (4 characters are about 1 token); at least 1000 |
 
-The map names each loaded skill with one line, by field and program. With more skills than the budget holds, the
+The map names each skill of your profile with one line, by field and program. With more skills than the budget holds, the
 lines get shorter, then only names are given, then only programs with their number of skills. A program of a kind of
 work your profile leaves out is always a number. A skill you switched off in pi's settings is in neither.
 
