@@ -1,5 +1,5 @@
 // skill-standard: one check per fixed problem of its script (the problem id is in each description).
-import { cpSync, mkdirSync, readFileSync, writeFileSync, rmSync, symlinkSync } from "node:fs";
+import { cpSync, mkdirSync, readFileSync, writeFileSync, rmSync, symlinkSync, statSync, existsSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { spawnSync } from "node:child_process";
 import { PKG, check, assert, run, tempDir, report, skillDir, fixture } from "../lib.mjs";
@@ -398,6 +398,7 @@ if __name__ == "__main__":
     const text = join(tmp, "c15.txt");
     const r = run("python3", ["-B", FACTS, "--file", SESSION, "--out", text], env);
     assert(r.code === 0 && r.out === state(text) + "\n", `--file --out: exit ${r.code}\n${r.out}${r.err}`);
+    assert((statSync(text).mode & 0o777) === 0o600, `--out: mode ${(statSync(text).mode & 0o777).toString(8)}, not 600`);
     assert(readFileSync(text, "utf8") === want.join("\n") + "\n", `the text file:\n${readFileSync(text, "utf8")}`);
     // no --out: a new chat_<random>.txt in the temporary folder
     const d = run("python3", ["-B", FACTS], { PI_SESSION_FILE: SESSION, TMPDIR: tmp });
@@ -469,7 +470,8 @@ if __name__ == "__main__":
     assert(late > 0 && cmds.every(m => m.index > late) && fc.indexOf("chat_facts.py") > late,
            "from_chat.md names chat_facts.py before the section for a chat that is not in context");
     const grep = (fc.match(/^grep .*<chat_text>$/m) ?? [""])[0], sed = (fc.match(/^sed .*<chat_text>$/m) ?? [""])[0];
-    assert(grep && sed, `from_chat.md: grep "${grep}", sed "${sed}"`);
+    const rm = (fc.match(/^rm <chat_text>$/m) ?? [""])[0];
+    assert(grep && sed && rm, `from_chat.md: grep "${grep}", sed "${sed}", rm "${rm}"`);
     for (const m of cmds) {
       const c = m[0];
       const r = run("bash", ["-c", c.replace("<session_file>", SESSION)], { PI_SESSION_FILE: SESSION, TMPDIR: tmp });
@@ -480,7 +482,9 @@ if __name__ == "__main__":
       const s = run("bash", ["-c", sed.replace("<first>", "4").replace("<last>", "5").replace("<chat_text>", out)]);
       assert(s.code === 0 && s.out === "USER 2: Now watch it until it ends.\nTYPED: \"Add the watch to an existing skill?\" -> No, a skill of its own.\n",
              `${sed}: exit ${s.code}\n${s.out}${s.err}`);
-      rmSync(out, { force: true });
+      assert((statSync(out).mode & 0o777) === 0o600, `${c}: the text file is not readable by the user only`);
+      const d = run("bash", ["-c", rm.replace("<chat_text>", out)]);
+      assert(d.code === 0 && !existsSync(out), `${rm}: exit ${d.code}, the file is ${existsSync(out) ? "still there" : "gone"}`);
     }
     for (const w of ["`STATE=FACTS … OUT=<chat_text> …`", "`STATE=NO_SESSION` (exit 3)",
                      "`USER <n>: …`", "`RAN ok: …`, `RAN failed: …`", '`TYPED: "<question>" -> <answer>`']) {
@@ -492,7 +496,7 @@ if __name__ == "__main__":
     }
     const taken = readFileSync(join(dir, "references", "variants.md"), "utf8").split("\n").find(l => l.startsWith("| `STATE=TAKEN NAME=…` (exit 5) |")) ?? "";
     assert(taken.includes("the name is `rules`"), `the TAKEN row: ${taken}`);
-    return `Reuse 2 and 3; step 2; the four things; ${cmds.length} commands run, each with grep and sed; 5 rows of from_chat.md; TAKEN names rules`;
+    return `Reuse 2 and 3; step 2; the four things; ${cmds.length} commands run, each with grep, sed and rm (its text file readable by the user only); 5 rows of from_chat.md; TAKEN names rules`;
   });
 } finally {
   rmSync(tmp, { recursive: true, force: true });

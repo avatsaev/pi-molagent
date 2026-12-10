@@ -203,8 +203,13 @@ export function renderDoctorReport(
   // a pack.json that does not parse is named once, under "Your own packs"
   const brokenPacks = packs.filter(up => up.manifest === null).map(up => `${join(up.dir, "pack.json")}:`)
     .filter(f => packProblems.some(p => p.startsWith(f)));
-  const leftOut = [...(probe.skillsError ? [probe.skillsError] : []), ...(probe.skillsProblems ?? [])]
-    .filter(m => !brokenPacks.some(f => m.startsWith(f)));
+  const scanned = [...(probe.skillsError ? [probe.skillsError] : []), ...(probe.skillsProblems ?? [])];
+  const leftOut = scanned.filter(m => !brokenPacks.some(f => m.startsWith(f)));
+  // its line there is the scan's, which also says what that means for its skill folders
+  packProblems = packProblems.map(p => {
+    const f = brokenPacks.find(b => p.startsWith(b));
+    return (f && scanned.find(m => m.startsWith(f) && m.startsWith(p))) ?? p;
+  });
   if (leftOut.length > 0) {
     lines.push("## Skill problems");
     lines.push("");

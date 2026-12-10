@@ -855,10 +855,11 @@ def sharing_feedback():
 # a note or a prefix that names a file: a .md file, the word file, or a path
 FILE_NAMED = re.compile(r"\.md\b|\bfile\b|(?:^|\s)~?/\S")
 NOTE_AT_END = re.compile(r"\s*[(\[]([^()\[\]]*)[)\]]$")
-FILE_BEFORE = re.compile(r"^([^:]{1,200}):\s+")
+FILE_BEFORE = re.compile(r"^([^:]{1,200})(?::\d+(?:[-:]\d+)?)*:\s+")  # <file>: , or <file>:12: as grep -n gives it
 QUOTES = "\"'`“”‘’ "
 SAME_WORDS = 6  # a shorter line is the same line only when the whole texts are equal, as rules_check.py's NEAR_WORDS
 PATH_IN = re.compile(r"(?:^|\s)(~?/[^\s'\"`]+)")
+LINE_NUMBER = re.compile(r"(?::\d+(?:[-:]\d+)?)+$")  # a line number after a path: :12, :12-14, :12:5
 
 
 def line_of(text):
@@ -880,11 +881,12 @@ def line_of(text):
 
 def file_of(text):
     """The path of the file a --text or a proof names, in the note in brackets after its line or before it
-    (`<file>: `), ~ expanded and normalized; "" when it names no path that starts with / or ~/."""
+    (`<file>: `), without a line number after it (`:12`, `:12-14`, `:12:5`), ~ expanded, links resolved;
+    "" when it names no path that starts with / or ~/."""
     def path(named):
         m = PATH_IN.search(named)
-        p = m.group(1).rstrip(".,;:") if m else ""
-        return os.path.normpath(os.path.expanduser(p)) if p else ""
+        p = LINE_NUMBER.sub("", m.group(1).rstrip(".,;:")) if m else ""
+        return os.path.realpath(os.path.expanduser(p)) if p else ""
     t = one_line(text)
     m = NOTE_AT_END.search(t)
     if m and FILE_NAMED.search(m.group(1).lower()):

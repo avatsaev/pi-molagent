@@ -52,6 +52,12 @@ sed -n '<first>,<last>p' <chat_text>
 | `RAN ok: …`, `RAN failed: …` | a bash command of the chat and whether it ended with exit 0 |
 | `TYPED: "<question>" -> <answer>` | an answer the user typed to a question in place of the options: a correction |
 
+The text file holds the whole chat: delete it when the user has confirmed the brief.
+
+```bash
+rm <chat_text>
+```
+
 ## The brief
 
 One part each, from the chat in context, its files, and the chat's text where it was written, each placed in the SKILL.md as the table says:

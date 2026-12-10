@@ -143,9 +143,10 @@ def main():
         sys.exit(2)
     out, made = os.path.abspath(a.out) if a.out else "", False
     try:
-        if a.out:
-            fh = open(out, "x", encoding="utf-8", errors="replace")
+        if a.out:  # readable by the user only, as the temporary file
+            fd = os.open(out, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
             made = True
+            fh = open(fd, "w", encoding="utf-8", errors="replace")
         else:
             fd, out = tempfile.mkstemp(prefix="chat_", suffix=".txt")
             made = True

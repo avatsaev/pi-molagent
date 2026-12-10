@@ -1,6 +1,6 @@
 // skill-feedback: one check per fixed problem (the problem id is in each description).
 import { mkdirSync, writeFileSync, readFileSync, existsSync, readdirSync, rmSync, realpathSync, unlinkSync,
-  chmodSync } from "node:fs";
+  chmodSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { spawn } from "node:child_process";
@@ -1142,10 +1142,21 @@ try {
       assert(r.code === 3 && r.out.includes(`STATE=DUPLICATE ID=${a} `), `file one, ${tag}: ${r.code} ${r.out}${r.err}`);
     }
     assert(none.code === 3 && none.out.startsWith("STATE=DUPLICATE ID=") && opens(l) === 2, `no path: ${none.code} ${none.out}${none.err}`);
+    // a line number after the path names the same file
+    for (const n of [":12", ":12-14", ":12:5"]) {
+      const r = add(l, `c63: file one again, at line ${n}.`, `${LINE} (${ONE}${n})`);
+      assert(r.code === 3 && r.out.includes(`STATE=DUPLICATE ID=${a} `), `file one${n}: ${r.code} ${r.out}${r.err}`);
+      const g = add(l, `c63: file one again, as grep -n gives it at ${n}.`, `${ONE}${n}: - ${LINE}`);
+      assert(g.code === 3 && g.out.includes(`STATE=DUPLICATE ID=${a} `), `${ONE}${n}: before the line: ${g.code} ${g.out}${g.err}`);
+    }
     // ~/ and its absolute form
     const t = idOf(add(l2, "c63: a test on the login node.", `${LINE} (~/proj/AGENTS.md)`).out);
     const abs = add(l2, "c63: the same, the absolute form.", `${join(home, "proj", "AGENTS.md")}: ${LINE}`);
     assert(t && abs.code === 3 && abs.out.includes(`STATE=DUPLICATE ID=${t} `) && opens(l2) === 1, `~/: ${abs.code} ${abs.out}${abs.err}`);
+    // a link to the folder names the same file
+    mkdirSync(join(home, "proj"), { recursive: true }); symlinkSync(join(home, "proj"), join(home, "proj-link"));
+    const ln = add(l2, "c63: the same, through a link.", `${LINE} (${join(home, "proj-link", "AGENTS.md")})`);
+    assert(ln.code === 3 && ln.out.includes(`STATE=DUPLICATE ID=${t} `) && opens(l2) === 1, `a link: ${ln.code} ${ln.out}${ln.err}`);
     // file one fixed, file two missed
     const f = idOf(add(l3, "c63: a test on the login node in project one.", `${LINE} (${ONE})`).out);
     const c = fbIn(l3, "close", f, "--reason", "fixed", "--proof", `${ONE}: Every test of a change runs inside a batch job; the login node runs none.`, "--package", pkg);
@@ -1154,7 +1165,7 @@ try {
       recIn(l3, f).closed.startsWith("fixed "), `file two after the fix: ${c.out}${c.err}${g.code} ${g.out}${g.err}`);
     const ctl = add(l3, "c63: file one again.", `"${LINE}" (file: ${ONE})`);
     assert(ctl.code === 3 && ctl.out.includes(`STATE=DUPLICATE ID=${f} `), `file one after the fix: ${ctl.code} ${ctl.out}${ctl.err}`);
-    return `two files: two entries; one file in 3 forms and no path: DUPLICATE; ~/ = absolute; file two after file one's fix: LOGGED, ${f} stays fixed`;
+    return `two files: two entries; one file in 3 forms, 3 line numbers after it and before the line, and no path: DUPLICATE; ~/ = absolute = a link; file two after file one's fix: LOGGED, ${f} stays fixed`;
   });
 
   check("skill-feedback-64", "rules: an entry closed as fixed that comes back twice keeps every fix: after two fixes and two returns its fixed_by and FIXED_BY= hold both proofs, in their order, joined by '; '; a close with a proof already there adds it not again; check clean", () => {

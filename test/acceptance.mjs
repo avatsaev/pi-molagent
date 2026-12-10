@@ -4852,10 +4852,11 @@ try { await (await import("./feedback/rulesoff.mjs")).run({ check, assert, PKG, 
   const agP = join(T7, "agentP"), pjP = put7(join(agP, "molagent", "packs", "my-field", "my-pack", "pack.json"), "{ not json\n");
   const prP = await probeEnvironment({}, PKG, { PATH: "/nonexistent", HOME: T7 }, agP);
   const docP = String(renderDoctorReport({}, prP, null, PKG, {}, agP, null));
-  check("A177b", "a pack.json that does not parse: the doctor names the file once, under Your own packs; Skill problems leaves out the scan's line of it, which the probe keeps", () => {
+  check("A177b", "a pack.json that does not parse: the doctor names the file once, under Your own packs, with the scan's whole line; Skill problems leaves out the scan's line of it, which the probe keeps", () => {
     const named = docP.split("\n").filter(l => l.includes(pjP));
     const part = docP.slice(docP.indexOf("## Your own packs"), docP.indexOf("\n## ", docP.indexOf("## Your own packs") + 5));
     assert(named.length === 1 && part.includes(named[0]) && named[0].startsWith(`- ${pjP}: does not parse (`), `lines naming it: ${named.join(" | ")}`);
+    assert(named[0].endsWith("; the skill folders it names count as in no pack"), `the line does not say what it means for its skill folders: ${named[0]}`);
     assert((prP.skillsProblems ?? []).filter(l => l.startsWith(`${pjP}: `)).length === 1, `probe: ${prP.skillsProblems}`);
     return `${named.length} line, under Your own packs: ${named[0].slice(pjP.length + 4)}`;
   });

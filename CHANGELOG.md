@@ -1,5 +1,18 @@
 # Changelog
 
+## [3.2.1] - 2026-12-10
+
+### Fixed
+
+- The text file of a chat is readable by its user only, also with `--out`, and `from_chat.md` deletes it once the
+  user has confirmed the brief.
+- The misses of the rules: a line number after a file's path (`AGENTS.md:12`, also before the line as `grep -n`
+  gives it), and a link to its folder, name the same file.
+- A skill folder whose frontmatter name is another folder's gets the line of a clash only when pi loads both under
+  that name; a folder pi does not load gets no such line.
+- The doctor's line for a pack.json that does not parse also says that the skill folders it names count as in no
+  pack.
+
 ## [3.2.0] - 2026-12-09
 
 ### Changed
