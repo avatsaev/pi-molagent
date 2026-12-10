@@ -389,32 +389,61 @@ if __name__ == "__main__":
            r.out.includes("$MOLAGENT_PKG_ROOT/skills/oldform/ is the old form: write $MOLAGENT_SKILLS/oldform/"),
            `exit ${r.code}:\n${r.out}`);
   });
-  check("skill-standard-15", "chat_facts.py on a session file: the user's messages, the bash commands with ok or failed, the typed answers of both question tools (an option answer none), in the chat's order, across a compaction, the branch left behind out; the cut at a small --max-chars; STATE=NO_SESSION and exit 3 with no session file", () => {
-    const env = { PI_SESSION_FILE: "" };
+  check("skill-standard-15", "chat_facts.py writes a chat as text: on a session file, the user's messages, the bash commands with ok or failed, the typed answers of both question tools (an option answer none), in the chat's order, across a compaction, the branch left behind out, and one STATE line with LINES and OUT; a chat of 150 messages, 150 commands and a typed answer whole in the text file; --max-chars and an --out that exists refused; STATE=NO_SESSION and exit 3 with no session file", () => {
+    const env = { PI_SESSION_FILE: "", TMPDIR: tmp };
     const want = ["USER 1: Show me the jobs of the queue, please.", "RAN ok: squeue -u demo", "RAN failed: sacct -j 101 --format=State",
                   "USER 2: Now watch it until it ends.", 'TYPED: "Add the watch to an existing skill?" -> No, a skill of its own.',
                   'TYPED: "Where do the logs go?" -> the run folder', "RAN failed: scancel 101", "USER 3: Thanks, that is all."];
-    const state = `STATE=FACTS USER=3 RAN=3 FAILED=2 TYPED=2 FILE=${SESSION}`;
-    const r = run("python3", ["-B", FACTS, "--file", SESSION], env);
-    assert(r.code === 0 && r.out === [...want, state, ""].join("\n"), `--file: exit ${r.code}\n${r.out}${r.err}`);
-    const d = run("python3", ["-B", FACTS], { PI_SESSION_FILE: SESSION });
-    assert(d.code === 0 && d.out === r.out, `$PI_SESSION_FILE: exit ${d.code}\n${d.out}${d.err}`);
-    // the cut: every USER and TYPED line, then of the RAN lines the failed ones, latest first, as far as the size allows
-    const kept = want.filter(l => !l.startsWith("RAN "));
-    const size = [...kept, "CUT RAN=3"].reduce((n, l) => n + l.length + 1, 0);
-    const one = run("python3", ["-B", FACTS, "--file", SESSION, "--max-chars", String(size + "RAN failed: scancel 101".length + 1)], env);
-    assert(one.code === 0 && one.out === [...want.filter(l => !l.startsWith("RAN ") || l === "RAN failed: scancel 101"), "CUT RAN=2", state, ""].join("\n"),
-           `--max-chars ${size + 24}:\n${one.out}${one.err}`);
-    const none = run("python3", ["-B", FACTS, "--file", SESSION, "--max-chars", "1"], env);
-    assert(none.code === 0 && none.out === [...kept, "CUT RAN=3", state, ""].join("\n"), `--max-chars 1:\n${none.out}${none.err}`);
+    const state = out => `STATE=FACTS USER=3 RAN=3 FAILED=2 TYPED=2 LINES=8 OUT=${out} FILE=${SESSION}`;
+    const text = join(tmp, "c15.txt");
+    const r = run("python3", ["-B", FACTS, "--file", SESSION, "--out", text], env);
+    assert(r.code === 0 && r.out === state(text) + "\n", `--file --out: exit ${r.code}\n${r.out}${r.err}`);
+    assert(readFileSync(text, "utf8") === want.join("\n") + "\n", `the text file:\n${readFileSync(text, "utf8")}`);
+    // no --out: a new chat_<random>.txt in the temporary folder
+    const d = run("python3", ["-B", FACTS], { PI_SESSION_FILE: SESSION, TMPDIR: tmp });
+    const dOut = (d.out.match(/ OUT=(\S+) /) ?? [])[1] ?? "";
+    assert(d.code === 0 && d.out === state(dOut) + "\n" && dOut.startsWith(join(tmp, "chat_")) && dOut.endsWith(".txt") &&
+           readFileSync(dOut, "utf8") === want.join("\n") + "\n", `$PI_SESSION_FILE: exit ${d.code}\n${d.out}${d.err}`);
+    // a long chat: every line in the text file, one line printed
+    const lines = [JSON.stringify({ type: "session", version: 3, id: "00000000-0000-4000-8000-000000000003", timestamp: "2026-01-05T09:00:00.000Z", cwd: "/work/demo" })];
+    const wantLong = [];
+    let prev = null, n = 0;
+    const push = message => { const id = `l${String(++n).padStart(7, "0")}`; lines.push(JSON.stringify({ type: "message", id, parentId: prev, timestamp: "2026-01-05T09:00:00.000Z", message })); prev = id; };
+    for (let i = 0; i < 150; i++) {
+      const msg = `message ${i}: ` + "please check the jobs of this run and tell me what is going on with them ".repeat(4);
+      push({ role: "user", content: msg });
+      wantLong.push(`USER ${i + 1}: ${msg.trim()}`);
+      const failed = i % 30 === 29;
+      push({ role: "assistant", content: [{ type: "toolCall", id: `c${i}`, name: "bash", arguments: { command: `squeue -j ${4000 + i}` } }] });
+      push({ role: "toolResult", toolCallId: `c${i}`, toolName: "bash", content: [{ type: "text", text: failed ? "error" : "ok" }], isError: failed });
+      wantLong.push(`RAN ${failed ? "failed" : "ok"}: squeue -j ${4000 + i}`);
+      if (i === 75) {
+        push({ role: "assistant", content: [{ type: "toolCall", id: "q1", name: "ask_user_question", arguments: { question: "Which partition?", options: ["a", "b"] } }] });
+        push({ role: "toolResult", toolCallId: "q1", toolName: "ask_user_question", content: [{ type: "text", text: "User has answered." }],
+               details: { answers: [{ question: "Which partition?", answer: "the one of the config", kind: "custom" }] }, isError: false });
+        wantLong.push('TYPED: "Which partition?" -> the one of the config');
+      }
+    }
+    const long = join(tmp, "long.jsonl"), longText = join(tmp, "long.txt");
+    writeFileSync(long, lines.join("\n") + "\n");
+    const l = run("python3", ["-B", FACTS, "--file", long, "--out", longText], env);
+    assert(l.code === 0 && l.out === `STATE=FACTS USER=150 RAN=150 FAILED=5 TYPED=1 LINES=301 OUT=${longText} FILE=${long}\n`, `long chat: exit ${l.code}\n${l.out}${l.err}`);
+    assert(readFileSync(longText, "utf8") === wantLong.join("\n") + "\n", "long chat: the text file does not hold every line in the chat's order");
+    // refused: the cut's option, and an --out that exists (left as it was)
+    const mc = run("python3", ["-B", FACTS, "--file", SESSION, "--max-chars", "100"], env);
+    assert(mc.code === 2 && mc.out === "", `--max-chars: exit ${mc.code}\n${mc.out}${mc.err}`);
+    writeFileSync(join(tmp, "kept.txt"), "kept\n");
+    const ex = run("python3", ["-B", FACTS, "--file", SESSION, "--out", join(tmp, "kept.txt")], env);
+    assert(ex.code === 2 && ex.out.startsWith("ERROR: ") && ex.out.split("\n").length === 2 && readFileSync(join(tmp, "kept.txt"), "utf8") === "kept\n",
+           `an --out that exists: exit ${ex.code}\n${ex.out}${ex.err}`);
     const missing = join(tmp, "no_such_session.jsonl");
     const m1 = run("python3", ["-B", FACTS, "--file", missing], env), m2 = run("python3", ["-B", FACTS], env);
     assert(m1.code === 3 && m1.out === `STATE=NO_SESSION FILE=${missing}\n` && m2.code === 3 && m2.out === "STATE=NO_SESSION FILE=-\n",
            `no session: ${m1.code} ${m1.out}${m1.err} / ${m2.code} ${m2.out}${m2.err}`);
-    return `${want.length} lines and ${state.split(" FILE=")[0]}; cut: CUT RAN=2 and CUT RAN=3; NO_SESSION exit 3`;
+    return `${want.length} lines and LINES=8; long chat LINES=301 in the text file, one line printed; --max-chars and an existing --out exit 2; NO_SESSION exit 3`;
   });
 
-  check("skill-standard-16", "the texts of a skill from a chat and of small skills: the Reuse rules 2 and 3 of standard.md word for word; SKILL.md step 2 points to references/from_chat.md and the own-skill route, and its Results names each line chat_facts.py prints; the commands of from_chat.md run as written; the TAKEN row names rules", () => {
+  check("skill-standard-16", "the texts of a skill from a chat and of small skills: the Reuse rules 2 and 3 of standard.md word for word; SKILL.md step 2 points to references/from_chat.md and the own-skill route, and its Results names both STATE lines of chat_facts.py; from_chat.md names the four things to take from the chat and the files of the chat, runs chat_facts.py only where the chat in context is not enough, and its commands run as written (chat_facts.py, then grep and sed on the text it wrote); the rows of its two tables; no --max-chars and no CUT left; the TAKEN row names rules", () => {
     const dir = skillDir("skill-standard");
     const std = readFileSync(join(dir, "references", "standard.md"), "utf8").split("\n");
     for (const l of ["2. A step the owner cannot do yet, and that is part of the owner's job: add it to the owner, through skill-standard, then call it.",
@@ -425,22 +454,45 @@ if __name__ == "__main__":
     const step2 = (md.match(/^2\. .*$/m) ?? [""])[0];
     assert(step2.includes("`references/from_chat.md`") && step2.includes("own-skill route (`references/variants.md`)"), `step 2: ${step2}`);
     assert(/make a skill from this chat/.test(md.split("\n---")[0]), "the description does not name a skill from a chat");
-    const row = md.split("\n").find(l => l.includes("`STATE=FACTS …`")) ?? "";
-    for (const w of ["`USER`", "`RAN`", "`TYPED`", "`CUT`", "`STATE=NO_SESSION` (exit 3"]) assert(row.includes(w), `the Results row lacks ${w}: ${row}`);
+    const row = md.split("\n").find(l => l.includes("`STATE=FACTS … OUT=<chat_text> …`")) ?? "";
+    assert(row.includes("`STATE=NO_SESSION` (exit 3") && row.includes("`references/from_chat.md`"), `the Results row of chat_facts.py: ${row}`);
     const fc = readFileSync(join(dir, "references", "from_chat.md"), "utf8");
-    const cmds = [...fc.matchAll(/^python3 \$MOLAGENT_SKILLS\/skill-standard\/scripts\/chat_facts\.py.*$/gm)].map(m => m[0]);
-    assert(cmds.length === 2, `from_chat.md: ${cmds.length} commands of chat_facts.py`);
-    for (const c of cmds) {
-      const r = run("bash", ["-c", c.replace("<session_file>", SESSION)], { PI_SESSION_FILE: SESSION });
-      assert(r.code === 0 && r.out.trim().split("\n").pop() === `STATE=FACTS USER=3 RAN=3 FAILED=2 TYPED=2 FILE=${SESSION}`, `${c}: exit ${r.code}\n${r.out}${r.err}`);
+    for (const l of ["From the conversation in context, and from the files the chat read and wrote (plans, scripts, job files, outputs; read again the ones a detail depends on):",
+                     "1. the tools and programs used;", "2. the sequence of the steps that worked, with their exact commands;",
+                     "3. every correction the user made: what was done or proposed, and what the user wanted;",
+                     "4. the inputs and the outputs, in the formats seen."]) {
+      assert(fc.split("\n").includes(l), `from_chat.md lacks the line: ${l}`);
     }
-    for (const w of ["`USER <n>: …`", "`RAN ok: …`, `RAN failed: …`", '`TYPED: "<question>" -> <answer>`', "`CUT RAN=<n>`",
-                     "`STATE=FACTS USER=… RAN=… FAILED=… TYPED=… FILE=…`", "`STATE=NO_SESSION` (exit 3)"]) {
+    const cmds = [...fc.matchAll(/^python3 \$MOLAGENT_SKILLS\/skill-standard\/scripts\/chat_facts\.py.*$/gm)];
+    assert(cmds.length === 2, `from_chat.md: ${cmds.length} commands of chat_facts.py`);
+    const late = fc.indexOf("## When the chat in context is not enough");
+    assert(late > 0 && cmds.every(m => m.index > late) && fc.indexOf("chat_facts.py") > late,
+           "from_chat.md names chat_facts.py before the section for a chat that is not in context");
+    const grep = (fc.match(/^grep .*<chat_text>$/m) ?? [""])[0], sed = (fc.match(/^sed .*<chat_text>$/m) ?? [""])[0];
+    assert(grep && sed, `from_chat.md: grep "${grep}", sed "${sed}"`);
+    for (const m of cmds) {
+      const c = m[0];
+      const r = run("bash", ["-c", c.replace("<session_file>", SESSION)], { PI_SESSION_FILE: SESSION, TMPDIR: tmp });
+      const out = (r.out.match(/ OUT=(\S+) /) ?? [])[1] ?? "";
+      assert(r.code === 0 && r.out === `STATE=FACTS USER=3 RAN=3 FAILED=2 TYPED=2 LINES=8 OUT=${out} FILE=${SESSION}\n`, `${c}: exit ${r.code}\n${r.out}${r.err}`);
+      const g = run("bash", ["-c", grep.replace("<word>", "SCANCEL").replace("<chat_text>", out)]);
+      assert(g.code === 0 && g.out === "7:RAN failed: scancel 101\n", `${grep}: exit ${g.code}\n${g.out}${g.err}`);
+      const s = run("bash", ["-c", sed.replace("<first>", "4").replace("<last>", "5").replace("<chat_text>", out)]);
+      assert(s.code === 0 && s.out === "USER 2: Now watch it until it ends.\nTYPED: \"Add the watch to an existing skill?\" -> No, a skill of its own.\n",
+             `${sed}: exit ${s.code}\n${s.out}${s.err}`);
+      rmSync(out, { force: true });
+    }
+    for (const w of ["`STATE=FACTS … OUT=<chat_text> …`", "`STATE=NO_SESSION` (exit 3)",
+                     "`USER <n>: …`", "`RAN ok: …`, `RAN failed: …`", '`TYPED: "<question>" -> <answer>`']) {
       assert(fc.includes(`| ${w} |`), `from_chat.md has no row ${w}`);
+    }
+    const script = readFileSync(FACTS, "utf8");
+    for (const [f, t] of [["from_chat.md", fc], ["SKILL.md", md], ["chat_facts.py", script]]) {
+      assert(!t.includes("--max-chars") && !/\bCUT\b/.test(t), `${f} still names --max-chars or CUT`);
     }
     const taken = readFileSync(join(dir, "references", "variants.md"), "utf8").split("\n").find(l => l.startsWith("| `STATE=TAKEN NAME=…` (exit 5) |")) ?? "";
     assert(taken.includes("the name is `rules`"), `the TAKEN row: ${taken}`);
-    return `Reuse 2 and 3; step 2; ${cmds.length} commands run; 6 rows of from_chat.md; TAKEN names rules`;
+    return `Reuse 2 and 3; step 2; the four things; ${cmds.length} commands run, each with grep and sed; 5 rows of from_chat.md; TAKEN names rules`;
   });
 } finally {
   rmSync(tmp, { recursive: true, force: true });

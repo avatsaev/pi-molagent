@@ -1,16 +1,27 @@
 # skill-standard: a skill from a chat (step 2)
 
-The user asks for a skill from the work of a chat: make a skill from this chat, turn this into a skill. The brief comes first, before the questions of step 2; what the brief settles is not asked again.
+The user asks for a skill from the work of a chat: make a skill from this chat, turn this into a skill. The chat may already hold the work the skill captures: take the answers from it first, write the brief, and ask the user only for what it leaves open.
 
-## The facts
+## What to take from the chat
 
-The chat in context holds the recent work; a long chat is compacted there, and its session file holds all of it. Read the whole chat's facts:
+From the conversation in context, and from the files the chat read and wrote (plans, scripts, job files, outputs; read again the ones a detail depends on):
+
+1. the tools and programs used;
+2. the sequence of the steps that worked, with their exact commands;
+3. every correction the user made: what was done or proposed, and what the user wanted;
+4. the inputs and the outputs, in the formats seen.
+
+## When the chat in context is not enough
+
+pi summarizes the older part of a long chat: the context then starts with a summary, and the exact commands and words of that part are in the chat's session file only. An earlier chat is in its session file only. Write the chat as text, then search the text for what the brief needs.
+
+This chat:
 
 ```bash
 python3 $MOLAGENT_SKILLS/skill-standard/scripts/chat_facts.py
 ```
 
-An earlier chat is a file of pi's sessions folder (`$PI_CODING_AGENT_SESSION_DIR`, else `sessionDir` of pi's settings, else `<agent folder>/sessions/`). List the latest files, pick the chat with the user, and read it with `--file`:
+An earlier chat is a file of pi's sessions folder (`$PI_CODING_AGENT_SESSION_DIR`, else `sessionDir` of pi's settings, else `<agent folder>/sessions/`). List the latest files, pick the chat with the user, and write it as text with `--file`:
 
 ```bash
 ls -lt $(find <sessions_dir> -name '*.jsonl') | head -20
@@ -22,16 +33,28 @@ python3 $MOLAGENT_SKILLS/skill-standard/scripts/chat_facts.py --file <session_fi
 
 | printed | next action |
 |---|---|
+| `STATE=FACTS … OUT=<chat_text> …` | the chat is in `<chat_text>`, one line per fact in the chat's order: search it and read parts of it |
+| `STATE=NO_SESSION` (exit 3) | no session file: ask the user for the chat's file, or write the brief from the chat in context |
+
+Search the text for a word, then read the lines around a hit:
+
+```bash
+grep -n -i "<word>" <chat_text>
+```
+
+```bash
+sed -n '<first>,<last>p' <chat_text>
+```
+
+| line of `<chat_text>` | what it is |
+|---|---|
 | `USER <n>: …` | a message of the user, in the chat's order |
 | `RAN ok: …`, `RAN failed: …` | a bash command of the chat and whether it ended with exit 0 |
 | `TYPED: "<question>" -> <answer>` | an answer the user typed to a question in place of the options: a correction |
-| `CUT RAN=<n>` | the facts passed `--max-chars`: every `USER` and `TYPED` line is there, of the `RAN` lines the failed ones and the latest; run again with a larger `--max-chars` to see the rest |
-| `STATE=FACTS USER=… RAN=… FAILED=… TYPED=… FILE=…` | the counts of the chat; write the brief |
-| `STATE=NO_SESSION` (exit 3) | no session file: ask the user for the chat's file, or write the brief from the chat in context |
 
 ## The brief
 
-One part each, from the facts and the chat in context, each placed in the SKILL.md as the table says:
+One part each, from the chat in context, its files, and the chat's text where it was written, each placed in the SKILL.md as the table says:
 
 | part of the brief | goes to |
 |---|---|

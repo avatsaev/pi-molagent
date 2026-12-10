@@ -1,20 +1,21 @@
 #!/usr/bin/env python3
-"""chat_facts.py -- the facts of a pi chat for the brief of a skill made from it.
+"""chat_facts.py -- a pi chat written as text, for the brief of a skill made from it.
 
 Usage:
-  chat_facts.py [--file SESSION_JSONL] [--max-chars N]
+  chat_facts.py [--file SESSION_JSONL] [--out TEXT_FILE]
 
 Reads pi's session file (default $PI_SESSION_FILE) line by line and follows the current branch: from the last
-entry of the file back to its root through parentId, the entries before a compaction too. Prints, in the chat's
-order, one line each:
-  USER <n>: <the user's message, on one line, at most 300 characters>
-  RAN <ok|failed>: <a bash command, at most 200 characters>
+entry of the file back to its root through parentId, the entries before a compaction too. Writes to TEXT_FILE, in
+the chat's order, one line per fact, every fact:
+  USER <n>: <the user's message, on one line, at most 1000 characters>
+  RAN <ok|failed>: <a bash command, at most 1000 characters>
   TYPED: "<question>" -> <the answer the user typed to a question>
 A TYPED line comes from a result of ask_user_question whose details mark an answer `custom`, or whose text says
-the answer was typed. Over --max-chars (default 12000) every USER and TYPED line stays; of the RAN lines the failed
-ones stay first, then the latest; one line CUT RAN=<n> counts those left out.
-The last line: STATE=FACTS USER=<n> RAN=<n> FAILED=<n> TYPED=<n> FILE=<path>; the counts are the branch's.
-No session file: STATE=NO_SESSION, exit 3. A file it cannot read: ERROR:, exit 2. Stdlib only.
+the answer was typed. Without --out, TEXT_FILE is a new file chat_<random>.txt in the system's temporary folder.
+Prints one line: STATE=FACTS USER=<n> RAN=<n> FAILED=<n> TYPED=<n> LINES=<n> OUT=<text file> FILE=<session file>;
+the counts are the branch's, LINES = USER + RAN + TYPED.
+No session file: STATE=NO_SESSION, exit 3. A file it cannot read or write, or an --out that exists: ERROR:, exit 2,
+nothing written. Stdlib only.
 """
 
 import argparse
@@ -22,10 +23,11 @@ import json
 import os
 import re
 import sys
+import tempfile
 
-USER_MAX = 300
-RAN_MAX = 200
-TYPED_MAX = 300
+USER_MAX = 1000
+RAN_MAX = 1000
+TYPED_MAX = 1000
 ASK = "ask_user_question"
 TYPED_TEXT = re.compile(r"\(typed\):\s*(.*)", re.S)
 
@@ -120,53 +122,46 @@ def read_branch(path):
     return out
 
 
-def cut(lines, max_chars):
-    """Keep every USER and TYPED line, then the failed RAN lines, then the latest; the indexes kept."""
-    used = sum(len(t) + 1 for k, t in lines if k != "RAN")
-    ran = [i for i, (k, _) in enumerate(lines) if k == "RAN"]
-    if used + sum(len(lines[i][1]) + 1 for i in ran) <= max_chars:
-        return set(range(len(lines)))
-    used += len("CUT RAN=%d" % len(ran)) + 1
-    order = [i for i in reversed(ran) if lines[i][1].startswith("RAN failed")] + \
-            [i for i in reversed(ran) if lines[i][1].startswith("RAN ok")]
-    keep = {i for i, (k, _) in enumerate(lines) if k != "RAN"}
-    for i in order:
-        if used + len(lines[i][1]) + 1 > max_chars:
-            break
-        used += len(lines[i][1]) + 1
-        keep.add(i)
-    return keep
-
-
 def main():
-    ap = argparse.ArgumentParser(allow_abbrev=False, description="The facts of a pi chat: the user's messages, the bash commands run, "
-                                             "the answers the user typed.")
+    ap = argparse.ArgumentParser(allow_abbrev=False, description="A pi chat as text: the user's messages, the bash commands run, "
+                                             "the answers the user typed, one line each.")
     ap.add_argument("--file", default=os.environ.get("PI_SESSION_FILE", ""),
                     help="pi's session file (default $PI_SESSION_FILE)")
-    ap.add_argument("--max-chars", type=int, default=12000, help="the size limit of the fact lines (default 12000)")
+    ap.add_argument("--out", default="", help="the text file to write (default a new chat_<random>.txt in the temporary folder)")
     a = ap.parse_args()
-    if a.max_chars < 1:
-        ap.error("--max-chars must be at least 1")
     if not a.file or not os.path.isfile(a.file):
         print("STATE=NO_SESSION FILE=%s" % (a.file or "-"))
         sys.exit(3)
     path = os.path.abspath(a.file)
+    if a.out and os.path.lexists(a.out):
+        print("ERROR: %s exists: name a file that does not" % os.path.abspath(a.out))
+        sys.exit(2)
     try:
         lines = read_branch(path)
     except OSError as e:
         print("ERROR: cannot read %s: %s" % (path, e.strerror or e))
         sys.exit(2)
-    keep = cut(lines, a.max_chars)
-    for i, (_, text) in enumerate(lines):
-        if i in keep:
-            print(text)
+    out, made = os.path.abspath(a.out) if a.out else "", False
+    try:
+        if a.out:
+            fh = open(out, "x", encoding="utf-8", errors="replace")
+            made = True
+        else:
+            fd, out = tempfile.mkstemp(prefix="chat_", suffix=".txt")
+            made = True
+            fh = open(fd, "w", encoding="utf-8", errors="replace")
+        with fh:
+            for _, text in lines:
+                fh.write(text + "\n")
+    except OSError as e:
+        if made:
+            os.remove(out)
+        print("ERROR: cannot write %s: %s" % (out or "a file in the temporary folder", e.strerror or e))
+        sys.exit(2)
     ran = [t for k, t in lines if k == "RAN"]
-    left = sum(1 for i, (k, _) in enumerate(lines) if k == "RAN" and i not in keep)
-    if left:
-        print("CUT RAN=%d" % left)
-    print("STATE=FACTS USER=%d RAN=%d FAILED=%d TYPED=%d FILE=%s" % (
+    print("STATE=FACTS USER=%d RAN=%d FAILED=%d TYPED=%d LINES=%d OUT=%s FILE=%s" % (
         sum(1 for k, _ in lines if k == "USER"), len(ran), sum(1 for t in ran if t.startswith("RAN failed")),
-        sum(1 for k, _ in lines if k == "TYPED"), path))
+        sum(1 for k, _ in lines if k == "TYPED"), len(lines), out, path))
 
 
 if __name__ == "__main__":

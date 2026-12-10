@@ -1,5 +1,23 @@
 # Changelog
 
+## [3.2.0] - 2026-12-09
+
+### Changed
+
+- **A skill from a chat follows Anthropic's skill-creator.** The model takes the work from the chat it holds and the
+  files the chat used: the tools, the steps that worked with their exact commands, every correction of the user, the
+  inputs and outputs; the brief comes first, and the user fills the gaps. `chat_facts.py` writes a chat as a text
+  file (`--out`, one line per fact, nothing cut) for a chat that pi summarized or an earlier one; the model searches
+  it with grep. `--max-chars` and the `CUT` lines are gone.
+
+### Fixed
+
+- **The misses of the rules:** the same line in the rule files of two projects is two entries; an entry that comes
+  back keeps all its earlier fixes. `--text` names the path of the line's file.
+- **A skill folder whose frontmatter name is another skill's name** gets a line that names that skill and says pi
+  keeps the first of two skills of one name.
+- **The doctor names a pack.json that does not parse once**, under "Your own packs".
+
 ## [3.1.1] - 2026-12-09
 
 ### Fixed

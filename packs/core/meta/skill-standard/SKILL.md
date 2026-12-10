@@ -100,7 +100,7 @@ Writes or changes one skill in a separate git working copy, tested against the o
 | printed | next action |
 |---|---|
 | `STATE=SUMMARY …` (step 2) | the totals of the problem lines above it; step 3 |
-| `USER`, `RAN`, `TYPED` and `CUT` lines and `STATE=FACTS …`, or `STATE=NO_SESSION` (exit 3, step 2) | the facts of the chat for its brief: `references/from_chat.md` |
+| `STATE=FACTS … OUT=<chat_text> …`, or `STATE=NO_SESSION` (exit 3, step 2) | the chat as text for its brief: `references/from_chat.md` |
 | `EXIT=0` and `STATE=DONE` (steps 4, 10) | the `FAIL` lines of the file are the failing tests; go on |
 | `EXIT=3` and `STATE=INCOMPLETE`, or a file whose last line is not `STATE=DONE` (steps 4, 10) | a test suite stopped before its totals, or the job ended early: read the file and the job's output, fix the cause, run the step again |
 | `EXIT=1`, the submitter's error and `tail: cannot open` (no file; steps 4, 10) | the job was refused: show the error to the user, who corrects `runner.slurm`; run the step again |

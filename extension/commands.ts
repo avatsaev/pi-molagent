@@ -195,7 +195,16 @@ export function renderDoctorReport(
     lines.push("");
   }
 
-  const leftOut = [...(probe.skillsError ? [probe.skillsError] : []), ...(probe.skillsProblems ?? [])];
+  // the user's own packs (<agent folder>/molagent/packs, made by tool-pack): what is there, and what is wrong
+  let packs: ReturnType<typeof userPacks> = [];
+  let packProblems: string[] = [];
+  try { packs = userPacks(agentDir); packProblems = checkUserTools(pkgRoot, agentDir); }
+  catch (e: any) { packProblems = [`the user's packs could not be read (${e?.message ?? e})`]; }
+  // a pack.json that does not parse is named once, under "Your own packs"
+  const brokenPacks = packs.filter(up => up.manifest === null).map(up => `${join(up.dir, "pack.json")}:`)
+    .filter(f => packProblems.some(p => p.startsWith(f)));
+  const leftOut = [...(probe.skillsError ? [probe.skillsError] : []), ...(probe.skillsProblems ?? [])]
+    .filter(m => !brokenPacks.some(f => m.startsWith(f)));
   if (leftOut.length > 0) {
     lines.push("## Skill problems");
     lines.push("");
@@ -238,11 +247,7 @@ export function renderDoctorReport(
     lines.push("");
   }
 
-  // the user's own packs (<agent folder>/molagent/packs, made by tool-pack): what is there, and what is wrong
-  let packs: ReturnType<typeof userPacks> = [];
-  let packProblems: string[] = [];
-  try { packs = userPacks(agentDir); packProblems = checkUserTools(pkgRoot, agentDir); }
-  catch (e: any) { packProblems = [`the user's packs could not be read (${e?.message ?? e})`]; }
+  // the user's own packs: what is there, and what is wrong
   if (packs.length > 0 || packProblems.length > 0) {
     lines.push("## Your own packs");
     lines.push("");

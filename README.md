@@ -103,8 +103,9 @@ own dialog first. Details: [`docs/CONFIG.md`](docs/CONFIG.md).
   with its `tools/<id>.md` and `pack.json`, an entry skill in `<agent folder>/skills/<id>/`, and the config key
   `binaries.<id>`. A package update never writes there. A new skill never takes a shipped skill's name: a change of a
   shipped skill is an own version (make it mine). A pack is a list of skills in one folder that belong to a program.
-- **A skill from a chat.** Ask "make a skill from this chat": `skill-standard` reads the chat, writes a brief (the
-  job, the steps that worked, what failed), shows it and waits for your yes. The new skill is written into
+- **A skill from a chat.** Ask "make a skill from this chat": `skill-standard` takes the work from the chat and the
+  files it used, writes a brief (the job, the steps that worked with their commands, your corrections), shows it and
+  waits for your yes. A long chat that pi summarized is written as a text file, which the model searches. The new skill is written into
   `<agent folder>/skills/<name>/`, with no pack and no working copy of the package. It is a small skill of one job,
   which other skills can call. molagent links it at `$MOLAGENT_SKILLS/<name>`, the skill view (the folder of links
   through which skills find each other), and its problems go into your log. A pack is needed only for a skill tied to

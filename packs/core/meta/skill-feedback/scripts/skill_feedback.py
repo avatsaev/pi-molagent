@@ -17,11 +17,13 @@ the lock and write nothing to it.
   add <skill> --type T --problem P --fix F [--found use|test] [--command C] [--error E] [--text X] [--project D]
       [--model M]   --text: the line that led there, word for word, with its file; under rules required for wrong,
                     unclear and ignored, refused for missing; the line of an entry of rules of the same type, open
-                    (its text) or closed as fixed (its text or its proof), is a duplicate (same_line)
+                    (its text) or closed as fixed (its text or its proof), is a duplicate (same_line), unless the
+                    two name their files by two different paths
   add <skill> --type idea --problem P [--fix F]   one line of ideas.md, no record
   add <skill> --type T --problem P --answer-no   the user's No: the fix is ANSWER_FIX until complete sets it
   seen <id> [--error E] [--skill S]   --skill: which record, when two records have the id; a problem closed as
                                       verified, or under rules as fixed, opens again as CAME_BACK, its fix in fixed_by
+                                      (under rules after the fixes before it, joined by "; ")
   summary [<skill>] [--package DIR]   sweep, then the open problems; summary rules also the entries closed as fixed
   close <id> --reason R --proof P [--package DIR] [--skill S]   not-a-problem, or duplicate (the proof names
                                       the other record), or for rules fixed (the proof names the file and the new line)
@@ -856,6 +858,7 @@ NOTE_AT_END = re.compile(r"\s*[(\[]([^()\[\]]*)[)\]]$")
 FILE_BEFORE = re.compile(r"^([^:]{1,200}):\s+")
 QUOTES = "\"'`“”‘’ "
 SAME_WORDS = 6  # a shorter line is the same line only when the whole texts are equal, as rules_check.py's NEAR_WORDS
+PATH_IN = re.compile(r"(?:^|\s)(~?/[^\s'\"`]+)")
 
 
 def line_of(text):
@@ -875,15 +878,49 @@ def line_of(text):
     return t
 
 
+def file_of(text):
+    """The path of the file a --text or a proof names, in the note in brackets after its line or before it
+    (`<file>: `), ~ expanded and normalized; "" when it names no path that starts with / or ~/."""
+    def path(named):
+        m = PATH_IN.search(named)
+        p = m.group(1).rstrip(".,;:") if m else ""
+        return os.path.normpath(os.path.expanduser(p)) if p else ""
+    t = one_line(text)
+    m = NOTE_AT_END.search(t)
+    if m and FILE_NAMED.search(m.group(1).lower()):
+        if path(m.group(1)):
+            return path(m.group(1))
+        t = t[:m.start()]
+    t = t.strip(QUOTES)
+    for _ in range(2):
+        m = FILE_BEFORE.match(t)
+        if m and FILE_NAMED.search(m.group(1).lower()) and len(m.group(1).split()) <= 6:
+            if path(m.group(1)):
+                return path(m.group(1))
+            t = t[m.end():].strip(QUOTES)
+    return ""
+
+
 def same_line(old, new):
     """True when old and new quote the same line: equal but for the case, or the same line_of of at least
-    SAME_WORDS words. A line that is only a part of the other is no match."""
+    SAME_WORDS words. A line that is only a part of the other is no match, nor are two whose files are named
+    by two different paths (file_of)."""
     if not old or not new:
         return False
     if old.lower() == new.lower():
         return True
+    fo, fn = file_of(old), file_of(new)
+    if fo and fn and fo != fn:
+        return False
     o, n = line_of(old), line_of(new)
     return o == n and len(n.split()) >= SAME_WORDS
+
+
+def with_fix(fixes, proof):
+    """fixes, the fixes of an entry joined by "; ", with proof after them; proof already among them: fixes."""
+    if not proof or ("; %s; " % proof) in ("; %s; " % fixes):
+        return fixes
+    return "%s; %s" % (fixes, proof) if fixes else proof
 
 
 def closed_as(rec):
@@ -976,7 +1013,7 @@ def cmd_seen(a):
         rec["error"] = checked("error", a.error)
     came_back = closed_as(rec) in ("verified", "confirmed", "fixed")
     if closed_as(rec) == "fixed":  # an entry of rules: its proof, the file and the line the fix wrote, is its fix
-        rec["fixed_by"] = rec.get("proof", "")
+        rec["fixed_by"] = with_fix(rec.get("fixed_by", ""), rec.get("proof", ""))
     if place_of(rec) == "done":
         rec["closed"], rec["proof"] = "", ""
         write_record(rec, "open")

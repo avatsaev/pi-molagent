@@ -350,7 +350,7 @@ try {
   check("rules-standard-12", "an entry that came back names its earlier fix: after step 13's close, step 11's summary lists the entry as fixed with its fix; seen opens it again as CAME_BACK with that fix in fixed_by; step 12 says to show it and propose another change", () => {
     const md = readFileSync(join(skillDir("rules-standard"), "SKILL.md"), "utf8");
     const step12 = (md.match(/^12\. .*$/m) ?? [""])[0];
-    assert(step12.includes("An entry that came back holds its earlier fix in `fixed_by` of its file: show it, and propose another change than that one."), `step 12: ${step12}`);
+    assert(step12.includes("An entry that came back holds its earlier fixes in `fixed_by` of its file: show them, and propose another change than those."), `step 12: ${step12}`);
     assert(step12.includes("the entries listed as fixed are done: leave them"), `step 12 does not leave the fixed entries alone: ${step12}`);
     const FB = "python3 $MOLAGENT_SKILLS/skill-feedback/scripts/skill_feedback.py";
     const agent = join(tmp, "agent-back");

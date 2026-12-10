@@ -170,13 +170,13 @@ export async function run({ check, assert, PKG, MIRROR, loadConfig }) {
     writeFileSync(UP.statePath(a), JSON.stringify(st));
     const up = UP.atSessionStart({ pkgRoot: PKG, agentDir: a, env: cleanEnv() });
     const shown = ["index.html", "docs.html"].map(f => (read(join(PKG, "site", f)).match(/>v(\d+\.\d+\.\d+)</g) ?? []));
-    check("A244", "the version is 3.1.1 in package.json, package-lock.json and the site's pages; the CHANGELOG's newest heading is [3.1.1] with its date, above [3.1.0] of 2026-12-09; its entries keep their ids under the heading [Unreleased], and an update shows the entries not seen yet", () => {
-      assert(pj.version === "3.1.1" && lock.version === "3.1.1" && lock.packages[""].version === "3.1.1", `package.json ${pj.version}, lock ${lock.version}`);
-      assert(/^## \[3\.1\.1\] - \d{4}-\d{2}-\d{2}$/.test(heads[0]) && heads[1] === "## [3.1.0] - 2026-12-09" && !changelog.includes("[Unreleased]"), `headings: ${heads.slice(0, 2).join(" | ")}`);
-      assert(shown.every(s => s.length && s.every(x => x === ">v3.1.1<")), `site: ${JSON.stringify(shown)}`);
+    check("A244", "the version is 3.2.0 in package.json, package-lock.json and the site's pages; the CHANGELOG's newest heading is [3.2.0] with its date, above [3.1.1] of 2026-12-09; its entries keep their ids under the heading [Unreleased], and an update shows the entries not seen yet", () => {
+      assert(pj.version === "3.2.0" && lock.version === "3.2.0" && lock.packages[""].version === "3.2.0", `package.json ${pj.version}, lock ${lock.version}`);
+      assert(/^## \[3\.2\.0\] - \d{4}-\d{2}-\d{2}$/.test(heads[0]) && heads[1] === "## [3.1.1] - 2026-12-09" && !changelog.includes("[Unreleased]"), `headings: ${heads.slice(0, 2).join(" | ")}`);
+      assert(shown.every(s => s.length && s.every(x => x === ">v3.2.0<")), `site: ${JSON.stringify(shown)}`);
       assert(JSON.stringify(asUnreleased.map(e => e.id)) === JSON.stringify(entries.map(e => e.id)), "an id changed with the heading");
       assert(up.kind === "update" && up.text.includes("What is new in molagent (1 entry") && up.text.includes(entries[0].text.split("\n")[0]), `news: ${up.text}`);
-      return `3.1.1 in 4 places, ${heads[0]}; ${entries.length} entries keep their ids; 1 unseen entry shown`;
+      return `3.2.0 in 4 places, ${heads[0]}; ${entries.length} entries keep their ids; 1 unseen entry shown`;
     });
   }
 
@@ -855,6 +855,26 @@ export async function run({ check, assert, PKG, MIRROR, loadConfig }) {
       const got0 = s1.problems.filter(p => p.startsWith(MD0));
       assert(got0.join(" | ") === `${MD0}: its frontmatter name is not the folder name "zz-nodesc"; left out`, `no description: ${got0.join(" | ")}`);
       return got[0].slice(MD1.length + 2);
+    });
+
+    // a folder whose frontmatter name is a shipped skill's, one whose frontmatter name is another folder's, one of a name no other skill has
+    const A9 = ag("nm-taken"), SH = SV.scanSkills(PKG).skills[0];
+    const MD9a = join(A9, "skills", "zz-copy", "SKILL.md"), MD9b = join(A9, "skills", "zz-two", "SKILL.md"), MD9c = join(A9, "skills", "zz-lone", "SKILL.md");
+    skill(join(A9, "skills", "zz-copy"), `name: ${SH.name}\ndescription: A copy of a shipped skill, renamed by its folder only. Use when testing.`);
+    skill(join(A9, "skills", "zz-one"), "name: zz-one\ndescription: A skill of the user's. Use when testing.");
+    skill(join(A9, "skills", "zz-two"), "name: zz-one\ndescription: A copy of zz-one, renamed by its folder only. Use when testing.");
+    skill(join(A9, "skills", "zz-lone"), "name: zz-nobody\ndescription: Named otherwise. Use when testing.");
+    const s9 = SV.scanSkills(PKG, A9);
+    check("A266f", "a folder of <agent>/skills whose frontmatter name is a shipped skill's or another folder's: its line names that skill's folder, says pi keeps the first it finds of two skills of one name, and to make the frontmatter name the folder name; not \"pi loads it as\"; not listed; a frontmatter name no other skill has keeps the line of A266b", () => {
+      const keeps = ": pi keeps the first it finds of two skills of one name; make its frontmatter name the folder name";
+      const a = s9.problems.filter(p => p.startsWith(MD9a)), b = s9.problems.filter(p => p.startsWith(MD9b)), c = s9.problems.filter(p => p.startsWith(MD9c));
+      assert(a.join(" | ") === `${MD9a}: its frontmatter name "${SH.name}" is also the name of ${SH.dir}${keeps} "zz-copy"`, `shipped name: ${a.join(" | ")}`);
+      assert(b.join(" | ") === `${MD9b}: its frontmatter name "zz-one" is also the name of ${join(A9, "skills", "zz-one")}${keeps} "zz-two"`, `another folder's name: ${b.join(" | ")}`);
+      assert(![...a, ...b].some(p => p.includes("pi loads it as")), "the line says pi loads it as");
+      assert(c.join(" | ") === `${MD9c}: pi loads it as the skill "zz-nobody", its frontmatter name; molagent links a skill under its folder name "zz-lone" only, so it has no $MOLAGENT_SKILLS path and no log; make the two names the same`, `a name no other skill has: ${c.join(" | ")}`);
+      assert(!s9.skills.some(s => ["zz-copy", "zz-two", "zz-lone", "zz-nobody"].includes(s.name)) && s9.skills.filter(s => s.name === SH.name).length === 1 && s9.skills.some(s => s.name === "zz-one"),
+             `listed: ${s9.skills.filter(s => s.name.startsWith("zz-") || s.name === SH.name).map(s => `${s.name} ${s.dir}`)}`);
+      return `${a[0].slice(MD9a.length + 2, MD9a.length + 60)}…; ${b[0].slice(MD9b.length + 2, MD9b.length + 60)}…`;
     });
 
     // a pack.json that does not parse, with a skill folder it would name

@@ -1071,7 +1071,7 @@ try {
   check("skill-feedback-61", "add rules compares the lines without case, spaces at the ends, quotes and a note in brackets that names the file: the three ways of writing the file note answer STATE=DUPLICATE for an open entry and for one closed as fixed; a line under 6 words that differs, a part of the fixed line, another type and an entry closed as not-a-problem are new entries", () => {
     const l = logOf("c61");
     const LINE = "Submit every job as a script file from the folder it runs in.", F = "Answer in plain text; a table only when the user asks.";
-    const NOTES = ["(molagent rules, AGENTS.md)", "(file: /path/AGENTS.md)", "(AGENTS.md of the package)"];
+    const NOTES = ["(molagent rules, AGENTS.md)", "(file: /work/agent/AGENTS.md)", "(AGENTS.md of the package)"];
     const o = idOf(addR(l, "unclear", "c61: an open entry.", "--fix", "Say which folder.", "--text", `AGENTS.md: - ${LINE}`).out);
     const fx = idOf(addR(l, "wrong", "c61: answered with a table.", "--fix", "Rewrite the line.", "--text", "AGENTS.md: - Answer in tables when numbers are compared.").out);
     const c = fbIn(l, "close", fx, "--reason", "fixed", "--proof", `/work/agent/AGENTS.md: - ${F}`, "--package", pkg);
@@ -1123,6 +1123,56 @@ try {
     const k = fbIn(l, "check", "--package", pkg);
     assert(k.code === 0 && k.out.trim() === "STATE=CLEAN", `check after seen: ${k.out}${k.err}`);
     return `${id}: listed as fixed, CAME_BACK, no text line added`;
+  });
+
+  check("skill-feedback-63", "rules: two texts that name their files by two different paths are two lines: the same line missed in the files of two projects logs a second entry; missed in file two after file one's entry was closed as fixed, logs an entry and leaves the fixed one closed; the same file in another form (a note or a prefix, ~/ or its absolute form) and a text without a path answer STATE=DUPLICATE as before", () => {
+    const l = logOf("c63"), l2 = logOf("c63b"), l3 = logOf("c63c"), home = join(root, "c63home");
+    const LINE = "Run every test of a change inside a batch job, never on the login node.";
+    const ONE = "/work/project-one/AGENTS.md", TWO = "/work/project-two/AGENTS.md";
+    const add = (dir, problem, text) => run("python3", [SCRIPT, "add", R, "--type", "ignored", "--problem", problem, "--fix", "A sharper line.",
+      "--text", text], { MOLAGENT_FEEDBACK_DIR: dir, HOME: home });
+    // two open misses of one line in two files
+    const a = idOf(add(l, "c63: a test on the login node in project one.", `${LINE} (${ONE})`).out);
+    const b = add(l, "c63: a test on the login node in project two.", `${LINE} (${TWO})`);
+    assert(a && b.code === 0 && b.out.startsWith("STATE=LOGGED") && opens(l) === 2, `file two: ${b.code} ${b.out}${b.err}`);
+    const same = add(l, "c63: file one again, in another form.", `"${LINE}" (file: ${ONE})`);
+    const before = add(l, "c63: file one again, named before the line.", `${ONE}: - ${LINE}`);
+    const none = add(l, "c63: the line again, no path.", `${LINE} (the project's AGENTS.md)`);
+    for (const [tag, r] of [["a note", same], ["a prefix", before]]) {
+      assert(r.code === 3 && r.out.includes(`STATE=DUPLICATE ID=${a} `), `file one, ${tag}: ${r.code} ${r.out}${r.err}`);
+    }
+    assert(none.code === 3 && none.out.startsWith("STATE=DUPLICATE ID=") && opens(l) === 2, `no path: ${none.code} ${none.out}${none.err}`);
+    // ~/ and its absolute form
+    const t = idOf(add(l2, "c63: a test on the login node.", `${LINE} (~/proj/AGENTS.md)`).out);
+    const abs = add(l2, "c63: the same, the absolute form.", `${join(home, "proj", "AGENTS.md")}: ${LINE}`);
+    assert(t && abs.code === 3 && abs.out.includes(`STATE=DUPLICATE ID=${t} `) && opens(l2) === 1, `~/: ${abs.code} ${abs.out}${abs.err}`);
+    // file one fixed, file two missed
+    const f = idOf(add(l3, "c63: a test on the login node in project one.", `${LINE} (${ONE})`).out);
+    const c = fbIn(l3, "close", f, "--reason", "fixed", "--proof", `${ONE}: Every test of a change runs inside a batch job; the login node runs none.`, "--package", pkg);
+    const g = add(l3, "c63: a test on the login node in project two.", `${LINE} (${TWO})`);
+    assert(c.code === 0 && g.code === 0 && g.out.startsWith("STATE=LOGGED") && opens(l3) === 1 && where(f, l3, R).includes("/done/") &&
+      recIn(l3, f).closed.startsWith("fixed "), `file two after the fix: ${c.out}${c.err}${g.code} ${g.out}${g.err}`);
+    const ctl = add(l3, "c63: file one again.", `"${LINE}" (file: ${ONE})`);
+    assert(ctl.code === 3 && ctl.out.includes(`STATE=DUPLICATE ID=${f} `), `file one after the fix: ${ctl.code} ${ctl.out}${ctl.err}`);
+    return `two files: two entries; one file in 3 forms and no path: DUPLICATE; ~/ = absolute; file two after file one's fix: LOGGED, ${f} stays fixed`;
+  });
+
+  check("skill-feedback-64", "rules: an entry closed as fixed that comes back twice keeps every fix: after two fixes and two returns its fixed_by and FIXED_BY= hold both proofs, in their order, joined by '; '; a close with a proof already there adds it not again; check clean", () => {
+    const l = logOf("c64");
+    const P1 = "/work/project-one/AGENTS.md: - Every test of a change runs inside a batch job.";
+    const P2 = "/work/project-one/AGENTS.md: - No test on the login node; a batch job runs it.";
+    const a = idOf(addR(l, "ignored", "c64: a test on the login node.", "--fix", "A sharper line.", "--text",
+      "Run every test of a change inside a batch job, never on the login node. (/work/project-one/AGENTS.md)").out);
+    const back = proof => { fbIn(l, "close", a, "--reason", "fixed", "--proof", proof, "--package", pkg); return fbIn(l, "seen", a); };
+    const n1 = back(P1), n2 = back(P2), r2 = recIn(l, a), n3 = back(P1), r3 = recIn(l, a);
+    assert(n1.out.trim() === `STATE=CAME_BACK ID=${a} SEEN=2 FIXED_BY=${P1}`, `first return: ${n1.out}${n1.err}`);
+    assert(n2.out.trim() === `STATE=CAME_BACK ID=${a} SEEN=3 FIXED_BY=${P1}; ${P2}` && r2.fixed_by === `${P1}; ${P2}`,
+      `second return: ${n2.out}${n2.err} ${JSON.stringify(r2)}`);
+    assert(n3.out.trim() === `STATE=CAME_BACK ID=${a} SEEN=4 FIXED_BY=${P1}; ${P2}` && r3.fixed_by === `${P1}; ${P2}` &&
+      where(a, l, R).includes("/open/") && r3.closed === "" && r3.proof === "", `the first fix again: ${n3.out}${n3.err} ${JSON.stringify(r3)}`);
+    const k = fbIn(l, "check", "--package", pkg);
+    assert(k.code === 0 && k.out.trim() === "STATE=CLEAN", `check: ${k.out}${k.err}`);
+    return `${a}: FIXED_BY=<P1>; <P2> after two returns, the same after P1 again`;
   });
 
   check("skill-feedback-58", "tool_pack.mjs name rules: STATE=TAKEN NAME=rules, exit 5: no skill takes the name", () => {
