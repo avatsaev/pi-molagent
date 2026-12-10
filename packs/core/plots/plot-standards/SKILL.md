@@ -16,7 +16,7 @@ Builds `figures_standard/<plot_name>/` (`<plot_name>.py`, `data.csv`, `info.txt`
 | the tables to plot: CSV, or TSV or a log already parsed to columns, by absolute path | file | from the user or an upstream skill |
 | `<plot_name>`, the plot type (bar, line, scatter, heatmap, …), what each axis means | user | — |
 | the project folder, where every command below runs; the figure folder | user | the current folder; `figures_standard/` |
-| `<python>`: Python with numpy, pandas and matplotlib | config | `binaries.python`, resolved in step 1 |
+| `<python>`: Python with numpy, pandas and matplotlib | config | `binaries.python`, else `$PI_STUDIO_PYTHON`, else `python3`; resolved in step 1 |
 | the build route (step 2); the batch job of the SLURM route | config | `runner.mode`; `runner.slurm.account`, `runner.slurm.default_partition`, `runner.slurm.qos`, `runner.slurm.submitter` |
 
 ## Steps
@@ -96,6 +96,7 @@ Builds `figures_standard/<plot_name>/` (`<plot_name>.py`, `data.csv`, `info.txt`
    grep -n "<old_name>" figures_standard/rebuild_all.py figures_standard/_templates/*.py
    ```
 9. Provenance: each subfolder carries `info.txt` in the form of `references/rebuild_all.md`. Check: `test -s figures_standard/<name>/info.txt`, the `Data source:` line holds an absolute path that exists, and `grep -nE '^(Project|Description): *(<|$)' figures_standard/<name>/info.txt` prints nothing.
+10. Show: each build, add, tweak, rebuild or rename ends here, for exactly the figures the user asked about (after `rebuild_all.py`, the ones the request named). Without the tool `show_figure`: name each PNG's absolute path in your answer. With it, once step 9 passed, one call per figure with absolute paths: `path` `<project>/figures_standard/<name>/<name>.png`, `script` its `<name>.py`, `data` its `data.csv`, `title` the plot's `TITLE` or what it shows, `caption` one or two plain-text sentences (after a tweak: what changed), `look: false` when this reply shows more than one. The tool alone shows the figure, once per reply. An error from it: fix the path, call again; the figure files stay as they are. Check: every figure the user asked about was shown once, or its path named.
 
 ## Results
 
@@ -139,8 +140,7 @@ Builds `figures_standard/<plot_name>/` (`<plot_name>.py`, `data.csv`, `info.txt`
 | `figures_standard/_templates/<plot_name>.py` | the master copy of each plot script |
 | `figures_standard/all_plots/<plot_name>.png` | the gallery: COPIES of every rendered PNG |
 | `figures_standard/rebuild_all.py`, `README.md` | project-specific: raw data → per-plot `data.csv`; the generated index of all plots |
-| `figures_standard/rebuild_ml.py`, `rebuild_ml.sh` | only on the SLURM route (step 2) |
-| `figures_standard/tune_and_preview.ipynb` | only if the user asks for a Jupyter preview loop (step 6) |
+| `figures_standard/rebuild_ml.py`, `rebuild_ml.sh`; `figures_standard/tune_and_preview.ipynb` | only on the SLURM route (step 2); only if the user asks for a Jupyter preview loop (step 6) |
 
 ## Limits
 

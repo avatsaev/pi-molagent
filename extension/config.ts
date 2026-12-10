@@ -30,7 +30,7 @@ const BinariesSchema = Type.Object(
     vasp:             Type.Optional(Type.String({ description: "VASP executable, e.g. vasp_std" })),
     vasp_module:      Type.Optional(Type.String({ description: "Module providing VASP; site-specific (licensed build)" })),
     apptainer:        Type.Optional(Type.String({ default: "apptainer" })),
-    python:           Type.Optional(Type.String({ default: "python3" })),
+    python:           Type.Optional(Type.String({ description: "Python 3 for the skills' jobs and plotting steps; unset: $PI_STUDIO_PYTHON (the Pi-Studio daemon's managed Python) when set, else python3 from PATH" })),
   },
   { additionalProperties: false },
 );
@@ -306,7 +306,6 @@ export const DEFAULTS: MolagentConfig = {
     lammps:           "lmp_mpi",
     gaussian:         "g16",
     apptainer:        "apptainer",
-    python:           "python3",
   },
   runner: {
     mode: "slurm",

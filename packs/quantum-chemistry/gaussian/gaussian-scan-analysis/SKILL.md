@@ -18,6 +18,7 @@ Writes `PREFIX_scan_energy_table.dat`, `PREFIX_scan_convergence_report.txt`, `PR
 | the analysis: one scan, a comparison, an interaction curve | user | one scan |
 | `<coord>`: the coordinate measured on each geometry, `B:i,j` `A:i,j,k` `D:i,j,k,l` | user | the manifest's first scan line |
 | `<prefix>`: the output name | user | the manifest stem |
+| `<python>`: the Python that runs the script, with matplotlib for `--plot` | config | what `"$MOLAGENT_PKG_ROOT/lib/resolve_binary.sh" python` prints: `binaries.python`, else `$PI_STUDIO_PYTHON`, else `python3` |
 
 ## Steps
 
@@ -27,7 +28,7 @@ Writes `PREFIX_scan_energy_table.dat`, `PREFIX_scan_convergence_report.txt`, `PR
 4. Analyse one scan; add `--extract-geometry min|max|all|all_points` or `--points "3,5"` when the user wants structures, `--fragment-fixed "1-12" --fragment-moving "13-24" [--center-mode com]` for a fragment distance:
 
    ```bash
-   python3 $MOLAGENT_SKILLS/gaussian-scan-analysis/scripts/scan_analysis.py --manifest <manifest> --coord <coord> --plot --output-prefix <prefix>
+   <python> $MOLAGENT_SKILLS/gaussian-scan-analysis/scripts/scan_analysis.py --manifest <manifest> --coord <coord> --plot --output-prefix <prefix>
    ```
 
    Check `Wrote:` lines for the energy table, the convergence report and the summary. Then read `<prefix>_scan_convergence_report.txt`: every row `output_found=1`, `normal_termination=1`, `energy_found=1`. A failing row: report its `scan_index` and warnings, and ask "Scan point(s) <list> failed or are incomplete. Rerun them before I report the profile, or analyze the remaining points as a partial profile?" and wait; `rerun` → STOP (remedies: smaller step, restart from the nearest converged point, `SCF=XQC`, larger `MaxCycle`; new inputs from gaussian-scan); `partial` → every number is called a partial profile.
@@ -36,14 +37,14 @@ Writes `PREFIX_scan_energy_table.dat`, `PREFIX_scan_convergence_report.txt`, `PR
 7. Compare. Check `_comparison_all_points.dat`, `_comparison_aligned_pes.dat`, `_comparison_pairwise_delta_energy.dat`, `_comparison_minimum_barrier_summary.dat`, `_comparison_notes.txt`; an `NA` in `_comparison_aligned_pes.dat` means the grids differ: report which `scan_index` is missing from which label. For one zero for all, run again with `--reference first` and say so. Then step 9.
 
    ```bash
-   python3 $MOLAGENT_SKILLS/gaussian-scan-analysis/scripts/scan_analysis.py --compare <label1>=<manifest_or_log1> --compare <label2>=<manifest_or_log2> --plot --output-prefix <prefix>
+   <python> $MOLAGENT_SKILLS/gaussian-scan-analysis/scripts/scan_analysis.py --compare <label1>=<manifest_or_log1> --compare <label2>=<manifest_or_log2> --plot --output-prefix <prefix>
    ```
 8. Interaction curve, with a fragment manifest for every fragment of the complex. Check `Wrote: <prefix>_interaction_energy_curve.dat` and no `NA` in `E_interaction_Ha`; `NA`: report the indices, no point is interpolated or renumbered.
 
    ```bash
-   python3 $MOLAGENT_SKILLS/gaussian-scan-analysis/scripts/scan_analysis.py --manifest <complex_manifest> --fragment-manifest A=<frag_a_manifest> --fragment-manifest B=<frag_b_manifest> --interaction-energy --plot --output-prefix <prefix>
+   <python> $MOLAGENT_SKILLS/gaussian-scan-analysis/scripts/scan_analysis.py --manifest <complex_manifest> --fragment-manifest A=<frag_a_manifest> --fragment-manifest B=<frag_b_manifest> --interaction-energy --plot --output-prefix <prefix>
    ```
-9. Report the minimum (`scan_index`, coordinate, energy), the maximum and the barrier in kcal/mol, the failed points, the reference used, and every note of the summary. Thermochemistry asked for: `<prefix>_thermochemistry_scan.dat`, only for `Opt Freq` points; counterpoise: `<prefix>_counterpoise_scan_summary.dat` (raw interaction, corrected energy, BSSE per point), and say the profile is the corrected energy. Excited states along the scan: the step-4 geometries go to gaussian-tddft with their `scan_index`; dihedral coefficients: dihedral-fit-pipeline; more points: gaussian-scan.
+9. With `--plot`, first show the PNGs it wrote that the user asked about: when the tool `show_figure` is among your tools, call it once per PNG (`path` the PNG, `script` this skill's script, `data` the table it plots, a short `title`, a plain-text `caption`; `look: false` after the first); without it, give each PNG's absolute path. Then report the minimum (`scan_index`, coordinate, energy), the maximum and the barrier in kcal/mol, the failed points, the reference used, and every note of the summary. Thermochemistry asked for: `<prefix>_thermochemistry_scan.dat`, only for `Opt Freq` points; counterpoise: `<prefix>_counterpoise_scan_summary.dat` (raw interaction, corrected energy, BSSE per point), and say the profile is the corrected energy. Excited states along the scan: the step-4 geometries go to gaussian-tddft with their `scan_index`; dihedral coefficients: dihedral-fit-pipeline; more points: gaussian-scan.
 
 ## Results
 

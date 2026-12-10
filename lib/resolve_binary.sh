@@ -11,15 +11,25 @@
 #
 # Requires: $MOLAGENT_EFFECTIVE_CONFIG to point to the effective config JSON.
 # A config value without '/' ("python3", "g16") is a command name, looked up on PATH.
+# For "python": the config value (binaries.python) when it resolves, else $PI_STUDIO_PYTHON (the Python the
+# Pi-Studio daemon manages) when that file is executable, else python3 on PATH.
 # Falls back to PATH lookup of <binary-name> if the config key is absent or its value is not found.
 
 set -euo pipefail
 
 BINARY="${1:?Usage: resolve_binary.sh <binary-name>}"
 
-# ── 1. Read from MOLAGENT_EFFECTIVE_CONFIG (python3 stdlib json parsing) ──────
-if [[ -n "${MOLAGENT_EFFECTIVE_CONFIG:-}" && -f "$MOLAGENT_EFFECTIVE_CONFIG" ]]; then
-    CFG_PATH=$(python3 - "$BINARY" "$MOLAGENT_EFFECTIVE_CONFIG" <<'PYEOF'
+# The interpreter that reads the config: python3 on PATH, else the daemon's managed Python.
+PARSER=""
+if command -v python3 &>/dev/null; then
+    PARSER="python3"
+elif [[ -n "${PI_STUDIO_PYTHON:-}" && -x "$PI_STUDIO_PYTHON" ]]; then
+    PARSER="$PI_STUDIO_PYTHON"
+fi
+
+# ── 1. Read from MOLAGENT_EFFECTIVE_CONFIG (stdlib json parsing) ──────────────
+if [[ -n "$PARSER" && -n "${MOLAGENT_EFFECTIVE_CONFIG:-}" && -f "$MOLAGENT_EFFECTIVE_CONFIG" ]]; then
+    CFG_PATH=$("$PARSER" - "$BINARY" "$MOLAGENT_EFFECTIVE_CONFIG" <<'PYEOF'
 import json, sys
 name, cfg_file = sys.argv[1], sys.argv[2]
 cfg = json.load(open(cfg_file))
@@ -39,13 +49,23 @@ PYEOF
     fi
 fi
 
-# ── 2. PATH lookup ────────────────────────────────────────────────────────────
+# ── 2. The daemon's managed Python (python only) ──────────────────────────────
+if [[ "$BINARY" == "python" && -n "${PI_STUDIO_PYTHON:-}" && -x "$PI_STUDIO_PYTHON" && -f "$PI_STUDIO_PYTHON" ]]; then
+    echo "$PI_STUDIO_PYTHON"
+    exit 0
+fi
+
+# ── 3. PATH lookup ────────────────────────────────────────────────────────────
 if command -v "$BINARY" &>/dev/null; then
     command -v "$BINARY"
     exit 0
 fi
+if [[ "$BINARY" == "python" ]] && command -v python3 &>/dev/null; then
+    command -v python3
+    exit 0
+fi
 
-# ── 3. Not found ──────────────────────────────────────────────────────────────
+# ── 4. Not found ──────────────────────────────────────────────────────────────
 echo "ERROR: Binary '$BINARY' not found." \
      "Set binaries.$BINARY in molagent.json or ensure '$BINARY' is on PATH." \
      "Run /molagent:doctor to see what is missing." >&2

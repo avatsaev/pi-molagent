@@ -299,6 +299,24 @@ check("A6", "no example ships one person's profile or one site's accounts; the e
     assert(/Never infer/.test(blockNone), "ask-don't-guess directive absent");
     return "RULE #0/#1/#2 full text + ask-don't-guess directive present";
   });
+
+  check("A8d", "the block sends plots through plot-standards and names the resolved Python and where it came from", () => {
+    const managed = "/opt/pi-studio/python/bin/python3";
+    const withTools = (states) => ({ ...noneProbe, tools: noneProbe.tools.map(t =>
+      t.id === "python" ? { ...t, state: "found", path: managed, source: "PI_STUDIO_PYTHON" }
+      : t.id in states ? { ...t, state: states[t.id] } : t) });
+    const ready = buildContextBlock(none.config, withTools({ numpy: "found", pandas: "found", matplotlib: "found" }),
+                                    PKG, none.sourceFile, none.userConfig);
+    assert(/PLOTS — a plot or figure you make goes through the skill plot-standards/.test(ready), "no PLOTS line");
+    assert(ready.includes(`python for plots and analysis scripts: ${managed} (the Pi-Studio daemon's managed Python)\n`),
+           "the resolved Python or its source is not named");
+    assert(ready.split("\n").length <= LINE_BUDGET, "the block with the PLOTS lines exceeds the budget");
+    const lacking = buildContextBlock(none.config, withTools({ numpy: "found", pandas: "found", matplotlib: "missing" }),
+                                      PKG, none.sourceFile, none.userConfig);
+    assert(lacking.includes(`${managed} (the Pi-Studio daemon's managed Python), missing matplotlib: ask the user which Python to use, install nothing`),
+           "a missing package is not named");
+    return "PLOTS names plot-standards, the managed Python and a missing package";
+  });
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -2328,6 +2346,35 @@ check("A72", "AGENTS.md at the package root is a real file that lib/rules_check.
     assert(!existsSync(marker), "the module was imported: its marker file exists");
     assert(login["zz-none"].state === "missing" && login["zz-none"].fix.config === null, `none: ${JSON.stringify(login["zz-none"])}`);
     return `found where it is (${login["zz-trap"].source}), not run; an absent one missing`;
+  });
+
+  // the Python the Pi-Studio daemon manages (PI_STUDIO_PYTHON): binaries.python first, then it, then python3 on PATH
+  const managed = put(join(T, "managed-python"), "#!/bin/sh\n", 0o755), noExec = put(join(T, "managed-noexec"), "#!/bin/sh\n", 0o644);
+  const pyState = async (cfg, extra) => (await ST.toolStates(pkg, cfg, { env: { ...env, ...extra }, elsewhere: false })).find(t => t.id === "python");
+  check("A75b", "the Python of a program is binaries.python, else an executable $PI_STUDIO_PYTHON, else python3 on PATH", async () => {
+    const own = await pyState({ binaries: { python: files.py } }, { PI_STUDIO_PYTHON: managed });
+    assert(own.state === "found" && own.path === files.py && own.source === "binaries.python", `set: ${JSON.stringify(own)}`);
+    const viaEnv = await pyState({}, { PI_STUDIO_PYTHON: managed });
+    assert(viaEnv.state === "found" && viaEnv.path === managed && viaEnv.source === "PI_STUDIO_PYTHON", `managed: ${JSON.stringify(viaEnv)}`);
+    const bad = await pyState({}, { PI_STUDIO_PYTHON: noExec });
+    assert(bad.source === "PATH" && bad.path === join(bin, "python3"), `not executable: ${JSON.stringify(bad)}`);
+    return "binaries.python wins; then PI_STUDIO_PYTHON; a file that is not executable is skipped for PATH";
+  });
+  check("A75c", "resolve_binary.sh python: binaries.python, else an executable $PI_STUDIO_PYTHON, else python3, also where PATH has none", () => {
+    const sh = join(PKG, "lib", "resolve_binary.sh");
+    const cfgSet = put(join(T, "rb-set.json"), JSON.stringify({ binaries: { python: files.py } }));
+    const cfgNone = put(join(T, "rb-none.json"), JSON.stringify({ binaries: {} }));
+    const r = (cfg, e) => spawnSync("/bin/bash", [sh, "python"], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"],
+      env: { PATH: e.PATH ?? bin, HOME: T, MOLAGENT_EFFECTIVE_CONFIG: cfg, ...(e.PI_STUDIO_PYTHON ? { PI_STUDIO_PYTHON: e.PI_STUDIO_PYTHON } : {}) } });
+    const a = r(cfgSet, { PI_STUDIO_PYTHON: managed });
+    assert(a.status === 0 && a.stdout.trim() === files.py, `binaries.python: ${a.status} ${a.stdout}${a.stderr}`);
+    const b = r(cfgNone, { PI_STUDIO_PYTHON: managed });
+    assert(b.status === 0 && b.stdout.trim() === managed, `managed: ${b.status} ${b.stdout}${b.stderr}`);
+    const c = r(cfgNone, { PI_STUDIO_PYTHON: noExec });
+    assert(c.status === 0 && c.stdout.trim() === join(bin, "python3"), `not executable: ${c.status} ${c.stdout}${c.stderr}`);
+    const d = r(cfgNone, { PATH: join(T, "empty-bin"), PI_STUDIO_PYTHON: managed });
+    assert(d.status === 0 && d.stdout.trim() === managed, `no python3 on PATH: ${d.status} ${d.stdout}${d.stderr}`);
+    return "same order as the status check; the config is read with the managed Python when PATH has none";
   });
 
   // the states of skills: only missing and broken block; the route's program is named
