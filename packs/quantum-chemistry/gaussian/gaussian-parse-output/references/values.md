@@ -33,8 +33,9 @@ Source: `scripts/parse_output.py`; checks in `test/skills/gaussian-parse-output/
 
 G: `EE + Thermal Free Energy` (Gaussian's `Sum of electronic and thermal Free Energies`); only when it is `N/A`,
 `E(electronic) + Thermal correction to Free Energy`, said to be computed. H: `EE + Thermal Enthalpy`; ZPE-corrected:
-`EE + ZPE`. The values are harmonic and rigid-rotor; low-frequency modes move S and G strongly; no QRRHO/Shermo
-correction is applied.
+`EE + ZPE`. The values are Gaussian's: harmonic, rigid-rotor, ideal gas at the log's temperature and pressure
+(1 atm unless the job set another); low-frequency modes move S and G strongly; no quasi-harmonic (QRRHO, Shermo)
+correction and no 1 M standard-state correction (RT ln 24.46 = 1.89 kcal/mol per species at 298.15 K) is applied.
 
 ## Files
 

@@ -87,3 +87,5 @@ The default names sit next to the log; an explicit `--*-output` path is taken fr
 | a summary per job of a log of several jobs (its route is the first job's, termination and geometry the last job's, frequencies the last complete table's, every other value the file's last) | one job per file |
 | the job's own energy of a numerical-derivative, ONIOM, CASSCF, post-HF or TD job (`E(electronic)` is an SCF energy: `references/values.md`) | that energy's line in the log |
 | a value the log does not print (`N/A`, `Not found`) | none: report it missing |
+| thermochemistry beyond Gaussian's harmonic, rigid-rotor, 1 atm gas-phase values: quasi-harmonic or 1 M standard-state corrections (`references/values.md`) | none: tell the user the values carry neither |
+| a verdict on a failed or doubtful job and its next step | gaussian-diagnose |

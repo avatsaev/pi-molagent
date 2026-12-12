@@ -127,6 +127,24 @@ try {
     const r = py(["print(g.com_text([('chk', 'a.chk'), ('NoSave', ''), ('mem', '8GB')], '#P SP', 't', 0, 1, [('H', 0.0, 0.0, 0.0)]).split(chr(10))[:3])"]);
     assert(r.code === 0 && r.out.trim() === "['%chk=a.chk', '%NoSave', '%mem=8GB']", `exit ${r.code} ${r.out}${r.err}`);
   });
+  check("gaussian-input-builder-15", "d816: --job ts writes Opt=(TS,CalcFC) Freq with Gaussian's curvature test on; NoEigenTest only with --ts-noeigentest", () => {
+    const route = (r) => (readFileSync(join(r.out, r.coms[0]), "utf8").split("\n").find((l) => l.startsWith("#")) || "");
+    const a = build(["--job", "ts", ...RES, "--write"]);
+    const b = build(["--job", "ts", "--ts-noeigentest", ...RES, "--write"]);
+    assert(a.code === 0 && /Opt=\(TS,CalcFC\) Freq/.test(route(a)) && !/NoEigenTest/i.test(route(a)), `ts: exit ${a.code} ${route(a)}`);
+    assert(b.code === 0 && /Opt=\(TS,CalcFC,NoEigenTest\) Freq/.test(route(b)), `noeigentest: exit ${b.code} ${route(b)}`);
+  });
+  check("gaussian-input-builder-16", "262d: --job irc writes no bare IRC input: it stops (exit 2) and names gaussian-irc", () => {
+    const r = build(["--job", "irc", ...RES, "--write"]);
+    assert(r.code === 2 && /Use gaussian-irc/.test(r.all) && r.coms.length === 0, `exit ${r.code} files ${r.coms}\n${r.all}`);
+  });
+  check("gaussian-input-builder-17", "3efd: without --method and --basis no method is chosen silently: STATE=NEEDS_INPUT with NEED lines, exit 10, no file; 'default' takes B3LYP with GD3BJ and the basis by atom count", () => {
+    const out = join(tmp, "nd");
+    const r = run("python3", ["-B", S, "--input", DME, "--out-dir", out, ...RES, "--write"]);
+    assert(r.code === 10 && /STATE=NEEDS_INPUT/.test(r.out) && /NEED: method:/.test(r.out) && /NEED: basis:/.test(r.out) && !existsSync(out), `exit ${r.code}\n${r.out}${r.err}`);
+    const d = run("python3", ["-B", S, "--input", DME, "--method", "default", "--basis", "default", "--out-dir", out, ...RES]);
+    assert(d.code === 0 && /# B3LYP\/6-31G\(d,p\) Opt EmpiricalDispersion=GD3BJ/.test(d.out), `default: exit ${d.code}\n${d.out}`);
+  });
 } finally {
   report();
 }

@@ -1,6 +1,6 @@
 # molagent — Quantum (Gaussian) Skill Catalogue
 
-Reference for the **15 Gaussian skills** (the entry skill `gaussian` and 14 `gaussian-*` skills) of the pack
+Reference for the **18 Gaussian skills** (the entry skill `gaussian` and 17 `gaussian-*` skills) of the pack
 `packs/quantum-chemistry/gaussian/`. These skills cover the full lifecycle of a
 Gaussian DFT / TDDFT calculation as **file-building** and **file-parsing**
 tools — they do **not** execute Gaussian themselves. The user runs `g16`
@@ -40,6 +40,8 @@ chemistry" (`/molagent:onboarding`), or with no work profile.
                 │   gaussian-deltae       ΔE / binding / counterpoise             │
                 │   gaussian-scan         PES scans (6 modes)                     │
                 │   gaussian-adiabatic-ip-ea   Cation / anion Opt (prepare)       │
+                │   gaussian-restart      Restart of a failed optimization / SCF  │
+                │   gaussian-irc          IRC from a transition state checkpoint  │
                 └─────────────────────────────┬───────────────────────────────────┘
                                               ↓ (one or many .com files)
                                           ┌───────┐
@@ -50,6 +52,7 @@ chemistry" (`/molagent:onboarding`), or with no work profile.
                 │ Step 4 — output analyzers (read .log/.out, do not run g16)      │
                 │                                                                 │
                 │   gaussian-parse-output      Generic parser (status, E, geo, …) │
+                │   gaussian-diagnose          Verdict, cause and next step       │
                 │   gaussian-ir-raman          IR spectrum, Raman, scaling factor │
                 │   gaussian-tddft-analysis    UV-vis + MO contributions          │
                 │   gaussian-deltae-analysis   Assemble final binding / ΔE        │
@@ -72,8 +75,11 @@ chemistry" (`/molagent:onboarding`), or with no work profile.
 | `gaussian-tddft` | 2-4 | `excited_state.py` | Excited-state TDDFT / TDA: vertical, Opt, Freq, Opt Freq, adiabatic | a finished ground-state Opt `.log`, a prepared `.com`, or a `.chk` with its `.com` | one `.com` per job (`TD` or `TDA`) + a summary | `gaussian-tddft-analysis` |
 | `gaussian-deltae` | 2-5 | `deltae_workflow.py` | ΔE / interaction / binding / counterpoise (BSSE) inputs | the complex (`.xyz`, `.com`, `.log`) + fragment atom ranges or files | complex `.com` + per-fragment `.com`s, or one `Counterpoise=N` `.com`; a manifest | `gaussian-deltae-analysis` |
 | `gaussian-scan` | 2-6 | `scan_workflow.py` | PES scan in 6 modes (relaxed, rigid-gaussian, external-rigid, external-relaxed, gic-relaxed, auto-gic-relaxed) | one geometry (`.xyz`, `.com`, `.log`) + scan coordinates or fragments | one or many `.com`s + a manifest | `gaussian-scan-analysis` |
+| `gaussian-restart` | 2-8 | `restart.py` | The restart of a failed, stopped or unconverged optimization or SCF, chosen by gaussian-diagnose's cause | the failed `.log`, its `.com` | `<stem>_restart.com` | gaussian-diagnose |
+| `gaussian-irc` | 2-9 | `irc.py` | IRC from a checked transition state: RCFC from its checkpoint, else CalcFC | the TS frequency `.log`, its `.chk` | `<stem>_irc.com` | gaussian-diagnose |
 | `gaussian-adiabatic-ip-ea` | 2-7, 4-5 | `adiabatic_ip_ea.py` | Adiabatic IP and EA: the cation and anion Opt inputs (`prepare`), IP_ad and EA_ad (`analyze`) | the optimized neutral `.log`; then the neutral, cation and anion Opt `.log`s | cation and anion Opt `.com`s; IP_ad / EA_ad tables (eV) | (terminal) |
 | `gaussian-parse-output` | 4-0 | `parse_output.py` | Generic `.log/.out` parser: status, energies, geometry, freqs, thermochemistry, HOMO/LUMO, charges | any Gaussian output | `<stem>_summary.txt`; JSON, geometry, SCF energies, charges on request | use specialised analyzers for richer reports |
+| `gaussian-diagnose` | 4-0 | `diagnose.py` | The verdict on one log (PASS, FAIL, DOUBT), its cause and the next step's skill | any Gaussian output | printed only | gaussian-restart, gaussian-fix-imag, gaussian-freq |
 | `gaussian-ir-raman` | 4-1 | `ir_spectrum.py` | IR sticks + Gaussian/Lorentzian-broadened IR spectrum, Raman activities, method/basis scaling factors | `.log` of a `Freq` job | IR sticks, broadened IR spectrum, summary; activity table and plot on request | (terminal) |
 | `gaussian-tddft-analysis` | 4-2 | `tddft_analysis.py` | UV-vis spectrum + MO contributions + multi-calc comparison + optimized-state and adiabatic energies | `.log`s from `gaussian-tddft` | state tables, UV-vis spectrum and plots, comparison tables, adiabatic energies | (terminal) |
 | `gaussian-deltae-analysis` | 4-3 | `deltae_analysis.py` | Assemble final ΔE / binding (electronic, ZPE, H, G); counterpoise-corrected interaction energy | gaussian-deltae's manifest + the finished `.log`s | ΔE tables and summary (BSSE-corrected from a `Counterpoise=N` log) | (terminal) |
