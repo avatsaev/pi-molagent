@@ -86,7 +86,7 @@
  {
   "id": "program:lammps",
   "method": "select",
-  "title": "molagent found LAMMPS in 2 places; dihedral-fit-pipeline, extract-molecules (optional: only some of its modes), lammps-run, solvent-pack (optional: only some of its modes) need it. Which should molagent's jobs use?",
+  "title": "molagent found LAMMPS in 2 places; dihedral-fit-pipeline, extract-molecules (optional: only some of its modes), lammps-equilibrate, lammps-run, solvent-pack (optional: only some of its modes) need it. Which should molagent's jobs use?",
   "options": [
    "lammps/7Feb2024 — the module lammps/7Feb2024, seen by the probe",
    "lammps/22Jul2025 — the module lammps/22Jul2025, seen by the probe",

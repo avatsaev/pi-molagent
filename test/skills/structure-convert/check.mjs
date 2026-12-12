@@ -459,6 +459,25 @@ print("OK")`;
     const els = lines(out).slice(2, 5).map((l) => l.trim().split(/\s+/)[0]);
     assert(els.join(" ") === "C Ca C", `elements ${els.join(" ")}, want C Ca C`);
   });
+  check("structure-convert-24", "a637: molio.stream reads a trajectory frame by frame; each frame equals molio.read(frame=k), count gives the frames, first/last/every pick them", () => {
+    const frame = (step, xs) => ["ITEM: TIMESTEP", String(step), "ITEM: NUMBER OF ATOMS", "2", "ITEM: BOX BOUNDS pp pp pp",
+      "0 10", "0 10", "0 10", "ITEM: ATOMS id type x y z ix iy iz", `2 1 ${xs[1]} 5 5 0 0 0`, `1 1 ${xs[0]} 5 5 1 0 -1`];
+    const traj = put("t.lammpstrj", [...frame(0, [1, 2]), ...frame(100, [3, 4]), ...frame(200, [5, 6])].join("\n") + "\n");
+    const code = [
+      "import sys, json; sys.path.insert(0, sys.argv[1]); import molio; from molio import stream",
+      "p = sys.argv[2]; f = molio.for_read(p)",
+      "key = lambda s: [s.title, [(a.id, a.x, a.y, a.z, tuple(a.img)) for a in s.atoms], s.cell.vectors]",
+      "got = list(stream.frames(p))",
+      "print(json.dumps({'n': stream.count(p), 'k': [s.frame[0] for s in got],",
+      "  'same': [key(s) == key(molio.read(p, f, s.frame[0])) for s in got],",
+      "  'pick': [s.frame[0] for s in stream.frames(p, first=1, every=2)], 'x1': [s.atoms[0].x for s in got]}))"].join("\n");
+    const r = run("python3", ["-B", "-c", code, SCRIPTS, traj]);
+    assert(r.code === 0, `exit ${r.code} ${r.err.trim().split("\n").pop()}`);
+    const o = JSON.parse(r.out);
+    assert(o.n === 3 && o.k.join() === "1,2,3", `count ${o.n}, frames ${o.k}`);
+    assert(o.same.every(Boolean), `frames equal to molio.read: ${o.same}`);
+    assert(o.pick.join() === "1,3" && o.x1.join() === "1,3,5", `first=1 every=2 gives ${o.pick}; atom 1 x ${o.x1}`);
+  });
 } finally {
   rmSync(tmp, { recursive: true, force: true });
 }

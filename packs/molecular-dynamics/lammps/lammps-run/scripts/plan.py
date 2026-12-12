@@ -41,7 +41,7 @@ from molagent_paths import skill_dir  # noqa: E402
 import check_charges            # noqa: E402
 
 SCHEMA = 1
-MODES = ("relax", "nvt", "npt")
+MODES = ("relax", "nvt", "npt", "equilibrate")
 
 
 def die(code, *msg):
@@ -198,6 +198,12 @@ def main():
                     help="the model has no charges; skips the charge check. Only after the user confirmed it")
     ap.add_argument("--dump", action="store_true",
                     help="write a trajectory (dynamics modes only)")
+    ap.add_argument("--protocol", choices=("21step", "anneal"), default="21step",
+                    help="equilibrate: the stages (lammps-equilibrate)")
+    ap.add_argument("--tmax", type=float, default=None, help="equilibrate: the hot temperature; 600 (21step), 700 (anneal)")
+    ap.add_argument("--pmax", type=float, default=50000.0, help="equilibrate, 21step: the highest pressure, atm")
+    ap.add_argument("--hold", type=int, default=800000, help="equilibrate: steps of the final NPT hold")
+    ap.add_argument("--anneal-steps", type=int, default=5000000, help="equilibrate, anneal: steps of the cooling")
     ap.add_argument("--dump-every", default=None,
                     help="trajectory interval: '5ps', '500fs' or a step count. "
                          "Implies --dump. Default is 100 frames over the run.")
@@ -250,8 +256,10 @@ def main():
             "  nvt    equilibrate at fixed volume and temperature.",
             "  npt    equilibrate at fixed pressure — for a packed box, not a single",
             "         molecule in vacuum.",
+            "  equilibrate  bring a packed box to its density: minimise, then the 21-step",
+            "         compression and decompression, or annealing, then an NPT hold.",
             "",
-            "Re-run with --mode relax, --mode nvt or --mode npt.",
+            "Re-run with --mode relax, --mode nvt, --mode npt or --mode equilibrate.",
         ])
 
     ext = src.suffix.lower()
@@ -327,7 +335,26 @@ def main():
         if data.resolve() != src.resolve():
             shutil.copy(src, data)
         plan["data"] = str(data)
-        if args.mode == "relax":
+        if args.mode == "equilibrate":
+            sys.path.insert(0, str(skill_dir("lammps-equilibrate") / "scripts"))
+            import protocol
+            st = protocol.stages(args.protocol, args.temperature, args.tmax, args.pressure, args.pmax,
+                                 args.timestep, args.hold, args.anneal_steps)
+            steps = sum(s["steps"] for s in st)
+            dump = str(result / "traj.lammpstrj") if (args.dump or args.dump_every) else None
+            every = interval_steps(args.dump_every, args.timestep) if args.dump_every else max(1, steps // 100)
+            if every is None:
+                die(2, f"ERROR: cannot read --dump-every {args.dump_every!r}.",
+                       "       Use '5ps', '500fs', or a plain step count.")
+            text = deckmod.equilibrate(str(data), str(result / "equilibrate.data"), cfg,
+                                       protocol.body(st, str(result), args.seed), dump=dump,
+                                       dump_every=every, override=override)
+            plan["result"] = str(result / "equilibrate.data")
+            plan["dump"] = dump
+            plan["protocol"] = args.protocol
+            plan["pressure"] = args.pressure
+            plan["stages"] = st
+        elif args.mode == "relax":
             steps = args.steps if args.steps is not None else 20000
             text = deckmod.real_relax(str(data), str(result / "relaxed.data"),
                                       cfg, min_steps=steps, override=override)
@@ -348,6 +375,10 @@ def main():
                                     dump=dump, override=override, dump_every=every)
             plan["result"] = str(result / f"{args.mode}.data")
             plan["dump"] = dump
+            plan["pressure"] = args.pressure
+        if args.mode != "relax":
+            plan["restart"] = deckmod.restart_of(plan["result"])
+            plan["eqcheck"] = str(skill_dir("equilibration-check") / "scripts" / "eqcheck.py")
         plan["steps"] = steps
         n = 0
         for line in Path(data).read_text(errors="replace").splitlines():
@@ -370,7 +401,7 @@ def main():
             f"two periodic images. LAMMPS usually still runs it. A shorter cutoff "
             f"via --settings, or more molecules, removes it.")
 
-    if args.mode == "npt":
+    if args.mode in ("npt", "equilibrate"):
         nmol = n_molecules(data)
         if nmol is not None and nmol < 2:
             alerts.append(
@@ -381,7 +412,7 @@ def main():
     # The deck's timestep is --timestep; a settings file's own timestep is named
     # when it differs.
     ts = (override or {}).get("styles", {}).get("timestep")
-    if ts is not None and not is_structure and args.mode in ("nvt", "npt"):
+    if ts is not None and not is_structure and args.mode in ("nvt", "npt", "equilibrate"):
         try:
             same = float(ts) == args.timestep
         except ValueError:
@@ -408,7 +439,7 @@ def main():
     if mode_run == "slurm" and not s.get("default_partition"):
         die(4, "ERROR: runner.slurm.default_partition is not set in molagent.json.")
     # Minimisation is short; dynamics is not.
-    hours = 1 if args.mode == "relax" else 24
+    hours = {"relax": 1, "equilibrate": 48}.get(args.mode, 24)
     plan["slurm"] = {
         "mode": mode_run, "partition": s.get("default_partition", ""),
         "account": s.get("account", ""), "qos": s.get("qos", ""),

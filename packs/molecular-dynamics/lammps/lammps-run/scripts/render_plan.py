@@ -7,7 +7,8 @@ from pathlib import Path
 
 WHAT = {"relax": "minimise the geometry",
         "nvt":   "equilibrate at fixed volume and temperature",
-        "npt":   "equilibrate at fixed pressure"}
+        "npt":   "equilibrate at fixed pressure",
+        "equilibrate": "minimise, then the stages of a multi-stage equilibration"}
 
 
 def _wrap(text, width=60):
@@ -44,6 +45,13 @@ def render(p):
     L.append(f"  steps          {p['steps']}")
     if p["mode"] != "relax":
         L.append(f"  temperature    {p['temperature']} K")
+    if p.get("stages"):
+        st = p["stages"]
+        L.append(f"  protocol       {p['protocol']}: {len(st)} stages, {sum(s['steps'] * s['dt'] for s in st) / 1e6:.4g} ns, "
+                 f"up to {max(s['t0'] for s in st):g} K" + (f" and {max(s['p'] or 0 for s in st):g} atm" if p["protocol"] == "21step" else ""))
+        L.append(f"                 ends with an NPT hold of {st[-1]['steps']} steps at {st[-1]['t1']:g} K, {st[-1]['p']:g} atm")
+    if p.get("restart"):
+        L.append(f"  restart file   {p['restart']}")
     if p.get("cpus_auto"):
         L.append(f"  cpus           {p['slurm']['ntasks']}  (auto, ~1 per 200 atoms; --cpus to set)")
     L.append(f"  result         {p['result']}")

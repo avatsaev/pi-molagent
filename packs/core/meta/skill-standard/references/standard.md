@@ -25,13 +25,22 @@ A skill is a building block. Each step that a skill of the package already does 
 | read or write a structure file (mol2, sdf, pdb, xyz, LAMMPS data and dump, CIF, POSCAR, Gaussian, ORCA) | structure-convert | `molio` in Python (`sys.path.insert(0, "$MOLAGENT_SKILLS/structure-convert/scripts")`); a LAMMPS data file with its force field: `molio.lammps_full`; the atom and bond records of a mol2: `molio.mol2_rows`; `convert.py` from the shell; a step that works on an RDKit molecule reads it with RDKit's own reader |
 | rings, fused systems, backbone, side chains of a molecule | structure-analyze | `auto_detect.py`, `describe_molecule.py` |
 | a polymer chain from a monomer and HEAD/TAIL | polymer-builder | `build_polymer.py` |
-| wrap or unwrap under periodic boundaries | wrap-unwrap | `wrap.py`, `unwrap.py` |
+| read a trajectory frame by frame (LAMMPS text dump, xyz, extended xyz, gro, multi-model pdb) | structure-convert | `molio.stream.frames(path, first=, last=, every=)`; `molio.stream.count(path)` |
+| wrap or unwrap under periodic boundaries, a structure or a trajectory | wrap-unwrap | `wrap.py`, `unwrap.py`; per frame in Python: `pbc_traj` (`topology`, `Continuous`, `per_frame`, `real_positions`) |
 | keep some molecules of a LAMMPS data file | extract-molecules | `extract.py` |
 | merge two LAMMPS data files | merge-data | `merge.py` |
 | pack copies of a molecule into a box | solvent-pack | `pack.py` |
 | an OPLS-AA force field | forcefield-opls | `opls.sh` |
 | DFT CM5 charges | dft-charges-v2 | its scripts |
 | minimise or equilibrate with LAMMPS | lammps-run | `lammps.sh` |
+| the stages of a multi-stage equilibration (21-step, annealing) | lammps-equilibrate | `protocol.stages()`, `protocol.body()` |
+| why a LAMMPS run stopped, or whether it ended sound | lammps-diagnose | `check_log.py` |
+| continue a stopped LAMMPS run | lammps-restart | `continue_run.py` |
+| the thermo or energy time series of a log (LAMMPS log, GROMACS xvg, table) | thermo-read | `thermo.read(path)`; `thermo.read_log(path)` |
+| whether a time series has settled | equilibration-check | `eqcheck.py` |
+| radius of gyration and end-to-end distance per molecule | traj-rg | `rg.py`; a trajectory with molecules and masses in Python: `trajmol.Trajectory` |
+| mean squared displacement and diffusion coefficient | traj-msd | `msd.py` |
+| radial distribution function and coordination number | traj-rdf | `rdf.py` |
 | a Gaussian input; values from a Gaussian output | gaussian-input-builder; gaussian-parse-output | `prepare_input.py`; `parse_output.py` |
 | check atomic charges; spread a leftover charge; close contacts in a structure | the package | `lib/check_charges.py`; `lib/spread_charge.py`; `lib/check_contacts.py` |
 | read `molagent.json`; submit a job | the package | `lib/molagent_config.py`; `lib/molagent_runner.py` |

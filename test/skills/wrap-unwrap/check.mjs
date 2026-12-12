@@ -149,6 +149,32 @@ try {
     assert(Math.abs(x[6][0] - 17.11) < 1e-3, `water 2 moved from x 17.110 to ${x[6][0].toFixed(3)}`);
     for (const k of [10, 11]) assert(dist(x[9], x[k]) < 1.0, `water 3 O-H spans ${dist(x[9], x[k]).toFixed(2)} A`);
   });
+  check("wrap-unwrap-10", "a459: a LAMMPS dump is wrapped and unwrapped frame by frame; unwrap follows a bond across the x wall without a jump, with the bonds of a data file", () => {
+    const data = join(tmp, "traj.data");
+    writeFileSync(data, DATA);
+    // atom 1 at x 9.5, 9.9, 10.3 (written 0.3), atom 2 bonded 1.1 A ahead, written wrapped; atom 3 still
+    const fr = (step, x1, x2) => ["ITEM: TIMESTEP", String(step), "ITEM: NUMBER OF ATOMS", "3", "ITEM: BOX BOUNDS pp pp pp",
+      "0.0 10.0", "0.0 10.0", "0.0 10.0", "ITEM: ATOMS id type x y z", `1 1 ${x1} 5 5`, `2 1 ${x2} 5 5`, "3 1 5 5 5"];
+    const inp = join(tmp, "t.lammpstrj");
+    writeFileSync(inp, [...fr(10, 9.5, 0.6), ...fr(20, 9.9, 1.0), ...fr(30, 0.3, 1.4)].join("\n") + "\n");
+    const xs = (path) => {
+      const l = readFileSync(path, "utf8").split("\n");
+      return [0, 1, 2].map((f) => [9, 10, 11].map((k) => Number(l[f * 12 + k].trim().split(/\s+/)[2])));
+    };
+    const u = join(tmp, "t_u.lammpstrj");
+    let r = py([S("unwrap.py"), inp, "-o", u, "--topology", data]);
+    assert(r.code === 0 && /\(trajectory, 3 frames, 3 atoms, 2 molecules/.test(r.out), `unwrap exit ${r.code}: ${r.out.trim()} ${r.err.trim().split("\n").pop()}`);
+    const x = xs(u);
+    assert(readFileSync(u, "utf8").split("\n")[1] === "10", "timestep 10 not kept");
+    for (let f = 0; f < 3; f++) assert(Math.abs(Math.abs(x[f][1] - x[f][0]) - 1.1) < 1e-6, `frame ${f + 1}: bond spans ${Math.abs(x[f][1] - x[f][0]).toFixed(2)} A`);
+    for (let f = 1; f < 3; f++) assert(Math.abs(x[f][0] - x[f - 1][0] - 0.4) < 1e-6, `atom 1 steps ${(x[f][0] - x[f - 1][0]).toFixed(2)} A into frame ${f + 1}`);
+    const w = join(tmp, "t_w.lammpstrj");
+    r = py([S("wrap.py"), u, "-o", w]);
+    assert(r.code === 0 && /\(trajectory, 3 frames\)/.test(r.out), `wrap exit ${r.code}: ${r.out.trim()} ${r.err.trim().split("\n").pop()}`);
+    const y = xs(w);
+    assert(y.flat().every((v) => v >= 0 && v < 10), `wrapped x ${y.flat().join(" ")}`);
+    assert(Math.abs(y[2][0] - 0.3) < 1e-6 && Math.abs(y[0][1] - 0.6) < 1e-6, `wrapped x ${y.flat().join(" ")}`);
+  });
 } finally {
   rmSync(tmp, { recursive: true, force: true });
 }

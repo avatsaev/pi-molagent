@@ -234,5 +234,44 @@ thermo_style    custom step temp press pe ke etotal density
 run             {steps}
 
 write_data      {out_data}
+write_restart   {restart_of(out_data)}
+print           "RUN_DONE"
+"""
+
+
+def restart_of(out_data):
+    """the restart file written beside a dynamics result: results/npt.data -> results/npt.restart."""
+    return out_data[:-5] + ".restart" if out_data.endswith(".data") else out_data + ".restart"
+
+
+def equilibrate(data, out_data, cfg, body, thermo=1000, dump=None, dump_every=1000, override=None):
+    """a multi-stage equilibration: body is lammps-equilibrate's protocol.body() (velocities, then per stage its
+    fix, run and restart file)."""
+    dumpline = (f"dump            tr all custom {dump_every} {dump} "
+                f"id type x y z ix iy iz\ndump_modify     tr sort id"
+                if dump else "")
+    return f"""# Multi-stage equilibration (lammps-equilibrate) with the molecule's own force field.
+units           real
+atom_style      full
+boundary        p p p
+
+{_styles(cfg, override)}
+
+read_data       {data}
+{_post_read(cfg, override)}
+
+thermo          {thermo}
+thermo_style    custom step temp press pe ke etotal density
+
+min_style       cg
+minimize        1.0e-6 1.0e-8 20000 200000
+# reset_timestep needs no dump defined: the trajectory starts with the stages
+reset_timestep  0
+{dumpline}
+
+{body}
+
+write_data      {out_data}
+write_restart   {restart_of(out_data)}
 print           "RUN_DONE"
 """

@@ -23,6 +23,9 @@ Sends a LAMMPS request to the skill of the pack that does it, tells whether LAMM
    | task | skill |
    |---|---|
    | minimise one structure (relax), or equilibrate it at fixed volume (NVT) or pressure (NPT); writes the deck and the job script, submits the job and checks the result | lammps-run, `$MOLAGENT_SKILLS/lammps-run/SKILL.md` |
+   | bring a packed box to its density: minimise, the 21-step compression and decompression or annealing, an NPT hold | lammps-equilibrate, `$MOLAGENT_SKILLS/lammps-equilibrate/SKILL.md` |
+   | why a run crashed or stopped, or whether a finished run is sound, from its log | lammps-diagnose, `$MOLAGENT_SKILLS/lammps-diagnose/SKILL.md` |
+   | continue a stopped run from its restart file or last dump frame, in a new run folder | lammps-restart, `$MOLAGENT_SKILLS/lammps-restart/SKILL.md` |
    | pack copies of one molecule into an orthorhombic box from two of a count, a density and a box | solvent-pack, `$MOLAGENT_SKILLS/solvent-pack/SKILL.md` |
    | merge two atom_style full data files, the second's molecules within a cutoff of the first deleted | merge-data, `$MOLAGENT_SKILLS/merge-data/SKILL.md` |
    | a data file of the molecules chosen by molecule id, atom ids 1..N molecule by molecule | extract-molecules, `$MOLAGENT_SKILLS/extract-molecules/SKILL.md` |
@@ -34,7 +37,7 @@ Sends a LAMMPS request to the skill of the pack that does it, tells whether LAMM
 
    `/molagent:doctor` shows the same, with the path found. To see that LAMMPS starts, run the `check:` line of that file, `{exe} -h | grep -m1 Simulator`, with `{exe}` replaced by `binaries.lammps` after the module of `binaries.lammps_module` is loaded. It runs where that module loads: on this machine, or, when the module system exists only on the compute nodes, as a short batch job after the user's yes.
 3. For an input deck written or changed by hand: start from the user's own input of the same kind that ran, copy it under a new name, and change only the lines the task needs. Check every line with `references/inputs.md`: the order of the commands, the styles of the data file, the checklist. Show the user the changed lines and wait for a yes before any run. A relax, NVT or NPT run of the result goes through lammps-run.
-4. For a crashed or stopped run: read the first line of `log.lammps` or of the job's output that starts with `ERROR`, the `WARNING` lines and the last thermo lines before it. Find the message in `references/crashes.md`; tell the user its cause and its fix, and wait for the answer. A continuation of the run follows the checklist there.
+4. For a crashed or stopped run: lammps-diagnose, then lammps-restart for its continuation. An input lammps-restart refuses (`jump`, `include`, `if`, loops): read the first line that starts with `ERROR`, the `WARNING` lines and the last thermo lines before it, find the message in `references/crashes.md`, tell the user its cause and its fix, and wait for the answer; the continuation follows the checklist there.
 5. For GPU, KOKKOS, PLUMED or Colvars, and the command-line switches: `references/running.md`.
 6. Report the files changed and the lines changed in each; then stop.
 

@@ -211,6 +211,7 @@ try {
       numpy: ["2.2.3", "2.2.3"],
       pandas: ["2.2.3", "2.2.3"],
       matplotlib: ["3.10.0", "3.10.0"],
+      mdanalysis: ["2.9.0", "2.9.0"],
     };
     const bad = [];
     for (const t of tools) {

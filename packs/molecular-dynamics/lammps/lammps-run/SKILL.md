@@ -14,7 +14,7 @@ Writes the LAMMPS deck `in.lammps` and the job script `job.sh` of one relax, NVT
 | input | from | default |
 |---|---|---|
 | `<structure>`: a `.mol2` (relax only), or a LAMMPS data file `.data`, `.lmp` or `.lmps` of atom_style full, whose coefficients fit the styles below | user | — |
-| `<mode>`: `relax` minimises the geometry; `nvt` equilibrates at fixed volume and temperature; `npt` at fixed pressure, for a packed box | user | — |
+| `<mode>`: `relax` minimises the geometry; `nvt` equilibrates at fixed volume and temperature; `npt` at fixed pressure, for a packed box; `equilibrate` runs a multi-stage equilibration of a packed box (lammps-equilibrate) | user | — |
 | `<outdir>`: a new folder on storage the compute nodes see, its path without spaces; when the default path holds a space, ask the user for an output folder without one and give it as `<outdir>` | default | `<folder of the structure>/<mode>` |
 | styles of a data file | config | `lammps_defaults`: `pair_style`, `bond_style`, `angle_style`, `dihedral_style`, `improper_style`, `pair_modify`, `kspace_style`, `special_bonds`; a key left out is `lj/cut/coul/long 12.0`, `harmonic`, `harmonic`, `nharmonic`, the improper style the data file gives (below), `mix geometric tail yes`, `pppm 1.0e-4`, `lj/coul 0.0 0.0 0.5` |
 | a system's own styles and fix lines | file | the settings file of `--settings` (Options) |
@@ -70,6 +70,7 @@ Writes the LAMMPS deck `in.lammps` and the job script `job.sh` of one relax, NVT
 | exit 5: `ERROR: cannot resolve this script's own directory.` | report it to the user |
 | `STATE=SUBMITTED` or `STATE=RUNNING` (step 4) | the job is queued or running; step 4 again after it ends |
 | `STATE=DONE`, `FINAL=<file>`, `NEXT=report …REPORT.md` | step 5 |
+| `EQUILIBRATION=PASS`, `FAIL` or `DOUBT` (nvt, npt, equilibrate) | report it with step 5: equilibration-check on the last run, `results/equilibration.txt`; a FAIL or DOUBT `NEXT` names the `plan` line that extends the run, run only with the user's yes |
 | `STATE=FAILED` and `NEXT=read …` | read the file it names: `VERDICT: FAIL`, its `FAIL` lines and the result renamed `*.QUARANTINE`; or the `FAILED:` line of `results/job.log`, with the `ERROR` of `results/lammps.log`; report them and stop |
 | `ERROR: Must use kspace_modify gewald for uncharged system` in `results/lammps.log` | the `--uncharged` run lacks the settings file of the `NEEDS_INPUT` row: ask the user for it |
 | `STATE=VANISHED` | the job left the queue without a final state (walltime, memory, node, cancelled): read what `NEXT` names, the job log and `sacct -j <id>`, or `sacct` alone when the job wrote no log; tell the user; step 3 again only when the user says so |
@@ -91,6 +92,11 @@ Options of `plan`:
 | `--timestep <fs>` | 1.0 | nvt, npt |
 | `--seed <n>` | 48291 | velocities and the push-off thermostat |
 | `--settings <file>` | `settings.lammps` beside `<structure>` | the system's own styles and fix lines (`references/settings.md`) |
+| `--protocol 21step\|anneal` | 21step | equilibrate: the stages (lammps-equilibrate) |
+| `--tmax <K>` | 600 (21step), 700 (anneal) | equilibrate: the hot temperature |
+| `--pmax <atm>` | 50000 | equilibrate, 21step: the highest pressure |
+| `--hold <steps>` | 800000 | equilibrate: the final NPT hold |
+| `--anneal-steps <steps>` | 5000000 | equilibrate, anneal: the cooling, in 100000-step NPT segments |
 | `--dump` | off | nvt, npt: write `results/traj.lammpstrj`, 100 frames over the run |
 | `--dump-every <interval>` | — | `5ps`, `500fs` or a step count; sets `--dump` |
 | `--net-charge <q>` | 0 | the whole-number charge of the system, after the user confirmed it |
@@ -103,12 +109,14 @@ Options of `plan`:
 |---|---|
 | `<outdir>/in.lammps` | the deck |
 | `<outdir>/<file>`: the data file under its own name and extension, each space as `_`; for a `.mol2`, `generic.data` and `generic.json` | the structure the deck reads |
-| `<outdir>/job.sh` | the job script: 1 node, `--cpus` tasks, 8 GB, 1 h (relax) or 24 h (nvt, npt) |
-| `<outdir>/results/relaxed.data`, `nvt.data` or `npt.data` | the result; with the coefficients of a data file, without those of the generic field |
+| `<outdir>/job.sh` | the job script: 1 node, `--cpus` tasks, 8 GB, 1 h (relax), 24 h (nvt, npt) or 48 h (equilibrate) |
+| `<outdir>/results/relaxed.data`, `nvt.data`, `npt.data` or `equilibrate.data` | the result; with the coefficients of a data file, without those of the generic field |
+| `<outdir>/results/nvt.restart`, `npt.restart` or `equilibrate.restart` | the restart file of the result, for lammps-restart |
+| `<outdir>/results/equilibration.txt` | nvt, npt, equilibrate: equilibration-check on the last run |
 | `<outdir>/results/relaxed.mol2` | a `.mol2` relax: the input `.mol2` with the relaxed coordinates |
 | `<outdir>/results/traj.lammpstrj` | with `--dump` or `--dump-every`: id, type, x, y, z and image flags |
 | `<outdir>/results/initial_<file>` | the structure the run started from |
-| `<outdir>/results/log.lammps`, `lammps.log`, `job.log`, `verify.log`, `REPORT.md` | LAMMPS log and screen output, the job's output, the checks, the report |
+| `<outdir>/results/log.lammps`, `lammps.log`, `job.log`, `verify.log`, `REPORT.md` | LAMMPS log and screen output, the job's output, the checks, the report: its runs read by thermo-read, and the equilibration verdict |
 | `<outdir>/.job/` | `plan.json`, `PLAN.txt`, `STATE`, `STATE.detail`, `jobid`, the staged `config.json`, `job_<id>.log` and `.err` |
 
 ## Limits

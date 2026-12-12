@@ -378,10 +378,19 @@ cmd_status() {
       PLANNED)     echo "NEXT=show $OUTDIR/.job/PLAN.txt to the user, then run 'lammps.sh run $OUTDIR'";;
       SUBMITTED|RUNNING)
                    echo "NEXT=nothing. The job is doing the work. Check again later.";;
-      DONE)        for f in "$OUTDIR"/results/relaxed.data "$OUTDIR"/results/nvt.data "$OUTDIR"/results/npt.data; do
-                     [ -f "$f" ] && echo "FINAL=$f" && break
+      DONE)        FINAL=""
+                   for f in "$OUTDIR"/results/relaxed.data "$OUTDIR"/results/nvt.data "$OUTDIR"/results/npt.data \
+                            "$OUTDIR"/results/equilibrate.data; do
+                     [ -f "$f" ] && FINAL=$f && echo "FINAL=$f" && break
                    done
-                   echo "NEXT=report $OUTDIR/results/REPORT.md to the user";;
+                   EQV=$(sed -n 's/^VERDICT=//p' "$OUTDIR/results/equilibration.txt" 2>/dev/null)
+                   [ -n "$EQV" ] && echo "EQUILIBRATION=$EQV"
+                   if [ -n "$EQV" ] && [ "$EQV" != PASS ]; then
+                     PL="$OUTDIR/.job/plan.json"; M=$(planval "$PL" mode); [ "$M" = nvt ] || M=npt
+                     echo "NEXT=report $OUTDIR/results/REPORT.md to the user: the last run has not settled ($EQV, results/equilibration.txt); to extend it: lammps.sh plan $FINAL $OUTDIR/run2 --mode $M --temperature $(planval "$PL" temperature) --pressure $(planval "$PL" pressure) --steps <steps>"
+                   else
+                     echo "NEXT=report $OUTDIR/results/REPORT.md to the user"
+                   fi;;
       FAILED)      if [ -f "$OUTDIR/results/REPORT.md" ]; then
                        echo "NEXT=read $OUTDIR/results/REPORT.md — it names the failed check and the log"
                    else
