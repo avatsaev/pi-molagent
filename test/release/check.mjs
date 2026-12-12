@@ -606,12 +606,12 @@ export async function run({ check, assert, PKG, MIRROR, loadConfig }) {
       const e2 = SM.buildEntries({ piSkills: pi2, skills: rec2, locals: new Map([["wrap-unwrap", "wrap-unwrap-local"]]), view, listed });
       const m2 = SM.renderMap(e2, { fieldOrder }), t2 = text(m2);
       const n2 = namedIn(m2);
-      assert(!n2.some(n => n.startsWith("gaussian")) && /^outside the user's work profile, found with molagent_skills only:\n  quantum-chemistry \/ gaussian \(14\)$/m.test(t2), `profile: ${t2.slice(-300)}`);
+      assert(!n2.some(n => n.startsWith("gaussian")) && /^outside the user's work profile, found with molagent_skills only:\n  quantum-chemistry \/ gaussian \(17\)$/m.test(t2), `profile: ${t2.slice(-300)}`);
       assert(!n2.includes("merge-data") && !n2.includes("wrap-unwrap-local") && n2.filter(n => n === "wrap-unwrap").length === 1 && t2.includes("  wrap-unwrap — My own unwrap"), "hidden, or the local version");
       assert(/^  lammps — .* \[NOT ready\]$/m.test(t2) && /^in no pack \(2\)$/m.test(t2) && t2.includes("  vasp — Run VASP relaxations — /agent/skills/vasp/SKILL.md") && t2.includes("  loose — A skill that is one file — /else/loose.md"), `not ready, no pack: ${t2.slice(-500)}`);
       assert(e2.find(e => e.name === "wrap-unwrap").path === `${view}/wrap-unwrap/SKILL.md` && !e2.some(e => e.name === "gaussian-sp"), "entries");
       assert(JSON.stringify(SM.renderMap([], {})) === '["SKILLS none: pi has no skill on in this chat."]', "no skill on");
-      return `${scan.length} skills named in ${text(map).length} of ${SM.MAP_BUDGET} characters; a profile without quantum chemistry: ${n2.length} named, gaussian a count of 14`;
+      return `${scan.length} skills named in ${text(map).length} of ${SM.MAP_BUDGET} characters; a profile without quantum chemistry: ${n2.length} named, gaussian a count of 17`;
     });
 
     // 1,000 skills of 60 programs in 6 fields, with descriptions as long as the package's
@@ -668,20 +668,20 @@ export async function run({ check, assert, PKG, MIRROR, loadConfig }) {
       }
       assert(!miss.length, `not among the first 3: ${miss.join(" | ")}`);
       const g = SM.search(idx, { program: "gaussian" }), ff = SM.search(idx, { field: "force-fields" }), none = SM.search(idx, {}), tdd = SM.search(idx, { query: "td-dft", program: "Gaussian" });
-      assert(g.total === 15 && g.results.length === 10 && g.results.every(e => e.pack === "gaussian") && ff.total === 3 && none.total === 0 && none.programs.length === 6,
+      assert(g.total === 18 && g.results.length === 10 && g.results.every(e => e.pack === "gaussian") && ff.total === 3 && none.total === 0 && none.programs.length === 6,
              `program ${g.total}/${g.results.length}, field ${ff.total}, nothing asked ${none.total}, programs ${none.programs.length}`);
       assert(tdd.results[0]?.name.startsWith("gaussian-tddft"), `td-dft: ${tdd.results.map(e => e.name)}`);
-      const printed = SM.search(idx, { program: "quantum-chemistry / gaussian (15)" });
-      assert(printed.total === 15 && printed.results.every(e => e.pack === "gaussian") && SM.search(idx, { program: "force-fields / gaussian" }).total === 0,
+      const printed = SM.search(idx, { program: "quantum-chemistry / gaussian (18)" });
+      assert(printed.total === 18 && printed.results.every(e => e.pack === "gaussian") && SM.search(idx, { program: "force-fields / gaussian" }).total === 0,
              `a program as the map prints it: ${printed.total}`);
       const out = SM.renderSearch(g, { program: "gaussian" }, 32);
-      assert(/^15 skills fit program gaussian; the first 10:\n- gaussian — /.test(out) && out.includes(`ready · quantum-chemistry / gaussian · ${view}/gaussian/SKILL.md`), out.slice(0, 300));
+      assert(/^18 skills fit program gaussian; the first 10:\n- gaussian — /.test(out) && out.includes(`ready · quantum-chemistry / gaussian · ${view}/gaussian/SKILL.md`), out.slice(0, 300));
       const big = SM.buildIndex(many);
       const t0 = process.hrtime.bigint();
       for (const [query] of want) SM.search(big, { query });
       const ms = Number(process.hrtime.bigint() - t0) / 1e6 / want.length;
       assert(ms < 50, `a search of 1,000 skills took ${ms.toFixed(1)} ms`);
-      return `ranks ${ranks.join(",")}; gaussian 15 (10 returned), force-fields 3; 1,000 skills: ${ms.toFixed(2)} ms a search`;
+      return `ranks ${ranks.join(",")}; gaussian 18 (10 returned), force-fields 3; 1,000 skills: ${ms.toFixed(2)} ms a search`;
     });
   }
 

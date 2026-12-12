@@ -235,7 +235,11 @@ def ensure_step1_safe(result_dict: Dict[str, object], force: bool) -> None:
         raise SystemExit("Stopped: Step 1 returned REVIEW_REQUIRED. Use --force to continue anyway.")
 
 
-def interpret_job(raw_job: Optional[str]) -> Tuple[List[str], str, List[str]]:
+class NeedInput(Exception):
+    """Values only the user can give: each a NEED line with its options."""
+
+
+def interpret_job(raw_job: Optional[str], noeigentest: bool = False) -> Tuple[List[str], str, List[str]]:
     notes: List[str] = []
     key = norm(raw_job) or "opt"
 
@@ -253,16 +257,20 @@ def interpret_job(raw_job: Optional[str]) -> Tuple[List[str], str, List[str]]:
         notes.append("NMR job selected; adding NoSymm to avoid symmetry-related orientation/degeneracy issues in tensor analysis.")
         return ["NMR", "NoSymm"], "nmr", notes
     if key in {"ts", "transition state", "transition-state", "saddle point"}:
-        return ["Opt=(TS,CalcFC,NoEigenTest)"], "ts", notes
+        if noeigentest:
+            notes.append("NoEigenTest: Gaussian does not stop when the curvature is wrong for a transition state; "
+                         "the optimization may run many steps away from the saddle point.")
+            return ["Opt=(TS,CalcFC,NoEigenTest)", "Freq"], "ts", notes
+        return ["Opt=(TS,CalcFC)", "Freq"], "ts", notes
     if key in {"irc"}:
-        notes.append("IRC job selected. If no force constants are available from a checkpoint, consider adding IRC=CalcFC or IRC=RCFC manually.")
-        return ["IRC"], "irc", notes
+        raise SystemExit("An IRC starts from a transition state's frequency log and checkpoint: gaussian-irc writes it. "
+                         "Use gaussian-irc.")
     if key in {"scan", "relaxed scan", "modredundant"}:
         raise SystemExit("A scan input needs its scan line after the coordinates: gaussian-scan writes it. Use gaussian-scan.")
     if key in {"custom", "manual"}:
         return [], "custom", notes
 
-    raise ValueError(f"Unknown --job '{raw_job}': give one of sp, opt, freq, optfreq, tddft, nmr, ts, irc, custom.")
+    raise ValueError(f"Unknown --job '{raw_job}': give one of sp, opt, freq, optfreq, tddft, nmr, ts, custom.")
 
 
 
@@ -1535,7 +1543,7 @@ def build_gaussian_text(decision: GaussianInputDecision, structure) -> str:
 
 def build_decision(args, structure, result_dict, step1) -> GaussianInputDecision:
     natoms = int(result_dict.get("natoms", len(structure.atoms)))
-    job_keywords, job_kind, job_notes = interpret_job(args.job)
+    job_keywords, job_kind, job_notes = interpret_job(args.job, args.ts_noeigentest)
 
     if job_kind == "custom":
         if args.route:
@@ -1552,6 +1560,15 @@ def build_decision(args, structure, result_dict, step1) -> GaussianInputDecision
         else:
             raise SystemExit("Custom job requires --route with the Gaussian route text.")
     else:
+        missing = []
+        if norm(args.method) in UNCERTAIN_WORDS and norm(args.method) != "default":
+            missing.append("method: no functional or method was given: name one (e.g. B3LYP, M062X, wB97XD, PBE0) "
+                           "| default (B3LYP, with EmpiricalDispersion=GD3BJ)")
+        if norm(args.basis) in UNCERTAIN_WORDS and norm(args.basis) != "default":
+            missing.append(f"basis: no basis set was given: name one (e.g. 6-31G(d,p), def2SVP) | default "
+                           f"(6-31G(d,p) below 100 atoms, 6-31G(d) from 100; this structure has {natoms} atoms)")
+        if missing:
+            raise NeedInput(missing)
         method, method_notes = choose_method(args.method, args.functional_db)
         basis, basis_notes = choose_basis(args.basis, natoms, job_kind)
         route_basis, basis_mode, post_blocks, basis_check_notes = choose_basis_mode_after_check(
@@ -1713,6 +1730,8 @@ def parse_args(argv: Optional[Sequence[str]] = None):
     parser.add_argument("--force", action="store_true", help="Continue even if Step 1 returns REVIEW_REQUIRED.")
 
     parser.add_argument("--job", help="Calculation type: sp, energy, opt, freq, optfreq, tddft, nmr, ts, irc, scan, custom.")
+    parser.add_argument("--ts-noeigentest", action="store_true",
+                        help="ts: add NoEigenTest (Gaussian does not stop on a wrong curvature; costly).")
     parser.add_argument("--route", help="Custom route text for --job custom. Do not include Link0 lines.")
     parser.add_argument("--method", help="DFT functional/method, e.g. B3LYP, M062X, wB97XD.")
     parser.add_argument("--basis", help="Basis set, e.g. 6-31G(d,p), def2SVP, LANL2DZ, Gen, GenECP.")
@@ -1801,6 +1820,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             print("Not written. Add --write to save the Gaussian input file.")
 
         return 0
+    except NeedInput as exc:
+        print("STATE=NEEDS_INPUT")
+        for line in exc.args[0]:
+            print("NEED: " + line)
+        return 10
     except SystemExit as exc:
         if isinstance(exc.code, int):
             return exc.code

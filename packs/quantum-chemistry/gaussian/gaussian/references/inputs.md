@@ -37,7 +37,7 @@ The batch job asks for at least the cores of `%nprocshared` on one node, and for
 #p <route> Geom=Checkpoint Guess=Read
 ```
 
-After the route: a blank line, the title, a blank line, and the charge and multiplicity line. `Geom=Checkpoint` reads the molecule from the checkpoint and only the charge and multiplicity from the input; `Geom=AllCheck` reads the title, charge and multiplicity too (`https://gaussian.com/geom/`). gaussian-sp writes such an input from a `.chk`. A geometry optimization that stopped continues with `Opt=Restart` and its checkpoint as `%chk`; its route holds the `Opt` keyword only (`https://gaussian.com/opt/`).
+After the route: a blank line, the title, a blank line, and the charge and multiplicity line. `Geom=Checkpoint` reads the molecule from the checkpoint and only the charge and multiplicity from the input; `Geom=AllCheck` reads the title, charge and multiplicity too (`https://gaussian.com/geom/`). gaussian-sp writes such an input from a `.chk`. A geometry optimization that stopped continues with `Opt=Restart` and its checkpoint as `%chk`; its route holds the `Opt` keyword only (`https://gaussian.com/opt/`); gaussian-restart writes it, and the restarts of other failures.
 
 ## A scan line
 
@@ -56,6 +56,6 @@ D 2 5 6 9 S 36 10.000
 | `SCF Done:` | the SCF energy of each geometry |
 | `Optimization completed` | an optimization converged; in a relaxed scan, once per point |
 | `Normal termination of Gaussian` | the job step ended without error |
-| `Error termination` | the job stopped; the lines before it name the link that failed |
+| `Error termination` | the job stopped; the lines before it name the link that failed; gaussian-diagnose names the cause |
 
 gaussian-parse-output reads these, the last geometry of the log and every other value.

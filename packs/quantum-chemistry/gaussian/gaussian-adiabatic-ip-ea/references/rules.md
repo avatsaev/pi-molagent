@@ -70,10 +70,8 @@ written. The blocks are written after the atoms in the template's order.
 | a WARNING for the level of theory | each log's route card of the job its energy comes from (its first route card when it holds one job): the method and basis of its method/basis word (gaussian-parse-output `parse_method_basis`; a route without one: the last `SCF Done` label and `Standard basis` line), its IOp settings (as integers: `0157300000` = `157300000`; `IOp(3/107=…,3/108=…)` = `IOp(3/107=…) IOp(3/108=…)`), its SCRF options and its `EmpiricalDispersion` options (the word whole or shortened down to `Empiri`, as Gaussian's own inputs write `Empiri=PFD`; `GD2`, `GD3`, `GD3BJ`, `PFD`; each as a set: `EmpiricalDispersion=(gd3bj)` = `EmpiricalDispersion=GD3BJ`, none = no word); case aside, an `R`, `U` or `RO` before the method aside; one WARNING for each part that differs between any two of the three logs | this script |
 
 The `NOTE:` lines, then the `WARNING:` lines, follow `EA_ad`; both are listed in the `.md` (Notes, Warnings). Spellings of one basis or method (`6-31G**` and
-`6-31G(d,p)`, `PBE0` and `PBE1PBE`) count as different; the grid is not compared. For example: a tuned-wB97XD
-neutral with an M06-2X cation and anion gives two WARNING lines (method/basis, IOp values); an untuned neutral with
-tuned ions one (IOp values); S8 at M06-2X with S8 at B3LYP-D3 two (method/basis, dispersion); three logs at one level
-none.
+`6-31G(d,p)`, `PBE0` and `PBE1PBE`) count as different; the grid is not compared. Each differing item (method/basis,
+IOp values, dispersion) gives one WARNING line; three logs at one level give none.
 
 IP_ad = (E(cation) − E(neutral)) × 27.211386245988 eV, EA_ad = (E(neutral) − E(anion)) × 27.211386245988 eV. The
 summaries are `<output prefix>_adiabatic_ip_ea_summary.tsv` and `.md`; an existing one stops the run unless `--force`.

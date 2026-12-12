@@ -14,19 +14,20 @@ The text is written by `scripts/gaussian_input.py`, which the other gaussian ski
 | opt+freq, optimization then frequency | `optfreq` | `Opt Freq` |
 | TDDFT, excited states, absorption | `tddft` | `TD(NStates=n)`, `--td-states` (10) |
 | NMR | `nmr` | `NMR NoSymm` |
-| transition state, TS | `ts` | `Opt=(TS,CalcFC,NoEigenTest)` |
-| IRC | `irc` | `IRC` (force constants from an earlier TS or checkpoint: `--extra-route "IRC=CalcFC"` or `"IRC=RCFC"`) |
+| transition state, TS | `ts` | `Opt=(TS,CalcFC) Freq`; `--ts-noeigentest`: `Opt=(TS,CalcFC,NoEigenTest) Freq` |
 | the user's own route | `custom` + `--route "<text>"` | the text as given, unchecked |
 
-Any other word stops (exit 1). A scan is written by gaussian-scan.
+Any other word stops (exit 1). A scan is written by gaussian-scan, an IRC by gaussian-irc (`--job irc` stops, exit 2).
+
+`ts`: Gaussian's curvature test (EigenTest) stays on: it stops an optimization that leaves the saddle point; NoEigenTest only for large computing budgets (gaussian.com/opt). `Freq` gives the imaginary frequencies that gaussian-diagnose checks.
 
 ## Method, basis, dispersion
 
 | item | rule |
 |---|---|
-| functional | `--method` checked against `data/functionals.txt` (its Gaussian keyword is written); not found: written as given with a note; not given or `unknown`: B3LYP |
+| functional | `--method` checked against `data/functionals.txt` (its Gaussian keyword is written); not found: written as given with a note; `default`: B3LYP; not given or `unknown`: `NEED: method` (exit 10) |
 | dispersion | B3LYP gets `EmpiricalDispersion=GD3BJ`; a functional marked with built-in dispersion (wB97XD) none; `--dispersion GD3BJ|GD3|none` |
-| basis | `--basis`; not given or `unknown`: 6-31G(d,p) below 100 atoms, 6-31G(d) from 100 |
+| basis | `--basis`; `default`: 6-31G(d,p) below 100 atoms, 6-31G(d) from 100; not given or `unknown`: `NEED: basis` (exit 10) |
 | coverage | every element checked against `data/basis_sets.txt`; a basis not listed: `6-31*`/`6-311*` Z 1-36, STO-3G 1-54, def2* up to 86, cc-pV*/aug-cc-pV* 1-18 and 20-36, LANL2DZ 1-57 and 72-83 |
 
 A basis that does not cover an element stops with `Requested basis '<b>' may be unavailable or inappropriate for:
@@ -93,6 +94,8 @@ an empty line. Name `<title>.com` in `--out-dir`, `<title>` = `<name>_<job>`; an
 | `Element-specific basis/ECP was provided for element(s) not present in the structure` | an element the structure has |
 | `Basis/ECP file not found for <El>`, `--element-basis must look like Element=path` | the path or the form |
 | `Unknown --job '<word>'` | a job of the table |
+
+`STATE=NEEDS_INPUT` and `NEED:` lines (exit 10): the method or the basis was not given; the user names one or answers `default`.
 
 ## For other skills
 
