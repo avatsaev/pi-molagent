@@ -336,6 +336,33 @@ Wraps atoms into their orthorhombic periodic box, or unwraps the structure so ea
 walls, for LAMMPS data, xyz, mol2 and pdb files; the output keeps the input's format, atoms, order, charges and
 bonds.
 
+#### solvent-pack
+Packs copies of one molecule into an orthorhombic box from two of a count, a density and a box, every copy whole.
+A LAMMPS data file gives a data file with its force field, optionally packed from conformers of a vacuum LAMMPS run;
+a mol2, pdb or xyz gives the same format, geometry only. Needs NumPy.
+
+## Trajectory analysis (any engine)
+
+Read any trajectory molio reads (LAMMPS dump, xyz, extxyz, gro, multi-model pdb), and xtc, trr, dcd through
+MDAnalysis when it is set up (tools/mdanalysis.md). Need NumPy.
+
+#### thermo-read
+The columns of a run's time series: every run of a LAMMPS log, a GROMACS .xvg, a CSV.
+
+#### equilibration-check
+Whether a time series has settled: drift with an autocorrelation-corrected p-value, block error, effective samples;
+PASS, DOUBT or FAIL and the window to average over.
+
+#### traj-rg
+Radius of gyration and end-to-end distance per molecule per frame, with mean and spread.
+
+#### traj-msd
+Mean-squared displacement of the molecules' centres of mass and the diffusion coefficient, with a check that the fit
+is in the linear regime.
+
+#### traj-rdf
+Radial distribution function and coordination number between two atom groups.
+
 ## Molecular dynamics (LAMMPS)
 
 #### lammps
@@ -347,10 +374,17 @@ Minimises one structure (relax), or equilibrates it at fixed volume (NVT) or pre
 only) or a LAMMPS data file with its own force field: writes the deck and the job script, submits the job, checks
 the result. Needs LAMMPS.
 
-#### solvent-pack
-Packs copies of one molecule into an orthorhombic box from two of a count, a density and a box, every copy whole.
-A LAMMPS data file gives a data file with its force field, optionally packed from conformers of a vacuum LAMMPS run;
-a mol2, pdb or xyz gives the same format, geometry only. Needs NumPy.
+#### lammps-equilibrate
+The 21-step compression and decompression scheme or an annealing scheme as one lammps-run job, a restart file after
+every stage, the final hold judged by equilibration-check. Needs LAMMPS.
+
+#### lammps-diagnose
+The cause of a crashed or stopped run from its log (lost atoms, overflow, missing file or style, time limit, cut
+off), and the skill of the next step.
+
+#### lammps-restart
+Continues a stopped run from its newest restart file or its last dump frame, with the steps left, in a new run<k>
+folder.
 
 #### merge-data
 Merges two LAMMPS data files into one, keeping the first system whole and deleting each molecule of the second that

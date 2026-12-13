@@ -52,10 +52,11 @@ it off or on (`pi config`, or the app's settings).
 | Field | Skills |
 |-------|--------|
 | Core (always) | `skill-standard` (make or change a skill, also from a chat), `skill-feedback` (your problem log), `rules-standard` (add, check or fix a rule), `tool-pack` (your own pack for a program molagent does not cover), `plot-standards` (figures) |
-| Building and analysing structures (always) | `structure-analyze`, `structure-convert`, `polymer-builder`, `wrap-unwrap` |
-| Molecular dynamics | `lammps` (the entry skill: which LAMMPS skill does what), `lammps-run`, `solvent-pack`, `merge-data`, `extract-molecules` |
+| Building and analysing structures (always) | `structure-analyze`, `structure-convert`, `polymer-builder`, `wrap-unwrap`, `solvent-pack` |
+| Trajectory analysis (any engine) | `thermo-read`, `equilibration-check`, `traj-rg`, `traj-msd`, `traj-rdf` |
+| Molecular dynamics | `lammps` (the entry skill: which LAMMPS skill does what), `lammps-run`, `lammps-equilibrate`, `lammps-diagnose`, `lammps-restart`, `merge-data`, `extract-molecules` |
 | Force fields | `forcefield-opls` (OPLS-AA through LigParGen and BOSS), `dft-charges-v2`, `dihedral-fit-pipeline` |
-| Quantum chemistry | `gaussian` (the entry skill) and 14 `gaussian-*` skills that write Gaussian inputs and read Gaussian logs: [`docs/QUANTUM.md`](docs/QUANTUM.md) |
+| Quantum chemistry | `gaussian` (the entry skill) and 17 `gaussian-*` skills that write Gaussian inputs and read Gaussian logs: [`docs/QUANTUM.md`](docs/QUANTUM.md) |
 
 The work choice "Molecular dynamics" puts the fields Molecular dynamics and Force fields into the map; "Quantum
 chemistry" puts Quantum chemistry (`catalog.json`). The choices "Coarse-grained" and "Machine-learned potentials" have no skills yet.
