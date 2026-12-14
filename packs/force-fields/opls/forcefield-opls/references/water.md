@@ -15,7 +15,7 @@ Each data file holds one molecule in a 30 Å box. For a filled box, replicate it
 
 | line | why |
 |---|---|
-| `fix rigidwater all shake 0.0001 20 0 b 1 a 1` | the models are rigid; a flexible copy is another, unvalidated model |
+| `fix rigidwater all shake 0.0001 20 100 b 1 a 1` | the models are rigid; a flexible copy is another, unvalidated model. The `100` is how often SHAKE prints its statistics; `0` segfaults a minimisation in LAMMPS 22Jul2025 before its update3 |
 | `pair_style lj/cut/tip4p/long 1 2 1 1 <qdist> 12.0 12.0`, `kspace_style pppm/tip4p 1.0e-4` | the negative charge sits on a massless M site that LAMMPS places from `qdist`, so each data file puts the whole negative charge on O |
 | `qdist` 0.1500 (TIP4P) or 0.1546 (TIP4P/2005) | the O-to-M distance the charges were fitted with; each model's own settings file has its value in the active `pair_style` line (`test/skills/forcefield-opls/check.mjs`, forcefield-opls-27) |
 

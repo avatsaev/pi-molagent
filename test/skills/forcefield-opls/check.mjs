@@ -950,4 +950,10 @@ try {
 } finally {
   rmSync(tmp, { recursive: true, force: true });
 }
+
+check("forcefield-opls-shake-stats", "shake: each shipped water settings file prints SHAKE statistics (N > 0), since N = 0 segfaults a minimisation in LAMMPS 22Jul2025", () => {
+  const bad = ["settings.lammps", "settings_tip4p-2005.lammps"].map((f) => [f, (readFileSync(join(skillDir("forcefield-opls"), "data", "water", f), "utf8").match(/^fix\s+\S+\s+all\s+shake\s+\S+\s+\S+\s+(\S+)/m) || [])[1]])
+    .filter(([, n]) => !(Number(n) > 0));
+  assert(bad.length === 0, `SHAKE statistics interval: ${JSON.stringify(bad)}`);
+});
 report();

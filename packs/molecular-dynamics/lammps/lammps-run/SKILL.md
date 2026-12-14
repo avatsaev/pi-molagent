@@ -54,6 +54,7 @@ Writes the LAMMPS deck `in.lammps` and the job script `job.sh` of one relax, NVT
 | `CHARGE CHECK …`, `ok`/`warn` lines and `VERDICT=PASS` (step 1) | the charges are usable; the plan follows |
 | `STATE=PLANNED`, `PLAN_JSON=…` and the plan (exit 0) | step 2 |
 | `ALERT` lines in the plan | show them with the plan; go on |
+| `ALERT timestep <t> fs without SHAKE` | show it; SHAKE is never added by default, the user adds a `fix shake` line to the settings file or plans again with `--timestep 1` |
 | `STATE=NEEDS_INPUT` and the `NEED:` lines after it (exit 10), also after `VERDICT=NEED` | ask the user those lines with exactly the choices they list and wait; run step 1 again with the flag the answer names (`--mode`, `--net-charge`, `--min-h-charge`, `--uncharged`), or stop. For `--uncharged`, first ask the user for a settings file with `kspace_style none` and a pair style without long-range coulomb, such as `pair_style lj/cut 12.0` |
 | `VERDICT=FAIL` and `STOP: the input's charges failed the check above` (exit 3) | report the `FAIL` lines word for word and stop; the user fixes the charges |
 | exit 2 (step 1): `ERROR: no such file`, `no such settings file`, `unsupported input`, `the data file cannot be read`, `cannot read --dump-every`, or a usage line | correct the path, the file or the option; step 1 |

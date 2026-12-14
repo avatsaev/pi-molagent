@@ -406,4 +406,21 @@ check("lammps-run-21", "b3b8: an atom outside the box of the result is named as 
          `exit ${r.code}, quarantined ${quarantined}: ${line}`);
 });
 
+check("lammps-run-22", "shake: nvt at 2 fs or more without SHAKE in the settings gives an ALERT; 1 fs, or a settings file with SHAKE, gives none; nothing adds SHAKE", () => {
+  const { dir, env } = setup("shake", "tip4p.data");
+  const shake = (out) => JSON.parse(readFileSync(join(out, ".job", "plan.json"), "utf8")).alerts.filter((x) => /without SHAKE/.test(x));
+  const a = plan(env, join(dir, "tip4p.data"), join(dir, "with2"), "--mode", "nvt", "--timestep", "2");
+  const withShake = a.code === 0 ? shake(join(dir, "with2")) : null;
+  writeFileSync(join(dir, "settings.lammps"), readFileSync(join(WATER, "settings.lammps"), "utf8").replace(/^fix\s+rigidwater.*$/m, ""));
+  const b = plan(env, join(dir, "tip4p.data"), join(dir, "no2"), "--mode", "nvt", "--timestep", "2");
+  const no2 = b.code === 0 ? shake(join(dir, "no2")) : null;
+  const deck = b.code === 0 ? readFileSync(join(dir, "no2", "in.lammps"), "utf8") : "";
+  const c = plan(env, join(dir, "tip4p.data"), join(dir, "no1"), "--mode", "nvt", "--timestep", "1");
+  const no1 = c.code === 0 ? shake(join(dir, "no1")) : null;
+  rmSync(dir, { recursive: true, force: true });
+  assert(withShake && withShake.length === 0 && no2 && no2.length === 1 && /timestep 2\.0 fs without SHAKE/.test(no2[0]) &&
+    no1 && no1.length === 0 && !/^fix\s.*\bshake\b/m.test(deck),
+    `with SHAKE 2 fs: ${JSON.stringify(withShake)}; without 2 fs: ${JSON.stringify(no2)}; without 1 fs: ${JSON.stringify(no1)}; fix shake in deck ${/^fix\s.*\bshake\b/m.test(deck)}`);
+});
+
 report();

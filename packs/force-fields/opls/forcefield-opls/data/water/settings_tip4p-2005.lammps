@@ -21,7 +21,7 @@ kspace_style    pppm/tip4p 1.0e-4
 read_data       tip4p-2005.data
 
 # Rigid. Without this the model is not TIP4P/2005 and its properties are not its own.
-fix             rigidwater all shake 0.0001 20 0 b 1 a 1
+fix             rigidwater all shake 0.0001 20 100 b 1 a 1
 
 # Mixing with a solute: OPLS-AA is geometric, and this must be set explicitly
 # because LAMMPS defaults to geometric only for some pair styles.
