@@ -1,12 +1,12 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "molagent/status.schema.json",
-  "title": "<agent folder>/molagent/status.json, contract 1",
+  "title": "<agent folder>/molagent/status.json, contract 2",
   "description": "The state of every program (tools/<id>.md) and every skill of the package, rewritten at each session start. A new field may be added; none is changed or removed.",
   "type": "object",
-  "required": ["status", "time", "package", "profile", "tools", "skills"],
+  "required": ["status", "time", "package", "tools", "skills"],
   "properties": {
-    "status": { "const": 1 },
+    "status": { "const": 2 },
     "time": { "type": "string" },
     "package": {
       "type": "object",
@@ -15,11 +15,6 @@
         "version": { "type": ["string", "null"] },
         "commit": { "type": ["string", "null"] }
       }
-    },
-    "profile": {
-      "type": ["object", "null"],
-      "required": ["work"],
-      "properties": { "work": { "type": "array", "items": { "type": "string" } } }
     },
     "tools": {
       "type": "array",
@@ -40,10 +35,9 @@
             "type": "array",
             "items": {
               "type": "object",
-              "required": ["skill", "loaded"],
+              "required": ["skill"],
               "properties": {
                 "skill": { "type": "string" },
-                "loaded": { "type": "boolean" },
                 "via": { "type": "string" },
                 "optional": { "const": true, "description": "the skill names the program in metadata optional: only one of its modes needs it, and it never blocks the skill" }
               }
@@ -68,12 +62,11 @@
       "type": "array",
       "items": {
         "type": "object",
-        "required": ["name", "field", "pack", "loaded", "state", "waiting_for"],
+        "required": ["name", "field", "pack", "state", "waiting_for"],
         "properties": {
           "name": { "type": "string" },
           "field": { "type": "string", "description": "the skill's field; \"\" for a skill of the user's in no pack (<agent folder>/skills/<name>, named by no pack.json)" },
           "pack": { "type": "string", "description": "the skill's pack; \"\" for a skill of the user's in no pack" },
-          "loaded": { "type": "boolean" },
           "state": { "enum": ["ready", "blocked"] },
           "waiting_for": { "type": "array", "items": { "type": "string" } },
           "own": { "enum": [null, "based", "unknown"] },

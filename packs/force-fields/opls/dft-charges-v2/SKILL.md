@@ -39,7 +39,7 @@ Writes Hirshfeld-CM5 charges from a Gaussian log into `<mol2>` and each `<target
    ```
 
    Wait until `bash $MOLAGENT_SKILLS/lammps-run/scripts/lammps.sh status "<workdir>/gaussian/relax"` prints `STATE=DONE`; `<oligomer>` is `<workdir>/gaussian/relax/results/relaxed.mol2`, the structure of step 4.
-4. Report the atom count of the structure to compute and the level `<method>/<basis> Opt pop=Hirshfeld`, gas phase, charge 0, multiplicity 1; ask the user to keep it or name another method or basis, and wait. Then write the Gaussian input: a batch job (`build_com.slurm`, gaussian-input-builder's `prepare_input.py`) that the command waits for:
+4. Report the atom count of the structure to compute and the level `<method>/<basis> Opt pop=Hirshfeld`, gas phase, charge 0, multiplicity 1; ask the user to keep it or name another method or basis, and wait. Then write the Gaussian input: a batch job (`build_com.slurm`, which runs the Gaussian input builder; `build_com.report` and `build_com.job.out` hold its result) that the command waits for:
 
    ```bash
    python3 $MOLAGENT_SKILLS/dft-charges-v2/scripts/dft_charges.py com "<structure_to_compute>" "<workdir>/gaussian" --title <title> --method <method> --basis <basis>

@@ -66,7 +66,7 @@
  {
   "id": "program:rdkit",
   "method": "select",
-  "title": "molagent did not find RDKit here, and forcefield-opls needs it. Where do your jobs get it? Now: ligpargen.conda_env = \"ligpargen\", ligpargen.conda_profile = \"/home/user1/miniconda3/etc/profile.d/conda.sh\" (missing: no Python to look in (tools/python.md)).",
+  "title": "molagent did not find RDKit here, and forcefield-opls, gaussian-structure-check (optional: only some of its modes) need it. Where do your jobs get it? Now: ligpargen.conda_env = \"ligpargen\", ligpargen.conda_profile = \"/home/user1/miniconda3/etc/profile.d/conda.sh\" (missing: no Python to look in (tools/python.md)).",
   "options": [
    "Type the paths",
    "Not installed here",

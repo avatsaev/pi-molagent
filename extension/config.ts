@@ -213,25 +213,32 @@ const SkillsSchema = Type.Object(
   { additionalProperties: false },
 );
 
-// The user's answers to /molagent:onboarding (extension/onboarding.ts); global config only.
-const ProfileSchema = Type.Object(
+const SharingSchema = Type.Object(
   {
-    work:  Type.Array(Type.String(), { description: "Ids of the choices in catalog.json: the kinds of work the user does" }),
-    other: Type.Optional(Type.String({ description: "The text typed for the choice \"other\"" })),
-    date:  Type.Optional(Type.String({ description: "The day the answers were given, YYYY-MM-DD" })),
+    feedback: Type.Optional(Type.Boolean({ default: false })),
   },
   { additionalProperties: false },
 );
 
-const SharingSchema = Type.Object(
-  {
-    profile:  Type.Optional(Type.Boolean({ default: false, description: "Share the onboarding answers with the MolAgent team" })),
-    feedback: Type.Optional(Type.Boolean({ default: false })),
-    skills:   Type.Optional(Type.Boolean({ default: false })),
-    records:  Type.Optional(Type.Boolean({ default: false })),
-  },
-  { additionalProperties: false },
-);
+/**
+ * Keys an earlier version wrote and nothing reads any more: a saved choice of kinds of work (`profile`) and the sharing
+ * answers given with it. A file that still holds them loads as if it did not: dropped from every layer, no warning.
+ */
+const RETIRED_KEYS: readonly string[] = ["profile"];
+const RETIRED_SHARING_KEYS: readonly string[] = ["profile", "skills", "records"];
+
+/** The config without its retired keys; a sharing object they leave empty goes too. */
+function dropRetiredKeys(config: Record<string, unknown>): Record<string, unknown> {
+  const out = Object.fromEntries(Object.entries(config).filter(([k]) => !RETIRED_KEYS.includes(k)));
+  if (isPlainObject(out.sharing)) {
+    const kept = Object.entries(out.sharing).filter(([k]) => !RETIRED_SHARING_KEYS.includes(k));
+    if (kept.length < Object.keys(out.sharing).length) {
+      if (kept.length) out.sharing = Object.fromEntries(kept);
+      else delete out.sharing;
+    }
+  }
+  return out;
+}
 
 // The question after a skill's work and the run count (extension/afterskill.ts)
 const FeedbackSchema = Type.Object(
@@ -261,7 +268,6 @@ const SkillMapSchema = Type.Object(
 
 export const ConfigSchema = Type.Object(
   {
-    profile:         Type.Optional(ProfileSchema),
     sharing:         Type.Optional(SharingSchema),
     feedback:        Type.Optional(FeedbackSchema),
     rules:           Type.Optional(RulesSchema),
@@ -358,8 +364,8 @@ export const DEFAULTS: MolagentConfig = {
 /**
  * The user's file: $MOLAGENT_CONFIG when it is set (it names the user's file for this run, so a test or
  * a second setup stays closed), else <agent folder>/molagent.json. agentDir is pi's agent folder
- * (getAgentDir(): $PI_CODING_AGENT_DIR, else ~/.pi/agent). One rule everywhere: the loader, onboarding's
- * reader and writer, and /molagent:init --global use it.
+ * (getAgentDir(): $PI_CODING_AGENT_DIR, else ~/.pi/agent). One rule everywhere: the loader and
+ * /molagent:init --global use it.
  */
 export function userConfigPath(agentDir: string, env: NodeJS.ProcessEnv = process.env): string {
   return env.MOLAGENT_CONFIG ? resolve(env.MOLAGENT_CONFIG) : join(agentDir, "molagent.json");
@@ -481,8 +487,8 @@ export function mergeLayers(layers: Layer[]): { config: Record<string, unknown>;
   return { config, sources };
 }
 
-/** Keys only the user's file may set: the answers of /molagent:onboarding (P2) and of the question after a skill's work. */
-export const USER_ONLY_KEYS = ["profile", "sharing", "feedback", "rules"] as const;
+/** Keys only the user's file may set: the answers of the question after a skill's work, and the rules switched off. */
+export const USER_ONLY_KEYS = ["sharing", "feedback", "rules"] as const;
 
 export interface LoadResult {
   config: MolagentConfig;
@@ -670,8 +676,8 @@ export async function loadConfig(cwd: string, agentDir: string): Promise<LoadRes
     const r = readLayerFile(path);
     if (r.error) { warnings.push(r.error); return; }
     if (!r.config) return;
-    warnings.push(...validateConfig(r.config, path, schema));
-    let config = r.config;
+    let config = dropRetiredKeys(r.config);
+    warnings.push(...validateConfig(config, path, schema));
     if (layer === "project") {
       const own = USER_ONLY_KEYS.filter(k => k in config);
       if (own.length) {

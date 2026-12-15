@@ -8,5 +8,20 @@
    "Also a folder I name, or a link to my site's documentation",
    "Also search my home folder <T>/home: the first 4 KB of each file at most 4 folders deep, 256 KB at most each, skipping hidden folders and the agent folder; only the files with #SBATCH or #PBS lines are read"
   ]
+ },
+ {
+  "id": "programs_now",
+  "method": "select",
+  "title": "molagent did not find 6 of the programs the loaded skills need: BOSS (for forcefield-opls), LAMMPS (for dihedral-fit-pipeline, extract-molecules (optional: only some of its modes), lammps-run, solvent-pack (optional: only some of its modes)), LigParGen (for forcefield-opls), RDKit (for forcefield-opls, gaussian-structure-check (optional: only some of its modes)), VMD (for forcefield-opls), Gaussian 16 (optional, for dft-charges-v2, dihedral-fit-pipeline). Set them now, one by one, or later? Later asks nothing now; /molagent:doctor and each skill that needs one name its config key and its guide.",
+  "options": [
+   "Later",
+   "Now, one by one"
+  ]
+ },
+ {
+  "id": "write",
+  "method": "confirm",
+  "title": "molagent:init",
+  "message": "Write these changes to <T>/agent/molagent.json? The file as it is now is copied to <T>/agent/molagent/backups first. The measured values come from a replay of the recorded machine in <PKG>/test/probe/fixtures/pbs-login/record (MOLAGENT_INIT_REPLAY), not from this machine."
  }
 ]

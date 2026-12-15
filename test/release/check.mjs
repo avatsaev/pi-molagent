@@ -170,13 +170,13 @@ export async function run({ check, assert, PKG, MIRROR, loadConfig }) {
     writeFileSync(UP.statePath(a), JSON.stringify(st));
     const up = UP.atSessionStart({ pkgRoot: PKG, agentDir: a, env: cleanEnv() });
     const shown = ["index.html", "docs.html"].map(f => (read(join(PKG, "site", f)).match(/>v(\d+\.\d+\.\d+)</g) ?? []));
-    check("A244", "the version is 3.3.0 in package.json, package-lock.json and the site's pages; the CHANGELOG's newest heading is [3.3.0] with its date, above [3.2.2] of 2026-12-10; its entries keep their ids under the heading [Unreleased], and an update shows the entries not seen yet", () => {
-      assert(pj.version === "3.3.0" && lock.version === "3.3.0" && lock.packages[""].version === "3.3.0", `package.json ${pj.version}, lock ${lock.version}`);
-      assert(/^## \[3\.3\.0\] - \d{4}-\d{2}-\d{2}$/.test(heads[0]) && heads[1] === "## [3.2.2] - 2026-12-10" && !changelog.includes("[Unreleased]"), `headings: ${heads.slice(0, 2).join(" | ")}`);
-      assert(shown.every(s => s.length && s.every(x => x === ">v3.3.0<")), `site: ${JSON.stringify(shown)}`);
+    check("A244", "the version is 4.0.0 in package.json, package-lock.json and the site's pages; the CHANGELOG's newest heading is [4.0.0] with its date, above [3.3.0] of 2026-12-10; its entries keep their ids under the heading [Unreleased], and an update shows the entries not seen yet", () => {
+      assert(pj.version === "4.0.0" && lock.version === "4.0.0" && lock.packages[""].version === "4.0.0", `package.json ${pj.version}, lock ${lock.version}`);
+      assert(/^## \[4\.0\.0\] - \d{4}-\d{2}-\d{2}$/.test(heads[0]) && heads[1] === "## [3.3.0] - 2026-12-10" && !changelog.includes("[Unreleased]"), `headings: ${heads.slice(0, 2).join(" | ")}`);
+      assert(shown.every(s => s.length && s.every(x => x === ">v4.0.0<")), `site: ${JSON.stringify(shown)}`);
       assert(JSON.stringify(asUnreleased.map(e => e.id)) === JSON.stringify(entries.map(e => e.id)), "an id changed with the heading");
       assert(up.kind === "update" && up.text.includes("What is new in molagent (1 entry") && up.text.includes(entries[0].text.split("\n")[0]), `news: ${up.text}`);
-      return `3.3.0 in 4 places, ${heads[0]}; ${entries.length} entries keep their ids; 1 unseen entry shown`;
+      return `4.0.0 in 4 places, ${heads[0]}; ${entries.length} entries keep their ids; 1 unseen entry shown`;
     });
   }
 
@@ -368,16 +368,15 @@ export async function run({ check, assert, PKG, MIRROR, loadConfig }) {
   {
     const FIX = await import(pathToFileURL(join(PKG, "test", "init", "check.mjs")).href);
     const c = JSON.parse(read(join(PKG, "test", "init", "pbs-login", "case.json")));
-    const start = JSON.parse(c.start); start.profile.work = ["molecular-dynamics"];
     const ui = (answers, asked) => ({
       async select(title, options) { const p = options.find(o => /^Later/.test(o)) ?? options.find(o => /^Only the site folder/.test(o)) ?? options.find(o => /^I don't know/.test(o)) ?? options.find(o => /^Leave/.test(o)) ?? options[0]; asked.push({ method: "select", title, options }); return p; },
       async input(title) { asked.push({ method: "input", title }); return ""; },
       async confirm(title, message) { asked.push({ method: "confirm", title, message }); return true; },
     });
     let r = null, err = null;
-    try { r = await FIX.runCase({ ...c, start: JSON.stringify(start, null, 2) + "\n", answers: [] }, { loadConfig, pkg: PKG, ui }); } catch (e) { err = e; }
+    try { r = await FIX.runCase({ ...c, answers: [] }, { loadConfig, pkg: PKG, ui }); } catch (e) { err = e; }
     const text = (r?.messages ?? []).map(m => m.text).join("\n");
-    const ready = /Skills ready \(\d+ of \d+ loaded\): ([^\n]*)\./.exec(text)?.[1] ?? "";
+    const ready = /Skills ready \(\d+ of \d+\): ([^\n]*)\./.exec(text)?.[1] ?? "";
     const waiting = /Skills waiting \(\d+\): ([^\n]*)/.exec(text)?.[1] ?? "";
     check("A252", "init on a PBS login node (molagent sends jobs through SLURM only): a skill that requires a program that runs only in a job (lammps-run: lammps) is not shown as ready but as waiting for SLURM; the skills without such a program stay ready", () => {
       assert(!err, `init: ${err?.stack}`);
@@ -587,7 +586,7 @@ export async function run({ check, assert, PKG, MIRROR, loadConfig }) {
     const text = l => l.join("\n");
     const namedIn = l => l.filter(x => /^  \S+ — /.test(x)).map(x => x.trim().split(" — ")[0]);
 
-    check("A259", "the map names every skill pi has on, by program, with one line each and one place for all; a kind of work the profile leaves out is a count; a skill that is off, or hidden from the model, is left out; a local version shows under the skill's name; a skill of no pack is named with its place", () => {
+    check("A259", "the map names every skill pi has on, by program, with one line each and one place for all; a skill that is off, or hidden from the model, is left out; a local version shows under the skill's name; a skill of no pack is named with its place", () => {
       const all = SM.buildEntries({ piSkills, skills: records, view });
       const map = SM.renderMap(all, { fieldOrder });
       assert(piSkills.length === scan.length && namedIn(map).sort().join() === scan.map(s => s.name).sort().join(), `named ${namedIn(map).length} of ${scan.length}`);
@@ -596,22 +595,23 @@ export async function run({ check, assert, PKG, MIRROR, loadConfig }) {
       const heads = map.filter(l => /^\S.* \/ .* \(\d+\)/.test(l)).map(l => l.split(" (")[0]);
       assert(heads[0] === "core / meta" && heads.indexOf("molecular-dynamics / lammps") < heads.indexOf("quantum-chemistry / gaussian"), `programs in catalog order: ${heads}`);
       assert(map.includes("  gaussian-sp — Write one Gaussian single-point (SP) input from a finished optimization"), map.find(l => l.includes("gaussian-sp —")));
-      // a profile without quantum chemistry; gaussian-sp off in pi's settings; lammps not ready; merge-data hidden; a local wrap-unwrap; two more skills
-      const listed = new Set(scan.filter(s => s.field !== "quantum-chemistry").map(s => s.name));
+      // gaussian-sp off in pi's settings; lammps not ready; merge-data hidden; a local wrap-unwrap; two more skills
       const pi2 = [...piSkills.filter(s => s.name !== "gaussian-sp").map(s => (s.name === "merge-data" ? { ...s, disableModelInvocation: true } : s)),
                    { name: "wrap-unwrap-local", description: "My own unwrap.", filePath: "/agent/skills/wrap-unwrap-local/SKILL.md" },
                    { name: "vasp", description: "Run VASP relaxations.", filePath: "/agent/skills/vasp/SKILL.md" },
                    { name: "loose", description: "A skill that is one file.", filePath: "/else/loose.md" }];
       const rec2 = records.map(s => (s.skill === "lammps" ? { ...s, status: "blocked", missing: ["lammps"] } : s));
-      const e2 = SM.buildEntries({ piSkills: pi2, skills: rec2, locals: new Map([["wrap-unwrap", "wrap-unwrap-local"]]), view, listed });
+      const e2 = SM.buildEntries({ piSkills: pi2, skills: rec2, locals: new Map([["wrap-unwrap", "wrap-unwrap-local"]]), view });
       const m2 = SM.renderMap(e2, { fieldOrder }), t2 = text(m2);
       const n2 = namedIn(m2);
-      assert(!n2.some(n => n.startsWith("gaussian")) && /^outside the user's work profile, found with molagent_skills only:\n  quantum-chemistry \/ gaussian \(17\)$/m.test(t2), `profile: ${t2.slice(-300)}`);
+      const gaussian = scan.filter(s => s.field === "quantum-chemistry").length;
+      assert(!n2.includes("gaussian-sp") && n2.filter(n => n.startsWith("gaussian")).length === gaussian - 1 &&
+             !/work\s+profile|more with molagent_skills/.test(t2) && t2.includes(`quantum-chemistry / gaussian (${gaussian - 1})`), `gaussian-sp off, the others named: ${t2.slice(0, 400)}`);
       assert(!n2.includes("merge-data") && !n2.includes("wrap-unwrap-local") && n2.filter(n => n === "wrap-unwrap").length === 1 && t2.includes("  wrap-unwrap — My own unwrap"), "hidden, or the local version");
       assert(/^  lammps — .* \[NOT ready\]$/m.test(t2) && /^in no pack \(2\)$/m.test(t2) && t2.includes("  vasp — Run VASP relaxations — /agent/skills/vasp/SKILL.md") && t2.includes("  loose — A skill that is one file — /else/loose.md"), `not ready, no pack: ${t2.slice(-500)}`);
       assert(e2.find(e => e.name === "wrap-unwrap").path === `${view}/wrap-unwrap/SKILL.md` && !e2.some(e => e.name === "gaussian-sp"), "entries");
       assert(JSON.stringify(SM.renderMap([], {})) === '["SKILLS none: pi has no skill on in this chat."]', "no skill on");
-      return `${scan.length} skills named in ${text(map).length} of ${SM.MAP_BUDGET} characters; a profile without quantum chemistry: ${n2.length} named, gaussian a count of 17`;
+      return `${scan.length} skills named in ${text(map).length} of ${SM.MAP_BUDGET} characters; with gaussian-sp off, merge-data hidden and 3 more: ${n2.length} named, gaussian (${gaussian - 1})`;
     });
 
     // 1,000 skills of 60 programs in 6 fields, with descriptions as long as the package's
@@ -620,12 +620,12 @@ export async function run({ check, assert, PKG, MIRROR, loadConfig }) {
     for (let i = 0; i < 1000; i++) {
       const f = i % 6, p = i % 60;
       many.push({ name: `prog${p}-task-${i}`, description: long[i % long.length], path: `${view}/prog${p}-task-${i}/SKILL.md`,
-                  field: `field-${f}`, pack: `prog${p}`, listed: f < 3, ready: i % 7 !== 0, missing: [] });
+                  field: `field-${f}`, pack: `prog${p}`, ready: i % 7 !== 0, missing: [] });
     }
     check("A260", "the map stays within its budget for 1,000 skills at every budget, and is the same text for the same skills: full lines while they fit, then shorter ones, names, programs with counts, fields", () => {
       const L = [];
       for (const [n, budget] of [[20, 8000], [60, 8000], [100, 8000], [300, 8000], [1000, 8000], [1000, 2000], [1000, 1000], [1000, 500], [1000, 40000], [1000, 400000]]) {
-        const es = many.slice(0, n).map(e => ({ ...e, listed: n === 1000 ? e.listed : true }));
+        const es = many.slice(0, n);
         const map = SM.renderMap(es, { budget }), t = text(map), cap = Math.max(budget, SM.MAP_BUDGET_MIN);
         assert(t.length <= cap, `${n} skills, budget ${budget}: ${t.length} characters`);
         assert(t === text(SM.renderMap([...es].reverse(), { budget })), `${n} skills, budget ${budget}: the text depends on the order of the skills`);
@@ -633,13 +633,12 @@ export async function run({ check, assert, PKG, MIRROR, loadConfig }) {
         const lines = namedIn(map).length, names = map.filter(l => /^  prog\d+-task-\d+(, |,$|$)/.test(l)).length;
         L.push(`${n}@${budget}: ${t.length} ch, ${lines ? `${lines} lines` : names ? "names" : /^fields:$/m.test(t) ? "fields" : /\(\d+\)/.test(t) ? "counts" : "one line"}`);
       }
-      const full = SM.renderMap(many.slice(0, 20).map(e => ({ ...e, listed: true })), { budget: 8000 });
+      const full = SM.renderMap(many.slice(0, 20), { budget: 8000 });
       assert(namedIn(full).length === 20, "20 skills are not named with a line each");
       const big = text(SM.renderMap(many, { budget: 400000 }));
-      const inProfile = many.filter(e => e.listed).length;
-      assert((big.match(/^  prog\d+-task-\d+ — /gm) ?? []).length === inProfile && /^outside the user's work profile/m.test(big), `1,000 skills with room: the profile's ${inProfile} are not all named`);
+      assert((big.match(/^  prog\d+-task-\d+ — /gm) ?? []).length === many.length && !/work\s+profile/.test(big), `1,000 skills with room: ${(big.match(/^  prog\d+-task-\d+ — /gm) ?? []).length} are named`);
       // names alone: a skill at a place of its own keeps the place
-      const apart = { field: null, pack: null, listed: true, ready: true, missing: [] };
+      const apart = { field: null, pack: null, ready: true, missing: [] };
       const tm = text(SM.renderMap([...many, { ...apart, name: "vasp", description: "Run VASP relaxations.", path: "/agent/skills/vasp/SKILL.md" },
                                     { ...apart, name: "loose", description: "A skill that is one file.", path: "/else/loose.md" }], { budget: 8000 }));
       assert(tm.length <= 8000 && /^  prog\d+-task-\d+,/m.test(tm) && /^in no pack \(2\):\n  loose — \/else\/loose\.md\n  vasp — \/agent\/skills\/vasp\/SKILL\.md$/m.test(tm),
@@ -708,8 +707,8 @@ export async function run({ check, assert, PKG, MIRROR, loadConfig }) {
     const SV = await lib("skills_view.mjs");
     const AG = ag("np-agent"), S = join(AG, "skills");
     const skill = (dir, fm) => put(join(dir, "SKILL.md"), `---\n${fm}\n---\n\n# body\n`);
-    // the user's skills: one of a pack, one in no pack, a folder named rules; a skill of another package; a work profile
-    // without most fields
+    // the user's skills: one of a pack, one in no pack, a folder named rules; a skill of another package; a saved work
+    // profile (ignored)
     put(join(AG, "molagent", "packs", "my-field", "my-pack", "pack.json"), JSON.stringify({ pack: 1, field: "my-field", name: "my-pack", skills: ["zz-packed"] }) + "\n");
     skill(join(S, "zz-packed"), "name: zz-packed\ndescription: A skill of a pack. Use when testing.");
     skill(join(S, "zz-loose"), "name: zz-loose\ndescription: A skill in no pack. Use when watching jobs.");
@@ -792,7 +791,7 @@ export async function run({ check, assert, PKG, MIRROR, loadConfig }) {
       return `$MOLAGENT_SKILLS/zz-loose -> ${join("<agent>", "skills", "zz-loose")}; zz-other and rules not linked; ${RULES_LINE.slice(RULES_MD.length + 2)}`;
     });
 
-    check("A267", "the map of a chat names a skill in no pack once, under \"in no pack\", at the view's place, also when the work profile leaves out most fields; a skill of another package there with its own place", () => {
+    check("A267", "the map of a chat names a skill in no pack once, under \"in no pack\", at the view's place, also when the user's file holds a saved profile; a skill of another package there with its own place", () => {
       assert(!err, `the extension failed: ${err?.stack ?? err}`);
       const at = lines.findIndex(l => /^in no pack \(\d+\)/.test(l));
       assert(at >= 0, `no group "in no pack": ${got.section.slice(got.section.indexOf("SKILLS"), got.section.indexOf("SKILLS") + 600)}`);
@@ -801,7 +800,7 @@ export async function run({ check, assert, PKG, MIRROR, loadConfig }) {
       assert(lines.filter(l => /^\s+zz-loose\b/.test(l)).length === 1 && grp.includes("  zz-loose — The skill zz-loose. Use when testing"), `zz-loose: ${grp.join(" | ")}`);
       assert(grp.includes(`  zz-other — A skill of another package. Use when testing — ${join(OTHER, "SKILL.md")}`), `zz-other: ${grp.join(" | ")}`);
       assert(got.section.includes(`A skill named below is ${got.view}/<name>/SKILL.md unless another place is given.`), "the view's place is not named");
-      assert(/^outside the user's work profile/m.test(got.section), "the profile leaves no field out");
+      assert(!/work\s+profile/.test(got.section) && lines.some(l => /^\s+lammps-run\b/.test(l)), "the saved profile left a field out of the map");
       return `${lines[at]}: ${grp.map(l => l.trim().split(" — ")[0]).join(", ")}`;
     });
 
@@ -832,6 +831,69 @@ export async function run({ check, assert, PKG, MIRROR, loadConfig }) {
         assert(h[k].length === 1 && c.length === 2 && c[0].text === first && c[1].type === "text" && c[1].text === NOTE(q), `${k}: ${JSON.stringify(h[k])}`);
       }
       return h.typed[0].content[1].text;
+    });
+  }
+
+  // ─── A270: the session block names only the skills pi loaded, with the map on or off ───
+  {
+    const PI = await import("@earendil-works/pi-coding-agent");
+    const SV = await lib("skills_view.mjs");
+    const pkg = join(T, "rd-pkg");
+    mkdirSync(join(pkg, "extension"), { recursive: true });
+    for (const e of readdirSync(PKG)) if (e !== "extension" && e !== ".git") symlinkSync(join(PKG, e), join(pkg, e));
+    for (const f of readdirSync(join(PKG, "extension")).filter(f => f.endsWith(".ts"))) {
+      writeFileSync(join(pkg, "extension", f.replace(/\.ts$/, ".mts")), read(join(PKG, "extension", f)).replace(/from "\.\/([a-z-]+)\.js"/g, 'from "./$1.mts"'));
+    }
+    const gaussian = SV.scanSkills(PKG).skills.filter(s => s.pack === "gaussian").map(s => s.name);
+    const KEYS = ["MOLAGENT_PKG_ROOT", "MOLAGENT_SKILLS", "MOLAGENT_EFFECTIVE_CONFIG", "MOLAGENT_FEEDBACK_DIR", "MOLAGENT_CONFIG", "PI_CODING_AGENT_DIR"];
+    const saved = Object.fromEntries(KEYS.map(k => [k, process.env[k]]));
+    // pi's list of the package's skills for a user's settings entry (`skills` of the package), through pi's package manager
+    const piList = async (tag, rules) => {
+      const a = ag(`rd-${tag}-pm`), cwd = ag(`rd-${tag}-cwd`);
+      put(join(a, "settings.json"), JSON.stringify({ packages: [rules ? { source: PKG, skills: rules } : PKG] }) + "\n");
+      const pm = new PI.DefaultPackageManager({ cwd, agentDir: a, settingsManager: PI.SettingsManager.create(cwd, a) });
+      const on = new Set((await pm.resolve()).skills.filter(x => x.metadata.origin === "package" && x.enabled).map(x => realpathSync(x.path)));
+      return PI.loadSkillsFromDir({ dir: join(PKG, "packs"), source: "path" }).skills.filter(s => on.has(realpathSync(s.filePath)));
+    };
+    // one chat of the extension: the section of the system prompt it builds for pi's list, with a saved molagent.json
+    const chat = async (tag, config, piSkills) => {
+      const AG = ag(`rd-${tag}`);
+      put(join(AG, "molagent.json"), JSON.stringify(config) + "\n");
+      for (const k of KEYS) delete process.env[k];
+      process.env.PI_CODING_AGENT_DIR = AG;
+      const handlers = {};
+      const pi = new Proxy({ on(ev, fn) { (handlers[ev] ??= []).push(fn); } }, { get: (t, k) => (k in t ? t[k] : () => {}) });
+      const ctx = { cwd: AG, hasUI: true, ui: new Proxy({}, { get: () => () => {} }) };
+      const emit = async (ev, event) => { for (const h of handlers[ev] ?? []) await h(event, ctx); };
+      (await import(pathToFileURL(join(pkg, "extension", "index.mts")).href)).default(pi);
+      await emit("session_start", { type: "session_start", reason: "startup" });
+      const opts = { sections: {}, skills: piSkills };
+      await emit("before_agent_start", { type: "before_agent_start", messageType: "user", prompt: "hello", systemPromptOptions: opts });
+      return String(opts.sections.molagent ?? "");
+    };
+    const got = {};
+    let err = null;
+    try {
+      const all = await piList("all", null), noQc = await piList("noqc", ["!packs/quantum-chemistry/**"]);
+      got.counts = [all.length, noQc.length];
+      got.offAll = await chat("off-all", { skill_map: { on: false } }, all);
+      got.offNoQc = await chat("off-noqc", { skill_map: { on: false } }, noQc);
+      got.onNoQc = await chat("on-noqc", {}, noQc);
+      got.onAll = await chat("on-all", {}, all);
+    } catch (e) { err = e; }
+    for (const [k, v] of Object.entries(saved)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+    const names = (text, list) => list.filter(n => new RegExp(`(^|[^\\w-])${n}([^\\w-]|$)`).test(text));
+    check("A270", "the session block names the skills pi loaded and no other, with skill_map.on false as with the map on: with the Gaussian pack switched off in pi's settings (!packs/quantum-chemistry/**) no Gaussian skill is named, ready or not, nor as an entry skill; with every skill on, the block names them", () => {
+      assert(!err, `the extension failed: ${err?.stack ?? err}`);
+      assert(got.counts[1] < got.counts[0] && got.counts[0] - got.counts[1] >= gaussian.length, `pi's list: ${got.counts}`);
+      const named = names(got.offAll, gaussian);
+      assert(named.length > 0, `with every skill on, no Gaussian skill is named: ${got.offAll.slice(got.offAll.indexOf("SKILLS"), got.offAll.indexOf("SKILLS") + 400)}`);
+      for (const k of ["offNoQc", "onNoQc"]) {
+        assert(names(got[k], gaussian).length === 0 && !/the skill gaussian\b/.test(got[k]), `${k} names ${names(got[k], gaussian)}: ${got[k].slice(got[k].indexOf("SKILLS"), got[k].indexOf("SKILLS") + 400)}`);
+      }
+      assert(got.onAll.includes("SKILLS — each holds") && names(got.onAll, gaussian).length > 0, "the map on, every skill on: no Gaussian skill in the map");
+      assert(/SKILLS ready \(\d+\)/.test(got.offNoQc) && got.offNoQc.includes("lammps"), "skill_map.on false: the ready list or lammps went missing");
+      return `pi's list ${got.counts[0]} -> ${got.counts[1]} skills; every skill on names ${named.length} Gaussian skills; off and on, with the pack off: none`;
     });
   }
 
@@ -914,7 +976,7 @@ export async function run({ check, assert, PKG, MIRROR, loadConfig }) {
     const A8 = ag("nm-status");
     skill(join(A8, "skills", "zz-loose"), "name: zz-loose\ndescription: A skill in no pack. Use when testing.");
     const sk8 = SV.scanSkills(PKG, A8).skills;
-    const st8 = ST.buildStatus({ pkgRoot: PKG, tools: [], skills: sk8, loaded: ST.loadedByWork(PKG, sk8, null) });
+    const st8 = ST.buildStatus({ pkgRoot: PKG, tools: [], skills: sk8 });
     check("A266e", "status.json of an agent folder with a skill in no pack: that skill has field and pack \"\", and the file is valid against test/status.schema.json; scanSkills keeps null; the package's skills keep their field and pack", () => {
       const e = st8.skills.find(s => s.name === "zz-loose"), lo = sk8.find(s => s.name === "zz-loose");
       assert(e && e.field === "" && e.pack === "", `status: ${JSON.stringify(e)}`);

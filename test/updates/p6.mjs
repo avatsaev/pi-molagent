@@ -196,11 +196,11 @@ export async function run({ check, assert, PKG, renderDoctorReport = null }) {
     renameSync(hold, recFile(id2, "open"));
     const again = UP.atSessionStart({ pkgRoot: P, agentDir: aS, env: cleanEnv({}) });
     const afterAgain = JSON.parse(read(UP.statePath(aS)));
-    check("A123", "state.json: the first session writes {state, package {version, commit}, onboarding, init, update, changelog, sweep}; a new commit is the first session after an update: the sweep runs once and closes the problem B fixed; the next session runs nothing, so a problem B fixes put back after it stays open", () => {
+    check("A123", "state.json: the first session writes {state, package {version, commit}, init, update, changelog, sweep}; a new commit is the first session after an update: the sweep runs once and closes the problem B fixed; the next session runs nothing, so a problem B fixes put back after it stays open", () => {
       assert(okLogged && fixed.code === 0, `log: ${okLogged}; fixed: ${fixed.out}${fixed.err}`);
       const s = JSON.parse(s1);
       assert(first.kind === "first" && s.state === 1 && s.package.commit === A && s.package.version === "1.4.0" && s.update === null &&
-             "onboarding" in s && "init" in s && Array.isArray(s.changelog) && s.sweep?.commit === A, `first ${first.kind} ${s1}`);
+             !("onboarding" in s) && "init" in s && Array.isArray(s.changelog) && s.sweep?.commit === A, `first ${first.kind} ${s1}`);
       assert(up.kind === "update" && up.from.commit === A && up.to.commit === B && afterUp.package.commit === B && /^\d{4}-\d\d-\d\d$/.test(afterUp.update), `update ${up.kind}`);
       assert(up.sweep.rec.closed === 1 && afterUp.sweep.commit === B && afterUp.sweep.closed === 1, `sweep ${JSON.stringify(up.sweep)}`);
       assert(existsSync(recFile(id1, "done")) && read(recFile(id1, "done")).includes("proof: fixed by F-"), "id1 not closed");

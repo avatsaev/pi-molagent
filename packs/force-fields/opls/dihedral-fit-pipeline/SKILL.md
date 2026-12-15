@@ -38,12 +38,12 @@ Writes `nharmonic` coefficients for at most two dihedral families of one molecul
    ```bash
    <python> $MOLAGENT_SKILLS/dihedral-fit-pipeline/scripts/00a_topology_report.py --mol-dir <mol_dir>
    ```
-4. Gaussian inputs: each quartet turned to 0.00 deg about its central bond, then gaussian-scan's relaxed scan `D a b c d S 36 10.0` (37 points, 10 deg apart, NoSymm). Ask "How much memory (%mem, e.g. 32GB) and how many CPU cores (%nprocshared) should each Gaussian scan use?" and wait. Check `results_pipeline/00_gaussian/manifest.json`: one job per quartet, each `starting_phi` within 0.05 of 0; show the `gaussian-scan note:` lines. Ask "Submit these <n> Gaussian jobs?" and wait.
+4. Gaussian inputs: each quartet turned to 0.00 deg about its central bond, then a Gaussian relaxed scan `D a b c d S 36 10.0` (37 points, 10 deg apart, NoSymm). Ask "How much memory (%mem, e.g. 32GB) and how many CPU cores (%nprocshared) should each Gaussian scan use?" and wait. Check `results_pipeline/00_gaussian/manifest.json`: one job per quartet, each `starting_phi` within 0.05 of 0; show the `gaussian-scan note:` lines the setup prints. Ask "Submit these <n> Gaussian jobs?" and wait.
 
    ```bash
    <python> $MOLAGENT_SKILLS/dihedral-fit-pipeline/scripts/00b_gaussian_setup.py --mol-dir <mol_dir> --mem <mem> --nprocshared <nprocshared>
    ```
-5. Submit, wait for the jobs of `results_pipeline/00_gaussian/job_ids.json`, collect (gaussian-scan-analysis reads each log into `<a-b-c-d>/analysis/`). Every job of `collect_summary.json` is `complete` with `n_steps` 37. Copy each `<a-b-c-d>/scan_pes.csv` to `<mol_dir>/dft_scans_raw/<scan>_pes.csv`, a distinct `<scan>` each; write `paths_meta.json` with each job's `scan_optimized.xyz` as `xyz_path`; ask the user for each scan's `family` and `conformer` and wait.
+5. Submit, wait for the jobs of `results_pipeline/00_gaussian/job_ids.json`, collect (the collect mode reads each log into `<a-b-c-d>/analysis/`). Every job of `collect_summary.json` is `complete` with `n_steps` 37. Copy each `<a-b-c-d>/scan_pes.csv` to `<mol_dir>/dft_scans_raw/<scan>_pes.csv`, a distinct `<scan>` each; write `paths_meta.json` with each job's `scan_optimized.xyz` as `xyz_path`; ask the user for each scan's `family` and `conformer` and wait.
 
    ```bash
    <python> $MOLAGENT_SKILLS/dihedral-fit-pipeline/scripts/00c_gaussian_submit.py --mol-dir <mol_dir> --mode submit
@@ -100,7 +100,7 @@ Writes `nharmonic` coefficients for at most two dihedral families of one molecul
 | `structure-analyze failed`, `ERROR: structure-analyze produced no JSON` (exit 1), `opls.in render failed validation` | report the stderr, or the listed issues |
 | `ERROR: bond <b>-<c> is in a ring`, `ERROR: atoms <b> and <c> are not bonded`, `ERROR: <label> starts at <x> deg after the turn`, `ERROR: the atom ids of <file> do not run 1..<n>` (exit 1) | report it; ask the user for another quartet, or a file numbered 1..n |
 | `collect_summary.json`: `missing log`, `no completed steps`, `n_steps` below 37 | read `<job dir>/slurm-*.out` and `scan_relaxed_scan.log`; report the Gaussian error |
-| `ERROR: gaussian-scan failed for <label>: …`, `ERROR: gaussian-scan-analysis failed for <label>: …`, `ERROR: --mem <x>: give the memory as <n>GB or <n>MB` (exit 1) | report it; gaussian-scan's or gaussian-scan-analysis's Results name the cause |
+| `ERROR: gaussian-scan failed for <label>: …`, `ERROR: gaussian-scan-analysis failed for <label>: …`, `ERROR: --mem <x>: give the memory as <n>GB or <n>MB` (exit 1) | report the message and the end of `<job dir>/scan_relaxed_scan.log` and `slurm-*.out`; the message names the cause |
 | `Auto-detect of inter-ring dihedral quadruplets not yet implemented` (exit 1) | step 6 with explicit `<key_dihedrals>` |
 | `ERROR: --key-dihedrals`/`--hold-dihedrals expects atom-ID quadruplets`, `ERROR: --hold-dihedrals <q> is not a dihedral` (exit 1) | ask the user for the quartet |
 | `ERROR: no *_pes.csv files`, `is not a directory`, `ERROR: no DFT scans in 00_inputs/dft_scans/` (exit 1), `ERROR: on_node.sh needs an existing --run-root` (exit 2) | fix the folder; step 6 |
@@ -134,7 +134,7 @@ Writes `nharmonic` coefficients for at most two dihedral families of one molecul
 | file | content |
 |---|---|
 | `<mol_dir>/results_pipeline/00_topology/` | `REPORT.md`, `dihedrals_proposed.json`, `structure_analyze_raw.json` |
-| `<mol_dir>/results_pipeline/00_gaussian/` | per quartet `<a-b-c-d>/start.com`, gaussian-scan's `scan_relaxed_scan.com` and `scan_scan_manifest.json`, `submit.slurm`, then `scan_relaxed_scan.log`, `analysis/`, `scan_pes.csv`, `scan_optimized.xyz`; `manifest.json`, `job_ids.json`, `collect_summary.json` |
+| `<mol_dir>/results_pipeline/00_gaussian/` | per quartet `<a-b-c-d>/start.com`, the Gaussian `scan_relaxed_scan.com` and `scan_scan_manifest.json`, `submit.slurm`, then `scan_relaxed_scan.log`, `analysis/`, `scan_pes.csv`, `scan_optimized.xyz`; `manifest.json`, `job_ids.json`, `collect_summary.json` |
 | `<mol_dir>/run/MANIFEST.json`, `00_inputs/` | `molecule.data`, `topology.json`, `dft_scans/`, `dft_scans_repaired/` |
 | `run/01_dft_outlier_audit/` | `REPORT.md`, `plots/`, `corrections.json`, `diagnosis_<scan>.md` |
 | `run/02_lammps_initial_scan/` | a folder per (path, T, K); `submit_specs.json`, `job_ids.json`, `sweep_results.csv`, `best_choices.json`, `REPORT.md`, `plots/` |
