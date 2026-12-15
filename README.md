@@ -8,7 +8,7 @@ machine with `/molagent:init`, puts the rules (`AGENTS.md`) and your site's sett
 edits inside the package folder. A rule of `AGENTS.md` you do not want is left out of your sessions by its
 opening words in `rules.off` of your `molagent.json`; the code guard stays on.
 
-> **Private package.** Not published to npm. Install it with git.
+> Not published to npm. Install it with git.
 
 ---
 
@@ -209,4 +209,4 @@ pi-molagent/
 
 ## License
 
-Private — no license. Not for redistribution.
+[MIT](LICENSE).

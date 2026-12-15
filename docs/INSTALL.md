@@ -28,9 +28,8 @@ What it does ([`site/install.sh`](../site/install.sh)):
 
 It is safe to run again. It uses no sudo and changes no PATH.
 
-`avatsaev/pi-molagent` is a private repository, so the clone needs GitHub access on this machine: an HTTPS credential
-helper (for example `gh auth login`) or a GitHub SSH key (check with `ssh -T git@github.com`). The script tries HTTPS
-first, then SSH.
+`avatsaev/pi-molagent` is a public repository: the HTTPS clone needs no GitHub account. The script tries HTTPS
+first, then SSH (a GitHub SSH key; check with `ssh -T git@github.com`).
 
 | Variable | Default | Meaning |
 |----------|---------|---------|
