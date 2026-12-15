@@ -198,7 +198,7 @@ pi-molagent/
 ├── lib/           shared helpers (Node and Python) of the extension and the skills
 ├── packs/         the skills: packs/<field>/<pack>/<skill>/
 ├── tools/         one file per outside program: its config keys, how to find, check and install it
-├── catalog.json   the skill fields (folders of packs/) and the skill categories that group them; `package.json` names it in `piStudio.skillCategories`, a key only Pi Studio reads
+├── catalog.json   the skill fields (folders of packs/) and the skill categories, each listing its folders; `package.json` names it in `piStudio.skillCategories`, a key only Pi Studio reads
 ├── AGENTS.md      the rules, put into every session by the extension
 ├── examples/      example molagent.json files
 ├── docs/          INSTALL, CONFIG, QUANTUM
