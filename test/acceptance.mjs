@@ -1699,7 +1699,7 @@ const { readFieldOrder } = await import(join(MIRROR, "catalog.mts"));
 const { scanSkills: scanAll } = await import(pathToFileURL(join(PKG, "lib", "skills_view.mjs")).href);
 const ALL = scanAll(PKG).skills;
 
-check("A55", "catalog.json (version 2) is the contract package.json's piStudio key names: every pack folder is a field, each field is in at most one category, one category is always on, and the ids, labels, folders and setup text obey the contract's rules", () => {
+check("A55", "catalog.json (version 2) is the contract package.json's piStudio key names: every pack folder is a field, each category lists folders of fields, a folder is in at most one category, one category is always on, and the ids, labels, folders and setup text obey the contract's rules", () => {
   const pj = JSON.parse(readFileSync(join(PKG, "package.json"), "utf8"));
   const rel = pj.piStudio?.skillCategories;
   assert(typeof rel === "string" && Object.keys(pj.piStudio).join() === "skillCategories", `package.json piStudio: ${JSON.stringify(pj.piStudio)}`);
@@ -1712,13 +1712,12 @@ check("A55", "catalog.json (version 2) is the contract package.json's piStudio k
   assert(!("choices" in c), "catalog.json still has choices");
   const ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
   assert(Array.isArray(c.fields) && c.fields.length >= 1 && c.fields.length <= 64, "fields: 1 to 64 entries");
-  const fieldIds = new Set();
+  const fieldIds = new Set(), SEGMENT = /^[A-Za-z0-9._-]+$/;
+  const plainFolder = f => typeof f === "string" && f.split("/").every(seg => SEGMENT.test(seg) && seg !== "." && seg !== "..");
   for (const f of c.fields) {
     assert(typeof f.id === "string" && ID.test(f.id) && !fieldIds.has(f.id), `field id ${JSON.stringify(f.id)}`);
     fieldIds.add(f.id);
-    assert(typeof f.folder === "string" && f.folder !== "" && !f.folder.startsWith("/") && !f.folder.endsWith("/") &&
-           !f.folder.split("/").some(seg => seg === "" || seg === "." || seg === "..") && !/[*?\[\]{}!+]/.test(f.folder),
-           `field ${f.id}: folder ${JSON.stringify(f.folder)} is not a plain relative folder`);
+    assert(plainFolder(f.folder), `field ${f.id}: folder ${JSON.stringify(f.folder)} is not a plain relative folder`);
     assert(!("always" in f), `field ${f.id} still has "always"`);
   }
   const folders = c.fields.map(f => f.folder);
@@ -1733,21 +1732,24 @@ check("A55", "catalog.json (version 2) is the contract package.json's piStudio k
     catIds.add(k.id);
     assert(typeof k.label === "string" && k.label.trim().length >= 1 && k.label.trim().length <= 80, `category ${k.id}: label length`);
     for (const key of ["always", "default"]) assert(k[key] === undefined || typeof k[key] === "boolean", `category ${k.id}: ${key} is not a boolean`);
-    assert(Array.isArray(k.fields), `category ${k.id}: fields is not a list`);
-    for (const id of k.fields) {
-      assert(fieldIds.has(id), `category ${k.id} names the unknown field ${id}`);
-      assert(!seen.has(id), `field ${id} is in both ${seen.get(id)} and ${k.id}`);
-      seen.set(id, k.id);
+    assert(!("fields" in k), `category ${k.id} still lists fields`);
+    assert(Array.isArray(k.folders) && k.folders.length >= 1 && k.folders.length <= 16, `category ${k.id}: folders: 1 to 16 entries`);
+    for (const folder of k.folders) {
+      assert(plainFolder(folder), `category ${k.id}: folder ${JSON.stringify(folder)} is not a plain relative folder`);
+      assert(folders.includes(folder), `category ${k.id} names ${folder}, which is not the folder of a field`);
+      assert(!seen.has(folder), `folder ${folder} is in both ${seen.get(folder)} and ${k.id}`);
+      seen.set(folder, k.id);
     }
   }
+  assert(seen.size <= 64, "categories: over 64 folders");
   assert(c.categories.filter(k => k.always === true).length === 1, "not exactly one always category");
   assert(c.setup === undefined || (typeof c.setup === "string" && c.setup.trim().length >= 1 && c.setup.trim().length <= 200), "setup length");
   assert(c.categories.map(k => k.id).join() === "core,molecular-dynamics,quantum-chemistry,coarse-grained,ml-potentials,monte-carlo,kinetic-monte-carlo,qm-mm,cheminformatics",
          `categories: ${c.categories.map(k => k.id)}`);
   const by = Object.fromEntries(c.categories.map(k => [k.id, k]));
-  assert(by.core.always === true && by.core.fields.join() === "core,building-analysis" &&
-         by["molecular-dynamics"].fields.join() === "molecular-dynamics,force-fields" && by["quantum-chemistry"].fields.join() === "quantum-chemistry",
-         "the fields of core, molecular-dynamics or quantum-chemistry are wrong");
+  assert(by.core.always === true && by.core.folders.join() === "packs/core,packs/building-analysis" &&
+         by["molecular-dynamics"].folders.join() === "packs/molecular-dynamics,packs/force-fields" && by["quantum-chemistry"].folders.join() === "packs/quantum-chemistry",
+         "the folders of core, molecular-dynamics or quantum-chemistry are wrong");
   assert(c.categories.filter(k => k.default === true).map(k => k.id).join() === "molecular-dynamics,quantum-chemistry", "the default categories are wrong");
   assert(by["quantum-chemistry"].label === "Quantum chemistry and DFT" && by["ml-potentials"].label === "Machine-learned interatomic potentials (MLIPs)",
          "a label differs from the agreed one");
@@ -2422,7 +2424,7 @@ check("A83", "AGENTS.md names rules-standard in Programs, right after the skill-
     const catText = readFileSync(join(PKG, "catalog.json"), "utf8"), c = JSON.parse(catText);
     const always = c.categories.filter(k => k.always === true);
     const named = ALL.filter(x => catText.includes(`"${x.name}"`)).map(x => x.name);
-    assert(always.length === 1 && always[0].fields.includes("core") && c.fields.find(f => f.id === "core")?.folder === "packs/core" && !named.length,
+    assert(always.length === 1 && always[0].folders.includes("packs/core") && c.fields.find(f => f.id === "core")?.folder === "packs/core" && !named.length,
            `core is not in the category that is always on, or catalog.json names skills: ${named}`);
     return `core/meta, no scripts/, no requires; core is in "${always[0].label}", always on; ${ALL.length} skills, as packs/ holds; catalog.json names none`;
   });

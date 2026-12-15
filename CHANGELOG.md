@@ -15,7 +15,8 @@
 - **Skill categories: `catalog.json` is version 2.** It lists 11 fields and 9 categories (Core, always on; Molecular
   dynamics and Quantum chemistry and DFT, on by default; Coarse-grained simulations, Machine-learned interatomic
   potentials (MLIPs), Monte Carlo simulations, Kinetic Monte Carlo, QM/MM and multiscale, and Cheminformatics and
-  docking, off by default and without skills yet), and the line `/molagent:init` is named by. The work `choices` are
+  docking, off by default and without skills yet), and the line `/molagent:init` is named by. Each category lists
+  its `folders` (such as `packs/molecular-dynamics`), which is all Pi Studio reads of it. The work `choices` are
   gone. `package.json` names the file in a `piStudio.skillCategories` key, which only Pi Studio reads; no skill
   folder moved.
 - **`/molagent:init` and the doctor check the programs of every skill**, also of a category that is switched off,
