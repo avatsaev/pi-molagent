@@ -1,5 +1,36 @@
 # Changelog
 
+## [4.0.0] - 2026-12-15
+
+### Removed
+
+- **`/molagent:onboarding` and the work profile.** The command, its questions, the session-start reminder to run
+  it, the "Work profile" part of the doctor and the `profile` key are gone. Which skills are loaded is chosen by
+  skill category, no longer by a profile: in Pi Studio's Settings → Skills, or with Pi's own skill filters in plain
+  Pi. A `profile` in your `molagent.json`, and the keys `sharing.profile`, `sharing.skills` and `sharing.records`,
+  are ignored without a warning; you can delete them. `sharing.feedback` stays.
+
+### Changed
+
+- **Skill categories: `catalog.json` is version 2.** It lists 11 fields and 9 categories (Core, always on; Molecular
+  dynamics and Quantum chemistry and DFT, on by default; Coarse-grained simulations, Machine-learned interatomic
+  potentials (MLIPs), Monte Carlo simulations, Kinetic Monte Carlo, QM/MM and multiscale, and Cheminformatics and
+  docking, off by default and without skills yet), and the line `/molagent:init` is named by. The work `choices` are
+  gone. `package.json` names the file in a `piStudio.skillCategories` key, which only Pi Studio reads; no skill
+  folder moved.
+- **`/molagent:init` and the doctor check the programs of every skill**, also of a category that is switched off,
+  so a category switched on later finds its programs ready. `/molagent:init` asks for the programs of the
+  Quantum chemistry skills although a saved profile left them out.
+- **The session block names only the skills Pi loaded.** The ready and not-ready skills, and the skills the block
+  points to, are those Pi has on, with the skill map on or off: a skill switched off (its category, or a filter such
+  as `!packs/quantum-chemistry/**`) is never named.
+- **The force-field pipelines run without the Gaussian skills' texts.** `dihedral-fit-pipeline` and
+  `dft-charges-v2` state what the model needs to report (what the scan setup prints, where the logs are) instead of
+  sending it to `gaussian-scan`, `gaussian-scan-analysis` or `gaussian-input-builder`, so they run with Quantum
+  chemistry and DFT switched off. Their scripts still call the Gaussian skills' scripts.
+- **`status.json` is contract 2.** It has no `profile`, no per-skill `loaded` and no `needed_by[].loaded`; a version-1
+  file is not carried over as the `previous` one.
+
 ## [3.3.0] - 2026-12-10
 
 ### Changed

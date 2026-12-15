@@ -1,10 +1,16 @@
 {
- "about": "a PBS login node, quantum chemistry only: no SLURM question, no program with a key, so nothing to write",
+ "about": "a PBS login node, a saved profile ignored: no SLURM question, the programs of every skill left for later",
  "probe": "pbs-login",
  "start": "{\n  \"profile\": {\n    \"work\": [\n      \"quantum-chemistry\"\n    ],\n    \"date\": \"2026-12-01\"\n  },\n  \"sharing\": {\n    \"profile\": false,\n    \"feedback\": false,\n    \"skills\": false,\n    \"records\": false\n  }\n}\n",
  "answers": [
   {
    "pick": "Only the site folder"
+  },
+  {
+   "pick": "Later"
+  },
+  {
+   "value": true
   }
  ]
 }

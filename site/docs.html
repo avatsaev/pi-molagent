@@ -102,7 +102,7 @@
     <div class="flex items-center gap-3 font-bold tracking-tight">
       <span class="w-7 h-7 rounded-md bg-ink text-bg grid place-items-center font-mono text-xs">π</span>
       <span>pi-molagent</span>
-      <span class="font-mono text-[10px] text-muted">v3.3.0</span>
+      <span class="font-mono text-[10px] text-muted">v4.0.0</span>
     </div>
     <nav class="flex flex-wrap gap-6 font-mono text-[12px] text-muted">
       <a href="index.html" class="hover:text-ink">Home</a>
@@ -124,7 +124,7 @@ pi extension for **OPLS-AA force fields, LAMMPS molecular dynamics and Gaussian 
 
 - **A skill** is a folder with a `SKILL.md`, which tells the model how to do one task, and the scripts that do it.
   The model reads a skill when your request matches it; you ask in plain words.
-- **The extension** is the part of the package that runs inside pi. It names the skills of your kind of work to the
+- **The extension** is the part of the package that runs inside pi. It names the loaded skills to the
   model, sets up your machine with `/molagent:init`, puts the rules (`AGENTS.md`) and your site's settings into every session,
   and blocks edits inside the package folder.
 
@@ -132,11 +132,12 @@ pi extension for **OPLS-AA force fields, LAMMPS molecular dynamics and Gaussian 
 
 1. **32 skills in five fields** — a field is a kind of work; the skills live in
    `packs/<field>/<pack>/<skill>/`. See the [Skills reference](#skills-ref).
-   Every skill is loaded; the skill map at the start of each chat names:
-   - Core (5) and Building and analysing structures (4): always.
-   - Molecular dynamics (5) and Force fields (3): with the work choice "Molecular dynamics".
-   - Quantum chemistry (15): with the work choice "Quantum chemistry". See the [Quantum skillset](#quantum).
-2. **Five commands** — `/molagent:onboarding`, `/molagent:init`, `/molagent:doctor`, `/molagent:config`,
+   The fields are grouped into categories, switched in Pi Studio's Settings → Skills (or with Pi's own skill
+   filters in plain Pi); the skill map at the start of each chat names the skills loaded:
+   - Core: Core (5) and Building and analysing structures (4): always on.
+   - Molecular dynamics: Molecular dynamics (5) and Force fields (3): on by default.
+   - Quantum chemistry and DFT: Quantum chemistry (15): on by default. See the [Quantum skillset](#quantum).
+2. **Four commands** — `/molagent:init`, `/molagent:doctor`, `/molagent:config`,
    `/molagent:test`; in the app also `/reload`. See [Slash commands](#commands).
 3. **The rules** — one file, `AGENTS.md` at the package root, put whole into every session; one guard in code blocks
    edits inside the package folder. See the [Rules reference](#rules-ref).
@@ -166,7 +167,6 @@ pi extension for **OPLS-AA force fields, LAMMPS molecular dynamics and Gaussian 
 ```bash
 curl -fsSL https://molagent.avatsaev.com/install.sh | bash
 pi
-> /molagent:onboarding
 > /molagent:init
 > /molagent:doctor
 ```
@@ -222,18 +222,11 @@ pi install git:github.com/avatsaev/pi-molagent@<tag>       # one tag or commit
 pi install -l git:github.com/avatsaev/pi-molagent          # this project only: .pi/settings.json
 ```
 
-## 2. Your kind of work
+## 2. Your skills
 
-Inside pi:
-
-```
-/molagent:onboarding
-```
-
-It asks what kinds of work you do: Molecular dynamics, Quantum chemistry, Coarse-grained, Machine-learned
-potentials, Something else, or Everything. It writes your work profile (`profile`) into your settings file, and the
-session reloads with those skills in its skill map, plus the two fields it always names; every skill stays loaded.
-Until you run it, the map names every skill.
+The skills are grouped into categories: Core (always on), Molecular dynamics and Quantum chemistry and DFT (on by
+default), and six more without skills yet. In Pi Studio, switch them in Settings → Skills; in plain Pi, use Pi's own
+skill filters. There is no command for this step.
 
 ## 3. Your machine
 
@@ -242,7 +235,7 @@ Until you run it, the map names every skill.
 ```
 
 Init measures this machine (the scheduler, your accounts and partitions, their limits), reads the job scripts that
-worked for you, finds the programs the skills of your profile need, and asks only what it could not settle. It shows every
+worked for you, finds the programs every skill needs, and asks only what it could not settle. It shows every
 change with its source and writes `molagent.json` only after your yes, with a dated backup. Press Escape at any
 question to stop: nothing is written.
 
@@ -270,16 +263,17 @@ pi-molagent ships **32 skills**. Each is a folder with a `SKILL.md` and, for mos
 in packs, and the packs in fields: `packs/<field>/<pack>/<skill>/`. A **field** is a kind of work; a **pack** holds
 the skills of one program or task.
 
-| Field | Pack | Skills | In the skill map |
+| Field | Pack | Skills | Category |
 |-------|------|--------|-------|
-| Core | `core/meta`, `core/plots` | 5 | always |
-| Building and analysing structures | `building-analysis/structures` | 4 | always |
-| Molecular dynamics | `molecular-dynamics/lammps` | 5 | work choice "Molecular dynamics" |
-| Force fields | `force-fields/opls` | 3 | work choice "Molecular dynamics" |
-| Quantum chemistry | `quantum-chemistry/gaussian` | 15 | work choice "Quantum chemistry" |
+| Core | `core/meta`, `core/plots` | 5 | Core (always on) |
+| Building and analysing structures | `building-analysis/structures` | 4 | Core (always on) |
+| Molecular dynamics | `molecular-dynamics/lammps` | 5 | Molecular dynamics |
+| Force fields | `force-fields/opls` | 3 | Molecular dynamics |
+| Quantum chemistry | `quantum-chemistry/gaussian` | 15 | Quantum chemistry and DFT |
 
-With no work profile, or "Everything", the map names every skill. Every skill is loaded whatever the profile. The work choices "Coarse-grained" and "Machine-learned
-potentials" have no skills yet. The fields and the choices are in `catalog.json`.
+The skill map names the skills of the categories that are on. Coarse-grained simulations, Machine-learned interatomic
+potentials (MLIPs), Monte Carlo simulations, Kinetic Monte Carlo, QM/MM and multiscale, and Cheminformatics and docking
+have no skills yet. The fields and the categories are in `catalog.json`.
 
 Each skill names the programs it needs in its frontmatter (the header of its `SKILL.md`): `metadata: requires`, and
 `optional` for programs only some of its modes start. A skill whose required program is missing waits;
@@ -287,7 +281,7 @@ Each skill names the programs it needs in its frontmatter (the header of its `SK
 
 ---
 
-## Core (always in the skill map)
+## Core (always on)
 
 #### skill-standard
 Create a new skill or change one so that it follows the package's skill standard, keeps the old version's results
@@ -314,7 +308,7 @@ Every figure the one standard way: a self-contained folder per plot in `figures_
 every setting at the top, `data.csv`, `info.txt`, a 300 DPI PNG), rebuilt by `rebuild_all.py`, with an
 `all_plots/` gallery. Needs NumPy, pandas and Matplotlib.
 
-## Building and analysing structures (always in the skill map)
+## Building and analysing structures (always on)
 
 #### structure-analyze
 Describes one molecule from a `.mol2` or LAMMPS data file: rings of 3 to 7 atoms, aromatic or not, fused ring
@@ -430,15 +424,14 @@ The extension registers these commands. Type them inside pi.
 
 | Command | What it does |
 |---------|--------------|
-| `/molagent:onboarding` | Asks the kinds of work you do and writes `profile` into your settings file; the session reloads with their skills in its skill map |
-| `/molagent:init` | Measures this machine, reads your job scripts, finds the programs the skills of your profile need, asks only what it could not find, shows the changes and writes them after your yes, with a dated backup |
+| `/molagent:init` | Measures this machine, reads your job scripts, finds the programs every skill needs, asks only what it could not find, shows the changes and writes them after your yes, with a dated backup |
 | `/molagent:init --project` | The same for this folder's `.pi/molagent.json`: only the answers that differ from your file |
 | `/molagent:doctor` | A checklist of what is missing, with how to find each value; then the programs, the skills and every value with its source |
 | `/molagent:config` | Every value in effect, with the file it comes from (`/molagent:config edit`: the files that are read) |
 | `/molagent:test <skill>` | Checks that a skill is ready and that its `SKILL.md` and `scripts/` are there; for `forcefield-opls`, a dry run of its job on ethanol, nothing submitted |
 | `/reload` | Outside pi's terminal (the MolAgent app, pi-studio): loads the skills, the rules and the extensions again from disk and keeps the conversation; in pi's terminal it is pi's own `/reload` |
 
-The commands that ask (onboarding, init) need a dialog: pi's terminal or the MolAgent app.
+The command that asks (init) needs a dialog: pi's terminal or the MolAgent app.
 
 ## The tool `molagent_config_write`
 

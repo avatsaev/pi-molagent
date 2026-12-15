@@ -1,32 +1,28 @@
 {
-  "catalog": 1,
+  "catalog": 2,
+  "setup": "Run /molagent:init to configure scientific programs and cluster settings.",
   "fields": [
-    { "id": "core", "title": "Core", "folder": "packs/core", "always": true },
-    { "id": "building-analysis", "title": "Building and analysing structures", "folder": "packs/building-analysis", "always": true },
-    { "id": "molecular-dynamics", "title": "Molecular dynamics", "folder": "packs/molecular-dynamics", "always": false },
-    { "id": "force-fields", "title": "Force fields", "folder": "packs/force-fields", "always": false },
-    { "id": "quantum-chemistry", "title": "Quantum chemistry", "folder": "packs/quantum-chemistry", "always": false },
-    { "id": "coarse-grained", "title": "Coarse-grained models", "folder": "packs/coarse-grained", "always": false },
-    { "id": "ml-potentials", "title": "Machine-learned potentials", "folder": "packs/ml-potentials", "always": false }
+    { "id": "core", "title": "Core", "folder": "packs/core" },
+    { "id": "building-analysis", "title": "Building and analysing structures", "folder": "packs/building-analysis" },
+    { "id": "molecular-dynamics", "title": "Molecular dynamics", "folder": "packs/molecular-dynamics" },
+    { "id": "force-fields", "title": "Force fields", "folder": "packs/force-fields" },
+    { "id": "quantum-chemistry", "title": "Quantum chemistry", "folder": "packs/quantum-chemistry" },
+    { "id": "coarse-grained", "title": "Coarse-grained models", "folder": "packs/coarse-grained" },
+    { "id": "ml-potentials", "title": "Machine-learned potentials", "folder": "packs/ml-potentials" },
+    { "id": "monte-carlo", "title": "Monte Carlo simulations", "folder": "packs/monte-carlo" },
+    { "id": "kinetic-monte-carlo", "title": "Kinetic Monte Carlo", "folder": "packs/kinetic-monte-carlo" },
+    { "id": "qm-mm", "title": "QM/MM and multiscale", "folder": "packs/qm-mm" },
+    { "id": "cheminformatics", "title": "Cheminformatics and docking", "folder": "packs/cheminformatics" }
   ],
-  "choices": [
-    { "id": "molecular-dynamics", "label": "Molecular dynamics",
-      "description": "LAMMPS runs, solvent boxes, merged systems, OPLS-AA force fields and charges",
-      "fields": ["molecular-dynamics", "force-fields"] },
-    { "id": "quantum-chemistry", "label": "Quantum chemistry (molecules and solids)",
-      "description": "Gaussian inputs and results (optimizations, frequencies, scans, excited states, energies)",
-      "fields": ["quantum-chemistry"] },
-    { "id": "coarse-grained", "label": "Coarse-grained",
-      "description": "coarse-grained models and their simulations",
-      "fields": ["coarse-grained"] },
-    { "id": "ml-potentials", "label": "Machine-learned potentials",
-      "description": "training and using machine-learned interatomic potentials",
-      "fields": ["ml-potentials"] },
-    { "id": "other", "label": "Something else",
-      "description": "you type what you do in a few words",
-      "fields": [], "input": true },
-    { "id": "everything", "label": "Everything",
-      "description": "skip the choice: the skill map names every skill",
-      "fields": [], "all": true }
+  "categories": [
+    { "id": "core", "label": "Core", "fields": ["core", "building-analysis"], "always": true },
+    { "id": "molecular-dynamics", "label": "Molecular dynamics", "fields": ["molecular-dynamics", "force-fields"], "default": true },
+    { "id": "quantum-chemistry", "label": "Quantum chemistry and DFT", "fields": ["quantum-chemistry"], "default": true },
+    { "id": "coarse-grained", "label": "Coarse-grained simulations", "fields": ["coarse-grained"] },
+    { "id": "ml-potentials", "label": "Machine-learned interatomic potentials (MLIPs)", "fields": ["ml-potentials"] },
+    { "id": "monte-carlo", "label": "Monte Carlo simulations", "fields": ["monte-carlo"] },
+    { "id": "kinetic-monte-carlo", "label": "Kinetic Monte Carlo", "fields": ["kinetic-monte-carlo"] },
+    { "id": "qm-mm", "label": "QM/MM and multiscale", "fields": ["qm-mm"] },
+    { "id": "cheminformatics", "label": "Cheminformatics and docking", "fields": ["cheminformatics"] }
   ]
 }

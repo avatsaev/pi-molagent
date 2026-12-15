@@ -242,15 +242,12 @@ cat <<EOF
 ${C_GREEN}${C_BOLD}✓ pi-molagent installation complete.${C_RESET}
 
 Next steps, inside pi:
-  1. ${C_BOLD}Choose your kind of work${C_RESET}
+  1. ${C_BOLD}Set up this machine${C_RESET}
        pi
-       > /molagent:onboarding        # only the skills of your work load
-
-  2. ${C_BOLD}Set up this machine${C_RESET}
        > /molagent:init              # writes molagent.json after your yes
        > /molagent:doctor            # what is set, what is missing
 
-  3. ${C_BOLD}Documentation${C_RESET}
+  2. ${C_BOLD}Documentation${C_RESET}
        https://molagent.avatsaev.com/docs.html
        https://github.com/avatsaev/pi-molagent
 
