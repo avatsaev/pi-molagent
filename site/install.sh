@@ -17,11 +17,10 @@
 #
 # Safe to re-run: every step is idempotent. No sudo. No PATH edits.
 #
-# NOTE on the pi-molagent repo: it is currently a private GitHub repository.
-# This script tries HTTPS first and falls back to SSH if HTTPS clone fails
-# (typical reason: no GitHub HTTPS token / credential helper). The SSH
-# fallback requires a GitHub SSH key on this machine
-# (verify with `ssh -T git@github.com`).
+# NOTE on the pi-molagent repo: it is a public GitHub repository.
+# This script tries HTTPS first and falls back to SSH if the HTTPS clone
+# fails (for example behind a proxy). The SSH fallback requires a GitHub SSH
+# key on this machine (verify with `ssh -T git@github.com`).
 #
 # Customisation via environment variables:
 #   MOLAGENT_REF=main                # git ref / tag / commit for pi-molagent
