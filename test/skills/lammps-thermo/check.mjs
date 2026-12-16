@@ -79,6 +79,18 @@ ${JSON.stringify(run)}`);
     assert(r.code === 0 && JSON.stringify(b) === JSON.stringify([[1, "minimize", "complete", ["Step", "Temp"], 3, null], [2, "run", "complete", ["Step", "Temp"], 3, null],
       [3, "run", "cut_off", ["Step", "Temp"], 3, null], [4, "run", "cut_off", ["Step", "Temp"], 0, null]]) && JSON.stringify(t) === "[300,300,300]", `${r.out}${r.err}`);
   });
+
+  check("lammps-thermo-9", "6ff1: a log written with thermo_style multi or yaml gives NO_THERMO with each block's reason", () => {
+    const log = logOf("multi", ["units real", MEM, "------------ Step              0 ----- CPU =            0 (sec) -------------",
+      "TotEng   =      -100.0 KinEng   =        10.0 Temp     =       300.0", "Loop time of 1.0 on 1 procs for 1000 steps with 3 atoms"]);
+    const r = run("python3", ["-B", S, log, "-o", join(tmp, "multi"), "--timestep", "1"]);
+    assert(r.code === 3 && /BLOCK 1 run error: thermo_style multi or yaml: not read/.test(r.out) && /STATE=NO_THERMO/.test(r.out),
+      `exit ${r.code} ${r.out.slice(-400)} ${r.err.slice(-300)}`);
+    const yaml = logOf("yaml", ["units real", MEM, "---", "keywords: ['Step', 'Temp', ]", "data:", "  - [0, 300.0, ]", "  - [1000, 301.0, ]", "...",
+      "Loop time of 1.0 on 1 procs for 1000 steps with 3 atoms"]);
+    const y = run("python3", ["-B", S, yaml, "-o", join(tmp, "yaml"), "--timestep", "1"]);
+    assert(y.code === 3 && /BLOCK 1 run error: thermo_style multi or yaml: not read/.test(y.out), `yaml: exit ${y.code} ${y.out.slice(-400)}`);
+  });
 } finally {
   rmSync(tmp, { recursive: true, force: true });
 }

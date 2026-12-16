@@ -57,6 +57,21 @@ with mda.Writer(${JSON.stringify(dcd)}, n_atoms=11) as f:
     assert(csv.length === 3, `${csv.length} rows`);
     for (const c of csv) assert(Math.abs(Number(c[4]) - 1.5 * Math.sqrt(10)) < 1e-4 && Math.abs(Number(c[5]) - 15) < 1e-4, `frame ${c[0]}: rg ${c[4]} ree ${c[5]}`);
   });
+
+  check("traj-rg-3", "1cb7: a dump whose last frame was cut off while written: the whole frames are judged, the cut one named and left out", () => {
+    const R = join(skillDir("traj-rg"), "scripts", "rg.py");
+    const rows = [];
+    for (let k = 0; k < 4; k++) {
+      rows.push("ITEM: TIMESTEP", String(k * 10), "ITEM: NUMBER OF ATOMS", "11", "ITEM: BOX BOUNDS pp pp pp", "0 30", "0 40", "0 40",
+        "ITEM: ATOMS id type element x y z");
+      for (let n = 0; n < (k < 3 ? 11 : 5); n++) rows.push(`${n + 1} 1 C ${((22 + k * 0.5 + n * 1.5) % 30).toFixed(6)} 20 20`);
+    }
+    const inp = join(tmp, "rodcut.lammpstrj");
+    writeFileSync(inp, rows.join("\n") + "\n");
+    const r = run("python3", ["-B", R, inp, "-o", join(tmp, "outcut")]);
+    assert(r.code === 0 && /TRAJECTORY .*: 3 frames/.test(r.out) && /SIZE 11 atoms: 1 molecules, Rg 4\.7434/.test(r.out) && r.err.includes("frame 4 does not hold all its atoms"),
+      `exit ${r.code}: ${r.out.slice(-300)} ${r.err.slice(-300)}`);
+  });
 } finally {
   rmSync(tmp, { recursive: true, force: true });
 }

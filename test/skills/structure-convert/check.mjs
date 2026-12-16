@@ -1,5 +1,6 @@
 // structure-convert: one check per fixed problem of its script (the problem id is in each description).
 import { writeFileSync, readFileSync, mkdirSync, rmSync } from "node:fs";
+import { gzipSync } from "node:zlib";
 import { join } from "node:path";
 import { PKG, check, assert, run, tempDir, report, fixture, readMol2, skillDir } from "../lib.mjs";
 
@@ -477,6 +478,51 @@ print("OK")`;
     assert(o.n === 3 && o.k.join() === "1,2,3", `count ${o.n}, frames ${o.k}`);
     assert(o.same.every(Boolean), `frames equal to molio.read: ${o.same}`);
     assert(o.pick.join() === "1,3" && o.x1.join() === "1,3,5", `first=1 every=2 gives ${o.pick}; atom 1 x ${o.x1}`);
+  });
+
+  check("structure-convert-25", "1cb7: a trajectory frame that does not hold all its atoms (cut off while written: last in the file, in a gzip file cut off, or before a restarted run's frames, also when the cut row runs into them) is left out with a NOTE; count agrees; dump_modify time and units lines are part of the frame after them", () => {
+    const dumpFrame = (k, n = 4, tail = "") => {
+      const L = ["ITEM: TIMESTEP", String(k * 100), "ITEM: NUMBER OF ATOMS", "4", "ITEM: BOX BOUNDS pp pp pp", "0 10", "0 10", "0 10", "ITEM: ATOMS id type x y z"];
+      for (let i = 1; i <= n; i++) L.push(`${i} 1 ${i}.0 1.0 1.0`);
+      if (tail) L.push(tail);
+      return L.join("\n");
+    };
+    const xyzFrame = (k, n = 4) => ["4", `frame ${k}`, ...[1, 2, 3, 4].slice(0, n).map((i) => `C ${i}.0 1.0 1.0`)].join("\n");
+    const groFrame = (k, n = 4) => [`frame ${k}`, "    4", ...[1, 2, 3, 4].slice(0, n).map((i) =>
+      `${"1".padStart(5)}${"MOL".padEnd(5)}${"C".padStart(5)}${String(i).padStart(5)}${(i / 10).toFixed(3).padStart(8)}${"0.100".padStart(8)}${"0.100".padStart(8)}`),
+      ...(n === 4 ? ["   1.00000   1.00000   1.00000"] : [])].join("\n");
+    const files = [
+      put("cutlast.lammpstrj", [dumpFrame(0), dumpFrame(1), dumpFrame(2, 2, "3 1 3.0 1.")].join("\n")),
+      put("cutmid.lammpstrj", [dumpFrame(0), dumpFrame(1, 2), dumpFrame(1), dumpFrame(2)].join("\n") + "\n"),
+      put("glued.lammpstrj", [dumpFrame(0), dumpFrame(1, 2, "3 1 3.0 1.") + dumpFrame(1), dumpFrame(2)].join("\n") + "\n"),
+      put("timed.lammpstrj", ["ITEM: UNITS", "real", ...[0, 1, 2].map((k) => `ITEM: TIME\n${k / 10}\n${dumpFrame(k)}`)].join("\n") + "\n"),
+      put("cutlast.xyz", [xyzFrame(1), xyzFrame(2), xyzFrame(3, 2)].join("\n") + "\n"),
+      put("cutlast.gro", [groFrame(1), groFrame(2), groFrame(3, 2)].join("\n") + "\n"),
+    ];
+    const py = ["import sys", "sys.path.insert(0, sys.argv[1])", "from molio import stream", "for p in sys.argv[2:]:", "    try:",
+      "        print(p.rsplit('/', 1)[1], [(s.frame[0], len(s.atoms)) for s in stream.frames(p)], stream.count(p))",
+      "    except ValueError as e:", "        print(p.rsplit('/', 1)[1], 'ERROR', e)"].join("\n");
+    // a gzip file cut off while written, of varied numbers (compressed evenly): its whole frames, then one cut
+    const big = [];
+    for (let k = 0; k < 10; k++) {
+      big.push("ITEM: TIMESTEP", String(k * 100), "ITEM: NUMBER OF ATOMS", "50", "ITEM: BOX BOUNDS pp pp pp", "0 10", "0 10", "0 10", "ITEM: ATOMS id type x y z");
+      for (let i = 1; i <= 50; i++) big.push(`${i} 1 ${(((i * 7919 + k * 104729) % 10007) / 1000.7).toFixed(6)} ${(((i * 6271 + k * 7) % 9973) / 997.3).toFixed(6)} 1.0`);
+    }
+    const gz = join(tmp, "cut.lammpstrj.gz");
+    const zipped = gzipSync(big.join("\n") + "\n");
+    writeFileSync(gz, zipped.subarray(0, Math.floor(zipped.length * 0.85)));
+    files.push(gz);
+    const r = run("python3", ["-B", "-c", py, SCRIPTS, ...files]);
+    const want = ["cutlast.lammpstrj [(1, 4), (2, 4)] 2", "cutmid.lammpstrj [(1, 4), (3, 4), (4, 4)] 3", "glued.lammpstrj [(1, 4), (3, 4), (4, 4)] 3",
+      "timed.lammpstrj [(1, 4), (2, 4), (3, 4)] 3", "cutlast.xyz [(1, 4), (2, 4)] 2", "cutlast.gro [(1, 4), (2, 4)] 2"];
+    const out = r.out.trim().split("\n");
+    assert(r.code === 0 && out.slice(0, 6).join("\n") === want.join("\n"), `exit ${r.code}\n${r.out}\n${r.err.slice(-400)}`);
+    const g = /^cut\.lammpstrj\.gz \[(.*)\] (\d+)$/.exec(out[6] || "");
+    const n = g ? Number(g[2]) : 0;
+    assert(g && n >= 3 && g[1] === Array.from({ length: n }, (_, k) => `(${k + 1}, 50)`).join(", "), `gz: ${out[6]}`);
+    for (const [f, k] of [["cutlast.lammpstrj", 3], ["cutmid.lammpstrj", 2], ["glued.lammpstrj", 2], ["cutlast.xyz", 3], ["cutlast.gro", 3], ["cut.lammpstrj.gz", n + 1]])
+      assert(r.err.includes(`NOTE: ${join(tmp, f)}: frame ${k} does not hold all its atoms`), `no NOTE for ${f} frame ${k}: ${r.err}`);
+    assert(!/timed\.lammpstrj: frame/.test(r.err), `a NOTE for the timed dump: ${r.err}`);
   });
 } finally {
   rmSync(tmp, { recursive: true, force: true });

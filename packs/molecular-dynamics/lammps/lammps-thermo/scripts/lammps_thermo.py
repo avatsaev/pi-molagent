@@ -100,7 +100,7 @@ def read(path, timestep=None, units_given=None, time=True):
             cur = Block(len(blocks) + 1, w)
             cur.warnings, pending = pending, []
             blocks.append(cur)
-            if s.startswith("----"):
+            if s.startswith("---"):  # thermo_style multi (------------ Step), yaml (---)
                 cur.names, cur.status, cur.error = [], "error", "thermo_style multi or yaml: not read (use thermo_style one)"
                 cur = None
                 continue
@@ -226,6 +226,8 @@ def main():
         print("NEED: %s" % e)
         return 10
     if not any(b.rows for b in blocks):
+        for b in blocks:
+            print("BLOCK %d %s %s: %s" % (b.index, b.kind, b.status, b.error))
         print("STATE=NO_THERMO")
         print("no thermo rows in %s" % a.log)
         return 3

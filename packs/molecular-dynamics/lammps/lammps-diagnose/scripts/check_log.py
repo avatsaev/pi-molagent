@@ -55,8 +55,7 @@ WARN_DOUBT = re.compile(r"Dihedral problem|Angle problem|Improper problem|Bond a
 
 
 def text(path):
-    with open(path, encoding="utf-8", errors="replace") as f:
-        return f.read().split("\n")
+    return list(lammps_thermo.lines(path))
 
 
 def first_cause(line):

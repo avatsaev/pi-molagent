@@ -10,6 +10,7 @@ not taken: MDAnalysis reads the step of a LAMMPS dcd in other units."""
 
 import gzip
 import os
+import sys
 
 from . import ext_of, for_read
 from .elements import DUMMY
@@ -64,17 +65,30 @@ def _binary_frames(path, first, last, every):
 def _lines(path):
     opener = gzip.open if ext_of(path)[1] else open
     with opener(path, "rt", encoding="utf-8", errors="replace") as f:
-        for ln in f:
-            yield ln.rstrip("\n").rstrip("\r")
+        try:
+            for ln in f:
+                yield ln.rstrip("\n").rstrip("\r")
+        except EOFError:
+            # a gzip file cut off while written ends here; its last frame is judged by _whole
+            return
+
+
+# the items that begin a dump frame: ITEM: UNITS (dump_modify units yes) and ITEM: TIME (time yes) come before
+# its ITEM: TIMESTEP
+_DUMP_START = ("ITEM: UNITS", "ITEM: TIME", "ITEM: TIMESTEP")
 
 
 def _dump_chunks(path):
-    cur = []
+    cur, stepped = [], False
     for ln in _lines(path):
-        if ln.startswith("ITEM: TIMESTEP") and cur:
-            yield cur
-            cur = []
-        cur.append(ln)
+        k = ln.find("ITEM: ")
+        # a row cut off while written, with the next frame (a restarted run's, appended) going on on its line
+        for part in ([ln[:k], ln[k:]] if k > 0 else [ln]):
+            if stepped and part.strip() in _DUMP_START:
+                yield cur
+                cur, stepped = [], False
+            stepped = stepped or part.strip() == "ITEM: TIMESTEP"
+            cur.append(part)
     if cur:
         yield cur
 
@@ -93,7 +107,7 @@ def _xyz_chunks(path):
             try:
                 chunk.append(next(it))
             except StopIteration:
-                raise ValueError("a frame lists %d atoms but the file ends first" % count)
+                break
         yield chunk
 
 
@@ -104,7 +118,7 @@ def _gro_chunks(path):
             count_line = next(it)
         except StopIteration:
             if title.strip():
-                raise ValueError("the file ends after a frame's title line")
+                yield [title]
             return
         if not title.strip() and not count_line.strip():
             return
@@ -117,7 +131,7 @@ def _gro_chunks(path):
             try:
                 chunk.append(next(it))
             except StopIteration:
-                raise ValueError("a frame lists %d atoms but the file ends first" % count)
+                break
         yield chunk
 
 
@@ -152,6 +166,23 @@ def _pdb_chunks(path):
 _CHUNKS = {"dump": _dump_chunks, "xyz": _xyz_chunks, "extxyz": _xyz_chunks, "gro": _gro_chunks, "pdb": _pdb_chunks}
 
 
+def _whole(name, chunk):
+    """Does the frame hold every atom it lists? A frame cut off while written (the last of a stopped job's file,
+    or one before a restarted run's frames) does not."""
+    try:
+        if name == "dump":
+            n = int(chunk[next(i for i, ln in enumerate(chunk) if ln.startswith("ITEM: NUMBER OF ATOMS")) + 1].split()[0])
+            j = next(i for i, ln in enumerate(chunk) if ln.startswith("ITEM: ATOMS"))
+            return n == 0 or (len(chunk) > j + n and len(chunk[j + n].split()) == len(chunk[j].split()) - 2)
+        if name in ("xyz", "extxyz"):
+            return len(chunk) == int(chunk[0].split()[0]) + 2 and len(chunk[-1].split()) >= max(4, len(chunk[2].split()))
+        if name == "gro":
+            return len(chunk) == int(chunk[1].strip()) + 3 and len(chunk[-1].split()) in (3, 9)
+    except (StopIteration, IndexError, ValueError):
+        return False
+    return True
+
+
 def frames(path, fmt=None, first=1, last=None, every=1):
     """The frames first, first+every, ... up to last (1-based, last included; None: to the end) of a trajectory,
     one Structure at a time. fmt: a molio format, else the one its name gives; a binary trajectory goes through
@@ -171,13 +202,16 @@ def frames(path, fmt=None, first=1, last=None, every=1):
             return
         if k < first or (k - first) % every:
             continue
+        if not _whole(fmt.NAME, chunk):
+            sys.stderr.write("NOTE: %s: frame %d does not hold all its atoms (cut off while written): left out\n" % (path, k))
+            continue
         s = fmt.read("\n".join(chunk), 1, path)
         s.frame = (k, None)
         yield s
 
 
 def count(path, fmt=None):
-    """The number of frames, by a pass over the file that parses no atom."""
+    """The number of frames that hold all their atoms (those frames() gives), by a pass that parses no atom."""
     if fmt is None and binary(path):
         r = _reader(path)
         try:
@@ -187,4 +221,4 @@ def count(path, fmt=None):
     fmt = fmt or for_read(path)
     if fmt is None or fmt.NAME not in _CHUNKS:
         raise ValueError("%s is not a trajectory format molio streams (%s)" % (path, ", ".join(STREAMED)))
-    return sum(1 for _ in _CHUNKS[fmt.NAME](path))
+    return sum(1 for chunk in _CHUNKS[fmt.NAME](path) if _whole(fmt.NAME, chunk))

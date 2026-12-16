@@ -239,13 +239,25 @@ def write(a):
         raise Stop("the input must read its atoms with one read_data or read_restart command")
     blocks = lammps_thermo.blocks(a.log)
     if not blocks or not blocks[0].rows:
-        raise Stop("the log has no thermo rows: the run never started")
+        raise Stop("thermo block 1 has no rows: %s" % blocks[0].error if blocks and blocks[0].error
+                   else "the log has no thermo rows: the run never started")
     if len(blocks) > len(phases):
         raise Stop("the log has %d thermo blocks, the input %d run and minimize commands: not the same run"
                    % (len(blocks), len(phases)))
     for b, k in zip(blocks, phases):
-        if (b.kind == "minimize") != (cmds[k][2][0] == "minimize"):
-            raise Stop("thermo block %d is a %s, the input's %s is not" % (b.index, b.kind, " ".join(cmds[k][2])))
+        w = cmds[k][2]
+        # a minimisation that did not end has no Minimization stats line: its kind is known only when it ended
+        if b.status == "complete" and (b.kind == "minimize") != (w[0] == "minimize"):
+            raise Stop("thermo block %d is a %s, the input's %s is not" % (b.index, b.kind, " ".join(w)))
+        # one step per iteration: a block longer than the minimisation's maxiter is not that minimisation
+        if w[0] == "minimize" and len(w) > 3 and b.rows:
+            try:
+                most = number(w[3], var)
+            except (Stop, ValueError):
+                most = None
+            if most is not None and b.rows[-1][0] - b.rows[0][0] > most:
+                raise Stop("thermo block %d runs %d steps, more than the input's %s allows: not the same run"
+                           % (b.index, b.rows[-1][0] - b.rows[0][0], " ".join(w)))
     if blocks[-1].status == "complete" and len(blocks) == len(phases):
         raise Stop("every phase of the input ended in the log: there is nothing to continue")
     starts = [b.rows[0][0] for b in blocks if b.rows]
@@ -267,7 +279,7 @@ def write(a):
         return first, last
 
     stop_step = last_row
-    err = next((re.search(r"at step (\d+)", ln) for ln in open(a.log, errors="replace") if ln.startswith("ERROR")), None)
+    err = next((re.search(r"at step (\d+)", ln) for ln in lammps_thermo.lines(a.log) if ln.startswith("ERROR")), None)
     if err:
         stop_step = min(stop_step, float(err.group(1)))
     limit = stop_step - a.before
