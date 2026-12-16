@@ -11,7 +11,7 @@ Prints the verdict on one LAMMPS log (PASS, FAIL or DOUBT), its cause and the ne
 
 | input | from | default |
 |---|---|---|
-| `<log>`: `log.lammps`, or the job's screen output (the scheduler's `.out` file) | file | — |
+| `<log>`: `log.lammps`, or the job's screen output (the scheduler's `.out` file), gzipped or not | file | — |
 | `<job_out>`: the scheduler's output of the job, when `<log>` is `log.lammps` | file | none |
 
 ## Steps

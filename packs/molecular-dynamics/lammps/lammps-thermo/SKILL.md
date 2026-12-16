@@ -39,7 +39,7 @@ Writes the thermo rows of a LAMMPS log as tables: `thermo.csv` (every block) and
 | `NOTE: no units line: LAMMPS's default, lj (time in tau)` | report it: the time column is `time_tau` |
 | `NOTE: the log reads a restart file: the time counts from its first row after it …` | report it with the table: the time column starts at 0 at the restart |
 | `STATE=NEEDS_INPUT`, `NEED: …` (exit 10) | ask the user what the line asks, then step 1 with the option it names |
-| `STATE=NO_THERMO` (exit 3) | the log holds no thermo rows: report it; check the path |
+| `STATE=NO_THERMO` (exit 3) | the log holds no thermo rows: report it with the reasons of the `BLOCK` lines above it; with none, check the path |
 | `ERROR: no file …` or `ERROR: … is not a LAMMPS log` (exit 2) | fix the path |
 
 ## Options

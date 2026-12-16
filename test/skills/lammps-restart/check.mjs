@@ -1,6 +1,7 @@
 // lammps-restart: one check per fixed problem of its script (the problem id is in each description).
 import { writeFileSync, readFileSync, rmSync, mkdirSync, existsSync } from "node:fs";
 import { join } from "node:path";
+import { gzipSync } from "node:zlib";
 import { check, assert, run, tempDir, report, skillDir } from "../lib.mjs";
 
 const tmp = tempDir("lammps-restart");
@@ -103,6 +104,56 @@ try {
     const r = run("python3", ["-B", C, join(d, "in.md"), "--log", join(d, "log.lost")]);
     assert(r.code === 0 && !/Traceback/.test(r.err) && /START restart file .*rs\.a, step 2000/.test(r.out), `exit ${r.code} ${r.out.slice(-500)} ${r.err.slice(-400)}`);
     assert(readFileSync(join(d, "run2", "in.md"), "utf8").includes("\nrun 2000"), readFileSync(join(d, "run2", "in.md"), "utf8"));
+  });
+
+  check("lammps-restart-5", "7500: a minimisation cut short (no Minimization stats line) runs again from the restart file, then the run", () => {
+    const d = join(tmp, "min"); mkdirSync(d, { recursive: true });
+    writeFileSync(join(d, "sys.data"), "x\n");
+    writeFileSync(join(d, "in.md"), ["units real", "read_data sys.data", "restart 10 rs.m", "minimize 1e-4 1e-6 1000 10000",
+      "timestep 1.0", "run 2000"].join("\n") + "\n");
+    writeFileSync(join(d, "rs.m"), restartHeader(10));
+    writeFileSync(join(d, "log.min"), ["LAMMPS (7 Feb 2024)", block(0, 20, 10, false)].join("\n") + "\n");
+    const C = join(skillDir("lammps-restart"), "scripts", "continue_run.py");
+    const r = run("python3", ["-B", C, join(d, "in.md"), "--log", join(d, "log.min")]);
+    assert(r.code === 0 && /PHASE 1 of 2: minimize .* the minimisation runs again from step 10/.test(r.out), `exit ${r.code} ${r.out.slice(-500)} ${r.err.slice(-300)}`);
+    const t = readFileSync(join(d, "run2", "in.md"), "utf8");
+    assert(/read_restart \.\.\/rs\.m[\s\S]*\nminimize 1e-4 1e-6 1000 10000[\s\S]*\nrun 2000/.test(t), t);
+    // another run's cut log, longer than the minimisation's 1000 iterations, is not this minimisation
+    writeFileSync(join(d, "log.other"), ["LAMMPS (7 Feb 2024)", block(0, 50000, 10000, false)].join("\n") + "\n");
+    const o = run("python3", ["-B", C, join(d, "in.md"), "--log", join(d, "log.other"), "-o", join(d, "other")]);
+    assert(o.code === 1 && /thermo block 1 runs 50000 steps, more than the input's minimize 1e-4 1e-6 1000 10000 allows/.test(o.out), `other: exit ${o.code} ${o.out.slice(-400)}`);
+  });
+
+  check("lammps-restart-6", "f74e: a log written with thermo_style multi or yaml stops with that reason, not 'the run never started'", () => {
+    const d = join(tmp, "multi"); mkdirSync(d, { recursive: true });
+    writeFileSync(join(d, "in.md"), ["units real", "read_data sys.data", "thermo_style multi", "restart 500 rs.x", "run 1000"].join("\n") + "\n");
+    writeFileSync(join(d, "log.multi"), ["LAMMPS (7 Feb 2024)", "Per MPI rank memory allocation (min/avg/max) = 6.8 | 6.8 | 6.9 Mbytes",
+      "------------ Step              0 ----- CPU =            0 (sec) -------------",
+      "TotEng   =      -100.0 KinEng   =        10.0 Temp     =       300.0", "Loop time of 1.0 on 1 procs for 1000 steps with 3 atoms"].join("\n") + "\n");
+    const C = join(skillDir("lammps-restart"), "scripts", "continue_run.py");
+    const r = run("python3", ["-B", C, join(d, "in.md"), "--log", join(d, "log.multi")]);
+    assert(r.code === 1 && /ERROR: thermo block 1 has no rows: thermo_style multi or yaml: not read/.test(r.out) && !/never started/.test(r.out),
+      `exit ${r.code} ${r.out.slice(-400)} ${r.err.slice(-300)}`);
+    writeFileSync(join(d, "log.yaml"), ["LAMMPS (7 Feb 2024)", "Per MPI rank memory allocation (min/avg/max) = 6.8 | 6.8 | 6.9 Mbytes", "---",
+      "keywords: ['Step', 'Temp', ]", "data:", "  - [0, 300.0, ]", "...", "Loop time of 1.0 on 1 procs for 1000 steps with 3 atoms"].join("\n") + "\n");
+    const y = run("python3", ["-B", C, join(d, "in.md"), "--log", join(d, "log.yaml"), "-o", join(d, "yaml")]);
+    assert(y.code === 1 && /ERROR: thermo block 1 has no rows: thermo_style multi or yaml: not read/.test(y.out), `yaml: exit ${y.code} ${y.out.slice(-400)}`);
+  });
+
+  check("lammps-restart-7", "284c: a gzipped log gives what the same log gives not gzipped, its ERROR line included (after a reset_timestep its step is below the last row)", () => {
+    const d = join(tmp, "gz"); mkdirSync(d, { recursive: true });
+    writeFileSync(join(d, "sys.data"), "x\n");
+    writeFileSync(join(d, "in.md"), ["units real", "read_data sys.data", "timestep 1.0", "restart 2000 rs.a", "run 2000", "reset_timestep 0", "run 2000"].join("\n") + "\n");
+    writeFileSync(join(d, "rs.a"), restartHeader(2000));
+    const text = ["LAMMPS (7 Feb 2024)", block(0, 2000, 500, true), "Per MPI rank memory allocation (min/avg/max) = 6.8 | 6.8 | 6.9 Mbytes", "   Step          Temp",
+      "ERROR: Bond atoms 3 4 missing on proc 0 at step 0 (src/ntopo_bond_all.cpp:59)"].join("\n") + "\n";
+    writeFileSync(join(d, "log.lammps"), text);
+    writeFileSync(join(d, "log.lammps.gz"), gzipSync(text));
+    const C = join(skillDir("lammps-restart"), "scripts", "continue_run.py");
+    const p = run("python3", ["-B", C, join(d, "in.md"), "--log", join(d, "log.lammps"), "-o", join(d, "p")]);
+    const z = run("python3", ["-B", C, join(d, "in.md"), "--log", join(d, "log.lammps.gz"), "-o", join(d, "z")]);
+    assert(p.code === 1 && /no restart file at or before step 0/.test(p.out), `plain: exit ${p.code} ${p.out.slice(-300)}`);
+    assert(z.code === p.code && z.out === p.out, `gz differs: exit ${z.code} ${z.out.slice(-300)}`);
   });
 } finally {
   rmSync(tmp, { recursive: true, force: true });

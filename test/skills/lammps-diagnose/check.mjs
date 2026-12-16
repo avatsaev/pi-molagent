@@ -1,5 +1,6 @@
 // lammps-diagnose: one check per fixed problem of its script (the problem id is in each description).
-import { writeFileSync, rmSync } from "node:fs";
+import { writeFileSync, readFileSync, rmSync } from "node:fs";
+import { gzipSync } from "node:zlib";
 import { join } from "node:path";
 import { check, assert, run, tempDir, report, skillDir } from "../lib.mjs";
 
@@ -38,6 +39,17 @@ try {
     assert(r.code === 3 && /CAUSE=nonfinite_earlier/.test(r.out), `early nan: exit ${r.code} ${r.out.slice(-300)}`);
     r = ev(put("illegal.out", [...head, "ERROR: Illegal read_dump command (src/read_dump.cpp:1040)", "Last command: read_dump d 5 x"]));
     assert(r.code === 1 && /CAUSE=input_error/.test(r.out), `illegal: exit ${r.code} ${r.out.slice(-300)}`);
+  });
+
+  check("lammps-diagnose-3", "284c: a gzipped log is judged as the same log not gzipped", () => {
+    const C = join(skillDir("lammps-diagnose"), "scripts", "check_log.py");
+    const plain = put("crash3.out", [...head, "ERROR on proc 3: Bond atoms 24027 24035 missing on proc 3 at step 731 (src/ntopo_bond_all.cpp:59)",
+      "Last command: run 1000"]);
+    const gz = join(tmp, "crash3.out.gz");
+    writeFileSync(gz, gzipSync(readFileSync(plain)));
+    const key = (r) => r.out.split("\n").filter((l) => /^(CAUSE|VERDICT|DETAIL)/.test(l)).join("\n");
+    const a = run("python3", ["-B", C, plain]), b = run("python3", ["-B", C, gz]);
+    assert(b.code === 1 && b.code === a.code && /CAUSE=blew_apart/.test(b.out) && key(a) === key(b), `gz: exit ${b.code} ${b.out.slice(-400)}`);
   });
 } finally {
   rmSync(tmp, { recursive: true, force: true });
