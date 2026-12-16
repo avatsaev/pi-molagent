@@ -36,7 +36,7 @@ A skill is a building block. Each step that a skill of the package already does 
 | the stages of a multi-stage equilibration (21-step, annealing) | lammps-equilibrate | `protocol.stages()`, `protocol.body()` |
 | why a LAMMPS run stopped, or whether it ended sound | lammps-diagnose | `check_log.py` |
 | continue a stopped LAMMPS run | lammps-restart | `continue_run.py` |
-| the thermo or energy time series of a log (LAMMPS log, GROMACS xvg, table) | thermo-read | `thermo.read(path)`; `thermo.read_log(path)` |
+| the thermo blocks of a LAMMPS log, with or without their time | lammps-thermo | `lammps_thermo.blocks(path)`; `lammps_thermo.read(path)` |
 | whether a time series has settled | equilibration-check | `eqcheck.py` |
 | radius of gyration and end-to-end distance per molecule | traj-rg | `rg.py`; a trajectory with molecules and masses in Python: `trajmol.Trajectory` |
 | mean squared displacement and diffusion coefficient | traj-msd | `msd.py` |

@@ -26,6 +26,7 @@ Sends a LAMMPS request to the skill of the pack that does it, tells whether LAMM
    | bring a packed box to its density: minimise, the 21-step compression and decompression or annealing, an NPT hold | lammps-equilibrate, `$MOLAGENT_SKILLS/lammps-equilibrate/SKILL.md` |
    | why a run crashed or stopped, or whether a finished run is sound, from its log | lammps-diagnose, `$MOLAGENT_SKILLS/lammps-diagnose/SKILL.md` |
    | continue a stopped run from its restart file or last dump frame, in a new run folder | lammps-restart, `$MOLAGENT_SKILLS/lammps-restart/SKILL.md` |
+   | the thermo rows of a log as tables, each run and minimisation, with the time of each row | lammps-thermo, `$MOLAGENT_SKILLS/lammps-thermo/SKILL.md` |
    | pack copies of one molecule into an orthorhombic box from two of a count, a density and a box | solvent-pack, `$MOLAGENT_SKILLS/solvent-pack/SKILL.md` |
    | merge two atom_style full data files, the second's molecules within a cutoff of the first deleted | merge-data, `$MOLAGENT_SKILLS/merge-data/SKILL.md` |
    | a data file of the molecules chosen by molecule id, atom ids 1..N molecule by molecule | extract-molecules, `$MOLAGENT_SKILLS/extract-molecules/SKILL.md` |

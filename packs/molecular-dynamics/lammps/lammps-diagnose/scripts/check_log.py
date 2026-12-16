@@ -2,7 +2,7 @@
 """check_log.py <log> [--job-out <file>]: why a LAMMPS run stopped, or whether a run that ended is sound.
 
 Reads the log (log.lammps or the job's screen output) and, when given, the scheduler's output of the job. The thermo
-blocks come from thermo-read. Prints CHECK lines, the error and the command it stopped on, CAUSE=, VERDICT= and NEXT=.
+blocks come from lammps-thermo. Prints CHECK lines, the error and the command it stopped on, CAUSE=, VERDICT= and NEXT=.
 The causes and their next steps: references/causes.md. Standard library."""
 import argparse
 import math
@@ -17,8 +17,8 @@ if not os.path.isfile(os.path.join(_up, "lib", "molagent_paths.py")):
     _up = os.environ.get("MOLAGENT_PKG_ROOT") or sys.exit("ERROR: no lib/molagent_paths.py above %s and MOLAGENT_PKG_ROOT is not set" % __file__)
 sys.path.insert(0, os.path.join(_up, "lib"))
 from molagent_paths import skill_dir  # noqa: E402
-sys.path.insert(0, str(skill_dir("thermo-read") / "scripts"))
-import thermo  # noqa: E402
+sys.path.insert(0, str(skill_dir("lammps-thermo") / "scripts"))
+import lammps_thermo  # noqa: E402
 
 # (cause, pattern of the ERROR line or of a scheduler line, next step); the first that matches is the cause
 CAUSES = [
@@ -80,7 +80,7 @@ def main():
         print("ERROR: %s is not a LAMMPS log or screen output" % a.log)
         return 2
     job = text(a.job_out) if a.job_out else []
-    runs = thermo.read_log(a.log)
+    runs = lammps_thermo.blocks(a.log)
     done = sum(r.status == "complete" for r in runs)
     print("RUNS %d blocks (%d run, %d minimize), %d complete%s" % (
         len(runs), sum(r.kind == "run" for r in runs), sum(r.kind == "minimize" for r in runs), done,
@@ -144,7 +144,7 @@ def main():
         nxt = "LAMMPS warned of distorted angles or dihedrals: look at the structure before using this run"
     else:
         cause, verdict = "none", "PASS"
-        nxt = "the run ended normally: its values: thermo-read; is it settled: equilibration-check"
+        nxt = "the run ended normally: its values: lammps-thermo; is it settled: equilibration-check"
     print("CAUSE=%s" % cause)
     print("VERDICT=%s" % verdict)
     print("NEXT=%s" % nxt)

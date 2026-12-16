@@ -34,8 +34,8 @@ if not os.path.isfile(os.path.join(_up, "lib", "molagent_paths.py")):
     _up = os.environ.get("MOLAGENT_PKG_ROOT") or sys.exit("ERROR: no lib/molagent_paths.py above %s and MOLAGENT_PKG_ROOT is not set" % __file__)
 sys.path.insert(0, os.path.join(_up, "lib"))
 from molagent_paths import skill_dir  # noqa: E402
-sys.path.insert(0, str(skill_dir("thermo-read") / "scripts"))
-import thermo  # noqa: E402
+sys.path.insert(0, str(skill_dir("lammps-thermo") / "scripts"))
+import lammps_thermo  # noqa: E402
 
 TAG = "# continue_run: "
 LOOPS = ("jump", "label", "next", "include", "if", "loop")
@@ -237,7 +237,7 @@ def write(a):
         raise Stop("the input has no run or minimize command")
     if len(reads) != 1:
         raise Stop("the input must read its atoms with one read_data or read_restart command")
-    blocks = thermo.read_log(a.log)
+    blocks = lammps_thermo.blocks(a.log)
     if not blocks or not blocks[0].rows:
         raise Stop("the log has no thermo rows: the run never started")
     if len(blocks) > len(phases):

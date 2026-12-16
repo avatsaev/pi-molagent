@@ -14,8 +14,8 @@ if not _os.path.isfile(_os.path.join(_up, "lib", "molagent_paths.py")):
     _up = _os.environ.get("MOLAGENT_PKG_ROOT") or sys.exit("ERROR: no lib/molagent_paths.py above %s and MOLAGENT_PKG_ROOT is not set" % __file__)
 sys.path.insert(0, _os.path.join(_up, "lib"))
 from molagent_paths import skill_dir  # noqa: E402
-sys.path.insert(0, str(skill_dir("thermo-read") / "scripts"))
-import thermo  # noqa: E402
+sys.path.insert(0, str(skill_dir("lammps-thermo") / "scripts"))
+import lammps_thermo  # noqa: E402
 
 
 def human(n):
@@ -26,9 +26,9 @@ def human(n):
 
 
 def runs_table(log, stages):
-    """the log's thermo blocks (thermo-read): kind, status, steps, and the first and last temperature and density;
+    """the log's thermo blocks (lammps-thermo): kind, status, steps, and the first and last temperature and density;
     the blocks after a minimisation are named by the protocol's stages."""
-    blocks = thermo.read_log(str(log))
+    blocks = lammps_thermo.blocks(str(log))
     if not blocks:
         return []
     L = ["## Runs", "", "| block | stage | kind | status | steps | Temp first → last | Density first → last |",

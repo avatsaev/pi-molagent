@@ -117,7 +117,7 @@ Options of `plan`:
 | `<outdir>/results/relaxed.mol2` | a `.mol2` relax: the input `.mol2` with the relaxed coordinates |
 | `<outdir>/results/traj.lammpstrj` | with `--dump` or `--dump-every`: id, type, x, y, z and image flags |
 | `<outdir>/results/initial_<file>` | the structure the run started from |
-| `<outdir>/results/log.lammps`, `lammps.log`, `job.log`, `verify.log`, `REPORT.md` | LAMMPS log and screen output, the job's output, the checks, the report: its runs read by thermo-read, and the equilibration verdict |
+| `<outdir>/results/log.lammps`, `lammps.log`, `job.log`, `verify.log`, `REPORT.md` | LAMMPS log and screen output, the job's output, the checks, the report: its runs read by lammps-thermo, and the equilibration verdict |
 | `<outdir>/.job/` | `plan.json`, `PLAN.txt`, `STATE`, `STATE.detail`, `jobid`, the staged `config.json`, `job_<id>.log` and `.err` |
 
 ## Limits

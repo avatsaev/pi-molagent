@@ -55,8 +55,8 @@ multiscale, and Cheminformatics and docking (off by default; no skills yet).
 |-------|--------|
 | Core (always) | `skill-standard` (make or change a skill, also from a chat), `skill-feedback` (your problem log), `rules-standard` (add, check or fix a rule), `tool-pack` (your own pack for a program molagent does not cover), `plot-standards` (figures) |
 | Building and analysing structures (always) | `structure-analyze`, `structure-convert`, `polymer-builder`, `wrap-unwrap`, `solvent-pack` |
-| Trajectory analysis (any engine) | `thermo-read`, `equilibration-check`, `traj-rg`, `traj-msd`, `traj-rdf` |
-| Molecular dynamics | `lammps` (the entry skill: which LAMMPS skill does what), `lammps-run`, `lammps-equilibrate`, `lammps-diagnose`, `lammps-restart`, `merge-data`, `extract-molecules` |
+| Trajectory analysis (any engine) | `equilibration-check`, `traj-rg`, `traj-msd`, `traj-rdf` |
+| Molecular dynamics | `lammps` (the entry skill: which LAMMPS skill does what), `lammps-run`, `lammps-equilibrate`, `lammps-diagnose`, `lammps-restart`, `lammps-thermo`, `merge-data`, `extract-molecules` |
 | Force fields | `forcefield-opls` (OPLS-AA through LigParGen and BOSS), `dft-charges-v2`, `dihedral-fit-pipeline` |
 | Quantum chemistry | `gaussian` (the entry skill) and 17 `gaussian-*` skills that write Gaussian inputs and read Gaussian logs: [`docs/QUANTUM.md`](docs/QUANTUM.md) |
 

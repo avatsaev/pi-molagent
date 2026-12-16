@@ -1,6 +1,6 @@
 ---
 name: equilibration-check
-description: Judge whether the time series of a molecular dynamics run has settled - per column (temperature, pressure, energies, density, volume) a drift test with a p-value corrected for autocorrelation, block averages, the rolling mean of the density and the count of independent samples - and name the rows to average over, from a LAMMPS log, a GROMACS .xvg or a CSV. Use when the user asks is it equilibrated, has the density converged, can I start production, how long to run, is this run long enough, or what is the average and its error.
+description: Judge whether the time series of a molecular dynamics run has settled - per column (temperature, pressure, energies, density, volume) a drift test with a p-value corrected for autocorrelation, block averages, the rolling mean of the density and the count of independent samples - and name the rows to average over, from a LAMMPS log or a CSV table of one run. Use when the user asks is it equilibrated, has the density converged, can I start production, how long to run, is this run long enough, or what is the average and its error.
 ---
 
 # equilibration-check
@@ -11,8 +11,8 @@ Prints PASS, DOUBT or FAIL per column and for the block, the mean and its standa
 
 | input | from | default |
 |---|---|---|
-| `<file>`: a LAMMPS log or screen output, a GROMACS `.xvg`, or a CSV (thermo-read's `run<k>.csv`) | file | — |
-| `<k>`: the block, from thermo-read's `RUN` lines | user | the last run block of two rows or more (else the last block) |
+| `<file>`: a LAMMPS log or screen output, or a CSV or whitespace table of one run (lammps-thermo's `block<k>.csv`) | file | — |
+| `<k>`: the block, from lammps-thermo's `BLOCK` lines | user | the last run block of two rows or more (else the last block) |
 | `<columns>`: the columns to judge | user | `Temp`, `Press`, `PotEng`, `TotEng`, `Density`, `Volume` that the block has; none of them: every column but step and time |
 | `<window>`: the fraction of the block's last rows judged | user | `0.5` |
 
@@ -24,7 +24,7 @@ Prints PASS, DOUBT or FAIL per column and for the block, the mean and its standa
    python3 $MOLAGENT_SKILLS/equilibration-check/scripts/eqcheck.py <file> --run <k> --columns <columns> --window <window>
    ```
 
-   Leave out the options the user did not set. The blocks of a log and their columns: thermo-read.
+   Leave out the options the user did not set. The blocks of a LAMMPS log and their columns: lammps-thermo.
 2. Report `BLOCK`, each `COLUMN` line with its verdict and the tests that did not pass, `WINDOW`, then `VERDICT=`. Give each mean with its `sem` and the rows it is from.
 3. Act on the verdict as Results say.
 
@@ -44,7 +44,7 @@ Prints PASS, DOUBT or FAIL per column and for the block, the mean and its standa
 | `VERDICT=DOUBT` (exit 3) | tell the user which columns and tests; offer to extend the run (lammps-run) |
 | `VERDICT=FAIL` (exit 1) | tell the user the run has not settled; offer to extend it, or to rerun with `--window` set to the rows after the WINDOW start |
 | `VERDICT=DOUBT` and `too few rows: …` (exit 3) | the window holds fewer than 40 rows: extend the run or print thermo more often |
-| `STATE=EMPTY` (exit 2) | the file holds no rows: thermo-read on it says why |
+| `STATE=EMPTY` (exit 2) | the file holds no rows: for a LAMMPS log, lammps-thermo on it says why |
 | `ERROR: no file …`, `ERROR: no block <k> …`, `ERROR: no column …`, `ERROR: --window …` (exit 2) | fix the input from the message: it names the blocks or columns there are |
 
 ## Options
@@ -54,7 +54,7 @@ Prints PASS, DOUBT or FAIL per column and for the block, the mean and its standa
 | `--run <k>` | the last run block of two rows or more (else the last block) | the block to judge |
 | `--columns <a,b>` | as Inputs | the columns, by name, case ignored |
 | `--window <f>` | `0.5` | the fraction of the block's last rows judged, above 0 and at most 1 |
-| `--format lammps\|xvg\|table` | from the file | as thermo-read |
+| `--format lammps\|table` | from the file | `lammps`: a LAMMPS log; `table`: a CSV or whitespace table |
 | `--json <path>` | none | write every number and verdict to `<path>` |
 
 ## Outputs
@@ -68,6 +68,6 @@ Prints PASS, DOUBT or FAIL per column and for the block, the mean and its standa
 | cannot do | use instead |
 |---|---|
 | judge a structure (chain size, order) rather than a time series | traj-rg on the trajectory, then this skill on its CSV |
-| read the time series of a run | thermo-read |
+| read the time series of a LAMMPS run | lammps-thermo |
 | find why a run crashed | lammps-diagnose |
 | a trend that is not a line (a ramp that levels off) is not fitted: it shows as few independent samples, a DOUBT | the WINDOW start |

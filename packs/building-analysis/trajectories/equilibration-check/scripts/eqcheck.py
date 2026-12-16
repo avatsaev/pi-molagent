@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """eqcheck.py <file> [--run k] [--columns a,b] [--window f]: has each column of a run's time series settled?
 
-Reads the block through thermo-read (a LAMMPS log, an .xvg, a CSV), takes its last <window> fraction of rows, and
+Reads the block from a LAMMPS log (lammps-thermo) or a CSV or whitespace table (its header row, or col1, col2, ...),
+takes its last <window> fraction of rows, and
 judges each column by three tests:
   drift    the least-squares slope over the window, as a change over the window: in % of the mean, or in standard
            deviations for a column whose mean is near zero or sets no scale (pressure, energy terms); its p-value
@@ -14,6 +15,7 @@ judges each column by three tests:
 and n_eff below 20 is a DOUBT. It also finds the earliest start, in steps of a tenth of the block up to its middle,
 from which every column passes the drift and sample tests: the rows to average over. Standard library."""
 import argparse
+import csv
 import json
 import math
 import os
@@ -26,8 +28,8 @@ if not os.path.isfile(os.path.join(_up, "lib", "molagent_paths.py")):
     _up = os.environ.get("MOLAGENT_PKG_ROOT") or sys.exit("ERROR: no lib/molagent_paths.py above %s and MOLAGENT_PKG_ROOT is not set" % __file__)
 sys.path.insert(0, os.path.join(_up, "lib"))
 from molagent_paths import skill_dir  # noqa: E402
-sys.path.insert(0, str(skill_dir("thermo-read") / "scripts"))
-import thermo  # noqa: E402
+sys.path.insert(0, str(skill_dir("lammps-thermo") / "scripts"))
+import lammps_thermo  # noqa: E402
 
 DRIFT_PCT, DRIFT_SIGMA, P_LIMIT, BLOCKS, SEM_PCT, N_EFF_MIN = 1.0, 1.0, 0.01, 10, 1.0, 20
 # rolling-mean spread, as a fraction of the mean (RadonPy's criterion for density); an energy has no such scale
@@ -36,6 +38,50 @@ SELF_SCALED = ("poteng", "toteng", "etotal", "pe", "press", "pxx", "pyy", "pzz",
                "e_coul", "e_long", "e_pair", "ebond", "eangle", "edihed", "eimp", "evdwl", "ecoul", "elong", "epair")
 DEFAULT = ("temp", "press", "poteng", "toteng", "density", "volume")
 NOT_JUDGED = ("step", "time", "elapsed", "elaplong", "dt", "cpu", "cpuremain", "part", "timeremain")
+LAMMPS, TABLE = "lammps", "table"
+
+
+def is_lammps(path):
+    for n, ln in enumerate(lammps_thermo.lines(path), 1):
+        if ln.startswith(("LAMMPS (", "Per MPI rank memory")):
+            return True
+        if n > 5000:
+            return False
+    return False
+
+
+def floats(tokens):
+    try:
+        return [float(t) for t in tokens]
+    except ValueError:
+        return None
+
+
+def read_table(path):
+    """The one block of a CSV or whitespace table: its header row (or a # line before the rows), else col1, col2, ..."""
+    run, header = None, None
+    for ln in lammps_thermo.lines(path):
+        s = ln.strip()
+        if not s or s.startswith("#"):
+            if s.startswith("#") and run is None:
+                header = s.lstrip("#").replace(",", " ").split() or header
+            continue
+        p = [x.strip() for x in (next(csv.reader([s])) if "," in s else s.split())]
+        v = floats(p)
+        if run is None:
+            if v is None:
+                header = p
+                continue
+            run = lammps_thermo.Block(1, header if header and len(header) == len(v) else ["col%d" % (k + 1) for k in range(len(v))])
+            run.kind, run.status = "series", "complete"
+        if v is not None and len(v) == len(run.names):
+            run.rows.append(v)
+    return [run] if run else []
+
+
+def read(path, fmt=None):
+    """The blocks of a LAMMPS log (lammps-thermo), or the one block of a table."""
+    return lammps_thermo.blocks(path) if (fmt or (LAMMPS if is_lammps(path) else TABLE)) == LAMMPS else read_table(path)
 
 
 def mean(v):
@@ -180,10 +226,10 @@ def pick_columns(names, asked):
 def main():
     ap = argparse.ArgumentParser(allow_abbrev=False)
     ap.add_argument("input")
-    ap.add_argument("--run", type=int, help="the block (RUN line of thermo-read); default the last run block of two rows or more, else the last block")
+    ap.add_argument("--run", type=int, help="the block (BLOCK line of lammps-thermo); default the last run block of two rows or more, else the last block")
     ap.add_argument("--columns", help="comma-separated column names; default Temp, Press, PotEng, TotEng, Density, Volume")
     ap.add_argument("--window", type=float, default=0.5, help="the fraction of the block's last rows judged")
-    ap.add_argument("--format", choices=(thermo.LAMMPS, thermo.XVG, thermo.TABLE))
+    ap.add_argument("--format", choices=(LAMMPS, TABLE))
     ap.add_argument("--json", help="write the numbers to this file")
     a = ap.parse_args()
     if not os.path.isfile(a.input):
@@ -192,10 +238,10 @@ def main():
     if not 0.0 < a.window <= 1.0:
         print("ERROR: --window is a fraction between 0 and 1")
         return 2
-    runs = [r for r in thermo.read(a.input, a.format) if r.rows]
+    runs = [r for r in read(a.input, a.format) if r.rows]
     if not runs:
         print("STATE=EMPTY")
-        print("no rows in %s (thermo-read finds none)" % a.input)
+        print("no rows in %s" % a.input)
         return 2
     # by default the last dynamics block: a minimisation or a run 0 (one row) has no equilibrium to judge
     dyn = [r for r in runs if r.kind != "minimize" and len(r.rows) > 1]

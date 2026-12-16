@@ -22,6 +22,6 @@ The first `ERROR` line of the log sets the cause; without one, a time-limit, can
 | `cut_off` | no error, no scheduler line, no `Total wall time` | DOUBT | the job may still be running: `squeue`, `sacct`; stopped: lammps-restart |
 | `heating` | the last temperature of a run above 3 times its median and above it by more than 100 K | DOUBT | the thermostat and the timestep |
 | `geometry_warnings` | `Dihedral problem`, `Angle problem`, `Improper problem` | DOUBT | the structure, before the run is used |
-| `none` | the run ended (`Total wall time`), finite thermo | PASS | the values: thermo-read; settled: equilibration-check |
+| `none` | the run ended (`Total wall time`), finite thermo | PASS | the values: lammps-thermo; settled: equilibration-check |
 
 `Bond/angle/dihedral extent > half of periodic box length` and `Inconsistent image flags` are reported as CHECK lines and judge nothing: they come with long molecules and with data files written without image flags.

@@ -33,7 +33,7 @@ Prints the verdict on one LAMMPS log (PASS, FAIL or DOUBT), its cause and the ne
 | `RUNS <n> blocks (<r> run, <m> minimize), <c> complete, last <status> at Step <s>` | report |
 | `CHECK …` | report; `warning` lines of `extent > half of periodic box length` and `Inconsistent image flags` judge nothing |
 | `DETAIL the error is at step <s>` | the step a restart must start before |
-| `VERDICT=PASS` (exit 0) | report; the values: thermo-read; settled: equilibration-check |
+| `VERDICT=PASS` (exit 0) | report; the values: lammps-thermo; settled: equilibration-check |
 | `VERDICT=FAIL` (exit 1) | step 2; the causes and their next steps: `references/causes.md` |
 | `VERDICT=DOUBT` (exit 3) | step 2: `cut_off` may be a job still running (`squeue`); `heating` and `geometry_warnings` doubt a run that ended |
 | `ERROR: no file <path>` or `ERROR: … is not a LAMMPS log or screen output` (exit 2) | ask the user for the log's path |
@@ -54,5 +54,5 @@ None.
 |---|---|
 | write the restart input | lammps-restart |
 | judge whether the values have settled | equilibration-check |
-| read the time series | thermo-read |
+| read the time series | lammps-thermo |
 | thermo written as `thermo_style multi` or `yaml`: its rows are not read | — |

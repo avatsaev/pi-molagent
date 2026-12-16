@@ -339,9 +339,6 @@ a mol2, pdb or xyz gives the same format, geometry only. Needs NumPy.
 Read any trajectory molio reads (LAMMPS dump, xyz, extxyz, gro, multi-model pdb), and xtc, trr, dcd through
 MDAnalysis when it is set up (tools/mdanalysis.md). Need NumPy.
 
-#### thermo-read
-The columns of a run's time series: every run of a LAMMPS log, a GROMACS .xvg, a CSV.
-
 #### equilibration-check
 Whether a time series has settled: drift with an autocorrelation-corrected p-value, block error, effective samples;
 PASS, DOUBT or FAIL and the window to average over.
@@ -378,6 +375,10 @@ off), and the skill of the next step.
 #### lammps-restart
 Continues a stopped run from its newest restart file or its last dump frame, with the steps left, in a new run<k>
 folder.
+
+#### lammps-thermo
+The thermo rows of a LAMMPS log, every run and minimisation and how it ended, as tables with the time of each
+row, as LAMMPS counts it.
 
 #### merge-data
 Merges two LAMMPS data files into one, keeping the first system whole and deleting each molecule of the second that
