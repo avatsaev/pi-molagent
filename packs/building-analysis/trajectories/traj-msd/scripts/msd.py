@@ -105,11 +105,12 @@ def main():
         return 2
     m_all = np.array(t.masses)
     groups = [[i] for m in pick for i in t.molecules[m]] if a.atoms else [t.molecules[m] for m in pick]
-    steps, pos, com_sys = [], [], []
+    steps, places, pos, com_sys = [], [], [], []
     try:
         for s, xyz in t.frames("follow"):
             x = np.asarray(xyz)
             steps.append(trajmol.step_of(s))
+            places.append(s.frame[0])
             pos.append([np.average(x[g], axis=0, weights=m_all[g]) for g in groups])
             com_sys.append(np.average(x, axis=0, weights=m_all))
     except ValueError as e:
@@ -120,7 +121,7 @@ def main():
         print("ERROR: %d frames; the MSD needs at least 10" % T)
         return 2
     # the time of each frame: its own in ps (gro, xtc, trr, nc); its step times --dt (a LAMMPS dump); else the
-    # frame's place times --dt, the time between two frames of the file
+    # frame's place in the file times --dt, the time between two frames of the file (a frame left out keeps its gap)
     in_ps = t.time_in_ps and None not in steps
     if None in steps:
         if a.dt is None:
@@ -128,7 +129,7 @@ def main():
             print("NEED: the frames carry no time: the time between two frames of the file as --dt <value> "
                   "--time-unit fs|ps | stop")
             return 10
-        steps = [k * a.every for k in range(T)]
+        steps = [k - places[0] for k in places]
     elif not in_ps and a.dt is None:
         print("STATE=NEEDS_INPUT")
         print("NEED: the time of one step (the timestep command of the LAMMPS input, its unit from the units command: "
