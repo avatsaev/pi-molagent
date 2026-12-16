@@ -160,3 +160,21 @@ One row per fix of logged problems, written by `skill_feedback.py fixed`. After 
 | F-20261212-bc91 | 2026-12-12 | gaussian-diagnose | 20261212-509126-23ae |  | wrong_curvature before step_limit; all jobs of a Link1 log judged; no route card gives DOUBT no_route |
 | F-20261212-7103 | 2026-12-12 | gaussian-restart | 20261212-509126-8ef3 |  | a Link1 log asks for the failed job's input; no geometry gives NO_RESTART; the checkpoint path is relative to the new input |
 | F-20261212-297f | 2026-12-12 | gaussian-irc | 20261212-509126-6bf4 |  | %OldChk is relative to the new input's folder |
+| F-20261212-bbda | 2026-12-12 | structure-convert | 20261212-509126-a637 |  | molio streams a trajectory frame by frame (dump, xyz/extxyz, gro, multi-model pdb), and xtc, trr, dcd, nc through MDAnalysis when the Python has it |
+| F-20261212-a30e | 2026-12-12 | wrap-unwrap | 20261212-509126-a459 |  | wrap and unwrap take a trajectory frame by frame, in the same format |
+| F-20261212-f25e | 2026-12-12 | equilibration-check | 20261212-509126-700b |  | new skill: drift with an autocorrelation-corrected p-value, block error, effective samples and rolling-mean scatter; PASS/DOUBT/FAIL and the window to average |
+| F-20261212-6ff4 | 2026-12-12 | traj-rg | 20261212-509126-9c46 |  | new skill: Rg and end-to-end distance per molecule per frame |
+| F-20261212-eeed | 2026-12-12 | traj-rg | 20261212-509126-e86a |  | binary trajectories read through MDAnalysis, atoms labelled from the topology |
+| F-20261212-a35a | 2026-12-12 | traj-msd | 20261212-509126-1fcd |  | new skill: MSD of molecules' centres of mass and the diffusion coefficient with a linear-regime check |
+| F-20261212-bd95 | 2026-12-12 | traj-rdf | 20261212-509126-3179 |  | new skill: g(r) and coordination number between two atom groups |
+| F-20261212-e8e8 | 2026-12-12 | lammps-diagnose | 20261212-509126-8ef5 |  | new skill: the cause of a crashed or stopped run from its log, and the next skill |
+| F-20261212-6931 | 2026-12-12 | lammps-restart | 20261212-509126-b924 |  | new skill: a stopped run continued from its newest restart file or last dump frame with the steps left, in run<k> |
+| F-20261212-d667 | 2026-12-12 | lammps-equilibrate | 20261212-509126-69eb |  | new skill: the 21-step and annealing protocols as one job, restart file after every stage |
+| F-20261212-fe61 | 2026-12-12 | lammps-run | 20261212-509126-acf6 |  | writes a restart file; the post-run report has a Runs table and equilibration-check of the last run |
+| F-20261216-2fde | 2026-12-16 | skill-standard | 20261216-509126-97b9 |  | a skill outside the package finds the skills it names also in the skills view and the agent folder's skills/; options after a lone -- belong to the wrapped command |
+| F-20261216-3494 | 2026-12-16 | equilibration-check | 20261216-509126-18c8 |  | no crash on a one-row block; by default the last run block of two rows or more is judged |
+| F-20261216-c0f3 | 2026-12-16 | lammps-restart | 20261216-509126-d278 | IndexError: list index out of range | a phase stopped before its first row (lost atoms at setup, a log cut after the header) ends at the last row the log holds; the run goes on from there |
+| F-20261216-ab39 | 2026-12-16 | equilibration-check | 20261216-509126-0c05 | ValueError: cannot convert float NaN to integer | a column with nan or inf in the window is FAIL (COLUMN <c> FAIL: <n> of <m> rows are empty, nan or inf) and never settled |
+| F-20261216-a572 | 2026-12-16 | equilibration-check | 20261216-509126-b356 |  | a time column (time_ps, time_tau) is never judged by default, so lammps-thermo's block<k>.csv gives the log's verdict |
+| F-20261216-b48a | 2026-12-16 | equilibration-check | 20261216-509126-cb96 |  | an empty cell of a CSV is read as missing (nan): a row is data when every filled cell is a number |
+| F-20261216-6a4c | 2026-12-16 | lammps-thermo | 20261212-509126-38ba |  | new skill lammps-thermo: the thermo blocks of a LAMMPS log (each run and minimisation, how it ended, its warnings) with the time of each row as LAMMPS counts it; one reader per program, a GROMACS reader to come |

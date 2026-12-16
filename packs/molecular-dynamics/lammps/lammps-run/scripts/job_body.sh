@@ -67,7 +67,7 @@ echo "lammps: $LMP"
 
 # ── run ─────────────────────────────────────────────────────────────────────
 echo ""
-echo "[1/2] running $MODE"
+echo "[1/3] running $MODE"
 cd "$WORK" || fail "cannot enter $WORK"
 if command -v mpirun >/dev/null 2>&1 && [ "${NT:-1}" -gt 1 ]; then
     mpirun -np "$NT" "$LMP" -in "$DECK" -log "$LOGS/log.lammps" > "$LOGS/lammps.log" 2>&1
@@ -99,11 +99,19 @@ if [ -n "$DATA" ] && [ -f "$DATA" ]; then
 fi
 
 echo ""
-echo "[2/2] verification"
+echo "[2/3] verification"
 python3 "$SCRIPTS/verify_run.py" "$OUTDIR" | tee "$LOGS/verify.log"
 VRC=${PIPESTATUS[0]}
+# Has the last run settled? equilibration-check on its thermo block; its verdict is reported, it fails nothing.
+EQ=$(get eqcheck); EQV=""
+if [ -n "$EQ" ] && [ -f "$EQ" ] && [ "$VRC" -eq 0 ]; then
+    echo ""
+    echo "[3/3] equilibration of the last run"
+    python3 "$EQ" "$LOGS/log.lammps" | tee "$LOGS/equilibration.txt"
+    EQV=$(sed -n 's/^VERDICT=//p' "$LOGS/equilibration.txt")
+fi
 if [ "$VRC" -eq 0 ]; then
-    set_state DONE "$MODE finished and passed every check"
+    set_state DONE "$MODE finished and passed every check${EQV:+; equilibration $EQV}"
 else
     set_state FAILED "verification failed — see results/verify.log"
 fi

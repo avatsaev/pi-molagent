@@ -2,7 +2,7 @@
 
 **OPLS-AA / LAMMPS / Gaussian molecular simulation skills for the [pi coding agent](https://github.com/earendil-works/pi-mono).**
 
-molagent is a pi package: 35 skills and a pi extension. A skill is a folder with a `SKILL.md`, which tells the model
+molagent is a pi package: 43 skills and a pi extension. A skill is a folder with a `SKILL.md`, which tells the model
 how to do one task, and the scripts that do it. The extension names the loaded skills to the model, sets up your
 machine with `/molagent:init`, puts the rules (`AGENTS.md`) and your site's settings into every session, and blocks
 edits inside the package folder. A rule of `AGENTS.md` you do not want is left out of your sessions by its
@@ -54,8 +54,9 @@ multiscale, and Cheminformatics and docking (off by default; no skills yet).
 | Field | Skills |
 |-------|--------|
 | Core (always) | `skill-standard` (make or change a skill, also from a chat), `skill-feedback` (your problem log), `rules-standard` (add, check or fix a rule), `tool-pack` (your own pack for a program molagent does not cover), `plot-standards` (figures) |
-| Building and analysing structures (always) | `structure-analyze`, `structure-convert`, `polymer-builder`, `wrap-unwrap` |
-| Molecular dynamics | `lammps` (the entry skill: which LAMMPS skill does what), `lammps-run`, `solvent-pack`, `merge-data`, `extract-molecules` |
+| Building and analysing structures (always) | `structure-analyze`, `structure-convert`, `polymer-builder`, `wrap-unwrap`, `solvent-pack` |
+| Trajectory analysis (any engine) | `equilibration-check`, `traj-rg`, `traj-msd`, `traj-rdf` |
+| Molecular dynamics | `lammps` (the entry skill: which LAMMPS skill does what), `lammps-run`, `lammps-equilibrate`, `lammps-diagnose`, `lammps-restart`, `lammps-thermo`, `merge-data`, `extract-molecules` |
 | Force fields | `forcefield-opls` (OPLS-AA through LigParGen and BOSS), `dft-charges-v2`, `dihedral-fit-pipeline` |
 | Quantum chemistry | `gaussian` (the entry skill) and 17 `gaussian-*` skills that write Gaussian inputs and read Gaussian logs: [`docs/QUANTUM.md`](docs/QUANTUM.md) |
 

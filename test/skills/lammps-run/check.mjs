@@ -423,4 +423,48 @@ check("lammps-run-22", "shake: nvt at 2 fs or more without SHAKE in the settings
     `with SHAKE 2 fs: ${JSON.stringify(withShake)}; without 2 fs: ${JSON.stringify(no2)}; without 1 fs: ${JSON.stringify(no1)}; fix shake in deck ${/^fix\s.*\bshake\b/m.test(deck)}`);
 });
 
+check("lammps-run-23", "69eb: --mode equilibrate writes a deck that minimises, runs the 21 stages of the 21-step protocol with a restart file after each, and ends with the hold, the data file and a restart file", () => {
+  const { dir, env } = setup("equil", "tip4p.data");
+  const out = join(dir, "equilibrate");
+  const r = plan(env, join(dir, "tip4p.data"), out, "--mode", "equilibrate");
+  const deck = existsSync(join(out, "in.lammps")) ? readFileSync(join(out, "in.lammps"), "utf8") : "";
+  const runs = [...deck.matchAll(/^run\s+(\d+)/gm)].map((m) => +m[1]);
+  const npt = [...deck.matchAll(/^fix\s+eq all npt temp 300 300 100\.0 iso (\S+)/gm)].map((m) => +m[1]);
+  rmSync(dir, { recursive: true, force: true });
+  assert(r.code === 0 && /protocol\s+21step: 21 stages, 1\.56 ns/.test(r.out), `exit ${r.code}\n${(r.out + r.err).slice(-500)}`);
+  assert(/^minimize /m.test(deck) && deck.indexOf("minimize") < deck.indexOf("velocity"), "no minimisation before the stages");
+  assert(runs.length === 21 && runs.reduce((a, b) => a + b, 0) === 1560000 && runs[20] === 800000, `runs ${runs}`);
+  assert(JSON.stringify(npt) === JSON.stringify([1000, 30000, 50000, 25000, 5000, 500, 1]), `NPT pressures ${npt}`);
+  assert((deck.match(/^write_restart\s+\S+stage_[ab]\.restart/gm) || []).length === 21, "not 21 stage restart files");
+  assert(/^write_data\s+\S+equilibrate\.data\nwrite_restart\s+\S+equilibrate\.restart/m.test(deck), "no data file and restart file at the end");
+});
+
+check("lammps-run-24", "acf6: a finished NPT run leaves its restart file, results/equilibration.txt from equilibration-check, a REPORT.md with its runs and verdict, and status prints EQUILIBRATION", () => {
+  const { dir, env } = setup("eqv", "tip4p.data", { binaries: { lammps: join(tempDir("lr-bin"), "lmp") } });
+  const lmp = JSON.parse(readFileSync(env.MOLAGENT_EFFECTIVE_CONFIG, "utf8")).binaries.lammps;
+  // a stand-in LAMMPS: a steady thermo block in the log, the input data file as the result, an empty restart file
+  writeFileSync(lmp, `#!/bin/bash
+while [ $# -gt 0 ]; do case "$1" in -in) IN=$2; shift 2;; -log) LOG=$2; shift 2;; *) shift;; esac; done
+DATA=$(awk '$1=="read_data"{print $2}' "$IN"); RES=$(awk '$1=="write_data"{print $2}' "$IN"); RST=$(awk '$1=="write_restart"{f=$2} END{print f}' "$IN")
+{ echo "LAMMPS (7 Feb 2024)"; echo "Per MPI rank memory allocation (min/avg/max) = 6.8 | 6.8 | 6.9 Mbytes"
+  echo "   Step          Temp          Press          PotEng         KinEng         TotEng        Density"
+  for i in $(seq 0 200); do awk -v i=$i 'BEGIN{printf "%10d   %.4f   %.4f   %.4f   %.4f   %.4f   %.6f\\n", i*500, 300+5*sin(i*2.3), 10*sin(i*1.7), -100+sin(i*1.1), 50+sin(i*0.9), -50+sin(i*1.3), 1.0+0.001*sin(i*2.9)}'; done
+  echo "Loop time of 1.0 on 1 procs for 100000 steps with 3 atoms"; echo "Total wall time: 0:00:01"; } > "$LOG"
+cp "$DATA" "$RES"; : > "$RST"
+`);
+  chmodSync(lmp, 0o755);
+  const out = join(dir, "npt");
+  const p = plan(env, join(dir, "tip4p.data"), out, "--mode", "npt");
+  const j = run("bash", [join(S, "job_body.sh"), out], env);
+  const st = run("bash", [join(S, "lammps.sh"), "status", out], env);
+  const rep = existsSync(join(out, "results", "REPORT.md")) ? readFileSync(join(out, "results", "REPORT.md"), "utf8") : "";
+  const restart = existsSync(join(out, "results", "npt.restart"));
+  rmSync(dir, { recursive: true, force: true });
+  assert(p.code === 0 && j.code === 0, `plan ${p.code}, job ${j.code}\n${(j.out + j.err).slice(-600)}`);
+  assert(restart, "no results/npt.restart");
+  assert(/^STATE=DONE/m.test(st.out) && /^EQUILIBRATION=PASS/m.test(st.out), `status:\n${st.out}`);
+  assert(/## Runs/.test(rep) && /\| 1 \|  \| run \| complete \| 0\.\.100000 \|/.test(rep) && /## Equilibration of the last run/.test(rep) && /VERDICT=PASS/.test(rep),
+    `REPORT.md:\n${rep.slice(-1200)}`);
+});
+
 report();

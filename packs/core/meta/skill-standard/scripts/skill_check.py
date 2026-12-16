@@ -255,10 +255,25 @@ def package_skills(root):
     return SKILLS[root]
 
 
+OWN = {"on": False}  # the skill checked is the user's own, outside the package: the skills it names may be too
+
+
+def own_skill(name):
+    """The user's own skill name: in the session's skills view, else in the agent folder's skills/; or None."""
+    for base in (os.environ.get("MOLAGENT_SKILLS"),
+                 os.path.join(os.path.expanduser(os.environ.get("PI_CODING_AGENT_DIR") or "~/.pi/agent"), "skills")):
+        if base and os.path.isfile(os.path.join(base, name, "SKILL.md")):
+            return os.path.realpath(os.path.join(base, name))
+    return None
+
+
 def skill_folder(root, name):
-    """The one folder of the skill name in the package root, or None."""
+    """The one folder of the skill name in the package root; for a skill outside the package also a skill of the
+    user's own (own_skill); or None."""
     hits = [d for n, d in package_skills(root) if n == name]
-    return hits[0] if len(hits) == 1 else None
+    if len(hits) == 1:
+        return hits[0]
+    return own_skill(name) if OWN["on"] and not hits else None
 
 
 SKILLS = {}
@@ -738,7 +753,8 @@ def option_rules(name, skill_dir, root, blocks_all, spans, rows, pool, known, pr
                 if not sd or not os.path.isdir(sd):
                     continue
                 have = set(OPTION.findall("\n".join(skill_files(sd).values()) + libs))
-                for o in OPTION.findall(re.split(r"\s*(?:\||\|\||&&|;)\s*", logical[m.end():])[0]):
+                # the command's own options: up to a pipe, && or ;, and before a lone -- that starts a wrapped command
+                for o in OPTION.findall(re.split(r"\s*(?:\||\|\||&&|;)\s*|\s--(?=\s|$)", logical[m.end():])[0]):
                     if o in known and o not in have and o != "--help":
                         probs.append("option %s is in no script of %s" % (o, s))
     have = set(OPTION.findall("\n".join(pool.values())))
@@ -984,6 +1000,8 @@ def check_skill(skill_dir, index):
     # everything named exists
     alltext = text + "\n" + "\n".join(refs.values())
     root = package_root(skill_dir)
+    OWN["on"] = os.path.commonpath([os.path.realpath(skill_dir), os.path.realpath(os.path.join(root, "packs"))]) != \
+        os.path.realpath(os.path.join(root, "packs"))
     for label, t in [("SKILL.md", text)] + [("references/" + f, refs[f]) for f in sorted(refs)]:
         for i, ln in enumerate(t.split("\n"), 1):
             for s in sorted(set(OLD_SKILL_PATH.findall(ln))):

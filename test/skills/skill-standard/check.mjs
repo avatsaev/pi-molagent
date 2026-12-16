@@ -498,6 +498,26 @@ if __name__ == "__main__":
     assert(taken.includes("the name is `rules`"), `the TAKEN row: ${taken}`);
     return `Reuse 2 and 3; step 2; the four things; ${cmds.length} commands run, each with grep, sed and rm (its text file readable by the user only); 5 rows of from_chat.md; TAKEN names rules`;
   });
+
+  check("skill-standard-17", "97b9: a user's own skill that runs another own skill's script is checked against that skill (the skills view, then the agent folder's skills/), and options after a lone -- belong to the wrapped command; a package skill never resolves to an own skill", () => {
+    const agent = join(tmp, "own-agent"), view = join(tmp, "own-view");
+    const b = join(agent, "skills", "own-runner");
+    mkdirSync(join(b, "scripts"), { recursive: true }); mkdirSync(view, { recursive: true });
+    writeFileSync(join(b, "SKILL.md"), "---\nname: own-runner\ndescription: x\n---\n");
+    writeFileSync(join(b, "scripts", "runner.py"), "import argparse\nap = argparse.ArgumentParser()\nap.add_argument('--name')\n");
+    const step = "3. Or through the runner:\n\n   ```bash\n   python3 $MOLAGENT_SKILLS/own-runner/scripts/runner.py --name t -- python3 $MOLAGENT_SKILLS/own-count/scripts/count.py <file> --n 3\n   ```\n";
+    const a = join(agent, "skills", "own-count");
+    mkdirSync(join(a, "scripts"), { recursive: true });
+    writeFileSync(join(a, "SKILL.md"), SKILL("own-count", { step }));
+    writeFileSync(join(a, "scripts", "count.py"), SCRIPT());
+    const env = { ...process.env, PI_CODING_AGENT_DIR: agent, MOLAGENT_SKILLS: view };
+    const own = spawnSync("python3", ["-B", CHECKER, a], { encoding: "utf8", env });
+    assert(own.status === 0 && /VERDICT=PASS/.test(own.stdout), `own skill: exit ${own.status}\n${own.stdout.slice(-600)}`);
+    const pk = makeSkill("pkg-own", "pkg-count", SKILL("pkg-count", { step: step.replace(/own-count/g, "pkg-count") }));
+    const r = spawnSync("python3", ["-B", CHECKER, pk], { encoding: "utf8", env });
+    assert(r.status !== 0 && fails(r.stdout).some(l => l.includes("path not found: $MOLAGENT_SKILLS/own-runner/scripts/runner.py")),
+      `package skill: exit ${r.status}\n${r.stdout.slice(-600)}`);
+  });
 } finally {
   rmSync(tmp, { recursive: true, force: true });
 }

@@ -667,7 +667,7 @@ export async function run({ check, assert, PKG, MIRROR, loadConfig }) {
       }
       assert(!miss.length, `not among the first 3: ${miss.join(" | ")}`);
       const g = SM.search(idx, { program: "gaussian" }), ff = SM.search(idx, { field: "force-fields" }), none = SM.search(idx, {}), tdd = SM.search(idx, { query: "td-dft", program: "Gaussian" });
-      assert(g.total === 18 && g.results.length === 10 && g.results.every(e => e.pack === "gaussian") && ff.total === 3 && none.total === 0 && none.programs.length === 6,
+      assert(g.total === 18 && g.results.length === 10 && g.results.every(e => e.pack === "gaussian") && ff.total === 3 && none.total === 0 && none.programs.length === 7,
              `program ${g.total}/${g.results.length}, field ${ff.total}, nothing asked ${none.total}, programs ${none.programs.length}`);
       assert(tdd.results[0]?.name.startsWith("gaussian-tddft"), `td-dft: ${tdd.results.map(e => e.name)}`);
       const printed = SM.search(idx, { program: "quantum-chemistry / gaussian (18)" });

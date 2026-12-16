@@ -80,9 +80,9 @@ export default function molagentExtension(pi: ExtensionAPI) {
   const agentDir = getAgentDir();
   // an own version of a shipped skill counts only when this pi loads it: check it with this pi's frontmatter parser
   setFrontmatterParser(parseFrontmatter);
-  // every skill of the package, for the failure note's match
+  // every skill of the package and of the user's own, for the failure note's match
   let skillNames: string[] = [];
-  try { skillNames = listSkills(pkgRoot).map(s => s.name); } catch { /* reported at session start */ }
+  try { skillNames = listSkills(pkgRoot, agentDir).map(s => s.name); } catch { /* reported at session start */ }
   // the groups of the skill map come in the order of catalog.json's fields
   const fieldOrder = readFieldOrder(pkgRoot);
   // updates.ts: its session_start runs before this file's
@@ -164,7 +164,7 @@ export default function molagentExtension(pi: ExtensionAPI) {
     skillDirs = new Map();
     try {
       const r = ensureView(agentDir, pkgRoot);
-      skillNames = listSkills(pkgRoot).map(s => s.name);
+      skillNames = listSkills(pkgRoot, agentDir).map(s => s.name);
       if (r.view && r.built) {
         process.env.MOLAGENT_SKILLS = r.view;
         skillsView = r.view;

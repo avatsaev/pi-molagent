@@ -315,6 +315,26 @@ export async function run({ check, assert, PKG, MIRROR, renderDoctorReport = nul
     return "clean with runs.md only; sweep closed 1 and left runs.md as it was; a broken line STALE; moved byte for byte";
   });
 
+  // ─── A275: a skill of the user's own, in no pack ───────────────────────────
+  {
+    const c = mk("a275", "rpc", ["Yes", ""]);
+    const g = join(c.a, "skills", "gamma");
+    write(join(g, "SKILL.md"), "---\nname: gamma\ndescription: A test skill of the user's own. Use when testing.\n---\n\n# gamma\n");
+    write(join(g, "scripts", "run.sh"), "#!/bin/bash\necho STATE=DONE\n", 0o755);
+    process.env.MOLAGENT_SKILLS = SV.ensureView(c.a, P).view;
+    await c.pi.emit("session_start", {}, c.x);
+    await bash(c.pi, c.x, `bash ${join(g, "scripts", "run.sh")}`, "STATE=DONE"); await c.h.idle();
+    await settle(c.pi, c.x); await c.h.idle();
+    delete process.env.MOLAGENT_SKILLS;
+    cases.a275 = c;
+  }
+  check("A275", "a skill of the user's own (<agent folder>/skills/<name>, in no pack) is counted like a shipped one: its run gives a line, and the question is asked after its work", () => {
+    const c = cases.a275, l = runsOf(c.a, "gamma");
+    assert(l.length === 1 && LINE.test(l[0]) && l[0].endsWith(" | ok | exit 0 | run.sh"), `runs of gamma: ${l.join(" / ") || "none"}`);
+    assert(c.x.dialogs.length === 2 && /gamma/.test(c.x.dialogs[0].t) && existsSync(join(log(c.a), "gamma", "worked.md")), `dialogs ${c.x.dialogs.length}: ${c.x.dialogs.map(d => d.t).join(" | ")}`);
+    return `1 line "${l[0].slice(l[0].indexOf("|") - 1)}", the question asked, Yes kept in worked.md`;
+  });
+
   rmSync(T, { recursive: true, force: true });
   for (const [k, v] of Object.entries(saved)) if (v === undefined) delete process.env[k]; else process.env[k] = v;
 }

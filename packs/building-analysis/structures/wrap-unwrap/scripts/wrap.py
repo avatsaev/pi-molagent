@@ -8,6 +8,23 @@ import argparse, os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from pbc_core import wrap_atoms, real_coords  # noqa: E402
 import pbc_io  # noqa: E402
+import pbc_traj  # noqa: E402
+
+
+def trajectory(args):
+    """A trajectory: each frame folded into its box, into args.output (a dump for a dump, else extended xyz)."""
+    cli_lo, cli_hi = pbc_io.parse_box(args)
+    out = pbc_traj.Writer(args.output, pbc_io.molio.for_read(args.input), unwrapped=False)
+    try:
+        for s in pbc_traj.frames_with_box(args.input, (cli_lo, cli_hi) if cli_lo is not None else None):
+            out.write(s, pbc_traj.wrapped(s))
+    except ValueError as e:
+        out.close()
+        print(f"ERROR: frame {out.frames + 1}: {e}")
+        return 1
+    out.close()
+    print(f"WRAP done: {args.input} -> {args.output} (trajectory, {out.frames} frames)")
+    return 0
 
 
 def main():
@@ -18,6 +35,8 @@ def main():
     ap.add_argument("--box-lo")
     ap.add_argument("--box-hi")
     args = ap.parse_args()
+    if pbc_traj.is_trajectory(args.input):
+        sys.exit(trajectory(args))
 
     fmt = pbc_io.detect_format(args.input)
     cli_lo, cli_hi = pbc_io.parse_box(args)

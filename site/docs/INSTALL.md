@@ -213,7 +213,7 @@ it; each install step needs your own yes.
 | Gaussian 16 | `tools/gaussian.md` | `binaries.gaussian`, `binaries.gaussian_module`, `binaries.gaussian_root` |
 | RDKit, Open Babel | `tools/rdkit.md`, `tools/openbabel.md` | `ligpargen.conda_env`, `ligpargen.conda_profile` |
 | conda | `tools/conda.md` | `ligpargen.conda_profile` |
-| Python, NumPy, pandas, Matplotlib | `tools/python.md`, `tools/numpy.md`, `tools/pandas.md`, `tools/matplotlib.md` | `binaries.python` |
+| Python, NumPy, pandas, Matplotlib, MDAnalysis | `tools/python.md`, `tools/numpy.md`, `tools/pandas.md`, `tools/matplotlib.md`, `tools/mdanalysis.md` | `binaries.python` |
 | git | `tools/git.md` | none |
 
 `forcefield-opls` runs LigParGen in a batch job, inside the Apptainer container of `ligpargen.container`, with BOSS
