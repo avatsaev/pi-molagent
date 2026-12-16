@@ -1,8 +1,7 @@
 /**
  * molagent — commands.ts
  *
- * Registers three /molagent:* slash commands (/molagent:onboarding is in onboarding.ts, /molagent:init in
- * init.ts):
+ * Registers three /molagent:* slash commands (/molagent:init is in init.ts):
  *
  *   /molagent:doctor   — environment status table
  *   /molagent:config   — show / open effective config
@@ -26,8 +25,6 @@ import { keyHelp, neededBy } from "../lib/status.mjs";
 import { checkUserTools, userPacks } from "../lib/tools.mjs";
 import { isAvoided } from "../lib/partitions.mjs";
 import { updateNotes } from "../lib/updates.mjs";
-import type { ProfileState } from "./onboarding.js";
-import { workLabels } from "./onboarding.js";
 
 /** The folder of a skill of the package (listSkills), or null. */
 function skillFolder(pkgRoot: string, skill: string): string | null {
@@ -43,7 +40,7 @@ function skillFolder(pkgRoot: string, skill: string): string | null {
 
 /**
  * The site's config keys, each with a way to FIND its value. The programs' keys are not here: each program
- * names its own in tools/<id>.md, and the checklist lists those of the programs a loaded skill waits for
+ * names its own in tools/<id>.md, and the checklist lists those of the programs a skill waits for
  * (programEntries).
  *
  * A checklist entry that only says "missing" leaves the user searching. Every
@@ -70,18 +67,14 @@ const REQUIRED_KEYS: KeySpec[] = [
     how: "your site's command that shows the account's limits and use ({account} and {user} stand for the account and your user name). **Set it to null** if the site has no such command" },
 ];
 
-/** The skills that load: every one when loaded is null. */
-const isLoadedIn = (loaded: string[] | null) => (name: string) => loaded === null || loaded.includes(name);
-
 /**
- * The programs a loaded skill waits for (missing or broken), each with the skills that wait for it and its
+ * The programs a skill waits for (missing or broken), each with the skills that wait for it and its
  * config keys that the user's files do not set: one checklist entry each.
  */
-export function programEntries(probe: EnvironmentProbe, userCfg: Record<string, any>, loaded: string[] | null) {
-  const on = isLoadedIn(loaded);
+export function programEntries(probe: EnvironmentProbe, userCfg: Record<string, any>) {
   const out: Array<{ tool: EnvironmentProbe["tools"][number]; skills: string[]; unset: string[]; keys: string[] }> = [];
   for (const t of probe.tools ?? []) {
-    const skills = probe.skills.filter(s => (on(s.skill) || s.user_pack || s.field === null) && s.missing.includes(t.id)).map(s => s.skill);
+    const skills = probe.skills.filter(s => s.missing.includes(t.id)).map(s => s.skill);
     if (!skills.length) continue;
     const keys = toolKeys(t);
     out.push({ tool: t, skills, keys, unset: keys.filter(k => !isConfigured(userCfg, k)) });
@@ -89,13 +82,12 @@ export function programEntries(probe: EnvironmentProbe, userCfg: Record<string, 
   return out;
 }
 
-/** The programs only one mode of a loaded skill needs (metadata optional) that are missing or broken here. */
-export function optionalEntries(probe: EnvironmentProbe, loaded: string[] | null) {
-  const on = isLoadedIn(loaded);
+/** The programs only one mode of a skill needs (metadata optional) that are missing or broken here. */
+export function optionalEntries(probe: EnvironmentProbe) {
   const out: Array<{ tool: EnvironmentProbe["tools"][number]; skills: string[] }> = [];
   for (const t of probe.tools ?? []) {
     if (t.state !== "missing" && t.state !== "broken") continue;
-    const skills = probe.skills.filter(s => (on(s.skill) || s.user_pack || s.field === null) && (s.optional ?? []).includes(t.id) && !(s.requires ?? []).includes(t.id)).map(s => s.skill);
+    const skills = probe.skills.filter(s => (s.optional ?? []).includes(t.id) && !(s.requires ?? []).includes(t.id)).map(s => s.skill);
     if (skills.length) out.push({ tool: t, skills });
   }
   return out;
@@ -118,15 +110,13 @@ export function renderDoctorReport(
   pkgRoot: string,
   userCfg: Record<string, any>,
   agentDir: string,
-  work: { profile: ProfileState; loaded: string[] | null; notLoaded: string[] } | null = null,
   src: ConfigSources | null = null,
 ): string {
   const lines: string[] = [];
   loadKeyHelp(pkgRoot, agentDir);
-  const loaded     = work?.loaded ?? null;
   const applicable = REQUIRED_KEYS.filter(k => !k.when || k.when(cfg));
   const missing    = applicable.filter(k => !isConfigured(userCfg, k.key));
-  const programs   = programEntries(probe, userCfg, loaded);
+  const programs   = programEntries(probe, userCfg);
   const notReady   = probe.skills.filter(s => s.status !== "ready");
   const tools      = new Map((probe.tools ?? []).map(t => [t.id, t]));
 
@@ -231,16 +221,15 @@ export function renderDoctorReport(
   if (notReady.length > 0) {
     lines.push("## Skills waiting");
     lines.push("");
-    const on = isLoadedIn(loaded);
     for (const s of notReady) {
       const what = s.missing.map(id => `${id} (${tools.get(id)?.state ?? `no tools file for ${id}`})`).join(", ");
-      lines.push(`- \`${s.skill}\`${on(s.skill) || s.user_pack || s.field === null ? "" : " (outside your profile)"} — waits for ${what}`);
+      lines.push(`- \`${s.skill}\` — waits for ${what}`);
     }
     lines.push("");
   }
 
-  // the programs only one mode of a loaded skill needs (metadata optional), missing or broken here: never blocking
-  const optional = optionalEntries(probe, loaded);
+  // the programs only one mode of a skill needs (metadata optional), missing or broken here: never blocking
+  const optional = optionalEntries(probe);
   if (optional.length > 0) {
     lines.push("## Optional programs not found");
     lines.push("");
@@ -306,26 +295,6 @@ export function renderDoctorReport(
     lines.push("");
   }
 
-  // The work profile (/molagent:onboarding) and the fields the skill map names
-  if (work) {
-    const p = work.profile;
-    lines.push("## Work profile");
-    lines.push("");
-    if (!p.profile) {
-      lines.push(`No work profile in \`${p.file}\`: the skill map names every skill. Run \`/molagent:onboarding\` to choose the skills for your work.`);
-    } else {
-      const labels = p.catalog ? workLabels(p.profile.work, p.profile.other, p.catalog) : p.profile.work;
-      lines.push(`**Work:** ${labels.join(", ") || "none chosen"}${p.profile.date ? ` (chosen ${p.profile.date})` : ""} — from \`${p.file}\``);
-    }
-    for (const w of p.warnings) lines.push(`- ${w}`);
-    const n = work.loaded ? `${work.loaded.length} of ${probe.skills.length} skills` : `every skill (${probe.skills.length})`;
-    lines.push(`**Fields in the skill map:** ${p.all ? "every field" : p.fields.join(", ")} — ${n}`);
-    if (work.notLoaded.length) lines.push(`**Outside your profile:** ${work.notLoaded.join(", ")} — loaded, not named in the skill map: the model finds one of their skills when a request needs it; \`/molagent:onboarding\` adds them to the map`);
-    const share = p.sharing && typeof p.sharing.profile === "boolean" ? (p.sharing.profile ? "yes" : "no") : "no (not asked yet)";
-    lines.push(`**Share the answers with the MolAgent team:** ${share}`);
-    lines.push("");
-  }
-
   // Programs: every tools/<id>.md with its state here
   lines.push("## Programs");
   lines.push("found = seen here and usable · configured = set in molagent.json, checked only inside a job · " +
@@ -333,13 +302,11 @@ export function renderDoctorReport(
   lines.push("");
   lines.push("| Program | State | Path or module | Version | Source | Needed by |");
   lines.push("|---------|-------|----------------|---------|--------|-----------|");
-  const on = isLoadedIn(loaded);
   const needs = neededBy(probe.skills.map(s => ({ name: s.skill, requires: s.requires ?? [], optional: s.optional ?? [] })) as any, probe.tools ?? []);
-  const mine = new Set(probe.skills.filter(s => s.user_pack || s.field === null).map(s => s.skill));
   for (const t of probe.tools ?? []) {
     const mark  = t.state === "found" ? "✅" : t.state === "missing" || t.state === "broken" ? "❌" : "·";
     const where = t.path ? `\`${t.path}\`` : t.module ? `module \`${t.module}\`` : "—";
-    const need  = (needs[t.id] ?? []).map(n => `${n.skill}${n.via ? ` (via ${n.via})` : ""}${(n as any).optional ? " (optional)" : ""}${on(n.skill) || mine.has(n.skill) ? "" : " (outside your profile)"}`);
+    const need  = (needs[t.id] ?? []).map(n => `${n.skill}${n.via ? ` (via ${n.via})` : ""}${(n as any).optional ? " (optional)" : ""}`);
     lines.push(`| \`${t.id}\` ${t.name} | ${mark} ${t.state}${t.note ? ` — ${t.note}` : ""} | ${where} | ${t.version ?? "—"} | ${t.source ?? "—"} | ${need.join(", ") || "—"} |`);
   }
   lines.push("");
@@ -554,7 +521,6 @@ export function registerCommands(
       const { cfg, probe, sourceFile } = state;
       const st = state as any;
       const report = renderDoctorReport(cfg, probe, sourceFile, pkgRoot, st.userConfig ?? {}, agentDir,
-                                        st.profile ? { profile: st.profile, loaded: st.loaded ?? null, notLoaded: st.notLoaded ?? [] } : null,
                                         st.sources ? { files: st.files ?? [], sources: st.sources } : null);
       // Send as a user-visible message so the LLM can also see it
       pi.sendMessage(
@@ -597,7 +563,7 @@ export function registerCommands(
         return;
       }
       loadKeyHelp(pkgRoot, agentDir);
-      const programKeys = programEntries(state.probe, state.userConfig ?? {}, state.loaded ?? null).flatMap(p => p.keys);
+      const programKeys = programEntries(state.probe, state.userConfig ?? {}).flatMap(p => p.keys);
       const lines = renderValueSources(state.cfg, { files: state.files ?? [], sources: state.sources },
                                        [...REQUIRED_KEYS.filter(k => !k.when || k.when(state.cfg)).map(k => k.key), ...programKeys]);
       pi.sendMessage(

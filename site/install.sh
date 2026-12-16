@@ -17,11 +17,10 @@
 #
 # Safe to re-run: every step is idempotent. No sudo. No PATH edits.
 #
-# NOTE on the pi-molagent repo: it is currently a private GitHub repository.
-# This script tries HTTPS first and falls back to SSH if HTTPS clone fails
-# (typical reason: no GitHub HTTPS token / credential helper). The SSH
-# fallback requires a GitHub SSH key on this machine
-# (verify with `ssh -T git@github.com`).
+# NOTE on the pi-molagent repo: it is a public GitHub repository.
+# This script tries HTTPS first and falls back to SSH if the HTTPS clone
+# fails (for example behind a proxy). The SSH fallback requires a GitHub SSH
+# key on this machine (verify with `ssh -T git@github.com`).
 #
 # Customisation via environment variables:
 #   MOLAGENT_REF=main                # git ref / tag / commit for pi-molagent
@@ -242,15 +241,12 @@ cat <<EOF
 ${C_GREEN}${C_BOLD}✓ pi-molagent installation complete.${C_RESET}
 
 Next steps, inside pi:
-  1. ${C_BOLD}Choose your kind of work${C_RESET}
+  1. ${C_BOLD}Set up this machine${C_RESET}
        pi
-       > /molagent:onboarding        # only the skills of your work load
-
-  2. ${C_BOLD}Set up this machine${C_RESET}
        > /molagent:init              # writes molagent.json after your yes
        > /molagent:doctor            # what is set, what is missing
 
-  3. ${C_BOLD}Documentation${C_RESET}
+  2. ${C_BOLD}Documentation${C_RESET}
        https://molagent.avatsaev.com/docs.html
        https://github.com/avatsaev/pi-molagent
 

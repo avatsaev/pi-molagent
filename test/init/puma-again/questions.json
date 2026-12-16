@@ -36,7 +36,7 @@
  {
   "id": "program:rdkit",
   "method": "select",
-  "title": "molagent did not find RDKit here, and forcefield-opls needs it. Where do your jobs get it?",
+  "title": "molagent did not find RDKit here, and forcefield-opls, gaussian-structure-check (optional: only some of its modes) need it. Where do your jobs get it?",
   "options": [
    "Type the paths",
    "Not installed here",

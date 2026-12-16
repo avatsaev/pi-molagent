@@ -13,7 +13,7 @@ Every file found is read, and the values merge from the lowest layer to the high
 | Layer | File | Written by |
 |-------|------|------------|
 | 1. package | the defaults in `extension/config.ts` | the package |
-| 2. user (your file) | `$MOLAGENT_CONFIG` when it is set, else `<agent folder>/molagent.json` | `/molagent:init`, `/molagent:onboarding`, `molagent_config_write`, "Stop asking" of the question after a skill's work, you |
+| 2. user (your file) | `$MOLAGENT_CONFIG` when it is set, else `<agent folder>/molagent.json` | `/molagent:init`, `molagent_config_write`, "Stop asking" of the question after a skill's work, you |
 | 3. project | in the folder pi starts in: `.pi/molagent.json`, then `molagent.json`, then `.molagent.json` | `/molagent:init --project`, you |
 
 - Objects merge key by key; a higher layer's value wins.
@@ -30,7 +30,7 @@ account or partition.
 
 ### Keys read from your file only
 
-`profile`, `sharing` and `feedback` are read from your file only. In a project file they are ignored, with a warning.
+`sharing`, `feedback` and `rules` are read from your file only. In a project file they are ignored, with a warning.
 
 ### `$MOLAGENT_CONFIG`
 
@@ -77,22 +77,13 @@ The new value is used after `/reload`.
 
 ## Schema
 
-### `profile`
+### Retired keys
 
-Which skills the skill map names, from `/molagent:onboarding`. Every skill is loaded whatever it says. Your file only.
-
-| Key | Value |
-|-----|-------|
-| `work` | the ids of the work choices in `catalog.json`: `molecular-dynamics`, `quantum-chemistry`, `coarse-grained`, `ml-potentials`, `other`, `everything` |
-| `other` | the words typed for `other` |
-| `date` | the day of the answers, YYYY-MM-DD |
-
-No `profile`, or `everything`: the map names every skill. Otherwise it names the fields Core and "Building and
-analysing structures", and the fields of each choice (`catalog.json`).
-
-```jsonc
-{ "profile": { "work": ["molecular-dynamics"] } }
-```
+`profile` (an earlier version's saved choice of kinds of work) and `sharing.profile`, `sharing.skills` and
+`sharing.records` are ignored when a file holds them, with no warning. Which skills are loaded is chosen by skill
+category: in Pi Studio's Settings → Skills, or with Pi's own skill filters in plain Pi (`skills` of the package's
+entry in `settings.json`, such as `"!packs/quantum-chemistry/**"`). The categories are in `catalog.json`; `package.json`
+names that file in its `piStudio.skillCategories` key, which only Pi Studio reads.
 
 ### `skill_map`
 
@@ -100,12 +91,12 @@ The skill map: what each chat starts with in place of pi's list of every skill.
 
 | Key | Default | Meaning |
 |-----|---------|---------|
-| `on` | `true` | `true`: the map, and the tool `molagent_skills` for the skills it does not name. `false`: pi's own list: every skill that is on with its full description, also the ones your profile leaves out and the shipped text of a skill you made your own |
+| `on` | `true` | `true`: the map, and the tool `molagent_skills` for the skills it does not name. `false`: pi's own list: every skill that is on with its full description, and the shipped text of a skill you made your own |
 | `budget` | `8000` | the most characters the map takes (4 characters are about 1 token); at least 1000 |
 
-The map names each skill of your profile with one line, by field and program. With more skills than the budget holds, the
-lines get shorter, then only names are given, then only programs with their number of skills. A program of a kind of
-work your profile leaves out is always a number. A skill you switched off in pi's settings is in neither.
+The map names each skill pi loaded with one line, by field and program. With more skills than the budget holds, the
+lines get shorter, then only names are given, then only programs with their number of skills. A skill that is switched off (its category, or pi's settings) is not named, and the session's
+readiness lines do not name it either.
 
 ### `sharing`
 
@@ -113,9 +104,7 @@ Your file only. All `false` by default.
 
 | Key | Meaning |
 |-----|---------|
-| `profile` | the onboarding answers may be shared with the MolAgent team (nothing is sent yet) |
 | `feedback` | `skill-feedback export` also writes the `worked.md` lines (the times a skill did what you needed) and the `runs.md` lines (each run of a skill, ok or failed) |
-| `skills`, `records` | kept by `/molagent:onboarding`; nothing reads them yet |
 
 ### `rules`
 
@@ -268,7 +257,6 @@ The schema accepts `skills.solvent_pack` (`default_min_dist` 2.0, `default_dispe
 
 ```jsonc
 {
-  "profile": { "work": ["molecular-dynamics"] },
   "binaries": { "lammps_module": "<lammps module>", "vmd": "/path/to/vmd" },
   "ligpargen": { "container": "/path/to/boss.sif", "boss_dir": "/path/to/boss",
                  "src_dir": "/path/to/ligpargen", "conda_python": "/path/to/envs/ligpargen/bin/python" },

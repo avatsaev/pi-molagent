@@ -6,8 +6,8 @@ Gaussian DFT / TDDFT calculation as **file-building** and **file-parsing**
 tools — they do **not** execute Gaussian themselves. The user runs `g16`
 separately, as a batch job. The pack's entry skill, `gaussian`, says which
 skill does what, whether Gaussian is set up, and what no skill covers (an input
-by hand, a failed job and its restart). The skill map names the pack with the work choice "Quantum
-chemistry" (`/molagent:onboarding`), or with no work profile.
+by hand, a failed job and its restart). The pack belongs to the category "Quantum chemistry and DFT", on by default; when the category is off, the skill map
+names none of these skills.
 
 > The Gaussian skills share their building blocks with the rest of the package.
 > Structure files are read and written by structure-convert's `molio`, Gaussian

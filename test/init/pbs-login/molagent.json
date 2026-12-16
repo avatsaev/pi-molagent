@@ -1,0 +1,17 @@
+{
+  "profile": {
+    "work": [
+      "quantum-chemistry"
+    ],
+    "date": "2026-12-01"
+  },
+  "sharing": {
+    "profile": false,
+    "feedback": false,
+    "skills": false,
+    "records": false
+  },
+  "binaries": {
+    "apptainer": "/usr/bin/singularity"
+  }
+}

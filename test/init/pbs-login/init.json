@@ -2,10 +2,26 @@
  "init": 1,
  "files": {
   "<T>/agent/molagent.json": {
-   "keys": {},
+   "keys": {
+    "binaries.apptainer": {
+     "value": "/usr/bin/singularity",
+     "source": {
+      "kind": "replay",
+      "folder": "<PKG>/test/probe/fixtures/pbs-login/record",
+      "facts": [
+       "containers.found: singularity /usr/bin/singularity"
+      ]
+     },
+     "date": "<date>"
+    }
+   },
    "answers": {
     "evidence": {
      "answer": "site",
+     "date": "<date>"
+    },
+    "programs_now": {
+     "answer": "Later",
      "date": "<date>"
     }
    },

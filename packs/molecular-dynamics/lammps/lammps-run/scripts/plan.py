@@ -422,6 +422,14 @@ def main():
                 f"timestep: the settings file says {ts} fs, the deck uses {args.timestep} fs "
                 f"(--timestep). Re-run plan with --timestep {ts} to use the file's.")
 
+    # SHAKE is never added: a timestep of 2 fs or more without it gets a suggestion, the run goes on.
+    fixes = (override or {}).get("fixes", [])
+    if not is_structure and args.mode in ("nvt", "npt") and args.timestep >= 2.0 and \
+            not any(w in ("shake", "rattle") for f in fixes for w in f.split()[3:4]):
+        alerts.append(
+            f"timestep {args.timestep} fs without SHAKE: bonds to H vibrate in about 10 fs, so 2 fs or more "
+            f"usually needs them held fixed. Add a fix shake line to the settings file, or use --timestep 1.")
+
     plan["alerts"] = alerts
 
     (work / "in.lammps").write_text(text)

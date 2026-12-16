@@ -186,19 +186,15 @@ function siteBlock(cfg: MolagentConfig, userCfg: Record<string, any>, src: Confi
   return out;
 }
 
-/** The skills the work profile loads (null: every skill), and the kinds of work it leaves out. */
 /** newer: the skills pi uses the user's own version of while the package's changed since (lib/updates.mjs newerShipped). */
 /** map: the skill map's lines (lib/skill_map.mjs renderMap), in place of the names of the ready skills. */
-export interface Loading { loaded: string[] | null; notLoaded: string[]; newer?: { name: string; dir: string }[]; map?: string[] | null }
+export interface Loading { newer?: { name: string; dir: string }[]; map?: string[] | null }
 
-/** Part C — readiness, naming the exact key that blocks each skill. Only the skills that load. */
+/** Part C — readiness, naming the exact key that blocks each skill. */
 function skillBlock(probe: EnvironmentProbe | null, skillsView: string | null, pkgRoot: string, loading: Loading | null): string[] {
   if (!probe) return ["SKILLS  environment not probed — run /molagent:doctor"];
-  const loaded  = loading?.loaded ? new Set(loading.loaded) : null;
-  // a skill of the user's own packs, or in no pack, loads in every work profile
-  const skills  = loaded ? probe.skills.filter(s => loaded.has(s.skill) || s.user_pack || s.field === null) : probe.skills;
-  const ready   = skills.filter(s => s.status === "ready").map(s => s.skill);
-  const blocked = skills.filter(s => s.status !== "ready");
+  const ready   = probe.skills.filter(s => s.status === "ready").map(s => s.skill);
+  const blocked = probe.skills.filter(s => s.status !== "ready");
 
   const out = loading?.map ? [...loading.map] : [`SKILLS ready (${ready.length}): ${ready.join(", ") || "none"}`];
 
@@ -219,9 +215,6 @@ function skillBlock(probe: EnvironmentProbe | null, skillsView: string | null, p
     }
   }
 
-  if (loading?.notLoaded.length && !loading.map) {
-    out.push(`  outside the user's work profile: the skills for ${loading.notLoaded.join(", ")} — /molagent:onboarding adds them.`);
-  }
   if (blocked.length) {
     out.push("  NOT ready — do not invoke these; report the missing key and ask the user; a value the user gives is set only with the tool molagent_config_write, after the user's yes in its dialog:");
     // each program it waits for with its config key (tools/<id>.md), so the key the header asks for is there to report
@@ -252,8 +245,8 @@ function skillBlock(probe: EnvironmentProbe | null, skillsView: string | null, p
  * $PI_STUDIO_PYTHON, else python3; tools/python.md), so a model never probes interpreters or installs one itself.
  * Rendered only when plot-standards loads.
  */
-function plotsBlock(probe: EnvironmentProbe | null, loading: Loading | null): string[] {
-  if (!probe?.skills.some(s => s.skill === "plot-standards") || (loading?.loaded && !loading.loaded.includes("plot-standards"))) return [];
+function plotsBlock(probe: EnvironmentProbe | null): string[] {
+  if (!probe?.skills.some(s => s.skill === "plot-standards")) return [];
   const tool = new Map(probe.tools.map(t => [t.id, t] as [string, any]));
   const py = tool.get("python");
   const from = py?.source === "PI_STUDIO_PYTHON" ? "the Pi-Studio daemon's managed Python" : py?.source;
@@ -306,12 +299,11 @@ export function buildContextBlock(
 
   lines.push("");
   lines.push(...skillBlock(probe, skillsView, pkgRoot, loading));
-  const plots = plotsBlock(probe, loading);
+  const plots = plotsBlock(probe);
   if (plots.length) lines.push("", ...plots);
 
   // The entry skills of the programs (they name the skills of their pack and hold the program's knowledge), when loaded and ready.
-  const entry = ["lammps", "gaussian"].filter(n => probe?.skills.some(s => s.skill === n && s.status === "ready") &&
-                                                  (!loading?.loaded || loading.loaded.includes(n)));
+  const entry = ["lammps", "gaussian"].filter(n => probe?.skills.some(s => s.skill === n && s.status === "ready"));
   lines.push("");
   lines.push(...[
     "ENFORCED IN CODE, not advised — blocked: an edit or write inside the package folder (make the skill your own first).",

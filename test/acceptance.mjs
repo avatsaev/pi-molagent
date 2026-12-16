@@ -1693,118 +1693,99 @@ function lstatOk(p) { try { lstatSync(p); return true; } catch { return false; }
 try { await (await import("./updates/p6.mjs")).run({ check, assert, PKG, renderDoctorReport }); } catch (e) { check("A120-A137", "the update tests ran", () => { throw e; }); }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// A55-A60 — onboarding: catalog.json, the profile, loading by profile (extension/onboarding.ts)
+// A55-A58 — catalog.json (version 2); no onboarding command; a saved profile is ignored
 // ─────────────────────────────────────────────────────────────────────────────
-const ONB = await import(join(MIRROR, "onboarding.mts"));
+const { readFieldOrder } = await import(join(MIRROR, "catalog.mts"));
 const { scanSkills: scanAll } = await import(pathToFileURL(join(PKG, "lib", "skills_view.mjs")).href);
 const ALL = scanAll(PKG).skills;
-const namesOf = list => list.map(s => s.name).sort().join(",");
-const fieldNames = (...fields) => ALL.filter(s => fields.includes(s.field)).map(s => s.name).sort().join(",");
 
-check("A55", "catalog.json names every pack folder as a field, its choices in order, and ships with the package", () => {
-  const c = ONB.readCatalog(PKG);
-  const folders = readdirSync(join(PKG, "packs"), { withFileTypes: true }).filter(e => e.isDirectory()).map(e => `packs/${e.name}`);
-  for (const f of folders) assert(c.fields.some(x => x.folder === f), `${f} is not a field of catalog.json`);
-  assert(c.fields.filter(f => f.always).map(f => f.id).join(",") === "core,building-analysis", "the always fields are not core and building-analysis");
-  assert(c.choices.map(x => x.id).join(",") === "molecular-dynamics,quantum-chemistry,coarse-grained,ml-potentials,other,everything",
-         `choices: ${c.choices.map(x => x.id)}`);
-  const ch = Object.fromEntries(c.choices.map(x => [x.id, x]));
-  assert(ch["molecular-dynamics"].fields.join(",") === "molecular-dynamics,force-fields" && ch["quantum-chemistry"].fields.join(",") === "quantum-chemistry",
-         "the fields of molecular-dynamics or quantum-chemistry are wrong");
-  assert(ch.other.input === true && ch.other.fields.length === 0 && ch.everything.all === true, "other or everything is wrong");
-  assert(ch.everything.label === "Everything" && ch.everything.description === "skip the choice: the skill map names every skill" &&
-         ch["quantum-chemistry"].description === "Gaussian inputs and results (optimizations, frequencies, scans, excited states, energies)",
-         "the texts of everything or quantum-chemistry differ from the agreed ones");
+check("A55", "catalog.json (version 2) is the contract package.json's piStudio key names: every pack folder is a field, each category lists folders of fields, a folder is in at most one category, one category is always on, and the ids, labels, folders and setup text obey the contract's rules", () => {
   const pj = JSON.parse(readFileSync(join(PKG, "package.json"), "utf8"));
-  assert(pj.files.includes("catalog.json"), "package.json files does not name catalog.json");
-  return `${c.fields.length} fields (${folders.length} with a folder), ${c.choices.length} choices; package.json files names it`;
+  const rel = pj.piStudio?.skillCategories;
+  assert(typeof rel === "string" && Object.keys(pj.piStudio).join() === "skillCategories", `package.json piStudio: ${JSON.stringify(pj.piStudio)}`);
+  assert(!rel.startsWith("/") && !rel.split("/").some(seg => seg === ".." || seg === "."), `piStudio.skillCategories is not a path inside the package: ${rel}`);
+  assert(pj.files.includes(rel), `package.json files does not name ${rel}`);
+  const text = readFileSync(join(PKG, rel), "utf8");
+  assert(Buffer.byteLength(text) <= 64 * 1024, "catalog.json is over 64 KiB");
+  const c = JSON.parse(text);
+  assert(c.catalog === 2, `catalog version ${c.catalog}`);
+  assert(!("choices" in c), "catalog.json still has choices");
+  const ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
+  assert(Array.isArray(c.fields) && c.fields.length >= 1 && c.fields.length <= 64, "fields: 1 to 64 entries");
+  const fieldIds = new Set(), SEGMENT = /^[A-Za-z0-9._-]+$/;
+  const plainFolder = f => typeof f === "string" && f.split("/").every(seg => SEGMENT.test(seg) && seg !== "." && seg !== "..");
+  for (const f of c.fields) {
+    assert(typeof f.id === "string" && ID.test(f.id) && !fieldIds.has(f.id), `field id ${JSON.stringify(f.id)}`);
+    fieldIds.add(f.id);
+    assert(plainFolder(f.folder), `field ${f.id}: folder ${JSON.stringify(f.folder)} is not a plain relative folder`);
+    assert(!("always" in f), `field ${f.id} still has "always"`);
+  }
+  const folders = c.fields.map(f => f.folder);
+  for (const a of folders) for (const b of folders) assert(a === b || !b.startsWith(a + "/"), `folder ${b} is nested in ${a}`);
+  assert(new Set(folders).size === folders.length, "two fields share a folder");
+  const onDisk = readdirSync(join(PKG, "packs"), { withFileTypes: true }).filter(e => e.isDirectory()).map(e => `packs/${e.name}`);
+  for (const f of onDisk) assert(folders.includes(f), `${f} is not a field of catalog.json`);
+  assert(Array.isArray(c.categories) && c.categories.length >= 1 && c.categories.length <= 32, "categories: 1 to 32 entries");
+  const catIds = new Set(), seen = new Map();
+  for (const k of c.categories) {
+    assert(typeof k.id === "string" && ID.test(k.id) && !catIds.has(k.id), `category id ${JSON.stringify(k.id)} is not valid or not unique`);
+    catIds.add(k.id);
+    assert(typeof k.label === "string" && k.label.trim().length >= 1 && k.label.trim().length <= 80, `category ${k.id}: label length`);
+    for (const key of ["always", "default"]) assert(k[key] === undefined || typeof k[key] === "boolean", `category ${k.id}: ${key} is not a boolean`);
+    assert(!("fields" in k), `category ${k.id} still lists fields`);
+    assert(Array.isArray(k.folders) && k.folders.length >= 1 && k.folders.length <= 16, `category ${k.id}: folders: 1 to 16 entries`);
+    for (const folder of k.folders) {
+      assert(plainFolder(folder), `category ${k.id}: folder ${JSON.stringify(folder)} is not a plain relative folder`);
+      assert(folders.includes(folder), `category ${k.id} names ${folder}, which is not the folder of a field`);
+      assert(!seen.has(folder), `folder ${folder} is in both ${seen.get(folder)} and ${k.id}`);
+      seen.set(folder, k.id);
+    }
+  }
+  assert(seen.size <= 64, "categories: over 64 folders");
+  assert(c.categories.filter(k => k.always === true).length === 1, "not exactly one always category");
+  assert(c.setup === undefined || (typeof c.setup === "string" && c.setup.trim().length >= 1 && c.setup.trim().length <= 200), "setup length");
+  assert(c.categories.map(k => k.id).join() === "core,molecular-dynamics,quantum-chemistry,coarse-grained,ml-potentials,monte-carlo,kinetic-monte-carlo,qm-mm,cheminformatics",
+         `categories: ${c.categories.map(k => k.id)}`);
+  const by = Object.fromEntries(c.categories.map(k => [k.id, k]));
+  assert(by.core.always === true && by.core.folders.join() === "packs/core,packs/building-analysis" &&
+         by["molecular-dynamics"].folders.join() === "packs/molecular-dynamics,packs/force-fields" && by["quantum-chemistry"].folders.join() === "packs/quantum-chemistry",
+         "the folders of core, molecular-dynamics or quantum-chemistry are wrong");
+  assert(c.categories.filter(k => k.default === true).map(k => k.id).join() === "molecular-dynamics,quantum-chemistry", "the default categories are wrong");
+  assert(by["quantum-chemistry"].label === "Quantum chemistry and DFT" && by["ml-potentials"].label === "Machine-learned interatomic potentials (MLIPs)",
+         "a label differs from the agreed one");
+  assert(c.setup === "Run /molagent:init to configure scientific programs and cluster settings.", `setup: ${c.setup}`);
+  const order = readFieldOrder(PKG);
+  assert(order.join() === c.fields.map(f => f.folder.replace(/^packs\//, "")).join(), `field order: ${order}`);
+  return `${c.fields.length} fields (${onDisk.length} with a folder), ${c.categories.length} categories; piStudio.skillCategories names ${rel}; the skill map orders by field`;
 });
 
-{
-  const T = mkdtempSync(join(tmpdir(), "molagent-a56-"));
-  const prof = (tag, obj) => { const d = join(T, tag); mkdirSync(d); if (obj !== undefined) writeFileSync(join(d, "molagent.json"), typeof obj === "string" ? obj : JSON.stringify(obj)); return ONB.readProfile(d, PKG); };
-  const none = prof("none"), md = prof("md", { profile: { work: ["molecular-dynamics"] } });
-  const qc = prof("qc", { profile: { work: ["quantum-chemistry", "other"], other: "polymer crystals" } });
-  const ev = prof("ev", { profile: { work: ["molecular-dynamics", "everything"] } });
-  const unk = prof("unk", { profile: { work: ["molecular-dynamics", "astrology"] } });
-  const bad = prof("bad", { profile: { work: "molecular-dynamics" } });
-  const broken = prof("broken", "{ not json");
-  const cg = prof("cg", { profile: { work: ["coarse-grained"] } });
-  check("A56", "the profile loads the always fields and the chosen ones; none, everything, a broken file: every skill", () => {
-    const n = st => ONB.loadedSkills(ALL, st).length;
-    const inFields = (...f) => ALL.filter(s => f.includes(s.field)).length;
-    assert(none.all && n(none) === ALL.length && none.warnings.length === 0, `no profile: ${n(none)} skills, ${none.warnings}`);
-    assert(namesOf(ONB.loadedSkills(ALL, md)) === fieldNames("core", "building-analysis", "molecular-dynamics", "force-fields") && n(md) === inFields("core", "building-analysis", "molecular-dynamics", "force-fields"),
-           `molecular dynamics: ${n(md)}: ${namesOf(ONB.loadedSkills(ALL, md))}`);
-    assert(namesOf(ONB.loadedSkills(ALL, qc)) === fieldNames("core", "building-analysis", "quantum-chemistry") && n(qc) === inFields("core", "building-analysis", "quantum-chemistry") && qc.profile.other === "polymer crystals",
-           `quantum chemistry + other: ${n(qc)}`);
-    assert(ev.all && n(ev) === ALL.length, `everything: ${n(ev)}`);
-    assert(n(unk) === n(md) && unk.unknown.join() === "astrology" && unk.warnings.length === 1 && /"astrology", which catalog\.json does not know; ignored/.test(unk.warnings[0]),
-           `unknown id: ${n(unk)} ${unk.warnings}`);
-    assert(bad.all && bad.warnings.length === 1 && broken.all && broken.warnings.length === 1 && /not plain JSON/.test(broken.warnings[0]),
-           `malformed: ${bad.warnings} | ${broken.warnings}`);
-    assert(n(cg) === inFields("core", "building-analysis"), `coarse-grained (no folder yet): ${n(cg)}`);
-    assert(ONB.notLoadedKinds(ALL, md).join() === "Quantum chemistry (molecules and solids)" && ONB.notLoadedKinds(ALL, none).length === 0,
-           `not loaded: ${ONB.notLoadedKinds(ALL, md)}`);
-    return `none ${n(none)}, molecular dynamics ${n(md)}, quantum chemistry + other ${n(qc)}, everything ${n(ev)}, coarse-grained ${n(cg)}; ` +
-           `an unknown id ignored with 1 warning; a malformed profile or file: every skill, 1 warning`;
-  });
-  rmSync(T, { recursive: true, force: true });
-}
-
-check("A57", "onboarding sets profile and sharing and keeps every other byte of the file", () => {
-  const v = { profile: { work: ["molecular-dynamics"], date: "2000-01-01" }, sharing: { profile: false, feedback: false, skills: false, records: false } };
-  const hand = '{\n    "binaries": { "vmd": "/x/vmd" },   "runner":{"mode":"slurm"},\n    "list": [1,2, 3]\n}\n';
-  const out = ONB.setTopLevelKeys(hand, v);
-  assert(out.startsWith('{\n    "binaries": { "vmd": "/x/vmd" },   "runner":{"mode":"slurm"},\n    "list": [1,2, 3],\n    "profile": {\n        "work": ['), `added: ${out}`);
-  assert(JSON.stringify(JSON.parse(out)) === JSON.stringify({ ...JSON.parse(hand), ...v }) && out.endsWith("}\n"), "the result differs");
-  const again = ONB.setTopLevelKeys(out, { profile: { work: ["everything"] }, sharing: v.sharing });
-  assert(again.slice(0, again.indexOf('"profile"')) === out.slice(0, out.indexOf('"profile"')) && JSON.parse(again).profile.work[0] === "everything",
-         "a second run changed bytes before profile");
-  const one = ONB.setTopLevelKeys('{"a":1}', v);
-  assert(one === `{"a":1, "profile": ${JSON.stringify(v.profile)}, "sharing": ${JSON.stringify(v.sharing)}}`, `one line: ${one}`);
-  const dup = ONB.setTopLevelKeys('{"a":1,"a":2}', v);
-  assert(JSON.stringify(JSON.parse(dup)) === JSON.stringify({ a: 2, ...v }), `duplicate key: ${dup}`);
-  assert(ONB.setTopLevelKeys("{}", v) === JSON.stringify(v, null, 2) + "\n", "empty object");
-  return "hand-formatted file: only the two keys added, in its indentation; a second run replaces them in place; one-line, duplicate-key and empty files right";
-});
-
-// A stand-in pi for one command: dialogs answered from a list (undefined = Escape), messages and notes kept.
-async function onbRun(pkg, agentDir, answers, { hasUI = true, cwd = pkg, mode = "tui", then = null } = {}) {
+// A stand-in pi for the extension's commands: a session start, the skills the map names and the context block of one
+// request, then (when given) a step of the test; messages, notes and reloads kept.
+async function piRun(pkg, agentDir, { hasUI = true, cwd = pkg, mode = "tui", then = null } = {}) {
   const saved = Object.fromEntries(EXT_ENV.map(k => [k, process.env[k]]));
   process.env.PI_CODING_AGENT_DIR = agentDir;
-  const handlers = {}, commands = {}, messages = [], notes = [], dialogs = [];
+  const handlers = {}, commands = {}, messages = [], notes = [];
   const pi = new Proxy({ on(ev, fn) { (handlers[ev] ??= []).push(fn); }, registerCommand(n, o) { commands[n] = o; },
                          sendMessage(m) { messages.push(m); } }, { get: (t, k) => (k in t ? t[k] : () => {}) });
-  const ask = method => async (title, x) => { dialogs.push({ method, title, ...(method === "select" ? { options: x } : {}) }); return answers.shift(); };
   let reloads = 0;
   const ctx = { cwd, hasUI, mode, reload: async () => { reloads++; },
-                ui: new Proxy({ notify: (m, l) => notes.push(`${l}: ${m}`), select: ask("select"), input: ask("input"), confirm: async () => true },
+                ui: new Proxy({ notify: (m, l) => notes.push(`${l}: ${m}`), confirm: async () => true },
                               { get: (t, k) => (k in t ? t[k] : () => {}) }) };
   const emit = async (ev, event = {}) => { let r; for (const h of handlers[ev] ?? []) r = await h(event, ctx); return r; };
-  const out = [];
-  const w = process.stdout.write.bind(process.stdout);
   try {
     const mod = await import(pathToFileURL(join(pkg, "extension", "index.mts")).href);
     mod.default(pi);
     await emit("session_start", { type: "session_start" });
-    // the skills the map names at this start; after the command, the skills its profile lists at the next start
-    const SVX = await import(pathToFileURL(join(PKG, "lib", "skills_view.mjs")).href);
     const discovered = { skillPaths: await mapNames(emit, pkg) };
     const before = await emit("before_agent_start", { systemPrompt: "" });
-    if (answers !== null) {
-      process.stdout.write = s => { out.push(String(s)); return true; };
-      try { await commands["molagent:onboarding"].handler("", ctx); } finally { process.stdout.write = w; }
-    }
-    const after = { skillPaths: ONB.loadedSkills(SVX.scanSkills(pkg).skills, ONB.readProfile(agentDir, pkg)).map(x => x.name) };
     const extra = then ? await then(commands, ctx, emit) : null;
-    return { commands, messages, notes, dialogs, reloads, printed: out.join(""), discovered, after, context: before?.message?.content ?? "", extra };
+    return { commands, messages, notes, reloads, discovered, context: before?.message?.content ?? "", extra };
   } finally {
     for (const [k, v] of Object.entries(saved)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
   }
 }
 
-// /molagent:init through the extension's command (an onbRun then): the recorded machine of test/probe/fixtures/<probe>,
+// /molagent:init through the extension's command (a piRun then): the recorded machine of test/probe/fixtures/<probe>,
 // an empty test HOME, dialogs answered from a list, or by a rule (title, options, message) => answer (a select by the
 // start of an option; undefined = Escape). Gives the dialog titles and the file read back.
 const initVia = (args, answers, probe, file) => async (c, x) => {
@@ -1827,181 +1808,83 @@ const initVia = (args, answers, probe, file) => async (c, x) => {
 };
 
 {
-  // a package of the test's making: one skill per field, the real catalog.json
+  // a package of the test's making: one skill per field, the real catalog.json; the user's file holds what an earlier
+  // version saved: a profile for molecular dynamics, and the sharing answers given with it
   const pkg = extPackage([["core/meta/s-core", "s-core"], ["building-analysis/structures/s-build", "s-build"],
                           ["molecular-dynamics/lammps/s-md", "s-md"], ["force-fields/opls/s-ff", "s-ff"],
                           ["quantum-chemistry/gaussian/s-qc", "s-qc"]]);
   copyFileSync(join(PKG, "catalog.json"), join(pkg, "catalog.json"));
-  const T = mkdtempSync(join(tmpdir(), "molagent-a58-"));
+  const T = mkdtempSync(join(tmpdir(), "molagent-a56-"));
   const agent = tag => { const d = join(T, tag); mkdirSync(d); return d; };
-  const START = '{\n  "binaries": {\n    "vmd": "/x/vmd"\n  },\n  "runner": {"mode": "local"}\n}\n';
-  const C = ONB.readCatalog(PKG);
-  const opt = id => { const c = C.choices.find(x => x.id === id); return `${c.label}: ${c.description}`; };
-  const names = r => (r?.skillPaths ?? []).map(p => p.split("/").pop()).sort().join(",");
+  const SAVED = '{\n  "profile": {\n    "work": ["molecular-dynamics"],\n    "date": "2026-12-01"\n  },\n  "sharing": {\n    "profile": true,\n    "feedback": false,\n' +
+                '    "skills": true,\n    "records": false\n  },\n  "binaries": {\n    "vmd": "/x/vmd"\n  },\n  "runner": {"mode": "local"}\n}\n';
+  const EVERY = "s-build,s-core,s-ff,s-md,s-qc";
+  const readyOf = r => (/SKILLS ready \(\d+\): (.*)/.exec(String(r.context))?.[1] ?? "").split(", ").sort().join();
+  const probeA57 = await probeEnvironment({}, PKG);
   let err = null;
   const r = {};
   try {
-    const a1 = agent("md"); writeFileSync(join(a1, "molagent.json"), START);
-    r.md = await onbRun(pkg, a1, [opt("molecular-dynamics"), "Done", "No"]); r.md.dir = a1;
-    const a2 = agent("qc"); writeFileSync(join(a2, "molagent.json"), START);
-    r.qc = await onbRun(pkg, a2, [opt("quantum-chemistry"), opt("other"), "polymer crystals", opt("coarse-grained"), "Done", "Yes"]); r.qc.dir = a2;
-    r.again = await onbRun(pkg, a2, [opt("everything"), "No"]);
-    const a3 = agent("esc"); writeFileSync(join(a3, "molagent.json"), START);
-    r.esc1 = await onbRun(pkg, a3, [undefined]);
-    r.esc2 = await onbRun(pkg, a3, [opt("molecular-dynamics"), opt("other"), undefined]);
-    r.esc3 = await onbRun(pkg, a3, [opt("molecular-dynamics"), "Done", undefined]); r.esc3.dir = a3;
-    const a4 = agent("bad"); writeFileSync(join(a4, "molagent.json"), "{ \"a\": 1, }\n");
-    r.bad = await onbRun(pkg, a4, [opt("molecular-dynamics"), "Done", "No"]); r.bad.dir = a4;
-    const a5 = agent("print"); writeFileSync(join(a5, "molagent.json"), START);
-    r.print = await onbRun(pkg, a5, [], { hasUI: false, mode: "print" }); r.print.dir = a5;
-    const a6 = agent("fresh");
-    r.fresh = await onbRun(pkg, a6, [opt("molecular-dynamics"), "Done", "No"]); r.fresh.dir = a6;
-    // a project folder with its own .pi/molagent.json, profile and all: the global profile still decides
+    const a1 = agent("saved"); writeFileSync(join(a1, "molagent.json"), SAVED);
+    r.saved = await piRun(pkg, a1);
+    const a2 = agent("none"); writeFileSync(join(a2, "molagent.json"), '{\n  "runner": {"mode": "local"}\n}\n');
+    r.none = await piRun(pkg, a2);
+    // a project folder with its own .pi/molagent.json holding a profile for quantum chemistry
     const proj = join(T, "project"); mkdirSync(join(proj, ".pi"), { recursive: true });
     writeFileSync(join(proj, ".pi", "molagent.json"), JSON.stringify({ profile: { work: ["quantum-chemistry"] }, runner: { mode: "local" } }));
-    r.proj = await onbRun(pkg, a1, null, { cwd: proj, then: async (_c, _x, emit) => emit("tool_result",
-      { toolName: "bash", toolCallId: "a59", input: { command: "bash /somewhere/s-qc/scripts/run.sh" },
+    r.proj = await piRun(pkg, a1, { cwd: proj, then: async (_c, _x, emit) => emit("tool_result",
+      { toolName: "bash", toolCallId: "a56", input: { command: "bash /somewhere/s-qc/scripts/run.sh" },
         content: [{ type: "text", text: "Command exited with code 1" }], isError: true }) });
-    // /molagent:init --global over the onboarded file keeps profile and sharing (a recorded workstation: no scheduler)
-    const a7 = agent("init"); copyFileSync(join(a2, "molagent.json"), join(a7, "molagent.json"));
-    r.init = await onbRun(pkg, a7, null, { then: initVia("--global", ["Only the site folder", true], "linux-workstation", join(a7, "molagent.json")) });
-    r.init.dir = a7; r.init.before = readFileSync(join(a2, "molagent.json"), "utf8");
-    r.projNone = await onbRun(pkg, agent("none"), null, { cwd: proj });
+    // /molagent:init --global over the saved file (a recorded workstation: no scheduler)
+    const a3 = agent("init"); writeFileSync(join(a3, "molagent.json"), SAVED);
+    r.init = await piRun(pkg, a3, { then: initVia("--global", ["Only the site folder", true], "linux-workstation", join(a3, "molagent.json")) });
+    r.init.dir = a3;
   } catch (e) { err = e; }
 
-  check("A58", "onboarding: a loop of single choices, then sharing; writes only profile and sharing, with a backup; reloads", () => {
+  check("A56", "there is no onboarding command: no command, no module, no notice at the session start; a saved profile changes nothing: the skill map and the context name every skill", () => {
     assert(!err, `the extension failed: ${err?.stack}`);
-    const m = r.md;
-    assert(m.dialogs.length === 3 && m.dialogs.map(d => d.method).join() === "select,select,select", `dialogs: ${JSON.stringify(m.dialogs)}`);
-    assert(m.dialogs[0].options.length === 6 && !m.dialogs[0].options.includes("Done"), `first list: ${m.dialogs[0].options}`);
-    assert(m.dialogs[1].options[0] === "Done" && m.dialogs[1].options.length === 6 && /Chosen: Molecular dynamics\. Pick another, or Done\./.test(m.dialogs[1].title),
-           `second list: ${m.dialogs[1].title} | ${m.dialogs[1].options}`);
-    assert(/^Share these answers with the MolAgent team, to help decide what to build next\?/.test(m.dialogs[2].title) &&
-           m.dialogs[2].options.join() === "No,Yes" && /Nothing is sent until MolAgent adds a way to send it/.test(m.dialogs[2].title),
-           `sharing: ${m.dialogs[2].title} | ${m.dialogs[2].options}`);
-    const after = readFileSync(join(m.dir, "molagent.json"), "utf8");
-    const j = JSON.parse(after), b = JSON.parse(START);
-    assert(JSON.stringify(Object.keys(j)) === JSON.stringify([...Object.keys(b), "profile", "sharing"]) &&
-           JSON.stringify({ ...j, profile: undefined, sharing: undefined }) === JSON.stringify({ ...b, profile: undefined, sharing: undefined }),
-           `other keys changed: ${after}`);
-    assert(after.startsWith(START.slice(0, START.lastIndexOf("}") - 1)), "the bytes before the new keys changed");
-    assert(j.profile.work.join() === "molecular-dynamics" && !("other" in j.profile) && /^\d{4}-\d\d-\d\d$/.test(j.profile.date) &&
-           JSON.stringify(j.sharing) === '{"profile":false,"feedback":false,"skills":false,"records":false}', `written: ${JSON.stringify(j)}`);
-    const bk = readdirSync(join(m.dir, "molagent", "backups"));
-    assert(bk.length === 1 && /^molagent\.\d{8}-\d{6}\.json$/.test(bk[0]) && readFileSync(join(m.dir, "molagent", "backups", bk[0]), "utf8") === START,
-           `backup: ${bk}`);
-    const sum = m.messages.at(-1)?.content ?? "";
-    assert(m.messages.length === 1 && m.messages[0].display === true && /^MolAgent onboarding is saved\.\nYour work: Molecular dynamics\.\nSkills in the skill map \(4\):/.test(sum) &&
-           /Next: \/molagent:init$/.test(sum) && /The session reloads now/.test(sum) && m.reloads === 1, `summary: ${sum}`);
-    assert(names(m.discovered) === "s-build,s-core,s-ff,s-md,s-qc" && names(m.after) === "s-build,s-core,s-ff,s-md", `loaded: ${names(m.discovered)} -> ${names(m.after)}`);
-    return "3 selects (6 options, then Done first), file: 2 keys added after the others, bytes before them kept; backup = file before; " +
-           "summary shown in the chat; reload asked; skills 5 -> 4";
-  });
-
-  check("A58b", "other opens an input and is stored; a choice with no folder says no skills yet; a second run shows the saved answers and replaces only the two keys", () => {
-    assert(!err, `the extension failed: ${err?.message}`);
-    const q = r.qc;
-    assert(q.dialogs.map(d => d.method).join() === "select,select,input,select,select,select" && /What else do you do\?/.test(q.dialogs[2].title),
-           `dialogs: ${q.dialogs.map(d => d.method)}`);
-    // the second run's backup is the file the first run wrote: of the two backups, the one with a profile
-    // (two runs in one second give molagent.<stamp>.json and molagent.<stamp>-2.json, which sort the other way)
-    const bks = readdirSync(join(q.dir, "molagent", "backups")).map(b => JSON.parse(readFileSync(join(q.dir, "molagent", "backups", b), "utf8")));
-    assert(bks.length === 2 && bks.filter(b => b.profile).length === 1, `backups: ${bks.length}`);
-    const j1 = bks.find(b => b.profile);
-    const j = JSON.parse(readFileSync(join(q.dir, "molagent.json"), "utf8"));
-    assert(j1.profile.work.join() === "quantum-chemistry,coarse-grained,other" && j1.profile.other === "polymer crystals" && j1.sharing.profile === true,
-           `first run: ${JSON.stringify(j1.profile)} ${JSON.stringify(j1.sharing)}`);
-    const sum = q.messages.at(-1).content;
-    assert(/Coarse-grained: no skills yet: the agent can still help, and can build skills with you\./.test(sum) &&
-           /Something else \(polymer crystals\): no skills yet/.test(sum) && /Sharing these answers with the MolAgent team: yes\./.test(sum), `summary: ${sum}`);
-    assert(names(q.after) === "s-build,s-core,s-qc", `loaded: ${names(q.after)}`);
-    const g = r.again;
-    assert(/Saved now: Quantum chemistry \(molecules and solids\), Coarse-grained, Something else \(polymer crystals\)\./.test(g.dialogs[0].title) &&
-           /Saved now: Yes\./.test(g.dialogs[1].title), `titles: ${g.dialogs.map(d => d.title).join(" | ")}`);
-    assert(j.profile.work.join() === "everything" && !("other" in j.profile) && j.sharing.profile === false && j.binaries.vmd === "/x/vmd" &&
-           names(g.after) === "s-build,s-core,s-ff,s-md,s-qc", `second run: ${JSON.stringify(j)}`);
-    assert(/^Your work: Everything\.$/m.test(g.messages.at(-1)?.content ?? ""), `summary of everything: ${g.messages.at(-1)?.content}`);
-    return "input asked and stored; coarse-grained and other: no skills yet; rerun: saved answers in both titles, everything -> 5 skills";
-  });
-
-  check("A58c", "Escape at any dialog, a file that is not plain JSON, or no UI: the file stays byte-identical and no backup is written", () => {
-    assert(!err, `the extension failed: ${err?.message}`);
-    for (const [k, n] of [["esc1", 1], ["esc2", 3], ["esc3", 3]]) {
-      assert(r[k].dialogs.length === n && r[k].messages.length === 0 && r[k].reloads === 0, `${k}: ${r[k].dialogs.length} dialogs, ${r[k].messages.length} messages`);
+    for (const f of ["extension/onboarding.ts", "lib/work_choices.mjs", "lib/work_choices.d.mts"]) assert(!existsSync(join(PKG, f)), `${f} is still there`);
+    for (const k of ["saved", "none", "proj"]) {
+      const cmds = Object.keys(r[k].commands);
+      assert(!cmds.some(c => /onboarding/.test(c)) && ["molagent:doctor", "molagent:config", "molagent:test", "molagent:init"].every(c => cmds.includes(c)), `${k}: commands ${cmds}`);
+      assert(r[k].notes.every(n => !/onboarding|profile|sharing/i.test(n)), `${k}: notes ${r[k].notes.join(" | ")}`);
+      assert(r[k].discovered.skillPaths.join() === EVERY, `${k}: the map names ${r[k].discovered.skillPaths}`);
+      assert(readyOf(r[k]) === EVERY && !/work\s+profile|onboarding/i.test(String(r[k].context)), `${k}: context ready line ${readyOf(r[k])}`);
     }
-    assert(readFileSync(join(r.esc3.dir, "molagent.json"), "utf8") === START && !existsSync(join(r.esc3.dir, "molagent", "backups")),
-           "Escape changed the file or wrote a backup");
-    assert(readFileSync(join(r.bad.dir, "molagent.json"), "utf8") === "{ \"a\": 1, }\n" && !existsSync(join(r.bad.dir, "molagent", "backups")) &&
-           r.bad.dialogs.length === 0 && /is not rewritten, because it is not plain JSON/.test(r.bad.messages[0]?.content ?? ""), `not JSON: ${r.bad.messages[0]?.content}`);
-    assert(readFileSync(join(r.print.dir, "molagent.json"), "utf8") === START && r.print.dialogs.length === 0 &&
-           /Run \/molagent:onboarding in pi's terminal or in the MolAgent app\. Nothing was written\./.test(r.print.printed), `print: ${r.print.printed}`);
-    const f = JSON.parse(readFileSync(join(r.fresh.dir, "molagent.json"), "utf8"));
-    assert(Object.keys(f).join() === "profile,sharing" && !existsSync(join(r.fresh.dir, "molagent", "backups")) &&
-           /there was no file before, so there is no backup/.test(r.fresh.messages[0].content), `no file before: ${JSON.stringify(f)}`);
-    return "Escape at the first, the input, the sharing dialog: nothing written; a file with a trailing comma: refused before any dialog; " +
-           "print mode: says what to run; no file before: written, no backup";
+    const note = (r.proj.extra?.content ?? []).map(c => c.text).join("\n");
+    assert(/a script of s-qc failed/.test(note), `a failing script of s-qc gets the note: ${JSON.stringify(r.proj.extra)}`);
+    return "no command, module or notice; a saved molecular-dynamics profile in the user's file, a quantum-chemistry one in a project file, and none: the map and the context name all 5 skills";
   });
 
-  check("A59", "the profile is read from the global config only (a project's .pi/molagent.json does not change what loads); a not-loaded skill stays known; init keeps the answers", () => {
+  check("A57", "the doctor and the context block have no profile: no section, no \"outside your profile\", no pointer to the old command", () => {
     assert(!err, `the extension failed: ${err?.message}`);
-    assert(names(r.proj.discovered) === "s-build,s-core,s-ff,s-md", `global molecular dynamics + project quantum chemistry: ${names(r.proj.discovered)}`);
-    assert(names(r.projNone.discovered) === "s-build,s-core,s-ff,s-md,s-qc", `no global profile + project profile: ${names(r.projNone.discovered)}`);
-    const note = (r.proj.extra?.content ?? []).map(c => c.text).join("\n");
-    assert(/a script of s-qc failed/.test(note), `a not-loaded skill's failing script gets no note: ${JSON.stringify(r.proj.extra)}`);
-    const init = JSON.parse(r.init.extra.file), was = JSON.parse(r.init.before);
+    const waiting = probeA57.skills.filter(s => s.status !== "ready");
+    assert(waiting.length > 0, "no skill waits for a program here, so the doctor's list is not tested");
+    const doc = String(renderDoctorReport({}, probeA57, null, PKG, {}, T));
+    assert(!/work\s+profile|outside your profile|\/molagent:onboard/i.test(doc), `doctor: ${/.*(work\s+profile|outside your profile|\/molagent:onboard).*/i.exec(doc)?.[0]}`);
+    for (const s of waiting) assert(doc.includes(`- \`${s.skill}\` — waits for `), `the doctor does not list ${s.skill} as waiting`);
+    const block = String(buildContextBlock({}, probeA57, PKG, null, {}, undefined, VIEW));
+    const n = block.split("\n").length;
+    assert(!/work\s+profile|outside the user's|onboarding/i.test(block) && n <= LINE_BUDGET, `context: ${n} lines`);
+    assert(waiting.every(s => block.includes(s.skill)), "the context block does not name a skill that waits");
+    return `doctor: ${waiting.length} skills waiting, each named plainly; context ${n}/${LINE_BUDGET} lines, no profile text`;
+  });
+
+  check("A58", "/molagent:init --global over a file with a saved profile keeps it and every other key, adds what it measured, backs the file up and reloads", () => {
+    assert(!err, `the extension failed: ${err?.message}`);
+    const init = JSON.parse(r.init.extra.file), was = JSON.parse(SAVED);
     // init writes only what it measured or was told, so no lammps_defaults (a package default) is in the file; the cores
     // here are written as found (16 cores, 2 users logged in on the recorded workstation: 8), not asked
-    const { local: local59, ...runner59 } = init.runner ?? {};
-    assert(init.profile?.work?.join() === "everything" && init.sharing?.profile === false && !init.lammps_defaults && init.cluster?.scheduler === "none" &&
-           JSON.stringify(local59) === '{"ntasks":8}' && JSON.stringify({ ...init, cluster: undefined, runner: runner59 }) === JSON.stringify({ ...was, cluster: undefined }),
-           `init --global: profile ${JSON.stringify(init.profile)} sharing ${JSON.stringify(init.sharing)} keys ${Object.keys(init)}`);
+    const { local, ...runner } = init.runner ?? {};
+    assert(JSON.stringify(init.profile) === JSON.stringify(was.profile) && JSON.stringify(init.sharing) === JSON.stringify(was.sharing) && !init.lammps_defaults &&
+           init.cluster?.scheduler === "none" && JSON.stringify(local) === '{"ntasks":8}' &&
+           JSON.stringify({ ...init, cluster: undefined, runner }) === JSON.stringify({ ...was, cluster: undefined }),
+           `init --global: ${r.init.extra.file}`);
     const bk = readdirSync(join(r.init.dir, "molagent", "backups")).filter(f => /^molagent\.\d{8}-\d{6}(-\d+)?\.json$/.test(f));
-    assert(bk.some(f => readFileSync(join(r.init.dir, "molagent", "backups", f), "utf8") === r.init.before) && r.init.reloads === 1,
+    assert(bk.some(f => readFileSync(join(r.init.dir, "molagent", "backups", f), "utf8") === SAVED) && r.init.reloads === 1,
            `backup or reload: ${bk} reloads ${r.init.reloads}`);
-    return "global md + project qc: md's 4; no global profile + project qc: all 5; a not-loaded skill's script still gets the failure note; " +
-           "init --global keeps profile, sharing and every other key, adds cluster.scheduler and the cores found (8), backs the file up and reloads";
-  });
-
-  check("A60", "with no profile the session start says to run onboarding; with one, the context lists only the loaded skills and names what is not loaded", () => {
-    assert(!err, `the extension failed: ${err?.message}`);
-    const tip = "info: Run /molagent:onboarding to choose the skills for your work.";
-    assert(r.md.notes.filter(n => n === tip).length === 1 && r.proj.notes.every(n => n !== tip), `notes: ${r.md.notes.join(" | ")} || ${r.proj.notes.join(" | ")}`);
-    const ctxt = String(r.proj.context);
-    const line = /SKILLS ready \(\d+\): (.*)/.exec(ctxt)?.[1] ?? "";
-    assert(line.split(", ").sort().join() === "s-build,s-core,s-ff,s-md", `ready line: ${line}`);
-    assert(/outside the user's work profile: the skills for Quantum chemistry \(molecules and solids\) — \/molagent:onboarding adds them\./.test(ctxt), "no not-loaded line");
-    const all = /SKILLS ready \(\d+\): (.*)/.exec(String(r.md.context))?.[1] ?? "";
-    assert(all.split(", ").length === 5 && !/outside the user's work profile/.test(String(r.md.context)), `no profile: ${all}`);
-    return "notice once with no profile, none with one; context: 4 loaded skills + one not-loaded line; no profile: 5, no line";
+    return "profile, sharing and every other key kept as they were; cluster.scheduler and the cores found (8) added; the file backed up; the session reloads";
   });
   rmSync(pkg, { recursive: true, force: true }); rmSync(T, { recursive: true, force: true });
-}
-
-{
-  const probe = await probeEnvironment({}, PKG);
-  const T = mkdtempSync(join(tmpdir(), "molagent-a61-"));
-  writeFileSync(join(T, "molagent.json"), JSON.stringify({ profile: { work: ["molecular-dynamics", "other"], other: "polymer crystals", date: "2026-12-04" },
-                                                           sharing: { profile: false, feedback: false, skills: false, records: false } }));
-  const st = ONB.readProfile(T, PKG);
-  const loaded = ONB.loadedSkills(ALL, st).map(s => s.name);
-  const doc = String(renderDoctorReport({}, probe, null, PKG, {}, T, { profile: st, loaded, notLoaded: ONB.notLoadedKinds(ALL, st) }));
-  const none = String(renderDoctorReport({}, probe, null, PKG, {}, T, { profile: ONB.readProfile(join(T, "nothing"), PKG), loaded: null, notLoaded: [] }));
-  // P3b: profile and sharing belong in the user's file; withConfig's file is a project's, where they are ignored
-  const valid = await withUserConfig({ profile: { work: ["quantum-chemistry"], date: "2026-12-04" }, sharing: { profile: true } });
-  const invalid = await withUserConfig({ profile: { work: ["x"], color: "red" }, sharing: { telemetry: true } });
-  const block = String(buildContextBlock({}, probe, PKG, null, {}, undefined, VIEW, { loaded, notLoaded: ONB.notLoadedKinds(ALL, st) }));
-  check("A61", "the doctor shows the profile and the loaded fields; the schema knows profile and sharing", () => {
-    assert(/## Work profile/.test(doc) && /\*\*Work:\*\* Molecular dynamics, Something else \(polymer crystals\) \(chosen 2026-12-04\)/.test(doc) &&
-           new RegExp(`\\*\\*Fields in the skill map:\\*\\* core, building-analysis, molecular-dynamics, force-fields — ${loaded.length} of ${ALL.length} skills`).test(doc) &&
-           /\*\*Outside your profile:\*\* Quantum chemistry \(molecules and solids\) — loaded, not named in the skill map/.test(doc), `doctor:\n${doc.slice(doc.indexOf("## Work profile"), doc.indexOf("## Work profile") + 600)}`);
-    assert(/No work profile in .*: the skill map names every skill\. Run `\/molagent:onboarding`/.test(none) && new RegExp(`every skill \\(${ALL.length}\\)`).test(none), "doctor without a profile");
-    assert(valid.warnings.length === 0, `a valid profile warns: ${valid.warnings}`);
-    assert(invalid.warnings.some(w => /profile\.color/.test(w)) && invalid.warnings.some(w => /sharing\.telemetry/.test(w)), `unknown keys not named: ${invalid.warnings}`);
-    const n = block.split("\n").length;
-    assert(n <= LINE_BUDGET && /outside the user's work profile/.test(block) && !/gaussian-/.test(block.slice(block.indexOf("SKILLS ready"))), `context: ${n} lines`);
-    return `doctor: work, date, 4 fields, ${loaded.length} of ${ALL.length}, not loaded; no profile: every skill; schema: valid file clean, unknown keys named; context ${n}/${LINE_BUDGET} lines, no gaussian skill`;
-  });
-  rmSync(T, { recursive: true, force: true });
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -2024,7 +1907,7 @@ const initVia = (args, answers, probe, file) => async (c, x) => {
   const put = (path, obj) => { mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, typeof obj === "string" ? obj : JSON.stringify(obj, null, 2)); return path; };
   const agent = join(T, "agent"), proj = join(T, "proj");
   const USER = put(join(agent, "molagent.json"), {
-    profile: { work: ["molecular-dynamics"] }, sharing: { profile: false },
+    profile: { work: ["molecular-dynamics"], date: "2026-12-01" }, sharing: { profile: false, feedback: true, skills: true, records: false },
     runner: { slurm: { account: "acct-u", qos: "q-u", default_partition: "p-user" } },
     cluster: { name: "user-cluster", extra_modules: ["u1", "u2"], preflight: { allocation_cmd: "alloc-u", limits_cmd: "lim-u" } },
     ligpargen: { boss_dir: "/u/boss" },
@@ -2056,32 +1939,49 @@ const initVia = (args, answers, probe, file) => async (c, x) => {
     return "package < user < .pi/molagent.json < molagent.json < .molagent.json, each value's source right; list replaces; null replaces; one warning for 3 project files; a site layer slots in";
   });
 
-  check("A63", "profile and sharing come from the user's file only: in a project file they are ignored with one warning", () => {
-    assert(r.config.profile?.work?.join() === "molecular-dynamics" && r.config.sharing?.profile === false, `profile ${JSON.stringify(r.config.profile)} sharing ${JSON.stringify(r.config.sharing)}`);
-    assert(src("profile.work") === `user:${USER}` && src("sharing.profile") === `user:${USER}`, "profile/sharing not from the user's file");
-    const w = r.warnings.filter(x => x.includes(OLD2) && /profile and sharing are read from the user's file only/.test(x));
-    assert(w.length === 1, `warnings: ${r.warnings.join(" | ")}`);
-    const st = ONB.readProfile(agent, PKG);
-    assert(st.file === USER && st.profile?.work?.join() === "molecular-dynamics", `readProfile: ${st.file} ${JSON.stringify(st.profile)}`);
-    return "project's profile and sharing ignored, one warning naming its file; readProfile reads the user's";
+  check("A63", "a saved profile and the removed sharing keys (profile, skills, records) load with no warning, in the user's file and in a project file, and are not in the config; sharing.feedback stays; an unknown key still warns", async () => {
+    assert(r.warnings.every(x => !/profile|sharing|skills|records/.test(x.replace(/3 project files.*/, ""))), `warnings: ${r.warnings.join(" | ")}`);
+    assert(r.config.profile === undefined && JSON.stringify(r.config.sharing) === '{"feedback":true}' && src("sharing.feedback") === `user:${USER}`,
+           `profile ${JSON.stringify(r.config.profile)} sharing ${JSON.stringify(r.config.sharing)}`);
+    assert(!("profile" in r.userConfig) && JSON.stringify(r.userConfig.sharing) === '{"feedback":true}', `user config: ${JSON.stringify(r.userConfig)}`);
+    // a user's file with nothing but the retired keys: no warning, no key left (a leftover empty sharing object is not kept)
+    const agentOld = join(T, "agentOld");
+    put(join(agentOld, "molagent.json"), { profile: { work: ["everything"] }, sharing: { profile: false, skills: false, records: false } });
+    const onlyOld = await load(join(T, "emptyOld"), agentOld);
+    assert(onlyOld.warnings.length === 0 && onlyOld.config.profile === undefined && onlyOld.config.sharing === undefined && Object.keys(onlyOld.userConfig).length === 0,
+           `only the retired keys: ${onlyOld.warnings.join(" | ")} ${JSON.stringify(onlyOld.userConfig)}`);
+    // a project file holding them
+    const projOld = join(T, "projOld");
+    put(join(projOld, ".pi", "molagent.json"), { profile: { work: ["quantum-chemistry"] }, sharing: { profile: true, skills: true, records: true }, runner: { mode: "local" } });
+    const rOld = await load(projOld, agent);
+    assert(rOld.warnings.length === 0 && rOld.config.profile === undefined && rOld.config.sharing?.feedback === true && rOld.config.runner.mode === "local",
+           `project file with the retired keys: ${rOld.warnings.join(" | ")} ${JSON.stringify(rOld.config.sharing)}`);
+    // sharing.feedback is still the user's alone; a retired key beside it does not hide the warning, and a typo is still named
+    const projFb = join(T, "projFb");
+    put(join(projFb, ".pi", "molagent.json"), { sharing: { profile: true, feedback: true }, ligpargen: { contaner: "/x" } });
+    const rFb = await load(projFb, agent);
+    assert(rFb.warnings.some(x => /sharing is read from the user's file only/.test(x)) && rFb.warnings.some(x => /ligpargen\.contaner/.test(x)) && !rFb.warnings.some(x => /sharing\.profile|`profile`/.test(x)),
+           `warnings: ${rFb.warnings.join(" | ")}`);
+    const rBadSharing = await withUserConfig({ sharing: { profile: true, telemetry: true } });
+    assert(rBadSharing.warnings.some(w => /sharing\.telemetry/.test(w)) && !rBadSharing.warnings.some(w => /sharing\.profile/.test(w)), `unknown sharing key: ${rBadSharing.warnings}`);
+    return "profile and sharing.profile/skills/records: dropped in the user's file and in a project file, no warning; sharing.feedback kept (user's file only); sharing.telemetry and a typo still named";
   });
 
   // $MOLAGENT_CONFIG names the user's file for the run
-  const ALT = put(join(T, "alt", "alt.json"), { runner: { slurm: { account: "acct-alt" } }, profile: { work: ["quantum-chemistry"] } });
+  const ALT = put(join(T, "alt", "alt.json"), { runner: { slurm: { account: "acct-alt" } } });
   const rAlt = await load(join(T, "empty"), agent, ALT);
   const rMiss = await load(join(T, "empty"), agent, join(T, "alt", "missing.json"));
-  check("A64", "$MOLAGENT_CONFIG replaces the user's file (not one more layer); onboarding and init --global follow it", () => {
+  check("A64", "$MOLAGENT_CONFIG replaces the user's file (not one more layer); init --global follows it", () => {
     assert(rAlt.userFile === ALT && rAlt.files.length === 1 && rAlt.files[0].file === ALT && rAlt.files[0].layer === "user", `files: ${JSON.stringify(rAlt.files)}`);
     assert(rAlt.config.runner.slurm.account === "acct-alt" && rAlt.config.runner.slurm.qos === undefined, "the agent folder's file leaked in");
     assert(rMiss.files.length === 0 && rMiss.warnings.some(w => /MOLAGENT_CONFIG names .*missing\.json, which does not exist/.test(w)) &&
            rMiss.config.runner.slurm.account === undefined, `missing: ${rMiss.warnings.join(" | ")}`);
     process.env.MOLAGENT_CONFIG = ALT;
-    let st, initPath;
-    try { st = ONB.readProfile(agent, PKG); initPath = CFG.userConfigPath(agent); }
+    let initPath;
+    try { initPath = CFG.userConfigPath(agent); }
     finally { delete process.env.MOLAGENT_CONFIG; }
-    assert(st.file === ALT && st.profile?.work?.join() === "quantum-chemistry", `readProfile under MOLAGENT_CONFIG: ${st.file}`);
-    assert(initPath === ALT, `init --global / onboarding write ${initPath}`);
-    return "user layer = $MOLAGENT_CONFIG's file only; a missing one is said and nothing else is read; readProfile and the writers use it";
+    assert(initPath === ALT, `init --global writes ${initPath}`);
+    return "user layer = $MOLAGENT_CONFIG's file only; a missing one is said and nothing else is read; init --global writes it";
   });
 
   // a broken project file, and a typo in each of two files
@@ -2120,7 +2020,7 @@ const initVia = (args, answers, probe, file) => async (c, x) => {
     : /quality of service/.test(t) ? "Leave as it is" : /never send a job to/.test(t) ? "Leave unset" : /^How many hours/.test(t) ? "Leave unset" : undefined);
   let initRun = null, initErr = null;
   try {
-    initRun = await onbRun(pkgI, agentI, null, { cwd: projI, then: initVia("--project", ruleI, "puma-login", join(projI, ".pi", "molagent.json")) });
+    initRun = await piRun(pkgI, agentI, { cwd: projI, then: initVia("--project", ruleI, "puma-login", join(projI, ".pi", "molagent.json")) });
   } catch (e) { initErr = e; }
   const rI = await load(projI, agentI);
   const rI1 = await (async () => { put(join(projI, ".pi", "molagent.json"), { runner: { slurm: { default_partition: "p-one" } } }); return load(projI, agentI); })();
@@ -2147,22 +2047,19 @@ const initVia = (args, answers, probe, file) => async (c, x) => {
   // the context block and the commands show each value's source
   const probeR = await probeEnvironment(r.config, PKG);
   const block = String(buildContextBlock(r.config, probeR, PKG, r.sourceFile, r.userConfig, proj, VIEW, null, { files: r.files, sources: r.sources }));
-  const loaded = ONB.loadedSkills(ALL, ONB.readProfile(agent, PKG)).map(x => x.name);
-  const blockProf = String(buildContextBlock(r.config, probeR, PKG, r.sourceFile, r.userConfig, proj, VIEW,
-                                             { loaded, notLoaded: ["Quantum chemistry (molecules and solids)"] }, { files: r.files, sources: r.sources }));
-  const doc = String(renderDoctorReport(r.config, probeR, r.sourceFile, PKG, r.userConfig, agent, null, { files: r.files, sources: r.sources }));
+  const doc = String(renderDoctorReport(r.config, probeR, r.sourceFile, PKG, r.userConfig, agent, { files: r.files, sources: r.sources }));
   const show = CMD.renderValueSources(r.config, { files: r.files, sources: r.sources }, ["runner.slurm.account", "binaries.vmd"]).join("\n");
   check("A67", "the context block marks package defaults * and project values ^ inside its lines, names the files, stays within the budget; doctor and config show give each value's source", () => {
     assert(/account acct-u   partition p-pi\^   qos q-old\^/.test(block), `site line: ${block.split("\n").find(l => /account /.test(l))}`);
     assert(/submitter sbatch\*/.test(block) && /cluster dot-old\^/.test(block), "package default or project value unmarked");
     assert(block.includes(`config source user ${USER} · project ${PI} · project ${OLD1} · project ${OLD2}`), "the files are not named");
     assert(block.includes("^ = from the project's file") && block.includes("* = built-in default"), "legend");
-    const n = blockProf.split("\n").length;
-    assert(n <= LINE_BUDGET, `${n} lines with a profile`);
+    const n = block.split("\n").length;
+    assert(n <= LINE_BUDGET, `${n} lines`);
     assert(doc.includes(`- \`runner.slurm.account\` = "acct-u" — user ${USER}`) && doc.includes(`- \`runner.slurm.qos\` = "q-old" — project ${OLD1}`) &&
            doc.includes('- `runner.slurm.submitter` = "sbatch" — package default') && /\*\*Config files:\*\* user/.test(doc), "doctor lacks sources");
     assert(show.includes(`- \`cluster.preflight.allocation_cmd\` = null — project ${OLD1}`) && show.includes("- `binaries.vmd` — NOT CONFIGURED"), `config show:\n${show.slice(0, 600)}`);
-    return `marks * and ^ in the site lines, 4 files named, ${n}/${LINE_BUDGET} lines with a profile; doctor and config show: value — layer file, unset NOT CONFIGURED`;
+    return `marks * and ^ in the site lines, 4 files named, ${n}/${LINE_BUDGET} lines; doctor and config show: value — layer file, unset NOT CONFIGURED`;
   });
 
   check("A68", "the job variables of every scheduler are one list (lib/job_env.json), which lib/probe.py reads and records", () => {
@@ -2394,47 +2291,47 @@ check("A72", "AGENTS.md at the package root is a real file that lib/rules_check.
   const agentS = join(T, "agentS");
   const skillsAll = scanSkills(PKG).skills;
   const toolsLogin = await ST.toolStates(PKG, {}, { env, elsewhere: true });
-  const md = ST.loadedByWork(PKG, skillsAll, ["molecular-dynamics"]);
-  const st1 = ST.buildStatus({ pkgRoot: PKG, tools: toolsLogin, skills: skillsAll, loaded: md, work: ["molecular-dynamics"] });
+  const st1 = ST.buildStatus({ pkgRoot: PKG, tools: toolsLogin, skills: skillsAll });
   const f1 = ST.writeStatus(agentS, st1);
   const prev = JSON.parse(readFileSync(f1, "utf8"));
   prev.tools.find(t => t.id === "git").version = "2.0-test";
   prev.tools.find(t => t.id === "git").version_checked = "2026-01-01";
-  const st2 = ST.buildStatus({ pkgRoot: PKG, tools: toolsLogin, skills: skillsAll, loaded: null, work: null, previous: prev });
+  const st2 = ST.buildStatus({ pkgRoot: PKG, tools: toolsLogin, skills: skillsAll, previous: prev });
+  // a status.json of the contract before (status 1: with profile and loaded) is no previous: no version is carried from it
+  const st3 = ST.buildStatus({ pkgRoot: PKG, tools: toolsLogin, skills: skillsAll, previous: { ...prev, status: 1 } });
   ST.writeStatus(agentS, st2);
-  check("A77", "status.json: contract 1, valid against test/status.schema.json, written by rename; loaded follows the profile; a known version is kept", () => {
+  check("A77", "status.json: contract 2, valid against test/status.schema.json, written by rename; no profile and no loaded; a known version is kept", () => {
     const probs = checkStatusText(readFileSync(f1, "utf8"));
     assert(!probs.length, `invalid: ${probs.slice(0, 5).join(" | ")}`);
     assert(f1 === join(agentS, "molagent", "status.json") && readdirSync(join(agentS, "molagent")).join() === "status.json", `left: ${readdirSync(join(agentS, "molagent"))}`);
     assert(st1.tools.length === listTools(PKG).length && st1.skills.length === skillsAll.length, "one entry per tool and per skill");
-    const lr = st1.skills.find(s => s.name === "lammps-run"), gp = st1.skills.find(s => s.name === "gaussian-parse-output");
-    assert(lr.loaded === true && gp.loaded === false && st1.profile.work[0] === "molecular-dynamics", `loaded: ${lr.loaded} ${gp.loaded}`);
+    assert(st1.status === 2 && ST.STATUS_VERSION === 2 && !("profile" in st1) && st1.skills.every(s => !("loaded" in s)) && st1.tools.every(t => t.needed_by.every(n => !("loaded" in n))),
+           `a profile or loaded field is left: ${Object.keys(st1)}`);
     const lam = st1.tools.find(t => t.id === "lammps");
-    assert(lam.needed_by.some(n => n.skill === "lammps-run" && n.loaded) && lam.fix.guide === join(PKG, "tools", "lammps.md") && lam.fix.config === "binaries.lammps", `lammps: ${JSON.stringify(lam)}`);
+    assert(lam.needed_by.some(n => n.skill === "lammps-run") && lam.fix.guide === join(PKG, "tools", "lammps.md") && lam.fix.config === "binaries.lammps", `lammps: ${JSON.stringify(lam)}`);
     const app = st1.tools.find(t => t.id === "apptainer");
     assert(app.needed_by.some(n => n.skill === "forcefield-opls" && n.via === "ligpargen"), `apptainer needed_by: ${JSON.stringify(app.needed_by)}`);
     const g2 = st2.tools.find(t => t.id === "git");
-    assert(g2.version === "2.0-test" && g2.version_checked === "2026-01-01" && st2.profile === null && st2.skills.every(s => s.loaded), "version not carried, or profile/loaded wrong");
-    const onb = ONB.loadedSkills(skillsAll, { all: false, catalog: ONB.readCatalog(PKG), fields: ONB.fieldsFor(["molecular-dynamics"], ONB.readCatalog(PKG)).fields }).map(s => s.name);
-    assert(JSON.stringify(onb) === JSON.stringify(md), `loadedByWork ${md} differs from onboarding's ${onb}`);
-    return `${st1.tools.length} tools, ${st1.skills.length} skills, valid; ${md.length} loaded by molecular-dynamics, as onboarding loads them; the last version kept`;
+    assert(g2.version === "2.0-test" && g2.version_checked === "2026-01-01", "the version was not carried");
+    assert(st3.tools.find(t => t.id === "git").version !== "2.0-test", "a version was carried from a status.json of the contract before");
+    return `${st1.tools.length} tools, ${st1.skills.length} skills, valid; no profile, no loaded; the last version kept, none from contract 1`;
   });
 
-  // the extension at session start: status.json in the agent folder, loaded by the profile, rewritten by the next session
+  // the extension at session start: status.json in the agent folder, rewritten by the next session
   const pkgE = extPackage([["core/meta/s-core", "s-core"], ["molecular-dynamics/lammps/s-md", "s-md"], ["quantum-chemistry/gaussian/s-qc", "s-qc"]]);
   copyFileSync(join(PKG, "catalog.json"), join(pkgE, "catalog.json"));
   cpSync(join(PKG, "tools"), join(pkgE, "tools"), { recursive: true });
   put(join(pkgE, "packs", "molecular-dynamics", "lammps", "s-md", "SKILL.md"), "---\nname: s-md\ndescription: a test skill\nmetadata:\n  requires: ligpargen\n---\n\nBody.\n");
   const agentE = join(T, "agentE");
-  put(join(agentE, "molagent.json"), JSON.stringify({ profile: { work: ["quantum-chemistry"] } }));
+  put(join(agentE, "molagent.json"), JSON.stringify({ profile: { work: ["quantum-chemistry"] } }));   // a saved profile: ignored
   let e1 = null, e2 = null, t1 = null, errE = null;
   try {
-    e1 = await onbRun(pkgE, agentE, null);
+    e1 = await piRun(pkgE, agentE);
     t1 = readFileSync(join(agentE, "molagent", "status.json"), "utf8");
     await new Promise(r => setTimeout(r, 20));
-    e2 = await onbRun(pkgE, agentE, null);
+    e2 = await piRun(pkgE, agentE);
   } catch (e) { errE = e; }
-  check("A78", "the session start writes <agent folder>/molagent/status.json; the profile sets loaded; a second session rewrites it", () => {
+  check("A78", "the session start writes <agent folder>/molagent/status.json, whatever a saved profile says; a second session rewrites it", () => {
     assert(!errE, `session failed: ${errE?.stack}`);
     const t2 = readFileSync(join(agentE, "molagent", "status.json"), "utf8");
     const probs = checkStatusText(t2);
@@ -2442,12 +2339,12 @@ check("A72", "AGENTS.md at the package root is a real file that lib/rules_check.
     const a = JSON.parse(t1), b = JSON.parse(t2);
     assert(a.time !== b.time, "the second session did not rewrite it");
     const s = Object.fromEntries(b.skills.map(x => [x.name, x]));
-    assert(s["s-md"].loaded === false && s["s-md"].state === "blocked" && s["s-md"].waiting_for[0] === "ligpargen" && s["s-qc"].loaded && s["s-core"].loaded,
-           `skills: ${JSON.stringify(b.skills)}`);
-    assert(JSON.stringify(b.profile) === '{"work":["quantum-chemistry"]}', `profile: ${JSON.stringify(b.profile)}`);
+    assert(s["s-md"].state === "blocked" && s["s-md"].waiting_for[0] === "ligpargen" && s["s-qc"].state === "ready" && s["s-core"].state === "ready" &&
+           b.skills.every(x => !("loaded" in x)), `skills: ${JSON.stringify(b.skills)}`);
+    assert(!("profile" in b), `profile: ${JSON.stringify(b.profile)}`);
     assert(!readdirSync(join(agentE, "molagent")).some(n => n.includes(".tmp-")), "a temporary file was left");
     assert(!e1.notes.concat(e2.notes).some(n => /status\.json could not be written/.test(n)), `notes: ${e1.notes.join(" | ")}`);
-    return `written and rewritten (${a.time} then ${b.time}); s-md not loaded, blocked by ligpargen; s-qc and s-core loaded`;
+    return `written and rewritten (${a.time} then ${b.time}); s-md blocked by ligpargen; s-qc and s-core ready; no profile, no loaded`;
   });
 
   // what the user and the model see: the probe, a script of a skill not ready, the doctor, the context block
@@ -2490,16 +2387,15 @@ check("A72", "AGENTS.md at the package root is a real file that lib/rules_check.
     return "one execFile (the find_spec run) in lib/status.mjs, none in env-check.ts; the python imports importlib, json and sys only";
   });
 
-  check("A82", "node lib/status.mjs write: a shell writes the same file, the profile from the user's file", () => {
+  check("A82", "node lib/status.mjs write: a shell writes the same file", () => {
     const agentC = join(T, "agentC"), cfgF = put(join(T, "eff.json"), JSON.stringify({ binaries: { python: "python3" } }));
-    put(join(agentC, "molagent.json"), JSON.stringify({ profile: { work: ["quantum-chemistry"] } }));
     const r = spawnSync(process.execPath, [join(PKG, "lib", "status.mjs"), "write", "--config", cfgF, "--agent", agentC], { encoding: "utf8", env: { ...process.env, PATH: process.env.PATH } });
     assert(r.status === 0 && r.stdout.trim() === join(agentC, "molagent", "status.json"), `exit ${r.status}: ${r.stderr}`);
     const j = JSON.parse(readFileSync(r.stdout.trim(), "utf8"));
-    assert(!checkStatusText(JSON.stringify(j)).length && j.skills.find(s => s.name === "gaussian-sp").loaded && !j.skills.find(s => s.name === "lammps-run").loaded, "loaded wrong");
+    assert(!checkStatusText(JSON.stringify(j)).length && j.status === 2 && !("profile" in j) && j.skills.some(s => s.name === "gaussian-sp") && j.skills.every(s => !("loaded" in s)), "the file is wrong");
     const u = spawnSync(process.execPath, [join(PKG, "lib", "status.mjs"), "write", "--config", cfgF], { encoding: "utf8" });
     assert(u.status === 2 && /usage/.test(u.stderr), `no --agent: exit ${u.status}`);
-    return "written and valid; gaussian-sp loaded, lammps-run not; usage error without --agent";
+    return "written and valid, contract 2; usage error without --agent";
   });
 
   rmSync(T, { recursive: true, force: true }); rmSync(pkgE, { recursive: true, force: true });
@@ -2519,28 +2415,19 @@ check("A83", "AGENTS.md names rules-standard in Programs, right after the skill-
 });
 
 {
-  const T = mkdtempSync(join(tmpdir(), "molagent-a84-"));
-  check("A84", "rules-standard is a core skill (packs/core/meta) with no script and no requires line, loaded for every work profile; every SKILL.md of packs/ listed; catalog.json names no skill", () => {
+  check("A84", "rules-standard is a core skill (packs/core/meta) with no script and no requires line, in the category that is always on; every SKILL.md of packs/ listed; catalog.json names no skill", () => {
     const s = ALL.find(x => x.name === "rules-standard");
     assert(s && s.field === "core" && s.pack === "meta" && s.requires.length === 0 && !existsSync(join(s.dir, "scripts")),
            `rules-standard: ${s ? `${s.field}/${s.pack}, requires ${s.requires}, scripts/ ${existsSync(join(s.dir, "scripts"))}` : "missing"}`);
     const files = readdirSync(join(PKG, "packs")).flatMap(f => readdirSync(join(PKG, "packs", f)).flatMap(p => readdirSync(join(PKG, "packs", f, p)).filter(n => existsSync(join(PKG, "packs", f, p, n, "SKILL.md")))));
     assert(ALL.length === files.length, `${ALL.length} skills listed, ${files.length} SKILL.md files`);
-    const c = ONB.readCatalog(PKG);
-    const ids = c.choices.map(x => x.id);
-    for (const id of ids) {
-      const d = join(T, id);
-      mkdirSync(d);
-      writeFileSync(join(d, "molagent.json"), JSON.stringify({ profile: { work: [id], ...(id === "other" ? { other: "polymer crystals" } : {}) } }));
-      const st = ONB.readProfile(d, PKG);
-      assert(ONB.loadedSkills(ALL, st).some(x => x.name === "rules-standard"), `not loaded for the profile ${id}`);
-    }
-    const cat = readFileSync(join(PKG, "catalog.json"), "utf8");
-    const named = ALL.filter(x => cat.includes(`"${x.name}"`)).map(x => x.name);
-    assert(c.fields.find(f => f.id === "core")?.always === true && !named.length, `core is not always loaded, or catalog.json names skills: ${named}`);
-    return `core/meta, no scripts/, no requires; loaded for ${ids.length} profiles (${ids.join(", ")}); ${ALL.length} skills, as packs/ holds; catalog.json unchanged`;
+    const catText = readFileSync(join(PKG, "catalog.json"), "utf8"), c = JSON.parse(catText);
+    const always = c.categories.filter(k => k.always === true);
+    const named = ALL.filter(x => catText.includes(`"${x.name}"`)).map(x => x.name);
+    assert(always.length === 1 && always[0].folders.includes("packs/core") && c.fields.find(f => f.id === "core")?.folder === "packs/core" && !named.length,
+           `core is not in the category that is always on, or catalog.json names skills: ${named}`);
+    return `core/meta, no scripts/, no requires; core is in "${always[0].label}", always on; ${ALL.length} skills, as packs/ holds; catalog.json names none`;
   });
-  rmSync(T, { recursive: true, force: true });
 }
 
 check("A85", "lib/rules_check.py imports only modules of Python's standard library", () => {
@@ -2614,6 +2501,16 @@ check("A85", "lib/rules_check.py imports only modules of Python's standard libra
            `--project: ${proj?.run.after}`);
     return `${fx.length} fixtures over ${probes.length} recorded machines (${Object.entries(st).map(([k, n]) => `${n} ${k}`).join(", ")}), each as saved; ` +
            "a second init keeps the hand-written ones and, without a question, the file's still valid account, partition, qos and time; --project writes only the answers that differ and what was measured for them (the partition's longest job and default time)";
+  });
+
+  check("A90b", "/molagent:init checks the programs of every skill, whatever a saved profile says: a file saved for molecular dynamics is asked about the programs of the quantum chemistry skills, one saved for quantum chemistry about LAMMPS's", () => {
+    assert(!fxErr && fx, "no fixture runs");
+    const programs = name => fx.find(r => r.name === name)?.run.asked.find(a => a.id === "programs_now")?.title ?? "";
+    const md = caseOf("puma-login"), qc = caseOf("pbs-login");
+    assert(/"molecular-dynamics"/.test(md.start) && !/quantum-chemistry/.test(md.start) && /"quantum-chemistry"/.test(qc.start) && !/molecular-dynamics/.test(qc.start), "the fixtures' saved profiles changed");
+    assert(/gaussian-structure-check/.test(programs("puma-login")), `puma-login (profile: molecular dynamics): ${programs("puma-login").slice(0, 700)}`);
+    assert(/lammps-run/.test(programs("pbs-login")) && /LAMMPS \(for dihedral-fit-pipeline/.test(programs("pbs-login")), `pbs-login (profile: quantum chemistry): ${programs("pbs-login").slice(0, 700)}`);
+    return "puma-login (saved for molecular dynamics): RDKit is also asked for gaussian-structure-check; pbs-login (saved for quantum chemistry): LAMMPS is asked for lammps-run and dihedral-fit-pipeline";
   });
 
   check("A91", "the questions are data (lib/init_questions.json): id, text, options source, default, key and when asked; every select offers what was found, a way to type another and a way to leave it unset; a question with no key is named", () => {
@@ -2799,7 +2696,7 @@ check("A85", "lib/rules_check.py imports only modules of Python's standard libra
   const agentC = join(T, "agentC"); put(join(agentC, "molagent.json"), '{ "runner": { "mode": "local" } }\n');
   let cmdRuns = null, cmdErr = null;
   try {
-    const call = (args, hasUI, mode) => onbRun(pkgC, agentC, null, { hasUI, mode, then: async (c, x) => {
+    const call = (args, hasUI, mode) => piRun(pkgC, agentC, { hasUI, mode, then: async (c, x) => {
       const w = process.stdout.write.bind(process.stdout), outText = [];
       process.stdout.write = s => { outText.push(String(s)); return true; };
       try { await c["molagent:init"].handler(args, x); } finally { process.stdout.write = w; }
@@ -4373,7 +4270,7 @@ fi
   const WANT = {
     "linux-workstation": "evidence,programs_now,program:apptainer,program:boss,program:ligpargen,program:vmd,program:vmd,program:gaussian,write",
     "macos-laptop": "evidence,programs_now,program:apptainer,program:boss,program:lammps,program:ligpargen,program:vmd,program:gaussian,write",
-    "pbs-login": "evidence",
+    "pbs-login": "evidence,programs_now,write",
     "puma-again": "evidence,avoid_partitions,check_job,program:rdkit",
     "puma-bad": "",
     "puma-compute": "evidence,avoid_partitions,avoid_partitions,partition,programs_now,program:apptainer,program:boss,program:lammps,program:ligpargen,program:rdkit,program:vmd,write",
@@ -4484,8 +4381,8 @@ try { await (await import("./feedback/rulesoff.mjs")).run({ check, assert, PKG, 
   const stU = await ST7.toolStates(PKG, cfgU, { env: env7, elsewhere: false, agentDir: agU });
   const stU0 = await ST7.toolStates(PKG, { binaries: { zz_prog: "/nonexistent/zzprog" } }, { env: { PATH: "/nonexistent", HOME: T7 }, elsewhere: false, agentDir: agU });
   const skU = SV7.scanSkills(PKG, agU).skills;
-  const statusU = ST7.buildStatus({ pkgRoot: PKG, tools: stU0, skills: skU, loaded: ["lammps"], work: ["molecular-dynamics"] });
-  check("A161", "a user's tools file needs no code change: listed with user_pack, its state found from its config key, missing or broken without; its skills listed from pack.json, blocked or ready by their lines, loaded in any profile; status.json valid with user_pack and needed_by", () => {
+  const statusU = ST7.buildStatus({ pkgRoot: PKG, tools: stU0, skills: skU });
+  check("A161", "a user's tools file needs no code change: listed with user_pack, its state found from its config key, missing or broken without; its skills listed from pack.json, blocked or ready by their lines; status.json valid with user_pack and needed_by", () => {
     const t = stU.find(x => x.id === "zz-prog"), t0 = stU0.find(x => x.id === "zz-prog");
     assert(t && t.state === "found" && t.user_pack === "my-field/zz-pack" && t.source === "binaries.zz_prog", `found: ${JSON.stringify(t)}`);
     assert(t0 && ["missing", "broken"].includes(t0.state), `without: ${JSON.stringify(t0)}`);
@@ -4497,11 +4394,11 @@ try { await (await import("./feedback/rulesoff.mjs")).run({ check, assert, PKG, 
     assert(["zz-prog", "zz-run"].every(n => ss[n].state === "blocked" && ss[n].waiting_for.join() === "zz-prog" && ss1[n].state === "ready"), `states: ${JSON.stringify([ss["zz-prog"], ss["zz-run"], ss1["zz-prog"]])}`);
     const tz = statusU.tools.find(x => x.id === "zz-prog");
     const nb = JSON.stringify(tz.needed_by);
-    assert(tz.user_pack === "my-field/zz-pack" && nb === '[{"skill":"zz-prog","loaded":true},{"skill":"zz-run","loaded":true}]', `status: ${JSON.stringify(tz)}`);
+    assert(tz.user_pack === "my-field/zz-pack" && nb === '[{"skill":"zz-prog"},{"skill":"zz-run"}]', `status: ${JSON.stringify(tz)}`);
     assert(statusU.skills.filter(s => s.user_pack).length === 2, "status skills");
     const probs = statusProblems(JSON.stringify(statusU));
     assert(!probs.length, probs.join("; "));
-    return `zz-prog ${t.state} (${t.source}), ${t0.state} without its path; zz-prog and zz-run blocked by zz-prog without it, ready with it; loaded with profile molecular-dynamics; needed_by ${nb}; status.json valid`;
+    return `zz-prog ${t.state} (${t.source}), ${t0.state} without its path; zz-prog and zz-run blocked by zz-prog without it, ready with it; needed_by ${nb}; status.json valid`;
   });
 
   // A162: refusals of the user's tools files
@@ -4543,9 +4440,9 @@ try { await (await import("./feedback/rulesoff.mjs")).run({ check, assert, PKG, 
   // A164-A165: the optional key
   const allS = SV7.scanSkills(PKG).skills;
   const noG = await ST7.toolStates(PKG, { binaries: { gaussian: "/nonexistent/g16", gaussian_module: "" } }, { env: { PATH: bin7, HOME: T7 }, elsewhere: false });
-  const statusG = ST7.buildStatus({ pkgRoot: PKG, tools: noG, skills: allS, loaded: null, work: null });
+  const statusG = ST7.buildStatus({ pkgRoot: PKG, tools: noG, skills: allS });
   const probeG = await probeEnvironment({ binaries: { gaussian: "/nonexistent/g16" } }, PKG, { ...process.env, PATH: bin7 });
-  const docG = String(renderDoctorReport({}, probeG, null, PKG, {}, T7, null));
+  const docG = String(renderDoctorReport({}, probeG, null, PKG, {}, T7));
   // the call site of each optional program in the skill's scripts: an import of a Python package, else a read of one
   // of the program's config keys (get("<name>"), ["<name>"]) or a start of one of its commands
   const callSite = (skill, id) => {
@@ -4837,7 +4734,7 @@ try { await (await import("./feedback/rulesoff.mjs")).run({ check, assert, PKG, 
   // A176: the entry skill of a pack whose program is not found: blocked, and the doctor names the key
   const prT0 = await probeEnvironment({ binaries: { zzprog: "/nonexistent/zzprog" } }, PKG, { PATH: "/nonexistent", HOME: T7 }, agT);
   const prT1 = await probeEnvironment({ binaries: { zzprog: join(bin7, "zzprog") } }, PKG, { PATH: "/nonexistent", HOME: T7 }, agT);
-  const docT = String(renderDoctorReport({}, prT0, null, PKG, {}, agT, null));
+  const docT = String(renderDoctorReport({}, prT0, null, PKG, {}, agT));
   check("A176", "the entry skill of a user's pack requires its program: blocked while it is not found, with the doctor's part Your own packs naming the program's config key and what the skill waits for; ready once the key gives the program", () => {
     const e0 = prT0.skills.find(s => s.skill === "zzprog"), e1 = prT1.skills.find(s => s.skill === "zzprog");
     assert(e0?.status === "blocked" && e0.missing.join() === "zzprog" && e1?.status === "ready", `entry skill: ${JSON.stringify([e0, e1])}`);
@@ -4876,7 +4773,7 @@ try { await (await import("./feedback/rulesoff.mjs")).run({ check, assert, PKG, 
   rmSync(join(dH2, "pack.json"));
   const prH1 = await probeEnvironment({}, PKG, { PATH: "/nonexistent", HOME: T7 }, agH1);
   const prH2 = await probeEnvironment({ binaries: { zz_half: "/x" } }, PKG, { PATH: "/nonexistent", HOME: T7 }, agH2);
-  const docH2 = String(renderDoctorReport({}, prH2, null, PKG, {}, agH2, null));
+  const docH2 = String(renderDoctorReport({}, prH2, null, PKG, {}, agH2));
   check("A177", "a user's tools file is refused, and named, when it is not in the format, its id is unsafe (constructor, a dot, capitals) or its keys are the package's (vasp, gaussian-root), or its check is more than {exe} and plain arguments; a pack that cannot be read is left out and named, never emptying the package's programs; a pack without its tools gives a blocked entry skill (no tools file), a folder without pack.json is no pack and the doctor says why its keys are unknown", () => {
     for (const id of refusedF) {
       assert(!usedF.includes(id) && probsF.some(l => l.includes(`/tools/${id}.md: refused:`)), `${id}: used ${usedF}; ${probsF.filter(l => l.includes(id)).join(" | ") || "not named"}`);
@@ -4898,7 +4795,7 @@ try { await (await import("./feedback/rulesoff.mjs")).run({ check, assert, PKG, 
   // A177b: a pack.json that does not parse is named once by the doctor, under "Your own packs"
   const agP = join(T7, "agentP"), pjP = put7(join(agP, "molagent", "packs", "my-field", "my-pack", "pack.json"), "{ not json\n");
   const prP = await probeEnvironment({}, PKG, { PATH: "/nonexistent", HOME: T7 }, agP);
-  const docP = String(renderDoctorReport({}, prP, null, PKG, {}, agP, null));
+  const docP = String(renderDoctorReport({}, prP, null, PKG, {}, agP));
   check("A177b", "a pack.json that does not parse: the doctor names the file once, under Your own packs, with the scan's whole line; Skill problems leaves out the scan's line of it, which the probe keeps", () => {
     const named = docP.split("\n").filter(l => l.includes(pjP));
     const part = docP.slice(docP.indexOf("## Your own packs"), docP.indexOf("\n## ", docP.indexOf("## Your own packs") + 5));
@@ -5090,7 +4987,7 @@ try { await (await import("./feedback/rulesoff.mjs")).run({ check, assert, PKG, 
   {
     // the keys the docs (docs/CONFIG.md) say nothing reads: an example holds none of them
     const UNREAD = ["ligpargen.default_formats", "cluster.extra_ld_library_path", "binaries.vasp", "binaries.vasp_module", "skills",
-                    "sharing.profile", "sharing.skills", "sharing.records"];
+                    "profile", "sharing.profile", "sharing.skills", "sharing.records"];
     // the site's own values: a placeholder in <...> in an example
     const SITE = ["runner.slurm.account", "runner.slurm.default_partition", "runner.slurm.qos", "runner.slurm.fallback_partitions",
                   "runner.slurm.avoid_partitions", "cluster.name", "cluster.extra_modules", "binaries.lammps_module", "binaries.gaussian_module"];

@@ -17,8 +17,7 @@
  *                         skillmap.ts), as the system prompt section CONTEXT_SECTION; the map takes
  *                         the place of pi's list of every skill. The tool molagent_skills finds the
  *                         skills the map does not name.
- * 5. Commands           — /molagent:doctor, :config, :test (commands.ts), :onboarding (onboarding.ts),
- *                         :init (init.ts, lib/init.mjs)
+ * 5. Commands           — /molagent:doctor, :config, :test (commands.ts), :init (init.ts, lib/init.mjs)
  * 6. The session start of updates.ts (lib/updates.mjs): run before this one.
  */
 
@@ -40,7 +39,7 @@ import { listSkills, scanSkills, ensureView, setFrontmatterParser } from "../lib
 import { buildStatus, writeStatus, readStatus, statusPath } from "../lib/status.mjs";
 import { createJobWatch }    from "./jobwatch.js";
 import type { JobWatch }      from "./jobwatch.js";
-import { readProfile, loadedSkills, notLoadedKinds, registerOnboarding } from "./onboarding.js";
+import { readFieldOrder } from "./catalog.js";
 import { registerInit }       from "./init.js";
 import { startChecks }        from "./startchecks.js";
 import { registerUpdates }    from "./updates.js";
@@ -48,10 +47,9 @@ import { newerShipped }       from "../lib/updates.mjs";
 import { registerAfterSkill } from "./afterskill.js";
 import { registerReload }     from "./reload.js";
 import { mapOn, mapBudget, registerSkillsTool } from "./skillmap.js";
-import { buildEntries, renderMap } from "../lib/skill_map.mjs";
+import { buildEntries, loadedSkills, renderMap } from "../lib/skill_map.mjs";
 import { typedAnswerNote }   from "../lib/typed_answer.mjs";
 import type { MapEntry }      from "../lib/skill_map.mjs";
-import type { ProfileState }  from "./onboarding.js";
 
 // ─── failed skill scripts ─────────────────────────────────────────────────────
 // A failing skill script is a problem worth keeping, so the result the model reads
@@ -85,6 +83,8 @@ export default function molagentExtension(pi: ExtensionAPI) {
   // every skill of the package, for the failure note's match
   let skillNames: string[] = [];
   try { skillNames = listSkills(pkgRoot).map(s => s.name); } catch { /* reported at session start */ }
+  // the groups of the skill map come in the order of catalog.json's fields
+  const fieldOrder = readFieldOrder(pkgRoot);
   // updates.ts: its session_start runs before this file's
   registerUpdates(pi, pkgRoot, agentDir);
   registerAfterSkill(pi, pkgRoot, agentDir);   // the question after a skill's work (afterskill.ts)
@@ -110,9 +110,6 @@ export default function molagentExtension(pi: ExtensionAPI) {
     userFile:    string;                    // the user's file ($MOLAGENT_CONFIG, else <agent folder>/molagent.json)
     files:       Source[];                  // the files read, lowest layer first
     sources:     Record<string, Source>;    // every value's layer and file
-    profile:    ProfileState;              // the work profile of the global config (onboarding)
-    loaded:      string[] | null;           // the skills the profile names in the skill map; null: every skill
-    notLoaded:   string[];                  // the kinds of work whose skills the map does not name
     newer:       { name: string; dir: string }[];  // own versions pi uses while the package's changed since
     locals:      Map<string, string>;       // skill -> the name pi gives the user's local version of it
   } | null = null;
@@ -191,30 +188,20 @@ export default function molagentExtension(pi: ExtensionAPI) {
     if (probe.skillsError) tell(ctx, `molagent: ${probe.skillsError}`);
     for (const p of probe.skillsProblems ?? []) tell(ctx, `molagent: skills: ${p}`);
 
-    // The work profile (/molagent:onboarding), from the user's file only, whatever project files there are.
-    const profile = readProfile(agentDir, pkgRoot);
-    for (const w of profile.warnings) tell(ctx, w, "warning");
-    let loaded: string[] | null = null, notLoaded: string[] = [];
     const locals = new Map<string, string>();
     try {
-      const all = listSkills(pkgRoot);
-      if (!profile.all) loaded = loadedSkills(all, profile).map(s => s.name);
-      notLoaded = notLoadedKinds(all, profile);
       for (const s of listSkills(pkgRoot, agentDir)) if (s.local) locals.set(s.name, s.local);
     } catch { /* the skill list's error is shown above */ }
     let newer: { name: string; dir: string }[] = [];
     try { newer = newerShipped(pkgRoot, agentDir); } catch { /* named by the doctor */ }
-    if (!profile.profile && ctx.hasUI) ctx.ui.notify("Run /molagent:onboarding to choose the skills for your work.", "info");
 
-    sessionState = { cfg, probe, sourceFile, userConfig, userFile, files, sources,
-                     profile, loaded, notLoaded, newer, locals };
+    sessionState = { cfg, probe, sourceFile, userConfig, userFile, files, sources, newer, locals };
 
     // status.json: every program and skill with its state, for the app's tools window; rewritten at every start,
     // atomically (a reader sees the old file or the new one). It never stops the session.
     try {
-      writeStatus(agentDir, buildStatus({ pkgRoot, tools: probe.tools, skills: scanSkills(pkgRoot, agentDir).skills, loaded,
-                                          work: profile.profile?.work ?? null, previous: readStatus(agentDir),
-                                          lastCheck: (probe as any).lastCheck ?? null }));
+      writeStatus(agentDir, buildStatus({ pkgRoot, tools: probe.tools, skills: scanSkills(pkgRoot, agentDir).skills,
+                                          previous: readStatus(agentDir), lastCheck: (probe as any).lastCheck ?? null }));
     } catch (e: any) {
       tell(ctx, `molagent: ${statusPath(agentDir)} could not be written (${e?.message ?? e}).`, "warning");
     }
@@ -286,20 +273,22 @@ export default function molagentExtension(pi: ExtensionAPI) {
   pi.on("before_agent_start", async (event: any, _ctx) => {
     const state = sessionState;
     if (!state) return;
-    const { cfg, probe, sourceFile, userConfig, loaded, notLoaded, newer, files, sources } = state;
+    const { cfg, probe, sourceFile, userConfig, newer, files, sources } = state;
     const opts = event?.systemPromptOptions;
     const sections = Boolean(opts?.sections && typeof opts.sections === "object" && opts.forceSystemPrompt === undefined);
     let map: string[] | null = null;
+    // The skills the block names (ready, not ready, the entry skills, plots) are the ones pi loaded for this chat, whatever
+    // the map setting: a skill switched off in pi's settings is named nowhere. A pi that gives no list leaves the disk scan.
+    let named = probe;
     if (Array.isArray(opts?.skills)) {
-      skillEntries = buildEntries({ piSkills: opts.skills, skills: probe.skills, locals: state.locals, view: skillsView,
-                                    listed: loaded ? new Set(loaded) : null });
+      skillEntries = buildEntries({ piSkills: opts.skills, skills: probe.skills, locals: state.locals, view: skillsView });
+      named = { ...probe, skills: loadedSkills({ piSkills: opts.skills, skills: probe.skills, locals: state.locals }) };
       if (sections && mapOn(cfg)) {
-        const fieldOrder = (state.profile.catalog?.fields ?? []).map(f => f.folder.replace(/^packs\//, "").replace(/\/+$/, ""));
         map = renderMap(skillEntries, { budget: mapBudget(cfg), fieldOrder });
       }
     }
-    const content = buildContextBlock(cfg, probe, pkgRoot, sourceFile, userConfig, _ctx?.cwd, skillsView,
-                                      { loaded, notLoaded, newer, map }, { files, sources });
+    const content = buildContextBlock(cfg, named, pkgRoot, sourceFile, userConfig, _ctx?.cwd, skillsView,
+                                      { newer, map }, { files, sources });
     if (sections) {
       opts.sections[CONTEXT_SECTION] = content;
       if (map) opts.skills = [];
@@ -309,6 +298,5 @@ export default function molagentExtension(pi: ExtensionAPI) {
   });
 
   registerCommands(pi, pkgRoot, getState, agentDir);
-  registerOnboarding(pi, pkgRoot, agentDir);
   registerInit(pi, pkgRoot, agentDir);
 }

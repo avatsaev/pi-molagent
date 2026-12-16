@@ -201,8 +201,8 @@ export async function run(c) {
     const SC = await import(pathToFileURL(join(PKG, "test", "status_check.mjs")).href);
     check("A136b", "status.json with skills[].own validates against test/status.schema.json; own \"other\" does not", () => {
       const status = ST.buildStatus({ pkgRoot: P, tools: [], skills: SV.scanSkills(P, a).skills });
-      const ok = SC.checkStatusText(JSON.stringify({ ...status, profile: null }));
-      const bad = JSON.parse(JSON.stringify({ ...status, profile: null })); bad.skills[0].own = "other";
+      const ok = SC.checkStatusText(JSON.stringify(status));
+      const bad = JSON.parse(JSON.stringify(status)); bad.skills[0].own = "other";
       const no = SC.checkStatusText(JSON.stringify(bad));
       assert(ok.length === 0 && no.length === 1 && no[0].includes(".own"), `valid: ${ok}; other: ${no}`);
       return "own based/unknown/null valid, other refused";

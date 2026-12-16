@@ -1,6 +1,6 @@
 {
   "name": "molagent",
-  "version": "3.3.0",
+  "version": "4.0.0",
   "description": "OPLS-AA / LAMMPS / Gaussian molecular simulation skills for pi coding agent",
   "keywords": [
     "pi-package",
@@ -11,6 +11,7 @@
     "computational-chemistry"
   ],
   "type": "module",
+  "license": "MIT",
   "private": true,
   "repository": {
     "type": "git",
@@ -40,6 +41,9 @@
     "skills": [
       "./packs"
     ]
+  },
+  "piStudio": {
+    "skillCategories": "catalog.json"
   },
   "peerDependencies": {
     "@earendil-works/pi-coding-agent": "*",
