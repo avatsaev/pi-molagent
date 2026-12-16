@@ -173,3 +173,7 @@ One row per fix of logged problems, written by `skill_feedback.py fixed`. After 
 | F-20261212-fe61 | 2026-12-12 | lammps-run | 20261212-509126-acf6 |  | writes a restart file; the post-run report has a Runs table and equilibration-check of the last run |
 | F-20261216-2fde | 2026-12-16 | skill-standard | 20261216-509126-97b9 |  | a skill outside the package finds the skills it names also in the skills view and the agent folder's skills/; options after a lone -- belong to the wrapped command |
 | F-20261216-3494 | 2026-12-16 | equilibration-check | 20261216-509126-18c8 |  | no crash on a one-row block; by default the last run block of two rows or more is judged |
+| F-20261216-c0f3 | 2026-12-16 | lammps-restart | 20261216-509126-d278 | IndexError: list index out of range | a phase stopped before its first row (lost atoms at setup, a log cut after the header) ends at the last row the log holds; the run goes on from there |
+| F-20261216-ab39 | 2026-12-16 | equilibration-check | 20261216-509126-0c05 | ValueError: cannot convert float NaN to integer | a column with nan or inf in the window is FAIL (COLUMN <c> FAIL: <n> of <m> rows are empty, nan or inf) and never settled |
+| F-20261216-a572 | 2026-12-16 | equilibration-check | 20261216-509126-b356 |  | a time column (time_ps, time_tau) is never judged by default, so lammps-thermo's block<k>.csv gives the log's verdict |
+| F-20261216-b48a | 2026-12-16 | equilibration-check | 20261216-509126-cb96 |  | an empty cell of a CSV is read as missing (nan): a row is data when every filled cell is a number |

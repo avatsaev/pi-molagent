@@ -89,6 +89,21 @@ try {
     const r3 = run("python3", ["-B", C, join(e, "in.md"), "--log", join(e, "log")]);
     assert(r3.code === 1 && /step 2000 lies in phases 1, 2/.test(r3.out), `reset: exit ${r3.code} ${r3.out.slice(-400)}`);
   });
+
+  check("lammps-restart-4", "d278: a run lost before its first row (ERROR: Lost atoms right after the thermo header) goes on from the restart file at the last step the log holds, with no traceback", () => {
+    const d = join(tmp, "lost"); mkdirSync(d, { recursive: true });
+    writeFileSync(join(d, "sys.data"), "x\n");
+    writeFileSync(join(d, "in.md"), ["units real", "read_data sys.data", "timestep 1.0", "restart 1000 rs.a",
+      "fix 1 all nvt temp 300 300 100", "run 2000", "run 2000"].join("\n") + "\n");
+    writeFileSync(join(d, "rs.a"), restartHeader(2000));
+    writeFileSync(join(d, "log.lost"), ["LAMMPS (7 Feb 2024)", block(0, 2000, 500, true),
+      "Per MPI rank memory allocation (min/avg/max) = 6.8 | 6.8 | 6.9 Mbytes", "   Step          Temp",
+      "ERROR: Lost atoms: original 3 current 2 (src/thermo.cpp:488)"].join("\n") + "\n");
+    const C = join(skillDir("lammps-restart"), "scripts", "continue_run.py");
+    const r = run("python3", ["-B", C, join(d, "in.md"), "--log", join(d, "log.lost")]);
+    assert(r.code === 0 && !/Traceback/.test(r.err) && /START restart file .*rs\.a, step 2000/.test(r.out), `exit ${r.code} ${r.out.slice(-500)} ${r.err.slice(-400)}`);
+    assert(readFileSync(join(d, "run2", "in.md"), "utf8").includes("\nrun 2000"), readFileSync(join(d, "run2", "in.md"), "utf8"));
+  });
 } finally {
   rmSync(tmp, { recursive: true, force: true });
 }

@@ -42,6 +42,34 @@ try {
     r = run("python3", ["-B", E, p, "--run", "3"]);
     assert(r.code === 3 && /VERDICT=DOUBT/.test(r.out) && !/Traceback/.test(r.err), `--run 3: exit ${r.code} ${r.out.slice(-300)} ${r.err.slice(-300)}`);
   });
+
+  check("equilibration-check-3", "0c05: a column with nan rows (a run that blew up) is FAIL with the count of such rows, never settled, with no traceback", () => {
+    const E = join(skillDir("equilibration-check"), "scripts", "eqcheck.py");
+    const p = join(tmp, "nan.csv"), rows = ["Step,Temp,PotEng"];
+    for (let i = 0; i < 300; i++) rows.push(`${i * 100},${i < 250 ? (300 + 3 * noise(i)).toFixed(4) : "nan"},${(-100 + noise(i + 3)).toFixed(4)}`);
+    writeFileSync(p, rows.join("\n") + "\n");
+    const r = run("python3", ["-B", E, p]);
+    assert(r.code === 1 && !/Traceback/.test(r.err) && /COLUMN Temp FAIL: 50 of 150 rows/.test(r.out) && /WINDOW none/.test(r.out) && /VERDICT=FAIL/.test(r.out),
+      `exit ${r.code} ${r.out.slice(-500)} ${r.err.slice(-300)}`);
+  });
+
+  check("equilibration-check-4", "b356: lammps-thermo's block<k>.csv (time_ps first) of a block with none of the default columns: the time column is not judged, the verdict is the log's", () => {
+    const E = join(skillDir("equilibration-check"), "scripts", "eqcheck.py");
+    const p = join(tmp, "block1.csv"), rows = ["time_ps,Step,c_rg"];
+    for (let i = 0; i < 300; i++) rows.push(`${i * 0.1},${i * 100},${(10 + 0.2 * noise(i)).toFixed(4)}`);
+    writeFileSync(p, rows.join("\n") + "\n");
+    const r = run("python3", ["-B", E, p]);
+    assert(r.code === 0 && !/COLUMN time_ps/.test(r.out) && /COLUMN c_rg PASS/.test(r.out) && /VERDICT=PASS/.test(r.out), `exit ${r.code} ${r.out.slice(-500)} ${r.err.slice(-300)}`);
+  });
+
+  check("equilibration-check-5", "cb96: a CSV with an empty cell in every row (traj-rg's rg_frames.csv of an xyz trajectory: no step) is read, and its rg column judged", () => {
+    const E = join(skillDir("equilibration-check"), "scripts", "eqcheck.py");
+    const p = join(tmp, "rg_frames.csv"), rows = ["frame,step,rg_20,ree_20"];
+    for (let i = 0; i < 300; i++) rows.push(`${i},,${(10 + 0.2 * noise(i)).toFixed(6)},${(25 + noise(i + 1)).toFixed(6)}`);
+    writeFileSync(p, rows.join("\n") + "\n");
+    const r = run("python3", ["-B", E, p, "--columns", "rg_20"]);
+    assert(r.code === 0 && /COLUMN rg_20 PASS/.test(r.out) && /VERDICT=PASS/.test(r.out), `exit ${r.code} ${r.out.slice(-500)} ${r.err.slice(-300)}`);
+  });
 } finally {
   rmSync(tmp, { recursive: true, force: true });
 }

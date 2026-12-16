@@ -35,6 +35,7 @@ Prints PASS, DOUBT or FAIL per column and for the block, the mean and its standa
 | `BLOCK <k> <kind> <status> rows <a>..<b> of <n> (<column> <x>..<y>), window <f>` | the rows judged |
 | `NOTE: the block ended cut_off\|error` | tell the user the run did not finish; its rows are judged as they are |
 | `COLUMN <name> PASS constant <value>` | the column does not change (a fixed volume) |
+| `COLUMN <name> FAIL: <n> of <m> rows are empty, nan or inf` | a LAMMPS run with nan rows blew up: lammps-diagnose on its log; a table with empty cells: judge the columns that are filled (`--columns`) |
 | `COLUMN <name> <verdict> mean <m> sem <e> std <s> drift <d>%\|sd (limit <l>) p <p> n_eff <n> s <i> …` | `drift`: the fitted change over the rows, in % of the mean, or in standard deviations for pressure and energies (their zero is set by the force field) and for a column whose mean is near zero; `p`: its p-value; `n_eff`: the independent samples, the rows over `s`; `blocks`: the standard error of 10 block means in % of the mean; `rolling`: the spread of the density's rolling mean |
 | `  FAILED TESTS: drift` | the column still changes: FAIL |
 | `  FAILED TESTS: blocks`, `rolling` or `samples` | the mean is not yet that precise, or fewer than 20 independent samples: DOUBT |

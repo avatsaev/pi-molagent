@@ -51,10 +51,12 @@ def is_lammps(path):
 
 
 def floats(tokens):
+    """The numbers of a row, an empty cell as nan; None for a row with text (a header) or with no number."""
     try:
-        return [float(t) for t in tokens]
+        v = [float(t) if t else float("nan") for t in tokens]
     except ValueError:
         return None
+    return v if any(tokens) else None
 
 
 def read_table(path):
@@ -176,6 +178,9 @@ def self_scaled(name, v):
 
 
 def judge(name, v):
+    bad = sum(1 for x in v if not math.isfinite(x))
+    if bad:
+        return {"column": name, "n": len(v), "nonfinite": bad, "verdict": "FAIL", "tests": [("finite", "FAIL")]}
     m, sd = mean(v), std(v)
     r = {"column": name, "n": len(v), "mean": m, "std": sd}
     if sd <= 1e-12 * max(1.0, abs(m)):
@@ -211,7 +216,7 @@ def judge(name, v):
 
 def settled(res):
     """No significant drift, and enough independent samples to tell."""
-    return res.get("constant") or all(v == "PASS" for t, v in res["tests"] if t in ("drift", "samples"))
+    return res.get("constant") or (not res.get("nonfinite") and all(v == "PASS" for t, v in res["tests"] if t in ("drift", "samples")))
 
 
 def pick_columns(names, asked):
@@ -220,7 +225,7 @@ def pick_columns(names, asked):
         missing = [c for c in asked if c.lower() not in low]
         return [low[c.lower()] for c in asked if c.lower() in low], missing
     got = [n for n in names if n.lower() in DEFAULT]
-    return (got or [n for n in names if n.lower() not in NOT_JUDGED]), []
+    return (got or [n for n in names if n.lower() not in NOT_JUDGED and not n.lower().startswith("time_")]), []
 
 
 def main():
@@ -272,6 +277,9 @@ def main():
         results.append(res)
         if res.get("constant"):
             print("COLUMN %s PASS constant %.10g" % (c, res["mean"]))
+            continue
+        if res.get("nonfinite"):
+            print("COLUMN %s FAIL: %d of %d rows are empty, nan or inf" % (c, res["nonfinite"], res["n"]))
             continue
         line = "COLUMN %s %s mean %.6g sem %.2g std %.3g drift %.3g%s (limit %g) p %.2g n_eff %d s %.1f" % (
             c, res["verdict"], res["mean"], res["sem"], res["std"], res["drift"], res["drift_unit"], res["drift_limit"],

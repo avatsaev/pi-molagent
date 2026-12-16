@@ -249,11 +249,13 @@ def write(a):
     if blocks[-1].status == "complete" and len(blocks) == len(phases):
         raise Stop("every phase of the input ended in the log: there is nothing to continue")
     starts = [b.rows[0][0] for b in blocks if b.rows]
+    # a phase stopped before its first row (lost atoms at its setup, a log cut after the header) ends at the last row
+    last_row = next(b.rows[-1][0] for b in reversed(blocks) if b.rows)
 
     def span(p):
         """first and last step of phase p; last None for a minimisation."""
         w = cmds[phases[p]][2]
-        first = starts[p] if p < len(starts) else blocks[-1].rows[-1][0]
+        first = starts[p] if p < len(starts) else last_row
         if w[0] == "minimize":
             return first, None
         n = number(w[1], var)
@@ -264,7 +266,7 @@ def write(a):
             last = number(w[w.index("stop") + 1], var)
         return first, last
 
-    stop_step = blocks[-1].rows[-1][0]
+    stop_step = last_row
     err = next((re.search(r"at step (\d+)", ln) for ln in open(a.log, errors="replace") if ln.startswith("ERROR")), None)
     if err:
         stop_step = min(stop_step, float(err.group(1)))
