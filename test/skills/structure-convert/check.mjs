@@ -524,6 +524,23 @@ print("OK")`;
       assert(r.err.includes(`NOTE: ${join(tmp, f)}: frame ${k} does not hold all its atoms`), `no NOTE for ${f} frame ${k}: ${r.err}`);
     assert(!/timed\.lammpstrj: frame/.test(r.err), `a NOTE for the timed dump: ${r.err}`);
   });
+
+  check("structure-convert-26", "e501: an xyz or gro frame cut off inside the file (a restarted run's frames after it) is left out with one NOTE; the frames after it are read", () => {
+    const xyzFrame = (k, n = 4) => ["4", `frame ${k}`, ...[1, 2, 3, 4].slice(0, n).map((i) => `C ${i}.0 1.0 1.0`)].join("\n");
+    const groFrame = (k, n = 4) => [`frame ${k}`, "    4", ...[1, 2, 3, 4].slice(0, n).map((i) =>
+      `${"1".padStart(5)}${"MOL".padEnd(5)}${"C".padStart(5)}${String(i).padStart(5)}${(i / 10).toFixed(3).padStart(8)}${"0.100".padStart(8)}${"0.100".padStart(8)}`),
+      ...(n === 4 ? ["   1.00000   1.00000   1.00000"] : [])].join("\n");
+    const files = [put("mid.xyz", [xyzFrame(1), xyzFrame(2, 2), xyzFrame(2), xyzFrame(3)].join("\n") + "\n"),
+      put("mid.gro", [groFrame(1), groFrame(2, 2), groFrame(2), groFrame(3)].join("\n") + "\n")];
+    const py = ["import sys", "sys.path.insert(0, sys.argv[1])", "from molio import stream", "for p in sys.argv[2:]:",
+      "    print(p.rsplit('/', 1)[1], [(s.frame[0], len(s.atoms)) for s in stream.frames(p)], stream.count(p))"].join("\n");
+    const r = run("python3", ["-B", "-c", py, SCRIPTS, ...files]);
+    assert(r.code === 0 && r.out.trim() === "mid.xyz [(1, 4), (3, 4), (4, 4)] 3\nmid.gro [(1, 4), (3, 4), (4, 4)] 3", `exit ${r.code}\n${r.out}\n${r.err.slice(-400)}`);
+    for (const f of ["mid.xyz", "mid.gro"]) {
+      const notes = r.err.split("\n").filter((l) => l.startsWith(`NOTE: ${join(tmp, f)}:`));
+      assert(notes.length === 1 && /frame 2 does not hold all its atoms/.test(notes[0]), `${f}: ${r.err}`);
+    }
+  });
 } finally {
   rmSync(tmp, { recursive: true, force: true });
 }

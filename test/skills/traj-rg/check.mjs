@@ -72,6 +72,22 @@ with mda.Writer(${JSON.stringify(dcd)}, n_atoms=11) as f:
     assert(r.code === 0 && /TRAJECTORY .*: 3 frames/.test(r.out) && /SIZE 11 atoms: 1 molecules, Rg 4\.7434/.test(r.out) && r.err.includes("frame 4 does not hold all its atoms"),
       `exit ${r.code}: ${r.out.slice(-300)} ${r.err.slice(-300)}`);
   });
+
+  check("traj-rg-4", "9356: a dump whose first frame was cut off while written, whole frames after it: the molecules come from the first whole frame, the cut one is named once", () => {
+    const R = join(skillDir("traj-rg"), "scripts", "rg.py");
+    const rows = [];
+    for (let k = 0; k < 4; k++) {
+      rows.push("ITEM: TIMESTEP", String(k * 10), "ITEM: NUMBER OF ATOMS", "11", "ITEM: BOX BOUNDS pp pp pp", "0 30", "0 40", "0 40",
+        "ITEM: ATOMS id type element x y z");
+      for (let n = 0; n < (k ? 11 : 5); n++) rows.push(`${n + 1} 1 C ${((22 + k * 0.5 + n * 1.5) % 30).toFixed(6)} 20 20`);
+    }
+    const inp = join(tmp, "rodfirst.lammpstrj");
+    writeFileSync(inp, rows.join("\n") + "\n");
+    const r = run("python3", ["-B", R, inp, "-o", join(tmp, "outfirst")]);
+    const notes = r.err.split("\n").filter((l) => l.includes("does not hold all its atoms"));
+    assert(r.code === 0 && /TRAJECTORY .*: 3 frames/.test(r.out) && /SIZE 11 atoms: 1 molecules, Rg 4\.7434/.test(r.out) && notes.length === 1 && /frame 1 /.test(notes[0]),
+      `exit ${r.code}: ${r.out.slice(-300)} ${r.err.slice(-300)}`);
+  });
 } finally {
   rmSync(tmp, { recursive: true, force: true });
 }
