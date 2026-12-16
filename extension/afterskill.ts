@@ -71,7 +71,7 @@ export function registerAfterSkill(pi: ExtensionAPI, pkgRoot: string, agentDir: 
     started.clear();
     runJobs.clear();
     warned = false;
-    try { names = listSkills(pkgRoot).map(s => s.name); } catch { names = []; }
+    try { names = listSkills(pkgRoot, agentDir).map(s => s.name); } catch { names = []; }
     // the skills asked in this session before a reload or a resume
     try {
       for (const en of ctx?.sessionManager?.getBranch?.() ?? []) {

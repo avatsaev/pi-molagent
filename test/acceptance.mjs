@@ -1834,6 +1834,13 @@ const initVia = (args, answers, probe, file) => async (c, x) => {
     r.proj = await piRun(pkg, a1, { cwd: proj, then: async (_c, _x, emit) => emit("tool_result",
       { toolName: "bash", toolCallId: "a56", input: { command: "bash /somewhere/s-qc/scripts/run.sh" },
         content: [{ type: "text", text: "Command exited with code 1" }], isError: true }) });
+    // a skill of the user's own, in no pack: its failing script gets the note too
+    const a4 = agent("own"); writeFileSync(join(a4, "molagent.json"), '{\n  "runner": {"mode": "local"}\n}\n');
+    mkdirSync(join(a4, "skills", "s-mine", "scripts"), { recursive: true });
+    writeFileSync(join(a4, "skills", "s-mine", "SKILL.md"), "---\nname: s-mine\ndescription: A test skill of the user's own. Use when testing.\n---\n\n# s-mine\n");
+    r.own = await piRun(pkg, a4, { then: async (_c, _x, emit) => emit("tool_result",
+      { toolName: "bash", toolCallId: "a276", input: { command: `bash ${join(a4, "skills", "s-mine", "scripts", "run.sh")}` },
+        content: [{ type: "text", text: "Command exited with code 1" }], isError: true }) });
     // /molagent:init --global over the saved file (a recorded workstation: no scheduler)
     const a3 = agent("init"); writeFileSync(join(a3, "molagent.json"), SAVED);
     r.init = await piRun(pkg, a3, { then: initVia("--global", ["Only the site folder", true], "linux-workstation", join(a3, "molagent.json")) });
@@ -1853,6 +1860,13 @@ const initVia = (args, answers, probe, file) => async (c, x) => {
     const note = (r.proj.extra?.content ?? []).map(c => c.text).join("\n");
     assert(/a script of s-qc failed/.test(note), `a failing script of s-qc gets the note: ${JSON.stringify(r.proj.extra)}`);
     return "no command, module or notice; a saved molecular-dynamics profile in the user's file, a quantum-chemistry one in a project file, and none: the map and the context name all 5 skills";
+  });
+
+  check("A276", "a failing script of a skill of the user's own (in no pack) gets the note to log it, as a shipped skill's does", () => {
+    assert(!err, `the extension failed: ${err?.stack}`);
+    const note = (r.own.extra?.content ?? []).map(c => c.text).join("\n");
+    assert(/a script of s-mine failed/.test(note), `no note for s-mine: ${JSON.stringify(r.own.extra)}`);
+    return "the note names s-mine";
   });
 
   check("A57", "the doctor and the context block have no profile: no section, no \"outside your profile\", no pointer to the old command", () => {
