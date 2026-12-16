@@ -47,7 +47,7 @@ class Trajectory(object):
             self.time_in_ps = fmt.NAME == "gro"
         self.path, self.fmt, self.box, self.span = path, fmt, box, (first, last, every)
         try:
-            head = next(self._raw(1, 1, 1), None)
+            head = next(self._raw(1, None, 1), None)  # the first whole frame: a cut one is left out
         except stream.NeedMDAnalysis:
             raise NeedInput("BINARY")
         if head is None:
