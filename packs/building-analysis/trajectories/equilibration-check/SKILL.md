@@ -12,7 +12,7 @@ Prints PASS, DOUBT or FAIL per column and for the block, the mean and its standa
 | input | from | default |
 |---|---|---|
 | `<file>`: a LAMMPS log or screen output, a GROMACS `.xvg`, or a CSV (thermo-read's `run<k>.csv`) | file | — |
-| `<k>`: the block, from thermo-read's `RUN` lines | user | the last block with rows |
+| `<k>`: the block, from thermo-read's `RUN` lines | user | the last run block of two rows or more (else the last block) |
 | `<columns>`: the columns to judge | user | `Temp`, `Press`, `PotEng`, `TotEng`, `Density`, `Volume` that the block has; none of them: every column but step and time |
 | `<window>`: the fraction of the block's last rows judged | user | `0.5` |
 
@@ -51,7 +51,7 @@ Prints PASS, DOUBT or FAIL per column and for the block, the mean and its standa
 
 | option | default | meaning |
 |---|---|---|
-| `--run <k>` | the last block with rows | the block to judge |
+| `--run <k>` | the last run block of two rows or more (else the last block) | the block to judge |
 | `--columns <a,b>` | as Inputs | the columns, by name, case ignored |
 | `--window <f>` | `0.5` | the fraction of the block's last rows judged, above 0 and at most 1 |
 | `--format lammps\|xvg\|table` | from the file | as thermo-read |

@@ -172,3 +172,5 @@ One row per fix of logged problems, written by `skill_feedback.py fixed`. After 
 | F-20261212-6931 | 2026-12-12 | lammps-restart | 20261212-509126-b924 |  | new skill: a stopped run continued from its newest restart file or last dump frame with the steps left, in run<k> |
 | F-20261212-d667 | 2026-12-12 | lammps-equilibrate | 20261212-509126-69eb |  | new skill: the 21-step and annealing protocols as one job, restart file after every stage |
 | F-20261212-fe61 | 2026-12-12 | lammps-run | 20261212-509126-acf6 |  | writes a restart file; the post-run report has a Runs table and equilibration-check of the last run |
+| F-20261216-2fde | 2026-12-16 | skill-standard | 20261216-509126-97b9 |  | a skill outside the package finds the skills it names also in the skills view and the agent folder's skills/; options after a lone -- belong to the wrapped command |
+| F-20261216-3494 | 2026-12-16 | equilibration-check | 20261216-509126-18c8 |  | no crash on a one-row block; by default the last run block of two rows or more is judged |

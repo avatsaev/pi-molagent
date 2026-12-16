@@ -25,6 +25,23 @@ try {
     r = ev(series("late.csv", (i) => (i < 600 ? 0.9 + 0.1 * i / 600 : 1.0)));
     assert(/WINDOW rows 601\.\.2000 /.test(r.out), `settling: ${r.out.split("\n").filter((l) => l.startsWith("WINDOW")).join(" ")}`);
   });
+
+  check("equilibration-check-2", "18c8: a LAMMPS log that ends with a minimisation and a run 0 (one row) is judged on its last real run, with no traceback; --run of the one-row block gives DOUBT, not a crash", () => {
+    const E = join(skillDir("equilibration-check"), "scripts", "eqcheck.py");
+    const head = "   Step          Temp          Density";
+    const L = ["LAMMPS (7 Feb 2024)", "Per MPI rank memory allocation (min/avg/max) = 6.8 | 6.8 | 6.9 Mbytes", head];
+    for (let i = 0; i <= 400; i++) L.push(`${i * 100} ${(300 + 3 * noise(i + 5)).toFixed(4)} ${(1 + 0.002 * noise(i)).toFixed(6)}`);
+    L.push("Loop time of 1.0 on 1 procs for 40000 steps with 3 atoms", "minimize 1e-6 1e-8 100 1000",
+      "Per MPI rank memory allocation (min/avg/max) = 6.8 | 6.8 | 6.9 Mbytes", head, "40000 300 1.0", "40002 0 1.0",
+      "Loop time of 0.1 on 1 procs for 2 steps with 3 atoms", "Minimization stats:", "run 0",
+      "Per MPI rank memory allocation (min/avg/max) = 6.8 | 6.8 | 6.9 Mbytes", head, "40002 0 1.0",
+      "Loop time of 0 on 1 procs for 0 steps with 3 atoms", "Total wall time: 0:00:01");
+    const p = join(tmp, "endmin.lammps"); writeFileSync(p, L.join("\n") + "\n");
+    let r = run("python3", ["-B", E, p]);
+    assert(r.code === 0 && /^BLOCK 1 run /m.test(r.out) && /VERDICT=PASS/.test(r.out) && !/Traceback/.test(r.err), `default: exit ${r.code} ${r.out.slice(-400)} ${r.err.slice(-300)}`);
+    r = run("python3", ["-B", E, p, "--run", "3"]);
+    assert(r.code === 3 && /VERDICT=DOUBT/.test(r.out) && !/Traceback/.test(r.err), `--run 3: exit ${r.code} ${r.out.slice(-300)} ${r.err.slice(-300)}`);
+  });
 } finally {
   rmSync(tmp, { recursive: true, force: true });
 }

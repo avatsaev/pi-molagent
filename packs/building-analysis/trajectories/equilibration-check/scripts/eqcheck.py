@@ -180,7 +180,7 @@ def pick_columns(names, asked):
 def main():
     ap = argparse.ArgumentParser(allow_abbrev=False)
     ap.add_argument("input")
-    ap.add_argument("--run", type=int, help="the block (RUN line of thermo-read); default the last block with rows")
+    ap.add_argument("--run", type=int, help="the block (RUN line of thermo-read); default the last run block of two rows or more, else the last block")
     ap.add_argument("--columns", help="comma-separated column names; default Temp, Press, PotEng, TotEng, Density, Volume")
     ap.add_argument("--window", type=float, default=0.5, help="the fraction of the block's last rows judged")
     ap.add_argument("--format", choices=(thermo.LAMMPS, thermo.XVG, thermo.TABLE))
@@ -197,7 +197,9 @@ def main():
         print("STATE=EMPTY")
         print("no rows in %s (thermo-read finds none)" % a.input)
         return 2
-    run = runs[-1] if a.run is None else next((r for r in runs if r.index == a.run), None)
+    # by default the last dynamics block: a minimisation or a run 0 (one row) has no equilibrium to judge
+    dyn = [r for r in runs if r.kind != "minimize" and len(r.rows) > 1]
+    run = (dyn or runs)[-1] if a.run is None else next((r for r in runs if r.index == a.run), None)
     if run is None:
         print("ERROR: no block %d with rows; blocks with rows: %s" % (a.run, " ".join(str(r.index) for r in runs)))
         return 2
@@ -206,7 +208,7 @@ def main():
         print("ERROR: no column %s; the block has %s" % (", ".join(missing), ",".join(run.names)))
         return 2
     first = run.rows[0][0]
-    n0 = len(run.rows) - max(int(round(len(run.rows) * a.window)), 0)
+    n0 = len(run.rows) - min(len(run.rows), max(int(round(len(run.rows) * a.window)), 1))
     rows = run.rows[n0:]
     print("BLOCK %d %s %s rows %d..%d of %d (%s %s..%s), window %.2f" % (
         run.index, run.kind, run.status, n0 + 1, len(run.rows), len(run.rows), run.names[0],
