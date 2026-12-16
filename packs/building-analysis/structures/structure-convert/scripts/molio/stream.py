@@ -10,6 +10,7 @@ not taken: MDAnalysis reads the step of a LAMMPS dcd in other units."""
 
 import gzip
 import os
+import re
 import sys
 
 from . import ext_of, for_read
@@ -93,8 +94,29 @@ def _dump_chunks(path):
         yield cur
 
 
+class _Back:
+    """Lines with a push-back: a frame cut off inside the file gives back the next frame's first lines."""
+
+    def __init__(self, it):
+        self.it, self.back = it, []
+
+    def __iter__(self):
+        return self
+
+    def __next__(self):
+        return self.back.pop() if self.back else next(self.it)
+
+    def push(self, *lines):
+        self.back.extend(reversed(lines))
+
+
+def _count_line(ln):
+    """An atom count: no atom line, box line or title holds a whole number alone."""
+    return bool(re.fullmatch(r"\s*\d+\s*", ln))
+
+
 def _xyz_chunks(path):
-    it = _lines(path)
+    it = _Back(_lines(path))
     for ln in it:
         if not ln.strip():
             continue
@@ -103,16 +125,20 @@ def _xyz_chunks(path):
         except ValueError:
             raise ValueError("a frame should start with the atom count, the line reads: %s" % ln.strip()[:60])
         chunk = [ln]
-        for _ in range(count + 1):
-            try:
-                chunk.append(next(it))
-            except StopIteration:
+        for m in range(count + 1):
+            nxt = next(it, None)
+            if nxt is None:
                 break
+            if m and _count_line(nxt):
+                # this frame was cut off while written; the next frame (a restarted run's, appended) starts here
+                it.push(nxt)
+                break
+            chunk.append(nxt)
         yield chunk
 
 
 def _gro_chunks(path):
-    it = _lines(path)
+    it = _Back(_lines(path))
     for title in it:
         try:
             count_line = next(it)
@@ -128,10 +154,14 @@ def _gro_chunks(path):
             raise ValueError("a frame's second line should hold the atom count, it reads: %s" % count_line.strip()[:60])
         chunk = [title, count_line]
         for _ in range(count + 1):
-            try:
-                chunk.append(next(it))
-            except StopIteration:
+            nxt = next(it, None)
+            if nxt is None:
                 break
+            if _count_line(nxt) and len(chunk) > 2:
+                # this frame was cut off while written: its last line read is the next frame's title
+                it.push(chunk.pop(), nxt)
+                break
+            chunk.append(nxt)
         yield chunk
 
 
@@ -183,6 +213,9 @@ def _whole(name, chunk):
     return True
 
 
+_NOTED = set()  # (path, frame) of the cut frames named: a caller that reads the file twice names each once
+
+
 def frames(path, fmt=None, first=1, last=None, every=1):
     """The frames first, first+every, ... up to last (1-based, last included; None: to the end) of a trajectory,
     one Structure at a time. fmt: a molio format, else the one its name gives; a binary trajectory goes through
@@ -203,7 +236,9 @@ def frames(path, fmt=None, first=1, last=None, every=1):
         if k < first or (k - first) % every:
             continue
         if not _whole(fmt.NAME, chunk):
-            sys.stderr.write("NOTE: %s: frame %d does not hold all its atoms (cut off while written): left out\n" % (path, k))
+            if (path, k) not in _NOTED:
+                _NOTED.add((path, k))
+                sys.stderr.write("NOTE: %s: frame %d does not hold all its atoms (cut off while written): left out\n" % (path, k))
             continue
         s = fmt.read("\n".join(chunk), 1, path)
         s.frame = (k, None)
