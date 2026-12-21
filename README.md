@@ -106,7 +106,7 @@ own dialog first and puts it in its own file. Details: [`docs/CONFIG.md`](docs/C
 ## Your own versions and your own packs
 
 - **Make it mine.** To change a shipped skill for yourself only, ask for the change: the skill `skill-standard` makes
-  it and can deliver it as your own version, a copy in `<agent folder>/skills/<name>/` with a `.molagent-base.json`
+  it and can deliver it as your own version, a copy in `<agent folder>/skills/<name>-local/` with a `.molagent-base.json`
   that names the package commit it was made from. After `/reload`, pi loads yours in place of the shipped one, and the pack's list of skills names it. When a
   package update changes the shipped skill, your version stays in use and the first session names the switch command
   (`node $MOLAGENT_PKG_ROOT/lib/user_skills.mjs use <name> ours` for the shipped skill, `use <name> mine` for yours).

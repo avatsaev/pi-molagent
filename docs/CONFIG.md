@@ -284,7 +284,7 @@ The main paths:
 | `molagent.json` | your settings |
 | `site.json` | where and how your jobs run (`runner`, `cluster`) |
 | `settings.json` | pi's own settings; the first session after an update rewrites the package's skill filters that name a moved skill folder, with a dated backup |
-| `skills/<name>/` | your own versions of shipped skills, the skills of your own packs and your own skills in no pack (pi loads this folder itself) |
+| `skills/<name>/` | your own versions of shipped skills (`<name>-local/`), the skills of your own packs and your own skills in no pack (pi loads this folder itself) |
 | `molagent/init.json` | where each value init or `molagent_config_write` wrote came from, and your last answers |
 | `molagent/site/` | the job scripts and site documents init reads |
 | `molagent/backups/` | the dated copies of your files before each write, and items moved away (keeps the 5 newest of each) |
