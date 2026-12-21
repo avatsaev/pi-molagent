@@ -4,7 +4,7 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>pi-molagent — Documentation</title>
-<meta name="description" content="Documentation for pi-molagent: install and setup, the configuration reference, the 32 skills, the commands and the rules." />
+<meta name="description" content="Documentation for pi-molagent: install and setup, the configuration reference, the 41 skills, the commands and the rules." />
 
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -80,6 +80,7 @@
       <a href="#quantum"    data-doc="quantum"    class="sidebar-link">Quantum (Gaussian) skillset</a>
       <a href="#commands"   data-doc="commands"   class="sidebar-link">Slash commands</a>
       <a href="#rules-ref"  data-doc="rules-ref"  class="sidebar-link">Rules reference</a>
+      <a href="#principles" data-doc="principles" class="sidebar-link">Principles</a>
     </aside>
 
     <!-- Content -->
@@ -102,7 +103,7 @@
     <div class="flex items-center gap-3 font-bold tracking-tight">
       <span class="w-7 h-7 rounded-md bg-ink text-bg grid place-items-center font-mono text-xs">π</span>
       <span>pi-molagent</span>
-      <span class="font-mono text-[10px] text-muted">v4.1.0</span>
+      <span class="font-mono text-[10px] text-muted">v5.0.0</span>
     </div>
     <nav class="flex flex-wrap gap-6 font-mono text-[12px] text-muted">
       <a href="index.html" class="hover:text-ink">Home</a>
@@ -119,30 +120,32 @@
 <script id="doc-overview" type="text/markdown">
 # Introduction
 
-**pi-molagent** is a package for the [pi coding agent](https://github.com/earendil-works/pi-mono): 32 skills and a
+**pi-molagent** is a package for the [pi coding agent](https://github.com/earendil-works/pi-mono): 41 skills and a
 pi extension for **OPLS-AA force fields, LAMMPS molecular dynamics and Gaussian DFT / TDDFT**.
 
 - **A skill** is a folder with a `SKILL.md`, which tells the model how to do one task, and the scripts that do it.
-  The model reads a skill when your request matches it; you ask in plain words.
-- **The extension** is the part of the package that runs inside pi. It names the loaded skills to the
-  model, sets up your machine with `/molagent:init`, puts the rules (`AGENTS.md`) and your site's settings into every session,
-  and blocks edits inside the package folder.
+  The model reads a skill when your request leads it there; you ask in plain words.
+- **A pack** is a folder of skills for one program or one kind of work, with a `README.md` that holds its rules.
+  **A field** is a kind of work, and holds packs.
+- **The extension** is the part of the package that runs inside pi. It starts each chat with the rules
+  (`AGENTS.md`), the fields and packs that are on and your site's facts; sets up your machine with `/molagent:init`;
+  and blocks writes inside the package folder.
 
 ## What is in it
 
-1. **32 skills in five fields** — a field is a kind of work; the skills live in
-   `packs/<field>/<pack>/<skill>/`. See the [Skills reference](#skills-ref).
-   The fields are grouped into categories, switched in Pi Studio's Settings → Skills (or with Pi's own skill
-   filters in plain Pi); the skill map at the start of each chat names the skills loaded:
-   - Core: Core (5) and Building and analysing structures (4): always on.
-   - Molecular dynamics: Molecular dynamics (5) and Force fields (3): on by default.
-   - Quantum chemistry and DFT: Quantum chemistry (15): on by default. See the [Quantum skillset](#quantum).
+1. **41 skills in 10 packs** — the skills live in `packs/<field>/<pack>/<skill>/`. See the
+   [Skills reference](#skills-ref). The fields are switched in Pi Studio's Settings → Skills (or with Pi's own skill
+   filters in plain Pi):
+   - Core (building, analysis, figures, jobs) and molagent itself (skills, rules, structure): always on.
+   - Molecular dynamics (lammps, force-fields): on by default.
+   - Quantum chemistry and DFT (gaussian): on by default. See the [Quantum skillset](#quantum).
 2. **Four commands** — `/molagent:init`, `/molagent:doctor`, `/molagent:config`,
    `/molagent:test`; in the app also `/reload`. See [Slash commands](#commands).
-3. **The rules** — one file, `AGENTS.md` at the package root, put whole into every session; one guard in code blocks
-   edits inside the package folder. See the [Rules reference](#rules-ref).
-4. **One settings file** — `molagent.json`: your programs, account, partition and job settings. See
-   [Configuration](#config).
+3. **The rules** — `AGENTS.md` at the package root, put into every session with the fields and packs filled in; each
+   pack's `README.md`, read when the work reaches that pack; one guard in code blocks writes inside the package folder.
+   See the [Rules reference](#rules-ref) and [Principles](#principles).
+4. **Two settings files** — `molagent.json` (your programs and the skills' settings) and `site.json` (where and how
+   jobs run: account, partition, limits). See [Configuration](#config).
 
 ## Who this is for
 
@@ -223,9 +226,9 @@ pi install -l git:github.com/avatsaev/pi-molagent          # this project only: 
 
 ## 2. Your skills
 
-The skills are grouped into categories: Core (always on), Molecular dynamics and Quantum chemistry and DFT (on by
-default), and six more without skills yet. In Pi Studio, switch them in Settings → Skills; in plain Pi, use Pi's own
-skill filters. There is no command for this step.
+The skills are grouped into fields: Core and molagent itself (always on), Molecular dynamics and Quantum chemistry and
+DFT (on by default), and six more without packs yet. In Pi Studio, switch them in Settings → Skills; in plain Pi, use
+Pi's own skill filters. There is no command for this step.
 
 ## 3. Your machine
 
@@ -235,7 +238,7 @@ skill filters. There is no command for this step.
 
 Init measures this machine (the scheduler, your accounts and partitions, their limits), reads the job scripts that
 worked for you, finds the programs every skill needs, and asks only what it could not settle. It shows every
-change with its source and writes `molagent.json` only after your yes, with a dated backup. Press Escape at any
+change with its source and writes `molagent.json` and `site.json` only after your yes, with a dated backup. Press Escape at any
 question to stop: nothing is written.
 
 ## 4. Check
@@ -254,25 +257,29 @@ The rules need no step of yours: the extension puts `AGENTS.md` into every sessi
 <script id="doc-install"   type="text/markdown" data-source="docs/INSTALL.md"></script>
 <script id="doc-config"    type="text/markdown" data-source="docs/CONFIG.md"></script>
 <script id="doc-quantum"   type="text/markdown" data-source="docs/QUANTUM.md"></script>
+<script id="doc-principles" type="text/markdown" data-source="docs/PRINCIPLES.md"></script>
 
 <script id="doc-skills-ref" type="text/markdown">
 # Skills reference
-
-pi-molagent ships **32 skills**. Each is a folder with a `SKILL.md` and, for most, a `scripts/` folder. They live
+pi-molagent ships **41 skills**. Each is a folder with a `SKILL.md` and, for most, a `scripts/` folder. They live
 in packs, and the packs in fields: `packs/<field>/<pack>/<skill>/`. A **field** is a kind of work; a **pack** holds
-the skills of one program or task.
+the skills of one program or one kind of work, and a `README.md` with its rules.
 
-| Field | Pack | Skills | Category |
-|-------|------|--------|-------|
-| Core | `core/meta`, `core/plots` | 5 | Core (always on) |
-| Building and analysing structures | `building-analysis/structures` | 4 | Core (always on) |
-| Molecular dynamics | `molecular-dynamics/lammps` | 5 | Molecular dynamics |
-| Force fields | `force-fields/opls` | 3 | Molecular dynamics |
-| Quantum chemistry | `quantum-chemistry/gaussian` | 15 | Quantum chemistry and DFT |
+| Field | Pack | Skills |
+|-------|------|--------|
+| Core | `core/building` | 4 |
+| Core | `core/analysis` | 5 |
+| Core | `core/figures` | 1 |
+| Core | `core/jobs` | 0: the rules of batch jobs |
+| molagent itself | `molagent/skills`, `molagent/rules`, `molagent/structure` | 4 |
+| Molecular dynamics | `molecular-dynamics/lammps` | 7 |
+| Molecular dynamics | `molecular-dynamics/force-fields` | 3 |
+| Quantum chemistry and DFT | `quantum-chemistry/gaussian` | 17 |
 
-The skill map names the skills of the categories that are on. Coarse-grained simulations, Machine-learned interatomic
+Each chat starts with the fields that are on and their packs, one line each; the model reads a pack's `README.md`, and
+molagent adds the pack's skills to it as it is read. Coarse-grained simulations, Machine-learned interatomic
 potentials (MLIPs), Monte Carlo simulations, Kinetic Monte Carlo, QM/MM and multiscale, and Cheminformatics and docking
-have no skills yet. The fields and the categories are in `catalog.json`.
+have no packs yet. The fields are in `catalog.json`.
 
 Each skill names the programs it needs in its frontmatter (the header of its `SKILL.md`): `metadata: requires`, and
 `optional` for programs only some of its modes start. A skill whose required program is missing waits;
@@ -280,38 +287,7 @@ Each skill names the programs it needs in its frontmatter (the header of its `SK
 
 ---
 
-## Core (always on)
-
-#### skill-standard
-Create a new skill or change one so that it follows the package's skill standard, keeps the old version's results
-unless a logged fix changes them, and passes the checker. Can start from a chat ("make a skill from this chat") and
-write the skill into your own skills. Can deliver the change as your own version. Needs git.
-
-#### skill-feedback
-Your own log of how each skill worked: one line per event (worked, did not work, problem, fix) in `summary.md`, and
-one file per problem or fix in a folder per day. Problems with the rules go under the name `rules`. Only the skill's
-work is logged, never the chat.
-
-#### rules-standard
-Add, change or check the rules of your own `AGENTS.md` and of a project's, in one form. It picks each rule's home
-with you (`molagent.json`, a skill, your file, a project's file) and writes only after your yes. Fixes the rules from
-the log of `rules`, one proposed change per problem.
-
-#### tool-pack
-Your own pack for a program molagent does not cover: finds it as init does, checks that it starts where your jobs
-run, writes its guide, its config key and the pack's entry skill; later makes each task you repeat a skill of that
-pack.
-
-#### plot-standards
-Every figure the one standard way: a self-contained folder per plot in `figures_standard/` (one Python script with
-every setting at the top, `data.csv`, `info.txt`, a 300 DPI PNG), rebuilt by `rebuild_all.py`, with an
-`all_plots/` gallery. Needs NumPy, pandas and Matplotlib.
-
-## Building and analysing structures (always on)
-
-#### structure-analyze
-Describes one molecule from a `.mol2` or LAMMPS data file: rings of 3 to 7 atoms, aromatic or not, fused ring
-systems, backbone bonds and dihedrals, the atoms where side chains attach and the side-chain lengths.
+## Core: building (always on)
 
 #### structure-convert
 Converts a structure file to another format (mol2, sdf, mol, pdb, mmCIF, CIF, xyz, extxyz, gro, LAMMPS data and
@@ -334,10 +310,14 @@ Packs copies of one molecule into an orthorhombic box from two of a count, a den
 A LAMMPS data file gives a data file with its force field, optionally packed from conformers of a vacuum LAMMPS run;
 a mol2, pdb or xyz gives the same format, geometry only. Needs NumPy.
 
-## Trajectory analysis (any engine)
+## Core: analysis (always on)
 
 Read any trajectory molio reads (LAMMPS dump, xyz, extxyz, gro, multi-model pdb), and xtc, trr, dcd through
-MDAnalysis when it is set up (tools/mdanalysis.md). Need NumPy.
+MDAnalysis when it is set up (tools/mdanalysis.md). The trajectory skills need NumPy.
+
+#### structure-analyze
+Describes one molecule from a `.mol2` or LAMMPS data file: rings of 3 to 7 atoms, aromatic or not, fused ring
+systems, backbone bonds and dihedrals, the atoms where side chains attach and the side-chain lengths.
 
 #### equilibration-check
 Whether a time series has settled: drift with an autocorrelation-corrected p-value, block error, effective samples;
@@ -353,11 +333,43 @@ is in the linear regime.
 #### traj-rdf
 Radial distribution function and coordination number between two atom groups.
 
-## Molecular dynamics (LAMMPS)
+## Core: figures (always on)
 
-#### lammps
-The entry skill: which LAMMPS skill does what, whether LAMMPS is set up, and what no skill covers — a deck by hand,
-a crash and its restart, GPU, KOKKOS, PLUMED and Colvars runs, workflows of several skills.
+#### plot-standards
+Every figure the one standard way: a self-contained folder per plot in `figures_standard/` (one Python script with
+every setting at the top, `data.csv`, `info.txt`, a 300 DPI PNG), rebuilt by `rebuild_all.py`, with an
+`all_plots/` gallery. Needs NumPy, pandas and Matplotlib.
+
+## Core: jobs (always on)
+
+No skill: the pack's `README.md` holds the rules of batch jobs.
+
+## molagent itself (always on)
+
+#### skill-standard
+Create a new skill or change one so that it follows the package's skill standard, keeps the old version's results
+unless a logged fix changes them, and passes the checker. Can start from a chat ("make a skill from this chat") and
+write the skill into your own skills. Can deliver the change as your own version. Needs git.
+
+#### skill-feedback
+Your own log of how each skill worked: one line per event (worked, did not work, problem, fix) in `summary.md`, and
+one file per problem or fix in a folder per day. Problems with the rules go under the name `rules`. Only the skill's
+work is logged, never the chat.
+
+#### rules-standard
+Add, change or check the rules of your own `AGENTS.md`, of a project's and your own `README.md` of a pack, in one
+form. It picks each rule's home with you (`molagent.json`, a skill, your file, a project's file, a pack) and writes
+only after your yes. Fixes the rules from the log of `rules`, one proposed change per problem.
+
+#### pack-standard
+Adds or changes a field or a pack, and checks the structure of fields and packs. For a program molagent does not
+cover it makes your own pack: finds the program as init does, checks that it starts where your jobs run, and writes
+its guide, its config key and the pack's `README.md`; later adds each task you repeat as a skill of that pack.
+
+## Molecular dynamics: lammps
+
+The pack's `README.md` says whether LAMMPS is set up and covers what no skill does: a deck by hand, a crash and
+its restart, GPU, KOKKOS, PLUMED and Colvars runs, workflows of several skills.
 
 #### lammps-run ★
 Minimises one structure (relax), or equilibrates it at fixed volume (NVT) or pressure (NPT), from a `.mol2` (relax
@@ -388,7 +400,7 @@ comes within a cutoff of it (default 3.0 Å); the second's types follow the firs
 Writes a data file of only the molecules you choose by id, atom ids 1..N molecule by molecule, molecule ids 1..K in
 your order, bonds and velocities remapped; checked against LAMMPS's own extraction.
 
-## Force fields (OPLS-AA)
+## Molecular dynamics: force-fields (OPLS-AA)
 
 #### forcefield-opls ★
 OPLS-AA force field for one organic molecule or polymer chain, through LigParGen and BOSS in their Apptainer
@@ -405,15 +417,13 @@ Fits LAMMPS nharmonic dihedral coefficients of one molecule to DFT torsion scans
 after each; every candidate replayed in LAMMPS and tested on the DFT conformer order. Can write, submit and read the
 Gaussian relaxed scans first. Needs LAMMPS, NumPy and Matplotlib.
 
-## Quantum chemistry (Gaussian)
+## Quantum chemistry and DFT: gaussian
 
-Fifteen skills: the entry skill `gaussian` and 14 `gaussian-*` skills that write Gaussian inputs (step 2-x) and read
-Gaussian logs (step 4-x). They do **not** start Gaussian: each input runs as a batch job in between. See the
+Seventeen `gaussian-*` skills that write Gaussian inputs (step 2-x) and read Gaussian logs (step 4-x). They do **not** start Gaussian: each input runs as a batch job in between, as the pack's `README.md` says. See the
 [Quantum skillset reference](#quantum) for the catalogue, the pipeline diagram and examples.
 
 | Step | Skill | Purpose |
 |------|-------|---------|
-| —   | `gaussian`                 | Entry skill: which skill does what, is Gaussian set up, a failed job |
 | 1   | `gaussian-structure-check` | Check a structure or SMILES: connectivity, fragments, charge, multiplicity |
 | 2   | `gaussian-input-builder`   | One input from a structure or SMILES, checked against reference lists |
 | 2-0 | `gaussian-sp`              | Single point from a finished optimization |
@@ -422,8 +432,11 @@ Gaussian logs (step 4-x). They do **not** start Gaussian: each input runs as a b
 | 2-4 | `gaussian-tddft`           | TDDFT / TDA excited-state inputs |
 | 2-5 | `gaussian-deltae`          | Interaction / binding / counterpoise inputs |
 | 2-6 | `gaussian-scan`            | Potential-energy scans, 6 modes |
+| 2-8 | `gaussian-restart`         | The restart of a failed, stopped or unconverged optimization or SCF |
+| 2-9 | `gaussian-irc`             | IRC from a checked transition state |
 | 2-7, 4-5 | `gaussian-adiabatic-ip-ea` | Cation and anion optimizations; adiabatic IP and EA |
 | 4-0 | `gaussian-parse-output`    | Read a finished or crashed log |
+| 4-0 | `gaussian-diagnose`        | The verdict on one log, its cause and the next step's skill |
 | 4-1 | `gaussian-ir-raman`        | IR and Raman spectra |
 | 4-2 | `gaussian-tddft-analysis`  | Excited states and UV-Vis spectra |
 | 4-3 | `gaussian-deltae-analysis` | ΔE of the deltae jobs, counterpoise corrected |
@@ -437,18 +450,21 @@ Gaussian logs (step 4-x). They do **not** start Gaussian: each input runs as a b
   as your own version, a copy in `<agent folder>/skills/<name>/` with a `.molagent-base.json` naming the package
   commit it was made from. After `/reload`, pi loads yours in place of the shipped one. An own version pi cannot
   load is named at each session start, and the shipped one is used.
-- **Your own pack.** `tool-pack` writes `<agent folder>/molagent/packs/<field>/<pack>/` with its `tools/<id>.md` and
-  `pack.json`, an entry skill in `<agent folder>/skills/<id>/`, and the config key `binaries.<id>`. A package update
-  never writes there. A new skill never takes a shipped skill's name. A pack is a list of skills in one folder that
-  belong to a program.
+- **Your own pack.** `pack-standard` writes `<agent folder>/molagent/packs/<field>/<pack>/` with its `README.md`,
+  `tools/<id>.md` and `pack.json`, and the config key `binaries.<id>`. A package update never writes there. A new
+  skill never takes a shipped skill's name.
+- **Your rules for a shipped pack.** Your own `README.md` in `<agent folder>/molagent/packs/<field>/<pack>/`, beside
+  no `pack.json`, holds your rules for that pack of the package; the model reads it right after the package's.
+  `rules-standard` writes and checks it.
 - **A skill from a chat.** Ask "make a skill from this chat": `skill-standard` writes a brief from the chat, shows it
   and waits for your yes. The skill is written into `<agent folder>/skills/<name>/`, with no pack and no working copy
-  of the package. molagent links it at `$MOLAGENT_SKILLS/<name>`, the skill view (the folder of links through which
+  of the package; each chat names it under the skills in no pack. molagent links it at `$MOLAGENT_SKILLS/<name>`, the skill view (the folder of links through which
   skills find each other), and its problems go into your log.
 
 The agent folder is pi's own folder: `$PI_CODING_AGENT_DIR`, else `~/.pi/agent`.
 
-> **Loading.** You don't usually name a skill: ask in plain words and the model reads the skill that matches.
+> **Loading.** You don't usually name a skill: ask in plain words, and the model goes down from the field and the
+> pack of your request to the skill.
 </script>
 
 <script id="doc-commands" type="text/markdown">
@@ -459,7 +475,7 @@ The extension registers these commands. Type them inside pi.
 | Command | What it does |
 |---------|--------------|
 | `/molagent:init` | Measures this machine, reads your job scripts, finds the programs every skill needs, asks only what it could not find, shows the changes and writes them after your yes, with a dated backup |
-| `/molagent:init --project` | The same for this folder's `.pi/molagent.json`: only the answers that differ from your file |
+| `/molagent:init --project` | The same for this folder's `.pi/molagent.json` and `.pi/site.json`: only the answers that differ from your files |
 | `/molagent:doctor` | A checklist of what is missing, with how to find each value; then the programs, the skills and every value with its source |
 | `/molagent:config` | Every value in effect, with the file it comes from (`/molagent:config edit`: the files that are read) |
 | `/molagent:test <skill>` | Checks that a skill is ready and that its `SKILL.md` and `scripts/` are there; for `forcefield-opls`, a dry run of its job on ethanol, nothing submitted |
@@ -469,10 +485,10 @@ The command that asks (init) needs a dialog: pi's terminal or the MolAgent app.
 
 ## The tool `molagent_config_write`
 
-The model never edits `molagent.json` itself. When you have confirmed a value (for example an open item of
-`/molagent:init`), it writes the value with the tool `molagent_config_write`, which:
+The model never edits `molagent.json` or `site.json` itself. When you have confirmed a value (for example an open item
+of `/molagent:init`), it writes the value with the tool `molagent_config_write`, which:
 
-- writes only your file, and only a key the schema knows; it refuses a key with a segment `__proto__`,
+- writes only your files, each key in its own (`runner` and `cluster` in `site.json`), and only a key the schema knows; it refuses a key with a segment `__proto__`,
   `prototype` or `constructor`;
 - shows the change in molagent's own confirm dialog and writes only after your yes there, with a dated backup;
 - adds a `RUN:` line when molagent will run the value as a program or load it as a module;
@@ -498,83 +514,53 @@ no skill goes under `rules`. A fix made with `skill-standard` or `rules-standard
 pi update --extensions
 ```
 
-The first session after an update says in one message what changed for you: the problems the update closed, config
-keys renamed in your file (with a backup), what is new in `CHANGELOG.md`, links in the agent folder to paths the
-package no longer has (moved to the backups), and your own versions whose shipped skill changed (with the switch
-command for each).
+The first session after an update says in one message what changed for you: config keys renamed in your file (with a
+backup), `runner` and `cluster` moved from your `molagent.json` to the `site.json` beside it (with a backup), pi's skill
+filters of the package that named a moved skill folder (rewritten, with a backup), what is new in `CHANGELOG.md`, links
+in the agent folder to paths the package no longer has (moved to the backups), and your own versions whose shipped
+skill changed (with the switch command for each).
 </script>
 
 <script id="doc-rules-ref" type="text/markdown">
 # Rules reference
 
-The rules are one file, `AGENTS.md` at the package root. The extension puts it whole into every session. A rule of
-your own goes into your own or a project's `AGENTS.md` through the skill `rules-standard`.
+The rules live in layers, each read when the work reaches it:
 
-## Machine
+1. `AGENTS.md` at the package root, put into every session: how the agent works, the fields and packs (filled in by
+   molagent at the start of each chat), how it goes down to a skill, the machine, and files.
+2. A pack's `README.md`: the rules and the knowledge of that program or kind of work, read before the pack's skills;
+   molagent adds the pack's skills to it as it is read.
+3. A skill's `SKILL.md`: the steps of its one job.
 
-- **RULE #0 — The login node is for light work.** The login node is the shared machine you log in to; jobs run on
-  compute nodes. The agent decides what runs where; you are never asked.
-- Before Python on data or a compute program there, the agent checks the node's load and free memory; when it is busy,
-  or the work is long, multi-core or memory-heavy, it submits a job.
-- Run there: files, conversions, input decks, inspecting data, short Python, a seconds-long LAMMPS test.
-- Never fan out there: no Python sent to the background (`&`, `nohup`), no `xargs -P`, no `parallel`.
-- A heavy command started there by mistake is stopped at once by its process id, and you are told.
+Your own rules go into your own `AGENTS.md`, a project's `AGENTS.md`, or your own `README.md` of a pack, through the
+skill `rules-standard`. A rule of the package's `AGENTS.md` you do not want is left out of your sessions by its opening
+words in `rules.off` of your `molagent.json`. Why the rules are laid out this way: [Principles](#principles).
 
-## Jobs
+## In short
 
-- Where jobs run through SLURM, anything long, multi-core or memory-heavy is submitted as a batch job, without asking.
-- Before the first submission of a chat, the agent runs the allocation and limits commands of `cluster.preflight`;
-  when they show the account or the partition short or full, it tells you the numbers and asks before submitting.
-- It never submits to a partition the site settings mark never, and never changes account or partition itself.
-- A job is submitted as a script file (`sbatch job.sh`), never with `sbatch --wrap`.
+- The agent checks before it states: it opens the file, program or setting its answer depends on, and says what it
+  could not check.
+- A value that must come from you or from a calculation is taken from a file or asked for, never from memory.
+- It plans work of several steps first, uses a skill by running its scripts, and logs at once whenever the work did not
+  go as the skill says (`skill-feedback`).
+- It asks before anything hard to undo or seen by others: overwriting or deleting files, submitting more than a few
+  jobs, installing software, pushing code. It never installs software without your yes.
+- The login node is for light work: one command at a time that finishes within the minutes SITE gives; everything else
+  goes to a job, always as a script file.
+- Your scripts and data are yours; one layout for sibling folders; one `README.md` per folder with the present state.
+- Every rule, list and value is written in one place, and every other file points to it.
 
-## Programs
-
-- **RULE #1 — Never install software without an explicit "yes".** No `conda install` or `create`, `mamba`,
-  `pip install`, source builds, downloaded binaries, edits of `~/.bashrc` or `LD_LIBRARY_PATH`, new conda
-  environments.
-- A missing tool or a module that fails to load: the agent reports the exact error and asks.
-- Config beats the filesystem: a program found on disk is used only once its `molagent.json` key holds it, saved
-  with `molagent_config_write` after your yes.
-- The model never produces a skill's output itself: no force fields, atom types, charges, geometries or data files
-  from memory.
-- Whenever the work did not go as a skill's `SKILL.md` says (a script failed or gave a wrong result, the `SKILL.md`
-  was wrong or unclear, the plan had to change or a step had to be worked around, or you corrected the model), it is
-  logged at once with `skill-feedback`.
-- Skills are created or changed only through `skill-standard`, rules only through `rules-standard`. A step a skill
-  already does is done by calling that skill's script. A job of its own is its own small skill.
-
-## Files
-
-- **RULE #2 — Your scripts and data are yours.** A script in your project folders changes only when you ask;
-  automation goes in a new script on top. Your input data is never edited to suit a tool.
-- One layout for sibling folders; each output in the folder of the step that made it, inside the folder its input
-  came from; no side folders such as `tmp/`, `_v2/` or `_old/`.
-- Every project, task and item folder holds one `README.md` with the present state only, pointing to its
-  subfolders' `README.md`.
-- One current version of each file; no loose files; checks and tests in one `test_folder/`.
-- The agent asks which filesystem results go to, and assumes nothing on it is backed up.
-
-## Reporting
-
-- **When a value is missing, the agent asks one specific question and waits.** It never infers an account,
-  partition, qos, file path, chain length, charge state or force-field parameter.
-- **RULE #3 — HEAD and TAIL atom ids come from you.** Always. They are never derived from charges, atom order, bond
-  orders, symmetry, an analysis, or a polymer the model recognises.
-- Chemistry you know is fine: a water molecule or a standard bond length is written, with where it came from.
-- A step that says STOP means stop. A script's question goes to you as a dialog with its options.
-- The agent reports what a script printed (its paths and verdict), updates the folder's `README.md`, and stops.
+The full text: [`AGENTS.md`](https://github.com/avatsaev/pi-molagent/blob/main/AGENTS.md), and the `README.md` of each
+pack under [`packs/`](https://github.com/avatsaev/pi-molagent/tree/main/packs).
 
 ---
 
 ## The guard
 
-One rule is enforced in the extension: the edit and write tools are blocked inside the installed package folder. A
-shipped skill changed there by other means is copied to your own skills at the next chat start. It cannot be turned
-off.
-
-The full text of the rules:
-[`AGENTS.md`](https://github.com/avatsaev/pi-molagent/blob/main/AGENTS.md).
+One rule is enforced in the extension: a write inside the installed package folder is blocked, by the edit and write
+tools and by a shell command (a redirection, the common file commands, `sed -i`, a git command that changes the
+folder). A shipped skill changed there by other means is copied to your own skills at the next chat start. It cannot
+be turned off.
 </script>
 
 <script>

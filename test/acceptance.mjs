@@ -96,9 +96,10 @@ async function withConfig(obj) {
 }
 
 /** As withConfig, but the file is the user's file ($MOLAGENT_CONFIG), not a project's (P3b: the layers). */
-async function withUserConfig(obj) {
+async function withUserConfig(obj, site = null) {
   const d = mkdtempSync(join(tmpdir(), "molagent-ucfg-"));
   writeFileSync(join(d, "user.json"), JSON.stringify(obj));
+  if (site) writeFileSync(join(d, "site.json"), JSON.stringify(site));
   const saved = process.env.MOLAGENT_CONFIG;
   process.env.MOLAGENT_CONFIG = join(d, "user.json");
   try { return await withConfig(null); }
@@ -4996,9 +4997,12 @@ try { await (await import("./feedback/rulesoff.mjs")).run({ check, assert, PKG, 
     const leaves = (o, at = []) => (o && typeof o === "object" && !Array.isArray(o))
       ? Object.entries(o).flatMap(([k, v]) => leaves(v, [...at, k])) : [[at, o]];
     const results20 = [];
-    for (const f of ["molagent.json.example", "molagent.local-desktop.json"]) {
-      const cfg = JSON.parse(readFileSync(join(PKG, "examples", f), "utf8"));
-      const r = await withUserConfig(cfg);
+    for (const [f, s] of [["molagent.json.example", "site.json.example"], ["molagent.local-desktop.json", "site.local-desktop.json"]]) {
+      const own = JSON.parse(readFileSync(join(PKG, "examples", f), "utf8")), site = JSON.parse(readFileSync(join(PKG, "examples", s), "utf8"));
+      const r = await withUserConfig(own, site);
+      const cfg = { ...own, ...site };
+      const { SITE_SECTIONS } = await import(pathToFileURL(join(PKG, "lib", "keys.mjs")).href);
+      if (Object.keys(own).some(k => SITE_SECTIONS.includes(k)) || Object.keys(site).some(k => !SITE_SECTIONS.includes(k))) r.warnings.push(`${f} or ${s} holds a key of the other file`);
       const bad = [];
       for (const [at, v] of leaves(cfg)) {
         const key = at.join(".");
@@ -5014,9 +5018,9 @@ try { await (await import("./feedback/rulesoff.mjs")).run({ check, assert, PKG, 
       }
       for (const a of cfg.cluster?.accounts ?? []) if (!/^<[^<>]+>$/.test(a.name)) bad.push(`cluster.accounts[].name ${a.name} is no placeholder`);
       for (const k of Object.keys(cfg.cluster?.partitions ?? {})) if (!/^<[^<>]+>$/.test(k)) bad.push(`cluster.partitions.${k} is no placeholder`);
-      results20.push({ f, warnings: r.warnings, bad, n: leaves(cfg).length });
+      results20.push({ f: `${f} with ${s}`, warnings: r.warnings, bad, n: leaves(cfg).length });
     }
-    check("A201", "examples/molagent.json.example and examples/molagent.local-desktop.json each load as the user's file with no warning; every key is one the code reads (none the docs call unread); the site's values are placeholders", () => {
+    check("A201", "examples/molagent.json.example with site.json.example, and molagent.local-desktop.json with site.local-desktop.json, each load as the user's files with no warning, each key in its file; every key is one the code reads (none the docs call unread); the site's values are placeholders", () => {
       const out = results20.filter(x => x.warnings.length || x.bad.length);
       assert(!out.length, out.map(x => `${x.f}: ${[...x.warnings, ...x.bad].join(" | ")}`).join("\n"));
       return results20.map(x => `${x.f}: ${x.n} keys, no warning`).join("; ");

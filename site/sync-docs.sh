@@ -13,7 +13,7 @@
 #   1. `cp` each canonical doc into site/docs/, and removes any other .md there
 #   2. Rewrites, in each copy, the links that don't resolve inside the
 #      documentation SPA: ../<path> (a file of the package) → GitHub blob URL;
-#      a sibling doc (INSTALL.md, CONFIG.md, QUANTUM.md) → its SPA anchor.
+#      a sibling doc (INSTALL.md, CONFIG.md, QUANTUM.md, PRINCIPLES.md) → its SPA anchor.
 #
 # Idempotent and safe to re-run.
 
@@ -37,6 +37,7 @@ DOCS=(
   INSTALL.md
   CONFIG.md
   QUANTUM.md
+  PRINCIPLES.md
 )
 
 echo "syncing docs:"
@@ -68,6 +69,7 @@ done
 #   ](INSTALL.md[#...])     → ](#install)             a sibling doc
 #   ](CONFIG.md[#...])      → ](#config)
 #   ](QUANTUM.md[#...])     → ](#quantum)
+#   ](PRINCIPLES.md[#...])  → ](#principles)
 GH_BLOB="https://github.com/avatsaev/pi-molagent/blob/main"
 
 for f in "${DOCS[@]}"; do
@@ -77,6 +79,7 @@ for f in "${DOCS[@]}"; do
     -e "s#\]\(INSTALL\.md(\#[^)]*)?\)#](\#install)#g" \
     -e "s#\]\(CONFIG\.md(\#[^)]*)?\)#](\#config)#g" \
     -e "s#\]\(QUANTUM\.md(\#[^)]*)?\)#](\#quantum)#g" \
+    -e "s#\]\(PRINCIPLES\.md(\#[^)]*)?\)#](\#principles)#g" \
     "${DST}/${f}"
 done
 echo "  ~ links rewritten (../ → GitHub, sibling docs → SPA anchors)"

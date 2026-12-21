@@ -1,5 +1,42 @@
 # Changelog
 
+## [5.0.0] - 2026-12-21
+
+### Changed
+
+- **The rules come in layers.** Each chat starts with `AGENTS.md`, the fields that are on with their packs (one line
+  each) and your skills that are in no pack, one short line each. The model goes down from there: the pack's
+  `README.md`, which holds the pack's rules (molagent adds the pack's skills that are on as it is read, and your own
+  `README.md` of that pack after it), then the skill's `SKILL.md`. The skill map, and pi's list of every skill, are no
+  longer at the start of a chat.
+- **Fields and packs are regrouped.** Core (building, analysis, figures, jobs), molagent itself (skills, rules,
+  structure), Molecular dynamics (lammps, force-fields) and Quantum chemistry and DFT (gaussian). `catalog.json` is
+  version 3: it lists the fields, each with its folder and whether it is always on or on by default; the categories
+  are gone. Skill folders moved (`lib/path_moves.json` names each move). pi's skill filters of the package in your
+  `settings.json` that name a moved folder are rewritten at the first session, with a backup; a filter over a pack
+  that was split is named, for you to set again.
+- **Where and how jobs run is in `site.json`.** `runner` and `cluster` live in `site.json` beside your
+  `molagent.json`, and in a project's `.pi/site.json`. `/molagent:init` and `molagent_config_write` write each key in
+  its own file. The first session moves `runner` and `cluster` out of your `molagent.json` into the `site.json`
+  beside it, with a backup.
+- **`pack-standard` takes the place of `tool-pack`.** Your own pack gets a `README.md` (what it covers, whether its
+  program is set up, a task no skill does) in place of an entry skill. It also adds a pack with no program and a
+  skill to a pack, and checks the structure of fields and packs.
+- **`rules-standard` writes and checks your own `README.md` of a shipped pack**: your rules for that pack, read right
+  after the package's.
+- **The guard also stops shell commands** that write inside the package folder: redirections, the common file
+  commands, `sed -i`, a git command that changes the folder.
+- **The login node.** SITE gives the minutes one command may run there (`cluster.login_node_minutes`); the commands of
+  `cluster.preflight` are named in SITE, and the model runs them when your own rules ask for that check.
+
+### Removed
+
+- **The entry skills `lammps` and `gaussian`**: their packs' `README.md` files hold what they held.
+- **`tool-pack`**, now `pack-standard`.
+- **The skill map** and its key `skill_map`, and the unused keys `cluster.login_node_compute_policy`,
+  `cluster.login_node_python_stdlib_only`, `cluster.preflight.tight_headroom_fraction` and
+  `skills.dihedral_fit_pipeline.default_partition`: ignored without a warning; you can delete them.
+
 ## [4.1.0] - 2026-12-20
 
 ### Changed
