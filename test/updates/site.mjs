@@ -1,6 +1,6 @@
 // Where and how jobs run, in a file of its own: site.json beside molagent.json (lib/keys.mjs SITE_SECTIONS,
 // extension/config.ts loadConfig, lib/init.mjs writeConfigValue, lib/updates.mjs applySiteSplit, lib/rules_check.py):
-// A277 to A280. Run from test/acceptance.mjs with its check and assert. Every case works in folders of its own under
+// A277 to A280, and A283 (a file $MOLAGENT_CONFIG names has its own site file). Run from test/acceptance.mjs with its check and assert. Every case works in folders of its own under
 // a temporary folder; nothing outside them is written.
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -124,6 +124,32 @@ export async function run({ check, assert, PKG, MIRROR }) {
       assert(/line 4: rule 5 .*'acct9', the value of runner\.slurm\.account: it belongs in site\.json$/m.test(out), `the account: ${out}${r.stderr}`);
       assert(/line 7: rule 5 .*the value of binaries\.vmd: it belongs in molagent\.json$/m.test(out), `the program: ${out}`);
       return "the account: site.json; the program's path: molagent.json";
+    });
+  }
+
+  // ─── A283: a file $MOLAGENT_CONFIG names has a site file of its own ───
+  {
+    const a = ag("named"), dir = join(T, "named", "configs"), cwd = join(T, "named", "work");
+    const puma = put(join(dir, "puma.json"), json({ binaries: { vmd: "/p/vmd" }, runner: { slurm: { account: "puma_acct" } } }));
+    const oce = put(join(dir, "ocelote.json"), json({ binaries: { vmd: "/o/vmd" }, runner: { slurm: { account: "oce_acct" } } }));
+    const other = put(join(dir, "site.json"), json({ runner: { slurm: { account: "other_acct" } } }));
+    const oce0 = read(oce), other0 = read(other);
+    const start = UP.atSessionStart({ pkgRoot: PKG, agentDir: a, env: { ...env, MOLAGENT_CONFIG: puma } });
+    process.env.MOLAGENT_CONFIG = oce;
+    const lo = await CFGM.loadConfig(cwd, a);
+    const w = await INIT.writeConfigValue({ agentDir: a, file: oce, key: "runner.slurm.qos", value: "q_oce", question: "q", answer: "a", confirm: async () => true });
+    process.env.MOLAGENT_CONFIG = puma;
+    const lp = await CFGM.loadConfig(cwd, a);
+    delete process.env.MOLAGENT_CONFIG;
+    check("A283", "a file $MOLAGENT_CONFIG names (puma.json) has its own site file in its folder (puma.site.json): the move at a session start, the loader and the writer use it, and two such files in one folder never share their job settings; a site.json in that folder is left alone", () => {
+      const pS = join(dir, "puma.site.json"), oS = join(dir, "ocelote.site.json");
+      assert(JSON.stringify(JSON.parse(read(pS))) === '{"runner":{"slurm":{"account":"puma_acct"}}}' && JSON.stringify(JSON.parse(read(puma))) === '{"binaries":{"vmd":"/p/vmd"}}',
+             `puma's move: ${read(pS)} ${read(puma)} ${start.text ?? ""}`);
+      assert(read(other) === other0, `site.json was changed: ${read(other)}`);
+      assert(lo.config.runner.slurm.account === "oce_acct" && lo.config.binaries.vmd === "/o/vmd" && !lo.files.some(f => f.file === other || f.file === pS), `ocelote read: ${JSON.stringify(lo.files)} ${JSON.stringify(lo.config.runner)}`);
+      assert(w.status === "written" && w.file === oS && JSON.parse(read(oS)).runner.slurm.qos === "q_oce" && read(oce) === oce0, `ocelote's write: ${JSON.stringify(w)}`);
+      assert(lp.config.runner.slurm.account === "puma_acct" && lp.config.runner.slurm.qos === undefined && lp.files.map(f => f.file).join() === `${puma},${pS}`, `puma read: ${JSON.stringify(lp.files)} ${JSON.stringify(lp.config.runner)}`);
+      return "puma.json's job settings moved to puma.site.json; ocelote.json read and wrote ocelote.site.json; site.json untouched; each run saw only its own account";
     });
   }
 

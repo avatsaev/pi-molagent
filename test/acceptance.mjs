@@ -5120,8 +5120,8 @@ try { await (await import("./release/check.mjs")).run({ check, assert, PKG, MIRR
 // A270-A274 — the log of problems with the rules (test/feedback/rules.mjs)
 try { await (await import("./feedback/rules.mjs")).run({ check, assert, PKG }); } catch (e) { check("A270-A273", "the tests of the log of rules ran", () => { throw e; }); }
 
-// A277-A280 — where and how jobs run, in site.json (test/updates/site.mjs)
-try { await (await import("./updates/site.mjs")).run({ check, assert, PKG, MIRROR }); } catch (e) { check("A277-A280", "the tests of site.json ran", () => { throw e; }); }
+// A277-A280, A283 — where and how jobs run, in site.json (test/updates/site.mjs)
+try { await (await import("./updates/site.mjs")).run({ check, assert, PKG, MIRROR }); } catch (e) { check("A277-A280, A283", "the tests of site.json ran", () => { throw e; }); }
 
 // A281 — pi's skill filters that name a moved folder (test/updates/filters.mjs)
 try { await (await import("./updates/filters.mjs")).run({ check, assert, PKG }); } catch (e) { check("A281", "the tests of pi's skill filters ran", () => { throw e; }); }

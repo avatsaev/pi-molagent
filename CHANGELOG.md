@@ -18,7 +18,7 @@
 - **Where and how jobs run is in `site.json`.** `runner` and `cluster` live in `site.json` beside your
   `molagent.json`, and in a project's `.pi/site.json`. `/molagent:init` and `molagent_config_write` write each key in
   its own file. The first session moves `runner` and `cluster` out of your `molagent.json` into the `site.json`
-  beside it, with a backup.
+  beside it, with a backup. A file `$MOLAGENT_CONFIG` names has its own site file: `puma.json` has `puma.site.json`.
 - **`pack-standard` takes the place of `tool-pack`.** Your own pack gets a `README.md` (what it covers, whether its
   program is set up, a task no skill does) in place of an entry skill. It also adds a pack with no program and a
   skill to a pack, and checks the structure of fields and packs.

@@ -14,7 +14,7 @@ Every file found is read, and the values merge from the lowest layer to the high
 | Layer | Files, in the order read | Written by |
 |-------|--------------------------|------------|
 | 1. package | the defaults in `extension/config.ts` | the package |
-| 2. user (your files) | `$MOLAGENT_CONFIG` when it is set, else `<agent folder>/molagent.json`; then the `site.json` beside it | `/molagent:init`, `molagent_config_write`, "Stop asking" of the question after a skill's work, you |
+| 2. user (your files) | `$MOLAGENT_CONFIG` when it is set, else `<agent folder>/molagent.json`; then its site file beside it (`site.json`; `puma.site.json` for `puma.json`) | `/molagent:init`, `molagent_config_write`, "Stop asking" of the question after a skill's work, you |
 | 3. project | in the folder pi starts in: `.pi/molagent.json`, then `molagent.json`, then `.molagent.json`; then `.pi/site.json` | `/molagent:init --project`, you |
 
 - Objects merge key by key; a higher layer's value wins.
@@ -38,8 +38,9 @@ account or partition.
 
 ### `$MOLAGENT_CONFIG`
 
-`$MOLAGENT_CONFIG` names your file for this run, in place of `<agent folder>/molagent.json`; your `site.json` is the
-one beside it. Everything that writes your files writes those. A project's files still layer on top of it. When the file it names does not exist, the
+`$MOLAGENT_CONFIG` names your file for this run, in place of `<agent folder>/molagent.json`; its site file is its own,
+beside it, named after it: `puma.json` has `puma.site.json`, so two such files in one folder never share their job
+settings (a file named `molagent.json` has `site.json`). Everything that writes your files writes those. A project's files still layer on top of it. When the file it names does not exist, the
 session start says so and this run has no user file.
 
 ### The package's defaults
@@ -267,7 +268,7 @@ for a machine without a scheduler.
 | Variable | Set by | Meaning |
 |----------|--------|---------|
 | `PI_CODING_AGENT_DIR` | you (pi's own) | the agent folder; default `~/.pi/agent` |
-| `MOLAGENT_CONFIG` | you | your file, in place of `<agent folder>/molagent.json`; your `site.json` is the one beside it |
+| `MOLAGENT_CONFIG` | you | your file, in place of `<agent folder>/molagent.json`; its site file is its own (`puma.json`: `puma.site.json`) |
 | `MOLAGENT_EFFECTIVE_CONFIG` | the extension, at each session start | the merged config, as a JSON file the skills' scripts read |
 | `MOLAGENT_PKG_ROOT` | the extension | the package's folder |
 | `MOLAGENT_SKILLS` | the extension | a folder with one link per skill (`$MOLAGENT_SKILLS/<name>`), your own versions in place of the shipped ones |

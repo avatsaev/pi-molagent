@@ -147,7 +147,7 @@ lines, the module lines and the line that starts each program; nothing there is 
 #### Your file or a project's
 
 ```
-/molagent:init              your files, <agent folder>/molagent.json (or $MOLAGENT_CONFIG) and the site.json beside it; --global is the same
+/molagent:init              your files, <agent folder>/molagent.json and site.json (or $MOLAGENT_CONFIG and its own site file); --global is the same
 /molagent:init --project    this folder's .pi/molagent.json and .pi/site.json
 ```
 

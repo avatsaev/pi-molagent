@@ -93,7 +93,8 @@ The command that asks (init) needs a dialog: pi's terminal or the MolAgent app.
 
 Settings live in two files side by side: `site.json` holds where and how jobs run (`runner`, `cluster`), and
 `molagent.json` holds the rest. They layer, a higher one winning key by key: the package's defaults, then your files
-(`<agent folder>/molagent.json`, or the file `$MOLAGENT_CONFIG` names, and the `site.json` beside it), then a
+(`<agent folder>/molagent.json` and the `site.json` beside it, or the file `$MOLAGENT_CONFIG` names and its own site
+file, `puma.json` with `puma.site.json`), then a
 project's files (`.pi/molagent.json` and `.pi/site.json` in the folder pi starts in). The agent folder is pi's:
 `$PI_CODING_AGENT_DIR`, else `~/.pi/agent`. `feedback` and `rules` are read from your file only. A `profile`,
 `sharing`, `skill_map` or `feedback.count_runs` saved by an earlier version is ignored. The model does not edit these
