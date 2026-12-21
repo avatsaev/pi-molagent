@@ -120,13 +120,18 @@ export async function runCase(c, { loadConfig, pkg = PKG, keep = false, now = ne
     asked: asked.map((a, i) => JSON.parse(norm(JSON.stringify({ id: result.asked[i]?.id ?? null, ...a })))),
     written: written === null ? null : norm(written),
     siteWritten: result.status === "written" && siteAfter !== null ? norm(siteAfter) : null, siteTarget, siteAfter,
-    merged: after === null && siteAfter === null ? null : mergeObj(after === null ? {} : JSON.parse(after), siteAfter === null ? {} : JSON.parse(siteAfter)),
+    merged: after === null && siteAfter === null ? null : mergeObj(parseOr(after), parseOr(siteAfter)),
     keys: { ...(rec.files?.[target]?.keys ?? {}), ...(rec.files?.[siteTarget]?.keys ?? {}) },
     after, recordRaw: rec, record, left: answers.length,
     backups, backupTexts: backups.map(b => readFileSync(join(bdir, b), "utf8")),
   };
   if (!keep) rmSync(root, { recursive: true, force: true });
   return out;
+}
+
+/** A file's text as an object: {} when it is null or does not parse. */
+function parseOr(text) {
+  try { return text === null ? {} : JSON.parse(text); } catch { return {}; }
 }
 
 /** b over a, object by object. */

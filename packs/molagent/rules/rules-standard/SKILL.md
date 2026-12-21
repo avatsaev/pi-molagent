@@ -1,6 +1,6 @@
 ---
 name: rules-standard
-description: Add, change or check the rules of the user's own AGENTS.md and of a project's AGENTS.md in the one form of every rule file - pick each rule's home with the user (molagent.json, a skill, the user's file, a project's file), write it only after a yes, then run lib/rules_check.py on the rule files pi loads. Use when the user says add a rule, from now on always or never, make this a rule, check my rules or my AGENTS.md, fix the rules from the log, or where should this rule go. Not for a problem with a skill (use skill-feedback) or changing a skill (use skill-standard).
+description: Add, change or check the rules of the user's own AGENTS.md, of a project's AGENTS.md and of the user's own README of a pack in the one form of every rule file - pick each rule's home with the user (molagent.json, a skill, the user's file, a project's file, a pack), write it after a yes, then check it with lib/rules_check.py. Use when the user says add a rule, from now on always or never, make this a rule, check my rules or my AGENTS.md, fix the rules from the log, or where should this rule go. Not for a problem with a skill (use skill-feedback) or changing a skill (use skill-standard).
 ---
 
 # rules-standard
@@ -29,6 +29,7 @@ Writes one rule, after the user's yes, into the file where it belongs, in the fo
    | about one skill | that skill | log it under that skill (the command below, `<skill>` in place of `rules`), and stop; skill-standard changes the skill when the user asks |
    | for all the user's work | the user's file in pi's agent folder | step 4 |
    | for one project | the file pi loads in that project's folder | step 4, with that folder as `<work_dir>` |
+   | how the user works with the program or the kind of work of one pack | the user's own README of that pack, `<agent_folder>/molagent/packs/<field>/<pack>/README.md` (`<agent_folder>`: `$PI_CODING_AGENT_DIR`, else `~/.pi/agent`) | compare the line by meaning with the package's README of that pack, which molagent shows first, and drop or reword a repeat; after the yes, add it where it fits (a new file starts with `# <pack>` and one line saying it holds the user's own rules for the pack), and go to step 7 |
    | switch off a rule of the package's `AGENTS.md` for this user | `molagent.json`, `rules.off` | write the list `rules.off` as it is plus the rule's opening words (without `- `) with molagent_config_write, after the user's yes in its dialog, and stop; the line leaves the sessions after `/reload`, and molagent's guard in code stays on |
    | a change to a rule of the package's `AGENTS.md` | the package | log it under `rules` with the command below, and stop; the package's file changes in a development copy of the package, as skill-standard changes a skill, and passes `rules_check.py` |
 

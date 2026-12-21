@@ -89,12 +89,17 @@ export function rulesOff(rules: string, entries: unknown): RulesOff {
       ? `rules.off entry "${entry}" matches ${hits.length} rules of the package's AGENTS.md; nothing is switched off by it: give more of the rule's opening words.`
       : `rules.off entry "${entry}" matches no rule of the package's AGENTS.md (reworded by an update?); nothing is switched off by it.`);
   }
-  // a section with no rule left: its heading and the blank line before it go too
+  // a section with no rule left: its heading, the blank line before it and its blank lines go too, so one blank line
+  // stays between the sections around it
   for (let i = 0; i < lines.length; i++) {
     if (!/^## /.test(lines[i])) continue;
     let j = i + 1, any = false;
     for (; j < lines.length && !/^#{1,2} /.test(lines[j]); j++) if (/^- /.test(lines[j]) && !drop.has(j)) any = true;
-    if (!any && [...drop].some(d => d > i && d < j)) { drop.add(i); if (i > 0 && lines[i - 1].trim() === "") drop.add(i - 1); }
+    if (!any && [...drop].some(d => d > i && d < j)) {
+      drop.add(i);
+      if (i > 0 && lines[i - 1].trim() === "") drop.add(i - 1);
+      for (let k = i + 1; k < j - 1; k++) if (lines[k].trim() === "") drop.add(k);
+    }
   }
   return { text: lines.filter((_, i) => !drop.has(i)).join("\n"), off, problems };
 }

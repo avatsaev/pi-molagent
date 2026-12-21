@@ -288,35 +288,35 @@ export async function run({ check, assert, PKG, renderDoctorReport = null }) {
     });
   }
 
-  // ─── A127: renamed config keys ────────────────────────────────────────────
+  // ─── A127: renamed config keys (in sections that stay in molagent.json; runner and cluster go to site.json: A279) ───
   {
     const a = ag("moves");
     const file = join(a, "molagent.json");
-    const raw = '{\n    "cluster": {\n        "name": "café",\n        "old_key": [1, 2],\n        "keep": true\n    },\n    "runner": {"mode": "slurm"},\n    "ligpargen": {"x": "/a/b"}\n}\n';
+    const raw = '{\n    "lammps_defaults": {\n        "name": "café",\n        "old_key": [1, 2],\n        "keep": true\n    },\n    "skills": {"mode": "slurm"},\n    "ligpargen": {"x": "/a/b"}\n}\n';
     writeFileSync(file, raw);
     write(join(a, "molagent", "init.json"), JSON.stringify({ init: 1, files: { [file]: { time: "2026-12-01T10:00:00.000Z", keys: {
-      "cluster.old_key": { value: [1, 2], source: { kind: "answer", question: "q" }, date: "2026-12-01" },
-      "cluster.keep": { value: true, source: { kind: "answer", question: "k" }, date: "2026-12-01" } }, answers: {} } } }, null, 2));
-    const table = [{ old: "cluster.old_key", new: "cluster.new_key", since: "9.9.9" },
+      "lammps_defaults.old_key": { value: [1, 2], source: { kind: "answer", question: "q" }, date: "2026-12-01" },
+      "lammps_defaults.keep": { value: true, source: { kind: "answer", question: "k" }, date: "2026-12-01" } }, answers: {} } } }, null, 2));
+    const table = [{ old: "lammps_defaults.old_key", new: "lammps_defaults.new_key", since: "9.9.9" },
                    { old: "ligpargen.x", new: "tools.ligpargen.x", since: "9.9.9" },
-                   { old: "runner.gone", new: "runner.there", since: "9.9.9" }];
+                   { old: "skills.gone", new: "skills.there", since: "9.9.9" }];
     const r = UP.atSessionStart({ pkgRoot: P, agentDir: a, env: cleanEnv({}), table });
     const after = read(file), obj = JSON.parse(after);
     const backups = readdirSync(join(a, "molagent", "backups")).filter(n => n.startsWith("molagent."));
     const rec = JSON.parse(read(join(a, "molagent", "init.json"))).files[file].keys;
     const r2 = UP.applyMoves({ agentDir: a, file, table });
-    const both = join(T, "moves-both.json"); writeFileSync(both, '{"cluster": {"old_key": 1, "new_key": 2}}\n');
+    const both = join(T, "moves-both.json"); writeFileSync(both, '{"lammps_defaults": {"old_key": 1, "new_key": 2}}\n');
     const rb = UP.applyMoves({ agentDir: a, file: both, table });
     let real = null; try { real = UP.readMoves(PKG); } catch (e) { real = e.message; }
     check("A127", "renamed config keys: with a table, each old key in the user's file moves to its new name through init's text-keeping writer, every value kept, the other lines as they were, a dated backup equal to the old file byte for byte, its init.json record moved; nothing at a second run; a file with both names is not changed; the package's table reads", () => {
-      assert(r.moves.moved.length === 2 && obj.cluster.new_key.join() === "1,2" && !("old_key" in obj.cluster) && obj.tools.ligpargen.x === "/a/b" &&
-             JSON.stringify(obj.ligpargen) === "{}" && obj.cluster.name === "café" && obj.cluster.keep === true && obj.runner.mode === "slurm" && !("there" in obj.runner), after);
+      assert(r.moves.moved.length === 2 && obj.lammps_defaults.new_key.join() === "1,2" && !("old_key" in obj.lammps_defaults) && obj.tools.ligpargen.x === "/a/b" &&
+             JSON.stringify(obj.ligpargen) === "{}" && obj.lammps_defaults.name === "café" && obj.lammps_defaults.keep === true && obj.skills.mode === "slurm" && !("there" in obj.skills), after);
       for (const ln of raw.split("\n").filter(l => !l.includes("old_key") && !l.includes('"x"'))) assert(after.includes(ln), `line lost: ${ln}`);
       assert(after.includes('\n        "new_key": ['), `indentation: ${after}`);
       assert(backups.length === 1 && readFileSync(join(a, "molagent", "backups", backups[0])).equals(Buffer.from(raw)), `backups ${backups}`);
-      assert(rec["cluster.new_key"]?.date === "2026-12-01" && !rec["cluster.old_key"] && rec["cluster.keep"], JSON.stringify(rec));
-      assert(r.text.includes("cluster.old_key is now cluster.new_key (since 9.9.9)") && r.text.includes(backups[0]), r.text);
-      assert(r2.moved.length === 0 && r2.backup === null && rb.moved.length === 0 && rb.both.length === 1 && read(both) === '{"cluster": {"old_key": 1, "new_key": 2}}\n', `second ${JSON.stringify(r2)} both ${JSON.stringify(rb)}`);
+      assert(rec["lammps_defaults.new_key"]?.date === "2026-12-01" && !rec["lammps_defaults.old_key"] && rec["lammps_defaults.keep"], JSON.stringify(rec));
+      assert(r.text.includes("lammps_defaults.old_key is now lammps_defaults.new_key (since 9.9.9)") && r.text.includes(backups[0]), r.text);
+      assert(r2.moved.length === 0 && r2.backup === null && rb.moved.length === 0 && rb.both.length === 1 && read(both) === '{"lammps_defaults": {"old_key": 1, "new_key": 2}}\n', `second ${JSON.stringify(r2)} both ${JSON.stringify(rb)}`);
       assert(Array.isArray(real), `lib/config_moves.json: ${real}`);
       return `2 of 3 moved, backup ${backups[0]}; the package's table has ${real.length} entries`;
     });

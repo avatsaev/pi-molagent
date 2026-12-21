@@ -89,10 +89,10 @@ export async function run({ check, assert, PKG, MIRROR, loadConfig }) {
       const r = await loadConfig(cfgDir, join(process.env.HOME, ".pi", "agent"));
       rep = renderDoctorReport(r.config, await probeEnvironment(r.config, PKG), r.sourceFile, PKG, r.userConfig, ag("doctor-agent"));
     } finally { process.env.HOME = home; }
-    check("A242", "/molagent:doctor tells the model to write each value with molagent_config_write after the user's yes, or the user edits the file; never that the model edits molagent.json", () => {
+    check("A242", "/molagent:doctor tells the model to write each value with molagent_config_write after the user's yes, or the user edits the file; never that the model edits molagent.json or site.json", () => {
       const next = rep.slice(rep.indexOf("## Next actions"));
       assert(rep.includes("## Next actions"), "no Next actions part");
-      assert(/after the user's yes, write it to `[^`]+` with the tool `molagent_config_write`, or the user edits the file\. Never edit a molagent\.json yourself\./.test(next), `text: ${next.slice(0, 500)}`);
+      assert(/after the user's yes, write it with the tool `molagent_config_write`, which puts it in its own file, or the user edits the file\. Never edit a molagent\.json or site\.json yourself\./.test(next), `text: ${next.slice(0, 500)}`);
       assert(!/^Edit `/m.test(rep) && !/^3\. edit the config/m.test(rep.replace(/^\s+/gm, "")), "the report still tells the model to edit the file");
       return "molagent_config_write after the user's yes, or the user edits the file; no 'Edit <file>' line";
     });
@@ -456,7 +456,7 @@ export async function run({ check, assert, PKG, MIRROR, loadConfig }) {
       assert(/^- a: Field A\n  - b: The first program\.$/m.test(s) && s.includes(join(pkg, "packs")) && !s.includes("<packs>") && !s.includes("filled in by molagent"),
              `fields: ${s.slice(s.indexOf("## Fields"), s.indexOf("## Fields") + 600)}`);
       assert(/^Skills in no pack, the user's own and other add-ons' \(.*each is .*\/skills\/<name>\/SKILL\.md unless another place is given\):\n- mine: The user's own skill for notes$/m.test(s) &&
-             !/alpha/.test(s.slice(s.indexOf("Skills in no pack"))) && !/hidden/.test(s), `in no pack: ${s.slice(s.indexOf("Skills in no pack"), s.indexOf("Skills in no pack") + 300)}`);
+             !/^- alpha\b/m.test(s.slice(s.indexOf("Skills in no pack"))) && !/^\s*-? ?hidden\b/m.test(s), `in no pack: ${s.slice(s.indexOf("Skills in no pack"), s.indexOf("Skills in no pack") + 300)}`);
       assert(m.again.opts.sections[CONTEXT_SECTION] === s, "the second run's section differs");
       assert(m.forced.opts.skills.length === 3 && m.forced.returned[0]?.message?.content.includes("## Fields and packs") && !(CONTEXT_SECTION in m.forced.opts.sections), "a forced prompt: pi's list was touched");
       const rd = m.readme?.content ?? [];

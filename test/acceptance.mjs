@@ -1777,7 +1777,8 @@ async function piRun(pkg, agentDir, { hasUI = true, cwd = pkg, mode = "tui", the
 
 // /molagent:init through the extension's command (a piRun then): the recorded machine of test/probe/fixtures/<probe>,
 // an empty test HOME, dialogs answered from a list, or by a rule (title, options, message) => answer (a select by the
-// start of an option; undefined = Escape). Gives the dialog titles and the file read back.
+// start of an option; undefined = Escape). Gives the dialog titles and the file read back, with the site.json beside it
+// (site) and both as one object (merged, site.json's keys over the other's).
 const initVia = (args, answers, probe, file) => async (c, x) => {
   const saved = { HOME: process.env.HOME, R: process.env.MOLAGENT_INIT_REPLAY };
   process.env.HOME = mkdtempSync(join(tmpdir(), "molagent-inithome-"));
@@ -1794,7 +1795,9 @@ const initVia = (args, answers, probe, file) => async (c, x) => {
     process.env.HOME = saved.HOME;
     if (saved.R === undefined) delete process.env.MOLAGENT_INIT_REPLAY; else process.env.MOLAGENT_INIT_REPLAY = saved.R;
   }
-  return { asked, file: existsSync(file) ? readFileSync(file, "utf8") : null };
+  const text = f => (existsSync(f) ? readFileSync(f, "utf8") : null);
+  const m = text(file), s = text(join(dirname(file), "site.json"));
+  return { asked, file: m, site: s, merged: m === null && s === null ? null : { ...(m === null ? {} : JSON.parse(m)), ...(s === null ? {} : JSON.parse(s)) } };
 };
 
 {
@@ -1874,14 +1877,14 @@ const initVia = (args, answers, probe, file) => async (c, x) => {
 
   check("A58", "/molagent:init --global over a file with a saved profile keeps it and every other key, adds what it measured, backs the file up and reloads", () => {
     assert(!err, `the extension failed: ${err?.message}`);
-    const init = JSON.parse(r.init.extra.file), was = JSON.parse(SAVED);
+    const init = r.init.extra.merged, was = JSON.parse(SAVED);
     // init writes only what it measured or was told, so no lammps_defaults (a package default) is in the file; the cores
     // here are written as found (16 cores, 2 users logged in on the recorded workstation: 8), not asked
     const { local, ...runner } = init.runner ?? {};
     assert(JSON.stringify(init.profile) === JSON.stringify(was.profile) && JSON.stringify(init.sharing) === JSON.stringify(was.sharing) && !init.lammps_defaults &&
            init.cluster?.scheduler === "none" && JSON.stringify(local) === '{"ntasks":8}' &&
            JSON.stringify({ ...init, cluster: undefined, runner }) === JSON.stringify({ ...was, cluster: undefined }),
-           `init --global: ${r.init.extra.file}`);
+           `init --global: ${r.init.extra.file} / ${r.init.extra.site}`);
     const bk = readdirSync(join(r.init.dir, "molagent", "backups")).filter(f => /^molagent\.\d{8}-\d{6}(-\d+)?\.json$/.test(f));
     assert(bk.some(f => readFileSync(join(r.init.dir, "molagent", "backups", f), "utf8") === SAVED) && r.init.reloads === 1,
            `backup or reload: ${bk} reloads ${r.init.reloads}`);
@@ -2031,12 +2034,12 @@ const initVia = (args, answers, probe, file) => async (c, x) => {
     initRun = await piRun(pkgI, agentI, { cwd: projI, then: initVia("--project", ruleI, "puma-login", join(projI, ".pi", "molagent.json")) });
   } catch (e) { initErr = e; }
   const rI = await load(projI, agentI);
-  const rI1 = await (async () => { put(join(projI, ".pi", "molagent.json"), { runner: { slurm: { default_partition: "p-one" } } }); return load(projI, agentI); })();
+  const rI1 = await (async () => { put(join(projI, ".pi", "site.json"), { runner: { slurm: { default_partition: "p-one" } } }); return load(projI, agentI); })();
   check("A66", "the init trap is gone: /molagent:init --project on a SLURM login node writes no runner.mode over the user's hand-written local and none of the machine's facts; it and a one-key project file keep the user's account, qos and paths", () => {
     assert(!initErr, `init failed: ${initErr?.stack}`);
-    assert(initRun.extra.file !== null, `nothing was written; dialogs: ${initRun.extra.asked.join(" | ")}`);
-    const written = JSON.parse(initRun.extra.file);
-    assert(JSON.stringify(written) === '{"runner":{"slurm":{"default_partition":"standard","max_walltime_h":240,"request_walltime_h":96}}}', `init --project wrote: ${initRun.extra.file}`);
+    assert(initRun.extra.site !== null && initRun.extra.file === null, `nothing was written, or the project's molagent.json; dialogs: ${initRun.extra.asked.join(" | ")}`);
+    const written = initRun.extra.merged;
+    assert(JSON.stringify(written) === '{"runner":{"slurm":{"default_partition":"standard","max_walltime_h":240,"request_walltime_h":96}}}', `init --project wrote: ${initRun.extra.site}`);
     const facts = ["cluster.scheduler", "runner.mode", "cluster.name", "cluster.accounts"];
     const has = (o, k) => k.split(".").reduce((n, x) => (n && typeof n === "object" && x in n ? n[x] : undefined), o) !== undefined;
     assert(!facts.some(k => has(written, k)), "a fact of the machine is in the project file");
@@ -2174,7 +2177,11 @@ check("A72", "AGENTS.md at the package root is a real file that lib/rules_check.
   const heads = [...text.matchAll(/^## (.*)$/gm)].map(m => m[1]);
   const body = text.split("\n").filter(l => l.startsWith("- "));
   const block = String(buildContextBlock({}, { skills: [] }, PKG, "", {}));
-  assert(block.startsWith(text.trim() + "\n"), "the injected block does not start with AGENTS.md, whole");
+  // whole, with molagent's two fills: the packs folder and the fields that are on
+  const [before, after] = text.trim().split(LY.FIELDS_MARK).map(s => s.split(LY.PACKS_MARK).join(join(PKG, "packs")));
+  const at = block.indexOf(after);
+  assert(block.startsWith(before) && at > before.length && !block.includes(LY.FIELDS_MARK) && !block.includes(LY.PACKS_MARK) &&
+         block.slice(before.length, at).split("\n").filter(Boolean).every(l => /^ {0,2}- /.test(l)), "the injected block does not start with AGENTS.md, whole");
   for (const d of ["steering", "prompts", "agents"]) assert(!existsSync(join(PKG, d)), `${d}/ is still there`);
   const pj = JSON.parse(readFileSync(join(PKG, "package.json"), "utf8"));
   assert(pj.files.includes("AGENTS.md") && !pj.files.some(f => /^(steering|prompts|agents)\//.test(f)) && !pj.pi.prompts,
@@ -2421,9 +2428,9 @@ check("A83", "AGENTS.md sends creating or changing a skill, a rule, a pack or a 
   const down = text.slice(text.indexOf("## Going down"), text.indexOf("\n## ", text.indexOf("## Going down") + 3));
   assert(/Every kind of work goes down the same way, also [^\n]*creating or changing a skill, a rule, a pack or a field\./.test(down), `Going down: ${down}`);
   const of = n => ALL.find(x => x.name === n);
-  assert(of("skill-standard")?.pack === "skills" && of("rules-standard")?.pack === "rules" && of("tool-pack")?.pack === "structure" &&
-         ["skill-standard", "rules-standard", "tool-pack"].every(n => of(n).field === "molagent"), "a standard is not in its pack of the field molagent");
-  return "Going down names skills, rules, packs and fields; skill-standard, rules-standard and tool-pack in molagent's skills, rules and structure";
+  assert(of("skill-standard")?.pack === "skills" && of("rules-standard")?.pack === "rules" && of("pack-standard")?.pack === "structure" &&
+         ["skill-standard", "rules-standard", "pack-standard"].every(n => of(n).field === "molagent"), "a standard is not in its pack of the field molagent");
+  return "Going down names skills, rules, packs and fields; skill-standard, rules-standard and pack-standard in molagent's skills, rules and structure";
 });
 
 {
@@ -2706,7 +2713,7 @@ check("A85", "lib/rules_check.py imports only modules of Python's standard libra
 
   // the command itself: no dialog (print mode), an unknown argument
   const pkgC = extPackage([["core/meta/s-core", "s-core"]]);
-  const agentC = join(T, "agentC"); put(join(agentC, "molagent.json"), '{ "runner": { "mode": "local" } }\n');
+  const agentC = join(T, "agentC"); put(join(agentC, "site.json"), '{ "runner": { "mode": "local" } }\n');
   let cmdRuns = null, cmdErr = null;
   try {
     const call = (args, hasUI, mode) => piRun(pkgC, agentC, { hasUI, mode, then: async (c, x) => {
@@ -2724,7 +2731,7 @@ check("A85", "lib/rules_check.py imports only modules of Python's standard libra
     assert(/molagent:init asks questions, so it needs a dialog/.test(cmdRuns.print.extra) && /Nothing was written/.test(cmdRuns.print.extra), `print mode: ${cmdRuns.print.extra}`);
     const badMsg = cmdRuns.bad.messages.map(m => m.content).join("\n");
     assert(/"--everywhere" is none of them\. Nothing was written\./.test(badMsg), `bad argument: ${badMsg}`);
-    assert(readFileSync(join(agentC, "molagent.json"), "utf8") === '{ "runner": { "mode": "local" } }\n' && !existsSync(join(agentC, "molagent", "init.json")), "a file was written");
+    assert(readFileSync(join(agentC, "site.json"), "utf8") === '{ "runner": { "mode": "local" } }\n' && !existsSync(join(agentC, "molagent.json")) && !existsSync(join(agentC, "molagent", "init.json")), "a file was written");
     return "completions --global, --project; print mode: one line, nothing written; --everywhere: refused in the chat, nothing written";
   });
 
@@ -2772,9 +2779,10 @@ check("A85", "lib/rules_check.py imports only modules of Python's standard libra
     assert(!hand.err && !proj.err, `init failed: ${(hand.err ?? proj.err)?.stack}`);
     const h = hand.run, p = proj.run;
     // the time is not asked: the partition's DefaultTime (96 h), measured for the partition answered, goes with it
-    assert(h.result.status === "written" && JSON.stringify(JSON.parse(h.after)) === '{"runner":{"slurm":{"default_partition":"standard","request_walltime_h":96}}}', `over a file written by hand: ${h.result.status} ${h.after}`);
-    assert(JSON.stringify(JSON.parse(p.after)) === '{"runner":{"slurm":{"default_partition":"standard","max_walltime_h":240,"request_walltime_h":96}}}', `over the first init's file: ${p.after}`);
-    for (const r of [h, p]) assert(!MF.some(k => hasKey(JSON.parse(r.after), k)), "a fact of the machine in a project file");
+    // the job settings go to the project's .pi/site.json; its .pi/molagent.json is not written
+    assert(h.result.status === "written" && h.after === null && JSON.stringify(h.merged) === '{"runner":{"slurm":{"default_partition":"standard","request_walltime_h":96}}}', `over a file written by hand: ${h.result.status} ${h.after} ${h.siteAfter}`);
+    assert(p.after === null && JSON.stringify(p.merged) === '{"runner":{"slurm":{"default_partition":"standard","max_walltime_h":240,"request_walltime_h":96}}}', `over the first init's file: ${p.after} ${p.siteAfter}`);
+    for (const r of [h, p]) assert(!MF.some(k => hasKey(r.merged, k)), "a fact of the machine in a project file");
     assert(JSON.stringify([...(INIT.MACHINE_FACTS ?? [])].sort()) === JSON.stringify([...MF].sort()), `MACHINE_FACTS: ${INIT.MACHINE_FACTS}`);
     const t = said(h);
     assert(t.includes("Not written here: runner.slurm.max_walltime_h: the user's file <T>/agent/molagent.json sets it by hand (100), and a measured value does not override it.") &&
@@ -2824,7 +2832,9 @@ check("A85", "lib/rules_check.py imports only modules of Python's standard libra
     const conf = rp.result.asked.find(a => a.id === "write");
     assert(conf?.message.endsWith(" " + note), `the confirm: ${conf?.message}`);
     const measured = [...MF, "runner.slurm.max_walltime_h"];
-    const keys = rp.record.files[fileR].keys;
+    // the records of both files: the job settings are site.json's
+    const pairKeys = rec => ({ ...(rec.files[fileR]?.keys ?? {}), ...(rec.files[join(agR, "site.json")]?.keys ?? {}) });
+    const keys = pairKeys(rp.record);
     for (const k of measured) assert(keys[k]?.source?.kind === "replay" && keys[k].source.folder === REC && keys[k].source.facts?.length, `${k}: ${JSON.stringify(keys[k]?.source)}`);
     assert(!JSON.stringify(rp.record).includes('"kind":"probe"'), "a replayed value is recorded as measured here");
     const l = lv.messages.map(x => x.text);
@@ -2833,7 +2843,7 @@ check("A85", "lib/rules_check.py imports only modules of Python's standard libra
     assert(d2.includes("  - the longest a job may run, in hours: 240 becomes 120 (runner.slurm.max_walltime_h), from the probe: ") && d2.includes(`; the value before came from a replay of ${REC}`) &&
            d2.includes(`cluster.name = "puma"   probe: scheduler.cluster = puma (scontrol show config); the value before came from a replay of ${REC}, and is measured here now`) &&
            !d2.includes("(MOLAGENT_INIT_REPLAY)"), `the later list of changes:\n${d2}`);
-    const k2 = lv.record.files[fileR].keys;
+    const k2 = pairKeys(lv.record);
     assert(measured.every(k => k2[k]?.source?.kind === "probe") && k2["runner.slurm.max_walltime_h"].value === 120,
            `refreshed: ${JSON.stringify(Object.fromEntries(measured.map(k => [k, k2[k]?.source?.kind])))}`);
     const conf2 = lv.result.asked.find(a => a.id === "write")?.message ?? "";
@@ -4134,7 +4144,7 @@ fi
   // the part "Found and used unless you change them" and the last lines, on the puma login node and on the laptop
   const sumOf = async name => { try { return { run: await FIX.runCase(caseOf(name), { loadConfig, pkg: PKG }) }; } catch (e) { return { err: e }; } };
   const sPL = await sumOf("puma-login"), sML = await sumOf("macos-laptop");
-  const lastLines = r => fill(Q.summary.last, { file: r.run.userFile, site: join(r.run.agent, "molagent", "site") + "/" }).split(r.run.root).join("<T>");
+  const lastLines = r => fill(Q.summary.last, { file: r.run.userFile, site_file: join(r.run.agent, "site.json"), site: join(r.run.agent, "molagent", "site") + "/" }).split(r.run.root).join("<T>");
   // the part: the values found and written without a question (in the order of the changes), then the file's values
   // kept without a question; each key once: none of them in the lists Added, Changed or Kept that follow in step 4
   const partOf = (text, r) => {
@@ -4343,7 +4353,7 @@ try { await (await import("./feedback/p6b.mjs")).run({ check, assert, PKG, MIRRO
 // A231-A237 — a rule of the package switched off (rules.off) (test/feedback/rulesoff.mjs)
 try { await (await import("./feedback/rulesoff.mjs")).run({ check, assert, PKG, MIRROR, renderDoctorReport, extPackage, extSession }); } catch (e) { check("A231-A237", "the tests of rules.off ran", () => { throw e; }); }
 
-// ─── A160-A179 (P7): program facts as data, the optional key, the user's own packs, tool-pack ───────────────
+// ─── A160-A179 (P7): program facts as data, the optional key, the user's own packs, pack-standard ───────────
 {
   const lib7 = n => import(pathToFileURL(join(PKG, "lib", n)).href);
   const TL = await lib7("tools.mjs"), ST7 = await lib7("status.mjs"), SV7 = await lib7("skills_view.mjs"), IN7 = await lib7("init.mjs");
@@ -4362,7 +4372,7 @@ try { await (await import("./feedback/rulesoff.mjs")).run({ check, assert, PKG, 
   const skillMd = (name, meta) => `---\nname: ${name}\ndescription: A skill of the user's pack. Use when testing.\n${meta ? `metadata:\n  ${meta}\n` : ""}---\n\n# ${name}\n\nTest.\n`;
   const makePack = (agent, field, pack, tools, skills) => {
     const d = join(agent, "molagent", "packs", field, pack);
-    put7(join(d, "pack.json"), JSON.stringify({ pack: 1, field, name: pack, skills: Object.keys(skills), made_by: "tool-pack", date: "2026-12-05" }) + "\n");
+    put7(join(d, "pack.json"), JSON.stringify({ pack: 1, field, name: pack, skills: Object.keys(skills), made_by: "pack-standard", date: "2026-12-05" }) + "\n");
     for (const [id, text] of Object.entries(tools)) put7(join(d, "tools", `${id}.md`), text);
     for (const [n, meta] of Object.entries(skills)) put7(join(agent, "skills", n, "SKILL.md"), skillMd(n, meta));
     return d;
@@ -4552,58 +4562,56 @@ try { await (await import("./feedback/rulesoff.mjs")).run({ check, assert, PKG, 
     return `on the puma login node the gate lists 7 programs, Gaussian 16 marked optional; after Now asked last ("${gq.title.slice(0, 70)}..."), binaries.gaussian_module written; after Later and on puma-again (no gate) not asked, the last message: "${(last(run7A).match(named) ?? [""])[0].slice(0, 120)}"`;
   });
 
-  // A167-A169: tool-pack's script
-  const TP = join(skillDir("tool-pack"), "scripts", "tool_pack.mjs");
+  // A167-A169: pack-standard's script
+  const TP = join(skillDir("pack-standard"), "scripts", "pack_standard.mjs");
   const agT = join(T7, "agentT");
   mkdirSync(agT, { recursive: true });
   const tp = (...a) => { const r = spawnSync(process.execPath, [TP, ...a, "--agent", agT], { encoding: "utf8", env: { ...process.env, PATH: env7.PATH, MOLAGENT_EFFECTIVE_CONFIG: "" }, timeout: 300000 }); return { code: r.status, out: (r.stdout ?? "") + (r.stderr ?? "") }; };
   const inst = put7(join(T7, "install.md"), "molagent installs nothing. zzprog comes from its makers.\n");
   const t1 = tp("covered", "lammps"), t2 = tp("covered", "zzprog"), t3 = tp("name", "lammps-run"), t4 = tp("name", "Bad_Name");
   const t5 = tp("draft", "--id", "lammps", "--name", "L", "--licence", "free", "--commands", "lmp", "--check", "{exe} -h", "--version", "(x)", "--install", inst);
-  const t5b = tp("draft", "--id", "lammps-run", "--name", "L", "--licence", "free", "--commands", "lmprun", "--check", "{exe} -h", "--version", "(x)", "--install", inst);
   const t6 = tp("draft", "--id", "zzprog", "--name", "ZZprog", "--licence", "free", "--commands", "zzprog", "--check", "{exe} --version", "--version", "zzprog version (\\S+)", "--install", inst);
   const t7 = tp("find", "--id", "zzprog");
   const t8 = tp("check", "--id", "zzprog");
-  const t9 = tp("write", "--id", "zzprog", "--field", "my-field", "--pack", "zzpack", "--task", "run zzprog on a structure");
+  const t9 = tp("write", "--id", "zzprog", "--field", "my-field", "--pack", "zzpack", "--about", "Runs of zzprog on structures.");
   const t10 = tp("covered", "zzprog");
-  const skT = SV7.scanSkills(PKG, agT).skills.find(s => s.name === "zzprog");
   const toolsT = TL.listTools(PKG, agT).find(t => t.id === "zzprog");
-  check("A167", "tool-pack covered and name: a shipped program or skill name is refused (COVERED exit 3, SHIPPED exit 4 naming make it mine), an unknown one goes on; draft refuses a shipped program's id and a shipped skill's name for the entry skill", () => {
+  check("A167", "pack-standard covered and name: a shipped program or skill name is refused (COVERED exit 3, SHIPPED exit 4 naming make it mine), an unknown one goes on; draft refuses a shipped program's id", () => {
     assert(t1.code === 3 && /STATE=COVERED ID=lammps/.test(t1.out), t1.out);
     assert(t2.code === 0 && /STATE=NOT_COVERED/.test(t2.out), t2.out);
     assert(t3.code === 4 && /STATE=SHIPPED NAME=lammps-run/.test(t3.out) && /make it mine/.test(t3.out), t3.out);
     assert(t4.code === 2 && /STATE=BAD_NAME/.test(t4.out), t4.out);
     assert(t5.code === 4 && /STATE=SHIPPED ID=lammps/.test(t5.out), t5.out);
-    assert(t5b.code === 4 && /STATE=SHIPPED NAME=lammps-run/.test(t5b.out) && /make it mine/.test(t5b.out), t5b.out);
-    return "lammps COVERED (3), zzprog NOT_COVERED (0), name lammps-run SHIPPED (4, make it mine), Bad_Name BAD_NAME (2), draft lammps SHIPPED (4), draft lammps-run (a shipped skill's name for the entry skill) SHIPPED (4, make it mine)";
+    return "lammps COVERED (3), zzprog NOT_COVERED (0), name lammps-run SHIPPED (4, make it mine), Bad_Name BAD_NAME (2), draft lammps SHIPPED (4)";
   });
-  check("A168", "tool-pack draft, find, check, write: the program found on PATH, its check passing here, the pack written (tools/<id>.md valid, pack.json, the entry skill passing the checker), the config key printed; then it is the user's own (MINE exit 5)", () => {
+  check("A168", "pack-standard draft, find, check, write: the program found on PATH, its check passing here, the pack written (tools/<id>.md valid, pack.json with no skill, the README), the config key printed, no skill written; then it is the user's own (MINE exit 5)", () => {
     assert(t6.code === 0 && /STATE=DRAFTED/.test(t6.out), t6.out);
     assert(t7.code === 0 && /STATE=FOUND/.test(t7.out) && t7.out.includes(`SET binaries.zzprog=${join(bin7, "zzprog")}`), t7.out);
     assert(t8.code === 0 && /STATE=PASSED/.test(t8.out) && /VERSION=1\.2\.3/.test(t8.out), t8.out);
     assert(t9.code === 0 && /STATE=WRITTEN/.test(t9.out) && t9.out.includes(`CONFIG binaries.zzprog=${join(bin7, "zzprog")}`), t9.out);
     assert(toolsT?.user_pack === "my-field/zzpack" && !TL.checkUserTools(PKG, agT).length, `tools: ${TL.checkUserTools(PKG, agT)}`);
-    assert(skT?.user_pack === "my-field/zzpack" && JSON.stringify(skT.requires) === '["zzprog"]' && !(skT.optional ?? []).length, `skill: ${JSON.stringify(skT)}`);
-    assert(t10.code === 5 && /STATE=MINE ID=zzprog PACK=my-field\/zzpack/.test(t10.out), t10.out);
+    assert(!existsSync(join(agT, "skills", "zzprog")) && readFileSync(join(agT, "molagent", "packs", "my-field", "zzpack", "README.md"), "utf8").startsWith("# ZZprog\n\nRuns of zzprog on structures.\n"), "the README, or a skill written");
+    assert(t10.code === 5 && /STATE=MINE ID=zzprog PACK=my-field\/zzpack/.test(t10.out) && t10.out.includes(join(agT, "molagent", "packs", "my-field", "zzpack", "README.md")), t10.out);
     const pj = JSON.parse(readFileSync(join(agT, "molagent", "packs", "my-field", "zzpack", "pack.json"), "utf8"));
-    assert(pj.pack === 1 && pj.skills.join() === "zzprog" && pj.made_by === "tool-pack", JSON.stringify(pj));
-    return "DRAFTED, FOUND (PATH), PASSED (1.2.3), WRITTEN; tools file valid, entry skill listed with requires zzprog; then MINE (5)";
+    assert(pj.pack === 1 && pj.skills.length === 0 && pj.made_by === "pack-standard", JSON.stringify(pj));
+    return "DRAFTED, FOUND (PATH), PASSED (1.2.3), WRITTEN; tools file valid, the README, no skill; then MINE (5), naming the README";
   });
+  put7(join(agT, "skills", "zzprog", "SKILL.md"), skillMd("zzprog", null));
   const t11 = tp("name", "zzprog");
   put7(join(agT, "skills", "zz-more", "SKILL.md"), skillMd("zz-more", "requires: zzprog").replace("Test.", "Test."));
-  const t12 = tp("add-skill", "--pack", "my-field/zzpack", "--name", "lammps-run", "--task", "x");
+  const t12 = tp("add-skill", "--pack", "my-field/zzpack", "--name", "lammps-run");
   // a skill outside <agent folder>/skills that add-skill would read through a name with a path in it
   put7(join(T7, "escape", "SKILL.md"), skillMd("escape", null));
   const pj0 = readFileSync(join(agT, "molagent", "packs", "my-field", "zzpack", "pack.json"), "utf8");
-  const t15 = tp("add-skill", "--pack", "my-field/zzpack", "--name", "../../escape", "--task", "t");
-  const t16 = tp("add-skill", "--pack", "my-field/zzpack", "--name", "Bad_Name", "--task", "t");
+  const t15 = tp("add-skill", "--pack", "my-field/zzpack", "--name", "../../escape");
+  const t16 = tp("add-skill", "--pack", "my-field/zzpack", "--name", "Bad_Name");
   const t17 = tp("name", "../../escape");
   check("A169", "a later skill of the pack: name refuses a taken name (TAKEN exit 5); add-skill refuses a name that is no skill name, with a path or capitals (BAD_NAME exit 2, the pack unchanged), a shipped name (SHIPPED exit 4) and a skill that fails the checker (BAD_SKILL exit 1)", () => {
     for (const t of [t15, t16, t17]) assert(t.code === 2 && /STATE=BAD_NAME/.test(t.out), t.out);
     assert(readFileSync(join(agT, "molagent", "packs", "my-field", "zzpack", "pack.json"), "utf8") === pj0, "pack.json changed");
     assert(t11.code === 5 && /STATE=TAKEN/.test(t11.out), t11.out);
     assert(t12.code === 4 && /STATE=SHIPPED NAME=lammps-run/.test(t12.out), t12.out);
-    const t13 = tp("add-skill", "--pack", "my-field/zzpack", "--name", "zz-more", "--task", "more");
+    const t13 = tp("add-skill", "--pack", "my-field/zzpack", "--name", "zz-more");
     assert(t13.code === 1 && /STATE=BAD_SKILL/.test(t13.out), t13.out);
     return "TAKEN (5); add-skill ../../escape and Bad_Name, name ../../escape: BAD_NAME (2), pack.json unchanged; SHIPPED (4), BAD_SKILL (1)";
   });
@@ -4688,15 +4696,15 @@ try { await (await import("./feedback/rulesoff.mjs")).run({ check, assert, PKG, 
     return `named once at the first session, nothing of the pack changed; mine: kept ${pjE.kept} in pack.json, the pack's used, named no more; ours: the package's used, the pack's skills in your-versions, keys accepted; mine again: the pack's back`;
   });
 
-  // A172: the fields tool-pack offers: the shipped ones of catalog.json first, then the user's own, then a new one
+  // A172: the fields pack-standard offers: the shipped ones of catalog.json first, then the user's own, then a new one
   const t14 = tp("fields");
-  check("A172", "tool-pack fields: the shipped fields of catalog.json in its order first (core, the package's own, left out), then the fields of the user's own packs, then a new field", () => {
-    const cat = JSON.parse(readFileSync(join(PKG, "catalog.json"), "utf8")).fields.filter(f => f.id !== "core").map(f => `FIELD ${f.id} SHIPPED ${f.title}`);
+  check("A172", "pack-standard fields: the shipped fields of catalog.json in its order first (those always on, the package's own, left out), then the fields of the user's own packs, then a new field", () => {
+    const cat = JSON.parse(readFileSync(join(PKG, "catalog.json"), "utf8")).fields.filter(f => f.always !== true).map(f => `FIELD ${f.id} SHIPPED ${f.title}`);
     const lines = t14.out.trim().split("\n");
     const want = [...cat, "FIELD my-field MINE", "FIELD_NEW a new field: lowercase letters, digits and single hyphens", `STATE=FIELDS N=${cat.length + 1}`];
     assert(t14.code === 0 && JSON.stringify(lines) === JSON.stringify(want), `fields:\n${t14.out}`);
-    const sk = readFileSync(join(skillDir("tool-pack"), "SKILL.md"), "utf8");
-    assert(/tool_pack\.mjs fields/.test(sk) && /the shipped fields first/.test(sk), "SKILL.md step 5");
+    const sk = readFileSync(join(skillDir("pack-standard"), "SKILL.md"), "utf8");
+    assert(/pack_standard\.mjs fields/.test(sk) && /the shipped fields first/.test(sk), "SKILL.md step 5");
     return `${cat.length} shipped fields (${cat.map(l => l.split(" ")[1]).join(", ")}), then my-field (MINE), then a new field`;
   });
 
@@ -4818,31 +4826,34 @@ try { await (await import("./feedback/rulesoff.mjs")).run({ check, assert, PKG, 
     return `${named.length} line, under Your own packs: ${named[0].slice(pjP.length + 4)}`;
   });
 
-  // A178: tool-pack write: a value with $ patterns, a task the frontmatter cannot hold, then the same write again
+  // A178: pack-standard write: a value with $ patterns, a line the README cannot hold, then the same write again
   const agW = join(T7, "agentW");
   mkdirSync(agW, { recursive: true });
   const tpW = (...a) => { const r = spawnSync(process.execPath, [TP, ...a, "--agent", agW], { encoding: "utf8", env: { ...process.env, PATH: env7.PATH, MOLAGENT_EFFECTIVE_CONFIG: "" }, timeout: 300000 }); return { code: r.status, out: (r.stdout ?? "") + (r.stderr ?? "") }; };
   const w1 = tpW("draft", "--id", "zzq", "--name", "ZZQ", "--licence", "free", "--commands", "zzq", "--modules", "zzq", "--check", "{exe} --version", "--version", "zzq (\\S+)", "--install", inst);
   const dollar = "zzq/6.0$&x$'y$1";
-  put7(join(agW, "molagent", "tool-pack", "zzq", "checked.json"), JSON.stringify({ where: "here", passed: [{ set: { "binaries.zzq_module": dollar }, label: `the module ${dollar}, seen by the probe`, exe: "/x/zzq", version: "6.0" }] }));
-  const w2 = tpW("write", "--id", "zzq", "--field", "my-field", "--pack", "zzq", "--task", "run zzq: the production #2");
+  put7(join(agW, "molagent", "pack-standard", "zzq", "checked.json"), JSON.stringify({ where: "here", passed: [{ set: { "binaries.zzq_module": dollar }, label: `the module ${dollar}, seen by the probe`, exe: "/x/zzq", version: "6.0" }] }));
+  const w2 = tpW("write", "--id", "zzq", "--field", "my-field", "--pack", "zzq", "--about", "Runs of zzq: the production #2");
   const afterBad = { pack: existsSync(join(agW, "molagent", "packs")), skill: existsSync(join(agW, "skills", "zzq")) };
-  const w3 = tpW("write", "--id", "zzq", "--field", "my-field", "--pack", "zzq", "--task", "run the zzq production");
+  const w3 = tpW("write", "--id", "zzq", "--field", "my-field", "--pack", "zzq", "--about", "The zzq production runs.");
   const tfW = join(agW, "molagent", "packs", "my-field", "zzq", "tools", "zzq.md");
   const rowW = existsSync(tfW) ? readFileSync(tfW, "utf8").split("\n").find(l => l.startsWith("| `binaries.zzq_module`")) : null;
-  const entW = existsSync(join(agW, "skills", "zzq", "SKILL.md")) ? readFileSync(join(agW, "skills", "zzq", "SKILL.md"), "utf8") : "";
+  const rmW = join(agW, "molagent", "packs", "my-field", "zzq", "README.md");
+  const entW = existsSync(rmW) ? readFileSync(rmW, "utf8") : "";
   const w4 = tpW("draft", "--id", "zzr", "--name", "ZZR", "--licence", "free", "--commands", "zzr", "--check", "{exe} --version; pip install x", "--version", "zzr (\\S+)", "--install", inst);
-  check("A178", "tool-pack write checks every file before it writes one: a --task the frontmatter cannot hold gives BAD_ENTRY and writes nothing, so the same write runs again; a config value with $ patterns is written as it is; the entry skill requires its program and runs it inside a job on a login node; draft refuses a check line with more than {exe} and plain arguments", () => {
+  check("A178", "pack-standard write checks every file before it writes one: an --about the README cannot hold gives BAD_PACK and writes nothing, so the same write runs again; a config value with $ patterns is written as it is; the README sends the check into a job where the program is only on the compute nodes and passes rules-standard's check; draft refuses a check line with more than {exe} and plain arguments", () => {
     assert(w1.code === 0 && /STATE=DRAFTED/.test(w1.out), w1.out);
-    assert(w2.code === 1 && /STATE=BAD_ENTRY/.test(w2.out) && !afterBad.pack && !afterBad.skill, `bad task: ${w2.out} ${JSON.stringify(afterBad)}`);
+    assert(w2.code === 1 && /STATE=BAD_PACK/.test(w2.out) && !afterBad.pack && !afterBad.skill, `bad about: ${w2.out} ${JSON.stringify(afterBad)}`);
     assert(w3.code === 0 && /STATE=WRITTEN/.test(w3.out), w3.out);
     assert(rowW === `| \`binaries.zzq_module\` | the module that provides it | \`${dollar}\` |`, `row: ${rowW}`);
-    assert(/^metadata:\n  requires: zzq$/m.test(entW) && /On a login node of a cluster the check and every run of ZZQ go inside a batch job after the user's yes, as `\/molagent:init` does, never on the login node\./.test(entW), "entry skill");
+    assert(/^## Is ZZQ set up$/m.test(entW) && /or, when the program is only on the compute nodes, as a short batch job after the user's yes\./.test(entW) && entW.includes(`\`${join(agW, "molagent", "packs", "my-field", "zzq", "tools", "zzq.md")}\``), `the README:\n${entW}`);
+    const rcW = spawnSync("python3", ["-B", join(PKG, "lib", "rules_check.py"), rmW], { encoding: "utf8" });
+    assert(rcW.status === 0, `rules_check: ${rcW.stdout}`);
     assert(w4.code === 1 && /STATE=BAD_DRAFT/.test(w4.out) && /--check/.test(w4.out), w4.out);
-    return `BAD_ENTRY (nothing written), then WRITTEN; the row keeps ${dollar}; the entry skill requires zzq and sends its runs into a job on a login node; draft with "; pip install x": BAD_DRAFT`;
+    return `BAD_PACK (nothing written), then WRITTEN; the row keeps ${dollar}; the README names the guide and sends the check into a job, and passes rules_check.py; draft with "; pip install x": BAD_DRAFT`;
   });
 
-  // A179: tool-pack on a login node, with stand-ins of the scheduler: the question first, then only the configured submitter
+  // A179: pack-standard on a login node, with stand-ins of the scheduler: the question first, then only the configured submitter
   const SB = join(T7, "sched"), LOG7 = join(T7, "sched-log");
   mkdirSync(LOG7, { recursive: true });
   put7(join(SB, "sbatch"), `#!/bin/bash\necho "sbatch $*" >> "${LOG7}/default_sbatch.calls"\ncase "$1" in --version|-V) echo "slurm 23.02.7"; exit 0;; esac\nexit 1\n`, 0o755);
@@ -4853,19 +4864,21 @@ try { await (await import("./feedback/rulesoff.mjs")).run({ check, assert, PKG, 
   put7(join(SB, "squeue"), "#!/bin/bash\nexit 0\n", 0o755);
   put7(join(T7, "binL7", "zzl"), "#!/bin/sh\necho 'ZZL version: 2.0'\n", 0o755);
   const agL = join(T7, "agentL");
-  put7(join(agL, "molagent.json"), JSON.stringify({ runner: { slurm: { account: "acct-x", default_partition: "part-x", qos: "qos-x", submitter: join(SB, "mysbatch") } } }) + "\n");
+  // the job settings in site.json, read beside molagent.json when the session's merged config is not given
+  put7(join(agL, "molagent.json"), "{}\n");
+  put7(join(agL, "site.json"), JSON.stringify({ runner: { slurm: { account: "acct-x", default_partition: "part-x", qos: "qos-x", submitter: join(SB, "mysbatch") } } }) + "\n");
   const envL7 = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(SLURM_|SBATCH_|MOLAGENT_)/.test(k)));
   Object.assign(envL7, { PATH: `${SB}:${join(T7, "binL7")}:${dirname(process.execPath)}:/usr/bin:/bin`, HOME: T7, MOLAGENT_EFFECTIVE_CONFIG: "" });
   const tpL = (...a) => { const r = spawnSync(process.execPath, [TP, ...a, "--agent", agL], { encoding: "utf8", env: envL7, timeout: 300000 }); return { code: r.status, out: (r.stdout ?? "") + (r.stderr ?? "") }; };
   const calls7 = f => existsSync(join(LOG7, f)) ? readFileSync(join(LOG7, f), "utf8").trim().split("\n").filter(Boolean) : [];
-  const instL = put7(join(agL, "molagent", "tool-pack", "zzl", "install.md"), "molagent installs nothing.\n");
+  const instL = put7(join(agL, "molagent", "pack-standard", "zzl", "install.md"), "molagent installs nothing.\n");
   const l1 = tpL("draft", "--id", "zzl", "--name", "ZZL", "--licence", "free", "--commands", "zzl", "--check", "{exe} --version", "--version", "ZZL version: (\\S+)", "--install", instL);
   const l2 = tpL("find", "--id", "zzl");
   const l3 = tpL("check", "--id", "zzl");
-  const callsAsk = { my: calls7("mysbatch.calls"), def: calls7("default_sbatch.calls").filter(c => !/--version|-V/.test(c)), dir: existsSync(join(agL, "molagent", "tool-pack", "zzl", "check")) };
+  const callsAsk = { my: calls7("mysbatch.calls"), def: calls7("default_sbatch.calls").filter(c => !/--version|-V/.test(c)), dir: existsSync(join(agL, "molagent", "pack-standard", "zzl", "check")) };
   const l4 = tpL("check", "--id", "zzl", "--submit", "--wait", "60");
   const callsSub = { my: calls7("mysbatch.calls"), def: calls7("default_sbatch.calls").filter(c => !/--version|-V/.test(c)) };
-  check("A179", "tool-pack on a SLURM login node (stand-ins): check asks first (ASK_JOB with the request and the whole check line) and submits nothing; after the yes (--submit) one job goes through the configured submitter only, never --wrap, and its check passes", () => {
+  check("A179", "pack-standard on a SLURM login node (stand-ins), the job settings read from site.json: check asks first (ASK_JOB with the request and the whole check line) and submits nothing; after the yes (--submit) one job goes through the configured submitter only, never --wrap, and its check passes", () => {
     assert(l1.code === 0 && l2.code === 0 && /CHECK=job/.test(l2.out), `draft, find: ${l1.out}\n${l2.out}`);
     assert(l3.code === 0 && /STATE=ASK_JOB REQUEST=account acct-x, partition part-x, qos qos-x/.test(l3.out) && /^CHECK_LINE=\{exe\} --version$/m.test(l3.out) && /the check line `\{exe\} --version`/.test(l3.out), l3.out);
     assert(!callsAsk.my.length && !callsAsk.def.length && !callsAsk.dir, `before the yes: ${JSON.stringify(callsAsk)}`);

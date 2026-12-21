@@ -1,4 +1,4 @@
-// The log of problems with the rules (skill_feedback.py under the name rules; tool_pack.mjs name rules): A270 to A274
+// The log of problems with the rules (skill_feedback.py under the name rules; pack_standard.mjs name rules): A270 to A274
 // (A272 retired with the export). Run from test/acceptance.mjs with its check and assert. The package under test, a
 // view of its skills and agent folders of their own under a temporary folder; nothing outside them is written.
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
@@ -52,9 +52,9 @@ export async function run({ check, assert, PKG }) {
     });
 
     // ─── A273: no skill takes the name rules ─────────────────────────────────────
-    check("A273", "tool_pack.mjs name rules: STATE=TAKEN NAME=rules, exit 5; the package ships no skill named rules", () => {
+    check("A273", "pack_standard.mjs name rules: STATE=TAKEN NAME=rules, exit 5; the package ships no skill named rules", () => {
       const a = ag("a273");
-      const r = bash(a, "node $MOLAGENT_SKILLS/tool-pack/scripts/tool_pack.mjs name rules");
+      const r = bash(a, "node $MOLAGENT_SKILLS/pack-standard/scripts/pack_standard.mjs name rules");
       assert(r.code === 5 && r.out.split("\n")[0] === "STATE=TAKEN NAME=rules", `${r.code} ${r.out}${r.err}`);
       assert(!SV.scanSkills(PKG).skills.some(s => s.name === "rules"), "a skill named rules");
       return r.out.split("\n")[0];

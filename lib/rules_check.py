@@ -11,6 +11,11 @@ molagent's own text (PACKAGE_TEXT) and a paragraph under its title; any other fi
 it needs and repeats no rule of the package's file (--shipped, by default the AGENTS.md of the package that holds
 this script).
 
+A pack's README.md (packs/<field>/<pack>/README.md of the package, or the user's own README of a pack) is checked for a
+title first (rule 1), no history (4), no site value (5), no repeat in itself (6) and no repeat of the package (7): of
+its AGENTS.md, and for the user's own README of a package's pack, of the package's README of that pack. Its sections
+and its prose are its own (rules 2 and 3 do not apply).
+
 Site values: with --config, else $MOLAGENT_EFFECTIVE_CONFIG when set, a line that holds the value of a site key of
 site.json or molagent.json fails and names the key; patterns (#SBATCH lines, --account=, module load <name>, a key with its value)
 run with or without a config, and in the package's file also absolute and home paths and numbers of cores, memory
@@ -44,6 +49,8 @@ PACKAGE_TEXT = ["Fields and packs", "Going down"]
 CONTEXT_NAMES = ["AGENTS.override.md", "AGENTS.md", "AGENTS.MD", "CLAUDE.md", "CLAUDE.MD"]
 NEAR = 0.75        # word-level difflib ratio from which two rules are nearly the same
 NEAR_WORDS = 6     # shorter rules are compared for equality only
+
+README_MARK = re.compile(r"^<[^>]*>$")
 
 RULE = {
     1: "a title first",
@@ -108,7 +115,7 @@ SITE_KEYS = (r"account|qos|partition|partitions|default_partition|fallback_parti
              r"limits_cmd|queue_cmd")
 KEY_VALUE = re.compile(r"\"(?:%s)\"\s*:\s*(?:\"[^\"]+\"|-?\d|\[\s*\")|(?<![\w.-])(?:%s)=%s[\w./~-]+|"
                        r"\b(?:runner|cluster|binaries|ligpargen|skills)\.(?:[\w]+\.)*(?:%s|vmd|lammps|gaussian|vasp|apptainer|python)"
-                       r"\s*[=:]\s*[\"']?%s[\w./~-]+" % (SITE_KEYS, SITE_KEYS, PLACEHOLDER, SITE_KEYS, PLACEHOLDER))
+                       r"\s*[=:]\s*[\"']?%s(?!(?:None|null)\b)[\w./~-]+" % (SITE_KEYS, SITE_KEYS, PLACEHOLDER, SITE_KEYS, PLACEHOLDER))
 
 # the words of each kind of site value: a value of letters only (a partition named like a common word) counts on a
 # line that has a word of its kind; the site keys and their kinds are in site_values (extension/config.ts)
@@ -366,6 +373,71 @@ def rule_lines(text):
 def is_package_file(path):
     folder = os.path.dirname(os.path.abspath(path))
     return os.path.basename(path) == "AGENTS.md" and os.path.isfile(os.path.join(folder, "lib", "rules_check.py"))
+
+
+def readme_of(path):
+    """For a README.md: ("package", None) for a package's pack, ("own", the package's README.md of the same pack or
+    None) for any other; None for a file of another name."""
+    if os.path.basename(path) != "README.md":
+        return None
+    a = os.path.abspath(path)
+    pack_dir = os.path.dirname(a)
+    field_dir = os.path.dirname(pack_dir)
+    packs = os.path.dirname(field_dir)
+    root = os.path.dirname(packs)
+    if os.path.basename(packs) == "packs" and os.path.isfile(os.path.join(root, "lib", "rules_check.py")):
+        return ("package", None)
+    pkg = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    theirs = os.path.join(pkg, "packs", os.path.basename(field_dir), os.path.basename(pack_dir), "README.md")
+    return ("own", theirs if os.path.basename(packs) == "packs" and os.path.isfile(theirs) else None)
+
+
+def readme_units(text):
+    """[(line number, words)] of a README's lines of text: list items and prose, not headings, tables, marks or code."""
+    out, code = [], False
+    for i, ln in enumerate(text.split("\n"), 1):
+        s = ln.strip()
+        if s.startswith("```"):
+            code = not code
+            continue
+        if code or not s or s.startswith("#") or s.startswith("|") or README_MARK.match(s):
+            continue
+        out.append((i, words(s[2:] if s.startswith("- ") else s)))
+    return out
+
+
+def check_readme(text, package, shipped_rules, theirs, matchers):
+    """[(line, rule number, what)] of a pack's README.md: rules 1, 4, 5, 6 and 7."""
+    probs = []
+    lines = text.split("\n")
+    nonblank = [(i, ln) for i, ln in enumerate(lines, 1) if ln.strip()]
+    if not nonblank:
+        return [(1, 1, "the file is empty: write '# <title>' first")]
+    m = HEADING.match(nonblank[0][1])
+    if not (m and m.group(1) == "#"):
+        probs.append((nonblank[0][0], 1, "the first line is not a title '# <title>'"))
+    for i, ln in nonblank:
+        what = history(ln)
+        if what:
+            probs.append((i, 4, what + ": the reason for a rule lives in its commit message or its test"))
+        what = site_value(ln, matchers, package)
+        if what:
+            probs.append((i, 5, what))
+    mine = readme_units(text)
+    for k, (i, a) in enumerate(mine):
+        r, j = closest(a, mine[:k])
+        if r >= NEAR:
+            probs.append((i, 6, repeat_problem(r, "line %d" % j)))
+            continue
+        r, j = closest(a, shipped_rules)
+        if r >= NEAR:
+            probs.append((i, 7, repeat_problem(r, "the package's AGENTS.md line %d" % j) + "; the package's rules reach every session"))
+            continue
+        r, j = closest(a, theirs)
+        if r >= NEAR:
+            probs.append((i, 7, repeat_problem(r, "the package's README.md of this pack, line %d" % j) +
+                          "; molagent shows that README before this one"))
+    return sorted(probs)
 
 
 def check_text(text, package, shipped_rules, matchers):
@@ -643,12 +715,20 @@ def run(a):
     shipped_rules = None
     failed = 0
     for f, text in texts:
-        package = is_package_file(f)
-        if not package and shipped_rules is None:
+        readme = readme_of(f)
+        package = readme[0] == "package" if readme else is_package_file(f)
+        if (readme or not package) and shipped_rules is None:
             shipped_rules = rule_lines(read(shipped, "package's AGENTS.md"))
             print("SHIPPED %s (%d rules)" % (shipped, len(shipped_rules)))
-        probs = check_text(text, package, shipped_rules or [], matchers)
-        print("CHECK %s (%s)" % (f, "the package's file" if package else "a user's or a project's file"))
+        if readme:
+            theirs = readme_units(read(readme[1], "package's README.md")) if readme[1] else []
+            probs = check_readme(text, package, shipped_rules or [], theirs, matchers)
+            kind = "a pack's README of the package" if package else \
+                ("the user's own README of the package's pack" if readme[1] else "the README of a user's own pack")
+        else:
+            probs = check_text(text, package, shipped_rules or [], matchers)
+            kind = "the package's file" if package else "a user's or a project's file"
+        print("CHECK %s (%s)" % (f, kind))
         for line, rule, what in probs:
             print("  FAIL  line %d: rule %d %s: %s" % (line, rule, RULE[rule], what))
         print("VERDICT=%s %s%s" % ("PASS" if not probs else "FAIL", f,

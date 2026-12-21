@@ -60,14 +60,14 @@ A new skill of the user's own is written into `<agent folder>/skills/<name>/`, t
 | 9, 10 | skipped |
 | 11 | write `report.md`; show it with the skill's files and wait for a yes |
 | 12 | skipped: a new skill has no logged problems |
-| 13 | a skill tied to a program of the user's pack goes into that pack (below); any other needs no pack and is live after `/reload` |
+| 13 | a skill of the user's own pack goes into that pack (below); any other needs no pack and is live after `/reload` |
 | 14 | skipped |
 | 15 | `rm -rf <test_dir>/runs` |
 
 A new skill takes no name of a shipped skill; a change of a shipped skill is an own version (make it mine, step 13). Check the name first:
 
 ```bash
-node $MOLAGENT_SKILLS/tool-pack/scripts/tool_pack.mjs name <name>
+node $MOLAGENT_SKILLS/pack-standard/scripts/pack_standard.mjs name <name>
 ```
 
 | printed | next action |
@@ -77,15 +77,15 @@ node $MOLAGENT_SKILLS/tool-pack/scripts/tool_pack.mjs name <name>
 | `STATE=TAKEN NAME=…` (exit 5) | `<agent folder>/skills/<name>/` exists, or the name is `rules`, the log's name for the problems with the rules: ask for another name |
 | `STATE=BAD_NAME NAME=…` (exit 2) | lowercase letters, digits and single hyphens, at most 64 characters: ask for another name |
 
-A skill tied to a program of the user's own pack (tool-pack's pack of a program no pack covers) calls the core skills' scripts for the steps they own, and after step 8 goes into the pack:
+A skill of the user's own pack (pack-standard's pack, for a program no pack covers or a group of the user's skills) calls the core skills' scripts for the steps they own, and after step 8 joins the pack:
 
 ```bash
-node $MOLAGENT_SKILLS/tool-pack/scripts/tool_pack.mjs add-skill --pack <field>/<pack> --name <name> --task "<task>"
+node $MOLAGENT_SKILLS/pack-standard/scripts/pack_standard.mjs add-skill --pack <field>/<pack> --name <name>
 ```
 
 | printed | next action |
 |---|---|
-| `STATE=ADDED NAME=… PACK=…` | the pack's `pack.json` and its entry skill name the skill: tell the user to run `/reload` |
+| `STATE=ADDED NAME=… PACK=…` | the pack's `pack.json` names the skill, and molagent lists it when the pack's README is read: tell the user to run `/reload` |
 | `STATE=NO_PACK`, `STATE=NO_SKILL` (exit 3) or `STATE=BAD_SKILL` (exit 1) | the pack or the skill is not there, or the skill fails the check of step 8: fix it, run the command again |
 
 ## The installed package moved since step 3 (step 13)

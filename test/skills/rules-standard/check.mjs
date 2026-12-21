@@ -139,7 +139,7 @@ try {
     return `${NEAR.length} repeats caught (ratios ${ratios.join(", ")}), ${FAR.length} look-alikes pass`;
   });
 
-  check("rules-standard-5", "a user's or a project's file is checked against --shipped, by default the package's AGENTS.md; the package's file (AGENTS.md with lib/rules_check.py next to it) needs all five sections", () => {
+  check("rules-standard-5", "a user's or a project's file is checked against --shipped, by default the package's AGENTS.md; the package's file (AGENTS.md with lib/rules_check.py next to it) needs all five of its own sections", () => {
     const own = put(join(tmp, "shipped.md"), "# Shipped\n\n## Jobs\n- Name every job after the folder it runs in.\n");
     const r = rc([join(FX, "pass.md"), "--shipped", own]);
     const f = fails(r.out);
@@ -152,11 +152,15 @@ try {
     put(join(pkg, "lib", "rules_check.py"), "");
     const p = rc([put(join(pkg, "AGENTS.md"), body)]);
     const pf = fails(p.out);
-    assert(p.code === 1 && p.out.includes("(the package's file)") && same(pf.map(x => x.rule), [2, 2, 2]) &&
-           ["Programs", "Files", "Reporting"].every(s => pf.some(x => x.text.includes(`lacks '## ${s}'`))), `a package's file of 2 sections:\n${p.out}`);
+    assert(p.code === 1 && p.out.includes("(the package's file)") && pf.every(x => x.rule === 2) &&
+           ["How you work", "Fields and packs", "Going down", "The machine", "Files"].every(s => pf.some(x => x.text.includes(`lacks '## ${s}'`))) &&
+           ["Machine", "Jobs"].every(s => pf.some(x => x.text.includes(`'## ${s}' is no section of the standard`))), `a package's file of 2 sections:\n${p.out}`);
     const u = rc([put(join(tmp, "user", "AGENTS.md"), body)]);
     assert(u.code === 0 && u.out.includes("(a user's or a project's file)"), `the same file as a user's:\n${u.out}`);
-    return "--shipped used, the default named; a package's file of 2 sections: 3 lacking; the same text as a user's file passes";
+    const text = put(join(pkg, "AGENTS.md"), "# molagent\n\nYou assist.\n\n## How you work\n\n- Check before you state.\n\n## Fields and packs\n\nWork is grouped in fields.\n\n## Going down\n\n1. Name the pack.\n\n## The machine\n\n- Run one command at a time.\n\n## Files\n\n- Keep one version.\n");
+    const t2 = rc([text]);
+    assert(t2.code === 0, `the package's sections, with its paragraph and the text of Fields and packs and Going down:\n${t2.out}`);
+    return "--shipped used, the default named; a package's file of the user's sections: its 5 lacking, the 2 others named; the same text as a user's file passes; the package's sections with molagent's text pass";
   });
 
   check("rules-standard-6", "--loaded lists the files pi 1.4.0 loads (agent folder, then / down to the folder): the first readable of AGENTS.override.md, AGENTS.md, AGENTS.MD, CLAUDE.md, CLAUDE.MD; none names the file to create", () => {
@@ -301,8 +305,10 @@ try {
     for (const args of [[], ["--config", CONFIG]]) {
       const r = rc([asPkg, ...args]);
       const f = fails(r.out);
-      assert(r.code === 1 && r.out.includes("(the package's file)") && same(f.map(x => [x.line, x.rule]), [[7, 5], [8, 5], [14, 5], [15, 5]]) &&
-             f.slice(0, 2).every(x => x.text.includes("a number of cores, memory or hours")) && f.slice(2).every(x => x.text.includes(": a path '")),
+      const f5 = f.filter(x => x.rule === 5);
+      // the user's sections are no sections of the package's file (rule 2, rules-standard-5)
+      assert(r.code === 1 && r.out.includes("(the package's file)") && same(f5.map(x => [x.line, x.rule]), [[7, 5], [8, 5], [14, 5], [15, 5]]) && f.every(x => [2, 5].includes(x.rule)) &&
+             f5.slice(0, 2).every(x => x.text.includes("a number of cores, memory or hours")) && f5.slice(2).every(x => x.text.includes(": a path '")),
              `the same lines as the package's file ${args.join(" ")}:\n${r.out}${r.err}`);
     }
     const cfg = fails(rc([join(FX, "r5_config.md"), "--config", CONFIG]).out);
@@ -349,6 +355,25 @@ try {
     assert(step12.includes("one a `fix` line of `summary.md` names is done: leave it"), `step 12 does not leave the fixed problems alone: ${step12}`);
     assert(step12.includes("A problem that came back after a fix: show that fix, and propose another change."), `step 12: ${step12}`);
     return "both in step 12";
+  });
+  check("rules-standard-13", "a pack's README.md: every README of the package passes as a package's README; the user's own README of a package's pack fails for a title, history, a site value, a repeat in itself, of the package's AGENTS.md and of the package's README of that pack, each on its line; a README of an own pack passes with prose and sections of its own", () => {
+    const readmes = readFileSync(join(PKG, "catalog.json"), "utf8") && run("find", [join(PKG, "packs"), "-mindepth", "3", "-maxdepth", "3", "-name", "README.md"]).out.trim().split("\n").sort();
+    const all = rc([...readmes, "--config", CONFIG]);
+    assert(all.code === 0 && (all.out.match(/\(a pack's README of the package\)/g) ?? []).length === readmes.length, `the package's READMEs:\n${all.out}${all.err}`);
+    const lam = readFileSync(join(PKG, "packs", "molecular-dynamics", "lammps", "README.md"), "utf8").split("\n").find(l => l.startsWith("For an input deck written or changed by hand"));
+    const ag = readFileSync(join(PKG, "AGENTS.md"), "utf8").split("\n").find(l => l.startsWith("- One current version of each file"));
+    const own = put(join(tmp, "own", "molagent", "packs", "molecular-dynamics", "lammps", "README.md"), [
+      "My LAMMPS rules", "", "- Use a timestep of 0.5 fs above 600 K.", "- Since the 2026-03-02 crash, check the log twice.",
+      "- Submit with --account=acct-x.", "- Use a timestep of 0.5 fs above 600 K.", ag, lam, ""].join("\n"));
+    const r = rc([own, "--config", CONFIG]);
+    const f = fails(r.out).map(x => `${x.line}:${x.rule}`).join(" ");
+    assert(r.code === 1 && r.out.includes("(the user's own README of the package's pack)") && f === "1:1 4:4 5:5 6:6 7:7 8:7" &&
+           r.out.includes("the package's README.md of this pack, line"), `the own README: ${f}\n${r.out}`);
+    const mine = put(join(tmp, "own", "molagent", "packs", "my-field", "cp2k", "README.md"),
+      "# CP2K\n\nDFT and AIMD runs with CP2K.\n\n## Is CP2K set up\n\nRead the doctor's line for cp2k.\n\n<the skills of this pack, with what each does, added by molagent when this file is read>\n");
+    const m = rc([mine]);
+    assert(m.code === 0 && m.out.includes("(the README of a user's own pack)"), `an own pack's README:\n${m.out}`);
+    return `${readmes.length} READMEs of the package pass; the own README fails on ${f}; an own pack's README passes`;
   });
 } finally {
   try { chmodSync(join(tmp, "a3", "AGENTS.MD"), 0o644); } catch { /* not made */ }

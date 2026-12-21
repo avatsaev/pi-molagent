@@ -64,7 +64,7 @@ const REQUIRED_KEYS: KeySpec[] = [
     how: "free text: whatever you call this cluster" },
   { key: "cluster.partitions", why: "the caps of the default partition, named at the start of each chat", when: isSlurm,
     how: "`scontrol show partition <name>` for caps; record cpu_limit / max_walltime_h / requires_qos per partition" },
-  { key: "cluster.preflight.limits_cmd", why: "the allocation and limits check the model runs before the first submission of a chat", when: isSlurm,
+  { key: "cluster.preflight.limits_cmd", why: "the command that shows the account's limits and use, named in SITE for the checks your own rules ask for", when: isSlurm,
     how: "your site's command that shows the account's limits and use ({account} and {user} stand for the account and your user name). **Set it to null** if the site has no such command" },
 ];
 
@@ -187,7 +187,7 @@ export function renderDoctorReport(
     lines.push("");
   }
 
-  // the user's own packs (<agent folder>/molagent/packs, made by tool-pack): what is there, and what is wrong
+  // the user's own packs (<agent folder>/molagent/packs, made by pack-standard): what is there, and what is wrong
   let packs: ReturnType<typeof userPacks> = [];
   let packProblems: string[] = [];
   try { packs = userPacks(agentDir); packProblems = checkUserTools(pkgRoot, agentDir); }
