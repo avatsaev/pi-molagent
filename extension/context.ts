@@ -15,23 +15,24 @@
  *   R2.2  an unset key renders as "NOT CONFIGURED", never omitted —
  *         silence is what invites invention
  *   R2.3  regenerated per session, never cached to disk
- *   R2.4  deep references stay in the skills (the entry skills lammps and gaussian, tools/<id>.md)
+ *   R2.4  deep references stay in the packs (each pack's README.md and references/) and in tools/<id>.md
  *   R2.5  the rules are the package's AGENTS.md, injected whole, so text and prompt cannot drift, less each
- *         rule line the user switched off (rules.off, their own file only)
+ *         rule line the user switched off (rules.off, their own file only); its part Fields and packs and the
+ *         packs' folder are filled in here (lib/layers.mjs), with the skills in no pack below the fields
  *
- * Budget: LINE_BUDGET lines, and the skill map's own budget in characters (skill_map.budget). Enforced by
- * acceptance test A8 and the map's tests.
+ * Budget: LINE_BUDGET lines besides the fields, the packs and the skills in no pack. Enforced by acceptance test A8.
  */
 
 import { readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import type { MolagentConfig, Source } from "./config.js";
 import type { EnvironmentProbe } from "./env-check.js";
-import { listSkills } from "../lib/skills_view.mjs";
+import { FIELDS_MARK, PACKS_MARK, fieldLines, noPackLines } from "../lib/layers.mjs";
+import type { MapEntry } from "../lib/skill_map.mjs";
 import { unsafeKey } from "../lib/keys.mjs";
 
-// The rules, the site facts and the skills by name. Acceptance test A8 holds the block to this many lines; the skill
-// map, when it takes the place of the names, has its own budget.
+// The rules and the site facts. Acceptance test A8 holds the block to this many lines besides the fields, the packs and
+// the skills in no pack, which grow with the user's own.
 export const LINE_BUDGET = 85;
 
 /** The block's section of the system prompt: pi wraps it in a tag of this name. */
@@ -148,7 +149,7 @@ function partitionCaps(cfg: MolagentConfig, name: string | undefined): string {
 }
 
 /** Part B — site facts, rendered only from config (R2.1). */
-function siteBlock(cfg: MolagentConfig, userCfg: Record<string, any>, src: ConfigSources | null): string[] {
+function siteBlock(cfg: MolagentConfig, userCfg: Record<string, any>, src: ConfigSources | null, probe: EnvironmentProbe | null): string[] {
   const cluster = (cfg.cluster ?? {}) as any;
   const slurm   = (cfg.runner?.slurm ?? {}) as any;
   const mode    = cfg.runner?.mode ?? "slurm";
@@ -183,83 +184,59 @@ function siteBlock(cfg: MolagentConfig, userCfg: Record<string, any>, src: Confi
   }
 
   out.push(`  scratch ${v("cluster.scratch_dir", cluster.scratch_dir)}`);
+  const minutes = v("cluster.login_node_minutes", cluster.login_node_minutes);
+  out.push(minutes === MISSING ? `  login node: the minutes a command may run here ${MISSING}` : `  login node: a command here finishes within ${minutes} minutes`);
+  out.push(...pythonLine(probe));
   return out;
 }
 
 /** newer: the skills pi uses the user's own version of while the package's changed since (lib/updates.mjs newerShipped). */
-/** map: the skill map's lines (lib/skill_map.mjs renderMap), in place of the names of the ready skills. */
-export interface Loading { newer?: { name: string; dir: string }[]; map?: string[] | null }
+/** entries: the skills pi loaded for this chat (lib/skill_map.mjs buildEntries); null when pi gave no list. */
+/** agentDir: pi's agent folder, for the user's own packs. */
+export interface Loading { newer?: { name: string; dir: string }[]; entries?: MapEntry[] | null; agentDir?: string | null }
 
-/** Part C — readiness, naming the exact key that blocks each skill. */
-function skillBlock(probe: EnvironmentProbe | null, skillsView: string | null, pkgRoot: string, loading: Loading | null): string[] {
-  if (!probe) return ["SKILLS  environment not probed — run /molagent:doctor"];
-  const ready   = probe.skills.filter(s => s.status === "ready").map(s => s.skill);
-  const blocked = probe.skills.filter(s => s.status !== "ready");
+/**
+ * What a skill that is not ready misses, each program with its config key (tools/<id>.md), so the key the NOT ready
+ * line asks for is there to report; a program that is there but whose route goes through one missing or broken names
+ * that one as the cause.
+ */
+export function missingOf(probe: EnvironmentProbe | null): (e: { missing?: string[] }) => string {
+  const key = new Map((probe?.tools ?? []).map(t => [t.id, t.fix?.config ?? null] as [string, string | null]));
+  const tool = new Map((probe?.tools ?? []).map(t => [t.id, t] as [string, any]));
+  const name = (id: string) => (key.has(id) ? (key.get(id) ? `${id} (${key.get(id)})` : id) : `${id} (no tools file for ${id})`);
+  const through = (id: string): string[] => {
+    const t = tool.get(id);
+    if (t?.state !== "broken" || !/its route needs/.test(t.note ?? "")) return [];
+    return (t.via ?? []).filter((v: string) => ["missing", "broken"].includes(tool.get(v)?.state));
+  };
+  return e => {
+    const miss = e.missing ?? [];
+    const own = miss.filter(id => !through(id).length), routed = miss.filter(id => through(id).length);
+    return [...(own.length ? [`missing ${own.map(name).join(", ")}`] : []),
+            ...routed.map(id => `${name(id)} is set, but its route needs ${through(id).map(name).join(", ")}`)].join("; ");
+  };
+}
 
-  const out = loading?.map ? [...loading.map] : [`SKILLS ready (${ready.length}): ${ready.join(", ") || "none"}`];
-
-  // A name with no address is what a filesystem scan looks like. The list above
-  // is names only, so a model that has decided on one and wants to read it has
-  // nowhere to go and falls back to `find /`, which walks the whole disk before
-  // reaching an answer that was known all along.
-  // The view's absolute path: the read tool does not expand $MOLAGENT_SKILLS. The map names each skill's place itself.
-  if (!loading?.map) {
-    if (skillsView) {
-      out.push(`  each is ${skillsView}/<name-above>/SKILL.md — read it there, never search for it.`);
-    } else {
-      // No view: name each ready skill's folder under packs/, on one line, since <field>/<pack> is not in its name.
-      let where = new Map<string, string>();
-      try { where = new Map(listSkills(pkgRoot).map(s => [s.name, `${s.field}/${s.pack}/${s.name}`] as [string, string])); } catch { /* the error is shown at session start */ }
-      out.push(`  each is ${pkgRoot}/packs/<folder>/SKILL.md — read it there, never search for it (the skill view could not be made); folders: ` +
-        (ready.filter(n => where.has(n)).map(n => where.get(n)).join(", ") || "none"));
-    }
-  }
-
-  if (blocked.length) {
-    out.push("  NOT ready — do not invoke these; report the missing key and ask the user; a value the user gives is set only with the tool molagent_config_write, after the user's yes in its dialog:");
-    // each program it waits for with its config key (tools/<id>.md), so the key the header asks for is there to report
-    const key = new Map((probe?.tools ?? []).map(t => [t.id, t.fix?.config ?? null] as [string, string | null]));
-    const tool = new Map((probe?.tools ?? []).map(t => [t.id, t] as [string, any]));
-    const name = (id: string) => (key.has(id) ? (key.get(id) ? `${id} (${key.get(id)})` : id) : `${id} (no tools file for ${id})`);
-    // a program that is there but whose route goes through one that is missing or broken: that one is the cause
-    const through = (id: string): string[] => {
-      const t = tool.get(id);
-      if (t?.state !== "broken" || !/its route needs/.test(t.note ?? "")) return [];
-      return (t.via ?? []).filter((v: string) => ["missing", "broken"].includes(tool.get(v)?.state));
-    };
-    for (const s of blocked.slice(0, 6)) {
-      const own = s.missing.filter(id => !through(id).length), routed = s.missing.filter(id => through(id).length);
-      const parts = [...(own.length ? [`missing ${own.map(name).join(", ")}`] : []),
-                     ...routed.map(id => `${name(id)} is set, but its route needs ${through(id).map(name).join(", ")}`)];
-      out.push(`    ${s.skill}: ${parts.join("; ")}`);
-    }
-    if (blocked.length > 6) out.push(`    …and ${blocked.length - 6} more — see /molagent:doctor`);
-  }
-  // after the map, the NOT ready part is a part of its own: at the margin
-  if (loading?.map) return [...loading.map, ...out.slice(loading.map.length).map(l => l.replace(/^  /, ""))];
-  return out;
+/** The entries of every skill the probe found, when pi gave no list of the skills it loaded: all count as on. */
+export function entriesOfProbe(probe: EnvironmentProbe | null, view: string | null): MapEntry[] {
+  return (probe?.skills ?? []).map(s => ({ name: s.skill, description: "", path: view ? `${view}/${s.skill}/SKILL.md` : "",
+                                           field: (s as any).field ?? null, pack: (s as any).pack ?? null,
+                                           ready: s.status === "ready", missing: s.missing ?? [] }));
 }
 
 /**
- * Part D — plots: every figure goes through plot-standards, on the Python the probe resolved (binaries.python, else
- * $PI_STUDIO_PYTHON, else python3; tools/python.md), so a model never probes interpreters or installs one itself.
- * Rendered only when plot-standards loads.
+ * The Python of analysis and plot scripts, a fact of this machine: binaries.python, else $PI_STUDIO_PYTHON, else
+ * python3 (tools/python.md), so a model never probes interpreters or installs one itself.
  */
-function plotsBlock(probe: EnvironmentProbe | null): string[] {
-  if (!probe?.skills.some(s => s.skill === "plot-standards")) return [];
+function pythonLine(probe: EnvironmentProbe | null): string[] {
+  if (!probe) return [];
   const tool = new Map(probe.tools.map(t => [t.id, t] as [string, any]));
   const py = tool.get("python");
   const from = py?.source === "PI_STUDIO_PYTHON" ? "the Pi-Studio daemon's managed Python" : py?.source;
   const lacking = ["numpy", "pandas", "matplotlib"].filter(id => tool.get(id)?.state !== "found");
-  const python = py?.state === "found" && py.path
+  return [`  python for analysis and plot scripts: ${py?.state === "found" && py.path
     ? `${py.path} (${from})${lacking.length ? `, missing ${lacking.join(", ")}: ask the user which Python to use, install nothing` : ""}`
-    : "NOT FOUND — ask the user which Python to use, install nothing; /molagent:doctor";
-  return [
-    "PLOTS — a plot or figure you make goes through the skill plot-standards (figures_standard/<name>/, one plot per",
-    "  PNG, rebuilt by rebuild_all.py), also a quick one, unless the user says \"do not use the standard layout\";",
-    "  the PNGs an analysis skill writes itself (--plot) stay as they are.",
-    `  python for plots and analysis scripts: ${python}`,
-  ];
+    : "NOT FOUND — ask the user which Python to use, install nothing; /molagent:doctor"}`];
 }
 
 /**
@@ -281,7 +258,16 @@ export function buildContextBlock(
 
   const rules = extractRules(pkgRoot);
   if (rules) {
-    lines.push(...rulesOff(rules, (cfg as any).rules?.off).text.split("\n"));
+    // the user's rules.off first, then the marks: the fields and packs, the skills in no pack below them, the packs' folder
+    const agentDir = loading?.agentDir ?? null;
+    const entries = loading?.entries ?? entriesOfProbe(probe, skillsView);
+    const missing = missingOf(probe);
+    const fields = [...fieldLines({ pkgRoot, agentDir, entries })];
+    const loose = noPackLines({ pkgRoot, agentDir, entries, view: skillsView, missing });
+    const filled = rulesOff(rules, (cfg as any).rules?.off).text
+      .split(FIELDS_MARK).join([...fields, ...(loose.length ? ["", ...loose] : [])].join("\n"))
+      .split(PACKS_MARK).join(join(pkgRoot, "packs"));
+    lines.push(...filled.split("\n"));
   } else {
     // Losing the rules silently would be worse than a noisy fallback.
     lines.push(
@@ -292,22 +278,15 @@ export function buildContextBlock(
   }
 
   lines.push("");
-  lines.push(...siteBlock(cfg, userConfig as Record<string, any>, src));
+  lines.push(...siteBlock(cfg, userConfig as Record<string, any>, src, probe));
   const files = src ? src.files.map(f => `${f.layer} ${f.file}`).join(" · ") : configSource;
   lines.push(`  config source ${files || "NONE FOUND — every value above is a built-in default. Ask the user to run /molagent:init --global"}`);
   lines.push("  * = built-in default, NOT from this user's config. Verify before relying on it. ^ = from the project's file.");
 
   lines.push("");
-  lines.push(...skillBlock(probe, skillsView, pkgRoot, loading));
-  const plots = plotsBlock(probe);
-  if (plots.length) lines.push("", ...plots);
-
-  // The entry skills of the programs (they name the skills of their pack and hold the program's knowledge), when loaded and ready.
-  const entry = ["lammps", "gaussian"].filter(n => probe?.skills.some(s => s.skill === n && s.status === "ready"));
-  lines.push("");
   lines.push(...[
     "ENFORCED IN CODE, not advised — blocked: an edit or write inside the package folder (make the skill your own first).",
-    `MORE ON DEMAND — /molagent:doctor${entry.map(n => ` · the skill ${n}`).join("")}`,
+    "MORE ON DEMAND — /molagent:doctor",
   ]);
 
   const newer = loading?.newer ?? [];

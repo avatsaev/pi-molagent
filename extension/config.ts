@@ -158,6 +158,7 @@ const ClusterSchema = Type.Object(
     login_node_reserve_mb:        Type.Optional(Type.Number({ description: "accepted; molagent does not use it" })),
     login_node_max_busy_python:   Type.Optional(Type.Number({ description: "accepted; molagent does not use it" })),
     login_node_python_stdlib_only: Type.Optional(Type.Boolean({ description: "accepted; molagent does not use it" })),
+    login_node_minutes:           Type.Optional(Type.Number({ minimum: 0, description: "The minutes one command may run on the login node; longer work goes to a job" })),
     scratch_dir:                  Type.Optional(Type.String({ default: "/tmp/$SLURM_JOB_ID" })),
     module_load_cmd:              Type.Optional(Type.String({ default: "module load" })),
     extra_modules:                Type.Optional(Type.Array(Type.String(), {
@@ -215,10 +216,11 @@ const SkillsSchema = Type.Object(
 
 /**
  * Keys an earlier version wrote and nothing reads any more: a saved choice of kinds of work (`profile`), the sharing
- * answers (`sharing`) and the run count of skills (`feedback.count_runs`). A file that still holds them loads as if it
- * did not: dropped from every layer, no warning.
+ * answers (`sharing`), the skill map's settings (`skill_map`: the fields and packs took the map's place) and the run
+ * count of skills (`feedback.count_runs`). A file that still holds them loads as if it did not: dropped from every
+ * layer, no warning.
  */
-const RETIRED_KEYS: readonly string[] = ["profile", "sharing"];
+const RETIRED_KEYS: readonly string[] = ["profile", "sharing", "skill_map"];
 const RETIRED_FEEDBACK_KEYS: readonly string[] = ["count_runs"];
 
 /** The config without its retired keys; a feedback object they leave empty goes too. */
@@ -250,20 +252,10 @@ const RulesSchema = Type.Object(
   { additionalProperties: false },
 );
 
-// The skill map of the molagent section (extension/skillmap.ts, lib/skill_map.mjs)
-const SkillMapSchema = Type.Object(
-  {
-    on: Type.Optional(Type.Boolean({ default: true, description: "true: each chat starts with a short map of the skills, by program, and pi finds the others with the tool molagent_skills; false: pi lists every skill that is on, with its full description" })),
-    budget: Type.Optional(Type.Number({ default: 8000, minimum: 1000, description: "The most characters the skill map takes at the start of a chat (4 characters are about 1 token); with more skills than fit, their lines get shorter, then only names, then only programs" })),
-  },
-  { additionalProperties: false },
-);
-
 export const ConfigSchema = Type.Object(
   {
     feedback:        Type.Optional(FeedbackSchema),
     rules:           Type.Optional(RulesSchema),
-    skill_map:       Type.Optional(SkillMapSchema),
     binaries:        Type.Optional(BinariesSchema),
     ligpargen:       Type.Optional(LigpargenSchema),
     runner:          Type.Optional(RunnerSchema),

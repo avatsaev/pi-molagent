@@ -333,7 +333,7 @@ if (cmd === "result") {
 function fill(text, v) { return text.replace(/\{\{(\w+)\}\}/g, (_, k) => v[k] ?? ""); }
 
 function skillCheck(dir) {
-  const r = spawnSync("python3", ["-B", "-I", join(PKG, "packs", "core", "meta", "skill-standard", "scripts", "skill_check.py"), dir], { encoding: "utf8" });
+  const r = spawnSync("python3", ["-B", "-I", join(PKG, "packs", "molagent", "skills", "skill-standard", "scripts", "skill_check.py"), dir], { encoding: "utf8" });
   return { ok: r.status === 0, text: (r.stdout || r.stderr || "").trim() };
 }
 

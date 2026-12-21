@@ -275,10 +275,14 @@ check("A6", "no example ships one person's profile or one site's accounts; the e
   const noneProbe = await probeEnvironment(none.config, PKG);
   const blockNone = buildContextBlock(none.config, noneProbe, PKG, none.sourceFile, none.userConfig);
 
-  check("A8", "injected block stays within the line budget", () => {
-    const n = blockNone.split("\n").length;
+  check("A8", "injected block stays within the line budget, the lines of the fields, the packs and the skills in no pack aside", () => {
+    const lines = blockNone.split("\n");
+    const a = lines.indexOf("## Fields and packs"), b = lines.indexOf("## Going down");
+    const listed = lines.slice(a, b).filter(l => /^(- |  - )/.test(l)).length;
+    const n = lines.length - listed;
+    assert(a > 0 && b > a && listed > 0, `no part Fields and packs: ${a}, ${b}`);
     assert(n <= LINE_BUDGET, `${n} lines exceeds budget ${LINE_BUDGET}`);
-    return `${n}/${LINE_BUDGET} lines with no config`;
+    return `${n}/${LINE_BUDGET} lines with no config, besides ${listed} of fields and packs`;
   });
 
   check("A8b", "no site fact is presented as configured when it is not", () => {
@@ -293,29 +297,30 @@ check("A6", "no example ships one person's profile or one site's accounts; the e
   });
 
   check("A8c", "the rules actually reach the model", () => {
-    for (const s of ["RULE #1", "RULE #0", "RULE #2", "bg_start does NOT"]) {
+    for (const s of ["Never install software without the user's yes", "On the login node, run one command at a time",
+                     "The user's own scripts and data are theirs", "never from memory, a similar case or a default that seems reasonable",
+                     "Use them as they are; never guess, replace or invent one.", "## Going down"]) {
       assert(blockNone.includes(s), `injected block is missing: ${s}`);
     }
-    assert(/Never infer/.test(blockNone), "ask-don't-guess directive absent");
-    return "RULE #0/#1/#2 full text + ask-don't-guess directive present";
+    return "the installs, login-node, own-scripts, no-invented-value and SITE rules, and Going down, present";
   });
 
-  check("A8d", "the block sends plots through plot-standards and names the resolved Python and where it came from", () => {
+  check("A8d", "the block names the resolved Python of analysis and plot scripts and where it came from; the rule of plots is the figures pack's", () => {
     const managed = "/opt/pi-studio/python/bin/python3";
     const withTools = (states) => ({ ...noneProbe, tools: noneProbe.tools.map(t =>
       t.id === "python" ? { ...t, state: "found", path: managed, source: "PI_STUDIO_PYTHON" }
       : t.id in states ? { ...t, state: states[t.id] } : t) });
     const ready = buildContextBlock(none.config, withTools({ numpy: "found", pandas: "found", matplotlib: "found" }),
                                     PKG, none.sourceFile, none.userConfig);
-    assert(/PLOTS — a plot or figure you make goes through the skill plot-standards/.test(ready), "no PLOTS line");
-    assert(ready.includes(`python for plots and analysis scripts: ${managed} (the Pi-Studio daemon's managed Python)\n`),
+    assert(!/PLOTS —/.test(ready) && /goes through the skill plot-standards/.test(readFileSync(join(PKG, "packs", "core", "figures", "README.md"), "utf8")),
+           "the rule of plots is in the block, or not in the figures pack's README");
+    assert(ready.includes(`python for analysis and plot scripts: ${managed} (the Pi-Studio daemon's managed Python)\n`),
            "the resolved Python or its source is not named");
-    assert(ready.split("\n").length <= LINE_BUDGET, "the block with the PLOTS lines exceeds the budget");
     const lacking = buildContextBlock(none.config, withTools({ numpy: "found", pandas: "found", matplotlib: "missing" }),
                                       PKG, none.sourceFile, none.userConfig);
     assert(lacking.includes(`${managed} (the Pi-Studio daemon's managed Python), missing matplotlib: ask the user which Python to use, install nothing`),
            "a missing package is not named");
-    return "PLOTS names plot-standards, the managed Python and a missing package";
+    return "the managed Python and a missing package named in SITE; the rule of plots in core/figures's README";
   });
 }
 
@@ -1364,23 +1369,14 @@ check("A44", "the block says where a skill lives; single-skill routing is in the
   // reasoned that force-field numbers may not come from memory (true), concluded it must be told which model
   // (false -- TIP4P ships here), and asked. P4a moved that routing from the injected block into forcefield-opls's
   // description (check c of arch-p4a: test_folder/arch-p4a/routing.md); the lines for every skill went to AGENTS.md.
-  const probe = { skills: [{ skill: "forcefield-opls", status: "ready" },
-                           { skill: "lammps-run", status: "ready" }] };
-  const block = String(buildContextBlock({}, probe, "/tmp/molagent.json", "", {}, undefined, VIEW));
-  const i = block.indexOf("SKILLS ready");
-  assert(i !== -1, "no skill list in the injected block");
-  const after = block.slice(i);
-  // A name with no address is a filesystem scan waiting to happen: measured,
-  // the model picked a skill from the list above and ran `find / -iname
-  // SKILL.md` to locate it.
-  assert(/SKILL\.md — read it there, never search for it/.test(after),
-         "the block does not say where a skill lives");
-  // Without a view the block names each ready skill's own folder, on the same line.
-  const noView = String(buildContextBlock({}, probe, PKG, "", {}));
-  const under = d => d.slice(join(PKG, "packs").length + 1);
-  assert(new RegExp(`each is ${PKG}/packs/<folder>/SKILL\\.md — read it there, never search for it.*folders: ` +
-                    `${under(skillDir("forcefield-opls"))}, ${under(skillDir("lammps-run"))}$`, "m").test(noView),
-         "without a view the block does not name each skill's folder");
+  const probe = { skills: [{ skill: "forcefield-opls", status: "ready", field: "molecular-dynamics", pack: "force-fields" },
+                           { skill: "lammps-run", status: "ready", field: "molecular-dynamics", pack: "lammps" }] };
+  const block = String(buildContextBlock({}, probe, PKG, "", {}, undefined, VIEW));
+  // A name with no address is a filesystem scan waiting to happen: measured, the model picked a skill from a list and
+  // ran `find / -iname SKILL.md` to locate it. The block names the packs' folder; each pack's README lists its skills.
+  assert(block.includes(`A pack is a folder ${join(PKG, "packs")}/<field>/<pack>/ whose README.md holds the pack's rules and lists its skills.`) &&
+         !block.includes("<packs>") && /^  - force-fields: /m.test(block) && /^  - lammps: /m.test(block),
+         "the block does not say where a pack and its skills are");
   assert(!/water -> forcefield-opls|build a polymer -> polymer-builder/.test(block), "a single-skill line is still in the block");
   const desc = n => (readFileSync(join(skillDir(n), "SKILL.md"), "utf8").match(/^description: (.*)$/m) || [])[1] || "";
   const ffo = desc("forcefield-opls"), pb = desc("polymer-builder");
@@ -1393,9 +1389,9 @@ check("A44", "the block says where a skill lives; single-skill routing is in the
          "polymer-builder does not hand a force-field request to forcefield-opls");
   // The lines for every skill reach every session now, ready skill or not.
   const none = String(buildContextBlock({}, { skills: [] }, PKG, "", {}));
-  for (const re of [/NEED: question goes to the user through ask_user_question/, /Report what a script printed/, /goes INSIDE the folder its input came from/])
+  for (const re of [/A question a script prints as NEED: goes to the user with the question tool/, /After a skill's script, report its paths and verdict/, /An output folder goes inside the folder its input came from/])
     assert(re.test(none), `not in the block without a ready skill: ${re}`);
-  return "where a skill lives (view and no view); water and polymer routing in the two descriptions; NEED, report and INSIDE lines in every block";
+  return "where a pack and its skills are; water and polymer routing in the two descriptions; NEED, report and INSIDE lines in every block";
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1471,12 +1467,23 @@ async function extSession(pkg, agentDir, { argv = null, env = {} } = {}) {
 }
 
 // The skills the map names in one request, pi's list being every skill of the package (one line each: "  <name> — ...").
+// The skills the packs' lists name: each pack's README.md of the package read through the extension (its tool_result
+// hook adds the pack's skills that are on), after a request with pi's list of every skill of the package.
 async function mapNames(emit, pkg) {
   const { scanSkills } = await import(pathToFileURL(join(PKG, "lib", "skills_view.mjs")).href);
   const opts = { sections: {}, skills: scanSkills(pkg).skills.map(x => ({ name: x.name, description: "a test skill", filePath: join(x.dir, "SKILL.md") })) };
   await emit("before_agent_start", { type: "before_agent_start", systemPromptOptions: opts });
-  const text = String(opts.sections.molagent ?? "");
-  return text.slice(Math.max(0, text.indexOf("SKILLS — "))).split("\n").filter(l => /^  \S+ — /.test(l)).map(l => l.trim().split(" — ")[0]).sort();
+  const dirs = d => (existsSync(d) ? readdirSync(d, { withFileTypes: true }).filter(e => e.isDirectory()).map(e => e.name).sort() : []);
+  const names = [];
+  for (const f of dirs(join(pkg, "packs"))) for (const pk of dirs(join(pkg, "packs", f))) {
+    const r = await emit("tool_result", { type: "tool_result", toolName: "read", input: { path: join(pkg, "packs", f, pk, "README.md") }, isError: false,
+                                          content: [{ type: "text", text: "" }] });
+    for (const c of r?.content ?? []) for (const l of String(c.text ?? "").split("\n")) {
+      const m = /^- ([a-z0-9][a-z0-9-]*)(?::| —|$)/.exec(l);
+      if (m) names.push(m[1]);
+    }
+  }
+  return names.sort();
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1693,9 +1700,9 @@ function lstatOk(p) { try { lstatSync(p); return true; } catch { return false; }
 try { await (await import("./updates/p6.mjs")).run({ check, assert, PKG, renderDoctorReport }); } catch (e) { check("A120-A137", "the update tests ran", () => { throw e; }); }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// A55-A58 — catalog.json (version 2); no onboarding command; a saved profile is ignored
+// A55-A58 — catalog.json (version 3); no onboarding command; a saved profile is ignored
 // ─────────────────────────────────────────────────────────────────────────────
-const { readFieldOrder } = await import(join(MIRROR, "catalog.mts"));
+const { readCatalog } = await import(join(PKG, "lib", "layers.mjs"));
 const { scanSkills: scanAll } = await import(pathToFileURL(join(PKG, "lib", "skills_view.mjs")).href);
 const ALL = scanAll(PKG).skills;
 
@@ -1733,8 +1740,8 @@ check("A55", "catalog.json (version 3) is the contract package.json's piStudio k
   assert(by["quantum-chemistry"].title === "Quantum chemistry and DFT" && by["ml-potentials"].title === "Machine-learned interatomic potentials (MLIPs)",
          "a title differs from the agreed one");
   assert(c.setup === "Run /molagent:init to configure scientific programs and cluster settings.", `setup: ${c.setup}`);
-  const order = readFieldOrder(PKG);
-  assert(order.join() === c.fields.map(f => f.id).join(), `field order: ${order}`);
+  const order = readCatalog(PKG).map(f => f.id);
+  assert(order.join() === c.fields.map(f => f.id).join(), `the fields as molagent reads them: ${order}`);
   return `${c.fields.length} fields (${onDisk.length} with a folder), always ${c.fields.filter(f => f.always).length}, by default ${c.fields.filter(f => f.default).length}; piStudio.skillCategories names ${rel}`;
 });
 
@@ -1798,7 +1805,6 @@ const initVia = (args, answers, probe, file) => async (c, x) => {
   const SAVED = '{\n  "profile": {\n    "work": ["molecular-dynamics"],\n    "date": "2026-12-01"\n  },\n  "sharing": {\n    "profile": true,\n    "feedback": false,\n' +
                 '    "skills": true,\n    "records": false\n  },\n  "binaries": {\n    "vmd": "/x/vmd"\n  },\n  "runner": {"mode": "local"}\n}\n';
   const EVERY = "s-build,s-core,s-ff,s-md,s-qc";
-  const readyOf = r => (/SKILLS ready \(\d+\): (.*)/.exec(String(r.context))?.[1] ?? "").split(", ").sort().join();
   const probeA57 = await probeEnvironment({}, PKG);
   let err = null;
   const r = {};
@@ -1826,7 +1832,7 @@ const initVia = (args, answers, probe, file) => async (c, x) => {
     r.init.dir = a3;
   } catch (e) { err = e; }
 
-  check("A56", "there is no onboarding command: no command, no module, no notice at the session start; a saved profile changes nothing: the skill map and the context name every skill", () => {
+  check("A56", "there is no onboarding command: no command, no module, no notice at the session start; a saved profile changes nothing: the packs' lists name every skill", () => {
     assert(!err, `the extension failed: ${err?.stack}`);
     for (const f of ["extension/onboarding.ts", "lib/work_choices.mjs", "lib/work_choices.d.mts"]) assert(!existsSync(join(PKG, f)), `${f} is still there`);
     for (const k of ["saved", "none", "proj"]) {
@@ -1834,11 +1840,11 @@ const initVia = (args, answers, probe, file) => async (c, x) => {
       assert(!cmds.some(c => /onboarding/.test(c)) && ["molagent:doctor", "molagent:config", "molagent:test", "molagent:init"].every(c => cmds.includes(c)), `${k}: commands ${cmds}`);
       assert(r[k].notes.every(n => !/onboarding|profile|sharing/i.test(n)), `${k}: notes ${r[k].notes.join(" | ")}`);
       assert(r[k].discovered.skillPaths.join() === EVERY, `${k}: the map names ${r[k].discovered.skillPaths}`);
-      assert(readyOf(r[k]) === EVERY && !/work\s+profile|onboarding/i.test(String(r[k].context)), `${k}: context ready line ${readyOf(r[k])}`);
+      assert(!/work\s+profile|onboarding/i.test(String(r[k].context)), `${k}: the context names a profile`);
     }
     const note = (r.proj.extra?.content ?? []).map(c => c.text).join("\n");
     assert(/a script of s-qc failed/.test(note), `a failing script of s-qc gets the note: ${JSON.stringify(r.proj.extra)}`);
-    return "no command, module or notice; a saved molecular-dynamics profile in the user's file, a quantum-chemistry one in a project file, and none: the map and the context name all 5 skills";
+    return "no command, module or notice; a saved molecular-dynamics profile in the user's file, a quantum-chemistry one in a project file, and none: the packs' lists name all 5 skills";
   });
 
   check("A276", "a failing script of a skill of the user's own (in no pack) gets the note to log it, as a shipped skill's does", () => {
@@ -2152,7 +2158,7 @@ check("A72", "AGENTS.md at the package root is a real file that lib/rules_check.
   const path = join(PKG, "AGENTS.md");
   assert(existsSync(path) && !lstatSync(path).isSymbolicLink(), "AGENTS.md is missing or a link");
   const text = readFileSync(path, "utf8");
-  // the form of the file is the checker's (packs/core/meta/rules-standard/references/standard.md); no site's config here
+  // the form of the file is the checker's (packs/molagent/rules/rules-standard/references/standard.md); no site's config here
   const env = { ...process.env };
   delete env.MOLAGENT_EFFECTIVE_CONFIG;
   const rc = spawnSync("python3", ["-B", join(PKG, "lib", "rules_check.py"), path], { encoding: "utf8", env });
