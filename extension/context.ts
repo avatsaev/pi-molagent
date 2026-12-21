@@ -284,6 +284,7 @@ export function buildContextBlock(
 
   lines.push("");
   lines.push(...siteBlock(cfg, userConfig as Record<string, any>, src, probe));
+  lines.push(`  skills folder: $MOLAGENT_SKILLS = ${skillsView ?? "(none: each skill is in its pack's folder)"}; a skill's files are in $MOLAGENT_SKILLS/<name>/`);
   const files = src ? src.files.map(f => `${f.layer} ${f.file}`).join(" · ") : configSource;
   lines.push(`  config source ${files || "NONE FOUND — every value above is a built-in default. Ask the user to run /molagent:init --global"}`);
   lines.push("  * = built-in default, NOT from this user's config. Verify before relying on it. ^ = from the project's file.");
