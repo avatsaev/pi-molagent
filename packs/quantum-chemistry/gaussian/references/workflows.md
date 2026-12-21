@@ -1,6 +1,6 @@
 # gaussian: workflows of several jobs
 
-Each step is one skill; read its SKILL.md at `$MOLAGENT_SKILLS/<name>/SKILL.md` and follow it. "job" is a Gaussian batch job of the input the step before wrote (the SKILL.md, step 3); its log is the input of the next step. Each skill asks for the cores and memory of its jobs, and for the method and basis.
+Each step is one skill; read its SKILL.md at `$MOLAGENT_SKILLS/<name>/SKILL.md` and follow it. "job" is a Gaussian batch job of the input the step before wrote (the README of this pack, How the jobs run); its log is the input of the next step. Each skill asks for the cores and memory of its jobs, and for the method and basis.
 
 ## Single point at an optimized geometry
 

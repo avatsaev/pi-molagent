@@ -76,4 +76,4 @@ Writes `<new>.com`, the IRC of one transition state; it starts no job.
 |---|---|
 | find a transition state | none: the user's guess, with gaussian-input-builder's `ts` job |
 | check that the path's ends are the expected minima | optimize each end with gaussian-input-builder, compare with gaussian-parse-output |
-| restart an IRC that stopped | Gaussian's `IRC=Restart`, by hand (`gaussian` entry skill, step 4) |
+| restart an IRC that stopped | Gaussian's `IRC=Restart`, by hand (the gaussian pack's README, An input by hand) |

@@ -29,7 +29,7 @@ Writes Hirshfeld-CM5 charges from a Gaussian log into `<mol2>` and each `<target
    ```bash
    bash $MOLAGENT_SKILLS/forcefield-opls/scripts/opls.sh prep "<structure>" "<workdir>/prep"
    ```
-3. Polymer only. Ask "Give the HEAD and TAIL atom IDs of this monomer, as two integers." and wait; then size, build and relax the oligomer; report `N_UNITS`, `OLIGOMER_ATOMS` and `VERDICT`:
+3. Polymer only. Ask for HEAD and TAIL as polymer-builder's `RULES.md` says (`$MOLAGENT_SKILLS/polymer-builder/RULES.md`) and wait; then size, build and relax the oligomer; report `N_UNITS`, `OLIGOMER_ATOMS` and `VERDICT`:
 
    ```bash
    python3 $MOLAGENT_SKILLS/dft-charges-v2/scripts/dft_charges.py pick "<mol2>" --head-id <head> --tail-id <tail>

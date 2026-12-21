@@ -1,20 +1,21 @@
-// gaussian (entry skill): the skills it routes to exist under their folder names; every line it quotes is in its
-// source; every references/ file it names exists.
+// the gaussian pack: the skills its README routes to exist under their folder names; every line the README and its
+// references/ quote is in its source; every references/ file it names exists; the README ends with the mark molagent
+// fills with the pack's skills.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { PKG, check, assert, report, skillDir, skillNames } from "../lib.mjs";
 import { listSkills } from "../../../lib/skills_view.mjs";
 
 const NAME = "gaussian";
-const DIR = skillDir(NAME);
+const DIR = join(PKG, "packs", "quantum-chemistry", NAME);
 const refs = existsSync(join(DIR, "references")) ? readdirSync(join(DIR, "references")).filter(f => f.endsWith(".md")).sort() : [];
-const texts = Object.fromEntries([["SKILL.md", readFileSync(join(DIR, "SKILL.md"), "utf8")],
+const texts = Object.fromEntries([["README.md", readFileSync(join(DIR, "README.md"), "utf8")],
   ...refs.map(f => [`references/${f}`, readFileSync(join(DIR, "references", f), "utf8")])]);
 const all = Object.values(texts).join("\n");
 
 // Every line the skill quotes, with its source: a file of the package, or the documentation page that was read.
-// SELF: the skill's own command; check gaussian-4 holds the keys it reads to the config schema.
-const KNOW = "steering/knowledge/gaussian.md", SELF = "SKILL.md";
+// SELF: the README's own command; check gaussian-4 holds the keys it reads to the config schema.
+const KNOW = "steering/knowledge/gaussian.md", SELF = "README.md";
 const SCAN = "packs/quantum-chemistry/gaussian/gaussian-scan/scripts/scan_workflow.py";
 const PARSE = "packs/quantum-chemistry/gaussian/gaussian-parse-output/scripts/parse_output.py";
 const TOOLS = "tools/gaussian.md";
@@ -66,7 +67,7 @@ function routed(text) {
   return [...names];
 }
 
-check("gaussian-1", "every skill the routing tables name exists, spelled as its folder, and every skill of the pack is in step 1", () => {
+check("gaussian-1", "every skill the routing tables name exists, spelled as its folder, and the README ends with the mark of the pack's skills", () => {
   const known = new Set(skillNames());
   const names = [...new Set(Object.values(texts).flatMap(routed))];
   const bad = names.filter(n => !known.has(n) || basename(skillDir(n)) !== n ||
@@ -75,11 +76,11 @@ check("gaussian-1", "every skill the routing tables name exists, spelled as its 
   for (const [, s, f] of all.matchAll(/\$MOLAGENT_SKILLS\/([a-z0-9-]+)\/([\w./-]*\w)/g)) {
     assert(known.has(s) && existsSync(join(skillDir(s), f)), `path not found: $MOLAGENT_SKILLS/${s}/${f}`);
   }
-  const step1 = texts["SKILL.md"].split("\n2. ")[0];
-  const pack = listSkills(PKG).filter(s => s.field === "quantum-chemistry" && s.pack === "gaussian" && s.name !== NAME).map(s => s.name);
-  const missing = pack.filter(n => !routed(step1).includes(n));
-  assert(pack.length >= 14 && missing.length === 0, `pack skills missing from step 1: ${missing.join(", ")} (pack: ${pack.join(", ")})`);
-  return `${names.length} skills named; ${pack.length} of ${pack.length} pack skills in step 1`;
+  const MARK = "<the skills of this pack, with what each does, added by molagent when this file is read>";
+  assert(texts["README.md"].trimEnd().endsWith(MARK), "the README does not end with the mark of the pack's skills");
+  const pack = listSkills(PKG).filter(s => s.field === "quantum-chemistry" && s.pack === NAME).map(s => s.name);
+  assert(pack.length >= 17, `pack: ${pack.join(", ")}`);
+  return `${names.length} skills named; the mark at the end; ${pack.length} skills in the pack`;
 });
 
 check("gaussian-2", "every line of a code block is a quoted line with a source; every quoted line is in the skill and in its source file", () => {
@@ -104,22 +105,21 @@ check("gaussian-2", "every line of a code block is a quoted line with a source; 
   return `${lines.length} code lines; ${QUOTED.length} quoted: ${files} found in their source file, ${docs} from a documentation page, ${gone} whose source file is gone`;
 });
 
-check("gaussian-3", "every references/ file SKILL.md names exists, and every file there is named", () => {
-  const named = [...new Set([...texts["SKILL.md"].matchAll(/references\/([\w.-]+\.md)/g)].map(m => m[1]))].sort();
+check("gaussian-3", "every references/ file the README names exists, and every file there is named", () => {
+  const named = [...new Set([...texts["README.md"].matchAll(/references\/([\w.-]+\.md)/g)].map(m => m[1]))].sort();
   const missing = named.filter(f => !refs.includes(f)), unnamed = refs.filter(f => !named.includes(f));
   assert(missing.length === 0 && unnamed.length === 0, `named, no file: ${missing.join(", ")}; file, not named: ${unnamed.join(", ")}`);
   return `${named.length} files: ${named.join(", ")}`;
 });
 
-check("gaussian-4", "no requires line (Gaussian is reached only inside the batch job, env-check.ts); tools/gaussian.md exists; the config keys it names are in the schema", () => {
-  const fm = texts["SKILL.md"].split("\n---")[0];
-  assert(!/^\s+requires:/m.test(fm), "frontmatter names a requirement");
+check("gaussian-4", "no frontmatter (a README; Gaussian is reached only inside the batch job, env-check.ts); tools/gaussian.md exists; the config keys it names are in the schema", () => {
+  assert(!texts["README.md"].startsWith("---"), "the README has a frontmatter: pi would take it for a skill");
   assert(existsSync(join(PKG, "tools", "gaussian.md")), "no tools/gaussian.md");
   const schema = readFileSync(join(PKG, "extension", "config.ts"), "utf8");
   const keys = [...new Set([...all.matchAll(/`((?:binaries|cluster|runner)\.[a-z_]+)(?:\.\*)?`/g)].map(m => m[1]))];
   const bad = keys.filter(k => !new RegExp(`\\b${k.split(".")[1]}:`).test(schema));
   assert(keys.includes("binaries.gaussian_module") && bad.length === 0, `keys not in extension/config.ts: ${bad.join(", ")}`);
-  return `no requires; ${keys.length} keys: ${keys.join(", ")}`;
+  return `no frontmatter; ${keys.length} keys: ${keys.join(", ")}`;
 });
 
 report();

@@ -28,11 +28,7 @@ Builds `<outdir>/polymer.mol2`: one chain of N repeat units joined at HEAD and T
    mkdir -p <outdir> && python3 $MOLAGENT_SKILLS/structure-convert/scripts/convert.py <monomer> <outdir>/monomer.mol2
    ```
 
-2. HEAD and TAIL: use the two ids the user gave in this conversation; otherwise ask, and wait for two integers:
-
-   > I need the two polymerization sites as 1-based atom ids from `<monomer>`. Give HEAD and TAIL as two integers. Each may be the dangling terminal H at the site, or the heavy atom it is bonded to when that atom carries only one H.
-
-   An id of a heavy atom with two or three H (a CH2 or CH3 site): ask for the H to replace. Given the heavy atom, the script replaces the H that comes first in Python's set of its bonded atom ids, which need not be the lowest id (`references/details.md`). Take them from the user only, not from charges, atom order, bond orders, symmetry, an analysis, the file name or a polymer you recognise: a wrong pair builds with the expected counts and no overlap, and nothing catches it. HEAD and TAIL must differ and lie between 1 and the monomer's atom count; otherwise ask again.
+2. HEAD and TAIL: follow `RULES.md` of this skill (`$MOLAGENT_SKILLS/polymer-builder/RULES.md`).
 3. Set the options from the user's words:
 
    | the user said | option |
