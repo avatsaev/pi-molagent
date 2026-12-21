@@ -11,7 +11,8 @@
  *                         effective config to a tempfile, build the skill view
  *                         (MOLAGENT_SKILLS), set env vars, write
  *                         <agent folder>/molagent/status.json (lib/status.mjs).
- * 3. tool_call          — the one block (G6, guards.ts): the edit and write tools inside the package folder; and
+ * 3. tool_call          — the one block (G6, guards.ts): a write inside the package folder, by the edit and write tools
+ *                         or by a bash or bg_start command; and
  *                         $MOLAGENT_SKILLS/<name> of bash and bg_start commands when there is no skill view.
  * 4. before_agent_start — the rules (AGENTS.md) with the fields and packs and the skills in no pack filled in,
  *                         and the site facts (context.ts, lib/layers.mjs), as the system prompt section
@@ -34,7 +35,7 @@ import { probeEnvironment, envSummary } from "./env-check.js";
 import type { EnvironmentProbe }         from "./env-check.js";
 import { registerCommands }   from "./commands.js";
 import { buildContextBlock, extractRules, rulesOff, missingOf, entriesOfProbe, CONTEXT_SECTION }  from "./context.js";
-import { evaluateToolGuards } from "./guards.js";
+import { evaluateToolGuards, shellVerdict } from "./guards.js";
 import { getPkgRoot, scriptSkill, expandSkillsVar } from "./paths.js";
 import { listSkills, scanSkills, ensureView, setFrontmatterParser } from "../lib/skills_view.mjs";
 import { buildStatus, writeStatus, readStatus, statusPath } from "../lib/status.mjs";
@@ -269,18 +270,19 @@ export default function molagentExtension(pi: ExtensionAPI) {
       }
     }
 
-    // bash and bg_start: with no skill view, $MOLAGENT_SKILLS/<name> is replaced by that skill's folder.
-    if ((event as any).toolName === "bg_start") {
-      const input = (event as any).input ?? {};
+    // bash and bg_start: with no skill view, $MOLAGENT_SKILLS/<name> is replaced by that skill's folder; then G6 for
+    // what the command writes
+    const shell = (input: any, cwd?: string) => {
       if (!skillsView && skillDirs.size && typeof input.command === "string") input.command = expandSkillsVar(input.command, skillDirs);
-      return;
-    }
+      const verdict = typeof input.command === "string" ? shellVerdict(input.command, { pkgRoot, agentDir, cwd: input.cwd ?? cwd }) : null;
+      if (!verdict) return undefined;
+      ctx.ui.notify(`${verdict.guard} blocked — see reason`, "error");
+      return { block: true, reason: `[molagent ${verdict.guard}] ${verdict.reason}` };
+    };
+    if ((event as any).toolName === "bg_start") return shell((event as any).input ?? {}, ctx.cwd);
 
     if (!isToolCallEventType("bash", event)) return;
-
-    if (!skillsView && skillDirs.size && event.input.command) {
-      event.input.command = expandSkillsVar(event.input.command, skillDirs);
-    }
+    return shell(event.input, ctx.cwd);
   });
 
   // ── before_agent_start ────────────────────────────────────────────────────

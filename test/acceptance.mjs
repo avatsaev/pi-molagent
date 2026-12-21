@@ -2785,8 +2785,9 @@ check("A85", "lib/rules_check.py imports only modules of Python's standard libra
     for (const r of [h, p]) assert(!MF.some(k => hasKey(r.merged, k)), "a fact of the machine in a project file");
     assert(JSON.stringify([...(INIT.MACHINE_FACTS ?? [])].sort()) === JSON.stringify([...MF].sort()), `MACHINE_FACTS: ${INIT.MACHINE_FACTS}`);
     const t = said(h);
-    assert(t.includes("Not written here: runner.slurm.max_walltime_h: the user's file <T>/agent/molagent.json sets it by hand (100), and a measured value does not override it.") &&
-           t.includes("Your file <T>/agent/molagent.json has no cluster.scheduler, cluster.name, cluster.accounts: /molagent:init on your file measures them."),
+    // the job settings are site.json's (runner, cluster)
+    assert(t.includes("Not written here: runner.slurm.max_walltime_h: the user's file <T>/agent/site.json sets it by hand (100), and a measured value does not override it.") &&
+           t.includes("Your file <T>/agent/site.json has no cluster.scheduler, cluster.name, cluster.accounts: /molagent:init on your file measures them."),
            `the messages: ${t.split("\n").filter(l => /Not written here|measures them/.test(l)).join(" | ")}`);
     assert(!/measures them/.test(said(p)), "the summary sends to init a user whose file has the facts");
     return "over a file written by hand (runner.mode local, max_walltime_h 100): only the partition answered and its default time; the 3 facts and the 2 measured RDKit keys the file lacks named for /molagent:init on it; its max_walltime_h not overridden. " +
@@ -4183,7 +4184,7 @@ fi
     // the association's default qos: one line, not written (A192)
     assert(JSON.stringify(partOf(t, sPL).notWritten) === JSON.stringify(["  - " + fill(Q.summary.default_qos, { value: RN.qos.part, account: "user1", partition: "standard" })]),
            `the default qos line: ${JSON.stringify(partOf(t, sPL).notWritten)}`);
-    assert(/Your settings are in the file <T>\/agent\/molagent\.json\. The site folder <T>\/agent\/molagent\/site\/ holds the job scripts that worked for you and your site's documents\. You may edit or add anything in either\. \/molagent:init reads the site folder again; \/molagent:doctor checks the file\.$/.test(t),
+    assert(t.endsWith(lastLines(sPL)) && lastLines(sPL).endsWith("Your settings are in the file <T>/agent/molagent.json, and where and how jobs run in <T>/agent/site.json. The site folder <T>/agent/molagent/site/ holds the job scripts that worked for you and your site's documents. You may edit or add anything in these. /molagent:init reads the site folder again; /molagent:doctor checks the files."),
            `the last lines: ${t.split("\n").slice(-2).join(" | ")}`);
     return `${partOf(t, sPL).n} values found, each on one line with its source, in step 4 (before Added) and in the last message (before Skills ready); the partition answered is not in it; the last line names the file, the site folder, edit or add, init and doctor`;
   });
@@ -4752,16 +4753,15 @@ try { await (await import("./feedback/rulesoff.mjs")).run({ check, assert, PKG, 
     return `ligpargen.boss_dir set, no Apptainer: boss ${bossReal.state} (${bossReal.note}); the copy without via: ${bossMut.state}`;
   });
 
-  // A176: the entry skill of a pack whose program is not found: blocked, and the doctor names the key
+  // A176: a user's pack whose program is not found: the doctor names the program and its key
   const prT0 = await probeEnvironment({ binaries: { zzprog: "/nonexistent/zzprog" } }, PKG, { PATH: "/nonexistent", HOME: T7 }, agT);
   const prT1 = await probeEnvironment({ binaries: { zzprog: join(bin7, "zzprog") } }, PKG, { PATH: "/nonexistent", HOME: T7 }, agT);
-  const docT = String(renderDoctorReport({}, prT0, null, PKG, {}, agT));
-  check("A176", "the entry skill of a user's pack requires its program: blocked while it is not found, with the doctor's part Your own packs naming the program's config key and what the skill waits for; ready once the key gives the program", () => {
-    const e0 = prT0.skills.find(s => s.skill === "zzprog"), e1 = prT1.skills.find(s => s.skill === "zzprog");
-    assert(e0?.status === "blocked" && e0.missing.join() === "zzprog" && e1?.status === "ready", `entry skill: ${JSON.stringify([e0, e1])}`);
-    const part = docT.slice(docT.indexOf("## Your own packs"), docT.indexOf("\n## ", docT.indexOf("## Your own packs") + 5));
-    assert(/programs: zzprog \((missing|broken); config key `binaries\.zzprog`\)/.test(part) && /skills: zzprog \(blocked: needs zzprog\)/.test(part), `doctor: ${part}`);
-    return part.split("\n").find(l => l.startsWith("- ")) ?? part;
+  const ownPart = d => d.slice(d.indexOf("## Your own packs"), d.indexOf("\n## ", d.indexOf("## Your own packs") + 5));
+  const docT = ownPart(String(renderDoctorReport({}, prT0, null, PKG, {}, agT))), docT1 = ownPart(String(renderDoctorReport({}, prT1, null, PKG, {}, agT)));
+  check("A176", "a user's pack whose program is not found: the doctor's part Your own packs names the program with its config key; once the key gives the program, it is found and no key is named", () => {
+    assert(/`my-field\/zzpack` .*programs: zzprog \((missing|broken); config key `binaries\.zzprog`\); skills: /.test(docT), `doctor, not found: ${docT}`);
+    assert(/`my-field\/zzpack` .*programs: zzprog \((found|configured)\); skills: /.test(docT1), `doctor, found: ${docT1}`);
+    return [docT, docT1].map(d => d.split("\n").find(l => l.startsWith("- ")) ?? d).join(" / ");
   });
 
   // A177: what userToolFiles refuses, a pack that cannot be read, and half a pack
@@ -5118,6 +5118,12 @@ try { await (await import("./feedback/rules.mjs")).run({ check, assert, PKG }); 
 
 // A277-A280 — where and how jobs run, in site.json (test/updates/site.mjs)
 try { await (await import("./updates/site.mjs")).run({ check, assert, PKG, MIRROR }); } catch (e) { check("A277-A280", "the tests of site.json ran", () => { throw e; }); }
+
+// A281 — pi's skill filters that name a moved folder (test/updates/filters.mjs)
+try { await (await import("./updates/filters.mjs")).run({ check, assert, PKG }); } catch (e) { check("A281", "the tests of pi's skill filters ran", () => { throw e; }); }
+
+// A282 — one fact, one place (test/layers/one_place.mjs)
+try { await (await import("./layers/one_place.mjs")).run({ check, assert, PKG }); } catch (e) { check("A282", "the one-place test ran", () => { throw e; }); }
 
 // ─── report ──────────────────────────────────────────────────────────────────
 console.log("\nmolagent acceptance suite\n" + "─".repeat(72));

@@ -1,6 +1,6 @@
 # lammps: workflows across several skills
 
-Each step is one skill; read its SKILL.md at `$MOLAGENT_SKILLS/<name>/SKILL.md` and follow it. The output file of one step is the input of the next. Each skill asks its own questions.
+Each step is one skill. The output file of one step is the input of the next. Each skill asks its own questions.
 
 ## A polymer chain in a solvent box
 

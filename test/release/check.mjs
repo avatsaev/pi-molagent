@@ -328,9 +328,9 @@ export async function run({ check, assert, PKG, MIRROR, loadConfig }) {
     });
   }
 
-  // ─── A256: G6 blocks the edit and write tools inside the package folder ───
+  // ─── A256: G6 blocks a write inside the package folder: the edit and write tools, and a shell command ───
   {
-    const { packageWrite } = await mir("guards.mts");
+    const { packageWrite, shellVerdict } = await mir("guards.mts");
     const agent = join(T, "agent");
     const pkg = join(agent, "git", "github.com", "x", "pi-molagent");   // where pi installs a git package
     mkdirSync(join(pkg, "packs", "molagent", "skills", "skill-feedback"), { recursive: true });
@@ -360,17 +360,31 @@ export async function run({ check, assert, PKG, MIRROR, loadConfig }) {
       ["-", { toolName: "write", input: { path: join(devPkg, "packs/molagent/skills/skill-feedback/notes.txt") } }],
     ];
 
-    check("A256", "G6 blocks the edit and write tools inside the package folder, by its path and through the skills view's links, also for a file not there yet; it passes the tools outside; its message names the skill and make it mine; it is off when the package is not inside the agent folder", () => {
+    // shell commands: what each writes, judged in the folder a cd before it left
+    const Q = join(pkg, "packs/molagent/skills/skill-feedback"), V = join(viewDir, "skill-feedback");
+    const shellCases = [
+      ["G6", `echo hi > ${Q}/SKILL.md`], ["G6", `cat <<'EOF' > ${Q}/new.md\nline > /tmp/x\nEOF`], ["G6", `sed -i 's/a/b/' ${Q}/SKILL.md`],
+      ["G6", `cd ${pkg} && rm -rf packs/*`], ["G6", `cp /tmp/a ${V}/scripts/`], ["G6", `mv ${Q}/SKILL.md /tmp/`], ["G6", `echo x | tee -a ${Q}/a.md`],
+      ["G6", `cd ${pkg}\ngit pull`], ["G6", `perl -pi -e 's/a/b/' ${Q}/SKILL.md`], ["G6", `echo a>${pkg}/f`],
+      ["-", `sed 's/a/b/' ${Q}/SKILL.md > /tmp/out`], ["-", `cp ${Q}/SKILL.md ${agent}/skills/x-local/SKILL.md`], ["-", `git -C ${pkg} log --oneline | head`],
+      ["-", `python3 ${Q}/scripts/log.py 2>&1 | tail`], ["-", `cat ${Q}/SKILL.md 2>/dev/null`], ["-", `echo '> ${pkg}/x'`], ["-", `echo a2>/tmp/f`],
+      ["-", `cd /tmp && rm -rf scratch`], ["-", `rm -f $UNKNOWN/x`],
+    ];
+    check("A256", "G6 blocks the edit and write tools inside the package folder, by its path and through the skills view's links, also for a file not there yet, and a shell command that writes there (redirections, the common file commands, a git command that changes a work tree, after a cd); it passes the tools and commands outside and the ones that only read; its message names the skill and make it mine; it is off when the package is not inside the agent folder", () => {
       const ctx = { pkgRoot: pkg, agentDir: agent, cwd: agent };
       const offCtx = { pkgRoot: devPkg, agentDir: devAgent, cwd: devAgent };
       const wrong = [
         ...cases.map(([want, c]) => [want, packageWrite(c, ctx)?.guard ?? "-", `${c.toolName} ${c.input.path.slice(-40)}`]),
         ...offCases.map(([want, c]) => [want, packageWrite(c, offCtx)?.guard ?? "-", `${c.toolName} off`]),
+        ...shellCases.map(([want, c]) => [want, shellVerdict(c, ctx)?.guard ?? "-", `bash ${c.slice(0, 60)}`]),
+        ["-", shellVerdict(`rm -rf ${devPkg}/packs`, offCtx)?.guard ?? "-", "bash off"],
       ].filter(([want, got]) => want !== got).map(([want, got, desc]) => `want ${want} got ${got}: ${desc}`);
       const msg = packageWrite(cases[0][1], ctx)?.reason ?? "", lib = packageWrite({ toolName: "write", input: { path: join(pkg, "lib/x.mjs") } }, ctx)?.reason ?? "";
       assert(wrong.length === 0, wrong.join(" | "));
       assert(msg.includes("user_skills.mjs mine skill-feedback") && msg.includes("/reload") && lib.includes("package release") && !lib.includes("mine"), `messages: ${msg} / ${lib}`);
-      return `${cases.length + offCases.length} cases, each blocked or passed as intended`;
+      const sh = shellVerdict(`sed -i 's/a/b/' ${Q}/SKILL.md`, ctx)?.reason ?? "";
+      assert(sh.startsWith("The command `sed -i") && sh.includes("user_skills.mjs mine skill-feedback"), `the shell message: ${sh}`);
+      return `${cases.length + offCases.length} tool cases and ${shellCases.length + 1} shell commands, each blocked or passed as intended`;
     });
   }
 
@@ -463,7 +477,7 @@ export async function run({ check, assert, PKG, MIRROR, loadConfig }) {
       assert(rd.length === 2 && /^# B\n\nThe first program\.\n\nSkills of this pack that are on \(.*\):\n- alpha: A test skill for the first program\n$/.test(rd[0].text) &&
              rd[1].text === `The user's own rules for this pack (${join(a, "molagent", "packs", "a", "b", "README.md")}):\n\n# B: my rules\n\n- My own rule.`,
              `the README read: ${JSON.stringify(rd).slice(0, 600)}`);
-      assert(m.other === undefined, `a SKILL.md read was changed: ${JSON.stringify(m.other).slice(0, 200)}`);
+      assert(m.other === undefined, `a SKILL.md read was changed: ${typeof m.other} ${String(JSON.stringify(m.other) ?? m.other).slice(0, 300)}`);
       assert(/not known to molagent here/.test(m.before), `the tool before the first request: ${m.before}`);
       assert(/^1 skill fits "testing the first program":\n- alpha — /.test(m.found) && m.found.includes("ready · a / b · ") && m.found.includes("/alpha/SKILL.md") && !m.found.includes("hidden"), `found: ${m.found}`);
       assert(/^1 skill fits program b:/.test(m.program) && /^No skill fits "zebra"\.\nPrograms \(field \/ program, skills\):\n  a \/ b \(1\)$/.test(m.none), `program: ${m.program} / none: ${m.none}`);
