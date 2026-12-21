@@ -369,7 +369,11 @@ export async function run({ check, assert, PKG, MIRROR, loadConfig }) {
       ["-", `sed 's/a/b/' ${Q}/SKILL.md > /tmp/out`], ["-", `cp ${Q}/SKILL.md ${agent}/skills/x-local/SKILL.md`], ["-", `git -C ${pkg} log --oneline | head`],
       ["-", `python3 ${Q}/scripts/log.py 2>&1 | tail`], ["-", `cat ${Q}/SKILL.md 2>/dev/null`], ["-", `echo '> ${pkg}/x'`], ["-", `echo a2>/tmp/f`],
       ["-", `cd /tmp && rm -rf scratch`], ["-", `rm -f $UNKNOWN/x`],
+      ["-", `rm ${join(agent, "skills", "fb-link")}`], ["-", `ln -sfn /tmp/x ${join(agent, "skills", "fb-link")}`], ["G6", `echo x > ${join(agent, "skills", "fb-link")}/SKILL.md`],
+      ["-", `(cd ${pkg} && git log) > notes.txt`], ["-", `pushd ${pkg}; ls; popd; touch x`], ["-", `git -C ${pkg} stash list`],
+      ["G6", `sudo -u someone rm ${Q}/SKILL.md`], ["G6", `timeout -s KILL 10 rm ${Q}/SKILL.md`], ["G6", `echo x >& ${Q}/out.txt`], ["G6", `chmod -x ${Q}/SKILL.md`],
     ];
+    symlinkSync(Q, join(agent, "skills", "fb-link"));
     check("A256", "G6 blocks the edit and write tools inside the package folder, by its path and through the skills view's links, also for a file not there yet, and a shell command that writes there (redirections, the common file commands, a git command that changes a work tree, after a cd); it passes the tools and commands outside and the ones that only read; its message names the skill and make it mine; it is off when the package is not inside the agent folder", () => {
       const ctx = { pkgRoot: pkg, agentDir: agent, cwd: agent };
       const offCtx = { pkgRoot: devPkg, agentDir: devAgent, cwd: devAgent };
@@ -444,6 +448,7 @@ export async function run({ check, assert, PKG, MIRROR, loadConfig }) {
       const readOf = async (path, text) => (await emit("tool_result", { type: "tool_result", toolName: "read", input: { path }, isError: false,
                                                                          content: [{ type: "text", text }] }))[0];
       m.readme = await readOf(join(pkg, "packs", "a", "b", "README.md"), read(join(pkg, "packs", "a", "b", "README.md")));
+      m.readmeAt = await readOf("@" + join(pkg, "packs", "a", "b", "README.md"), read(join(pkg, "packs", "a", "b", "README.md")));
       m.other = await readOf(join(pkg, "packs", "a", "b", "alpha", "SKILL.md"), "Body.");
     } catch (e) { err = e; }
     for (const [k, v] of Object.entries(saved)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
@@ -477,6 +482,7 @@ export async function run({ check, assert, PKG, MIRROR, loadConfig }) {
       assert(rd.length === 2 && /^# B\n\nThe first program\.\n\nSkills of this pack that are on \(.*\):\n- alpha: A test skill for the first program\n$/.test(rd[0].text) &&
              rd[1].text === `The user's own rules for this pack (${join(a, "molagent", "packs", "a", "b", "README.md")}):\n\n# B: my rules\n\n- My own rule.`,
              `the README read: ${JSON.stringify(rd).slice(0, 600)}`);
+      assert(JSON.stringify(m.readmeAt?.content) === JSON.stringify(rd), `the README read as @path: ${JSON.stringify(m.readmeAt).slice(0, 300)}`);
       assert(m.other === undefined, `a SKILL.md read was changed: ${typeof m.other} ${String(JSON.stringify(m.other) ?? m.other).slice(0, 300)}`);
       assert(/not known to molagent here/.test(m.before), `the tool before the first request: ${m.before}`);
       assert(/^1 skill fits "testing the first program":\n- alpha — /.test(m.found) && m.found.includes("ready · a / b · ") && m.found.includes("/alpha/SKILL.md") && !m.found.includes("hidden"), `found: ${m.found}`);

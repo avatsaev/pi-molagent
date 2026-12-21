@@ -219,7 +219,7 @@ export default function molagentExtension(pi: ExtensionAPI) {
   // follows the text), then the user's own README of that pack, when there is one.
   const packReadmeNote = (event: any, ctx: any) => {
     if (event.isError) return undefined;
-    const raw = String(event.input?.path ?? "");
+    const raw = String(event.input?.path ?? "").replace(/^@/, "");
     if (!raw) return undefined;
     const abs = resolve(ctx?.cwd ?? process.cwd(), raw.replace(/^~(?=\/)/, process.env.HOME ?? "~"));
     const where = packReadmeOf(abs, { pkgRoot, agentDir });

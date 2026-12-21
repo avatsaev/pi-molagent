@@ -91,11 +91,12 @@ const get = (obj, key) => key.split(".").reduce((n, k) => (n && typeof n === "ob
 const readJson = f => { try { return JSON.parse(readFileSync(f, "utf8")); } catch { return null; } };
 const writeJson = (f, v) => { mkdirSync(dirname(f), { recursive: true }); writeFileSync(f, JSON.stringify(v, null, 1) + "\n"); };
 
-/** The config in effect: the session's merged config, else the user's molagent.json with the site.json beside it. */
+/** The config in effect: the session's merged config, else the user's file ($MOLAGENT_CONFIG, else molagent.json) with
+ * the site.json beside it. */
 function config() {
   const eff = process.env.MOLAGENT_EFFECTIVE_CONFIG;
   if (eff && existsSync(eff)) return readJson(eff) ?? {};
-  return IN.readConfigPair(join(AGENT, "molagent.json")).obj ?? {};
+  return IN.readConfigPair(process.env.MOLAGENT_CONFIG || join(AGENT, "molagent.json")).obj ?? {};
 }
 
 function shippedSkills() { return new Set(SV.scanSkills(PKG).skills.map(s => s.name)); }
