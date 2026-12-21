@@ -63,14 +63,14 @@ mkdir -p <test_dir>/runs/run<n> && chmod +x <test_dir>/harness/<test_script> && 
 
 | the failure is | then |
 |---|---|
-| a problem of the skill: a script fails, gives a wrong result, or the SKILL.md says something false or unclear | log it with skill-feedback at once (`--found test` while the change is not live), fix it, run the test again |
+| a problem of the skill: a script fails, gives a wrong result, or the SKILL.md says something false or unclear | log it with skill-feedback at once, fix it, run the test again |
 | a limit of the program compared with (it cannot read a valid file, it reorders atoms) | note it in the report; the skill stays as it is |
 | a mistake of the test script | fix the test script |
 | an input that is itself broken | keep it when the skill must refuse it clearly; else drop it |
 
 ## Permanent checks
 
-Each fixed problem of a script gets a check in `test/skills/<name>/check.mjs`: a short test that fails on the old behaviour and passes with the fix, with the problem's id in its description. It uses `test/skills/lib.mjs` (`check`, `assert`, `run`, `tempDir`, `report`), writes only into temporary folders and removes them. A check gives the same result on any day: it writes no fixed date that the script compares with today's. `node test/skills/run.mjs` runs the checks of every skill, `node test/skills/run.mjs <name>` those of one. The change's row in `FIXES.md` names the problem; once the change is live, `skill_feedback.py sweep` closes it.
+Each fixed problem of a script gets a check in `test/skills/<name>/check.mjs`: a short test that fails on the old behaviour and passes with the fix, with the problem's log file in its description. It uses `test/skills/lib.mjs` (`check`, `assert`, `run`, `tempDir`, `report`), writes only into temporary folders and removes them. A check gives the same result on any day: it writes no fixed date that the script compares with today's. `node test/skills/run.mjs` runs the checks of every skill, `node test/skills/run.mjs <name>` those of one.
 
 A new check fails on the old code: run it once in a copy of `HEAD`, before the change is committed, with the new `check.mjs` in it. Its lines in `old_copy.txt` read `FAIL`; in `<work_dir>` they read `PASS`. Make the copy:
 

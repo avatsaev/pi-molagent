@@ -9,7 +9,6 @@ Every skill in `packs/<field>/<pack>/` follows this file. skill-standard's `scri
 | `packs/<field>/<pack>/<name>/SKILL.md` | the instructions, in the form below |
 | `packs/<field>/<pack>/<name>/scripts/` | the code the instructions run: one script per job of the skill |
 | `packs/<field>/<pack>/<name>/references/<topic>.md` | knowledge read only when a step names it: limits, what the skill was tested on, defaults and the source of each value |
-| `FIXES.md`, at the package root | the logged problems the skills' changes fixed, one row per fix with its skill; written by `skill_feedback.py fixed` |
 | `packs/<field>/<pack>/<name>/examples/` | example inputs and the outputs the skill made from them |
 | `packs/<field>/<pack>/<name>/data/` | reference data the scripts read |
 | `test/skills/<name>/check.mjs` | the permanent checks of the skill, one per fixed problem (`references/sharpen.md` of skill-standard) |

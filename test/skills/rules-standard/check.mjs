@@ -316,57 +316,39 @@ try {
       "a path and hours of the config fail in a user's file; --mem=4G and a #SBATCH path fail there without a config";
   });
 
-  check("rules-standard-11", "the commands of SKILL.md run as written under `rules`: step 3 logs a rule idea (STATE=IDEA), step 11 lists the open misses with their text (SKILL rules, STATE=SUMMARY), step 13 closes one with --reason fixed (STATE=CLOSED); step 12 proposes a change by each of the four types; the Results rows name those lines", () => {
+  check("rules-standard-11", "the commands of SKILL.md run as written under `rules`: step 3 logs a rule (STATE=LOGGED, a file under rules/), step 11 reads its summary.md, step 13 logs the fix with the log it fixes; the Results rows name them", () => {
     const md = readFileSync(join(skillDir("rules-standard"), "SKILL.md"), "utf8");
     const cmd = re => (md.split("\n").map(l => l.trim()).filter(l => re.test(l)));
     const FB = "python3 $MOLAGENT_SKILLS/skill-feedback/scripts/skill_feedback.py";
-    const idea = cmd(/skill_feedback\.py add /), list = cmd(/skill_feedback\.py summary /), close = cmd(/skill_feedback\.py close /);
-    assert(idea.length === 1 && idea[0] === `${FB} add rules --type idea --problem "<rule_text>"`, `step 3: ${idea.join(" | ")}`);
-    assert(list.length === 1 && list[0] === `${FB} summary rules`, `step 11: ${list.join(" | ")}`);
-    assert(close.length === 1 && close[0] === `${FB} close <id> --reason fixed --proof "<rules_file>: <new_line>"`, `step 13: ${close.join(" | ")}`);
+    const log = cmd(/skill_feedback\.py problem /), list = cmd(/^cat .*skill-logs\/rules\/summary\.md$/), fix = cmd(/skill_feedback\.py fix /);
+    assert(log.length === 1 && log[0] === `${FB} problem rules --title '<rule_title>' --what 'the user asked for this rule' --where '<rules_file>' --done 'logged, not written' --change '<rule_text>'`, `step 3: ${log.join(" | ")}`);
+    assert(list.length === 1 && list[0] === "cat <agent_folder>/molagent/skill-logs/rules/summary.md", `step 11: ${list.join(" | ")}`);
+    assert(fix.length === 1 && fix[0] === `${FB} fix rules --title '<rule_title>' --what '<old_line>' --where '<rules_file>' --done '<new_line>' --fixes <fixed_logs>`, `step 13: ${fix.join(" | ")}`);
     const agent = join(tmp, "agent-fix");
     mkdirSync(agent);
-    const sh = line => run("bash", ["-c", line], { PI_CODING_AGENT_DIR: agent, MOLAGENT_FEEDBACK_DIR: "", MOLAGENT_EFFECTIVE_CONFIG: "" });
-    const TEXT = "AGENTS.md: - Name every job after its folder.";
-    const r1 = sh(idea[0].replace("<rule_text>", "Name every job after the folder it runs in."));
-    assert(r1.code === 0 && /^STATE=IDEA FILE=.*\/rules\/\S+$/m.test(r1.out), `step 3: ${r1.code} ${r1.out}${r1.err}`);
-    const added = sh(`${FB} add rules --type unclear --problem "The AI named a job after the input file; the user said after its folder." --fix "Say which folder." --text "${TEXT}"`);
-    const id = (/STATE=LOGGED ID=(\S+)/.exec(added.out) ?? [])[1];
-    assert(added.code === 0 && id, `add: ${added.out}${added.err}`);
-    const r2 = sh(list[0]);
-    assert(r2.code === 0 && /^SKILL rules: open=1 done=0/m.test(r2.out) && r2.out.includes(`    text: ${TEXT}`) && /^STATE=SUMMARY SKILLS=1 OPEN=1 DONE=0$/m.test(r2.out), `step 11: ${r2.out}${r2.err}`);
-    const r3 = sh(close[0].replace("<id>", id).replace("<rules_file>", join(agent, "AGENTS.md")).replace("<new_line>", "- Name every job after the folder it runs in."));
-    assert(r3.code === 0 && r3.out.trim() === `STATE=CLOSED ID=${id}`, `step 13: ${r3.code} ${r3.out}${r3.err}`);
-    const r4 = sh(list[0]);
-    assert(/^STATE=SUMMARY SKILLS=0 OPEN=0 DONE=1$/m.test(r4.out), `after the close: ${r4.out}${r4.err}`);
-    const step12 = (md.match(/^12\. .*$/m) ?? [""])[0];
-    for (const t of ["`wrong` or `unclear`", "`missing`", "`ignored` seen once", "`ignored` seen twice or more"]) assert(step12.includes(t), `step 12 lacks ${t}: ${step12}`);
-    for (const row of ["| `STATE=IDEA FILE=…` (step 3) |", "| `SKILL rules: …`, its entry lines and `STATE=SUMMARY …` (step 11) |", "| `STATE=CLOSED ID=…` (step 13) |"]) {
+    const sh = line => run("bash", ["-c", line], { PI_CODING_AGENT_DIR: agent, MOLAGENT_EFFECTIVE_CONFIG: "" });
+    const rf = join(agent, "AGENTS.md");
+    const r1 = sh(log[0].replace("<rule_title>", "Jobs named after their folder").replace("<rules_file>", rf).replace("<rule_text>", "- Name every job after the folder it runs in."));
+    const file = (/^FILE=(.*)$/m.exec(r1.out) ?? [])[1];
+    assert(r1.code === 0 && /^STATE=LOGGED$/m.test(r1.out) && file?.startsWith(join(agent, "molagent", "skill-logs", "rules") + "/"), `step 3: ${r1.code} ${r1.out}${r1.err}`);
+    const rel = file.split("/").slice(-2).join("/");
+    const r2 = sh(list[0].replace("<agent_folder>", agent));
+    assert(r2.code === 0 && r2.out.trim().endsWith(`| problem | Jobs named after their folder | ${rel}`), `step 11: ${r2.out}${r2.err}`);
+    const r3 = sh(fix[0].replace("<rule_title>", "Jobs named after their folder").replace("<old_line>", "- Name every job after its folder.").replace("<rules_file>", rf)
+      .replace("<new_line>", "- Name every job after the folder it runs in.").replace("<fixed_logs>", rel));
+    assert(r3.code === 0 && readFileSync((/^FILE=(.*)$/m.exec(r3.out) ?? [])[1], "utf8").includes(`## Fixes\n\n- ${rel}\n`), `step 13: ${r3.code} ${r3.out}${r3.err}`);
+    for (const row of ["| `STATE=LOGGED FILE=…` (step 3) |", "| the lines of `summary.md` (step 11) |", "| `STATE=LOGGED FILE=…` (step 13) |"]) {
       assert(md.includes(row), `Results lacks ${row}`);
     }
-    return `STATE=IDEA, SKILL rules: open=1 with its text, STATE=CLOSED ID=${id}; the four types in step 12; 3 Results rows`;
+    return `logged ${rel}, listed by step 11, fixed by step 13; 3 Results rows`;
   });
 
-  check("rules-standard-12", "an entry that came back names its earlier fix: after step 13's close, step 11's summary lists the entry as fixed with its fix; seen opens it again as CAME_BACK with that fix in fixed_by; step 12 says to show it and propose another change", () => {
+  check("rules-standard-12", "step 12 leaves a problem a fix names alone, and for one that came back after a fix shows that fix and proposes another change", () => {
     const md = readFileSync(join(skillDir("rules-standard"), "SKILL.md"), "utf8");
     const step12 = (md.match(/^12\. .*$/m) ?? [""])[0];
-    assert(step12.includes("An entry that came back holds its earlier fixes in `fixed_by` of its file: show them, and propose another change than those."), `step 12: ${step12}`);
-    assert(step12.includes("the entries listed as fixed are done: leave them"), `step 12 does not leave the fixed entries alone: ${step12}`);
-    const FB = "python3 $MOLAGENT_SKILLS/skill-feedback/scripts/skill_feedback.py";
-    const agent = join(tmp, "agent-back");
-    mkdirSync(agent);
-    const sh = line => run("bash", ["-c", line], { PI_CODING_AGENT_DIR: agent, MOLAGENT_FEEDBACK_DIR: "", MOLAGENT_EFFECTIVE_CONFIG: "" });
-    const added = sh(`${FB} add rules --type unclear --problem "The AI named a job after the input file; the user said after its folder." --fix "Say which folder." --text "AGENTS.md: - Name every job after its folder."`);
-    const id = (/STATE=LOGGED ID=(\S+)/.exec(added.out) ?? [])[1];
-    const file = join(agent, "AGENTS.md"), line = "- Name every job after the folder it runs in.";
-    const c = sh(`${FB} close ${id} --reason fixed --proof "${file}: ${line}"`);
-    const s = sh(`${FB} summary rules`);
-    assert(id && c.code === 0 && new RegExp(`^  ${id} \\| fixed \\d{4}-\\d\\d-\\d\\d \\| unclear \\| seen 1 \\| `, "m").test(s.out) &&
-           s.out.includes(`\n    fix: ${file}: ${line}\n`) && /^STATE=SUMMARY SKILLS=0 OPEN=0 DONE=1$/m.test(s.out), `step 11 after step 13: ${added.out}${c.out}${c.err}${s.out}${s.err}`);
-    const n = sh(`${FB} seen ${id}`);
-    const rec = readFileSync(join(agent, "molagent", "feedback", "rules", "open", `${id}.md`), "utf8");
-    assert(n.code === 0 && n.out.trim() === `STATE=CAME_BACK ID=${id} SEEN=2 FIXED_BY=${file}: ${line}` && rec.includes(`\nfixed_by: ${file}: ${line}\n`), `seen: ${n.out}${n.err}\n${rec}`);
-    return `${id}: listed as fixed, CAME_BACK with FIXED_BY its proof; step 12 names fixed_by`;
+    assert(step12.includes("one a `fix` line of `summary.md` names is done: leave it"), `step 12 does not leave the fixed problems alone: ${step12}`);
+    assert(step12.includes("A problem that came back after a fix: show that fix, and propose another change."), `step 12: ${step12}`);
+    return "both in step 12";
   });
 } finally {
   try { chmodSync(join(tmp, "a3", "AGENTS.MD"), 0o644); } catch { /* not made */ }

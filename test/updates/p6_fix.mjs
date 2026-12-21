@@ -4,14 +4,10 @@ import { cpSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, re
          writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { spawn, spawnSync } from "node:child_process";
 
 export async function run(c) {
-  const { check, assert, PKG, P, T, US, UP, SV, ST, sh, cleanEnv, read, write, edit, alphaDir, fbScript, piParser, renderDoctorReport } = c;
+  const { check, assert, PKG, P, T, US, UP, SV, ST, sh, cleanEnv, read, write, edit, alphaDir, piParser, renderDoctorReport } = c;
   const ag = name => { const d = join(T, "fix", name, "agent"); rmSync(join(T, "fix", name), { recursive: true, force: true }); mkdirSync(d, { recursive: true }); return d; };
-  const fbIn = (a, args, extra = {}) => sh("python3", [fbScript, ...args], { env: cleanEnv({ PI_CODING_AGENT_DIR: a, ...extra }) });
-  const idOf = r => /ID=(\S+)/.exec(r.out)?.[1];
-  const counts = r => (/STATE=SUMMARY (SKILLS=\d+ OPEN=\d+ DONE=\d+)/.exec(r.out) ?? [])[1] ?? `none: ${r.out}${r.err}`;
   const oldState = (a, commit = "0".repeat(40)) => write(UP.statePath(a), JSON.stringify({ state: 1, package: { version: "1.4.0", commit } }) + "\n");
   const vmdMissing = [{ id: "vmd", name: "VMD", licence: "free", state: "missing", path: null, module: null, version: null, source: null,
                         checked: null, fix: { config: "binaries.vmd", guide: "tools/vmd.md" }, kind: "binary", note: "" }];
@@ -62,94 +58,6 @@ export async function run(c) {
     });
   }
 
-  // ─── A132: the sweep with the log's lock held ────────────────────────────
-  {
-    const a = ag("lock");
-    const s0 = UP.atSessionStart({ pkgRoot: P, agentDir: a, env: cleanEnv({}) });
-    const id = idOf(fbIn(a, ["add", "alpha", "--type", "bug", "--problem", "A132 problem.", "--fix", "Fix it.", "--model", "t"]));
-    const fixed = fbIn(a, ["fixed", "alpha", "--ids", id ?? "none", "--change", "A132 fix.", "--package", P]);
-    oldState(a);                                    // as if the last session saw another commit
-    const lock = join(a, "molagent", "feedback.lock");
-    const holder = spawn("flock", [lock, "sleep", "120"], { stdio: "ignore", detached: true });   // its own process group
-    for (let i = 0; i < 100 && spawnSync("flock", ["-n", lock, "true"]).status === 0; i++) spawnSync("sleep", ["0.1"]);
-    const held = spawnSync("flock", ["-n", lock, "true"]).status !== 0;
-    const recOpen = () => existsSync(join(a, "molagent", "feedback", "alpha", "open", `${id}.md`));
-    let up = null, ms = null, st1 = null, notes = null, open1 = null, err = null;
-    try {
-      const t0 = Date.now();
-      up = UP.atSessionStart({ pkgRoot: P, agentDir: a, env: cleanEnv({}) });
-      ms = Date.now() - t0;
-      st1 = UP.readState(a); notes = UP.updateNotes(P, a); open1 = recOpen();
-    } catch (e) { err = e; }
-    try { process.kill(-holder.pid, "SIGKILL"); } catch { holder.kill("SIGKILL"); }   // flock and its sleep, which holds the lock too
-    for (let i = 0; i < 50 && spawnSync("flock", ["-n", lock, "true"]).status !== 0; i++) spawnSync("sleep", ["0.1"]);
-    let next = null, st2 = null, open2 = null, next2 = null;
-    try { next = UP.atSessionStart({ pkgRoot: P, agentDir: a, env: cleanEnv({}) }); st2 = UP.readState(a); open2 = recOpen();
-          next2 = UP.atSessionStart({ pkgRoot: P, agentDir: a, env: cleanEnv({}) }); } catch (e) { err = err ?? e; }
-    check("A132", "the sweep at the session start with the log's lock held by another process: the start goes on within a few seconds, the problem stays open, state.json keeps the sweep due and the doctor names it; with the lock released the next session start (same package) sweeps and closes the problem, and the one after does not sweep again", () => {
-      assert(!err, `session start: ${err?.stack}`);
-      assert(s0.kind === "first" && id && fixed.code === 0 && held, `setup: ${s0.kind} ${id} ${fixed.out}${fixed.err} held=${held}`);
-      assert(up.kind === "update" && ms < 15000 && st1.sweep?.due === true && st1.sweep.state === "LOCKED" && open1 === true, `held: ${up.kind} ${ms} ms ${JSON.stringify(st1?.sweep)} open=${open1}`);
-      assert((up.text ?? "").includes("another process holds") && notes.some(n => n.includes("sweep of your problem log is due")), `held: ${up.text} / ${notes}`);
-      assert(next.kind === "same" && st2.sweep?.due === false && st2.sweep.state === "SWEPT" && st2.sweep.closed === 1 && open2 === false &&
-             (next.text ?? "").includes(id), `released: ${next.kind} ${JSON.stringify(st2?.sweep)} open=${open2} ${next.text}`);
-      assert(next2.kind === "same" && next2.sweep === null && UP.updateNotes(P, a).length === 0, `after: ${JSON.stringify(next2.sweep)}`);
-      return `held: on after ${ms} ms, sweep due (LOCKED); released: swept, ${id} closed`;
-    });
-  }
-
-  // ─── A133: $MOLAGENT_FEEDBACK_DIR set: no move ────────────────────────────
-  {
-    const a = ag("envdir");
-    const old = join(a, "skill-feedback");
-    const E = { MOLAGENT_FEEDBACK_DIR: old };
-    const ids = [1, 2].map(k => idOf(fbIn(a, ["add", "alpha", "--type", "bug", "--problem", `A133 problem ${k}.`, "--fix", "Fix it.", "--model", "t"], E)));
-    oldState(a);
-    let s1 = null, s2 = null, err = null;
-    try {
-      s1 = UP.atSessionStart({ pkgRoot: P, agentDir: a, env: cleanEnv(E) });
-      s2 = UP.atSessionStart({ pkgRoot: P, agentDir: a, env: cleanEnv(E) });
-    } catch (e) { err = e; }
-    const summ = fbIn(a, ["summary"], E);
-    check("A133", "$MOLAGENT_FEEDBACK_DIR set (here to the old place, with 2 records): no move is done; the session start names the old folder once (not at the next session); the records stay readable where the variable points", () => {
-      assert(!err, `${err?.stack}`);
-      assert(ids.every(Boolean) && s1.moved === null && s2.moved === null, `moved ${JSON.stringify(s1?.moved)} ${JSON.stringify(s2?.moved)}`);
-      assert((s1.text ?? "").includes(old) && s1.text.includes("MOLAGENT_FEEDBACK_DIR") && !(s2.text ?? "").includes("MOLAGENT_FEEDBACK_DIR"), `s1 ${s1.text} / s2 ${s2.text}`);
-      assert(existsSync(old) && !existsSync(UP.feedbackDir(a)) && counts(summ) === "SKILLS=1 OPEN=2 DONE=0", `summary ${counts(summ)}`);
-      return `not moved; named once; summary ${counts(summ)}`;
-    });
-  }
-
-  // ─── A134: a move cut short ───────────────────────────────────────────────
-  {
-    const mk = name => {
-      const a = ag(name);
-      const old = join(a, "skill-feedback");
-      mkdirSync(old, { recursive: true });
-      const ids = [1, 2].map(k => idOf(fbIn(a, ["add", "alpha", "--type", "bug", "--problem", `A134 ${name} ${k}.`, "--fix", "Fix it.", "--model", "t"])));
-      cpSync(old, UP.feedbackDir(a), { recursive: true });
-      rmSync(join(old, "alpha", "open", `${ids[0]}.md`));                        // the removal stopped part way
-      return { a, old, ids };
-    };
-    const ok = mk("cut"), bad = mk("cut-differs");
-    const id3 = idOf(fbIn(ok.a, ["add", "alpha", "--type", "bug", "--problem", "A134 added since.", "--fix", "Fix it.", "--model", "t"]));
-    writeFileSync(join(bad.old, "alpha", "open", `${bad.ids[1]}.md`), read(join(bad.old, "alpha", "open", `${bad.ids[1]}.md`)) + "note: edited in the old place\n");
-    const go = a => UP.atSessionStart({ pkgRoot: P, agentDir: a, env: cleanEnv({}) });
-    let r1 = null, r2 = null, err = null;
-    try { r1 = go(ok.a); r2 = go(bad.a); } catch (e) { err = e; }
-    check("A134", "a move cut short (the new folder in place, the old one partly removed, a record added since in the new place): the next session start finishes it, the old folder goes after a complete backup archive; when a file of the old folder is not in the new one with the same bytes nothing is removed, the message names that file and advises deleting neither", () => {
-      assert(!err, `${err?.stack}`);
-      assert(r1.moved?.ok && !existsSync(ok.old) && counts(fbIn(ok.a, ["summary"])) === "SKILLS=1 OPEN=3 DONE=0" &&
-             existsSync(join(UP.feedbackDir(ok.a), "alpha", "open", `${id3}.md`)), `finish: ${JSON.stringify(r1?.moved)} ${r1?.text}`);
-      const arch = readdirSync(join(ok.a, "molagent", "backups")).filter(n => n.startsWith("skill-feedback."));
-      assert(arch.length === 1, `archive ${arch}`);
-      const msg = r2.text ?? "";
-      assert(r2.moved && !r2.moved.ok && existsSync(bad.old) && existsSync(UP.feedbackDir(bad.a)) &&
-             msg.includes(`alpha/open/${bad.ids[1]}.md`) && !/delete|keep one/i.test(msg), `differs: ${msg}`);
-      return `finished (OPEN=3 with the record added since); the other case kept both: ${msg.slice(0, 160)}`;
-    });
-  }
-
   // ─── A135: state.json missing or unreadable ───────────────────────────────
   {
     const a = ag("nostate");
@@ -169,11 +77,11 @@ export async function run(c) {
       bk = existsSync(join(a, "molagent", "backups")) ? readdirSync(join(a, "molagent", "backups")).filter(n => n.startsWith("state.")) : [];
     } catch (e) { err = e; }
     const fresh = UP.atSessionStart({ pkgRoot: P, agentDir: ag("nostate-new"), env: cleanEnv({}) });
-    check("A135", "state.json missing, or unreadable, while status.json names this package: the session is 'same': state.json is written again, with no update message, no news, no sweep and no config moves; the unreadable file is kept in molagent/backups byte for byte; a folder with neither file is a new folder ('first')", () => {
+    check("A135", "state.json missing, or unreadable, while status.json names this package: the session is 'same': state.json is written again, with no update message, no news and no config moves; the unreadable file is kept in molagent/backups byte for byte; a folder with neither file is a new folder ('first')", () => {
       assert(!err, `${err?.stack}`);
       assert(s0.kind === "first", `s0 ${s0.kind}`);
       for (const [n, s] of [["missing", missing], ["broken", broken]]) {
-        assert(s.kind === "same" && s.text === null && s.sweep === null && s.moves === null, `${n}: ${s.kind} ${s.text}`);
+        assert(s.kind === "same" && s.text === null && s.moves === null, `${n}: ${s.kind} ${s.text}`);
       }
       assert(read(cfg) === '{"cluster": {"old_key": 1}}\n', `config moved: ${read(cfg)}`);
       assert(st && st.package.commit === ST.packageInfo(P).commit && st.changelog.length > 0 && !st.sweep, `state ${JSON.stringify(st)}`);
@@ -236,45 +144,32 @@ export async function run(c) {
   {
     const a = ag("own-feedback");
     const s0 = UP.atSessionStart({ pkgRoot: P, agentDir: a, env: cleanEnv({}) });
-    const id = idOf(fbIn(a, ["add", "alpha", "--type", "bug", "--problem", "A193 problem.", "--fix", "Fix it.", "--model", "t"]));
-    const fixed = fbIn(a, ["fixed", "alpha", "--ids", id ?? "none", "--change", "A193 fix.", "--package", P]);
     const mine = sh("node", [join(PKG, "lib", "user_skills.mjs"), "mine", "skill-feedback", "--agent", a, "--pkg", P]);
-    // the own version's script knows no --package and no --lock-wait (argparse: exit 2), and logs each call
+    // the own version's script logs each call and writes nothing else
     const calls = join(a, "own-script-calls.log");
     write(join(a, "skills", "skill-feedback-local", "scripts", "skill_feedback.py"),
-          `import argparse, sys\nopen(${JSON.stringify(calls)}, "a").write(" ".join(sys.argv[1:]) + "\\n")\n` +
-          `p = argparse.ArgumentParser()\ns = p.add_subparsers(dest="cmd")\ns.add_parser("sweep")\np.parse_args()\nprint("STATE=SWEPT")\n`);
+          `import sys\nopen(${JSON.stringify(calls)}, "a").write(" ".join(sys.argv[1:]) + "\\n")\nprint("STATE=LOGGED")\n`);
     oldState(a);                                    // as if the last session saw another commit
-    let up = null, st = null, own = null, err = null, yes = null, no1 = null, no2 = null, regs = null, mv = null;
+    let up = null, own = null, err = null, yes = null, no = null;
     try {
       own = SV.scanSkills(P, a).skills.find(s => s.name === "skill-feedback");
       up = UP.atSessionStart({ pkgRoot: P, agentDir: a, env: cleanEnv({}) });
-      st = UP.readState(a);
-      // the question after a skill's work: Yes (worked), No (add), the same No again (seen)
       const AS = await import(pathToFileURL(join(PKG, "lib", "after_skill.mjs")).href);
-      const keep = (answer, comment) => AS.keepAnswer({ pkgRoot: P, agentDir: a, skill: "alpha", answer, comment, model: "t", env: cleanEnv({}) });
+      const keep = (answer, comment) => AS.keepAnswer({ pkgRoot: P, agentDir: a, skill: "alpha", answer, comment, env: cleanEnv({}) });
       yes = keep("Yes", "It worked.");
-      no1 = keep("No", "A193 it failed.");
-      no2 = keep("No", "A193 it failed.");
-      // history (the regression check, run because the log now holds a worked.md) and move (the session start)
-      regs = UP.regressions(P, a, { env: cleanEnv({}) });
-      mv = UP.runFeedback(P, a, ["move"], { env: cleanEnv({}) });
+      no = keep("No", "A193 it failed.");
     } catch (e) { err = e; }
-    const done = existsSync(join(a, "molagent", "feedback", "alpha", "done", `${id}.md`));
-    const worked = existsSync(join(a, "molagent", "feedback", "alpha", "worked.md"));
+    const sum = join(a, "molagent", "skill-logs", "alpha", "summary.md");
+    const lines = existsSync(sum) ? read(sum).trimEnd().split("\n").map(l => l.split(" | ").slice(1).join(" | ")) : [];
     const called = existsSync(calls) ? read(calls).trim() : "";
-    check("A193", "every call molagent itself makes to skill_feedback.py (the sweep at the session start, history, move, and worked, add and seen of the question after a skill's work) runs the shipped script, never the user's own version of skill-feedback (here one whose script lacks their options and logs each call): the problem the update fixed is closed, the answers are kept, the own version's script is never called", () => {
-      assert(!err, `session start: ${err?.stack}`);
-      assert(s0.kind === "first" && id && fixed.code === 0 && mine.code === 0, `setup: ${s0.kind} ${id} ${fixed.out}${fixed.err} ${mine.out}${mine.err}`);
+    check("A193", "molagent's own call to skill_feedback.py (the answer line of the question after a skill's work) runs the shipped script, never the user's own version of skill-feedback; the session start after an update calls none", () => {
+      assert(!err, `${err?.stack}`);
+      assert(s0.kind === "first" && mine.code === 0, `setup: ${s0.kind} ${mine.out}${mine.err}`);
       assert(own?.own === "based" && own.dir === join(a, "skills", "skill-feedback-local"), `the own version does not count: ${JSON.stringify(own)}`);
-      assert(!called, `the own version's script was called: ${called}`);
-      assert(up.kind === "update" && st.sweep?.state === "SWEPT" && st.sweep.due === false && st.sweep.closed === 1 && done,
-             `update ${up?.kind}: ${JSON.stringify(st?.sweep)} done=${done} ${up?.text}`);
-      assert((up.text ?? "").includes(id), `text: ${up.text}`);
-      assert(yes?.state === "WORKED" && worked && no1?.state === "LOGGED" && no2?.state === "SEEN" && no2.id === no1.id,
-             `answers: ${yes?.state} worked.md=${worked}, ${no1?.state} ${no1?.err}, ${no2?.state} ${no2?.err}`);
-      assert(Array.isArray(regs) && mv?.code === 0 && /STATE=NOTHING_TO_MOVE/.test(mv.out), `history ${JSON.stringify(regs)}; move ${mv?.code} ${mv?.out}${mv?.err}`);
-      return `own version in use (based); sweep SWEPT, ${id} closed; worked, add, seen, history and move all with the shipped script (move: nothing to move)`;
+      assert(up.kind === "update" && !called, `the own version's script was called: ${called}`);
+      assert(yes?.state === "LOGGED" && no?.state === "LOGGED" && lines.join(" / ") === "worked | It worked. | - / did not work | A193 it failed. | -",
+             `answers: ${yes?.state} ${yes?.err} ${no?.state}; ${lines.join(" / ")}`);
+      return "own version in use (based); the update's session start and both answers with the shipped script";
     });
   }
 }

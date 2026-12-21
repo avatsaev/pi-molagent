@@ -53,7 +53,7 @@ multiscale, and Cheminformatics and docking (off by default; no skills yet).
 
 | Field | Skills |
 |-------|--------|
-| Core (always) | `skill-standard` (make or change a skill, also from a chat), `skill-feedback` (your problem log), `rules-standard` (add, check or fix a rule), `tool-pack` (your own pack for a program molagent does not cover), `plot-standards` (figures) |
+| Core (always) | `skill-standard` (make or change a skill, also from a chat), `skill-feedback` (your log of how each skill worked), `rules-standard` (add, check or fix a rule), `tool-pack` (your own pack for a program molagent does not cover), `plot-standards` (figures) |
 | Building and analysing structures (always) | `structure-analyze`, `structure-convert`, `polymer-builder`, `wrap-unwrap`, `solvent-pack` |
 | Trajectory analysis (any engine) | `equilibration-check`, `traj-rg`, `traj-msd`, `traj-rdf` |
 | Molecular dynamics | `lammps` (the entry skill: which LAMMPS skill does what), `lammps-run`, `lammps-equilibrate`, `lammps-diagnose`, `lammps-restart`, `lammps-thermo`, `merge-data`, `extract-molecules` |
@@ -91,7 +91,7 @@ The command that asks (init) needs a dialog: pi's terminal or the MolAgent app.
 Settings live in `molagent.json` files. They layer, a higher one winning key by key: the package's defaults, then
 your file (`<agent folder>/molagent.json`, or the file `$MOLAGENT_CONFIG` names), then a project's file
 (`.pi/molagent.json` in the folder pi starts in). The agent folder is pi's: `$PI_CODING_AGENT_DIR`, else
-`~/.pi/agent`. `sharing`, `feedback` and `rules` are read from your file only. A `profile` saved by an earlier version, and `sharing.profile`, `sharing.skills` and `sharing.records`, are ignored. The model does not edit these
+`~/.pi/agent`. `feedback` and `rules` are read from your file only. A `profile`, `sharing` or `feedback.count_runs` saved by an earlier version is ignored. The model does not edit these
 files: it writes a value you confirmed through the tool `molagent_config_write`, which shows the change in molagent's
 own dialog first. Details: [`docs/CONFIG.md`](docs/CONFIG.md).
 
@@ -121,27 +121,21 @@ own dialog first. Details: [`docs/CONFIG.md`](docs/CONFIG.md).
 
 ---
 
-## After a skill's work: the question and the problem log
+## After a skill's work: the question and the log
 
 When a script of a skill reaches a result, pi asks "Did <skill> do what you needed?" (Yes, No, Skip, Stop asking),
-once per skill in a session. Yes keeps a line in the skill's `worked.md`; No opens a problem with your words, which
-the model completes with your next message; no answer in 5 minutes counts as Skip. Stop asking sets `feedback.ask`
-to `false` in your file.
+once per skill in a session. Yes and No each keep one line, with your comment, in the skill's `summary.md`; after No
+the model logs the problem with your next message; no answer in 5 minutes counts as Skip. Stop asking sets
+`feedback.ask` to `false` in your file.
 
-With no question, in pi's terminal and the MolAgent app, each run of a skill's script adds one line to the skill's `runs.md`: the time, the package version,
-shipped or your own version, ok or failed (the exit code, or the end state of the job it submitted), and the script's
-file name, never its arguments or paths. `skill-feedback history` counts the runs and the answers per skill and
-version. `feedback.count_runs` set to `false` in your file stops the count.
-
-Your problem log is `<agent folder>/molagent/feedback/<skill>/`, or the folder `$MOLAGENT_FEEDBACK_DIR` names. The
-skill `skill-feedback` keeps it: open problems in `open/`, closed ones in `done/`. At the first session after an
-update, molagent closes the problems the update fixed.
-
-The log also holds misses of the rules, under the name `rules`. A miss is something the model did or proposed that you
-had to correct. It is logged when you correct the model, or type an answer of your own to one of its questions. Its
-type is `wrong` or `unclear` (a rule line led there), `missing` (no text covers it) or `ignored` (the line is right and
-was not followed), with the line itself in the field `text`. The skill `rules-standard` fixes the rules from the log:
-it proposes one change per entry, shows before and after, and writes only after your yes.
+Whenever the work did not go as a skill's SKILL.md says, the model logs it at once with `skill-feedback` and goes on:
+a script failed or gave a wrong result, the SKILL.md was wrong or unclear, the plan had to change or a step had to be
+worked around, or you corrected the model. A problem tied to no skill goes under `rules`. The log is
+`<agent folder>/molagent/skill-logs/<skill>/`: `summary.md` holds one line per event (worked, did not work, problem,
+fix), and each problem or fix is one file in a folder per day, always with the same parts: what happened, where, what
+was done, what should change. A log holds only the skill's work, never the chat. Nothing is read to write a log, and
+a log is never changed afterwards: a fix made with `skill-standard` or `rules-standard` is logged as a file of its
+own that names the logs it fixes.
 
 ---
 
@@ -151,8 +145,7 @@ it proposes one change per entry, shows before and after, and writes only after 
 pi update --extensions
 ```
 
-The first session after an update says in one message what changed for you: the problems the update closed, config
-keys renamed in your file (with a backup), what is new in `CHANGELOG.md`, links in the agent folder to paths the
+The first session after an update says in one message what changed for you: config keys renamed in your file (with a backup), what is new in `CHANGELOG.md`, links in the agent folder to paths the
 package no longer has (moved to the backups), and your own versions whose shipped skill changed (with the switch
 command for each).
 

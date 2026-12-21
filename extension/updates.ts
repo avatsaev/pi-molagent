@@ -2,7 +2,7 @@
  * molagent — updates.ts
  *
  * The first session after a package update (lib/updates.mjs does the work): before the config is loaded, when
- * state.json names another package commit, the sweep of the problem log, the renamed config keys, what is new in
+ * state.json names another package commit, the renamed config keys, what is new in
  * CHANGELOG.md, own versions handled (lib/updates.mjs settle) and the user's versions of skills whose package version
  * changed, as one chat message (in RPC mode also as a notification: pi sends no session events before session_start
  * ends). Nothing here asks.

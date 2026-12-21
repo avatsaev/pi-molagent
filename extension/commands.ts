@@ -281,7 +281,6 @@ export function renderDoctorReport(
     lines.push("**Rules switched off (rules.off):** none");
   }
   lines.push(`**Question after a skill's work:** ${(cfg as any).feedback?.ask === false ? "off (feedback.ask is false; set it to true to be asked again)" : "on (feedback.ask)"}`);
-  lines.push(`**Run count of skills:** ${(cfg as any).feedback?.count_runs === false ? "off (feedback.count_runs is false; set it to true to count again)" : "on (feedback.count_runs): each run of a skill's script, ok or failed, in <log>/<skill>/runs.md"}`);
   // the last check of the programs where the jobs run (/molagent:init): used only on the cluster it was made on
   const lcheck = (probe as any).lastCheck;
   if (lcheck) {

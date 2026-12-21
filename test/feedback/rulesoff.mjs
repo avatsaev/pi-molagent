@@ -1,5 +1,5 @@
 // A rule of the package switched off by the user (rules.off; extension/context.ts rulesOff, the session start, the
-// doctor, molagent_config_write) and the threshold of a regression from run counts: A230 to A237. Run from
+// doctor, molagent_config_write): A231 to A237 (A230 retired with the run count). Run from
 // test/acceptance.mjs with its check and assert, and its extPackage and extSession. Every case works in folders of its
 // own under a temporary folder; nothing outside them is written.
 import { chmodSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -9,14 +9,13 @@ import { pathToFileURL } from "node:url";
 import { spawnSync } from "node:child_process";
 
 export async function run({ check, assert, PKG, MIRROR, renderDoctorReport, extPackage, extSession }) {
-  const SV = await import(pathToFileURL(join(PKG, "lib", "skills_view.mjs")).href);
   const INIT = await import(pathToFileURL(join(PKG, "lib", "init.mjs")).href);
   const CTX = await import(join(MIRROR, "context.mts"));
   const CFGM = await import(join(MIRROR, "config.mts"));
   const INITX = await import(join(MIRROR, "init.mts"));
   const T = mkdtempSync(join(tmpdir(), "molagent-rulesoff-"));
   const saved = {};
-  for (const k of ["MOLAGENT_FEEDBACK_DIR", "MOLAGENT_CONFIG", "MOLAGENT_SKILLS", "PI_CODING_AGENT_DIR"]) { saved[k] = process.env[k]; delete process.env[k]; }
+  for (const k of ["MOLAGENT_CONFIG", "MOLAGENT_SKILLS", "PI_CODING_AGENT_DIR"]) { saved[k] = process.env[k]; delete process.env[k]; }
   const sh = (cmd, args, opts = {}) => { const r = spawnSync(cmd, args, { encoding: "utf8", timeout: 120000, ...opts }); return { code: r.status, out: r.stdout ?? "", err: r.stderr ?? "" }; };
   const read = p => readFileSync(p, "utf8");
   const write = (p, t, mode) => { mkdirSync(join(p, ".."), { recursive: true }); writeFileSync(p, t); if (mode) chmodSync(p, mode); return p; };
@@ -24,40 +23,6 @@ export async function run({ check, assert, PKG, MIRROR, renderDoctorReport, extP
   const RULES = CTX.extractRules(PKG);
   const L = RULES.split("\n");
   const ruleLines = L.filter(l => l.startsWith("- "));
-
-  // ─── A230: a regression from run counts alone needs 2 failed runs, and no ok run and no Yes on the new version ──
-  {
-    const P = join(T, "pkg");
-    const git = (...a) => sh("git", ["-C", P, "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...a]);
-    cpSync(join(PKG, "lib"), join(P, "lib"), { recursive: true });
-    cpSync(SV.scanSkills(PKG).skills.find(s => s.name === "skill-feedback").dir, join(P, "packs", "core", "meta", "skill-feedback"), { recursive: true });
-    for (const n of ["alpha", "beta", "gamma"]) write(join(P, "packs", "a", "b", n, "SKILL.md"), `---\nname: ${n}\ndescription: A test skill. Use when testing.\n---\n`);
-    write(join(P, "package.json"), '{"name": "molagent", "version": "1.4.0", "type": "module"}\n');
-    write(join(P, ".gitignore"), "__pycache__\n");
-    git("init", "-q"); git("add", "-A"); git("commit", "-qm", "A");
-    const A = git("rev-parse", "--short", "HEAD").out.trim();
-    const a = ag("a230");
-    const fb = (...args) => sh("python3", [join(P, "packs", "core", "meta", "skill-feedback", "scripts", "skill_feedback.py"), ...args],
-                               { cwd: a, env: { ...process.env, PI_CODING_AGENT_DIR: a, MOLAGENT_PKG_ROOT: P } });
-    const ok = s => fb("run", s, "--script", "run.sh", "--exit", "0"), bad = s => fb("run", s, "--script", "run.sh", "--exit", "1");
-    for (const s of ["alpha", "beta", "gamma"]) ok(s);
-    write(join(P, "packs", "a", "b", "alpha", "scripts", "run.sh"), "#!/bin/bash\n", 0o755);
-    git("add", "-A"); git("commit", "-qm", "B");
-    const B = git("rev-parse", "--short", "HEAD").out.trim();
-    const regs = () => [...fb("history").out.matchAll(/^REGRESSION (\S+) WORKED=(\S+) FAILED=(\S+)$/gm)].map(m => `${m[1]} ${m[2]} ${m[3]}`);
-    bad("alpha"); bad("beta"); bad("gamma");
-    const one = regs();
-    bad("alpha"); bad("beta"); bad("gamma");
-    const two = regs();
-    ok("beta"); fb("worked", "gamma");
-    const after = regs();
-    check("A230", "REGRESSION from runs alone: one failed run on the new version is none, two are one; an ok run or a Yes on the new version takes it away", () => {
-      assert(!one.length, `one failed run: ${one}`);
-      assert(two.join() === `alpha 1.4.0+${A} 1.4.0+${B},beta 1.4.0+${A} 1.4.0+${B},gamma 1.4.0+${A} 1.4.0+${B}`, `two failed runs: ${two}`);
-      assert(after.join() === `alpha 1.4.0+${A} 1.4.0+${B}`, `after an ok run (beta) and a Yes (gamma): ${after}`);
-      return `1 failed: none; 2 failed: 3; then an ok run and a Yes: only alpha`;
-    });
-  }
 
   // ─── A231 to A233: rulesOff on the package's AGENTS.md ─────────────────────────
   const target = ruleLines.find(l => l.startsWith("- Ask the user which filesystem"));

@@ -1,5 +1,27 @@
 # Changelog
 
+## [4.1.0] - 2026-12-20
+
+### Changed
+
+- **skill-feedback is a small log.** Whenever the work did not go as a skill's SKILL.md says (a script failed or gave a
+  wrong result, the SKILL.md was wrong or unclear, the plan had to change or a step had to be worked around, or you
+  corrected the model), the model writes one log file at once and goes on; it reads nothing to write it. The log is
+  `<agent folder>/molagent/skill-logs/<skill>/`: `summary.md`, one line per event (worked, did not work, problem,
+  fix), and one file per problem or fix in a folder per day, each with the same parts: what happened, where, what was
+  done, what should change. A problem tied to no skill goes under `rules`. A log holds only the skill's work, never
+  the chat, and is never changed afterwards: a fix is logged as a file of its own that names the logs it fixes.
+- **The question after a skill's work** keeps Yes and No as lines of the skill's `summary.md`, with your comment;
+  after No the model logs the problem with your next message.
+
+### Removed
+
+- **The old problem log's machinery**: open and closed problems, duplicate search, ideas, the closing of problems
+  after an update, export and import, the log check, the log's move and its locks, `$MOLAGENT_FEEDBACK_DIR`,
+  `FIXES.md`, the run count of skills (`runs.md`) and the warning on a skill that worked before an update and fails
+  after it. Your old log stays where it was, in `<agent folder>/molagent/feedback`, untouched; nothing reads it any
+  more. The keys `feedback.count_runs` and `sharing` are ignored without a warning; you can delete them.
+
 ## [4.0.0] - 2026-12-15
 
 ### Removed

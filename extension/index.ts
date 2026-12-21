@@ -65,8 +65,7 @@ function skillFailureNote(event: any, cmd: string, output: string, names: readon
     content: [...(event.content ?? []), {
       type: "text" as const,
       text: `[molagent] a script of ${skill} failed. If the skill is at fault (not a NEED, ` +
-        `not a wrong input), log it now: python3 $MOLAGENT_SKILLS/skill-feedback/` +
-        `scripts/skill_feedback.py summary ${skill}, then seen or add (skill-feedback).`,
+        `not a wrong input), log it now with skill-feedback, then go on.`,
     }],
   };
 }

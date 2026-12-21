@@ -18,8 +18,7 @@
 - A tool is missing or a module fails to load -> report the exact error and ASK. Do not work around it.
 - CONFIG BEATS THE FILESYSTEM: a program, container or folder found on disk is used only once its molagent.json key holds it. Key unset but found: show the user the path and where it was found, save it with molagent_config_write after their yes, then carry on; never use a found path without that step.
 - NEVER PRODUCE A SKILL'S OUTPUT YOURSELF. If a skill is not ready, you may not hand-write what it would have produced — no force fields, atom types, charges, geometries or data files from memory, however well you know the molecule. Recall is not a substitute for a tool, and a plausible file is worse than no file. A hedged version is no compromise: the caveat does not survive into the next turn.
-- Log a failing skill script, a wrong or unclear SKILL.md, or a workaround at once with skill-feedback.
-- When the user corrects what you did or proposed, or types an answer of their own because your options did not fit, log it at once with skill-feedback, with the text that led you there, then go on.
+- A skill's SKILL.md and scripts hold the whole plan. Whenever the work did not go as written, log it at once with skill-feedback and go on: a script failed or gave a wrong result; the SKILL.md was wrong, unclear or missing something; you had to change the plan, add a step or work around something, even if you solved it yourself; the user corrected what you did or proposed. A problem tied to no skill goes under rules.
 - Create or change a skill only through skill-standard.
 - Add or change a rule only through rules-standard.
 - Skills are building blocks: a step a skill already does is done by calling that skill's script (the Reuse table of skill-standard). Before writing or changing a skill, look for skills that do its steps and call them.
