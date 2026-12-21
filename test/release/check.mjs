@@ -36,7 +36,7 @@ export async function run({ check, assert, PKG, MIRROR, loadConfig }) {
     const a1 = ag("earlier-config"); put(join(a1, "molagent.json"), '{"cluster": {"name": "x"}}\n');
     const a2 = ag("earlier-log"); record(join(a2, "skill-feedback"), "alpha", "20260101-user1-0a0a");
     const a3 = ag("earlier-link"); mkdirSync(join(a3, "skills"), { recursive: true });
-    symlinkSync(join(PKG, "packs", "core", "meta", "skill-feedback"), join(a3, "skills", "skill-feedback"));
+    symlinkSync(join(PKG, "packs", "molagent", "skills", "skill-feedback"), join(a3, "skills", "skill-feedback"));
     const a0 = ag("new-folder");
     const s = Object.fromEntries([["config", a1], ["log", a2], ["link", a3], ["new", a0]].map(([k, a]) => [k, UP.atSessionStart({ pkgRoot: PKG, agentDir: a, env: cleanEnv() })]));
     const again = UP.atSessionStart({ pkgRoot: PKG, agentDir: a1, env: cleanEnv() });
@@ -121,7 +121,7 @@ export async function run({ check, assert, PKG, MIRROR, loadConfig }) {
       const sub = put(join(d, "bin", "submit"), '#!/bin/bash\necho "Submitted batch job 4242"\n');
       spawnSync("chmod", ["755", sub]);
       const cfg = cfgOf(tag, { ...slurm, submitter: sub });
-      const r = py([join(PKG, "packs", "force-fields", "opls", "dft-charges-v2", "scripts", "dft_charges.py"), "job", join(d, "methanol.com")], { MOLAGENT_EFFECTIVE_CONFIG: cfg });
+      const r = py([join(PKG, "packs", "molecular-dynamics", "force-fields", "dft-charges-v2", "scripts", "dft_charges.py"), "job", join(d, "methanol.com")], { MOLAGENT_EFFECTIVE_CONFIG: cfg });
       return r.status === 0 ? timeLine(read(join(d, "run_g16.slurm"))) : `exit ${r.status}: ${(r.stdout + r.stderr).trim().split("\n").pop()}`;
     };
     const scan = (tag, slurm) => {
@@ -130,7 +130,7 @@ export async function run({ check, assert, PKG, MIRROR, loadConfig }) {
       put(join(d, "gaussian_template.gjf"), "%chk=x.chk\n%nprocshared=4\n%mem=4GB\n#p opt=modredundant b3lyp/6-31g(d)\n\ndme\n\n0 1\n");
       put(join(d, "results_pipeline", "00_topology", "dihedrals_proposed.json"), JSON.stringify({ proposed_dihedrals: [[1, 2, 5, 6]], approved_dihedrals_for_scan: [[1, 2, 5, 6]] }));
       const cfg = put(join(d, "config.json"), JSON.stringify({ runner: { mode: "dry-run", slurm: { default_partition: "p", ...slurm } }, cluster: {}, binaries: {} }));
-      const r = py([join(PKG, "packs", "force-fields", "opls", "dihedral-fit-pipeline", "scripts", "00b_gaussian_setup.py"), "--mol-dir", d, "--mem", "4GB", "--nprocshared", "2", "--no-interactive"],
+      const r = py([join(PKG, "packs", "molecular-dynamics", "force-fields", "dihedral-fit-pipeline", "scripts", "00b_gaussian_setup.py"), "--mol-dir", d, "--mem", "4GB", "--nprocshared", "2", "--no-interactive"],
                    { MOLAGENT_EFFECTIVE_CONFIG: cfg, DIHFIT_ALLOW_AUTOPILOT: "yes-i-explicitly-authorized" });
       const f = join(d, "results_pipeline", "00_gaussian", "1-2-5-6", "submit.slurm");
       return r.status === 0 && existsSync(f) ? timeLine(read(f)) : `exit ${r.status}: ${(r.stdout + r.stderr).trim().split("\n").pop()}`;
@@ -179,11 +179,11 @@ export async function run({ check, assert, PKG, MIRROR, loadConfig }) {
     const text = read(join(PKG, "AGENTS.md"));
     const files = text.slice(text.indexOf("## Files"), text.indexOf("\n## ", text.indexOf("## Files") + 3));
     const rc = spawnSync("python3", ["-B", join(PKG, "lib", "rules_check.py"), join(PKG, "AGENTS.md")], { encoding: "utf8", timeout: 60000 });
-    check("A248", "AGENTS.md, Files: one rule on loose files (a run's own logs in its step folder; checks, tests and side analyses only in test_folder/, deleted once answered and the user agrees); the nesting rules as they were; rules_check PASS", () => {
-      const line = "- No loose files: a run's own logs stay in its step folder; checks, tests and side analyses go only in the task's test_folder/, deleted once their question is answered and the user agrees, the answer kept as one README.md line if it still matters.";
+    check("A248", "AGENTS.md, Files: one rule on loose files (a run's logs in its step folder; checks and side analyses only in test_folder/, deleted once answered and the user agrees); the nesting rules; rules_check PASS", () => {
+      const line = "- No loose files: a run's logs stay in its step folder; checks and side analyses go in the task's test_folder/ and are deleted once answered and the user agrees, the answer kept as one README.md line if it still matters.";
       assert(files.split("\n").filter(l => l === line).length === 1, "the rule is not there once");
       assert(!/Checks and tests go only in one test_folder/.test(text) && files.split("\n").filter(l => /^- No loose files/.test(l)).length === 1, "an old rule is still there");
-      assert(files.includes("- Layout project → task → item → step") && files.includes("- Every output directory goes INSIDE the folder its input came from"), "a nesting rule changed");
+      assert(files.includes("- Layout project, task, item, step, with one layout and naming for siblings") && files.includes("- An output folder goes inside the folder its input came from"), "a nesting rule changed");
       assert(rc.status === 0 && /VERDICT=PASS/.test(rc.stdout), `rules_check: ${rc.status} ${rc.stdout.slice(-300)}${rc.stderr}`);
       return "one rule, the nesting rules kept, rules_check PASS";
     });
@@ -193,14 +193,13 @@ export async function run({ check, assert, PKG, MIRROR, loadConfig }) {
   {
     const text = read(join(PKG, "AGENTS.md"));
     const part = h => text.slice(text.indexOf(`## ${h}`), text.indexOf("\n## ", text.indexOf(`## ${h}`) + 3)).split("\n");
-    check("A264", "AGENTS.md: Machine holds the line to check the node's load and free memory before python on data or a compute program, Jobs the line to run SITE's allocation and limits commands before the first submission of a chat; no line names a guard", () => {
-      const machine = "- Before python on data or a compute program here, check the node's load and free memory (`uptime`, `free -m`); when it is busy, or the work is long, multi-core or memory-heavy, submit a job instead.";
-      const jobs = "- Before the first submission of a chat, run the allocation and limits commands SITE names (cluster.preflight, with {account} and {user} filled in), when it names any; when they show the account or the partition short or full, tell the user the numbers and ask before submitting.";
-      assert(part("Machine").filter(l => l === machine).length === 1, "Machine: the login-node line is not there once");
-      assert(part("Jobs").filter(l => l === jobs).length === 1, "Jobs: the allocation line is not there once");
+    check("A264", "AGENTS.md: The machine holds the one login-node rule (one command at a time, in the foreground, within SITE's time; everything else to a job); the check of the allocation before a submission is no rule of the package's; no line names a guard", () => {
+      const rule = part("The machine").filter(l => l.startsWith("- On the login node, run one command at a time, in the foreground, that finishes within the time SITE gives for the login node"));
+      assert(rule.length === 1 && rule[0].includes("Everything else goes to a job, also many small runs"), "The machine: the login-node rule is not there once");
+      assert(!/allocation and limits commands|uptime|free -m/.test(text), "a rule of the allocation check or the node's load is still in the package's file");
       const named = text.split("\n").filter(l => /\bguards?\b|\bG[1-9][a-z]?\b|budget/i.test(l));
       assert(!named.length, `a line names a guard: ${named.join(" | ")}`);
-      return "both lines there once; no line names a guard, G1 to G9 or a budget";
+      return "the login-node rule once; no allocation check; no line names a guard, G1 to G9 or a budget";
     });
   }
 
@@ -239,9 +238,9 @@ export async function run({ check, assert, PKG, MIRROR, loadConfig }) {
     });
   }
 
-  // ─── A250: the context's line for a program behind another ───
+  // ─── A250: the NOT ready line of a pack's list, for a program behind another ───
   {
-    const { buildContextBlock } = await mir("context.mts");
+    const { missingOf } = await mir("context.mts");
     const { probeEnvironment } = await mir("env-check.mts");
     const { DEFAULTS } = await mir("config.mts");
     const pr = await probeEnvironment(DEFAULTS, PKG);
@@ -250,11 +249,10 @@ export async function run({ check, assert, PKG, MIRROR, loadConfig }) {
               { id: "xtune", name: "xtune", state: "broken", note: "its route needs gaussian (missing)", via: ["gaussian"], fix: { config: "binaries.xtune", guide: "tools/xtune.md" } },
               { id: "gaussian", name: "Gaussian", state: "missing", note: "nothing set", fix: { config: "binaries.gaussian", guide: "tools/gaussian.md" } }],
       skills: [{ skill: "xtune", status: "blocked", missing: ["xtune", "gaussian"], resolved: [], field: "quantum-chemistry", pack: "tuned-omega", requires: ["xtune"], optional: [] }, ...pr.skills] };
-    const text = buildContextBlock(DEFAULTS, probe, PKG, null);
-    const line = text.split("\n").find(l => /^\s+xtune: /.test(l)) ?? "";
-    check("A250", "the context's NOT ready line names the real missing cause: a program that is set but goes through a missing one is named as set, with what its route needs", () => {
-      assert(line.trim() === "xtune: missing gaussian (binaries.gaussian); xtune (binaries.xtune) is set, but its route needs gaussian (binaries.gaussian)", `line: ${line}`);
-      return line.trim();
+    const line = missingOf(probe)(probe.skills[0]);
+    check("A250", "the NOT ready line of a pack's list names the real missing cause: a program that is set but goes through a missing one is named as set, with what its route needs", () => {
+      assert(line === "missing gaussian (binaries.gaussian); xtune (binaries.xtune) is set, but its route needs gaussian (binaries.gaussian)", `line: ${line}`);
+      return line;
     });
   }
 
@@ -335,12 +333,12 @@ export async function run({ check, assert, PKG, MIRROR, loadConfig }) {
     const { packageWrite } = await mir("guards.mts");
     const agent = join(T, "agent");
     const pkg = join(agent, "git", "github.com", "x", "pi-molagent");   // where pi installs a git package
-    mkdirSync(join(pkg, "packs", "core", "meta", "skill-feedback"), { recursive: true });
+    mkdirSync(join(pkg, "packs", "molagent", "skills", "skill-feedback"), { recursive: true });
     mkdirSync(join(agent, "skills"), { recursive: true });
-    put(join(pkg, "packs", "core", "meta", "skill-feedback", "SKILL.md"), "---\nname: skill-feedback\n---\n");
+    put(join(pkg, "packs", "molagent", "skills", "skill-feedback", "SKILL.md"), "---\nname: skill-feedback\n---\n");
     const viewDir = join(agent, "molagent", "active-skills");
     mkdirSync(viewDir, { recursive: true });
-    symlinkSync(join(pkg, "packs", "core", "meta", "skill-feedback"), join(viewDir, "skill-feedback"));
+    symlinkSync(join(pkg, "packs", "molagent", "skills", "skill-feedback"), join(viewDir, "skill-feedback"));
 
     const cases = [
       ["G6", { toolName: "edit", input: { path: join(pkg, "packs/molagent/skills/skill-feedback/SKILL.md") } }],
@@ -355,7 +353,7 @@ export async function run({ check, assert, PKG, MIRROR, loadConfig }) {
     // Package outside agent folder - G6 off
     const devPkg = join(T, "dev-pkg");
     const devAgent = join(T, "dev-agent");
-    mkdirSync(join(devPkg, "packs", "core", "meta", "skill-feedback"), { recursive: true });
+    mkdirSync(join(devPkg, "packs", "molagent", "skills", "skill-feedback"), { recursive: true });
     mkdirSync(devAgent, { recursive: true });
     const offCases = [
       ["-", { toolName: "edit", input: { path: join(devPkg, "packs/molagent/skills/skill-feedback/SKILL.md") } }],
@@ -608,21 +606,22 @@ export async function run({ check, assert, PKG, MIRROR, loadConfig }) {
         if (at < 0 || at > 2) miss.push(`${query}: ${got.slice(0, 4).join(", ")}`);
       }
       assert(!miss.length, `not among the first 3: ${miss.join(" | ")}`);
-      const g = SM.search(idx, { program: "gaussian" }), ff = SM.search(idx, { field: "force-fields" }), none = SM.search(idx, {}), tdd = SM.search(idx, { query: "td-dft", program: "Gaussian" });
-      assert(g.total === 18 && g.results.length === 10 && g.results.every(e => e.pack === "gaussian") && ff.total === 3 && none.total === 0 && none.programs.length === 7,
-             `program ${g.total}/${g.results.length}, field ${ff.total}, nothing asked ${none.total}, programs ${none.programs.length}`);
+      const g = SM.search(idx, { program: "gaussian" }), md = SM.search(idx, { field: "molecular-dynamics" }), none = SM.search(idx, {}), tdd = SM.search(idx, { query: "td-dft", program: "Gaussian" });
+      const nMd = scan.filter(s => s.field === "molecular-dynamics").length, nPacks = new Set(scan.map(s => `${s.field}/${s.pack}`)).size;
+      assert(g.total === gaussian.length && g.results.length === 10 && g.results.every(e => e.pack === "gaussian") && md.total === nMd && none.total === 0 && none.programs.length === nPacks,
+             `program ${g.total}/${g.results.length}, field ${md.total} of ${nMd}, nothing asked ${none.total}, programs ${none.programs.length} of ${nPacks}`);
       assert(tdd.results[0]?.name.startsWith("gaussian-tddft"), `td-dft: ${tdd.results.map(e => e.name)}`);
-      const printed = SM.search(idx, { program: "quantum-chemistry / gaussian (18)" });
-      assert(printed.total === 18 && printed.results.every(e => e.pack === "gaussian") && SM.search(idx, { program: "force-fields / gaussian" }).total === 0,
+      const printed = SM.search(idx, { program: `quantum-chemistry / gaussian (${gaussian.length})` });
+      assert(printed.total === gaussian.length && printed.results.every(e => e.pack === "gaussian") && SM.search(idx, { program: "molecular-dynamics / gaussian" }).total === 0,
              `a program as the map prints it: ${printed.total}`);
       const out = SM.renderSearch(g, { program: "gaussian" }, 32);
-      assert(/^18 skills fit program gaussian; the first 10:\n- gaussian — /.test(out) && out.includes(`ready · quantum-chemistry / gaussian · ${view}/gaussian/SKILL.md`), out.slice(0, 300));
+      assert(out.startsWith(`${gaussian.length} skills fit program gaussian; the first 10:\n- ${g.results[0].name} — `) && out.includes(`ready · quantum-chemistry / gaussian · ${view}/${g.results[0].name}/SKILL.md`), out.slice(0, 300));
       const big = SM.buildIndex(many);
       const t0 = process.hrtime.bigint();
       for (const [query] of want) SM.search(big, { query });
       const ms = Number(process.hrtime.bigint() - t0) / 1e6 / want.length;
       assert(ms < 50, `a search of 1,000 skills took ${ms.toFixed(1)} ms`);
-      return `ranks ${ranks.join(",")}; gaussian 18 (10 returned), force-fields 3; 1,000 skills: ${ms.toFixed(2)} ms a search`;
+      return `ranks ${ranks.join(",")}; gaussian ${g.total} (10 returned), molecular-dynamics ${md.total}; 1,000 skills: ${ms.toFixed(2)} ms a search`;
     });
   }
 
@@ -699,18 +698,18 @@ export async function run({ check, assert, PKG, MIRROR, loadConfig }) {
     for (const [k, v] of Object.entries(saved)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
     const lines = got.section?.split("\n") ?? [];
 
-    check("A265", "AGENTS.md holds the log rule of 4.1.0 and the line of 3.1.0 on one skill, one job word for word, once each, in their places (the log rule after the line on a skill's output; one skill, one job after the line on building blocks); a chat's context holds each once", () => {
-      const L1 = "- A skill's SKILL.md and scripts hold the whole plan. Whenever the work did not go as written, log it at once with skill-feedback and go on: a script failed or gave a wrong result; the SKILL.md was wrong, unclear or missing something; you had to change the plan, add a step or work around something, even if you solved it yourself; the user corrected what you did or proposed. A problem tied to no skill goes under rules.";
-      const L2 = "- One skill, one job: a job of its own (watching jobs, a check, a conversion) is its own small skill that other skills call; a step joins an existing skill only when it is part of that skill's job.";
+    check("A265", "AGENTS.md holds the log rule word for word, once, right after the line on using a skill; the skill-writing rules (building blocks, one skill one job) are skill-standard's (references/standard.md, Reuse), not the main AGENTS.md's; a chat's context holds the log rule once", () => {
+      const L1 = "- A skill's SKILL.md and scripts hold the whole plan. Whenever the work did not go as written, log it at once and go on: a script failed or gave a wrong result; the SKILL.md was wrong, unclear or missing something; you had to change the plan, add a step or work around something, even if you solved it yourself; the user corrected what you did or proposed. A problem tied to no skill goes under rules.";
       const text = read(join(PKG, "AGENTS.md")).split("\n");
-      for (const [l, before] of [[L1, "- NEVER PRODUCE A SKILL'S OUTPUT YOURSELF."], [L2, "- Skills are building blocks:"]]) {
-        const at = text.indexOf(l);
-        assert(text.filter(x => x === l).length === 1, `not there once: ${l.slice(0, 60)}`);
-        assert(text[at - 1]?.startsWith(before), `${l.slice(0, 40)}: the line before is ${text[at - 1]}`);
-      }
+      const at = text.indexOf(L1);
+      assert(text.filter(x => x === L1).length === 1, `not there once: ${L1.slice(0, 60)}`);
+      assert(text[at - 1]?.startsWith("- Use a skill by running its scripts"), `the line before is ${text[at - 1]}`);
+      assert(!text.some(l => /building blocks|One skill, one job/.test(l)), "a skill-writing rule is still in the main AGENTS.md");
+      const std = read(join(PKG, "packs", "molagent", "skills", "skill-standard", "references", "standard.md"));
+      assert(/^A skill is a building block\./m.test(std) && /^3\. A step that is a job of its own becomes its own skill/m.test(std), "skill-standard's Reuse lacks building blocks or one job");
       assert(!err, `the extension failed: ${err?.stack ?? err}`);
-      assert(lines.filter(l => l === L1).length === 1 && lines.filter(l => l === L2).length === 1, "a chat's context does not hold both lines once");
-      return `both lines once, in their places; the context holds both (${got.section.length} characters)`;
+      assert(lines.filter(l => l === L1).length === 1, "a chat's context does not hold the log rule once");
+      return `the log rule once, in its place; building blocks and one job in skill-standard; the context holds the log rule (${got.section.length} characters)`;
     });
 
     check("A266", "a skill of the user's in no pack (<agent>/skills/<name>, no pack.json names it) is in the skill list with field and pack null and linked at $MOLAGENT_SKILLS/<name>; a skill of another package is not linked; a folder named rules is left out with its line, shown once at the session start", () => {
@@ -727,17 +726,17 @@ export async function run({ check, assert, PKG, MIRROR, loadConfig }) {
       return `$MOLAGENT_SKILLS/zz-loose -> ${join("<agent>", "skills", "zz-loose")}; zz-other and rules not linked; ${RULES_LINE.slice(RULES_MD.length + 2)}`;
     });
 
-    check("A267", "the map of a chat names a skill in no pack once, under \"in no pack\", at the view's place, also when the user's file holds a saved profile; a skill of another package there with its own place", () => {
+    check("A267", "the start of a chat names a skill in no pack once, in the list of skills in no pack, at the view's place, also when the user's file holds a saved profile; a skill of another package there with its own place", () => {
       assert(!err, `the extension failed: ${err?.stack ?? err}`);
-      const at = lines.findIndex(l => /^in no pack \(\d+\)/.test(l));
-      assert(at >= 0, `no group "in no pack": ${got.section.slice(got.section.indexOf("SKILLS"), got.section.indexOf("SKILLS") + 600)}`);
+      const at = lines.findIndex(l => l.startsWith("Skills in no pack, the user's own and other add-ons' ("));
+      assert(at >= 0, `no list of skills in no pack: ${got.section.slice(got.section.indexOf("## Fields"), got.section.indexOf("## Going down"))}`);
       const grp = [];
-      for (let i = at + 1; i < lines.length && /^\s/.test(lines[i]); i++) grp.push(lines[i]);
-      assert(lines.filter(l => /^\s+zz-loose\b/.test(l)).length === 1 && grp.includes("  zz-loose — The skill zz-loose. Use when testing"), `zz-loose: ${grp.join(" | ")}`);
-      assert(grp.includes(`  zz-other — A skill of another package. Use when testing — ${join(OTHER, "SKILL.md")}`), `zz-other: ${grp.join(" | ")}`);
-      assert(got.section.includes(`A skill named below is ${got.view}/<name>/SKILL.md unless another place is given.`), "the view's place is not named");
-      assert(!/work\s+profile/.test(got.section) && lines.some(l => /^\s+lammps-run\b/.test(l)), "the saved profile left a field out of the map");
-      return `${lines[at]}: ${grp.map(l => l.trim().split(" — ")[0]).join(", ")}`;
+      for (let i = at + 1; i < lines.length && lines[i].startsWith("- "); i++) grp.push(lines[i]);
+      assert(lines.filter(l => /^- zz-loose\b/.test(l)).length === 1 && grp.includes("- zz-loose: The skill zz-loose. Use when testing"), `zz-loose: ${grp.join(" | ")}`);
+      assert(grp.includes(`- zz-other: A skill of another package. Use when testing — ${join(OTHER, "SKILL.md")}`), `zz-other: ${grp.join(" | ")}`);
+      assert(lines[at].includes(`each is ${got.view}/<name>/SKILL.md unless another place is given`), `the view's place is not named: ${lines[at]}`);
+      assert(!/work\s+profile/.test(got.section) && /^  - lammps: /m.test(got.section), "the saved profile left a pack out");
+      return `${grp.length} skills in no pack: ${grp.map(l => l.slice(2).split(":")[0]).join(", ")}`;
     });
 
     // the log of a skill in no pack, as the AI types the command, through a view of the package and the agent folder
@@ -827,7 +826,7 @@ export async function run({ check, assert, PKG, MIRROR, loadConfig }) {
         assert(!/^- quantum-chemistry/m.test(got[k]) && !/^  - gaussian\b/m.test(got[k]) && names(got[k], gaussian).length === 0 && /^  - lammps: /m.test(got[k]),
                `${k}: ${fields(got[k])}`);
       }
-      assert(got.oldKey === got.noQc, "the retired skill_map.on false changed the block");
+      assert(got.oldKey.split("rd-oldkey").join("rd-X") === got.noQc.split("rd-noqc").join("rd-X"), "the retired skill_map.on false changed the block");
       return `pi's list ${got.counts[0]} -> ${got.counts[1]} skills; every skill on: quantum-chemistry and gaussian named; the pack off: neither, no Gaussian skill`;
     });
   }

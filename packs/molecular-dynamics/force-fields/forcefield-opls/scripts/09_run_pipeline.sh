@@ -50,7 +50,7 @@ set -e
 # "script.sh: line 12: MOLAGENT_PKG_ROOT: MOLAGENT_PKG_ROOT not set - ...".
 if [ -z "${MOLAGENT_PKG_ROOT:-}" ] || [ -z "${MOLAGENT_EFFECTIVE_CONFIG:-}" ]; then
     {
-        echo "ERROR: this script reads its paths and scheduler settings from molagent.json,"
+        echo "ERROR: this script reads its paths and scheduler settings from molagent.json and site.json,"
         echo "       and needs the molagent extension to tell it where that is."
         echo ""
         [ -z "${MOLAGENT_PKG_ROOT:-}" ]         && echo "       MOLAGENT_PKG_ROOT        is not set"
@@ -76,7 +76,7 @@ FORCE_FRAGMENT=0
 
 while [ $# -gt 0 ]; do
     case "$1" in
-        --partition) echo "NOTE: --partition is ignored; partition/account/qos come from molagent.json (runner.slurm)." >&2; shift 2;;
+        --partition) echo "NOTE: --partition is ignored; partition/account/qos come from site.json (runner.slurm)." >&2; shift 2;;
         --resname-prefix) RESPREFIX=$2; shift 2;;
         --no-polymer-auto) NO_POLYMER_AUTO=1; shift;;
         --n-monomers) N_MONOMERS=$2; shift 2;;
@@ -211,7 +211,7 @@ print("CFG_APPTAINER="   + q(b.get("apptainer", "")))
 PY
 )"
         if [ -z "$SLURM_PARTITION" ]; then
-            echo "ERROR: runner.slurm.default_partition not set in molagent.json." >&2
+            echo "ERROR: runner.slurm.default_partition not set in site.json." >&2
             echo "       Set it (+ account/qos if your site needs them), run /molagent:doctor." >&2
             exit 2
         fi

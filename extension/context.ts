@@ -11,7 +11,7 @@
  * invokes. It then filled the gaps from its own training.
  *
  * Contract:
- *   R2.1  no site fact appears here unless it came from molagent.json
+ *   R2.1  no site fact appears here unless it came from the user's files (site.json, molagent.json for the programs)
  *   R2.2  an unset key renders as "NOT CONFIGURED", never omitted —
  *         silence is what invites invention
  *   R2.3  regenerated per session, never cached to disk
@@ -119,7 +119,7 @@ export interface ConfigSources { files: Source[]; sources: Record<string, Source
 function markOf(path: string, userCfg: Record<string, any>, src: ConfigSources | null): string {
   if (src) {
     const s = src.sources[path];
-    return !s || s.layer === "package" || s.layer === "site" ? "*" : s.layer === "project" ? "^" : "";
+    return !s || s.layer === "package" ? "*" : s.layer === "project" ? "^" : "";
   }
   return isSet(userCfg, path) ? "" : "*";
 }
@@ -157,7 +157,7 @@ function siteBlock(cfg: MolagentConfig, userCfg: Record<string, any>, src: Confi
   const v = (p: string, m: unknown) => val(m, markOf(p, userCfg, src));
 
   const out = [
-    "SITE — from molagent.json. Never infer, substitute or invent any of these.",
+    "SITE — from site.json",
     `  cluster ${v("cluster.name", cluster.name)}   scheduler ${v("cluster.scheduler", cluster.scheduler)}   runner.mode ${v("runner.mode", mode)}`,
   ];
 
@@ -230,7 +230,7 @@ export function entriesOfProbe(probe: EnvironmentProbe | null, view: string | nu
  */
 function pythonLine(probe: EnvironmentProbe | null): string[] {
   if (!probe) return [];
-  const tool = new Map(probe.tools.map(t => [t.id, t] as [string, any]));
+  const tool = new Map((probe.tools ?? []).map(t => [t.id, t] as [string, any]));
   const py = tool.get("python");
   const from = py?.source === "PI_STUDIO_PYTHON" ? "the Pi-Studio daemon's managed Python" : py?.source;
   const lacking = ["numpy", "pandas", "matplotlib"].filter(id => tool.get(id)?.state !== "found");

@@ -30,7 +30,7 @@ def render_slurm(
     """
     Render a Jinja-lite .slurm.tmpl file by filling in {{ key }} placeholders.
 
-    The default values come from molagent.json (runner.slurm, cluster, binaries).
+    The default values come from site.json (runner.slurm, cluster) and molagent.json (binaries).
     Caller-supplied overrides take precedence.
 
     Supported placeholders
@@ -129,7 +129,7 @@ def submit_slurm(
 
 def preflight(account: str | None = None) -> None:
     """
-    Run the allocation and limits commands of cluster.preflight in molagent.json
+    Run the allocation and limits commands of cluster.preflight in site.json
     (allocation_cmd, limits_cmd; {account} and {user} filled in) and print what
     they answer. Prints nothing when the config names none; a command that needs
     {account} is skipped without one.

@@ -50,7 +50,11 @@ cpSync(join(PKG, "node_modules"), join(MIRROR, "node_modules"), { recursive: tru
 
 const { loadConfig, isConfigured } = await import(join(MIRROR, "config.mts"));
 const { probeEnvironment }         = await import(join(MIRROR, "env-check.mts"));
-const { buildContextBlock, LINE_BUDGET } = await import(join(MIRROR, "context.mts"));
+const { buildContextBlock, LINE_BUDGET, entriesOfProbe, missingOf } = await import(join(MIRROR, "context.mts"));
+const LY = await import(pathToFileURL(join(PKG, "lib", "layers.mjs")).href);
+// the list of a pack's skills that are on, as reading its README.md brings it, for a probe of every skill
+const packList = (probe, field, pack) => LY.packSkillsText({ kind: "package", field, pack },
+  { pkgRoot: PKG, agentDir: null, entries: entriesOfProbe(probe, VIEW), view: VIEW, missing: missingOf(probe) });
 const { renderDoctorReport, runSmokeTest } = await import(join(MIRROR, "commands.mts"));
 
 // ─── harness ─────────────────────────────────────────────────────────────────
@@ -1854,7 +1858,7 @@ const initVia = (args, answers, probe, file) => async (c, x) => {
     return "the note names s-mine";
   });
 
-  check("A57", "the doctor and the context block have no profile: no section, no \"outside your profile\", no pointer to the old command", () => {
+  check("A57", "the doctor and the context block have no profile: no section, no \"outside your profile\", no pointer to the old command; each skill that waits is named in its pack's list", () => {
     assert(!err, `the extension failed: ${err?.message}`);
     const waiting = probeA57.skills.filter(s => s.status !== "ready");
     assert(waiting.length > 0, "no skill waits for a program here, so the doctor's list is not tested");
@@ -1864,8 +1868,8 @@ const initVia = (args, answers, probe, file) => async (c, x) => {
     const block = String(buildContextBlock({}, probeA57, PKG, null, {}, undefined, VIEW));
     const n = block.split("\n").length;
     assert(!/work\s+profile|outside the user's|onboarding/i.test(block) && n <= LINE_BUDGET, `context: ${n} lines`);
-    assert(waiting.every(s => block.includes(s.skill)), "the context block does not name a skill that waits");
-    return `doctor: ${waiting.length} skills waiting, each named plainly; context ${n}/${LINE_BUDGET} lines, no profile text`;
+    assert(waiting.every(s => s.pack && new RegExp(`^- ${s.skill}(:| \\[NOT ready\\])`, "m").test(packList(probeA57, s.field, s.pack))), "a pack's list does not name a skill that waits");
+    return `doctor: ${waiting.length} skills waiting, each named plainly and in its pack's list; context ${n}/${LINE_BUDGET} lines, no profile text`;
   });
 
   check("A58", "/molagent:init --global over a file with a saved profile keeps it and every other key, adds what it measured, backs the file up and reloads", () => {
@@ -2076,12 +2080,15 @@ const initVia = (args, answers, probe, file) => async (c, x) => {
     return `${list.length} variables; probe.py reads the file and records each`;
   });
 
-  check("A69", "AGENTS.md names --wrap only to forbid it", () => {
-    const agents = readFileSync(join(PKG, "AGENTS.md"), "utf8");
-    const wrapRule = agents.split("\n").filter(l => /--wrap/.test(l));
+  check("A69", "the README of core/jobs names --wrap only to forbid it, and no other rule file names it", () => {
+    const jobs = readFileSync(join(PKG, "packs", "core", "jobs", "README.md"), "utf8");
+    const wrapRule = jobs.split("\n").filter(l => /--wrap/.test(l));
     assert(wrapRule.length === 1 && /^- Submit a job as a script file \(`sbatch job\.sh`\), never with `sbatch --wrap`/.test(wrapRule[0]),
-           `AGENTS.md names --wrap outside its one "never --wrap" rule: ${wrapRule.join(" | ")}`);
-    return `AGENTS.md names --wrap only in its "never --wrap" rule`;
+           `core/jobs's README names --wrap outside its one "never --wrap" rule: ${wrapRule.join(" | ")}`);
+    const others = [join(PKG, "AGENTS.md"), ...readdirSync(join(PKG, "packs")).flatMap(f => readdirSync(join(PKG, "packs", f)).map(p => join(PKG, "packs", f, p, "README.md")))]
+      .filter(f => existsSync(f) && !f.endsWith(join("core", "jobs", "README.md")) && /--wrap/.test(readFileSync(f, "utf8")));
+    assert(!others.length, `another rule file names --wrap: ${others.join(", ")}`);
+    return `core/jobs's README names --wrap only in its "never --wrap" rule; no other rule file names it`;
   });
 
   const py = (code, env = {}) => spawnSync("python3", ["-B", "-c", code], { encoding: "utf8", env: { ...process.env, MOLAGENT_PKG_ROOT: PKG, ...env } });
@@ -2127,16 +2134,16 @@ print(json.dumps(m.slurm_defaults())); r.render_slurm(${JSON.stringify(tmpl)}, $
     const kinds = {};
     for (const [name, run] of Object.entries(fresh71)) {
       assert(run.result.status === "written" && run.backups.length === 0, `${name}: ${run.result.status}, ${run.backups.length} backups`);
-      const keys = run.recordRaw.files[run.target]?.keys ?? {};
-      const leaves = INIT71.leafKeys(JSON.parse(run.after));
+      const keys = run.keys;
+      const leaves = INIT71.leafKeys(run.merged);
       for (const k of leaves) {
         const own = keys[k] ?? Object.entries(keys).find(([r]) => k.startsWith(r + "."))?.[1];
         assert(own && ["probe", "replay", "evidence", "answer"].includes(own.source?.kind), `${name}: ${k} has no source`);
         kinds[own.source.kind] = (kinds[own.source.kind] ?? 0) + 1;
       }
     }
-    const w = JSON.parse(fresh71["linux-workstation"].after);
-    const ck = fresh71["puma-compute"].recordRaw.files[fresh71["puma-compute"].target].keys;
+    const w = fresh71["linux-workstation"].merged;
+    const ck = fresh71["puma-compute"].keys;
     // the time is no longer asked: the chosen partition's DefaultTime, measured (a replay), with its fact
     assert(ck["runner.slurm.default_partition"].source.kind === "answer" && ck["runner.slurm.request_walltime_h"].source.kind === "replay" &&
            /DefaultTime 96 h/.test(ck["runner.slurm.request_walltime_h"].source.facts.join(" ")) &&
@@ -2189,12 +2196,13 @@ check("A72", "AGENTS.md at the package root is a real file that lib/rules_check.
   const put = (path, text, mode) => { mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, text); if (mode) chmodSync(path, mode); return path; };
   const realPy = (process.env.PATH ?? "").split(":").map(d => join(d, "python3")).find(p => { try { return lstatSync(p) && existsSync(p); } catch { return false; } });
 
-  check("A73", "every requires id is a program of tools/; the entry skills name none; no list of skill or program names in env-check.ts", () => {
+  check("A73", "every requires id is a program of tools/; no skill is named like a pack of its field; no list of skill or program names in env-check.ts", () => {
     const ids = new Set(listTools(PKG).map(t => t.id));
     const skills = scanSkills(PKG).skills;
     const bad = skills.flatMap(s => s.requires.filter(id => !ids.has(id)).map(id => `${s.name}:${id}`));
     assert(!bad.length, `requires ids with no tools/<id>.md: ${bad.join(", ")}`);
-    for (const e of ["lammps", "gaussian"]) assert(skills.find(s => s.name === e)?.requires.length === 0, `entry skill ${e} has a requires line`);
+    const named = skills.filter(s => s.name === s.pack).map(s => s.name);
+    assert(!named.length, `a skill named like its pack (the pack's README holds what an entry skill held): ${named.join(", ")}`);
     const src = readFileSync(join(PKG, "extension", "env-check.ts"), "utf8") + readFileSync(join(PKG, "extension", "commands.ts"), "utf8");
     for (const w of ["SKILLS_NEEDING_LIGPARGEN", "binaryNames", "COMPUTE_NODE_BINARIES", "FALLBACK_LOCATIONS", 'why: "forcefield-opls', "tryVersion"]) {
       assert(!src.includes(w), `env-check.ts or commands.ts still holds ${w}`);
@@ -2373,12 +2381,11 @@ check("A72", "AGENTS.md at the package root is a real file that lib/rules_check.
     assert(doc.includes(`*How to find it:* the LigParGen source folder`) && doc.includes(`\`${join(PKG, "tools", "ligpargen.md")}\`, section Find`), "the checklist entry of ligpargen.src_dir has no hint or guide");
     assert(/\| `apptainer` Apptainer \|[^\n]*forcefield-opls \(via ligpargen\)/.test(doc), "apptainer's row does not name forcefield-opls via ligpargen");
     assert(!/Resolved Binaries/.test(doc), "the old binaries table is still there");
-    const ctxBlock = buildContextBlock(none.config, probeN, PKG, none.sourceFile, none.userConfig);
-    assert(/^    forcefield-opls: missing [a-z, ]*ligpargen/m.test(ctxBlock), "the context's NOT ready line does not name the tool ids");
-    assert(/^    forcefield-opls: missing [^\n]*ligpargen \(ligpargen\.src_dir\)[^\n]*boss \(ligpargen\.boss_dir\)/m.test(ctxBlock),
-           "the context's NOT ready line does not give each program's config key, which its header asks to report");
-    assert(ctxBlock.split("\n").length <= LINE_BUDGET, `context: ${ctxBlock.split("\n").length} lines`);
-    return `${listTools(PKG).length} programs in the table; ${(doc.match(/- \[ \]/g) || []).length} checklist entries; the context's NOT ready lines name tool ids and their keys`;
+    const ffList = packList(probeN, "molecular-dynamics", "force-fields");
+    assert(/^  forcefield-opls: missing [a-z, ]*ligpargen/m.test(ffList), `the pack's NOT ready line does not name the tool ids: ${ffList}`);
+    assert(/^  forcefield-opls: missing [^\n]*ligpargen \(ligpargen\.src_dir\)[^\n]*boss \(ligpargen\.boss_dir\)/m.test(ffList),
+           "the pack's NOT ready line does not give each program's config key, which its header asks to report");
+    return `${listTools(PKG).length} programs in the table; ${(doc.match(/- \[ \]/g) || []).length} checklist entries; the pack's NOT ready lines name tool ids and their keys`;
   });
 
   check("A81", "nothing is started at the session start but PATH lookups and one python per interpreter (find_spec, no import of a package)", () => {
@@ -2409,13 +2416,14 @@ check("A72", "AGENTS.md at the package root is a real file that lib/rules_check.
 // ─────────────────────────────────────────────────────────────────────────────
 // A83-A85 — rules-standard: the one way to add or change a rule, and its checker (P4b)
 // ─────────────────────────────────────────────────────────────────────────────
-check("A83", "AGENTS.md names rules-standard in Programs, right after the skill-standard line", () => {
-  const lines = readFileSync(join(PKG, "AGENTS.md"), "utf8").split("\n");
-  const i = lines.indexOf("- Add or change a rule only through rules-standard.");
-  const k = lines.indexOf("- Create or change a skill only through skill-standard.");
-  const section = lines.slice(0, i + 1).filter(l => l.startsWith("## ")).pop();
-  assert(i > 0 && i === k + 1 && section === "## Programs", `line ${i + 1}, the skill-standard line ${k + 1}, section ${section}`);
-  return `line ${i + 1}, after the skill-standard line, in Programs`;
+check("A83", "AGENTS.md sends creating or changing a skill, a rule, a pack or a field down the one way of Going down, to the packs of the field molagent (skills, rules, structure), each with its standard", () => {
+  const text = readFileSync(join(PKG, "AGENTS.md"), "utf8");
+  const down = text.slice(text.indexOf("## Going down"), text.indexOf("\n## ", text.indexOf("## Going down") + 3));
+  assert(/Every kind of work goes down the same way, also [^\n]*creating or changing a skill, a rule, a pack or a field\./.test(down), `Going down: ${down}`);
+  const of = n => ALL.find(x => x.name === n);
+  assert(of("skill-standard")?.pack === "skills" && of("rules-standard")?.pack === "rules" && of("tool-pack")?.pack === "structure" &&
+         ["skill-standard", "rules-standard", "tool-pack"].every(n => of(n).field === "molagent"), "a standard is not in its pack of the field molagent");
+  return "Going down names skills, rules, packs and fields; skill-standard, rules-standard and tool-pack in molagent's skills, rules and structure";
 });
 
 {
@@ -2476,7 +2484,8 @@ check("A85", "lib/rules_check.py imports only modules of Python's standard libra
     for (const r of fx) {
       if (!r.run || r.run.written === null) continue;
       const d = mkdtempSync(join(T, "load-"));
-      put(join(d, "agent", "molagent.json"), r.run.after);
+      if (r.run.after !== null) put(join(d, "agent", "molagent.json"), r.run.after);
+      if (r.run.siteAfter !== null) put(join(d, "agent", "site.json"), r.run.siteAfter);
       mkdirSync(join(d, "work"));
       const realHome = process.env.HOME; process.env.HOME = d;
       try { const l = await loadConfig(join(d, "work"), join(d, "agent")); if (l.warnings.length) loadWarn.push(`${r.name}: ${l.warnings.join(" | ")}`); }
@@ -2501,8 +2510,8 @@ check("A85", "lib/rules_check.py imports only modules of Python's standard libra
            ["runner.slurm.account", "runner.slurm.default_partition", "runner.slurm.qos", "runner.slurm.request_walltime_h"].every(k => againText.includes(`(${k}), kept from your file`)) &&
            !again.run.asked.some(a => ["account", "partition", "qos", "time"].includes(a.id)),
            "the second init: hand-written and kept lines");
-    assert(proj && JSON.stringify(JSON.parse(proj.run.after)) === '{"runner":{"slurm":{"default_partition":"standard","max_walltime_h":240,"request_walltime_h":96}}}',
-           `--project: ${proj?.run.after}`);
+    assert(proj && proj.run.after === null && JSON.stringify(JSON.parse(proj.run.siteAfter)) === '{"runner":{"slurm":{"default_partition":"standard","max_walltime_h":240,"request_walltime_h":96}}}',
+           `--project: ${proj?.run.after} / ${proj?.run.siteAfter}`);
     return `${fx.length} fixtures over ${probes.length} recorded machines (${Object.entries(st).map(([k, n]) => `${n} ${k}`).join(", ")}), each as saved; ` +
            "a second init keeps the hand-written ones and, without a question, the file's still valid account, partition, qos and time; --project writes only the answers that differ and what was measured for them (the partition's longest job and default time)";
   });
@@ -2841,18 +2850,18 @@ check("A85", "lib/rules_check.py imports only modules of Python's standard libra
   const tmN = await runOf("puma-login", noTime([{ pick: "I don't know" }]));
   check("A105", "on a SLURM site the time is found, not asked: the time most of the job scripts ask for, exactly as found with its file and line, else the chosen partition's DefaultTime; asked only when neither gives one, \"I don't know\" first (unset: a job names no time, the scheduler's default applies); the hours are written as found, never rounded", () => {
     for (const x of [tm, tmD, tmN]) assert(!x.err, `init failed: ${x.err?.stack}`);
-    const keyOf = (r, k) => r.run.recordRaw.files[r.run.target].keys[k];
+    const keyOf = (r, k) => r.run.keys[k];
     assert(!tm.run.asked.some(a => a.id === "time") && !tmD.run.asked.some(a => a.id === "time"), "the time is asked although it was found");
-    const w = JSON.parse(tm.run.after), src = keyOf(tm, "runner.slurm.request_walltime_h").source;
+    const w = tm.run.merged, src = keyOf(tm, "runner.slurm.request_walltime_h").source;
     assert(w.runner.slurm.request_walltime_h === 0.5 && src.kind === "evidence" && src.line === 4 && src.text === "#SBATCH --time=00:30:00" && src.file.endsWith("/site/job.slurm"),
            `the job script's time: ${w.runner.slurm.request_walltime_h} ${JSON.stringify(src)}`);
-    const wD = JSON.parse(tmD.run.after), srcD = keyOf(tmD, "runner.slurm.request_walltime_h").source;
+    const wD = tmD.run.merged, srcD = keyOf(tmD, "runner.slurm.request_walltime_h").source;
     assert(wD.runner.slurm.request_walltime_h === 96 && srcD.kind === "replay" && srcD.facts.includes("partition standard: DefaultTime 96 h (scontrol show partition)"),
            `the partition's default time: ${wD.runner.slurm.request_walltime_h} ${JSON.stringify(srcD)}`);
     const q = tmN.run.asked.filter(a => a.id === "time");
     assert(q.length === 1 && JSON.stringify(q[0].options) === JSON.stringify(["I don't know: decide for me (leaves it unset: a job then names no time, and the scheduler's default time applies)", "Type another", "Leave unset"]),
            `the time question: ${JSON.stringify(q.map(x => x.options))}`);
-    const wN = JSON.parse(tmN.run.after);
+    const wN = tmN.run.merged;
     assert(tmN.run.result.status === "written" && wN.runner?.slurm?.request_walltime_h === undefined && !keyOf(tmN, "runner.slurm.request_walltime_h"), `I don't know wrote ${wN.runner?.slurm?.request_walltime_h}`);
     const Q = JSON.parse(readFileSync(join(PKG, "lib", "init_questions.json"), "utf8")).questions.find(x => x.id === "time");
     assert(Q.ask === "neither_found" && /job scripts/.test(Q.asked_when) && /DefaultTime/.test(Q.asked_when) && /never rounded/.test(Q.asked_when) && /0\.5/.test(Q.input), `init_questions.json: ${JSON.stringify(Q)}`);
@@ -2967,8 +2976,8 @@ print(json.dumps([m.slurm_time(h) for h in (0.5, 1.5, 0.1667, 0.001, 1, 24, 220,
     const ins = t0.run.asked.filter(a => a.id === "time" && a.method === "input").map(a => a.title);
     const again = t => `"${t}" is not a number of hours above 0. Type the hours, such as 24 or 0.5.`;
     assert(JSON.stringify(ins) === JSON.stringify(["Type the hours, such as 24 or 0.5.", again("1:30"), again("0"), again("-2")]), `the time inputs: ${JSON.stringify(ins)}`);
-    const w = JSON.parse(t0.run.after);
-    const src = t0.run.recordRaw.files[t0.run.target].keys["runner.slurm.request_walltime_h"]?.source;
+    const w = t0.run.merged;
+    const src = t0.run.keys["runner.slurm.request_walltime_h"]?.source;
     assert(t0.run.result.status === "written" && w.runner.slurm.request_walltime_h === 0.25 && src?.kind === "answer" && src.picked === "0.25",
            `${t0.run.result.status}, written: ${w.runner?.slurm?.request_walltime_h} ${JSON.stringify(src)}`);
     return "1:30 typed, then 0, then -2: each refused, the next input says why; 0.25 typed next is written as typed, its record the answer";
@@ -2993,7 +3002,7 @@ print(json.dumps([m.slurm_time(h) for h in (0.5, 1.5, 0.1667, 0.001, 1, 24, 220,
       assert(!x.err, `${x.tag}: init failed: ${x.err?.stack}`);
       const step4 = x.run.messages.map(m => m.text).find(t => t.startsWith("molagent:init, step 4 of 4")) ?? "";
       const got = step4.split("\n").filter(l => l.startsWith("Left unset:"));
-      assert(step4 && JSON.stringify(got) === JSON.stringify(x.want) && x.run.after === null, `${x.tag}: ${JSON.stringify(got)}; project file ${x.run.after === null ? "not written" : "written"}`);
+      assert(step4 && JSON.stringify(got) === JSON.stringify(x.want) && x.run.after === null && x.run.siteAfter === null, `${x.tag}: ${JSON.stringify(got)}; project files ${x.run.after === null && x.run.siteAfter === null ? "not written" : "written"}`);
     }
     return "the user's file sets both keys: no Left unset line; it sets the account only: Left unset names the partition alone; no project file written";
   });
@@ -3496,9 +3505,10 @@ fi
     await sleepMs(20); return { sent, left: existsSync(OI.pendingPath(ag)) }; };
   const onReload = await sendOf("reload", text), onStart = await sendOf("startup", text);
   // the writer, and the tool the extension registers
-  const W = join(T, "writer"), WF = put(join(W, "molagent.json"), '{\n  "runner": {\n    "slurm": { "account": "a1" }\n  }\n}\n');
+  // runner.* goes to the site.json beside molagent.json
+  const W = join(T, "writer"), WM = join(W, "molagent.json"), WF = put(join(W, "site.json"), '{\n  "runner": {\n    "slurm": { "account": "a1" }\n  }\n}\n');
   const w0 = readFileSync(WF, "utf8");
-  const wArgs = (extra) => ({ agentDir: W, file: WF, key: "runner.slurm.qos", value: "std", question: "Which qos does the standard partition need?", answer: "std", source: "site/rules.md line 1", ...extra });
+  const wArgs = (extra) => ({ agentDir: W, file: WM, key: "runner.slurm.qos", value: "std", question: "Which qos does the standard partition need?", answer: "std", source: "site/rules.md line 1", ...extra });
   const wNo = await INIT.writeConfigValue(wArgs({ confirm: async () => false }));
   const tNo = readFileSync(WF, "utf8");
   // a warning the write adds (none before, one after) puts the file back
@@ -3537,8 +3547,8 @@ fi
            rec.source.kind === "model" && rec.source.question === "Which qos does the standard partition need?" && rec.source.answer === "std" && /given by|the model/.test(rec.source.given_by) &&
            rec.source.found.text === "site/rules.md line 1", `yes: ${JSON.stringify(rec)}`);
     assert(wBlock.status === "refused" && /runner\.slurm\.account is "a1", not an object/.test(wBlock.why), `blocked: ${JSON.stringify(wBlock)}`);
-    assert(tool && /is not a key of molagent\.json/.test(tUnknown) && /^Written: cluster\.partitions\.standard\.max_walltime_h = 240/.test(tGood) && confirms.length === 1 &&
-           !/240 hours|How long may a job run/.test(confirms[0]) && /^Key: cluster\.partitions\.standard\.max_walltime_h: /m.test(confirms[0]) && /^New value: 240\.$/m.test(confirms[0]) && JSON.parse(readFileSync(join(TA, "molagent.json"), "utf8")).cluster.partitions.standard.max_walltime_h === 240 && /needs a dialog/.test(tNoUi),
+    assert(tool && /is not a key of molagent's settings/.test(tUnknown) && !existsSync(WM) && /^Written: cluster\.partitions\.standard\.max_walltime_h = 240/.test(tGood) && confirms.length === 1 &&
+           !/240 hours|How long may a job run/.test(confirms[0]) && /^Key: cluster\.partitions\.standard\.max_walltime_h: /m.test(confirms[0]) && /^New value: 240\.$/m.test(confirms[0]) && JSON.parse(readFileSync(join(TA, "site.json"), "utf8")).cluster.partitions.standard.max_walltime_h === 240 && readFileSync(join(TA, "molagent.json"), "utf8") === "{}\n" && /needs a dialog/.test(tNoUi),
            `the tool: ${tUnknown} / ${tGood} / ${tNoUi}`);
     return `${items.length} items of 4 kinds (2 site documents with their rule lines), one message (${text.split("\n").length} lines) naming ask_user_question and molagent_config_write; nothing gives no item; init hands off once with a site document, never without; ` +
            "the pending message sent once after the reload (triggerTurn), dropped at another start; the writer: No and a warning it adds write nothing, yes writes with a backup and the model's question and answer as the model's; the tool's confirm is molagent's text (key, new value), never the model's words; it refuses an unknown key and without a dialog";
@@ -3678,19 +3688,21 @@ fi
     return `3 keys refused by the tool without a dialog; Object.prototype as before; the file, backups and init.json untouched; writeConfigValue and setKeyPaths refuse; isConfigured and loadConfig never walk into a prototype`;
   });
 
-  // findings 4, 8 and 9: the tool's confirm, in molagent's words
+  // findings 4, 8 and 9: the tool's confirm, in molagent's words. fileText and project are the texts of the files the key
+  // goes to: site.json for runner.* and cluster.*, molagent.json for the rest (the user's, and the project's in .pi/)
   const toolCase = async (fileText, params, project = null) => {
     const ag = mkdtempSync(join(T, "tool-")), cwd = join(ag, "work"); mkdirSync(cwd, { recursive: true });
-    if (fileText !== null) put(join(ag, "molagent.json"), fileText);
-    if (project) put(join(cwd, ".pi", "molagent.json"), project);
+    const name = KEYS.isSiteKey(params.key) ? "site.json" : "molagent.json";
+    if (fileText !== null) put(join(ag, name), fileText);
+    if (project) put(join(cwd, ".pi", name), project);
     const tl = {}, cf = [];
     registerInit(new Proxy({ registerTool: t => { tl[t.name] = t; } }, { get: (t, k) => (k in t ? t[k] : () => {}) }), PKG, ag);
     const r = (await tl.molagent_config_write.execute("id", params, null, null, { hasUI: true, cwd, ui: { confirm: async (t, m) => { cf.push(m); return true; } } })).content[0].text;
-    const after = existsSync(join(ag, "molagent.json")) ? readFileSync(join(ag, "molagent.json"), "utf8") : null;
+    const after = existsSync(join(ag, name)) ? readFileSync(join(ag, name), "utf8") : null;
     const rec = existsSync(join(ag, "molagent", "init.json")) ? JSON.parse(readFileSync(join(ag, "molagent", "init.json"), "utf8")) : null;
     return { r, confirm: cf[0] ?? "", after, before: fileText, rec };
   };
-  const t1 = await toolCase('{\n  "cluster": { "scheduler": "slurm" }\n}\n', { key: "cluster.login_node_compute_policy", value: "off", question: "Should molagent follow your site's login-node rule?", answer: "Yes", source: "site/rules.md line 2" });
+  const t1 = await toolCase('{\n  "cluster": { "scheduler": "slurm" }\n}\n', { key: "cluster.login_node_cpu_seconds", value: "60", question: "Should molagent follow your site's login-node rule?", answer: "Yes", source: "site/rules.md line 2" });
   const t2 = await toolCase('{\n  "runner": { "slurm": { "avoid_partitions": ["p-x"] } }\n}\n', { key: "runner.slurm.avoid_partitions", value: "[]", question: "Keep the list up to date?", answer: "Yes" });
   const t3 = await toolCase('{}\n', { key: "runner.slurm.submitter", value: "/opt/site/bin/sbatch-wrap", question: "q", answer: "a" });
   const t3b = await toolCase('{}\n', { key: "binaries.vmd", value: "/opt/vmd/bin/vmd", question: "q", answer: "a" });
@@ -3699,13 +3711,13 @@ fi
   const t6 = await toolCase('{\n  "runner": { "slurm": { "account": "a1" } }\n}\n', { key: "runner.slurm.max_walltime_h", value: '"abc"', question: "q", answer: "a" });
   check("A143", "the tool's confirm is molagent's own text: the file, the key and its meaning (the schema's description), the value in effect now with its source, the new value; a line when molagent will run the value; the model's question and answer never shown as the user's (init.json keeps them, marked as the model's); a value a project file sets stays in effect there, and both the confirm and the answer say so; only a warning the write adds rolls it back", () => {
     const first = t => t.confirm.split("\n")[0];
-    assert(/^In effect now: not set\.$/m.test(t1.confirm) && /^New value: "off"\.$/m.test(t1.confirm) &&
-           /^Key: cluster\.login_node_compute_policy: accepted; molagent does not use it\.$/m.test(t1.confirm) && !/login-node rule\?|"Yes"|answered/.test(t1.confirm), `scenario 1:\n${t1.confirm}`);
-    assert(t1.rec && Object.values(t1.rec.files)[0].keys["cluster.login_node_compute_policy"].source.kind === "model" &&
-           Object.values(t1.rec.files)[0].keys["cluster.login_node_compute_policy"].source.question === "Should molagent follow your site's login-node rule?", "init.json does not keep the model's question as the model's");
+    assert(/^In effect now: not set\.$/m.test(t1.confirm) && /^New value: 60\.$/m.test(t1.confirm) &&
+           /^Key: cluster\.login_node_cpu_seconds: accepted; molagent does not use it\.$/m.test(t1.confirm) && !/login-node rule\?|"Yes"|answered/.test(t1.confirm), `scenario 1:\n${t1.confirm}`);
+    assert(t1.rec && Object.values(t1.rec.files)[0].keys["cluster.login_node_cpu_seconds"].source.kind === "model" &&
+           Object.values(t1.rec.files)[0].keys["cluster.login_node_cpu_seconds"].source.question === "Should molagent follow your site's login-node rule?", "init.json does not keep the model's question as the model's");
     assert(/In effect now: \["p-x"\] \(from the user file /.test(t2.confirm) && /never to send a job to/.test(t2.confirm), `scenario 2:\n${t2.confirm}`);
     assert(/^RUN: molagent will run this value: "\/opt\/site\/bin\/sbatch-wrap"/.test(first(t3)) && /^RUN: molagent will run this value: "\/opt\/vmd\/bin\/vmd"/.test(first(t3b)), `run lines: ${first(t3)} / ${first(t3b)}`);
-    assert(/In effect now: "projq" \(from the project file .*\.pi\/molagent\.json\)/.test(t4.confirm) && /stays in effect in this project after this write/.test(t4.confirm) &&
+    assert(/In effect now: "projq" \(from the project file .*\.pi\/site\.json\)/.test(t4.confirm) && /stays in effect in this project after this write/.test(t4.confirm) &&
            /^Written: .*In this project the project file .* sets runner\.slurm\.qos to "projq", and that value stays in effect here\./.test(t4.r), `the project file:\n${t4.confirm}\n${t4.r}`);
     assert(/^Written: runner\.slurm\.qos = "std"/.test(t5.r) && JSON.parse(t5.after).runner.slurm.qos === "std", `an old warning: ${t5.r}`);
     assert(/^Not written: the config would not load cleanly/.test(t6.r) && t6.after === t6.before, `a wrong type: ${t6.r}`);
@@ -3714,26 +3726,26 @@ fi
   });
 
   // finding 10: molagent_config_write's writer uses init's backupFile and writeAtomic
-  const W10 = join(T, "write10"), W10f = join(W10, "molagent.json"), raw10 = '{\n  "runner": { "slurm": { "account": "a1" } }\n}\n';
+  const W10 = join(T, "write10"), W10m = join(W10, "molagent.json"), W10f = join(W10, "site.json"), raw10 = '{\n  "runner": { "slurm": { "account": "a1" } }\n}\n';
   put(W10f, raw10);
   let w10 = null, w10b = null;
   try {
-    w10 = await INIT.writeConfigValue({ agentDir: W10, file: W10f, key: "runner.slurm.qos", value: "std", question: "Which qos?", answer: "std", confirm: async () => true, check: async () => [] });
+    w10 = await INIT.writeConfigValue({ agentDir: W10, file: W10m, key: "runner.slurm.qos", value: "std", question: "Which qos?", answer: "std", confirm: async () => true, check: async () => [] });
     const mid = readFileSync(W10f, "utf8");
     let n = 0;
-    w10b = await INIT.writeConfigValue({ agentDir: W10, file: W10f, key: "runner.slurm.qos", value: "other", question: "Which qos?", answer: "other", confirm: async () => true,
+    w10b = await INIT.writeConfigValue({ agentDir: W10, file: W10m, key: "runner.slurm.qos", value: "other", question: "Which qos?", answer: "other", confirm: async () => true,
                                         check: async () => (n++ ? ["a new warning"] : []) });
     w10b.mid = mid;
   } catch (e) { w10 = { err: e }; }
   check("A143b", "molagent_config_write's writer copies the file first with init's backupFile (the copy checked against the file before, as init's own write is) and writes through writeAtomic (a temporary file renamed into place); a rollback is written the same way; no temporary file is left", () => {
     assert(!w10.err, `the writer failed: ${w10.err?.stack}`);
-    assert(w10.status === "written" && w10.backup && readFileSync(w10.backup, "utf8") === raw10 && /\/molagent\.\d{8}-\d{6}(-\d+)?\.json$/.test(w10.backup), `the backup: ${JSON.stringify(w10)}`);
+    assert(w10.status === "written" && w10.backup && readFileSync(w10.backup, "utf8") === raw10 && /\/site\.\d{8}-\d{6}(-\d+)?\.json$/.test(w10.backup), `the backup: ${JSON.stringify(w10)}`);
     assert(JSON.parse(w10b.mid).runner.slurm.qos === "std" && w10b.status === "refused" && readFileSync(W10f, "utf8") === w10b.mid, `the rollback: ${JSON.stringify(w10b)}`);
     const left = readdirSync(W10).filter(f => /\.tmp-/.test(f));
     assert(!left.length, `temporary files left: ${left}`);
     const src = readFileSync(join(PKG, "lib", "init.mjs"), "utf8"), body = src.slice(src.indexOf("export async function writeConfigValue"));
     const fn = body.slice(0, body.indexOf("\n}\n"));
-    assert(/backupFile\(agentDir, file, at\.raw, "molagent", stamp\)/.test(fn) && /writeAtomic\(file, text\)/.test(fn) && /writeAtomic\(file, at\.raw\)/.test(fn) && !/copyFileSync|writeFileSync\(file/.test(fn),
+    assert(/backupFile\(agentDir, w\.file, w\.raw, w\.name, stamp\)/.test(fn) && /writeAtomic\(w\.file, w\.text\)/.test(fn) && /writeAtomic\(w\.file, w\.raw\)/.test(fn) && !/copyFileSync|writeFileSync\(/.test(fn),
            "writeConfigValue does not use backupFile and writeAtomic");
     return `written with a dated copy equal to the file before (${w10.backup.split("/").pop()}); a write with a new warning put back; no temporary file left`;
   });
@@ -3741,7 +3753,7 @@ fi
   // the critic's re-check: a project file that sets the key hides nothing of what the write does to the user's file
   const g1 = await toolCase('{\n  "runner": { "slurm": { "avoid_partitions": ["p-x"] } }\n}\n', { key: "runner.slurm.avoid_partitions", value: "[]", question: "q", answer: "a" }, '{ "runner": { "slurm": { "avoid_partitions": [] } } }\n');
   check("A143c", "with a project file that sets the key, the confirm names the value in effect there and, as the one everywhere else, the user's file's value, which the write changes", () => {
-    assert(/^Everywhere else now: \["p-x"\] \(from your file .*molagent\.json\); this write changes it there\.$/m.test(g1.confirm) &&
+    assert(/^Everywhere else now: \["p-x"\] \(from your file .*\/site\.json\); this write changes it there\.$/m.test(g1.confirm) &&
            /In effect now: \[\] \(from the project file /.test(g1.confirm), `the user's list, a project's empty list:\n${g1.confirm}`);
     return "a project's empty list in effect there; the user's own value named as everywhere else";
   });
@@ -3977,9 +3989,9 @@ fi
   };
   const startWith = slurm => { const o = JSON.parse(caseOf("puma-login").start); o.runner = { slurm }; return JSON.stringify(o, null, 2) + "\n"; };
   const startCfg = (slurm, cluster) => { const o = JSON.parse(startWith(slurm)); o.cluster = cluster; return JSON.stringify(o, null, 2) + "\n"; };
-  const fileOf = r => (r.run.after ? JSON.parse(r.run.after) : {});
+  const fileOf = r => r.run.merged ?? {};
   const val = (r, k) => k.split(".").reduce((n, x) => (n && typeof n === "object" ? n[x] : undefined), fileOf(r));
-  const srcOf = (r, k) => r.run.recordRaw.files[r.run.target]?.keys?.[k]?.source;
+  const srcOf = (r, k) => r.run.keys[k]?.source;
   const dlg = (r, id) => r.run.asked.filter(a => a.id === id);
   const ids = r => r.run.asked.map(a => a.id);
   const step4 = r => r.run.messages.map(m => m.text).find(t => t.startsWith("molagent:init, step 4 of 4")) ?? "";
@@ -4546,7 +4558,7 @@ try { await (await import("./feedback/rulesoff.mjs")).run({ check, assert, PKG, 
   mkdirSync(agT, { recursive: true });
   const tp = (...a) => { const r = spawnSync(process.execPath, [TP, ...a, "--agent", agT], { encoding: "utf8", env: { ...process.env, PATH: env7.PATH, MOLAGENT_EFFECTIVE_CONFIG: "" }, timeout: 300000 }); return { code: r.status, out: (r.stdout ?? "") + (r.stderr ?? "") }; };
   const inst = put7(join(T7, "install.md"), "molagent installs nothing. zzprog comes from its makers.\n");
-  const t1 = tp("covered", "lammps"), t2 = tp("covered", "zzprog"), t3 = tp("name", "lammps"), t4 = tp("name", "Bad_Name");
+  const t1 = tp("covered", "lammps"), t2 = tp("covered", "zzprog"), t3 = tp("name", "lammps-run"), t4 = tp("name", "Bad_Name");
   const t5 = tp("draft", "--id", "lammps", "--name", "L", "--licence", "free", "--commands", "lmp", "--check", "{exe} -h", "--version", "(x)", "--install", inst);
   const t5b = tp("draft", "--id", "lammps-run", "--name", "L", "--licence", "free", "--commands", "lmprun", "--check", "{exe} -h", "--version", "(x)", "--install", inst);
   const t6 = tp("draft", "--id", "zzprog", "--name", "ZZprog", "--licence", "free", "--commands", "zzprog", "--check", "{exe} --version", "--version", "zzprog version (\\S+)", "--install", inst);
@@ -4559,11 +4571,11 @@ try { await (await import("./feedback/rulesoff.mjs")).run({ check, assert, PKG, 
   check("A167", "tool-pack covered and name: a shipped program or skill name is refused (COVERED exit 3, SHIPPED exit 4 naming make it mine), an unknown one goes on; draft refuses a shipped program's id and a shipped skill's name for the entry skill", () => {
     assert(t1.code === 3 && /STATE=COVERED ID=lammps/.test(t1.out), t1.out);
     assert(t2.code === 0 && /STATE=NOT_COVERED/.test(t2.out), t2.out);
-    assert(t3.code === 4 && /STATE=SHIPPED NAME=lammps/.test(t3.out) && /make it mine/.test(t3.out), t3.out);
+    assert(t3.code === 4 && /STATE=SHIPPED NAME=lammps-run/.test(t3.out) && /make it mine/.test(t3.out), t3.out);
     assert(t4.code === 2 && /STATE=BAD_NAME/.test(t4.out), t4.out);
     assert(t5.code === 4 && /STATE=SHIPPED ID=lammps/.test(t5.out), t5.out);
     assert(t5b.code === 4 && /STATE=SHIPPED NAME=lammps-run/.test(t5b.out) && /make it mine/.test(t5b.out), t5b.out);
-    return "lammps COVERED (3), zzprog NOT_COVERED (0), name lammps SHIPPED (4, make it mine), Bad_Name BAD_NAME (2), draft lammps SHIPPED (4), draft lammps-run (a shipped skill's name for the entry skill) SHIPPED (4, make it mine)";
+    return "lammps COVERED (3), zzprog NOT_COVERED (0), name lammps-run SHIPPED (4, make it mine), Bad_Name BAD_NAME (2), draft lammps SHIPPED (4), draft lammps-run (a shipped skill's name for the entry skill) SHIPPED (4, make it mine)";
   });
   check("A168", "tool-pack draft, find, check, write: the program found on PATH, its check passing here, the pack written (tools/<id>.md valid, pack.json, the entry skill passing the checker), the config key printed; then it is the user's own (MINE exit 5)", () => {
     assert(t6.code === 0 && /STATE=DRAFTED/.test(t6.out), t6.out);
@@ -4579,7 +4591,7 @@ try { await (await import("./feedback/rulesoff.mjs")).run({ check, assert, PKG, 
   });
   const t11 = tp("name", "zzprog");
   put7(join(agT, "skills", "zz-more", "SKILL.md"), skillMd("zz-more", "requires: zzprog").replace("Test.", "Test."));
-  const t12 = tp("add-skill", "--pack", "my-field/zzpack", "--name", "lammps", "--task", "x");
+  const t12 = tp("add-skill", "--pack", "my-field/zzpack", "--name", "lammps-run", "--task", "x");
   // a skill outside <agent folder>/skills that add-skill would read through a name with a path in it
   put7(join(T7, "escape", "SKILL.md"), skillMd("escape", null));
   const pj0 = readFileSync(join(agT, "molagent", "packs", "my-field", "zzpack", "pack.json"), "utf8");
@@ -4590,7 +4602,7 @@ try { await (await import("./feedback/rulesoff.mjs")).run({ check, assert, PKG, 
     for (const t of [t15, t16, t17]) assert(t.code === 2 && /STATE=BAD_NAME/.test(t.out), t.out);
     assert(readFileSync(join(agT, "molagent", "packs", "my-field", "zzpack", "pack.json"), "utf8") === pj0, "pack.json changed");
     assert(t11.code === 5 && /STATE=TAKEN/.test(t11.out), t11.out);
-    assert(t12.code === 4 && /STATE=SHIPPED NAME=lammps/.test(t12.out), t12.out);
+    assert(t12.code === 4 && /STATE=SHIPPED NAME=lammps-run/.test(t12.out), t12.out);
     const t13 = tp("add-skill", "--pack", "my-field/zzpack", "--name", "zz-more", "--task", "more");
     assert(t13.code === 1 && /STATE=BAD_SKILL/.test(t13.out), t13.out);
     return "TAKEN (5); add-skill ../../escape and Bad_Name, name ../../escape: BAD_NAME (2), pack.json unchanged; SHIPPED (4), BAD_SKILL (1)";
@@ -5000,10 +5012,10 @@ try { await (await import("./feedback/rulesoff.mjs")).run({ check, assert, PKG, 
 
   {
     const ready = names => ({ skills: names.map(n => ({ skill: n, status: "ready", missing: [] })) });
-    const NOSCRIPTS = ["lammps", "gaussian", "rules-standard"];
+    const NOSCRIPTS = ["rules-standard"];
     const shipped = [];
     for (const n of [...NOSCRIPTS, "structure-analyze"]) shipped.push([n, await runSmokeTest(n, PKG, ready([n]))]);
-    check("A202", "/molagent:test passes a skill with no scripts/ (lammps, gaussian, rules-standard) on its SKILL.md only, and says so; a skill with scripts/ still passes as before", () => {
+    check("A202", "/molagent:test passes a skill with no scripts/ (rules-standard) on its SKILL.md only, and says so; a skill with scripts/ still passes as before", () => {
       for (const [n, r] of shipped) {
         const want = NOSCRIPTS.includes(n) ? "tested on its SKILL.md only (it has no scripts/)" : "+ scripts/";
         assert(r.passed && r.message.includes(want) && !r.message.includes("own version"), `${n}: ${r.message}`);
@@ -5018,16 +5030,16 @@ try { await (await import("./feedback/rulesoff.mjs")).run({ check, assert, PKG, 
       if (scripts) { mkdirSync(join(A, "skills", name, "scripts"), { recursive: true }); writeFileSync(join(A, "skills", name, "scripts", "run.sh"), "#!/bin/bash\n"); }
     };
     own("structure-analyze", "---\nname: structure-analyze\ndescription: My own version. Use when testing.\n---\n\n# mine\n");
-    own("lammps", "---\nname: lammps\ndescription: My own version with scripts. Use when testing.\n---\n\n# mine\n", true);
-    own("gaussian", "---\nname: gaussian\n---\n\n# no description: pi does not load it\n");
+    own("lammps-run", "---\nname: lammps-run\ndescription: My own version with scripts. Use when testing.\n---\n\n# mine\n", true);
+    own("rules-standard", "---\nname: rules-standard\n---\n\n# no description: pi does not load it\n");
     const mine = {};
-    for (const n of ["structure-analyze", "lammps", "gaussian"]) mine[n] = await runSmokeTest(n, PKG, ready([n]), A);
+    for (const n of ["structure-analyze", "lammps-run", "rules-standard"]) mine[n] = await runSmokeTest(n, PKG, ready([n]), A);
     check("A203", "/molagent:test tests the user's own version when pi loads it (its folder, named in the message), with or without scripts/; an own version pi would not load leaves the shipped skill, which is tested", () => {
-      const sa = mine["structure-analyze"], lm = mine.lammps, ga = mine.gaussian;
+      const sa = mine["structure-analyze"], lm = mine["lammps-run"], ga = mine["rules-standard"];
       assert(sa.passed && sa.message.includes(`your own version, ${join(A, "skills", "structure-analyze")}`) && sa.message.includes("SKILL.md only"), `structure-analyze: ${sa.message}`);
-      assert(lm.passed && lm.message.includes(`your own version, ${join(A, "skills", "lammps")}`) && lm.message.includes("+ scripts/"), `lammps: ${lm.message}`);
-      assert(ga.passed && !ga.message.includes("own version") && ga.message.includes("SKILL.md only"), `gaussian: ${ga.message}`);
-      return "own structure-analyze (no scripts/) and own lammps (scripts/) tested in their folders; the shipped gaussian in place of an own version pi does not load";
+      assert(lm.passed && lm.message.includes(`your own version, ${join(A, "skills", "lammps-run")}`) && lm.message.includes("+ scripts/"), `lammps-run: ${lm.message}`);
+      assert(ga.passed && !ga.message.includes("own version") && ga.message.includes("SKILL.md only"), `rules-standard: ${ga.message}`);
+      return "own structure-analyze (no scripts/) and own lammps-run (scripts/) tested in their folders; the shipped rules-standard in place of an own version pi does not load";
     });
   }
 
@@ -5090,6 +5102,9 @@ try { await (await import("./release/check.mjs")).run({ check, assert, PKG, MIRR
 
 // A270-A274 — the log of problems with the rules (test/feedback/rules.mjs)
 try { await (await import("./feedback/rules.mjs")).run({ check, assert, PKG }); } catch (e) { check("A270-A273", "the tests of the log of rules ran", () => { throw e; }); }
+
+// A277-A280 — where and how jobs run, in site.json (test/updates/site.mjs)
+try { await (await import("./updates/site.mjs")).run({ check, assert, PKG, MIRROR }); } catch (e) { check("A277-A280", "the tests of site.json ran", () => { throw e; }); }
 
 // ─── report ──────────────────────────────────────────────────────────────────
 console.log("\nmolagent acceptance suite\n" + "─".repeat(72));

@@ -144,7 +144,7 @@ def load_config():
     if not p:
         die(4,
             "ERROR: MOLAGENT_EFFECTIVE_CONFIG is not set.",
-            "       This skill reads the scheduler and LigParGen paths from molagent.json",
+            "       This skill reads the scheduler and LigParGen paths from site.json and molagent.json",
             "       and never hardcodes them. Run this from inside pi.",
             "       If molagent has never been configured: /molagent:init --global")
     if not os.path.isfile(p):
@@ -1047,7 +1047,7 @@ def resolve_slurm(cfg, nfrag):
     s = dig(cfg, "runner", "slurm", default={}) or {}
     partition = s.get("default_partition") or ""
     if mode == "slurm" and not partition:
-        die(4, "ERROR: runner.slurm.default_partition is not set in molagent.json.",
+        die(4, "ERROR: runner.slurm.default_partition is not set in site.json.",
                "       Set it (plus account/qos if your site needs them), then run",
                "       /molagent:doctor. Never invent a partition name and never pick",
                "       one from live cluster load.")

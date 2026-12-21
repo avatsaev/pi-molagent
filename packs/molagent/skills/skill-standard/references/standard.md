@@ -42,7 +42,7 @@ A skill is a building block. Each step that a skill of the package already does 
 | radial distribution function and coordination number | traj-rdf | `rdf.py` |
 | a Gaussian input; values from a Gaussian output | gaussian-input-builder; gaussian-parse-output | `prepare_input.py`; `parse_output.py` |
 | check atomic charges; spread a leftover charge; close contacts in a structure | the package | `lib/check_charges.py`; `lib/spread_charge.py`; `lib/check_contacts.py` |
-| read `molagent.json`; submit a job | the package | `lib/molagent_config.py`; `lib/molagent_runner.py` |
+| read the settings (`molagent.json`, `site.json`); submit a job | the package | `lib/molagent_config.py`; `lib/molagent_runner.py` |
 
 1. Before writing a script, find the step in the table and in the skills' descriptions; call the owner's script with its options.
 2. A step the owner cannot do yet, and that is part of the owner's job: add it to the owner, through skill-standard, then call it.
@@ -109,7 +109,7 @@ description: <What it does>. Use when <trigger phrases>. Not for <case> (use <sk
 3. Every command, script, option and default exists in the scripts.
 4. Write paths to a skill's files in full in every command: `$MOLAGENT_SKILLS/<name>/scripts/<file>`. Each code block runs on its own, so it defines every variable it uses.
 5. Placeholders in commands are `<lowercase_name>`; replace every one before running the command.
-6. Site values (account, partition, qos, program paths) stay in `molagent.json`; the scripts read them.
+6. Site values stay in the settings: account, partition and qos in `site.json`, program paths in `molagent.json`; the scripts read them.
 7. The step that needs a `user` input asks for it and waits for the answer.
 8. A `NEED:` from a script goes to the user with exactly the options it lists. `STOP` ends the run.
 9. More than two items go in a table or a numbered list.

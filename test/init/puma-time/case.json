@@ -42,6 +42,6 @@
  ],
  "expect": {
   "status": "written",
-  "backups": 1
+  "backups": 0
  }
 }

@@ -5,15 +5,18 @@
 //
 // A fixture is test/init/<name>/case.json:
 //   { "probe": "<test/probe/fixtures/<name>>", "start": <the user's file as text, or null>,
+//     "site_start": <the site.json beside the file init writes, as text, or null>,
 //     "target": "user" (the default) or "project", "project": <this folder's .pi/molagent.json as text, or null>,
 //     "init": <init.json before, the temporary folder as <T>>, "site": { "<file>": "<text>" },
 //     "home": { "<path under HOME>": "<text>" }, "env": { more environment }, "answers": [ ... ],
 //     "expect": { "status": "written", "backups": 1, "unchanged": true, "changed": ["<key>"] } }
 // answers, in the order the dialogs come: {"pick": "<start of an option>"}, {"value": "<text>" or true/false},
 // {"cancel": true} (Escape). Saved next to it: questions.json (every dialog: id, method, title, options),
-// molagent.json (the file written, byte for byte; absent when nothing was written) and init.json (the record, with
+// molagent.json and site.json (the files written, byte for byte; absent when nothing was written) and init.json (the record, with
 // the temporary folder as <T>, the package folder (a replay's folder is in it) as <PKG> and the dates as <date>). Every run is also checked for: each written key has a source
 // (unsourcedKeys), each backup is the file before byte for byte, and the expect fields.
+// A run also gives merged (molagent.json with site.json over it, as objects; null when neither exists) and keys (the
+// records of both files).
 // Each run: a new temporary folder with an agent folder and a HOME, MOLAGENT_INIT_REPLAY set to the probe's record,
 // so nothing of this machine is looked at but the files of the fixture.
 
@@ -78,6 +81,9 @@ export async function runCase(c, { loadConfig, pkg = PKG, keep = false, now = ne
     writeFileSync(join(home, f), text);
   }
   if (c.project) { mkdirSync(join(cwd, ".pi"), { recursive: true }); writeFileSync(join(cwd, ".pi", "molagent.json"), c.project); }
+  const target = c.target === "project" ? join(cwd, ".pi", "molagent.json") : userFile;
+  const siteTarget = join(dirname(target), "site.json");
+  if (c.site_start !== null && c.site_start !== undefined) { mkdirSync(dirname(siteTarget), { recursive: true }); writeFileSync(siteTarget, c.site_start); }
   if (c.init) {
     mkdirSync(join(agent, "molagent"), { recursive: true });
     writeFileSync(join(agent, "molagent", "init.json"), JSON.stringify(c.init, null, 2).split("<T>").join(root) + "\n");
@@ -101,10 +107,10 @@ export async function runCase(c, { loadConfig, pkg = PKG, keep = false, now = ne
   } finally {
     for (const [k, v] of Object.entries(saved)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
   }
-  const target = c.target === "project" ? join(cwd, ".pi", "molagent.json") : userFile;
   const norm = s => s.split(root).join("<T>").split(resolve(pkg)).join("<PKG>");
   const after = existsSync(target) ? readFileSync(target, "utf8") : null;
   const written = result.status === "written" ? after : null;
+  const siteAfter = existsSync(siteTarget) ? readFileSync(siteTarget, "utf8") : null;
   const rec = readRecord(agent);
   const record = JSON.parse(norm(JSON.stringify(rec)).replace(/"(date|time)":"[^"]*"/g, '"$1":"<$1>"'));
   const bdir = join(agent, "molagent", "backups");
@@ -113,10 +119,21 @@ export async function runCase(c, { loadConfig, pkg = PKG, keep = false, now = ne
     result, messages: messages.map(m => ({ ...m, text: norm(m.text) })), root, agent, home, cwd, userFile, target,
     asked: asked.map((a, i) => JSON.parse(norm(JSON.stringify({ id: result.asked[i]?.id ?? null, ...a })))),
     written: written === null ? null : norm(written),
+    siteWritten: result.status === "written" && siteAfter !== null ? norm(siteAfter) : null, siteTarget, siteAfter,
+    merged: after === null && siteAfter === null ? null : mergeObj(after === null ? {} : JSON.parse(after), siteAfter === null ? {} : JSON.parse(siteAfter)),
+    keys: { ...(rec.files?.[target]?.keys ?? {}), ...(rec.files?.[siteTarget]?.keys ?? {}) },
     after, recordRaw: rec, record, left: answers.length,
     backups, backupTexts: backups.map(b => readFileSync(join(bdir, b), "utf8")),
   };
   if (!keep) rmSync(root, { recursive: true, force: true });
+  return out;
+}
+
+/** b over a, object by object. */
+function mergeObj(a, b) {
+  const isObj = v => v !== null && typeof v === "object" && !Array.isArray(v);
+  const out = { ...a };
+  for (const [k, v] of Object.entries(b)) out[k] = isObj(v) && isObj(out[k]) ? mergeObj(out[k], v) : v;
   return out;
 }
 
@@ -144,14 +161,16 @@ export function caseProblems(c, run, unsourcedKeys) {
     const got = run.result.changes.filter(x => x.how === "changed").map(x => x.key).sort().join(",");
     if (got !== [...e.changed].sort().join(",")) out.push(`changed keys: ${got || "none"}, expected ${e.changed.join(",")}`);
   }
-  for (const t of run.backupTexts) if (t !== startText) out.push("a backup differs from the file before");
+  const siteStart = c.site_start ?? null;
+  run.backups.forEach((b, i) => { if (run.backupTexts[i] !== (/^site\./.test(b) ? siteStart : startText)) out.push(`the backup ${b} differs from its file before`); });
   if (run.result.status === "written") {
-    let before = {};
-    try { before = startText === null ? {} : JSON.parse(startText); } catch { before = {}; }
-    const missing = unsourcedKeys(JSON.parse(run.after), before, run.recordRaw, run.target);
+    const obj = text => { try { return text === null ? {} : JSON.parse(text); } catch { return {}; } };
+    const before = { ...obj(startText), ...obj(siteStart) };
+    const missing = [...(run.after === null ? [] : unsourcedKeys(JSON.parse(run.after), before, run.recordRaw, run.target)),
+                     ...(run.siteAfter === null ? [] : unsourcedKeys(JSON.parse(run.siteAfter), before, run.recordRaw, run.siteTarget))];
     if (missing.length) out.push(`keys with no source: ${missing.join(", ")}`);
-  } else if (run.after !== startText) {
-    out.push(`nothing was to be written (${run.result.status}), but the file changed`);
+  } else if (run.after !== startText || run.siteAfter !== siteStart) {
+    out.push(`nothing was to be written (${run.result.status}), but a file changed`);
   }
   return out;
 }
@@ -171,16 +190,17 @@ export async function checkFixtures({ loadConfig, pkg = PKG, write = false } = {
     problems.push(...caseProblems(c, run, unsourcedKeys));
     const got = { "questions.json": questionsText(run.asked), "init.json": JSON.stringify(run.record, null, 1) + "\n" };
     if (run.written !== null) got["molagent.json"] = run.written;
+    if (run.siteWritten !== null) got["site.json"] = run.siteWritten;
     if (write) {
       for (const [f, text] of Object.entries(got)) save(join(dir, f), text);
-      if (run.written === null && existsSync(join(dir, "molagent.json"))) rmSync(join(dir, "molagent.json"));
+      for (const f of ["molagent.json", "site.json"]) if (!(f in got) && existsSync(join(dir, f))) rmSync(join(dir, f));
     } else {
       for (const [f, text] of Object.entries(got)) {
         const p = join(dir, f);
         if (!existsSync(p)) problems.push(`${f}: no saved copy`);
         else if (readFileSync(p, "utf8") !== text) problems.push(`${f}: differs from the saved copy`);
       }
-      if (run.written === null && existsSync(join(dir, "molagent.json"))) problems.push("molagent.json: saved, but nothing was written");
+      for (const f of ["molagent.json", "site.json"]) if (!(f in got) && existsSync(join(dir, f))) problems.push(`${f}: saved, but nothing was written`);
     }
     out.push({ name, ok: problems.length === 0, problems, run });
   }

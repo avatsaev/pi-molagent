@@ -2,7 +2,7 @@
 # build_com.slurm — write the "Opt pop=Hirshfeld" .com via gaussian-input-builder.
 #
 # A batch job: dft_charges.py com submits it with the scheduler values of
-# molagent.json and waits for it.
+# site.json and waits for it.
 #
 # Follows gaussian-input-builder SKILL.md: step-4 preview, step-5 status gate,
 # step-8 write. Only $TITLE.com is copied into $OUT_DIR -- every preview, JSON

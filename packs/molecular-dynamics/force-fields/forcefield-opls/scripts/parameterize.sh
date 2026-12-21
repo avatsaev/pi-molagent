@@ -14,7 +14,7 @@ set -euo pipefail
 # "script.sh: line 12: MOLAGENT_PKG_ROOT: MOLAGENT_PKG_ROOT not set - ...".
 if [ -z "${MOLAGENT_PKG_ROOT:-}" ] || [ -z "${MOLAGENT_EFFECTIVE_CONFIG:-}" ]; then
     {
-        echo "ERROR: this script reads its paths and scheduler settings from molagent.json,"
+        echo "ERROR: this script reads its paths and scheduler settings from molagent.json and site.json,"
         echo "       and needs the molagent extension to tell it where that is."
         echo ""
         [ -z "${MOLAGENT_PKG_ROOT:-}" ]         && echo "       MOLAGENT_PKG_ROOT        is not set"
@@ -63,7 +63,7 @@ mkdir -p "$LOGDIR" "$WORKROOT"
 # ── LigParGen/BOSS paths from molagent.json (guided error if any key unset) ──
 eval "$("$LIB/resolve_ligpargen.sh")"   # -> BOSS_SIF BOSS_DIR LIGPARGEN_SRC CONDA_PY CONDA_BIN_DIR ...
 
-# ── Scheduler settings from molagent.json (strings only — no login-node checks;
+# ── Scheduler settings from site.json (strings only — no login-node checks;
 #    apptainer is resolved at RUNTIME on the compute node, never here) ──
 eval "$(python3 - "$MOLAGENT_EFFECTIVE_CONFIG" <<'PY'
 import json, sys
@@ -83,7 +83,7 @@ PY
 
 # ── SLURM directives: emit account/qos only when set (empty value → line omitted) ──
 if [ "$RUN_MODE" = "slurm" ] && [ -z "$SLURM_PARTITION" ]; then
-    echo "ERROR: runner.slurm.default_partition not set in molagent.json." >&2
+    echo "ERROR: runner.slurm.default_partition not set in site.json." >&2
     echo "       Set it (+ account/qos if your site needs them), run /molagent:doctor." >&2
     exit 4
 fi

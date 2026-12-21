@@ -248,11 +248,11 @@ load_runner() {   # from the live config (prep) or a frozen plan (run)
         DIE_CODE=4 die \
           "ERROR: this site declares cluster.scheduler = \"none\", but runner.mode is \"slurm\"." \
           "       There is no scheduler here to submit to." \
-          "       Set runner.mode to \"local\" in molagent.json, then run /molagent:doctor."
+          "       Set runner.mode to \"local\" in site.json, then run /molagent:doctor."
     fi
     if [ "$MODE" = "slurm" ] && [ -z "$PART" ]; then
         DIE_CODE=4 die \
-          "ERROR: runner.slurm.default_partition is not set in molagent.json." \
+          "ERROR: runner.slurm.default_partition is not set in site.json." \
           "       Set it (plus account/qos if your site needs them), then run /molagent:doctor." \
           "       Never invent a partition name."
     fi
@@ -455,7 +455,7 @@ cmd_status() {
     case "$STATE" in
       NO_PLAN)     echo "NEXT=run 'opls.sh plan <input> $OUTDIR'  (non-mol2 input: 'opls.sh prep <input> $OUTDIR' first)";;
       NEEDS_INPUT) echo "NEXT=ask the user the NEED question in $OUTDIR/.job/STATE.detail, then re-run plan";;
-      DRY_RUN)     echo "NEXT=nothing was submitted. Set runner.mode to slurm or local in molagent.json to execute.";;
+      DRY_RUN)     echo "NEXT=nothing was submitted. Set runner.mode to slurm or local in site.json to execute.";;
       PREPARING)   echo "NEXT=nothing. The prep job is converting and identifying the molecule.";;
       PREPARED)    echo "NEXT=run 'opls.sh plan <input> $OUTDIR'";;
       PLANNED)     echo "NEXT=show $OUTDIR/.job/PLAN.txt to the user, then run 'opls.sh run $OUTDIR'";;

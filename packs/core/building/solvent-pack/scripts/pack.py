@@ -265,7 +265,7 @@ Examples:
     # cluster that says "slurm" gets the scheduler without anyone passing a
     # flag -- packing a polymer is numpy work on a login node otherwise.
     p.add_argument('--submit', action='store_true',
-                   help='Submit a batch job (runner.slurm in molagent.json). '
+                   help='Submit a batch job (runner.slurm in site.json). '
                         'Default when runner.mode is slurm.')
     p.add_argument('--no-submit', action='store_false', dest='submit',
                    help='Run here instead of submitting. Default when '
@@ -857,7 +857,7 @@ def run_locally(args):
 
 def job_script(workdir, label, yaml_path, ntasks, mem, walltime):
     """The batch job that runs pack.py on the compute node: runner.slurm, cluster.module_load_cmd,
-    cluster.extra_modules and binaries.lammps_module of molagent.json."""
+    cluster.extra_modules of site.json and binaries.lammps_module of molagent.json."""
     cfg, sl = molagent_config.config(), molagent_config.slurm_defaults()
     if not sl.get('default_partition'):
         sys.exit('ERROR: no SLURM partition. Set runner.slurm.default_partition in '

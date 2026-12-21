@@ -7,7 +7,7 @@
  * ────────────────
  * 1. The skills        — pi's own: package.json declares packs/, pi loads each skill and its settings switch
  *                         it on or off. The extension hands pi none.
- * 2. session_start      — load molagent.json, probe environment, write the
+ * 2. session_start      — load molagent.json and site.json, probe environment, write the
  *                         effective config to a tempfile, build the skill view
  *                         (MOLAGENT_SKILLS), set env vars, write
  *                         <agent folder>/molagent/status.json (lib/status.mjs).

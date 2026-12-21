@@ -6,12 +6,13 @@ Usage:
   rules_check.py --loaded [DIR] [--shipped AGENTS_MD] [--config CONFIG_JSON]
 
 A rule file is the package's AGENTS.md (an AGENTS.md with lib/rules_check.py next to it), the user's file in pi's
-agent folder, or a project's AGENTS.md. The package's file needs all five sections; any other file uses only the
-sections it needs and repeats no rule of the package's file (--shipped, by default the AGENTS.md of the package
-that holds this script).
+agent folder, or a project's AGENTS.md. The package's file has its own five sections (PACKAGE_SECTIONS), two of them
+molagent's own text (PACKAGE_TEXT) and a paragraph under its title; any other file uses only the sections of SECTIONS
+it needs and repeats no rule of the package's file (--shipped, by default the AGENTS.md of the package that holds
+this script).
 
 Site values: with --config, else $MOLAGENT_EFFECTIVE_CONFIG when set, a line that holds the value of a site key of
-molagent.json fails and names the key; patterns (#SBATCH lines, --account=, module load <name>, a key with its value)
+site.json or molagent.json fails and names the key; patterns (#SBATCH lines, --account=, module load <name>, a key with its value)
 run with or without a config, and in the package's file also absolute and home paths and numbers of cores, memory
 or hours (the user's and a project's file keep their own folders and job sizes).
 
@@ -36,6 +37,9 @@ import sys
 import urllib.parse
 
 SECTIONS = ["Machine", "Jobs", "Programs", "Files", "Reporting"]
+# the package's file: its sections, and those of molagent's own text (the fields and packs, the way down), no rules
+PACKAGE_SECTIONS = ["How you work", "Fields and packs", "Going down", "The machine", "Files"]
+PACKAGE_TEXT = ["Fields and packs", "Going down"]
 # pi 1.4.0, dist/core/resource-loader.js, loadContextFileFromDir: the first of these that is a readable file
 CONTEXT_NAMES = ["AGENTS.override.md", "AGENTS.md", "AGENTS.MD", "CLAUDE.md", "CLAUDE.MD"]
 NEAR = 0.75        # word-level difflib ratio from which two rules are nearly the same
@@ -177,7 +181,7 @@ def site_values(cfg):
         add(key, get(cfg, key), "account")
     add("runner.slurm.qos", get(cfg, "runner.slurm.qos"), "qos")
     for key in ("runner.slurm.default_partition", "runner.slurm.fallback_partitions", "runner.slurm.avoid_partitions",
-                "skills.polymer_csp.default_partition", "skills.dihedral_fit_pipeline.default_partition"):
+                "skills.polymer_csp.default_partition"):
         add(key, get(cfg, key), "partition")
     for key in ("runner.slurm.max_walltime_h", "runner.slurm.request_walltime_h"):
         add(key, get(cfg, key), "hours")
@@ -283,26 +287,27 @@ def scheduler_words(text):
 def site_patterns(text, package):
     """What of a site's setup a line holds by its form alone, with the key it belongs to; or None. Paths and numbers of
     cores, memory or hours count in the package's file only: the user's and a project's file keep their own folders
-    and job sizes, which no key of molagent.json holds."""
+    and job sizes, which no key of the settings holds."""
     m = DIRECTIVE.search(text)
     if m:
-        return "a job script line '%s': job settings come from molagent.json (runner.slurm); working job scripts go to " \
+        return "a job script line '%s': job settings come from site.json (runner.slurm); working job scripts go to " \
                "<agent folder>/molagent/site/" % m.group(0)
     m = SCHED_OPTION.search(text)
     if m:
         key = {"account": "runner.slurm.account", "partition": "runner.slurm.default_partition", "qos": "runner.slurm.qos"}
-        return "a scheduler option '%s': it belongs in molagent.json (%s)" % (
+        return "a scheduler option '%s': it belongs in site.json (%s)" % (
             m.group(0).strip().rstrip(".,;:"), key.get(m.group(1), "runner.slurm, cluster.partitions"))
     s = scheduler_words(text)
     if s:
-        return "a scheduler option '%s': it belongs in molagent.json (runner.slurm)" % s
+        return "a scheduler option '%s': it belongs in site.json (runner.slurm)" % s
     m = MODULE.search(text)
     if m:
-        return "a module name '%s': it belongs in molagent.json (binaries.<program>_module, cluster.extra_modules)" % \
+        return "a module name '%s': it belongs in molagent.json (binaries.<program>_module) or site.json (cluster.extra_modules)" % \
             m.group(1).rstrip(".,;:")
     m = KEY_VALUE.search(text)
     if m:
-        return "a key of molagent.json with its value '%s': it belongs in molagent.json" % m.group(0).strip().rstrip(".,;:")
+        return "a key of the settings with its value '%s': it belongs in its file (site.json for runner.* and cluster.*, " \
+               "molagent.json for the rest)" % m.group(0).strip().rstrip(".,;:")
     if not package:
         return None
     m = ABS_PATH.search(text) or HOME_PATH.search(text)
@@ -310,7 +315,7 @@ def site_patterns(text, package):
         return "a path '%s': program paths belong in molagent.json (binaries.*, ligpargen.*)" % m.group(1).rstrip(".,;:")
     m = LIMIT.search(text)
     if m:
-        return "a number of cores, memory or hours '%s': a site's limits belong in molagent.json (cluster.partitions.<name>, " \
+        return "a number of cores, memory or hours '%s': a site's limits belong in site.json (cluster.partitions.<name>, " \
                "runner.slurm.max_walltime_h), a job's size in the skill that submits it" % m.group(0).strip()
     return None
 
@@ -326,8 +331,10 @@ def site_value(text, matchers, package):
             if key not in keys:
                 keys.append(key)
     if hits:
-        return "holds %s: it belongs in molagent.json" % "; ".join(
-            "'%s', the value of %s" % (found, ", ".join(keys)) for found, keys in hits.items())
+        files = sorted({"site.json" if k.split(".")[0] in ("runner", "cluster") else "molagent.json"
+                        for keys in hits.values() for k in keys})
+        return "holds %s: it belongs in %s" % ("; ".join(
+            "'%s', the value of %s" % (found, ", ".join(keys)) for found, keys in hits.items()), " and ".join(files))
     return site_patterns(text, package)
 
 
@@ -372,26 +379,35 @@ def check_text(text, package, shipped_rules, matchers):
     m = HEADING.match(first)
     if not (m and m.group(1) == "#"):
         probs.append((first_no, 1, "the first line is not a title '# <title>'"))
+    names = PACKAGE_SECTIONS if package else SECTIONS
     seen, order, section, rules_in = [], -1, None, {}
+    # the package's file: one paragraph under its title, before the first section
+    intro = package
     for i, ln in nonblank:
         h = HEADING.match(ln)
         title = (i == first_no and h and h.group(1) == "#")
         if h and h.group(1) == "##":
+            intro = False
             name = h.group(2)
             section = (i, name)
-            if name not in SECTIONS:
-                probs.append((i, 2, "'## %s' is no section of the standard (%s)" % (name, ", ".join(SECTIONS))))
+            if name not in names:
+                probs.append((i, 2, "'## %s' is no section of the standard (%s)" % (name, ", ".join(names))))
                 continue
             if name in seen:
                 probs.append((i, 2, "'## %s' a second time" % name))
-            elif SECTIONS.index(name) < order:
-                probs.append((i, 2, "'## %s' after '## %s': the order is %s" % (name, SECTIONS[order], ", ".join(SECTIONS))))
+            elif names.index(name) < order:
+                probs.append((i, 2, "'## %s' after '## %s': the order is %s" % (name, names[order], ", ".join(names))))
             seen.append(name)
-            order = max(order, SECTIONS.index(name))
-            rules_in[section] = 0
+            order = max(order, names.index(name))
+            if not (package and name in PACKAGE_TEXT):
+                rules_in[section] = 0
             continue
+        text_part = package and ((intro and not h) or (section is not None and section[1] in PACKAGE_TEXT))
         if title:
             pass
+        elif text_part:
+            if MARKER.search(ln):
+                probs.append((i, 3, "a marker or comment"))
         elif h:
             probs.append((i, 3, "a heading '%s': a file has one title and the five '## ' sections" % ln.strip()[:60]))
         elif ln.startswith("- ") and ln[2:].strip():
@@ -419,7 +435,7 @@ def check_text(text, package, shipped_rules, matchers):
         if n == 0:
             probs.append((i, 2, "'## %s' holds no rule: leave out a section that is not used" % name))
     if package:
-        for name in SECTIONS:
+        for name in PACKAGE_SECTIONS:
             if name not in seen:
                 probs.append((first_no, 2, "the package's file lacks '## %s'" % name))
     mine = rule_lines(text)

@@ -134,7 +134,7 @@ def _job_env():
     if not partition:
         raise SystemExit(
             "ERROR: no SLURM partition for the Gaussian scans. Set "
-            "runner.slurm.default_partition in molagent.json, then run "
+            "runner.slurm.default_partition in site.json, then run "
             "/molagent:doctor.")
     alloc = ["#SBATCH --partition=%s" % partition]
     if slurm.get("account"):

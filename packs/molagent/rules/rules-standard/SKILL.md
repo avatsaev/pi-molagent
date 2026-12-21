@@ -25,7 +25,7 @@ Writes one rule, after the user's yes, into the file where it belongs, in the fo
 
    | the rule | home | what this skill does |
    |---|---|---|
-   | a value code can check: an account, the partitions jobs use (`runner.slurm.default_partition`; a partition never to use goes in `runner.slurm.avoid_partitions`), a program's path | `molagent.json`, under its key | name the key and the file, and stop; the user or `/molagent:init` writes it |
+   | a value code can check: an account, the partitions jobs use (`runner.slurm.default_partition`; a partition never to use goes in `runner.slurm.avoid_partitions`), a program's path | `site.json` (`runner.*`, `cluster.*`) or `molagent.json` (the rest), under its key | name the key and the file, and stop; the user or `/molagent:init` writes it |
    | about one skill | that skill | log it under that skill (the command below, `<skill>` in place of `rules`), and stop; skill-standard changes the skill when the user asks |
    | for all the user's work | the user's file in pi's agent folder | step 4 |
    | for one project | the file pi loads in that project's folder | step 4, with that folder as `<work_dir>` |

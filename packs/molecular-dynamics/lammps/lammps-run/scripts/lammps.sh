@@ -239,11 +239,11 @@ load_runner() {   # from the live config, or from a frozen plan
         DIE_CODE=4 die \
           "ERROR: this site declares cluster.scheduler = \"none\", but runner.mode is \"slurm\"." \
           "       There is no scheduler here to submit to." \
-          "       Set runner.mode to \"local\" in molagent.json, then run /molagent:doctor."
+          "       Set runner.mode to \"local\" in site.json, then run /molagent:doctor."
     fi
     if [ "$MODE" = "slurm" ] && [ -z "$PART" ]; then
         DIE_CODE=4 die \
-          "ERROR: runner.slurm.default_partition is not set in molagent.json." \
+          "ERROR: runner.slurm.default_partition is not set in site.json." \
           "       Set it (plus account/qos if your site needs them), then run /molagent:doctor." \
           "       Never invent a partition name."
     fi
@@ -374,7 +374,7 @@ cmd_status() {
     case "$STATE" in
       NO_PLAN)     echo "NEXT=run 'lammps.sh plan <structure> $OUTDIR --mode relax'";;
       NEEDS_INPUT) echo "NEXT=ask the user the NEED question in $OUTDIR/.job/STATE.detail, then re-run plan";;
-      DRY_RUN)     echo "NEXT=nothing was submitted. Set runner.mode to slurm or local in molagent.json to execute.";;
+      DRY_RUN)     echo "NEXT=nothing was submitted. Set runner.mode to slurm or local in site.json to execute.";;
       PLANNED)     echo "NEXT=show $OUTDIR/.job/PLAN.txt to the user, then run 'lammps.sh run $OUTDIR'";;
       SUBMITTED|RUNNING)
                    echo "NEXT=nothing. The job is doing the work. Check again later.";;

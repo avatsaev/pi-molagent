@@ -16,6 +16,7 @@ import { execFileSync } from "node:child_process";
 import type { EnvironmentProbe } from "./env-check.js";
 import type { MolagentConfig, Source } from "./config.js";
 import { userConfigPath, isConfigured, leafPaths } from "./config.js";
+import { siteFileOf } from "../lib/keys.mjs";
 import type { ConfigSources } from "./context.js";
 import { extractRules, rulesOff } from "./context.js";
 import { probeEnvironment } from "./env-check.js";
@@ -131,7 +132,7 @@ export function renderDoctorReport(
     lines.push("and the LigParGen-backed skills cannot run at all.");
     lines.push("");
     lines.push("**Do this first:** `/molagent:init --global`");
-    lines.push(`It writes \`${userConfigPath(agentDir)}\`, which applies from every directory.`);
+    lines.push(`It writes \`${userConfigPath(agentDir)}\` and, for where and how jobs run, \`${siteFileOf(userConfigPath(agentDir))}\`, which apply from every directory.`);
     lines.push("Then re-run `/molagent:doctor` and fill in what it lists below.");
     lines.push("");
   }
@@ -145,8 +146,8 @@ export function renderDoctorReport(
   } else {
     lines.push(`## Next actions — ${todo} item${todo === 1 ? "" : "s"}`);
     lines.push("");
-    lines.push(`Each of these is set in \`${userConfigPath(agentDir)}\` (every folder) or in this project's \`.pi/molagent.json\` (this folder only).`);
-    lines.push(`Ask the user for each value; after the user's yes, write it to \`${userConfigPath(agentDir)}\` with the tool \`molagent_config_write\`, or the user edits the file. Never edit a molagent.json yourself.`);
+    lines.push(`Each of these is set in \`${userConfigPath(agentDir)}\`, a key of runner.* or cluster.* in \`${siteFileOf(userConfigPath(agentDir))}\` (every folder), or in this project's \`.pi/molagent.json\` and \`.pi/site.json\` (this folder only).`);
+    lines.push("Ask the user for each value; after the user's yes, write it with the tool `molagent_config_write`, which puts it in its own file, or the user edits the file. Never edit a molagent.json or site.json yourself.");
     lines.push("Do not invent a value: if you cannot determine one, ask the user.");
     lines.push("");
     for (const k of missing) {

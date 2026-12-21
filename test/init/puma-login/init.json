@@ -3,6 +3,122 @@
  "files": {
   "<T>/agent/molagent.json": {
    "keys": {
+    "binaries.apptainer": {
+     "value": "/usr/bin/apptainer",
+     "source": {
+      "kind": "answer",
+      "question": "program:apptainer",
+      "picked": "/usr/bin/apptainer",
+      "from": "typed"
+     },
+     "date": "<date>"
+    },
+    "ligpargen.boss_dir": {
+     "value": "/home/user1/boss",
+     "source": {
+      "kind": "answer",
+      "question": "program:boss",
+      "picked": "/home/user1/boss",
+      "from": "typed"
+     },
+     "date": "<date>"
+    },
+    "binaries.lammps_module": {
+     "value": "lammps/7Feb2024",
+     "source": {
+      "kind": "answer",
+      "question": "program:lammps",
+      "picked": "lammps/7Feb2024",
+      "from": "typed"
+     },
+     "date": "<date>"
+    },
+    "ligpargen.conda_python": {
+     "value": "/home/user1/miniconda3/envs/ligpargen/bin/python",
+     "source": {
+      "kind": "answer",
+      "question": "program:ligpargen",
+      "picked": "/home/user1/miniconda3/envs/ligpargen/bin/python",
+      "from": "the Python of the conda environment ligpargen (/home/user1/miniconda3/envs/ligpargen/bin/python), not checked",
+      "found": {
+       "kind": "replay",
+       "folder": "<PKG>/test/probe/fixtures/puma-login/record",
+       "facts": [
+        "conda.environments: ligpargen /home/user1/miniconda3/envs/ligpargen"
+       ]
+      }
+     },
+     "date": "<date>"
+    },
+    "ligpargen.container": {
+     "value": "/home/user1/boss_runtime.sif",
+     "source": {
+      "kind": "answer",
+      "question": "program:ligpargen",
+      "picked": "/home/user1/boss_runtime.sif",
+      "from": "typed"
+     },
+     "date": "<date>"
+    },
+    "ligpargen.src_dir": {
+     "value": "/home/user1/ligpargen",
+     "source": {
+      "kind": "answer",
+      "question": "program:ligpargen",
+      "picked": "/home/user1/ligpargen",
+      "from": "typed"
+     },
+     "date": "<date>"
+    },
+    "binaries.vmd": {
+     "value": "/home/user1/vmd/bin/vmd",
+     "source": {
+      "kind": "answer",
+      "question": "program:vmd",
+      "picked": "/home/user1/vmd/bin/vmd",
+      "from": "typed"
+     },
+     "date": "<date>"
+    }
+   },
+   "answers": {
+    "evidence": {
+     "answer": "site",
+     "date": "<date>"
+    },
+    "check_job": {
+     "answer": "No, use this login node's view",
+     "date": "<date>"
+    },
+    "programs_now": {
+     "answer": "Now, one by one",
+     "date": "<date>"
+    },
+    "program:apptainer": {
+     "answer": "typed",
+     "date": "<date>"
+    },
+    "program:boss": {
+     "answer": "typed",
+     "date": "<date>"
+    },
+    "program:lammps": {
+     "answer": "typed",
+     "date": "<date>"
+    },
+    "program:ligpargen": {
+     "answer": "picked",
+     "date": "<date>"
+    },
+    "program:vmd": {
+     "answer": "typed",
+     "date": "<date>"
+    }
+   },
+   "time": "<time>"
+  },
+  "<T>/agent/site.json": {
+   "keys": {
     "cluster.scheduler": {
      "value": "slurm",
      "source": {
@@ -139,117 +255,6 @@
        "partition standard: DefaultTime 96 h (scontrol show partition)"
       ]
      },
-     "date": "<date>"
-    },
-    "binaries.apptainer": {
-     "value": "/usr/bin/apptainer",
-     "source": {
-      "kind": "answer",
-      "question": "program:apptainer",
-      "picked": "/usr/bin/apptainer",
-      "from": "typed"
-     },
-     "date": "<date>"
-    },
-    "ligpargen.boss_dir": {
-     "value": "/home/user1/boss",
-     "source": {
-      "kind": "answer",
-      "question": "program:boss",
-      "picked": "/home/user1/boss",
-      "from": "typed"
-     },
-     "date": "<date>"
-    },
-    "binaries.lammps_module": {
-     "value": "lammps/7Feb2024",
-     "source": {
-      "kind": "answer",
-      "question": "program:lammps",
-      "picked": "lammps/7Feb2024",
-      "from": "typed"
-     },
-     "date": "<date>"
-    },
-    "ligpargen.conda_python": {
-     "value": "/home/user1/miniconda3/envs/ligpargen/bin/python",
-     "source": {
-      "kind": "answer",
-      "question": "program:ligpargen",
-      "picked": "/home/user1/miniconda3/envs/ligpargen/bin/python",
-      "from": "the Python of the conda environment ligpargen (/home/user1/miniconda3/envs/ligpargen/bin/python), not checked",
-      "found": {
-       "kind": "replay",
-       "folder": "<PKG>/test/probe/fixtures/puma-login/record",
-       "facts": [
-        "conda.environments: ligpargen /home/user1/miniconda3/envs/ligpargen"
-       ]
-      }
-     },
-     "date": "<date>"
-    },
-    "ligpargen.container": {
-     "value": "/home/user1/boss_runtime.sif",
-     "source": {
-      "kind": "answer",
-      "question": "program:ligpargen",
-      "picked": "/home/user1/boss_runtime.sif",
-      "from": "typed"
-     },
-     "date": "<date>"
-    },
-    "ligpargen.src_dir": {
-     "value": "/home/user1/ligpargen",
-     "source": {
-      "kind": "answer",
-      "question": "program:ligpargen",
-      "picked": "/home/user1/ligpargen",
-      "from": "typed"
-     },
-     "date": "<date>"
-    },
-    "binaries.vmd": {
-     "value": "/home/user1/vmd/bin/vmd",
-     "source": {
-      "kind": "answer",
-      "question": "program:vmd",
-      "picked": "/home/user1/vmd/bin/vmd",
-      "from": "typed"
-     },
-     "date": "<date>"
-    }
-   },
-   "answers": {
-    "evidence": {
-     "answer": "site",
-     "date": "<date>"
-    },
-    "check_job": {
-     "answer": "No, use this login node's view",
-     "date": "<date>"
-    },
-    "programs_now": {
-     "answer": "Now, one by one",
-     "date": "<date>"
-    },
-    "program:apptainer": {
-     "answer": "typed",
-     "date": "<date>"
-    },
-    "program:boss": {
-     "answer": "typed",
-     "date": "<date>"
-    },
-    "program:lammps": {
-     "answer": "typed",
-     "date": "<date>"
-    },
-    "program:ligpargen": {
-     "answer": "picked",
-     "date": "<date>"
-    },
-    "program:vmd": {
-     "answer": "typed",
      "date": "<date>"
     }
    },

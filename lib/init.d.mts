@@ -24,6 +24,11 @@ export interface InitResult {
 }
 export function runInit(o: InitOptions): Promise<InitResult>;
 export function readConfigFile(file: string): { raw: string | null; obj: Record<string, unknown> } | { error: string };
+export interface ConfigPair { file: string; siteFile: string; raw: string | null; siteRaw: string | null; mol: Record<string, unknown>;
+  site: Record<string, unknown>; obj: Record<string, unknown> }
+export function readConfigPair(file: string): ConfigPair | { error: string; at: string };
+export function pairTexts(at: ConfigPair, values: Record<string, unknown>, project?: boolean): { file: string; raw: string | null; text: string; name: string }[];
+export function pairRecord(rec: unknown, file: string): { keys: Record<string, any>; answers: Record<string, any>; [k: string]: unknown };
 export function setKeyPaths(raw: string, values: Record<string, unknown>): string;
 export function removeKeyPaths(raw: string, keys: string[]): string;
 export function moveKeyPaths(raw: string, moves: Array<{ old: string; new: string }>): string;
@@ -44,7 +49,7 @@ export function writeConfigValue(o: {
   confirm: (title: string, message: string) => Promise<boolean>; check?: (() => Promise<string[]>) | null; now?: Date;
   meaning?: string | null; effective?: { value: unknown; layer: string | null; file: string | null } | null; higher?: Higher | null; packageDefault?: unknown;
   by?: "model" | "user";
-}): Promise<{ status: "written" | "unchanged" | "stopped" | "refused"; why?: string; backup?: string | null; higher?: Higher | null }>;
+}): Promise<{ status: "written" | "unchanged" | "stopped" | "refused"; why?: string; backup?: string | null; backups?: string[]; higher?: Higher | null; file?: string }>;
 export const SHARED_KEYS: string[];
 export const RUN_KEYS: RegExp[];
 export function configChangeText(o: { file: string; key: string; value: unknown; meaning?: string | null;

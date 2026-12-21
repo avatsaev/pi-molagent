@@ -107,7 +107,7 @@ Writes `nharmonic` coefficients for at most two dihedral families of one molecul
 | a scan missing from `dft_scans_repaired/` with no traceback | its CSV header is not the schema (`references/pipeline.md`): fix it, steps 6 and 7 |
 | `[WARN] no xyz for <name>; skipping path-specific structure` | fix `paths_meta.xyz_path`; steps 6 and 8 |
 | `[submit ERROR] <dir>: <stderr>` | the job was refused: show the error; the user corrects `runner.slurm` |
-| `ERROR: no SLURM partition …`, `MOLAGENT_EFFECTIVE_CONFIG is not set` | ask the user for `runner.slurm.default_partition` in molagent.json, then `/molagent:doctor` |
+| `ERROR: no SLURM partition …`, `MOLAGENT_EFFECTIVE_CONFIG is not set` | ask the user for `runner.slurm.default_partition` in site.json, then `/molagent:doctor` |
 | `ERROR: largest atom-atom distance <d> A … 30.0 A Coulomb cutoff` | ask the user for the cutoff; it goes into `COUL_CUTOFF_A` of `scripts/lib/lammps_runner.py`; step 8 |
 | `sweep_results.csv`: some rows `MISSING new.txt` or `EMPTY new.txt` | report the count; go on while each path has an `ok` row |
 | a path with no `ok` row; `bond atoms missing` in its `1.out` | read `<dir>/slurm-*.out` and `1.out`; report; `bond atoms missing`: ask whether to run step 8 with a lower `--t-init` |

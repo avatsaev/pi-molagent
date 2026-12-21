@@ -1,0 +1,11 @@
+{
+  "cluster": {
+    "scheduler": "none"
+  },
+  "runner": {
+    "mode": "local",
+    "local": {
+      "ntasks": 12
+    }
+  }
+}

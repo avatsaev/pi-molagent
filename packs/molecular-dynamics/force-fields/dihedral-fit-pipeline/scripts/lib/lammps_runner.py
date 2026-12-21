@@ -1,7 +1,7 @@
 """lammps_runner.py — LAMMPS scan inputs and the SLURM jobs of every stage.
 
 Generates the verif1/mixed-style clean protocol (T=20 K Langevin, K=500 restraint,
-30 000 + 20 000 steps + minimisation, no fluctuations). Settings come from molagent.json
+30 000 + 20 000 steps + minimisation, no fluctuations). Settings come from site.json and molagent.json
 through lib/molagent_config.py; jobs go out through lib/molagent_runner.py.
 """
 import csv
@@ -321,7 +321,7 @@ def write_scan_inputs(out_dir, data_filename, scan_atoms, angles,
 
 
 def _slurm_partition_block():
-    """Return SLURM partition/qos/account directives, from molagent.json.
+    """Return SLURM partition/qos/account directives, from site.json.
 
     Values come from runner.slurm.* (default_partition / qos / account); a
     directive is emitted only when its value is non-empty, so a site without
@@ -347,7 +347,7 @@ def _slurm_partition_block():
     if not partition:
         raise SystemExit(
             "ERROR: no SLURM partition for the LAMMPS stage. Set "
-            "runner.slurm.default_partition in molagent.json (then run "
+            "runner.slurm.default_partition in site.json (then run "
             "/molagent:doctor), or export LAMMPS_PIPELINE_PARTITION=<name>.")
 
     lines = ["#SBATCH --partition=%s" % partition]

@@ -1,7 +1,7 @@
 # lammps: command line, packages, GPU, KOKKOS, PLUMED, Colvars
 
 Jobs are written by the skills: lammps-run writes and submits its own `job.sh`; solvent-pack and the
-dihedral-fit-pipeline submit theirs. Each takes the scheduler values from `runner.*` of molagent.json and LAMMPS from
+dihedral-fit-pipeline submit theirs. Each takes the scheduler values from `runner.*` of site.json and LAMMPS from
 `binaries.lammps` after `binaries.lammps_module` is loaded, else `binaries.lammps_fallback`.
 
 ## Command-line switches

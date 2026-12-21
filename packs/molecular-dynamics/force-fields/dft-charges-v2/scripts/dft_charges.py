@@ -20,7 +20,7 @@
       the three sets onto a chain built from the monomer
 
 Structure files are read and written with structure-convert's molio, the CM5 block with gaussian-parse-output's
-cm5_rows; molagent.json through lib/molagent_config.py, jobs through lib/molagent_runner.py. Every charged
+cm5_rows; the settings through lib/molagent_config.py, jobs through lib/molagent_runner.py. Every charged
 file goes through lib/check_charges.py: exit 0 PASS, 3 FAIL (the file renamed <file>.QUARANTINE).
 Standard library."""
 import argparse

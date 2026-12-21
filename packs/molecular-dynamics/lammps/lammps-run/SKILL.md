@@ -59,7 +59,7 @@ Writes the LAMMPS deck `in.lammps` and the job script `job.sh` of one relax, NVT
 | `VERDICT=FAIL` and `STOP: the input's charges failed the check above` (exit 3) | report the `FAIL` lines word for word and stop; the user fixes the charges |
 | exit 2 (step 1): `ERROR: no such file`, `no such settings file`, `unsupported input`, `the data file cannot be read`, `cannot read --dump-every`, or a usage line | correct the path, the file or the option; step 1 |
 | exit 2 (step 1): `the output directory has a space in its path`, or `exists and is another file` | ask the user for an `<outdir>` without a space, or for another one; step 1 |
-| exit 4: `MOLAGENT_PKG_ROOT` or `MOLAGENT_EFFECTIVE_CONFIG is not set`, the config does not exist, cannot be read or is not valid JSON, `runner.slurm.default_partition is not set`, `cluster.scheduler = "none"` with `runner.mode` `slurm`, `could not stage the config` | run it inside pi; the user corrects molagent.json and runs `/molagent:doctor` |
+| exit 4: `MOLAGENT_PKG_ROOT` or `MOLAGENT_EFFECTIVE_CONFIG is not set`, the config does not exist, cannot be read or is not valid JSON, `runner.slurm.default_partition is not set`, `cluster.scheduler = "none"` with `runner.mode` `slurm`, `could not stage the config` | run it inside pi; the user corrects site.json and runs `/molagent:doctor` |
 | `STATE=SUBMITTED` and `JOB=<id>` (exit 0, step 3) | give the user the job id and end the turn; step 4 once the job has ended |
 | `STATE=DRY_RUN`, `SUBMIT_CMD would be: …` and the job script | show the script; nothing was submitted |
 | `RUN_MODE=local`, then the job's output to `=== lammps-run end: … STATE=<state> ===` (exit 0) | step 4 |

@@ -6,7 +6,7 @@
 #   e.g. on_node.sh 01_dft_outlier_audit.py --run-root "$RUN_ROOT"
 #        on_node.sh 02_lammps_initial_scan.py --run-root "$RUN_ROOT" --mode collect
 #
-# Account / partition / qos come from molagent.json (same rule as the LAMMPS
+# Account / partition / qos come from site.json (same rule as the LAMMPS
 # jobs, see lib/lammps_runner.py); the Python is binaries.python.
 set -euo pipefail
 
