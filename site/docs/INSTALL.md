@@ -189,10 +189,8 @@ node $MOLAGENT_PKG_ROOT/lib/user_skills.mjs use <name> mine   # yours, named no 
 ```
 
 Your own version stays in use until you switch; either switch can be undone with the other, and `/reload` applies it.
-An own version that equals the shipped one, or that you never edited, goes to the backups (5 kept of each). Your
-problem log, if still in `<agent folder>/skill-feedback`, moves once to `<agent folder>/molagent/feedback`, with a
-backup archive (not while `$MOLAGENT_FEEDBACK_DIR` is set). Each update resets the package folder: the edit and write tools are blocked
-there, and a skill edited there by hand is saved as your own version at the next session start, when that comes
+An own version that equals the shipped one, or that you never edited, goes to the backups (5 kept of each). Each
+update resets the package folder: the edit and write tools are blocked there, and a skill edited there by hand is saved as your own version at the next session start, when that comes
 before the next update.
 
 ---

@@ -2,15 +2,10 @@
  * molagent — afterskill.ts
  *
  * The question after a skill's work: "Did <skill> do what you needed?" Yes, No, Skip, Stop asking; after Yes or No
- * one input for an optional comment, each waiting at most ASK_TIMEOUT_MS (then Skip, or no comment). Yes keeps a "worked"
- * line in the user's log, No opens a problem with the comment that the model completes with the user's next prompt
- * (deliverAs nextTurn: no run of its own), Skip keeps nothing, Stop asking writes feedback.ask = false (init's one-key writer,
- * with its backup and init.json record). lib/after_skill.mjs decides when a skill's work counts.
- *
- * The run count, with no question: in the same modes, each bash result that ran a skill's script adds one line to
- * <log>/<skill>/runs.md (skill_feedback.py run, in a child process the session does not wait for): ok or failed by the
- * exit code; a call that submitted a job adds its line at the job's end, with the end state. Off with
- * feedback.count_runs = false in the user's molagent.json.
+ * one input for an optional comment, each waiting at most ASK_TIMEOUT_MS (then Skip, or no comment). Yes and No each keep
+ * one line, with the comment, in the skill's summary.md (skill-feedback); after No the model logs the problem with the
+ * user's next prompt (deliverAs nextTurn: no run of its own). Skip keeps nothing, Stop asking writes feedback.ask = false
+ * (init's one-key writer, with its backup and init.json record). lib/after_skill.mjs decides when a skill's work counts.
  *
  *   tool_result          a bash result that ran a skill's script: done (a result), a job (waits for the job watch),
  *                        or nothing
@@ -30,13 +25,12 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { loadConfig, userConfigPath } from "./config.js";
 import { listSkills } from "../lib/skills_view.mjs";
 import { writeConfigValue } from "../lib/init.mjs";
-import { ASKED_ENTRY, ASK_KEY, ASK_TIMEOUT_MS, COMMENT, OPTIONS, QUESTION, completeMessage, countRun, createTracker, jobEnds, judge, keepAnswer, runOf } from "../lib/after_skill.mjs";
+import { ASKED_ENTRY, ASK_KEY, ASK_TIMEOUT_MS, COMMENT, OPTIONS, QUESTION, completeMessage, createTracker, endedJobs, judge, keepAnswer } from "../lib/after_skill.mjs";
 
 const textOf = (c: any): string =>
   typeof c === "string" ? c : Array.isArray(c) ? c.map((x: any) => (x?.type === "text" ? String(x.text ?? "") : "")).join("\n") : "";
 
-/** idle(): a promise that settles when every run-count line started so far is written (or failed). */
-export function registerAfterSkill(pi: ExtensionAPI, pkgRoot: string, agentDir: string, opts: { timeoutMs?: number } = {}): { idle: () => Promise<void> } {
+export function registerAfterSkill(pi: ExtensionAPI, pkgRoot: string, agentDir: string, opts: { timeoutMs?: number } = {}): void {
   const timeout = opts.timeoutMs ?? ASK_TIMEOUT_MS;
   let tracker = createTracker();
   let names: string[] = [];
@@ -46,31 +40,9 @@ export function registerAfterSkill(pi: ExtensionAPI, pkgRoot: string, agentDir: 
   let asking = false;
   const on = pi.on.bind(pi) as (ev: string, h: (e: any, ctx: any) => any) => void;
 
-  // the run count: the jobs a skill's script submitted (id -> skill and script), the line writes under way
-  const runJobs = new Map<string, { skill: string; script: string }>();
-  const writes = new Set<Promise<void>>();
-  let warned = false;
-  const counts = (ctx: any) => !!ctx?.hasUI && (ctx.mode === "tui" || ctx.mode === "rpc");
-  const count = (ctx: any, run: { skill: string; script: string; exit?: number; job?: string }) => {
-    const cwd = ctx?.cwd ?? process.cwd();
-    const p: Promise<void> = (async () => {
-      try {
-        if ((((await loadConfig(cwd, agentDir)).config as any)?.feedback?.count_runs) === false) return;
-        const r = await countRun({ pkgRoot, agentDir, ...run });
-        if (!r.ok && !warned) {
-          warned = true;
-          ctx?.ui?.notify?.(`molagent: a run of ${run.skill} could not be counted in the log (${String(r.err).trim().split("\n").pop() || "no answer"}).`, "warning");
-        }
-      } catch { /* never in the way of a result */ }
-    })().finally(() => { writes.delete(p); });
-    writes.add(p);
-  };
-
   on("session_start", async (_e, ctx) => {
     tracker = createTracker();
     started.clear();
-    runJobs.clear();
-    warned = false;
     try { names = listSkills(pkgRoot, agentDir).map(s => s.name); } catch { names = []; }
     // the skills asked in this session before a reload or a resume
     try {
@@ -89,27 +61,16 @@ export function registerAfterSkill(pi: ExtensionAPI, pkgRoot: string, agentDir: 
       const since = started.get(String(e.toolCallId)) ?? Date.now();
       started.delete(String(e.toolCallId));
       if (!cmd || !names.length) return;
-      const results = judge({ cmd, output: textOf(e.content), isError: !!e.isError, names, cwd: ctx?.cwd ?? process.cwd(), since });
-      tracker.note(results);
-      if (!counts(ctx)) return;
-      for (const r of results) {
-        if (r.kind === "job") { for (const id of r.jobs) runJobs.set(id, { skill: r.skill, script: r.script }); continue; }
-        const run = runOf(r);
-        if (run) count(ctx, run);
-      }
+      tracker.note(judge({ cmd, output: textOf(e.content), isError: !!e.isError, names, cwd: ctx?.cwd ?? process.cwd(), since }));
     } catch { /* never in the way of a result */ }
   });
 
-  const jobMessage = (m: any, ctx: any) => {
+  const jobMessage = (m: any) => {
     if (m?.customType !== "molagent-job") return;
-    for (const { id, state } of jobEnds(textOf(m.content))) {
-      tracker.jobEnded(id);
-      const j = runJobs.get(id);
-      if (j) { runJobs.delete(id); count(ctx, { ...j, job: state }); }
-    }
+    for (const id of endedJobs(textOf(m.content))) tracker.jobEnded(id);
   };
-  on("before_agent_start", async (e, ctx) => { if (e?.messageType === "custom") jobMessage(e.message, ctx); });
-  on("message_end", async (e, ctx) => { if (e?.message?.role === "custom") jobMessage(e.message, ctx); });
+  on("before_agent_start", async (e) => { if (e?.messageType === "custom") jobMessage(e.message); });
+  on("message_end", async (e) => { if (e?.message?.role === "custom") jobMessage(e.message); });
 
   on("ui_prompt_start", async (e) => { if (!mine.has(String(e?.title ?? ""))) others++; });
   on("ui_prompt_end", async (e) => { if (!mine.has(String(e?.title ?? "")) && others > 0) others--; });
@@ -152,14 +113,14 @@ export function registerAfterSkill(pi: ExtensionAPI, pkgRoot: string, agentDir: 
           break;
         }
         if (pick !== "Yes" && pick !== "No") continue;
-        const k = keepAnswer({ pkgRoot, agentDir, skill, answer: pick, comment, cwd, model: ctx.model?.id ?? process.env.PI_MODEL });
+        const k = keepAnswer({ pkgRoot, agentDir, skill, answer: pick, comment });
         if (!k.ok) {
           ctx.ui.notify(`molagent: your answer on ${skill} could not be kept in the log (${String(k.err).trim().split("\n").pop() || k.state}).`, "warning");
           continue;
         }
         if (pick === "Yes") { ctx.ui.notify(`molagent: kept: ${skill} did what you needed (${k.file}).`, "info"); continue; }
-        ctx.ui.notify(`molagent: logged: ${skill} did not do what you needed (${k.id}); the model completes it with your next message.`, "info");
-        pi.sendMessage({ customType: "molagent-feedback", content: completeMessage(skill, k), display: true }, { deliverAs: "nextTurn" });
+        ctx.ui.notify(`molagent: kept: ${skill} did not do what you needed (${k.file}); the model logs the problem with your next message.`, "info");
+        pi.sendMessage({ customType: "molagent-feedback", content: completeMessage(skill, comment), display: true }, { deliverAs: "nextTurn" });
       }
     } catch (err: any) {
       try { ctx.ui.notify(`molagent: the question after ${due.join(", ")} failed (${err?.message ?? err}).`, "warning"); } catch { /* no UI */ }
@@ -167,6 +128,4 @@ export function registerAfterSkill(pi: ExtensionAPI, pkgRoot: string, agentDir: 
       asking = false;
     }
   });
-
-  return { idle: async () => { while (writes.size) await Promise.allSettled([...writes]); } };
 }

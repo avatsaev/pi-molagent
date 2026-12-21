@@ -1,6 +1,6 @@
-// The question after a skill's work (lib/after_skill.mjs, extension/afterskill.ts, skill-feedback's worked records,
-// the regression note of lib/updates.mjs): A150 to A159. Run from test/acceptance.mjs with its check and assert.
-// Every case works in a package of its own making (a git repository with commits A and B) and in agent folders of
+// The question after a skill's work (lib/after_skill.mjs, extension/afterskill.ts, the answer lines of skill-feedback):
+// A150 to A159 and A275 (A155, A156 retired with the old problem log). Run from test/acceptance.mjs with its check and assert.
+// Every case works in a package of its own making (a git repository) and in agent folders of
 // its own under a temporary folder; nothing outside them is written.
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -11,26 +11,24 @@ import { spawnSync } from "node:child_process";
 export async function run({ check, assert, PKG, MIRROR, renderDoctorReport = null }) {
   const lib = n => import(pathToFileURL(join(PKG, "lib", n)).href);
   const AS = await lib("after_skill.mjs");
-  const UP = await lib("updates.mjs");
   const SV = await lib("skills_view.mjs");
   const INIT = await lib("init.mjs");
   const { registerAfterSkill } = await import(join(MIRROR, "afterskill.mts"));
   const T = mkdtempSync(join(tmpdir(), "molagent-p6b-"));
   const P = join(T, "pkg");
   const saved = {};
-  for (const k of ["MOLAGENT_FEEDBACK_DIR", "MOLAGENT_CONFIG", "MOLAGENT_SKILLS", "PI_CODING_AGENT_DIR"]) { saved[k] = process.env[k]; delete process.env[k]; }
+  for (const k of ["MOLAGENT_CONFIG", "MOLAGENT_SKILLS", "PI_CODING_AGENT_DIR"]) { saved[k] = process.env[k]; delete process.env[k]; }
   const sh = (cmd, args, opts = {}) => { const r = spawnSync(cmd, args, { encoding: "utf8", timeout: 120000, ...opts }); return { code: r.status, out: r.stdout ?? "", err: r.stderr ?? "" }; };
   const git = (...a) => sh("git", ["-C", P, "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...a]);
   const read = p => readFileSync(p, "utf8");
   const write = (p, t, mode) => { mkdirSync(join(p, ".."), { recursive: true }); writeFileSync(p, t); if (mode) chmodSync(p, mode); return p; };
   const ag = name => { const d = join(T, name, "agent"); mkdirSync(d, { recursive: true }); return d; };
-  const fb = (agent, ...args) => sh("python3", [join(P, "packs", "core", "meta", "skill-feedback", "scripts", "skill_feedback.py"), ...args],
-                                    { cwd: agent, env: { ...process.env, PI_CODING_AGENT_DIR: agent, MOLAGENT_PKG_ROOT: P } });
-  const log = agent => join(agent, "molagent", "feedback");
-  const worked = (agent, skill = "alpha") => { const f = join(log(agent), skill, "worked.md"); return existsSync(f) ? read(f).split("\n").filter(l => l.startsWith("- ")) : []; };
-  const opens = (agent, skill = "alpha") => { try { return readdirSync(join(log(agent), skill, "open")).map(f => read(join(log(agent), skill, "open", f))); } catch { return []; } };
+  const log = agent => join(agent, "molagent", "skill-logs");
+  // the lines of a skill's summary.md, each as "<kind> | <text> | <file>" (the time left out)
+  const lines = (agent, skill = "alpha") => { const f = join(log(agent), skill, "summary.md");
+    return existsSync(f) ? read(f).trimEnd().split("\n").map(l => l.replace(/^\d{4}-\d\d-\d\d \d\d:\d\d \| /, "")) : []; };
 
-  // ── the package at commit A: lib, skill-feedback, two skills alpha and beta ──
+  // ── the package: lib, skill-feedback, two skills alpha and beta ──
   cpSync(join(PKG, "lib"), join(P, "lib"), { recursive: true });
   cpSync(join(PKG, "catalog.json"), join(P, "catalog.json"));
   cpSync(SV.scanSkills(PKG).skills.find(s => s.name === "skill-feedback").dir, join(P, "packs", "core", "meta", "skill-feedback"), { recursive: true });
@@ -41,7 +39,6 @@ export async function run({ check, assert, PKG, MIRROR, renderDoctorReport = nul
   write(join(P, "package.json"), '{"name": "molagent", "version": "1.4.0", "type": "module"}\n');
   write(join(P, ".gitignore"), "node_modules\n__pycache__\n");
   git("init", "-q"); git("add", "-A"); git("commit", "-qm", "A");
-  const A = git("rev-parse", "--short", "HEAD").out.trim();
   const NAMES = ["alpha", "beta", "skill-feedback"];
 
   // ─── A150: when a skill's work counts ─────────────────────────────────────
@@ -64,7 +61,7 @@ export async function run({ check, assert, PKG, MIRROR, renderDoctorReport = nul
       ["python3 $MOLAGENT_SKILLS/alpha/scripts/run.py", "Traceback\n\nCommand exited with code 1", "alpha:none"],
       ["cat $MOLAGENT_SKILLS/alpha/SKILL.md", "---\nname: alpha", ""],
       ["ls $MOLAGENT_SKILLS/alpha/scripts/", "run.sh", ""],
-      ["python3 $MOLAGENT_SKILLS/skill-feedback/scripts/skill_feedback.py summary alpha", "STATE=SUMMARY SKILLS=0", ""],
+      ["python3 $MOLAGENT_SKILLS/skill-feedback/scripts/skill_feedback.py problem alpha --title x", "STATE=LOGGED", ""],
       ["cd /x && python3 $MOLAGENT_SKILLS/alpha/scripts/run.py && bash $MOLAGENT_SKILLS/beta/scripts/run.sh", "STATE=DONE", "alpha:done,beta:done"],
       ["MOLAGENT_X=1 python3 -u $MOLAGENT_SKILLS/beta/scripts/run.py", "STATE=DONE", "beta:done"],
     ];
@@ -92,109 +89,38 @@ export async function run({ check, assert, PKG, MIRROR, renderDoctorReport = nul
     return "alpha,beta; then beta; a job: nothing until it ended, then beta,alpha";
   });
 
-  // ─── A152 and A153: what Yes and No keep ─────────────────────────────────────
-  check("A152", "Yes: one worked line (time, version+commit, shipped or own@<base commit>, comment); without a comment '-'; nothing in open/", () => {
+  // ─── A152 to A154: what Yes and No keep ───────────────────────────────────────
+  check("A152", "Yes: one 'worked' line in the skill's summary.md with the comment, spaces closed up; without a comment '-'; Skip keeps nothing; no log file", () => {
     const a = ag("a152");
     const y1 = AS.keepAnswer({ pkgRoot: P, agentDir: a, skill: "alpha", answer: "Yes", comment: "the box  is right" });
     const y2 = AS.keepAnswer({ pkgRoot: P, agentDir: a, skill: "alpha", answer: "Yes", comment: "" });
-    // an own version of beta, made from commit A
-    write(join(a, "skills", "beta", "SKILL.md"), "---\nname: beta\ndescription: Mine. Use when testing.\n---\n");
-    write(join(a, "skills", "beta", ".molagent-base.json"), JSON.stringify({ base: 1, name: "beta", package: { version: "1.4.0", commit: git("rev-parse", "HEAD").out.trim() } }));
-    const y3 = AS.keepAnswer({ pkgRoot: P, agentDir: a, skill: "beta", answer: "Yes", comment: "mine works" });
-    const s = AS.keepAnswer({ pkgRoot: P, agentDir: a, skill: "alpha", answer: "Skip" });
-    const w = worked(a), wb = worked(a, "beta");
-    const re = new RegExp(`^- \\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d[+-]\\d{4} \\| 1\\.4\\.0\\+${A} \\| shipped \\| the box is right$`);
-    assert(y1.ok && y2.ok && y3.ok && s.state === "NONE" && w.length === 2 && re.test(w[0]) && w[1].endsWith(" | shipped | -"), `alpha: ${JSON.stringify(w)} ${y1.err}`);
-    assert(wb.length === 1 && wb[0].endsWith(` | own@${A} | mine works`), `beta: ${wb}`);
-    assert(!opens(a).length && fb(a, "check").out.includes("STATE=CLEAN"), "a problem or a stale entry");
-    return `${w[0]}; ${wb[0]}`;
+    const s = AS.keepAnswer({ pkgRoot: P, agentDir: a, skill: "beta", answer: "Skip" });
+    const l = lines(a);
+    assert(y1.ok && y2.ok && y1.state === "LOGGED" && y1.file === join(log(a), "alpha", "summary.md") && s.state === "NONE", `${JSON.stringify(y1)} ${s.state}`);
+    assert(l.join(" / ") === "worked | the box is right | - / worked | - | -" && !existsSync(join(log(a), "beta")), `lines: ${l.join(" / ")}`);
+    assert(readdirSync(join(log(a), "alpha")).join() === "summary.md", "a file other than summary.md");
+    return l.join(" / ");
   });
 
-  check("A153", "No: an open problem with the comment as its problem and the placeholder fix, listed by check until the model completes it; the same comment again counts it (seen); no comment: a line that names the answer", () => {
+  check("A153", "No: one 'did not work' line with the comment; the message for the model's next turn names the comment and asks it to log the problem with skill-feedback", () => {
     const a = ag("a153");
-    const n1 = AS.keepAnswer({ pkgRoot: P, agentDir: a, skill: "alpha", answer: "No", comment: "the chains are cut at the box", model: "stand-in", cwd: join(T, "proj153") });
-    const r1 = opens(a)[0] ?? "";
-    assert(n1.ok && n1.state === "LOGGED" && /^problem: the chains are cut at the box$/m.test(r1) && /^fix: Not known yet: the user answered No/m.test(r1) &&
-           /^model: stand-in$/m.test(r1) && r1.includes(`\nproject: ${join(T, "proj153")}\n`) && new RegExp(`^version: 1\\.4\\.0\\+${A}$`, "m").test(r1), `record: ${r1} ${n1.err}`);
-    const c1 = fb(a, "check", "alpha");
-    assert(c1.code === 6 && c1.out.includes(`STALE ${n1.id}: opened by the user's No and not completed: run complete`), `check before: ${c1.out}`);
-    const msg = AS.completeMessage("alpha", n1);
-    assert(msg.includes(`complete ${n1.id} --type <type> --fix "<fix>" --command "<command>" --error "<error>"`), msg);
-    const done = fb(a, "complete", n1.id, "--type", "bug", "--fix", "Unwrap before the cut.", "--command", "python3 run.py", "--error", "cut");
-    const r2 = opens(a)[0] ?? "";
-    assert(done.code === 0 && done.out.includes(`STATE=COMPLETED ID=${n1.id}`) && /^fix: Unwrap before the cut\.$/m.test(r2) && /^command: python3 run.py$/m.test(r2) &&
-           /^problem: the chains are cut at the box$/m.test(r2) && fb(a, "check", "alpha").out.includes("STATE=CLEAN"), `after complete: ${done.out}${done.err} ${r2}`);
-    const n2 = AS.keepAnswer({ pkgRoot: P, agentDir: a, skill: "alpha", answer: "No", comment: "the chains are cut at the box" });
-    const n3 = AS.keepAnswer({ pkgRoot: P, agentDir: a, skill: "alpha", answer: "No", comment: "" });
-    const all = opens(a);
-    assert(n2.state === "SEEN" && n2.id === n1.id && /^seen: 2$/m.test(read(join(log(a), "alpha", "open", `${n1.id}.md`))) && n3.state === "LOGGED" &&
-           all.length === 2 && all.some(t => /^problem: The user answered No to "Did alpha do what you needed\?" on \d{4}-\d\d-\d\dT\d\d:\d\d, with no comment\.$/m.test(t)),
-           `again and empty: ${n2.state} ${n3.state} ${all.length}`);
-    assert(!worked(a).length, "a worked line after No");
-    return `${n1.id} logged, completed, seen again; an empty comment: its own problem`;
+    const n1 = AS.keepAnswer({ pkgRoot: P, agentDir: a, skill: "alpha", answer: "No", comment: "the chains are cut at the box" });
+    const n2 = AS.keepAnswer({ pkgRoot: P, agentDir: a, skill: "alpha", answer: "No", comment: "-a | b" });
+    const l = lines(a);
+    assert(n1.ok && n2.ok && l.join(" / ") === "did not work | the chains are cut at the box | - / did not work | -a / b | -", `lines: ${l.join(" / ")} ${n2.err}`);
+    const msg = AS.completeMessage("alpha", "the chains are cut at the box"), bare = AS.completeMessage("alpha", "");
+    assert(msg.includes('did not do what they needed ("the chains are cut at the box")') && /log the problem with skill-feedback/.test(msg) &&
+           /Do not run alpha again unless the user asks/.test(msg) && !bare.includes("()") && !bare.includes('("'), `${msg} | ${bare}`);
+    return l.join(" / ");
   });
 
-  // ─── A154: the sweep and the move leave worked records alone ─────────────────
-  check("A154", "the sweep closes the problem a FIXES.md row fixes and never a worked line; the move of the log carries worked.md byte for byte", () => {
+  check("A154", "the answers go to molagent/skill-logs; the old problem log in molagent/feedback stays as it was", () => {
     const a = ag("a154");
+    const old = write(join(a, "molagent", "feedback", "alpha", "open", "20260101-u-0e0e.md"), "problem: an old one\n");
     AS.keepAnswer({ pkgRoot: P, agentDir: a, skill: "alpha", answer: "Yes", comment: "fine" });
-    const n = AS.keepAnswer({ pkgRoot: P, agentDir: a, skill: "alpha", answer: "No", comment: "a wrong box" });
-    const before = read(join(log(a), "alpha", "worked.md"));
-    const fixes = `# Fixes\n\n| fix | date | skill | problem ids | error removed | change |\n|---|---|---|---|---|---|\n| F-20000101-aaaa | 2000-01-01 | alpha | ${n.id} |  | the box |\n`;
-    const P2 = join(T, "pkg-fixed"); cpSync(P, P2, { recursive: true }); write(join(P2, "FIXES.md"), fixes);
-    const sw = fb(a, "sweep", "--package", P2);
-    assert(sw.code === 0 && sw.out.includes("STATE=SWEPT CLOSED=1 OPEN=0") && read(join(log(a), "alpha", "worked.md")) === before, `sweep: ${sw.out}${sw.err}`);
-    // the old place, then move
-    const b = ag("a154b"); const old = join(b, "skill-feedback");
-    cpSync(log(a), old, { recursive: true });
-    const mv = fb(b, "move");
-    assert(mv.code === 0 && mv.out.includes("STATE=MOVED") && read(join(log(b), "alpha", "worked.md")) === before && !existsSync(old), `move: ${mv.out}${mv.err}`);
-    return "1 problem closed, worked.md unchanged; moved byte for byte";
-  });
-
-  // ─── A155: the export and the sharing switch ─────────────────────────────────
-  check("A155", "export: worked lines only with sharing.feedback true in the user's molagent.json, cleaned as the export cleans (paths <path>); off: none; the file still imports", () => {
-    const a = ag("a155");
-    AS.keepAnswer({ pkgRoot: P, agentDir: a, skill: "alpha", answer: "Yes", comment: `right for ${join(T, "proj", "box.lmp")}` });
-    AS.keepAnswer({ pkgRoot: P, agentDir: a, skill: "alpha", answer: "No", comment: "wrong for /home/someone/x.lmp" });
-    const off = fb(a, "export", "--out", join(T, "a155", "off.txt"));
-    write(join(a, "molagent.json"), '{"sharing": {"feedback": true}}\n');
-    const on = fb(a, "export", "--out", join(T, "a155", "on.txt"));
-    const tOff = read(join(T, "a155", "off.txt")), tOn = read(join(T, "a155", "on.txt"));
-    assert(off.code === 0 && off.out.includes("WORKED RECORDS=0 SHARING=off") && !/^worked: /m.test(tOff) && /^=== \S+ ===$/m.test(tOff), `off: ${off.out}\n${tOff}`);
-    const wl = tOn.split("\n").filter(l => l.startsWith("worked: "));
-    assert(on.code === 0 && on.out.includes("WORKED RECORDS=1 SHARING=on") && wl.length === 1 && wl[0].startsWith(`worked: alpha | `) &&
-           wl[0].endsWith(" | shipped | right for <path>") && !tOn.includes(T) && !tOn.includes("/home/someone"), `on: ${on.out}\n${tOn}`);
-    const b = ag("a155b");
-    const im = fb(b, "import", join(T, "a155", "on.txt"));
-    assert(im.code === 0 && im.out.includes("STATE=IMPORTED NEW=1") && !worked(b).length, `import: ${im.out}${im.err}`);
-    return `off: 0 worked lines; on: ${wl[0]}`;
-  });
-
-  // ─── A156: history, the regression note after an update ─────────────────────
-  const ra = ag("a156");
-  AS.keepAnswer({ pkgRoot: P, agentDir: ra, skill: "alpha", answer: "Yes", comment: "" });
-  AS.keepAnswer({ pkgRoot: P, agentDir: ra, skill: "beta", answer: "Yes", comment: "" });
-  const s0 = UP.atSessionStart({ pkgRoot: P, agentDir: ra, env: process.env });
-  // the update: commit B changes alpha
-  write(join(P, "packs", "building-analysis", "structures", "alpha", "scripts", "run.sh"), "#!/bin/bash\necho STATE=DONE B\n", 0o755);
-  git("add", "-A"); git("commit", "-qm", "B");
-  const B = git("rev-parse", "--short", "HEAD").out.trim();
-  const s1 = UP.atSessionStart({ pkgRoot: P, agentDir: ra, env: process.env });
-  AS.keepAnswer({ pkgRoot: P, agentDir: ra, skill: "alpha", answer: "No", comment: "fails since the update" });
-  AS.keepAnswer({ pkgRoot: P, agentDir: ra, skill: "beta", answer: "Yes", comment: "" });
-  AS.keepAnswer({ pkgRoot: P, agentDir: ra, skill: "beta", answer: "No", comment: "one bad run" });
-  const s2 = UP.atSessionStart({ pkgRoot: P, agentDir: ra, env: process.env });
-  const s3 = UP.atSessionStart({ pkgRoot: P, agentDir: ra, env: process.env });
-  check("A156", "history: per skill and version the times it worked and failed; a skill that worked on A and fails on B is named once at the next session start, with the version pair; one that also worked on B is not", () => {
-    const h = fb(ra, "history");
-    assert(h.code === 0 && h.out.includes(`HISTORY alpha | 1.4.0+${A} | worked 1 | failed 0`) && h.out.includes(`HISTORY alpha | 1.4.0+${B} | worked 0 | failed 1`) &&
-           h.out.includes(`HISTORY beta | 1.4.0+${B} | worked 1 | failed 1`) && h.out.includes(`REGRESSION alpha WORKED=1.4.0+${A} FAILED=1.4.0+${B}`) &&
-           !h.out.includes("REGRESSION beta") && h.out.includes("STATE=HISTORY SKILLS=2 WORKED=3 FAILED=2 REGRESSIONS=1"), `history: ${h.out}${h.err}`);
-    assert(s0.kind === "first" && !/regression/i.test(s0.text ?? "") && s1.kind === "update" && !/regression/i.test(s1.text ?? ""), `before the failure: ${s0.text} | ${s1.text}`);
-    assert(s2.kind === "same" && (s2.text ?? "").includes(`- alpha: worked on 1.4.0+${A}, failed on 1.4.0+${B}`) && !(s2.text ?? "").includes("beta"), `the note: ${s2.text}`);
-    assert(s3.text === null && UP.readState(ra).regressions.join() === `alpha 1.4.0+${A} 1.4.0+${B}`, `again: ${s3.text}`);
-    return (s2.text ?? "").split("\n").slice(-2).join(" / ");
+    AS.keepAnswer({ pkgRoot: P, agentDir: a, skill: "alpha", answer: "No", comment: "a wrong box" });
+    assert(read(old) === "problem: an old one\n" && readdirSync(join(a, "molagent", "feedback", "alpha")).join() === "open" && lines(a).length === 2, "the old log changed");
+    return "2 lines in skill-logs; the old log untouched";
   });
 
   // ─── A157: Stop asking writes the key through init's one-key writer ──────────
@@ -205,7 +131,7 @@ export async function run({ check, assert, PKG, MIRROR, renderDoctorReport = nul
   const again157 = await INIT.writeConfigValue({ agentDir: a157, file: f157, key: AS.ASK_KEY, value: false, question: "q", answer: "a", by: "user", confirm: async () => true });
   const CFGM = await import(join(MIRROR, "config.mts"));
   const lc157 = await CFGM.loadConfig(join(T, "a157"), a157);
-  // feedback is read from the user's file only: a project file's feedback.ask is ignored, with the warning of profile and sharing
+  // feedback is read from the user's file only: a project file's feedback.ask is ignored with a warning, a retired sharing without one
   const prj157 = join(T, "a157", "prj"); write(join(prj157, "molagent.json"), '{"feedback": {"ask": true}, "sharing": {"feedback": true}}\n');
   const lp157 = await CFGM.loadConfig(prj157, a157);
   const pf157 = join(T, "a157b", "prj"); const a157b = ag("a157b"); write(join(pf157, "molagent.json"), '{"feedback": {"ask": false}}\n');
@@ -217,9 +143,9 @@ export async function run({ check, assert, PKG, MIRROR, renderDoctorReport = nul
     assert(r.status === "written" && j.feedback.ask === false && j.cluster.name === "x" && r.backup && read(r.backup) === '{\n  "cluster": {"name": "x"}\n}\n', `written: ${JSON.stringify(r)} ${read(file)}`);
     assert(src.kind === "user" && src.answer === "Stop asking" && /molagent's own dialog/.test(src.given_by), `source: ${JSON.stringify(src)}`);
     assert(again157.status === "unchanged" && lc157.config.feedback.ask === false && !lc157.warnings.some(w => /feedback/.test(w)), `again: ${again157.status} ${lc157.warnings}`);
-    const pw = lp157.warnings.filter(w => w.includes(join(prj157, "molagent.json")) && /sharing and feedback are read from the user's file only/.test(w));
+    const pw = lp157.warnings.filter(w => w.includes(join(prj157, "molagent.json")) && /: feedback is read from the user's file only/.test(w));
     const qw = lq157.warnings.filter(w => w.includes(join(pf157, "molagent.json")) && /: feedback is read from the user's file only/.test(w));
-    assert(lp157.config.feedback.ask === false && pw.length === 1 && lq157.config.feedback?.ask !== false && qw.length === 1,
+    assert(lp157.config.feedback.ask === false && pw.length === 1 && !lp157.warnings.some(w => /sharing/.test(w)) && lq157.config.feedback?.ask !== false && qw.length === 1,
            `project file: ${JSON.stringify(lp157.config.feedback)} ${lp157.warnings} / ${JSON.stringify(lq157.config.feedback)} ${lq157.warnings}`);
     if (renderDoctorReport) {
       const probe = { tools: [], skills: [], skillsProblems: [], slurmAvailable: false, jobsElsewhere: false, agentsmdPath: null };
@@ -253,8 +179,8 @@ export async function run({ check, assert, PKG, MIRROR, renderDoctorReport = nul
   const settle = (pi, ctx, aborted = false) => pi.emit("agent_settled", { type: "agent_settled", aborted }, ctx);
   const cases = {};
   {
-    // one agent folder per case; the cases as in the pi runs, without pi; the run count is off here (test/feedback/runlog.mjs tests it)
-    const mk = (name, opts) => { const a = ag(`a158-${name}`); write(join(a, "molagent.json"), '{"feedback": {"count_runs": false}}\n');
+    // one agent folder per case; the cases as in the pi runs, without pi
+    const mk = (name, opts) => { const a = ag(`a158-${name}`); write(join(a, "molagent.json"), '{}\n');
                                  const pi = fakePi(); registerAfterSkill(pi, P, a, opts); return { a, pi }; };
     let c = mk("once"); let x = ctxOf(c.pi, ["Yes", "looks right"]);
     await c.pi.emit("session_start", {}, x);
@@ -326,14 +252,14 @@ export async function run({ check, assert, PKG, MIRROR, renderDoctorReport = nul
   check("A158", "the extension at agent_settled: asked once per skill per task, one question per skill, after a job only when its end is reported, never for a SKILL.md read, in print mode, while another dialog is open or after a stopped run; Escape or a timeout (300 s) is Skip, at the input no comment; Yes and No keep their records, No asks the model to complete with the next prompt and starts no turn; Stop asking writes the key and no question comes after", () => {
     const Q = AS.QUESTION, C = AS.COMMENT;
     const o = cases.once;
-    assert(titles(o.x).join("|") === `${Q("alpha")}|${C("alpha")}` && o.x.dialogs[0].o.join() === "Yes,No,Skip,Stop asking" && worked(o.a).length === 1 &&
-           worked(o.a)[0].endsWith(" | looks right"), `once: ${JSON.stringify(o.x.dialogs)} ${worked(o.a)}`);
+    assert(titles(o.x).join("|") === `${Q("alpha")}|${C("alpha")}` && o.x.dialogs[0].o.join() === "Yes,No,Skip,Stop asking" &&
+           lines(o.a).join(" / ") === "worked | looks right | -", `once: ${JSON.stringify(o.x.dialogs)} ${lines(o.a)}`);
     const t = cases.two;
-    assert(titles(t.x).join("|") === `${Q("alpha")}|${C("alpha")}|${Q("beta")}` && worked(t.a).length === 1 && !worked(t.a, "beta").length, `two: ${titles(t.x)}`);
+    assert(titles(t.x).join("|") === `${Q("alpha")}|${C("alpha")}|${Q("beta")}` && lines(t.a).length === 1 && !lines(t.a, "beta").length, `two: ${titles(t.x)}`);
     const j = cases.job;
-    assert(cases.jobBefore === 0 && titles(j.x).join("|") === `${Q("alpha")}|${C("alpha")}` && opens(j.a).length === 1 &&
-           /^problem: the job's output is empty$/m.test(opens(j.a)[0]) && j.pi.sent.length === 1 && j.pi.sent[0].o.deliverAs === "nextTurn" && !j.pi.sent[0].o.triggerTurn &&
-           j.pi.sent[0].m.customType === "molagent-feedback" && /complete \S+ --type <type>/.test(j.pi.sent[0].m.content), `job: ${cases.jobBefore} ${titles(j.x)} ${JSON.stringify(j.pi.sent)}`);
+    assert(cases.jobBefore === 0 && titles(j.x).join("|") === `${Q("alpha")}|${C("alpha")}` && lines(j.a).join() === "did not work | the job's output is empty | -" &&
+           j.pi.sent.length === 1 && j.pi.sent[0].o.deliverAs === "nextTurn" && !j.pi.sent[0].o.triggerTurn && j.pi.sent[0].m.customType === "molagent-feedback" &&
+           j.pi.sent[0].m.content === AS.completeMessage("alpha", "the job's output is empty"), `job: ${cases.jobBefore} ${titles(j.x)} ${JSON.stringify(j.pi.sent)}`);
     assert(!cases.read.x.dialogs.length && !cases.print.x.dialogs.length && !existsSync(log(cases.print.a)), "a question for a SKILL.md read or in print mode");
     const ot = cases.other;
     assert(cases.otherOpen === 0 && cases.otherAborted === 0 && titles(ot.x).join("|") === Q("alpha") && !existsSync(log(ot.a)), `other dialog, aborted, Escape: ${titles(ot.x)}`);
@@ -345,8 +271,8 @@ export async function run({ check, assert, PKG, MIRROR, renderDoctorReport = nul
     const tm = cases.timeout, ti = cases.timeoutInput;
     assert(titles(tm.x).join("|") === Q("alpha") && tm.x.dialogs[0].op.timeout === 150 && tm.x.waited.length === 1 && !existsSync(log(tm.a)) &&
            tm.entries.map(e => `${e.data.skill}:${e.data.answer}`).join() === "alpha:Skip", `timeout at the select: ${titles(tm.x)} ${JSON.stringify(tm.entries)}`);
-    assert(titles(ti.x).join("|") === `${Q("alpha")}|${C("alpha")}` && ti.x.waited.length === 1 && worked(ti.a).length === 1 && worked(ti.a)[0].endsWith(" | -"),
-           `timeout at the input: ${titles(ti.x)} ${worked(ti.a)}`);
+    assert(titles(ti.x).join("|") === `${Q("alpha")}|${C("alpha")}` && ti.x.waited.length === 1 && lines(ti.a).join() === "worked | - | -",
+           `timeout at the input: ${titles(ti.x)} ${lines(ti.a)}`);
     return "once 2 dialogs (timeout 300 s each); two skills 3; job 0 then 2 and a message for the next prompt (no turn); read 0; print 0; other dialog 0, stopped run 0, then Escape 1; stop 1 then 0; the select timed out: Skip, nothing kept; the input timed out: a worked line with no comment";
   });
   check("A159", "a reload in the same task: the skills asked are read back from the session's entries (molagent-asked), so a skill is not asked twice; the others are", () => {
@@ -355,6 +281,25 @@ export async function run({ check, assert, PKG, MIRROR, renderDoctorReport = nul
            r.entries.map(e => `${e.data.skill}:${e.data.answer}`).join() === "alpha:Skip,beta:Yes", `reload: ${titles(r.x)} / ${titles(r.x2)} / ${JSON.stringify(r.entries)}`);
     return "alpha asked before the reload, beta after; alpha not again";
   });
+
+  // ─── A275: a skill of the user's own, in no pack ───
+  {
+    const a = ag("a275"); write(join(a, "molagent.json"), '{}\n');
+    const g = join(a, "skills", "gamma");
+    write(join(g, "SKILL.md"), "---\nname: gamma\ndescription: A test skill of the user's own. Use when testing.\n---\n\n# gamma\n");
+    write(join(g, "scripts", "run.sh"), "#!/bin/bash\necho STATE=DONE\n", 0o755);
+    const pi = fakePi(); registerAfterSkill(pi, P, a, {});
+    const x = ctxOf(pi, ["Yes", ""]);
+    process.env.MOLAGENT_SKILLS = SV.ensureView(a, P).view;
+    await pi.emit("session_start", {}, x);
+    await bash(pi, x, `bash ${join(g, "scripts", "run.sh")}`, "STATE=DONE"); await settle(pi, x);
+    delete process.env.MOLAGENT_SKILLS;
+    check("A275", "a skill of the user's own (<agent folder>/skills/<name>, in no pack) is asked about after its work like a shipped one; Yes gives its 'worked' line", () => {
+      assert(x.dialogs.length === 2 && /gamma/.test(x.dialogs[0].t) && lines(a, "gamma").join(" / ") === "worked | - | -",
+             `dialogs ${x.dialogs.length}: ${x.dialogs.map(d => d.t).join(" | ")}; lines ${lines(a, "gamma").join(" / ")}`);
+      return "the question asked, Yes kept in gamma's summary.md";
+    });
+  }
 
   rmSync(T, { recursive: true, force: true });
   for (const [k, v] of Object.entries(saved)) if (v === undefined) delete process.env[k]; else process.env[k] = v;

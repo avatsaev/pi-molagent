@@ -30,7 +30,7 @@ account or partition.
 
 ### Keys read from your file only
 
-`sharing`, `feedback` and `rules` are read from your file only. In a project file they are ignored, with a warning.
+`feedback` and `rules` are read from your file only. In a project file they are ignored, with a warning.
 
 ### `$MOLAGENT_CONFIG`
 
@@ -79,8 +79,9 @@ The new value is used after `/reload`.
 
 ### Retired keys
 
-`profile` (an earlier version's saved choice of kinds of work) and `sharing.profile`, `sharing.skills` and
-`sharing.records` are ignored when a file holds them, with no warning. Which skills are loaded is chosen by skill
+`profile` (an earlier version's saved choice of kinds of work), `sharing` (the sharing answers of earlier versions)
+and `feedback.count_runs` (the run count of skills of earlier versions) are ignored when a file holds them, with no
+warning. Which skills are loaded is chosen by skill
 category: in Pi Studio's Settings → Skills, or with Pi's own skill filters in plain Pi (`skills` of the package's
 entry in `settings.json`, such as `"!packs/quantum-chemistry/**"`). The categories are in `catalog.json`; `package.json`
 names that file in its `piStudio.skillCategories` key, which only Pi Studio reads.
@@ -97,14 +98,6 @@ The skill map: what each chat starts with in place of pi's list of every skill.
 The map names each skill pi loaded with one line, by field and program. With more skills than the budget holds, the
 lines get shorter, then only names are given, then only programs with their number of skills. A skill that is switched off (its category, or pi's settings) is not named, and the session's
 readiness lines do not name it either.
-
-### `sharing`
-
-Your file only. All `false` by default.
-
-| Key | Meaning |
-|-----|---------|
-| `feedback` | `skill-feedback export` also writes the `worked.md` lines (the times a skill did what you needed) and the `runs.md` lines (each run of a skill, ok or failed) |
 
 ### `rules`
 
@@ -130,19 +123,12 @@ Your file only.
 | Key | Default | Meaning |
 |-----|---------|---------|
 | `ask` | `true` | ask "Did <skill> do what you needed?" after a skill's work; "Stop asking" sets it to `false` |
-| `count_runs` | `true` | count each run of a skill's script, with no question, as one line of `<log>/<skill>/runs.md`; `false`: no line |
 
 The question comes when a script of a skill reaches a result (a job's result counts when the job ends), once per
 skill in a session, only in pi's terminal or the MolAgent app, and never while another dialog is open or a job of a
-skill is still waiting. Each dialog waits 5 minutes, then counts as Skip. Yes writes a line in
-`<log>/<skill>/worked.md`; No opens a problem in `<log>/<skill>/open/`. The log `<log>` is
-`$MOLAGENT_FEEDBACK_DIR` when it is set, else `<agent folder>/molagent/feedback`.
-
-The run count works in the same two places. Each bash call that runs a script of a skill adds one line to
-`<log>/<skill>/runs.md` when it ends: `- <time> | <version>+<commit> | shipped or own@<base commit> | ok or failed |
-exit <code> or job <state> | <script file name>`; exit 0 is ok. A call that submits a job adds its line when the job
-ends, ok when its state is `COMPLETED`; a call that ends with a `NEED` question adds none. The line holds no argument
-and no path.
+skill is still waiting. Each dialog waits 5 minutes, then counts as Skip. Yes and No each write one line, with your
+comment, in `<agent folder>/molagent/skill-logs/<skill>/summary.md` (`skill-feedback`); after No the model logs the
+problem with your next message.
 
 ### `binaries`
 
@@ -277,7 +263,6 @@ The schema accepts `skills.solvent_pack` (`default_min_dist` 2.0, `default_dispe
 |----------|--------|---------|
 | `PI_CODING_AGENT_DIR` | you (pi's own) | the agent folder; default `~/.pi/agent` |
 | `MOLAGENT_CONFIG` | you | your file, in place of `<agent folder>/molagent.json` |
-| `MOLAGENT_FEEDBACK_DIR` | you | the problem log's folder, in place of `<agent folder>/molagent/feedback`; an absolute path (or `~/...`): a relative one is refused |
 | `MOLAGENT_EFFECTIVE_CONFIG` | the extension, at each session start | the merged config, as a JSON file the skills' scripts read |
 | `MOLAGENT_PKG_ROOT` | the extension | the package's folder |
 | `MOLAGENT_SKILLS` | the extension | a folder with one link per skill (`$MOLAGENT_SKILLS/<name>`), your own versions in place of the shipped ones |
@@ -298,7 +283,8 @@ The main paths:
 | `molagent/checks/` | the last check job of the programs |
 | `molagent/status.json` | the state of each program and skill, written at each session start |
 | `molagent/state.json` | the package version last seen, for the first session after an update |
-| `molagent/feedback/` | your problem log, with the misses of the rules under `rules/` (unless `$MOLAGENT_FEEDBACK_DIR` is set) |
+| `molagent/skill-logs/<skill>/` | your log of how each skill worked (`skill-feedback`): `summary.md`, one line per event, and one file per problem or fix in a folder per day; problems with the rules under `rules/` |
+| `molagent/feedback/` | the problem log of earlier versions; nothing reads it any more |
 | `molagent/your-versions/<name>/` | your version of a skill set aside by `use <name> ours` |
 | `molagent/packs/<field>/<pack>/` | your own packs |
 | `molagent/active-skills/` | the skill view `$MOLAGENT_SKILLS` points to (`active-skills-<hash>` for a package installed outside the agent folder) |

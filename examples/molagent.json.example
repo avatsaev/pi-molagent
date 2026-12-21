@@ -3,10 +3,6 @@
     "ask": true
   },
 
-  "sharing": {
-    "feedback": false
-  },
-
   "binaries": {
     "vmd":             "/path/to/vmd",
     "lammps":          "lmp_mpi",

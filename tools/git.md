@@ -15,7 +15,7 @@ runs: here
 ## Find
 
 git installs and updates the package itself (`pi install git:...`). skill-standard makes, compares and commits the
-versions of a skill with it; skill-feedback uses it when it is there.
+versions of a skill with it.
 
 1. PATH: `git`.
 2. Modules: a module whose name starts with `git`.

@@ -1953,32 +1953,37 @@ const initVia = (args, answers, probe, file) => async (c, x) => {
     return "package < user < .pi/molagent.json < molagent.json < .molagent.json, each value's source right; list replaces; null replaces; one warning for 3 project files; a site layer slots in";
   });
 
-  check("A63", "a saved profile and the removed sharing keys (profile, skills, records) load with no warning, in the user's file and in a project file, and are not in the config; sharing.feedback stays; an unknown key still warns", async () => {
+  check("A63", "a saved profile, sharing (all of it) and feedback.count_runs load with no warning, in the user's file and in a project file, and are not in the config; feedback.ask stays; an unknown key still warns", async () => {
     assert(r.warnings.every(x => !/profile|sharing|skills|records/.test(x.replace(/3 project files.*/, ""))), `warnings: ${r.warnings.join(" | ")}`);
-    assert(r.config.profile === undefined && JSON.stringify(r.config.sharing) === '{"feedback":true}' && src("sharing.feedback") === `user:${USER}`,
-           `profile ${JSON.stringify(r.config.profile)} sharing ${JSON.stringify(r.config.sharing)}`);
-    assert(!("profile" in r.userConfig) && JSON.stringify(r.userConfig.sharing) === '{"feedback":true}', `user config: ${JSON.stringify(r.userConfig)}`);
-    // a user's file with nothing but the retired keys: no warning, no key left (a leftover empty sharing object is not kept)
+    assert(r.config.profile === undefined && r.config.sharing === undefined && !("profile" in r.userConfig) && !("sharing" in r.userConfig),
+           `profile ${JSON.stringify(r.config.profile)} sharing ${JSON.stringify(r.config.sharing)} user config ${JSON.stringify(r.userConfig)}`);
+    // a user's file with nothing but the retired keys: no warning, no key left (a feedback object they leave empty is not kept)
     const agentOld = join(T, "agentOld");
-    put(join(agentOld, "molagent.json"), { profile: { work: ["everything"] }, sharing: { profile: false, skills: false, records: false } });
+    put(join(agentOld, "molagent.json"), { profile: { work: ["everything"] }, sharing: { profile: false, feedback: true, skills: false, records: false }, feedback: { count_runs: false } });
     const onlyOld = await load(join(T, "emptyOld"), agentOld);
-    assert(onlyOld.warnings.length === 0 && onlyOld.config.profile === undefined && onlyOld.config.sharing === undefined && Object.keys(onlyOld.userConfig).length === 0,
+    assert(onlyOld.warnings.length === 0 && onlyOld.config.profile === undefined && onlyOld.config.sharing === undefined &&
+           onlyOld.config.feedback?.count_runs === undefined && Object.keys(onlyOld.userConfig).length === 0,
            `only the retired keys: ${onlyOld.warnings.join(" | ")} ${JSON.stringify(onlyOld.userConfig)}`);
+    // feedback.ask beside the retired count_runs stays
+    const agentAsk = join(T, "agentAsk");
+    put(join(agentAsk, "molagent.json"), { feedback: { ask: false, count_runs: true } });
+    const ask = await load(join(T, "emptyAsk"), agentAsk);
+    assert(ask.warnings.length === 0 && ask.config.feedback.ask === false && !("count_runs" in ask.config.feedback) && JSON.stringify(ask.userConfig.feedback) === '{"ask":false}',
+           `feedback.ask: ${ask.warnings.join(" | ")} ${JSON.stringify(ask.userConfig)}`);
     // a project file holding them
     const projOld = join(T, "projOld");
-    put(join(projOld, ".pi", "molagent.json"), { profile: { work: ["quantum-chemistry"] }, sharing: { profile: true, skills: true, records: true }, runner: { mode: "local" } });
+    put(join(projOld, ".pi", "molagent.json"), { profile: { work: ["quantum-chemistry"] }, sharing: { profile: true, feedback: true }, runner: { mode: "local" } });
     const rOld = await load(projOld, agent);
-    assert(rOld.warnings.length === 0 && rOld.config.profile === undefined && rOld.config.sharing?.feedback === true && rOld.config.runner.mode === "local",
+    assert(rOld.warnings.length === 0 && rOld.config.profile === undefined && rOld.config.sharing === undefined && rOld.config.runner.mode === "local",
            `project file with the retired keys: ${rOld.warnings.join(" | ")} ${JSON.stringify(rOld.config.sharing)}`);
-    // sharing.feedback is still the user's alone; a retired key beside it does not hide the warning, and a typo is still named
+    // a retired key beside a typo does not hide the typo's warning
     const projFb = join(T, "projFb");
-    put(join(projFb, ".pi", "molagent.json"), { sharing: { profile: true, feedback: true }, ligpargen: { contaner: "/x" } });
+    put(join(projFb, ".pi", "molagent.json"), { sharing: { feedback: true }, ligpargen: { contaner: "/x" } });
     const rFb = await load(projFb, agent);
-    assert(rFb.warnings.some(x => /sharing is read from the user's file only/.test(x)) && rFb.warnings.some(x => /ligpargen\.contaner/.test(x)) && !rFb.warnings.some(x => /sharing\.profile|`profile`/.test(x)),
-           `warnings: ${rFb.warnings.join(" | ")}`);
-    const rBadSharing = await withUserConfig({ sharing: { profile: true, telemetry: true } });
-    assert(rBadSharing.warnings.some(w => /sharing\.telemetry/.test(w)) && !rBadSharing.warnings.some(w => /sharing\.profile/.test(w)), `unknown sharing key: ${rBadSharing.warnings}`);
-    return "profile and sharing.profile/skills/records: dropped in the user's file and in a project file, no warning; sharing.feedback kept (user's file only); sharing.telemetry and a typo still named";
+    assert(rFb.warnings.some(x => /ligpargen\.contaner/.test(x)) && !rFb.warnings.some(x => /sharing|`profile`/.test(x)), `warnings: ${rFb.warnings.join(" | ")}`);
+    const rBadFb = await withUserConfig({ feedback: { count_runs: false, asks: true } });
+    assert(rBadFb.warnings.some(w => /feedback\.asks/.test(w)) && !rBadFb.warnings.some(w => /count_runs/.test(w)), `unknown feedback key: ${rBadFb.warnings}`);
+    return "profile, sharing and feedback.count_runs: dropped in the user's file and in a project file, no warning; feedback.ask kept; feedback.asks and a typo still named";
   });
 
   // $MOLAGENT_CONFIG names the user's file for the run
@@ -4337,11 +4342,9 @@ fi
 // A150-A159 — the question after a skill's work (test/feedback/p6b.mjs)
 try { await (await import("./feedback/p6b.mjs")).run({ check, assert, PKG, MIRROR, renderDoctorReport }); } catch (e) { check("A150-A159", "the tests of the question after a skill's work ran", () => { throw e; }); }
 
-// A220-A229 — the run count of skills (test/feedback/runlog.mjs)
-try { await (await import("./feedback/runlog.mjs")).run({ check, assert, PKG, MIRROR, renderDoctorReport }); } catch (e) { check("A220-A229", "the tests of the run count of skills ran", () => { throw e; }); }
 
-// A230-A237 — a rule of the package switched off (rules.off), the threshold of a regression from runs (test/feedback/rulesoff.mjs)
-try { await (await import("./feedback/rulesoff.mjs")).run({ check, assert, PKG, MIRROR, renderDoctorReport, extPackage, extSession }); } catch (e) { check("A230-A237", "the tests of rules.off ran", () => { throw e; }); }
+// A231-A237 — a rule of the package switched off (rules.off) (test/feedback/rulesoff.mjs)
+try { await (await import("./feedback/rulesoff.mjs")).run({ check, assert, PKG, MIRROR, renderDoctorReport, extPackage, extSession }); } catch (e) { check("A231-A237", "the tests of rules.off ran", () => { throw e; }); }
 
 // ─── A160-A179 (P7): program facts as data, the optional key, the user's own packs, tool-pack ───────────────
 {
@@ -4627,7 +4630,6 @@ try { await (await import("./feedback/rulesoff.mjs")).run({ check, assert, PKG, 
   cpSync(join(PKG, "lib"), join(P7, "lib"), { recursive: true });
   cpSync(join(PKG, "tools"), join(P7, "tools"), { recursive: true });
   cpSync(join(PKG, "catalog.json"), join(P7, "catalog.json"));
-  cpSync(skillDir("skill-feedback"), join(P7, "packs", "core", "meta", "skill-feedback"), { recursive: true });
   const alpha7 = join(P7, "packs", "building-analysis", "structures", "alpha");
   put7(join(alpha7, "SKILL.md"), "---\nname: alpha\ndescription: A test skill. Use when testing.\n---\n\n# alpha\n\nline one\nline two\n");
   put7(join(P7, "package.json"), '{"name": "molagent", "version": "1.4.0", "type": "module"}\n');
@@ -4638,7 +4640,7 @@ try { await (await import("./feedback/rulesoff.mjs")).run({ check, assert, PKG, 
   const agE = join(T7, "agentE");
   const packE = makePack(agE, "my-field", "zz-pack", { "zz-prog": toolMd("zz-prog") }, { "zz-prog": "requires: zz-prog", "zz-run": "requires: zz-prog" });
   put7(join(agE, "molagent.json"), JSON.stringify({ binaries: { zz_prog_module: "zzprog/1" } }) + "\n");
-  const envE = { ...process.env, MOLAGENT_FEEDBACK_DIR: "", MOLAGENT_SKILLS: "" }; delete envE.MOLAGENT_FEEDBACK_DIR; delete envE.MOLAGENT_SKILLS;
+  const envE = { ...process.env }; delete envE.MOLAGENT_SKILLS;
   UP7.atSessionStart({ pkgRoot: P7, agentDir: agE, env: envE });
   US7.makeMine(P7, agE, "alpha");
   const fA = join(agE, "skills", "alpha-local", "SKILL.md");
@@ -4906,38 +4908,22 @@ try { await (await import("./feedback/rulesoff.mjs")).run({ check, assert, PKG, 
     if (e.name === "node_modules" || e.name === ".git" || e.name === "__pycache__") continue; const p = join(d, e.name);
     if (e.isDirectory()) walk(p); else if (e.isFile()) out.push(p); } }; walk(PKG); return out; })();
   const namedTO = ALLF.filter(f => !/\.(png|jpe?g|gif|sif)$/.test(f) && readFileSync(f, "latin1").includes(TO)).map(f => f.slice(PKG.length + 1));
-  check("A211", `${TO} is not shipped: no skill folder, no test folder, the skills count it nowhere, and no file of the package names it but FIXES.md (its fix row, a record) and CHANGELOG.md (its removal)`, () => {
+  check("A211", `${TO} is not shipped: no skill folder, no test folder, the skills count it nowhere, and no file of the package names it but CHANGELOG.md (its removal)`, () => {
     assert(!inPacks(TO).length && !existsSync(join(PKG, "test", "skills", TO)) && !skillNames().includes(TO), `still there: ${inPacks(TO)}`);
-    assert(JSON.stringify(namedTO.sort()) === JSON.stringify(["CHANGELOG.md", "FIXES.md"]), `named in: ${namedTO.join(", ")}`);
-    const fx = readFileSync(join(PKG, "FIXES.md"), "utf8").split("\n").filter(l => l.includes(`| ${TO} |`));
-    assert(fx.length === 1 && fx[0].startsWith("| F-20261202-04da |"), `FIXES.md rows: ${fx.length}`);
-    return `${ALLF.length} files, ${skillNames().length} skills; named only in ${namedTO.join(", ")}; its FIXES.md row stays`;
+    assert(JSON.stringify(namedTO.sort()) === JSON.stringify(["CHANGELOG.md"]), `named in: ${namedTO.join(", ")}`);
+    return `${ALLF.length} files, ${skillNames().length} skills; named only in ${namedTO.join(", ")}`;
   });
 
-  // the sweep over a problem log with an open problem of the skill the package no longer ships, with and without the
-  // view of an agent folder whose pack has the skill
-  const FB = join(T7, "fb"), SFP = join(skillDir("skill-feedback"), "scripts", "skill_feedback.py");
-  const rid = "20261202-509126-29d6";
-  put7(join(FB, TO, "open", `${rid}.md`), ["id: " + rid, `skill: ${TO}`, "type: bug", "found: use", "status: open", "seen: 1", "first: 2026-12-01 10:00",
-    "last: 2026-12-01 10:00", "user: someone", "model: m", "version: ", "project: ", "command: ", "error: ", "problem: the TDDFT command named a missing script",
-    "fix: ", "fixed_by: ", "closed: ", "proof: ", ""].join("\n"));
-  const envF = { ...process.env, MOLAGENT_FEEDBACK_DIR: FB, MOLAGENT_PKG_ROOT: PKG }; delete envF.MOLAGENT_SKILLS;
-  const sf = (args, env = envF) => { const r = spawnSync("python3", ["-B", SFP, ...args], { encoding: "utf8", env, timeout: 60000 }); return { code: r.status, out: (r.stdout ?? "") + (r.stderr ?? "") }; };
-  const chk0 = sf(["check", "--package", PKG]);
-  const sw = sf(["sweep", "--package", PKG]);
+  // the view of an agent folder whose pack has the skill the package no longer ships
   const viewX = join(T7, "viewX");
   await SV7.loadPiParser();
   SV7.buildView(viewX, PKG, agX);
-  const chkV = sf(["check", "--package", PKG], { ...envF, MOLAGENT_SKILLS: viewX });
   const scX = SV7.scanSkills(PKG, agX);
-  check("A212", `the problem log keeps working with a problem of ${TO}, which the package no longer ships: the sweep closes it by its FIXES.md row; check names its folder as a skill not in the package, and no longer does once the session's view holds the skill from the user's pack (listed with user_pack, no collision)`, () => {
-    assert(sw.code === 0 && sw.out.includes(`CLOSED ${rid} | ${TO} | fixed by F-20261202-04da in the installed package`), `sweep: exit ${sw.code} ${sw.out}`);
-    assert(existsSync(join(FB, TO, "done", `${rid}.md`)) && !existsSync(join(FB, TO, "open", `${rid}.md`)), "the record did not move to done/");
-    assert(chk0.out.includes(`STALE ${TO}: folder of a skill that is not in`), `check without the view: ${chk0.out}`);
+  check("A212", `${TO}, which the package no longer ships, from a user's pack: listed with user_pack and no collision, and the session's view links it to the pack's folder`, () => {
     const s = scX.skills.find(x => x.name === TO);
     assert(s?.user_pack === "quantum-chemistry/tuned-omega" && s.dir === join(agX, "skills", TO) && !scX.problems.length, `scan: ${JSON.stringify(s)} ${scX.problems}`);
-    assert(realpathSync(join(viewX, TO)) === realpathSync(join(agX, "skills", TO)) && !chkV.out.includes(`STALE ${TO}`), `check with the view: ${chkV.out}`);
-    return `sweep: ${sw.out.trim().split("\n").find(l => l.startsWith("CLOSED"))}; check without the view: STALE (a skill not in the package); with it: ${chkV.out.trim().split("\n").pop()}`;
+    assert(realpathSync(join(viewX, TO)) === realpathSync(join(agX, "skills", TO)), "the view's link");
+    return `${s.user_pack}, linked in the view`;
   });
 
   // skill_check on a skill of a user's pack with its own scripts/: its options are looked up in its own scripts too
@@ -4972,7 +4958,7 @@ try { await (await import("./feedback/rulesoff.mjs")).run({ check, assert, PKG, 
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// A200–A205 — the package's own files: FIXES.md ids, the example configs, /molagent:test, the site, no old design file
+// A201–A205 — the package's own files: the example configs, /molagent:test, the site, no old design file (A200 retired with FIXES.md)
 // ─────────────────────────────────────────────────────────────────────────────
 {
   const T20 = mkdtempSync(join(tmpdir(), "molagent-a20x-"));
@@ -4988,20 +4974,10 @@ try { await (await import("./feedback/rulesoff.mjs")).run({ check, assert, PKG, 
   const ALL = files(PKG);
   const rel = p => p.slice(PKG.length + 1);
 
-  check("A200", "FIXES.md names each problem id in its shared form (the user name as the 6 hex digits of its short hash, as an export writes it) and holds no absolute path", () => {
-    const text = readFileSync(join(PKG, "FIXES.md"), "utf8");
-    const ids = [...text.matchAll(/(?<![\w-])(\d{8})-([a-z0-9]+)-([0-9a-f]{4})(?![\w-])/g)];
-    const raw = ids.filter(m => !/^[0-9a-f]{6}$/.test(m[2]));
-    const paths = text.split("\n").filter(l => /(^|[\s`'"(])\/(home|Users|xdisk|scratch|groups)\//.test(l));
-    assert(ids.length > 0 && raw.length === 0, `${raw.length} of ${ids.length} ids hold a user name in place of its short hash`);
-    assert(paths.length === 0, `${paths.length} rows hold an absolute path`);
-    return `${ids.length} ids, all in the shared form; no absolute path`;
-  });
-
   {
     // the keys the docs (docs/CONFIG.md) say nothing reads: an example holds none of them
     const UNREAD = ["ligpargen.default_formats", "cluster.extra_ld_library_path", "binaries.vasp", "binaries.vasp_module", "skills",
-                    "profile", "sharing.profile", "sharing.skills", "sharing.records"];
+                    "profile", "sharing", "feedback.count_runs"];
     // the site's own values: a placeholder in <...> in an example
     const SITE = ["runner.slurm.account", "runner.slurm.default_partition", "runner.slurm.qos", "runner.slurm.fallback_partitions",
                   "runner.slurm.avoid_partitions", "cluster.name", "cluster.extra_modules", "binaries.lammps_module", "binaries.gaussian_module"];
@@ -5127,7 +5103,7 @@ try { await (await import("./feedback/rulesoff.mjs")).run({ check, assert, PKG, 
 // A240-A269 — the checks of releases 2.0.0 to 3.1.0 (test/release/check.mjs)
 try { await (await import("./release/check.mjs")).run({ check, assert, PKG, MIRROR, loadConfig }); } catch (e) { check("A240-A269", "the release checks ran", () => { throw e; }); }
 
-// A270-A274 — the log of misses about rules (test/feedback/rules.mjs)
+// A270-A274 — the log of problems with the rules (test/feedback/rules.mjs)
 try { await (await import("./feedback/rules.mjs")).run({ check, assert, PKG }); } catch (e) { check("A270-A273", "the tests of the log of rules ran", () => { throw e; }); }
 
 // ─── report ──────────────────────────────────────────────────────────────────

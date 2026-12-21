@@ -3,7 +3,7 @@
 // Every case works in a package of its own making (a git repository with commits A and B) and in agent folders of
 // its own under a temporary folder; nothing outside them is written.
 import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync,
-         renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+         rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -26,7 +26,7 @@ export async function run({ check, assert, PKG, renderDoctorReport = null }) {
   const git = (...a) => sh("git", ["-C", P, "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...a]);
   const cleanEnv = extra => {
     const e = { ...process.env, ...extra };
-    for (const k of ["MOLAGENT_FEEDBACK_DIR", "MOLAGENT_CONFIG", "MOLAGENT_SKILLS"]) if (!(k in (extra ?? {}))) delete e[k];
+    for (const k of ["MOLAGENT_CONFIG", "MOLAGENT_SKILLS"]) if (!(k in (extra ?? {}))) delete e[k];
     return e;
   };
   const read = p => readFileSync(p, "utf8");
@@ -166,48 +166,36 @@ export async function run({ check, assert, PKG, renderDoctorReport = null }) {
     if (c === "pinned") US.useVersion(P, a, "alpha", "mine");         // unedited, kept by the user's choice
     if (c === "stuck") write(join(a, "molagent", "backups"), "a file where the backups folder goes\n");
   }
-  // the sweep case: a state at A, two problems logged at A
-  const aS = ag("sweep");
+  // the update case: a state at A, and an old problem log in molagent/feedback that no update touches
+  const aS = ag("update");
   const first = UP.atSessionStart({ pkgRoot: P, agentDir: aS, env: cleanEnv({}) });
-  const fbScript = join(P, "packs", "core", "meta", "skill-feedback", "scripts", "skill_feedback.py");
-  const fb = (...args) => sh("python3", [fbScript, ...args], { env: cleanEnv({ PI_CODING_AGENT_DIR: aS }) });
-  const id1 = /ID=(\S+)/.exec(fb("add", "alpha", "--type", "bug", "--problem", "First.", "--fix", "Fix it.", "--model", "t").out)?.[1];
-  const id2 = /ID=(\S+)/.exec(fb("add", "alpha", "--type", "bug", "--problem", "Second.", "--fix", "Fix it.", "--model", "t").out)?.[1];
+  const oldLog = join(aS, "molagent", "feedback", "alpha", "open", "20260101-u-0e0e.md");
+  write(oldLog, "problem: an old one\n");
 
-  // ── commit B: alpha changed, a new reference file, a FIXES.md row, a CHANGELOG entry
+  // ── commit B: alpha changed, a new reference file, a CHANGELOG entry
   edit(join(alphaDir, "SKILL.md"), "line 9 two", "line 9 TWO (B)");
   write(join(alphaDir, "references", "new.md"), "# new in B\n");
-  const fixed = fb("fixed", "alpha", "--ids", `${id1},${id2}`, "--change", "Fixed in B.", "--package", P);
   write(join(P, "CHANGELOG.md"), NEWS_A.replace("### Added\n\n", "### Added\n\n- Entry of B.\n"));
   git("add", "-A"); git("commit", "-qm", "B");
   const B = git("rev-parse", "HEAD").out.trim();
   // pi's update: reset --hard, clean -fdx
   git("reset", "-q", "--hard", B); git("clean", "-qfdx");
 
-  // ─── A123: the session start at A and after the update; the sweep once ───
+  // ─── A123: the session start at A and after the update ───
   {
-    const recFile = (id, place) => join(aS, "molagent", "feedback", "alpha", place, `${id}.md`);
-    const hold = join(T, "sweep", "held.md");
-    const okLogged = existsSync(recFile(id1, "open")) && existsSync(recFile(id2, "open"));
-    renameSync(recFile(id2, "open"), hold);          // logged at A, put back only after the update's session
     const s1 = readFileSync(UP.statePath(aS), "utf8");
     const up = UP.atSessionStart({ pkgRoot: P, agentDir: aS, env: cleanEnv({}) });
     const afterUp = JSON.parse(read(UP.statePath(aS)));
-    renameSync(hold, recFile(id2, "open"));
     const again = UP.atSessionStart({ pkgRoot: P, agentDir: aS, env: cleanEnv({}) });
-    const afterAgain = JSON.parse(read(UP.statePath(aS)));
-    check("A123", "state.json: the first session writes {state, package {version, commit}, init, update, changelog, sweep}; a new commit is the first session after an update: the sweep runs once and closes the problem B fixed; the next session runs nothing, so a problem B fixes put back after it stays open", () => {
-      assert(okLogged && fixed.code === 0, `log: ${okLogged}; fixed: ${fixed.out}${fixed.err}`);
+    check("A123", "state.json: the first session writes {state, package {version, commit}, init, update, changelog}; a new commit is the first session after an update; the next session runs nothing; the old problem log in molagent/feedback stays as it was", () => {
       const s = JSON.parse(s1);
       assert(first.kind === "first" && s.state === 1 && s.package.commit === A && s.package.version === "1.4.0" && s.update === null &&
-             !("onboarding" in s) && "init" in s && Array.isArray(s.changelog) && s.sweep?.commit === A, `first ${first.kind} ${s1}`);
-      assert(up.kind === "update" && up.from.commit === A && up.to.commit === B && afterUp.package.commit === B && /^\d{4}-\d\d-\d\d$/.test(afterUp.update), `update ${up.kind}`);
-      assert(up.sweep.rec.closed === 1 && afterUp.sweep.commit === B && afterUp.sweep.closed === 1, `sweep ${JSON.stringify(up.sweep)}`);
-      assert(existsSync(recFile(id1, "done")) && read(recFile(id1, "done")).includes("proof: fixed by F-"), "id1 not closed");
-      assert(up.text.includes("The update fixed one of your logged problems, now closed") && up.text.includes(id1), `text: ${up.text}`);
-      assert(again.kind === "same" && again.text === null && afterAgain.sweep.time === afterUp.sweep.time, `again ${again.kind}`);
-      assert(existsSync(recFile(id2, "open")) && !existsSync(recFile(id2, "done")), "id2 was swept at the second session");
-      return `first, update (closed ${id1}), same (${id2} stays open)`;
+             !("onboarding" in s) && "init" in s && Array.isArray(s.changelog) && !("sweep" in s), `first ${first.kind} ${s1}`);
+      assert(up.kind === "update" && up.from.commit === A && up.to.commit === B && afterUp.package.commit === B && /^\d{4}-\d\d-\d\d$/.test(afterUp.update) &&
+             !("sweep" in afterUp), `update ${up.kind} ${JSON.stringify(afterUp)}`);
+      assert(again.kind === "same" && again.text === null, `again ${again.kind}`);
+      assert(read(oldLog) === "problem: an old one\n" && !/problem log/.test(up.text ?? ""), `the old log or the text: ${up.text}`);
+      return "first, update, same; the old problem log untouched";
     });
     check("A124", "what is new: after the update only the CHANGELOG.md entry not seen yet, in one message; the first session marks every entry seen and says nothing; entries keep their id when their release heading changes", () => {
       assert(up.text.includes("What is new in molagent (1 entry you have not seen") && up.text.includes("- Entry of B.") &&
@@ -358,37 +346,6 @@ export async function run({ check, assert, PKG, renderDoctorReport = null }) {
     });
   }
 
-  // ─── A129: the problem log moves once ────────────────────────────────────
-  {
-    const a = ag("logmove");
-    const old = join(a, "skill-feedback");
-    mkdirSync(old, { recursive: true });   // the log in the old place: add writes there while the new one is absent
-    const fbA = (...args) => sh("python3", [fbScript, ...args], { env: cleanEnv({ PI_CODING_AGENT_DIR: a }) });
-    const lid = [1, 2, 3].map(k => /ID=(\S+)/.exec(fbA("add", "alpha", "--type", "bug", "--problem", `Log move ${k}.`, "--fix", "Fix it.", "--model", "t").out)?.[1]);
-    fbA("close", lid[2], "--reason", "not-a-problem", "--proof", "It works as it should.");
-    fbA("add", "alpha", "--type", "idea", "--problem", "An idea.");
-    const counts = s => (/STATE=SUMMARY (SKILLS=\d+ OPEN=\d+ DONE=\d+)/.exec(s.out) ?? [])[1] ?? `none: ${s.out}${s.err}`;
-    const before = counts(fbA("summary"));
-    const tree = d => { const out = {}; const w = (x, r) => { for (const n of readdirSync(x).sort()) { const p = join(x, n), q = r ? `${r}/${n}` : n; if (lstatSync(p).isDirectory()) w(p, q); else out[q] = read(p); } }; w(d, ""); return out; };
-    const was = JSON.stringify(tree(old));
-    const withVar = UP.atSessionStart({ pkgRoot: P, agentDir: a, env: cleanEnv({ MOLAGENT_FEEDBACK_DIR: old }) });
-    const stayed = existsSync(old) && !existsSync(UP.feedbackDir(a));
-    const yes = UP.atSessionStart({ pkgRoot: P, agentDir: a, env: cleanEnv({}) });
-    const now = existsSync(UP.feedbackDir(a)) ? JSON.stringify(tree(UP.feedbackDir(a))) : null;
-    const arch = readdirSync(join(a, "molagent", "backups")).filter(n => /^skill-feedback\.\d{8}-\d{6}\.tar\.gz$/.test(n));
-    const listed = arch.length ? sh("tar", ["-tzf", join(a, "molagent", "backups", arch[0])]).out.split("\n").filter(Boolean) : [];
-    const again = UP.atSessionStart({ pkgRoot: P, agentDir: a, env: cleanEnv({}) });
-    const summ = fbA("summary");
-    check("A129", "the problem log moves once, at the session start: not while $MOLAGENT_FEEDBACK_DIR is set; then a backup archive, <agent>/skill-feedback moved to <agent>/molagent/feedback, every file with the same name and bytes, the old folder gone; the next session has nothing to move; skill_feedback.py then reads the new place (the same SKILLS, OPEN and DONE counts)", () => {
-      assert(stayed && withVar.moved === null, `moved while $MOLAGENT_FEEDBACK_DIR was set: ${JSON.stringify(withVar.moved)}`);
-      assert(yes.moved?.ok && now === was && !existsSync(old) && (yes.text ?? "").includes(`Your problem log moved to ${UP.feedbackDir(a)}`), `yes: ${JSON.stringify(yes.moved)} ${yes.text}`);
-      assert(arch.length === 1 && listed.includes(`skill-feedback/alpha/open/${lid[0]}.md`) && listed.includes(`skill-feedback/alpha/done/${lid[2]}.md`) && listed.includes("skill-feedback/INDEX.md"), `archive ${arch} ${listed}`);
-      assert(again.moved === null, `again ${JSON.stringify(again.moved)}`);
-      assert(before === "SKILLS=1 OPEN=2 DONE=1" && summ.code === 0 && counts(summ) === before, `summary before ${before}, after ${counts(summ)}`);
-      return `${Object.keys(JSON.parse(was)).length} files moved and checked; backup ${arch[0]}; summary ${counts(summ)} before and after`;
-    });
-  }
-
   // ─── A130: the extension: its session start runs first; the shipped one is left out ─
   {
     const E = join(T, "ext");
@@ -404,8 +361,8 @@ export async function run({ check, assert, PKG, renderDoctorReport = null }) {
     write(join(a, "molagent", "state.json"), JSON.stringify({ state: 1, package: { version: "1.4.0", commit: "0".repeat(40) } }));
     sh("node", [join(E, "lib", "user_skills.mjs"), "mine", "alpha", "--agent", a]);
     writeFileSync(join(a, "skills", "alpha-local", "SKILL.md"), read(join(a, "skills", "alpha-local", "SKILL.md")) + "\nEdited by the user.\n");
-    const saved = Object.fromEntries(["MOLAGENT_PKG_ROOT", "MOLAGENT_SKILLS", "MOLAGENT_EFFECTIVE_CONFIG", "PI_CODING_AGENT_DIR", "MOLAGENT_CONFIG", "MOLAGENT_FEEDBACK_DIR"].map(k => [k, process.env[k]]));
-    process.env.PI_CODING_AGENT_DIR = a; delete process.env.MOLAGENT_CONFIG; delete process.env.MOLAGENT_FEEDBACK_DIR;
+    const saved = Object.fromEntries(["MOLAGENT_PKG_ROOT", "MOLAGENT_SKILLS", "MOLAGENT_EFFECTIVE_CONFIG", "PI_CODING_AGENT_DIR", "MOLAGENT_CONFIG"].map(k => [k, process.env[k]]));
+    process.env.PI_CODING_AGENT_DIR = a; delete process.env.MOLAGENT_CONFIG;
     const handlers = {}, commands = {}, messages = [], notes = [];
     const pi = new Proxy({ on(ev, fn) { (handlers[ev] ??= []).push(fn); }, registerCommand(n, d) { commands[n] = d; }, sendMessage(m) { messages.push(m); } },
                          { get: (t, k) => (k in t ? t[k] : () => {}) });
@@ -443,7 +400,7 @@ export async function run({ check, assert, PKG, renderDoctorReport = null }) {
 
   // ─── A131-A137: the fix round (test/updates/p6_fix.mjs), in this package at B ─
   try {
-    await (await import("./p6_fix.mjs")).run({ check, assert, PKG, P, T, US, UP, SV, ST, sh, cleanEnv, read, write, edit, alphaDir, fbScript, piParser, renderDoctorReport });
+    await (await import("./p6_fix.mjs")).run({ check, assert, PKG, P, T, US, UP, SV, ST, sh, cleanEnv, read, write, edit, alphaDir, piParser, renderDoctorReport });
   } catch (e) { check("A131-A137", "the fix round's tests ran", () => { throw e; }); }
 
   rmSync(T, { recursive: true, force: true });

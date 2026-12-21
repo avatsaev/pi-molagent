@@ -213,38 +213,31 @@ const SkillsSchema = Type.Object(
   { additionalProperties: false },
 );
 
-const SharingSchema = Type.Object(
-  {
-    feedback: Type.Optional(Type.Boolean({ default: false })),
-  },
-  { additionalProperties: false },
-);
-
 /**
- * Keys an earlier version wrote and nothing reads any more: a saved choice of kinds of work (`profile`) and the sharing
- * answers given with it. A file that still holds them loads as if it did not: dropped from every layer, no warning.
+ * Keys an earlier version wrote and nothing reads any more: a saved choice of kinds of work (`profile`), the sharing
+ * answers (`sharing`) and the run count of skills (`feedback.count_runs`). A file that still holds them loads as if it
+ * did not: dropped from every layer, no warning.
  */
-const RETIRED_KEYS: readonly string[] = ["profile"];
-const RETIRED_SHARING_KEYS: readonly string[] = ["profile", "skills", "records"];
+const RETIRED_KEYS: readonly string[] = ["profile", "sharing"];
+const RETIRED_FEEDBACK_KEYS: readonly string[] = ["count_runs"];
 
-/** The config without its retired keys; a sharing object they leave empty goes too. */
+/** The config without its retired keys; a feedback object they leave empty goes too. */
 function dropRetiredKeys(config: Record<string, unknown>): Record<string, unknown> {
   const out = Object.fromEntries(Object.entries(config).filter(([k]) => !RETIRED_KEYS.includes(k)));
-  if (isPlainObject(out.sharing)) {
-    const kept = Object.entries(out.sharing).filter(([k]) => !RETIRED_SHARING_KEYS.includes(k));
-    if (kept.length < Object.keys(out.sharing).length) {
-      if (kept.length) out.sharing = Object.fromEntries(kept);
-      else delete out.sharing;
+  if (isPlainObject(out.feedback)) {
+    const kept = Object.entries(out.feedback).filter(([k]) => !RETIRED_FEEDBACK_KEYS.includes(k));
+    if (kept.length < Object.keys(out.feedback).length) {
+      if (kept.length) out.feedback = Object.fromEntries(kept);
+      else delete out.feedback;
     }
   }
   return out;
 }
 
-// The question after a skill's work and the run count (extension/afterskill.ts)
+// The question after a skill's work (extension/afterskill.ts)
 const FeedbackSchema = Type.Object(
   {
     ask: Type.Optional(Type.Boolean({ default: true, description: "Ask after a skill's work whether it did what you needed (Yes, No, Skip, Stop asking); false after Stop asking; read from the user's file only" })),
-    count_runs: Type.Optional(Type.Boolean({ default: true, description: "Count each run of a skill's script, ok or failed, as one line of <log>/<skill>/runs.md, with no question; false: no line; read from the user's file only" })),
   },
   { additionalProperties: false },
 );
@@ -268,7 +261,6 @@ const SkillMapSchema = Type.Object(
 
 export const ConfigSchema = Type.Object(
   {
-    sharing:         Type.Optional(SharingSchema),
     feedback:        Type.Optional(FeedbackSchema),
     rules:           Type.Optional(RulesSchema),
     skill_map:       Type.Optional(SkillMapSchema),
@@ -487,8 +479,8 @@ export function mergeLayers(layers: Layer[]): { config: Record<string, unknown>;
   return { config, sources };
 }
 
-/** Keys only the user's file may set: the answers of the question after a skill's work, and the rules switched off. */
-export const USER_ONLY_KEYS = ["sharing", "feedback", "rules"] as const;
+/** Keys only the user's file may set: the question after a skill's work, and the rules switched off. */
+export const USER_ONLY_KEYS = ["feedback", "rules"] as const;
 
 export interface LoadResult {
   config: MolagentConfig;
