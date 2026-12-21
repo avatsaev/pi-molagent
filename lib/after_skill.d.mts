@@ -23,8 +23,7 @@ export interface Tracker {
   counted(): Array<[string, string]>;
 }
 export function createTracker(): Tracker;
-export function noProblem(skill: string, comment: string, when?: Date): string;
-export interface Kept { ok: boolean; id?: string | null; state: string; file?: string | null; out?: string; err?: string }
-export function keepAnswer(o: { pkgRoot: string; agentDir: string; skill: string; answer: string; comment?: string; model?: string; cwd?: string | null;
-                                env?: NodeJS.ProcessEnv; python?: string; now?: Date }): Kept;
-export function completeMessage(skill: string, k: Kept): string;
+export interface Kept { ok: boolean; state: "LOGGED" | "FAILED" | "NONE"; file?: string | null; out?: string; err?: string }
+export function keepAnswer(o: { pkgRoot: string; agentDir: string; skill: string; answer: string; comment?: string;
+                                env?: NodeJS.ProcessEnv; python?: string }): Kept;
+export function completeMessage(skill: string, comment?: string): string;

@@ -24,7 +24,7 @@ Writes or changes one skill in a separate git working copy, tested against the o
 ## Steps
 
 1. Read `references/standard.md`. Every rule in it applies to the new SKILL.md.
-2. A skill from the work of a chat: write its brief first, show it and wait for the answer (`references/from_chat.md`). Ask the user for `<name>`, the change wanted and `<task_dir>`, as far as the brief leaves them open, and wait for the answer. A new skill of the user's own takes the own-skill route (`references/variants.md`), whose table names the steps it runs. Read the skill's log (`<agent_folder>`: `$PI_CODING_AGENT_DIR`, else `~/.pi/agent`): its `summary.md`, then the log files of the problems the user wants fixed; the change fixes those.
+2. A skill from the work of a chat: write its brief first, show it and wait for the answer (`references/from_chat.md`). Ask the user for `<name>`, the change wanted and `<task_dir>`, as far as the brief leaves them open, and wait for the answer. A new skill of the user's own takes the own-skill route (`references/variants.md`), whose table names the steps it runs. Read the skill's log (`<agent_folder>`: `$PI_CODING_AGENT_DIR`, else `~/.pi/agent`): its `summary.md` (a problem a `fix` line names is fixed), then the log files of the problems the user wants fixed; the change fixes those.
 
    ```bash
    cat <agent_folder>/molagent/skill-logs/<name>/summary.md
@@ -69,7 +69,7 @@ Writes or changes one skill in a separate git working copy, tested against the o
 12. Log the fix with the log files it fixes, as `summary.md` names them (skip when it fixes none; an own version, `<name>-local`, logs it after step 13: `references/variants.md`), then commit:
 
     ```bash
-    python3 $MOLAGENT_SKILLS/skill-feedback/scripts/skill_feedback.py fix <name> --title "<change_text>" --what "<error_text>" --where "<changed_files>" --done "<change_text>" --fixes <fixed_logs>
+    python3 $MOLAGENT_SKILLS/skill-feedback/scripts/skill_feedback.py fix <name> --title '<change_text>' --what '<error_text>' --where '<changed_files>' --done '<change_text>' --fixes <fixed_logs>
     ```
 
     ```bash

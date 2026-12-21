@@ -321,9 +321,9 @@ try {
     const cmd = re => (md.split("\n").map(l => l.trim()).filter(l => re.test(l)));
     const FB = "python3 $MOLAGENT_SKILLS/skill-feedback/scripts/skill_feedback.py";
     const log = cmd(/skill_feedback\.py problem /), list = cmd(/^cat .*skill-logs\/rules\/summary\.md$/), fix = cmd(/skill_feedback\.py fix /);
-    assert(log.length === 1 && log[0] === `${FB} problem rules --title "<rule_title>" --what "the user asked for this rule" --where "<rules_file>" --done "logged, not written" --change "<rule_text>"`, `step 3: ${log.join(" | ")}`);
+    assert(log.length === 1 && log[0] === `${FB} problem rules --title '<rule_title>' --what 'the user asked for this rule' --where '<rules_file>' --done 'logged, not written' --change '<rule_text>'`, `step 3: ${log.join(" | ")}`);
     assert(list.length === 1 && list[0] === "cat <agent_folder>/molagent/skill-logs/rules/summary.md", `step 11: ${list.join(" | ")}`);
-    assert(fix.length === 1 && fix[0] === `${FB} fix rules --title "<rule_title>" --what "<old_line>" --where "<rules_file>" --done "<new_line>" --fixes <fixed_logs>`, `step 13: ${fix.join(" | ")}`);
+    assert(fix.length === 1 && fix[0] === `${FB} fix rules --title '<rule_title>' --what '<old_line>' --where '<rules_file>' --done '<new_line>' --fixes <fixed_logs>`, `step 13: ${fix.join(" | ")}`);
     const agent = join(tmp, "agent-fix");
     mkdirSync(agent);
     const sh = line => run("bash", ["-c", line], { PI_CODING_AGENT_DIR: agent, MOLAGENT_EFFECTIVE_CONFIG: "" });
@@ -346,7 +346,7 @@ try {
   check("rules-standard-12", "step 12 leaves a problem a fix names alone, and for one that came back after a fix shows that fix and proposes another change", () => {
     const md = readFileSync(join(skillDir("rules-standard"), "SKILL.md"), "utf8");
     const step12 = (md.match(/^12\. .*$/m) ?? [""])[0];
-    assert(step12.includes("one a `fix` line already names in its log is done: leave it"), `step 12 does not leave the fixed problems alone: ${step12}`);
+    assert(step12.includes("one a `fix` line of `summary.md` names is done: leave it"), `step 12 does not leave the fixed problems alone: ${step12}`);
     assert(step12.includes("A problem that came back after a fix: show that fix, and propose another change."), `step 12: ${step12}`);
     return "both in step 12";
   });

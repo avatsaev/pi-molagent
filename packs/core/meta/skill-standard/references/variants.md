@@ -35,7 +35,7 @@ node $MOLAGENT_PKG_ROOT/lib/user_skills.mjs mine <name> --from <work_dir>/packs/
 Then log the fix under `<name>`, with the log files of `<name>` it fixes, as its `summary.md` names them.
 
 ```bash
-python3 $MOLAGENT_SKILLS/skill-feedback/scripts/skill_feedback.py fix <name> --title "<change_text>" --what "<error_text>" --where "<agent_folder>/skills/<name>-local" --done "<change_text>" --fixes <fixed_logs>
+python3 $MOLAGENT_SKILLS/skill-feedback/scripts/skill_feedback.py fix <name> --title '<change_text>' --what '<error_text>' --where '<agent_folder>/skills/<name>-local' --done '<change_text>' --fixes <fixed_logs>
 ```
 
 | printed | next action |

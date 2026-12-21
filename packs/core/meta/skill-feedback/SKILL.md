@@ -14,19 +14,19 @@ Writes one log file per problem or fix in `<agent folder>/molagent/skill-logs/<s
 | `<skill>`: the skill whose work did not go as its SKILL.md says; `rules` for a rule file, or when no text covers the case | run | — |
 | `<title>`: the problem or the fix in a few words; the log file is named from it | run | — |
 | `<what>`, `<where>`, `<done>`, `<change>`: the parts of the log (Options) | run | — |
-| `<fixed_logs>`: the logs a fix resolves, as `summary.md` names them (`<date>/<file>.md`) | file | — |
+| `<fixed_logs>`: the logs a fix resolves, as `summary.md` names them (`<date>/<file>.md`); another skill's or the rules' as `<skill>/<date>/<file>.md` | file | — |
 
 ## Steps
 
-1. A problem: log it at once from what this task showed, then go on with the task. Write only about the skill and its work: no chat text, no contents of the user's files. Leave out `--change` when you have no proposal.
+1. A problem: log it at once from what this task showed, then go on with the task. Write only about the skill and its work: no chat text, no contents of the user's files. Leave out `--change` when you have no proposal. Each part goes in single quotes; a `'` inside a part is written `'\''`.
 
    ```bash
-   python3 $MOLAGENT_SKILLS/skill-feedback/scripts/skill_feedback.py problem <skill> --title "<title>" --what "<what>" --where "<where>" --done "<done>" --change "<change>"
+   python3 $MOLAGENT_SKILLS/skill-feedback/scripts/skill_feedback.py problem <skill> --title '<title>' --what '<what>' --where '<where>' --done '<done>' --change '<change>'
    ```
 2. A fix of a skill or a rule, once it is made: log it with the logs it resolves.
 
    ```bash
-   python3 $MOLAGENT_SKILLS/skill-feedback/scripts/skill_feedback.py fix <skill> --title "<title>" --what "<what>" --where "<where>" --done "<done>" --fixes <fixed_logs>
+   python3 $MOLAGENT_SKILLS/skill-feedback/scripts/skill_feedback.py fix <skill> --title '<title>' --what '<what>' --where '<where>' --done '<done>' --fixes <fixed_logs>
    ```
 3. End the task's report with one line per log of this task: `Logged: <skill>, <title> (<file>)`.
 

@@ -33,7 +33,7 @@ Writes one rule, after the user's yes, into the file where it belongs, in the fo
    | a change to a rule of the package's `AGENTS.md` | the package | log it under `rules` with the command below, and stop; the package's file changes in a development copy of the package, as skill-standard changes a skill, and passes `rules_check.py` |
 
    ```bash
-   python3 $MOLAGENT_SKILLS/skill-feedback/scripts/skill_feedback.py problem rules --title "<rule_title>" --what "the user asked for this rule" --where "<rules_file>" --done "logged, not written" --change "<rule_text>"
+   python3 $MOLAGENT_SKILLS/skill-feedback/scripts/skill_feedback.py problem rules --title '<rule_title>' --what 'the user asked for this rule' --where '<rules_file>' --done 'logged, not written' --change '<rule_text>'
    ```
 4. List the rule files pi loads for `<work_dir>`. pi's agent folder is `$PI_CODING_AGENT_DIR`, else `~/.pi/agent`; in it and in each folder from `/` down to `<work_dir>`, pi loads the first of `AGENTS.override.md`, `AGENTS.md`, `AGENTS.MD`, `CLAUDE.md`, `CLAUDE.MD` that is a file, and a rule goes into that file; in a git worktree inside its main repository, the worktree's own file stands in for the main repository's file of the same name. The `(agent folder)` line is the user's file; the `(project)` line in `<work_dir>` is the project's file; a `LOADED none in` line names the file to create there.
 
@@ -67,11 +67,11 @@ Writes one rule, after the user's yes, into the file where it belongs, in the fo
     ```bash
     cat <agent_folder>/molagent/skill-logs/rules/summary.md
     ```
-12. For each problem (one a `fix` line already names in its log is done: leave it), propose one change: a line that is wrong or unclear, rewritten; a case no line covers, a new line (steps 2 and 5); a right line that was not followed, no change the first time, and say so, from the second time a sharper line or a place higher up in its file. A problem that came back after a fix: show that fix, and propose another change. Show the file, the line before and the line after, and wait for a yes (ask_user_question: change it, leave it).
+12. For each problem (one a `fix` line of `summary.md` names is done: leave it), propose one change: a line that is wrong or unclear, rewritten; a case no line covers, a new line (steps 2 and 5); a right line that was not followed, no change the first time, and say so, from the second time a sharper line or a place higher up in its file. A problem that came back after a fix: show that fix, and propose another change. Show the file, the line before and the line after, and wait for a yes (ask_user_question: change it, leave it).
 13. After the yes, a line of the user's file or of a project's file changes as steps 6 and 7 say; then log the fix with the log files it fixes, as `summary.md` names them. A line of the package's `AGENTS.md` changes only in a development copy of the package.
 
     ```bash
-    python3 $MOLAGENT_SKILLS/skill-feedback/scripts/skill_feedback.py fix rules --title "<rule_title>" --what "<old_line>" --where "<rules_file>" --done "<new_line>" --fixes <fixed_logs>
+    python3 $MOLAGENT_SKILLS/skill-feedback/scripts/skill_feedback.py fix rules --title '<rule_title>' --what '<old_line>' --where '<rules_file>' --done '<new_line>' --fixes <fixed_logs>
     ```
 
 ## Results

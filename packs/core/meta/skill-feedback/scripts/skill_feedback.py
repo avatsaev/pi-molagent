@@ -2,13 +2,15 @@
 """skill_feedback.py: the user's log of how each skill worked, in <agent folder>/molagent/skill-logs/<skill>/.
 
   problem <skill> --title T --what W --where X --done D [--change C]   one log file of a problem met in a skill's work
-  fix <skill> --title T --what W --where X --done D --fixes F [F ...]  one log file of a fix, naming the logs it fixes
+  fix <skill> --title T --what W --where X --done D --fixes F [F ...]  one log file of a fix, naming the logs it fixes:
+                                                                        <date>/<file>.md of <skill>, <other>/<date>/<file>.md
   answer <skill> yes|no [--comment C]                                  the user's answer whether the skill did what they needed
 
 Each log file goes in <skill>/<YYYY-MM-DD>/<title>.md (-2, -3 added when the name exists) and gets one line in
-<skill>/summary.md: date and time | kind | text | file. Nothing is read to write a log; old lines are never changed.
-<skill> is `rules` for a problem with a rule file or one no text covers; any other name must be a skill of
-$MOLAGENT_SKILLS when that is set.
+<skill>/summary.md: date and time | kind | text | file; a fix's text names the logs it fixes. Nothing is read to
+write a log; old lines are never changed. <skill> is `rules` for a problem with a rule file or one no text covers;
+any other name must be a skill of $MOLAGENT_SKILLS or of <agent folder>/skills. A local version, <name>-local,
+logs under <name>, with the version `own`.
 Prints STATE=LOGGED, then FILE= (a log file) and SUMMARY=. Exit 0 logged, 2 usage error. Stdlib only.
 """
 import argparse
@@ -21,6 +23,7 @@ from pathlib import Path
 
 NAME = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
 PARTS = (("what", "What happened"), ("where", "Where"), ("done", "What was done"))
+LOCAL = "-local"
 
 
 def fail(msg):
@@ -37,10 +40,23 @@ def one_line(text, limit):
     return t if len(t) <= limit else t[: limit - 3] + "..."
 
 
-def version(skill):
-    """own: the user's skill or own copy in <agent folder>/skills; else the package's version."""
-    if skill != "rules" and (agent_dir() / "skills" / skill / "SKILL.md").is_file():
-        return "own"
+def known(skill):
+    """rules, a skill of the session's view, or a skill of the user's in <agent folder>/skills."""
+    view = os.environ.get("MOLAGENT_SKILLS")
+    return (skill == "rules" or not view or (Path(view) / skill / "SKILL.md").is_file()
+            or (agent_dir() / "skills" / skill / "SKILL.md").is_file())
+
+
+def version(skill, asked):
+    """own: a local version asked as <name>-local, a skill the view links into <agent folder>, or without a view the
+    user's skill in <agent folder>/skills; else the package's version."""
+    if skill != "rules":
+        link = Path(os.environ.get("MOLAGENT_SKILLS") or "/nonexistent") / skill
+        mine = (agent_dir() / "skills" / skill / "SKILL.md").is_file()
+        if link.exists():
+            mine = str(link.resolve()).startswith(str(agent_dir().resolve()) + os.sep)
+        if asked != skill or mine:
+            return "own"
     root = os.environ.get("MOLAGENT_PKG_ROOT") or str(Path(__file__).resolve().parents[5])
     try:
         return "package " + json.loads((Path(root) / "package.json").read_text(encoding="utf-8"))["version"]
@@ -52,7 +68,7 @@ def add_line(folder, now, kind, text, file):
     folder.mkdir(parents=True, exist_ok=True)
     summary = folder / "summary.md"
     with open(summary, "a", encoding="utf-8") as fh:
-        fh.write(f"{now} | {kind} | {one_line(text, 200) or '-'} | {file or '-'}\n")
+        fh.write(f"{now} | {kind} | {one_line(text, 2000 if kind == 'fix' else 200) or '-'} | {file or '-'}\n")
     return summary
 
 
@@ -78,22 +94,26 @@ def write_log(a, kind):
         fail(f"a log needs {', '.join(missing)}: write each part, then run the command again")
     fixes = []
     if kind == "fix":
+        logs = folder.parent
         for f in a.fixes:
             rel = Path(f)
             if rel.is_absolute():
                 try:
-                    rel = rel.relative_to(folder)
+                    rel = rel.relative_to(logs)
                 except ValueError:
                     pass
-            if rel.is_absolute() or ".." in rel.parts or len(rel.parts) != 2 or not (folder / rel).is_file():
-                fail(f"--fixes {f}: no log file {rel} in {folder}; name each log as summary.md does (<date>/<file>.md)")
-            fixes.append(str(rel))
+            elif len(rel.parts) == 2:
+                rel = Path(a.skill) / rel
+            if rel.is_absolute() or ".." in rel.parts or len(rel.parts) != 3 or not (logs / rel).is_file():
+                fail(f"--fixes {f}: no log file {rel} in {logs}; name a log as summary.md does (<date>/<file>.md),"
+                     " another skill's as <skill>/<date>/<file>.md")
+            fixes.append(str(rel.relative_to(a.skill)) if rel.parts[0] == a.skill else str(rel))
     stamp = datetime.datetime.now()
     now = stamp.strftime("%Y-%m-%d %H:%M")
     title = one_line(a.title, 100)
     path, fd = new_file(folder / stamp.strftime("%Y-%m-%d"), title)
     text = [f"# {title}", "", f"- date: {now}", f"- skill: {a.skill}", f"- kind: {kind}",
-            f"- version: {version(a.skill)}", f"- model: {os.environ.get('PI_MODEL') or 'unknown'}", ""]
+            f"- version: {version(a.skill, a.asked)}", f"- model: {os.environ.get('PI_MODEL') or 'unknown'}", ""]
     for key, head in PARTS:
         text += [f"## {head}", "", getattr(a, key).strip(), ""]
     if kind == "fix":
@@ -103,7 +123,7 @@ def write_log(a, kind):
     with os.fdopen(fd, "w", encoding="utf-8") as fh:
         fh.write("\n".join(text))
     rel = path.relative_to(folder)
-    summary = add_line(folder, now, kind, title, rel)
+    summary = add_line(folder, now, kind, f"{title} - fixes {', '.join(fixes)}" if fixes else title, rel)
     print(f"STATE=LOGGED\nFILE={path}\nSUMMARY={summary}")
 
 
@@ -135,9 +155,12 @@ def main():
     a = ap.parse_args()
     if not NAME.match(a.skill):
         fail(f"{a.skill}: a skill name is lowercase letters, digits and hyphens, or rules")
-    view = os.environ.get("MOLAGENT_SKILLS")
-    if view and a.skill != "rules" and not (Path(view) / a.skill / "SKILL.md").is_file():
-        fail(f"{a.skill}: no skill of that name in $MOLAGENT_SKILLS ({view}); log under the skill's name, or under rules")
+    if not known(a.skill):
+        fail(f"{a.skill}: no skill of that name in $MOLAGENT_SKILLS ({os.environ['MOLAGENT_SKILLS']}) or in"
+             f" {agent_dir() / 'skills'}; log under the skill's name, or under rules")
+    a.asked = a.skill
+    if a.skill.endswith(LOCAL) and (agent_dir() / "skills" / a.skill / "SKILL.md").is_file():
+        a.skill = a.skill[: -len(LOCAL)]
     if a.cmd == "answer":
         answer(a)
     else:
