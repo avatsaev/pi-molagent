@@ -13,6 +13,10 @@
   with the work in a few words (each skill found names its field and pack) before it asks you.
 - **A question of general knowledge is answered without reads.** One that names no program, file or skill, and asks
   nothing of your work (what NVT and NPT are), needs no pack `README.md` and no `SKILL.md`.
+- **Your own rules win over molagent's where they differ**, except on safety (installing software, the login node,
+  deleting or overwriting files), where the stricter rule holds.
+- **After pi has summarized a long chat, the model reads the pack's `README.md` again**, as a summary does not keep the
+  rules of the pack, yours included.
 - **Each skill's description opens with a sentence the lists show whole**, at most 110 characters, that sets the
   skill apart from the others of its pack; the skill standard asks it of every skill.
 - **Fields and packs are regrouped.** Core (building, analysis, figures, jobs), molagent itself (skills, rules,
