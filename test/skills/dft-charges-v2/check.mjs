@@ -95,7 +95,7 @@ try {
     const r = dc(["job", join(d, "methanol.com")], { MOLAGENT_EFFECTIVE_CONFIG: cfg, MOLAGENT_PKG_ROOT: PKG });
     assert(r.code === 0 && /Submitted batch job 4242/.test(r.out) && /\$ echo ALLOC/.test(r.out), `exit ${r.code} ${last(r)}`);
     const job = readFileSync(join(d, "run_g16.slurm"), "utf8");
-    for (const want of ["#SBATCH --ntasks=4", "#SBATCH --mem=2gb", "#SBATCH --time=12:00:00", "#SBATCH --account=a1",
+    for (const want of ["#SBATCH --ntasks=4", "#SBATCH --mem=3gb", "#SBATCH --time=12:00:00", "#SBATCH --account=a1",
                         "#SBATCH --partition=p1", "#SBATCH --qos=q1", "module load gaussian/g16", "export GAUSS_SCRDIR=/tmp/$SLURM_JOB_ID",
                         "g16 < methanol.com > methanol.log"]) {
       assert(job.includes(want), `job script lacks ${want}`);

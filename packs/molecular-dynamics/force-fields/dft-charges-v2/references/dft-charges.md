@@ -36,7 +36,7 @@ The graph match: Weisfeiler-Lehman classes; when that map breaks a bond, or when
 | the CM5 block before `Optimization completed` | `check` measures the shift between the geometry of the block and the final one; 0.0000 Å: valid |
 | a stalled optimisation: `Maximum Force` YES, `Maximum Displacement` NO for hundreds of steps, the last SCF energies equal to 1e-9 Hartree | the geometry is a minimum the tight criterion cannot reach (floppy side chains). Show the user `grep -E "Maximum Force|Maximum Displacement" <log> \| tail -12` and the last `SCF Done` lines; the user decides. On a restart: the last geometry with `python3 $MOLAGENT_SKILLS/gaussian-parse-output/scripts/parse_output.py <log> --write-geometry --geometry-format xyz --geometry-output <last.xyz> --no-summary-file --quiet`, its element order checked against the oligomer, the stalled log kept under another name, then `com` with that geometry and `--route "<method>/<basis> Opt=Loose pop=Hirshfeld"`. The user's PM6 3-mer: 510 steps in 6 d 22 h, `Maximum Force` 13 times below its threshold, the energy flat to 1e-10 Hartree, `Maximum Displacement` between 0.004 and 0.010 against 0.0018; then the loose restart converged in 1 step and 21 minutes, geometry change 0.0000 Å |
 | `--route` | written as given: no route, basis or functional check |
-| resources | the job takes `%nprocshared` as `--ntasks` and `%mem` as `--mem` of the `.com` |
+| resources | the job takes `%nprocshared` of the `.com` as `--ntasks` and its `%mem` + 15 % as `--mem` |
 
 ## The force field of a polymer
 

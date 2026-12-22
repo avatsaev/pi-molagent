@@ -25,7 +25,7 @@ Writes `<new>.com`, the restart of one Gaussian log; it starts no job.
    ```
 
    The input is not beside the log and the route reads blocks after the coordinates: run again with `--com <com>`.
-2. Report `CAUSE=`, `MODE=`, the `GEOMETRY` line, the `ROUTE` line and every `NOTE`; ask "Write this restart input? Reply yes, or give cores and memory as `<cores> <GB>`." and wait.
+2. Report `CAUSE=`, `MODE=`, the `GEOMETRY` line, the `ROUTE` line and every `NOTE`; ask "Write this restart input? Reply yes, or give other cores (%nprocshared) and memory for Gaussian (%mem, below what the batch job asks for) as `<cores> <GB>`." and wait.
 3. Write, with the cores and memory the user named:
 
    ```bash

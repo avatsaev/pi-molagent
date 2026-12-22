@@ -75,7 +75,7 @@ Writes the inputs of ΔE = E(complex) − Σ factor × E(fragment) and the manif
 | `Wrote summary:`, `Wrote manifest:`, `Wrote input:` (exit 0) | step 6 |
 | `ERROR: Refusing to write production inputs until fragments are confirmed. …` (exit 1) | step 4 |
 | `ERROR: Auto-detection found only one fragment; refusing to write production inputs. …` (exit 1) | the molecules touch: ask for explicit, non-contiguous ranges; step 3 |
-| `ERROR: %mem/%nprocshared: give --mem and --nprocshared …` (exit 1) | ask "How many cores and how much memory will each Gaussian job get? Reply as `<cores> <GB>`." and wait; step 5 |
+| `ERROR: %mem/%nprocshared: give --mem and --nprocshared …` (exit 1) | ask "How many cores (%nprocshared) and how much memory for Gaussian (%mem, below what the batch job asks for) should each Gaussian job use? Reply as `<cores> <GB>`." and wait; step 5 |
 | `ERROR: Refusing to overwrite existing file <path>. Use --force to overwrite.` (exit 1) | ask "Files from a previous run exist (<name>). Overwrite them?" and wait; yes → step 5 with `--force`, no → with another `--output-prefix` |
 | `ERROR: Both --method and --basis are required …`, `ERROR: No route/method-basis found. …` (exit 1) | step 2, the question |
 | `ERROR: Counterpoise requires every atom in exactly one fragment. Missing atoms: <ranges>`, `ERROR: Atom <n> appears in more than one fragment.` (exit 1) | step 3 |

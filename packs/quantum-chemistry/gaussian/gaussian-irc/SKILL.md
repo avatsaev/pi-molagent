@@ -27,7 +27,7 @@ Writes `<new>.com`, the IRC of one transition state; it starts no job.
    ```
 
    Add `--chk <ts_chk>` when the checkpoint is not beside the log, `--com <ts_com>` when an `ERROR:` asks for it, and `--direction`, `--maxpoints <points>`, `--stepsize <step>` when the user named them.
-2. Report `TS_CHECK`, `MODE=`, the `GEOMETRY` line and the `ROUTE` line; ask "Write this IRC input? Reply yes, or give cores and memory as `<cores> <GB>`." and wait.
+2. Report `TS_CHECK`, `MODE=`, the `GEOMETRY` line and the `ROUTE` line; ask "Write this IRC input? Reply yes, or give other cores (%nprocshared) and memory for Gaussian (%mem, below what the batch job asks for) as `<cores> <GB>`." and wait.
 3. Write, with the cores and memory the user named:
 
    ```bash

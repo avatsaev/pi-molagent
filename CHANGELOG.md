@@ -35,6 +35,12 @@
 - **The login node.** SITE gives the minutes one command may run there (`cluster.login_node_minutes`); the commands of
   `cluster.preflight` are named in SITE, and the model runs them when your own rules ask for that check.
 
+### Fixed
+
+- **A Gaussian job asks for more memory than `%mem`.** Nine gaussian-* skills asked for the memory of the job and wrote
+  that number as `%mem`; they now ask for `%mem` by name. `dft-charges-v2` submits its job with `%mem` + 15 %, as
+  `dihedral-fit-pipeline` does; it asked for `%mem` exactly.
+
 ### Removed
 
 - **The entry skills `lammps` and `gaussian`**: their packs' `README.md` files hold what they held.

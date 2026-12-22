@@ -52,7 +52,7 @@ Writes one frequency input `<new>.com` and checks Gaussian inputs as frequency j
    python3 $MOLAGENT_SKILLS/gaussian-freq/scripts/freq_workflow.py <mode flags> <flags> --request "<request>" --output <new>.com --write
    ```
 
-   Check `Wrote frequency input: <new>.com`. `ERROR: %mem/%nprocshared: give …`: ask "How many cores and how much memory will this Gaussian job get? Reply as `<cores> <GB>`." and wait; then step 4 with them.
+   Check `Wrote frequency input: <new>.com`. `ERROR: %mem/%nprocshared: give …`: ask "How many cores (%nprocshared) and how much memory for Gaussian (%mem, below what the batch job asks for) should this Gaussian job use? Reply as `<cores> <GB>`." and wait; then step 4 with them.
 5. The geometry must be a finished optimization. With a log, also in checkpoint mode (which prints no warning of its own):
 
    ```bash

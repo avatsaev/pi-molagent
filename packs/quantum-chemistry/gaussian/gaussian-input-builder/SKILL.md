@@ -27,7 +27,7 @@ Writes `<title>.com` (and with `--json` `<title>.step2_decision.json`) in `<work
    - "Which basis set? Reply with a name (e.g. 6-31G(d,p), def2SVP, LANL2DZ) or `default` (6-31G(d,p) below 100 atoms, 6-31G(d) from 100)." (`default` → `--basis default`)
    - "Gas phase or a solvent? Reply `gas`, a solvent name, or describe the mixture."
    - "Charge and multiplicity? Reply as two integers `charge multiplicity`, or the state name." (neutral 0 1, cation 1 1, anion -1 1, radical 0 2, radical cation 1 2, radical anion -1 2, triplet 0 3; nothing said → no flags)
-   - "How many cores and how much memory will the Gaussian job request? Reply as `<cores> <GB>`."
+   - "How many cores (%nprocshared) and how much memory for Gaussian (%mem, below what the batch job asks for) should this Gaussian job use? Reply as `<cores> <GB>`."
 2. Build the flags: `--job` (tddft: `--td-states <n>`; ts: `--ts-noeigentest` only when the user asks for NoEigenTest), `--method`, `--basis`, the solvent flags, `--charge` and `--multiplicity`, `--nprocshared <cores> --mem-gb <gb>`; symmetry only when asked. The tables of job keywords, solvent flags and symmetry keywords: `references/route.md`.
 3. Preview, nothing written:
 

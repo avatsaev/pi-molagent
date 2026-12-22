@@ -107,7 +107,7 @@ Writes Hirshfeld-CM5 charges from a Gaussian log into `<mol2>` and each `<target
 |---|---|---|
 | `pick --n-units <n>`, `--max-atoms <n>`, `--pref <lo> <hi>` | rule, 250, 150 200 | the oligomer length: the largest odd n with at most `--max-atoms` atoms, preferring a total inside `--pref` |
 | `com --method`, `--basis` | `M062X`, `6-31G(d)` | the level, after the user's answer of step 4 |
-| `com --nproc <n>`, `--memgb <gb>` | 64, 160 | `%nprocshared` and `%mem` of the input; the job takes them |
+| `com --nproc <n>`, `--memgb <gb>` | 64, 160 | `%nprocshared` and `%mem` of the input; the job asks for these cores and for `%mem` + 15 % |
 | `com --route "<route>"` | — | the route written as given, unchecked; a restart such as `Opt=Loose` (references) |
 | `job --walltime <h:mm:ss>` | `runner.slurm.request_walltime_h` | the job's time limit; with neither, the job names no time and the scheduler's default applies |
 | `apply --com <com>` | — | the `.com` the log was run from, with `geom=connectivity`, when its atoms are not those of `<mol2>` in order |

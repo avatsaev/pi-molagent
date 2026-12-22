@@ -6,7 +6,7 @@
   com <structure> <out_dir> --title T [--method M062X] [--basis 6-31G(d)] [--nproc 64] [--memgb 160] [--route R]
       <out_dir>/<T>.com, Opt pop=Hirshfeld, written by gaussian-input-builder in a batch job (build_com.slurm)
   job <com> [--walltime H:MM:SS]
-      <dir>/run_g16.slurm with the %nprocshared and %mem of <com>, submitted after the preflight
+      <dir>/run_g16.slurm with the %nprocshared of <com> and its %mem + 15 %, submitted after the preflight
   check <log>
       the finished log holds an optimized geometry and its CM5 block
   apply <log> <mol2> [--com <com>] [--target <file>]... [-o <out.mol2>]
@@ -25,6 +25,7 @@ file goes through lib/check_charges.py: exit 0 PASS, 3 FAIL (the file renamed <f
 Standard library."""
 import argparse
 import json
+import math
 import os
 import re
 import subprocess
@@ -559,7 +560,7 @@ def cmd_job(a):
         return 4
     req = sl.get('request_walltime_h')
     walltime = a.walltime or (mc.slurm_time(req) if req is not None else None)
-    memtxt = f"{int(mem)}gb" if mem == int(mem) else f"{int(round(mem * 1024))}mb"
+    memtxt = f"{math.ceil(mem * 1.15)}gb"  # above %mem: Gaussian and the system need memory of their own
     lines = ["#!/bin/bash", f"#SBATCH --job-name={stem}", "#SBATCH --nodes=1", f"#SBATCH --ntasks={nproc}",
              f"#SBATCH --mem={memtxt}"] + ([f"#SBATCH --time={walltime}"] if walltime else [])
     lines += ["#SBATCH " + x for x in slurm_args(sl)]
@@ -570,7 +571,7 @@ def cmd_job(a):
               'rm -rf "$GAUSS_SCRDIR"', "exit $rc"]
     job = os.path.join(d, "run_g16.slurm")
     molio.write_text(job, "\n".join(lines) + "\n")
-    print(f"JOB={job}  ntasks={nproc} mem={memtxt}, the %nprocshared and %mem of {com}")
+    print(f"JOB={job}  ntasks={nproc} mem={memtxt}, the %nprocshared and the %mem + 15 % of {com}")
     if mc.runner_mode() != "slurm":
         mr.run_local(["bash", job], cwd=d)
         print(f"LOG={os.path.join(d, stem + '.log')}")
