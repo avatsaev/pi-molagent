@@ -347,7 +347,8 @@ def read_dump(text, frame=-1, path=None):
         a.type = p[c["type"]] if "type" in c else None
         a.mol = int(p[c["mol"]]) if "mol" in c else None
         a.q = float(p[c["q"]]) if "q" in c else None
-        if all(q in c for q in ("ix", "iy", "iz")):
+        # xu and xsu already hold the box crossings: image flags beside them would count these twice
+        if pos[0] not in ("xu", "xsu") and all(q in c for q in ("ix", "iy", "iz")):
             a.img = tuple(int(p[c[q]]) for q in ("ix", "iy", "iz"))
         parsed.append(a)
     if "element" not in c and "mass" not in c:

@@ -175,6 +175,28 @@ try {
     assert(y.flat().every((v) => v >= 0 && v < 10), `wrapped x ${y.flat().join(" ")}`);
     assert(Math.abs(y[2][0] - 0.3) < 1e-6 && Math.abs(y[0][1] - 0.6) < 1e-6, `wrapped x ${y.flat().join(" ")}`);
   });
+  check("wrap-unwrap-11", "a dump with unwrapped positions (xu, xsu) and image flags beside them is unwrapped as the same path with either alone", () => {
+    const data = join(tmp, "flags.data");
+    writeFileSync(data, DATA);
+    // atoms 1 and 2, bonded, 1.1 A apart, move 1 A a frame through the x wall of a 10 A box; atom 3 still
+    const run = (name, cols, row) => {
+      const l = [];
+      for (let f = 0; f < 4; f++) {
+        l.push("ITEM: TIMESTEP", String(f), "ITEM: NUMBER OF ATOMS", "3", "ITEM: BOX BOUNDS pp pp pp", "0.0 10.0", "0.0 10.0", "0.0 10.0", `ITEM: ATOMS id type ${cols}`);
+        [8.5 + f, 9.6 + f, 5].forEach((x, k) => l.push(`${k + 1} 1 ${row(x, Math.floor(x / 10))}`));
+      }
+      const inp = join(tmp, `${name}.lammpstrj`), out = join(tmp, `${name}_u.lammpstrj`);
+      writeFileSync(inp, l.join("\n") + "\n");
+      const r = py([S("unwrap.py"), inp, "-o", out, "--topology", data]);
+      assert(r.code === 0, `${name}: exit ${r.code}: ${r.out.trim()} ${r.err.trim().split("\n").pop()}`);
+      return readFileSync(out, "utf8");
+    };
+    const want = run("xu", "xu yu zu", (x) => `${x} 5 5`);
+    assert(/^2 1 12\.60000000 /m.test(want), "atom 2 does not end at x 12.6");
+    assert(run("x_ix", "x y z ix iy iz", (x, i) => `${x - 10 * i} 5 5 ${i} 0 0`) === want, "x with ix differs from xu alone");
+    assert(run("xu_ix", "xu yu zu ix iy iz", (x, i) => `${x} 5 5 ${i} 0 0`) === want, "xu with ix differs from xu alone");
+    assert(run("xsu_ix", "xsu ysu zsu ix iy iz", (x, i) => `${x / 10} 0.5 0.5 ${i} 0 0`) === want, "xsu with ix differs from xu alone");
+  });
 } finally {
   rmSync(tmp, { recursive: true, force: true });
 }

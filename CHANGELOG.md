@@ -40,6 +40,9 @@
 - **A Gaussian job asks for more memory than `%mem`.** Nine gaussian-* skills asked for the memory of the job and wrote
   that number as `%mem`; they now ask for `%mem` by name. `dft-charges-v2` submits its job with `%mem` + 15 %, as
   `dihedral-fit-pipeline` does; it asked for `%mem` exactly.
+- **A LAMMPS dump with unwrapped positions and image flags** (`xu yu zu` or `xsu ysu zsu` beside `ix iy iz`) is read
+  right. The box was added a second time, without a warning: `wrap-unwrap` wrote atoms whole boxes away, and
+  `traj-msd` took these positions, so a mean-squared displacement and D from such a dump should be computed again.
 
 ### Removed
 
