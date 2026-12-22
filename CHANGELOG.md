@@ -11,6 +11,8 @@
   longer at the start of a chat.
 - **When the list does not settle the pack, the model searches first.** `AGENTS.md` has it run `molagent_skills`
   with the work in a few words (each skill found names its field and pack) before it asks you.
+- **A question of general knowledge is answered without reads.** One that names no program, file or skill, and asks
+  nothing of your work (what NVT and NPT are), needs no pack `README.md` and no `SKILL.md`.
 - **Each skill's description opens with a sentence the lists show whole**, at most 110 characters, that sets the
   skill apart from the others of its pack; the skill standard asks it of every skill.
 - **Fields and packs are regrouped.** Core (building, analysis, figures, jobs), molagent itself (skills, rules,

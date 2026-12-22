@@ -28,7 +28,7 @@ Work is grouped in fields, and each field in packs: one program or one kind of w
 2. Read the pack's README.md in full with the read tool: molagent adds the pack's skills to what that tool returns.
 3. Read the skill's SKILL.md in full and follow it. Where a step uses another skill, read the rules file that step points to.
 
-Do these reads before you plan, write an input or explain how something works: a skipped README is a set of rules missed. Every kind of work goes down the same way, also submitting a job, logging a correction or a problem with a skill, and creating or changing a skill, a rule, a pack or a field.
+Do these reads before you plan, write an input or explain how something works: a skipped README is a set of rules missed. A question of general knowledge that names no program, file or skill, and asks nothing of the user's work, needs none of these reads. Every kind of work goes down the same way, also submitting a job, logging a correction or a problem with a skill, and creating or changing a skill, a rule, a pack or a field.
 
 ## The machine
 
