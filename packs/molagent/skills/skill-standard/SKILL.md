@@ -1,6 +1,6 @@
 ---
 name: skill-standard
-description: Create a new skill or change an existing one so that it follows the package's skill standard, gives the old version's results unless a logged fix changes them, passes the checker and loses nothing of the old version. Use when the user says make a new skill, make a skill from this chat or from the work of a chat, change a skill, fix a skill, standardize or rewrite a SKILL.md, improve a skill from its problem log, or check a skill. Not for logging a problem with a skill (use skill-feedback).
+description: Create a new skill or change an existing one to follow the package's skill standard - it gives the old version's results unless a logged fix changes them, passes the checker and loses nothing of the old version. Use when the user says make a new skill, make a skill from this chat or from the work of a chat, change a skill, fix a skill, standardize or rewrite a SKILL.md, improve a skill from its problem log, or check a skill. Not for logging a problem with a skill (use skill-feedback).
 metadata:
   requires: git
 ---

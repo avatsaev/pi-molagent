@@ -1,6 +1,6 @@
 ---
 name: wrap-unwrap
-description: Wrap the atoms of a structure or a trajectory into its orthorhombic periodic box, or unwrap them so that each molecule is whole across the box walls along the bonds, and in a trajectory without jumps from frame to frame, for LAMMPS data (atom_style full), xyz, mol2, pdb, LAMMPS text dumps, extended xyz and gro. Use when the user says wrap, unwrap, make the molecules whole, fold the atoms into the box, remove the jumps across the box, fix or add image flags, or prepare a structure or trajectory for viewing or analysis. Not for another output format (use structure-convert).
+description: Wrap a structure or trajectory into its periodic box, or unwrap it so each molecule is whole across the walls - an orthorhombic box, molecules whole along the bonds, and in a trajectory without jumps from frame to frame, for LAMMPS data (atom_style full), xyz, mol2, pdb, LAMMPS text dumps, extended xyz and gro. Use when the user says wrap, unwrap, make the molecules whole, fold the atoms into the box, remove the jumps across the box, fix or add image flags, or prepare a structure or trajectory for viewing or analysis. Not for another output format (use structure-convert).
 ---
 
 # wrap-unwrap

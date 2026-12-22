@@ -1,6 +1,6 @@
 ---
 name: gaussian-irc
-description: Write a Gaussian IRC (intrinsic reaction coordinate) input from the log of a transition state's frequency job, after checking it has exactly one imaginary frequency - IRC=RCFC with Geom=AllCheck and Guess=Read from its checkpoint, or IRC=CalcFC from its geometry without one; both directions or one, points and step size. Use when the user says IRC, intrinsic reaction coordinate, follow the reaction path, which minima does this transition state connect, or check my TS with an IRC.
+description: Write a Gaussian IRC (intrinsic reaction coordinate) input from a transition state's frequency log - after checking it has exactly one imaginary frequency; IRC=RCFC with Geom=AllCheck and Guess=Read from its checkpoint, or IRC=CalcFC from its geometry without one; both directions or one, points and step size. Use when the user says IRC, intrinsic reaction coordinate, follow the reaction path, which minima does this transition state connect, or check my TS with an IRC.
 ---
 
 # gaussian-irc

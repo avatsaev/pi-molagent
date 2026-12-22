@@ -1,6 +1,6 @@
 ---
 name: traj-msd
-description: Mean-squared displacement of the molecules' centres of mass (or of the atoms) over every time origin of a trajectory - LAMMPS text dump, xyz, extended xyz, gro, multi-model pdb, or xtc, trr, dcd through MDAnalysis - followed across the box walls, and the diffusion coefficient from a straight-line fit where the motion is diffusive, in A2/ps, cm2/s and m2/s. Use when the user asks for MSD, mean-squared displacement, diffusion coefficient, self-diffusion, mobility, or whether the molecules move or are caged.
+description: Mean-squared displacement and diffusion coefficient of the molecules in a trajectory - of the centres of mass (or of the atoms) over every time origin, from a LAMMPS text dump, xyz, extended xyz, gro, multi-model pdb, or xtc, trr, dcd through MDAnalysis, followed across the box walls; the diffusion coefficient from a straight-line fit where the motion is diffusive, in A2/ps, cm2/s and m2/s. Use when the user asks for MSD, mean-squared displacement, diffusion coefficient, self-diffusion, mobility, or whether the molecules move or are caged.
 metadata:
   requires: numpy
 ---

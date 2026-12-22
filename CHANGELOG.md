@@ -9,6 +9,10 @@
   `README.md`, which holds the pack's rules (molagent adds the pack's skills that are on as it is read, and your own
   `README.md` of that pack after it), then the skill's `SKILL.md`. The skill map, and pi's list of every skill, are no
   longer at the start of a chat.
+- **When the list does not settle the pack, the model searches first.** `AGENTS.md` has it run `molagent_skills`
+  with the work in a few words (each skill found names its field and pack) before it asks you.
+- **Each skill's description opens with a sentence the lists show whole**, at most 110 characters, that sets the
+  skill apart from the others of its pack; the skill standard asks it of every skill.
 - **Fields and packs are regrouped.** Core (building, analysis, figures, jobs), molagent itself (skills, rules,
   structure), Molecular dynamics (lammps, force-fields) and Quantum chemistry and DFT (gaussian). `catalog.json` is
   version 3: it lists the fields, each with its folder and whether it is always on or on by default; the categories

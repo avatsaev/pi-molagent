@@ -1,6 +1,6 @@
 ---
 name: gaussian-parse-output
-description: Read a finished or crashed Gaussian log and report termination, job type, SCF energy, optimization convergence, final geometry, frequencies, imaginary modes, thermochemistry, HOMO/LUMO, dipole, polarizability and Mulliken/Hirshfeld/CM5 charges; optionally write a summary, JSON, the geometry as .com or XYZ, SCF energies, charges. Use when the user says did the calculation finish, parse this log, final energy, is the optimization converged, any imaginary frequency, free energy G, HOMO-LUMO gap, the CM5 charges, or save the optimized geometry. Not for scan profiles (use gaussian-scan-analysis).
+description: Report what a finished or crashed Gaussian log holds - termination, job type, SCF energy, optimization convergence, final geometry, frequencies, imaginary modes, thermochemistry, HOMO/LUMO, dipole, polarizability and Mulliken/Hirshfeld/CM5 charges; optionally write a summary, JSON, geometry as .com or XYZ, SCF energies, charges. Use when the user says did the calculation finish, parse this log, final energy, is the optimization converged, any imaginary frequency, free energy G, HOMO-LUMO gap, the CM5 charges, or save the optimized geometry. Not for scan profiles (use gaussian-scan-analysis).
 ---
 
 # gaussian-parse-output

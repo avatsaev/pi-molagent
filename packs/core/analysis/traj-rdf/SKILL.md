@@ -1,6 +1,6 @@
 ---
 name: traj-rdf
-description: Radial distribution function g(r) between two groups of atoms (by element or LAMMPS type) over the frames of a trajectory - LAMMPS text dump, xyz, extended xyz, gro, multi-model pdb, or xtc, trr, dcd through MDAnalysis - by the minimum image, with the running coordination number, the first peak, the first minimum and the coordination number there; pairs within a molecule can be left out. Use when the user asks for an RDF, g(r), pair correlation, solvation shell, coordination number, how many neighbours, or the structure of a liquid or melt.
+description: Radial distribution function g(r) and coordination number between two groups of atoms in a trajectory - groups by element or LAMMPS type, over the frames of a LAMMPS text dump, xyz, extended xyz, gro, multi-model pdb, or xtc, trr, dcd through MDAnalysis, by the minimum image, with the running coordination number, the first peak, the first minimum and the coordination number there; pairs within a molecule can be left out. Use when the user asks for an RDF, g(r), pair correlation, solvation shell, coordination number, how many neighbours, or the structure of a liquid or melt.
 metadata:
   requires: numpy
 ---

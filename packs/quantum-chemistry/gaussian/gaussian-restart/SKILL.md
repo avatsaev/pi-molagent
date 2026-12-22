@@ -1,6 +1,6 @@
 ---
 name: gaussian-restart
-description: Write the input that continues a failed, stopped or unconverged Gaussian optimization or SCF from its log, chosen by the cause gaussian-diagnose finds - SCF=XQC then QC after an SCF failure, Opt=Cartesian after a coordinate failure (Tors failed, FormBX, linear angle), the geometry of lowest RMS force after a step limit, Opt=CalcFC when the frequency step finds no stationary point, Opt=Restart from the checkpoint of a killed job. Use when the user says restart my Gaussian job, continue the optimization, rerun from the last geometry, fix the SCF failure, or the job ran out of time.
+description: Write the input that continues a failed, stopped or unconverged Gaussian optimization or SCF from its log - chosen by the cause gaussian-diagnose finds; SCF=XQC then QC after an SCF failure, Opt=Cartesian after a coordinate failure (Tors failed, FormBX, linear angle), the geometry of lowest RMS force after a step limit, Opt=CalcFC when the frequency step finds no stationary point, Opt=Restart from the checkpoint of a killed job. Use when the user says restart my Gaussian job, continue the optimization, rerun from the last geometry, fix the SCF failure, or the job ran out of time.
 ---
 
 # gaussian-restart

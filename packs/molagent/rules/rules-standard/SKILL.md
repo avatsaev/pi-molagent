@@ -1,6 +1,6 @@
 ---
 name: rules-standard
-description: Add, change or check the rules of the user's own AGENTS.md, of a project's AGENTS.md and of the user's own README of a pack in the one form of every rule file - pick each rule's home with the user (molagent.json, a skill, the user's file, a project's file, a pack), write it after a yes, then check it with lib/rules_check.py. Use when the user says add a rule, from now on always or never, make this a rule, check my rules or my AGENTS.md, fix the rules from the log, or where should this rule go. Not for a problem with a skill (use skill-feedback) or changing a skill (use skill-standard).
+description: Add, change or check the rules of the user's AGENTS.md, a project's AGENTS.md or the user's own pack README - in the one form of every rule file; pick each rule's home with the user (molagent.json, a skill, the user's file, a project's file, a pack), write it after a yes, then check it with lib/rules_check.py. Use when the user says add a rule, from now on always or never, make this a rule, check my rules or my AGENTS.md, fix the rules from the log, or where should this rule go. Not for a problem with a skill (use skill-feedback) or changing a skill (use skill-standard).
 ---
 
 # rules-standard

@@ -5129,6 +5129,9 @@ try { await (await import("./updates/filters.mjs")).run({ check, assert, PKG });
 // A282 — one fact, one place (test/layers/one_place.mjs)
 try { await (await import("./layers/one_place.mjs")).run({ check, assert, PKG }); } catch (e) { check("A282", "the one-place test ran", () => { throw e; }); }
 
+// A284 — a skill's line in molagent's lists (test/layers/lines.mjs)
+try { await (await import("./layers/lines.mjs")).run({ check, assert, PKG }); } catch (e) { check("A284", "the test of the skills' lines ran", () => { throw e; }); }
+
 // ─── report ──────────────────────────────────────────────────────────────────
 console.log("\nmolagent acceptance suite\n" + "─".repeat(72));
 for (const r of results) {

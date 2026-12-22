@@ -1,6 +1,6 @@
 ---
 name: lammps-run
-description: Run LAMMPS on one structure — minimise its geometry (relax), or equilibrate it at fixed volume (NVT) or pressure (NPT) — from a .mol2 (relax only, with a generic field) or a LAMMPS data file with its own force field; writes the deck and job script, submits it and checks the result. Use when the user says relax this, minimise, clean up the geometry, atoms are overlapping, run NVT, run NPT, equilibrate, run MD, or when a built polymer has atoms too close to parameterize. Not for a force field (use forcefield-opls), building a polymer (use polymer-builder) or packing a box (use solvent-pack).
+description: Run LAMMPS on one structure to minimise it (relax) or equilibrate it at fixed volume (NVT) or pressure (NPT) - from a .mol2 (relax only, with a generic field) or a LAMMPS data file with its own force field; writes the deck and job script, submits it and checks the result. Use when the user says relax this, minimise, clean up the geometry, atoms are overlapping, run NVT, run NPT, equilibrate, run MD, or when a built polymer has atoms too close to parameterize. Not for a force field (use forcefield-opls), building a polymer (use polymer-builder) or packing a box (use solvent-pack).
 metadata:
   requires: lammps
 ---

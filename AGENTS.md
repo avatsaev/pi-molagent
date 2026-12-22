@@ -24,7 +24,7 @@ Work is grouped in fields, and each field in packs: one program or one kind of w
 
 ## Going down
 
-1. From the list above, name the field and the pack of the request; if it spans two, take both. If neither the request nor the list settles which pack, ask. A field with no pack yet: say so, and offer the user a pack of their own (the field molagent).
+1. From the list above, name the field and the pack of the request; if it spans two, take both. If the list does not settle which pack, run molagent_skills with the work in a few words: each skill it finds names its field and pack. If that does not settle it either, ask. A field with no pack yet: say so, and offer the user a pack of their own (the field molagent).
 2. Read the pack's README.md in full with the read tool: molagent adds the pack's skills to what that tool returns.
 3. Read the skill's SKILL.md in full and follow it. Where a step uses another skill, read the rules file that step points to.
 

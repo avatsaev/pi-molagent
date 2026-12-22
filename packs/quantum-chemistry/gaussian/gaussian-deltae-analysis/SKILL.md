@@ -1,6 +1,6 @@
 ---
 name: gaussian-deltae-analysis
-description: Compute ΔE = E(complex) − Σ factor × E(fragment) of the Gaussian jobs gaussian-deltae prepared, from its manifest and the finished .log/.out files - electronic (SCF, MP2, MP3, CCSD, CCSD(T)), ZPE, H or G - or the counterpoise (BSSE) corrected interaction energy of a Counterpoise=N log. Use when the user asks for a binding, interaction, stabilization, complexation or fragmentation energy, a dissociation or association ΔE, a counterpoise or BSSE-corrected interaction energy, or ΔZPE, ΔH or ΔG of complex formation from finished Gaussian outputs. Not for building the inputs (use gaussian-deltae).
+description: Compute ΔE = E(complex) − Σ factor × E(fragment) of the Gaussian jobs gaussian-deltae prepared - from its manifest and the finished .log/.out files, electronic (SCF, MP2, MP3, CCSD, CCSD(T)), ZPE, H or G, or the counterpoise (BSSE) corrected interaction energy of a Counterpoise=N log. Use when the user asks for a binding, interaction, stabilization, complexation or fragmentation energy, a dissociation or association ΔE, a counterpoise or BSSE-corrected interaction energy, or ΔZPE, ΔH or ΔG of complex formation from finished Gaussian outputs. Not for building the inputs (use gaussian-deltae).
 ---
 
 # gaussian-deltae-analysis

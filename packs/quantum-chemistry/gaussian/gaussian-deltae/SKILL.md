@@ -1,6 +1,6 @@
 ---
 name: gaussian-deltae
-description: Write the Gaussian inputs of a complex/fragment energy difference (interaction, binding, stabilization, complexation or fragmentation energy, ΔE, ΔH or ΔG of association, counterpoise/BSSE corrected) from one complex (.xyz, .com/.gjf, .log/.out) and its fragments - the complex job, one job per fragment or one Counterpoise=N job, and a manifest. Use when the user says interaction energy, binding energy, stabilization energy, complexation energy, dimer minus monomers, BSSE, counterpoise or CP correction. Not for the ΔE of finished jobs (use gaussian-deltae-analysis).
+description: Write the Gaussian inputs of a complex/fragment energy difference from one complex and its fragments - interaction, binding, stabilization, complexation or fragmentation energy, ΔE, ΔH or ΔG of association, counterpoise/BSSE corrected; the complex as .xyz, .com/.gjf or .log/.out; the complex job, one job per fragment or one Counterpoise=N job, and a manifest. Use when the user says interaction energy, binding energy, stabilization energy, complexation energy, dimer minus monomers, BSSE, counterpoise or CP correction. Not for the ΔE of finished jobs (use gaussian-deltae-analysis).
 ---
 
 # gaussian-deltae

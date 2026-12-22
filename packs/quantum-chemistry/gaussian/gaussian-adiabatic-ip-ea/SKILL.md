@@ -1,6 +1,6 @@
 ---
 name: gaussian-adiabatic-ip-ea
-description: Prepare the cation and anion geometry optimizations of an adiabatic ionization potential and electron affinity from an optimized neutral Gaussian log, keeping its geometry, method, basis, solvent and tuned-omega IOPs, and compute IP_ad = E(cation) - E(neutral) and EA_ad = E(neutral) - E(anion) in eV from the finished neutral, cation and anion optimizations. Use when the user says adiabatic IP, adiabatic EA, ionization potential, electron affinity, ionization energy, cation and anion optimizations, or the final IP/EA after tuned omega or M06-2X.
+description: Adiabatic ionization potential and electron affinity from Gaussian neutral, cation and anion optimizations - prepares the cation and anion optimizations from an optimized neutral log, keeping its geometry, method, basis, solvent and tuned-omega IOPs, and computes IP_ad = E(cation) - E(neutral) and EA_ad = E(neutral) - E(anion) in eV from the finished optimizations. Use when the user says adiabatic IP, adiabatic EA, ionization potential, electron affinity, ionization energy, cation and anion optimizations, or the final IP/EA after tuned omega or M06-2X.
 ---
 
 # gaussian-adiabatic-ip-ea

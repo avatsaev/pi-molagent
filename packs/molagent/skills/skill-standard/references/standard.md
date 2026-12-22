@@ -95,7 +95,7 @@ description: <What it does>. Use when <trigger phrases>. Not for <case> (use <sk
 | part | rule |
 |---|---|
 | `name` | the folder name; lowercase letters, digits and single hyphens; at most 64 characters |
-| `description` | one line; at most 600 characters; starts with a letter; contains `Use when`; no `: ` or ` #` inside; `Not for` only when another skill covers the case |
+| `description` | one line; at most 600 characters; starts with a letter; contains `Use when`; no `: ` or ` #` inside; `Not for` only when another skill covers the case; its opening, up to the first `. `, `; ` or ` - `, says in at most 110 characters what the skill does and what sets it apart from the other skills of its pack, as molagent's lists show only that |
 | other keys | only `disable-model-invocation: true`, for a skill that only other skills run; and `metadata:` with the line `  requires: <ids>` (lowercase program ids separated by spaces) for the outside programs a skill needs, then the line `  optional: <ids>` for those only some of its modes start (named by the script and the mode; the skill is ready without them), each at most once, not counted in the length |
 | sections | the six above, in this order, no others; `###` subheadings allowed; an empty section reads `None.`; Steps and Results are never empty |
 | Inputs `from` | `user`: the step asks the user · `config`: a `molagent.json` key · `file`: a file from the user or an earlier step · `run`: the command just run or its output · `default`: the value in the default column |
