@@ -10,21 +10,44 @@
  *
  *   resources_discover      comes after every session_start, so the models added there are known: sets the chat's own
  *                           model and effort, or the last choice in a chat without messages; nothing when pi was
- *                           started with --model, --models, --provider or --thinking
- *   model_select            sets the chat's effort again and saves the choice
- *   thinking_level_select   saves the effort a moment later: pi's own reset comes just before model_select, which drops it
+ *                           started with --model, --models, --provider or --thinking; /reload leaves the model
+ *   thinking_level_select   an effort the user chose is saved. pi's own reset is told apart by the change of model just
+ *                           before it: pi has the new model already, or, when the same model was chosen again (no
+ *                           model_select then), a new model_change in the session and the level is pi's default
+ *   model_select            sets the chat's effort again and saves the choice; a level that --models or enabledModels
+ *                           gives a model stands when cycling to it
  *
+ * A model without the chosen effort runs with the nearest one; the chosen one is kept in the session (EFFORT_ENTRY).
  * Only in pi's terminal and RPC mode: subagents and scripts have a model of their own.
  */
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { SettingsManager } from "@earendil-works/pi-coding-agent";
+import { clampThinkingLevel } from "@earendil-works/pi-ai";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { loadConfig } from "./config.js";
 
 type Choice = { provider?: string; model?: string; effort?: any };
 
-export const SAVE_AFTER_MS = 200;
+export const EFFORT_ENTRY = "molagent.effort";
+
+/** The model and effort a branch records: the later of the last model_change and the last answer's model, as pi has it
+ *  (a virtual model's answers name another model, so its model_change holds). */
+export function chatChoice(branch: any[], find: (provider: string, id: string) => any): Choice {
+  const want: Choice = {};
+  let virtual = false;
+  for (const e of branch) {
+    if (e.type === "model_change") {
+      Object.assign(want, { provider: e.provider, model: e.modelId });
+      virtual = find(e.provider, e.modelId)?.api === "pi-virtual";
+    } else if (e.type === "message" && e.message?.role === "assistant" && !virtual && e.message.api !== "pi-virtual") {
+      Object.assign(want, { provider: e.message.provider, model: e.message.model });
+    } else if (e.type === "thinking_level_change") want.effort = e.thinkingLevel;
+    else if (e.type === "custom" && e.customType === EFFORT_ENTRY && e.data?.effort) want.effort = e.data.effort;
+  }
+  return want;
+}
 
 export function registerModel(pi: ExtensionAPI, agentDir: string): void {
   const file = join(agentDir, "molagent", "model.json");
@@ -41,73 +64,75 @@ export function registerModel(pi: ExtensionAPI, agentDir: string): void {
   };
 
   let on = false;         // set at resources_discover: the mode and model.remember
-  let restoring = false;
+  let own = false;        // while this file sets a model or a level: no choice of the user
   let effort: any;        // the effort chosen in this chat
-  let setting = false;    // while this file sets a level: its event is no choice of the user
-  let ownLevel: any;      // that level, when its event has still to come
-  let waiting: { level: any; timer: NodeJS.Timeout } | undefined;
+  let model: string;      // the model of the last model_select or start
+  let change: any;        // the last model_change of the session that was dealt with
 
-  const setEffort = (level: any) => {
-    const before = pi.getThinkingLevel();
-    if (!level || level === before) return;
-    setting = true;
-    try { pi.setThinkingLevel(level); } finally {
-      const now = pi.getThinkingLevel();   // a model without that level takes the nearest one
-      if (setting && now !== before) ownLevel = now;
-      setting = false;
-    }
+  const key = (m: any) => m ? `${m.provider}/${m.id}` : "";
+  const lastChange = (ctx: any) => {
+    const all = ctx.sessionManager.getEntries();
+    for (let i = all.length - 1; i >= 0; i--) if (all[i].type === "model_change") return all[i].id;
+    return undefined;
   };
-  const drop = () => {
-    if (waiting) clearTimeout(waiting.timer);
-    waiting = undefined;
+  const setEffort = (ctx: any) => {
+    const was = own;
+    own = true;
+    try { if (effort && effort !== pi.getThinkingLevel()) pi.setThinkingLevel(effort); } finally { own = was; }
+    if (effort && effort !== pi.getThinkingLevel() && chatChoice(ctx.sessionManager.getBranch(), () => undefined).effort !== effort)
+      pi.appendEntry(EFFORT_ENTRY, { effort });
   };
-  const keep = () => {
-    if (!waiting) return;
-    effort = waiting.level;
-    drop();
-    save({ effort });
+  /** The level pi's own reset gives this model. */
+  const isDefault = (ctx: any, level: any) => {
+    try {
+      const s = SettingsManager.create(ctx.cwd, agentDir);
+      const d = s.getModelThinkingLevel(ctx.model.provider, ctx.model.id) ?? s.getDefaultThinkingLevel() ?? "medium";
+      return level === clampThinkingLevel(ctx.model, d as any);
+    } catch { return false; }
   };
 
-  pi.on("resources_discover", async (_event, ctx: any) => {
+  pi.on("resources_discover", async (event: any, ctx: any) => {
     on = false;
     if (ctx?.mode !== "rpc" && ctx?.mode !== "tui") return;
     if (((await loadConfig(ctx.cwd, agentDir)).config as any).model?.remember === false) return;
     on = true;
-    const want: Choice = {};
-    if (!process.argv.some(a => /^--(model|models|provider|thinking)$/.test(a))) {
-      const branch: any[] = ctx.sessionManager.getBranch();
-      if (branch.some(e => e.type === "message")) {
-        for (const e of branch) {
-          if (e.type === "model_change") Object.assign(want, { provider: e.provider, model: e.modelId });
-          if (e.type === "thinking_level_change") want.effort = e.thinkingLevel;
-        }
-      } else Object.assign(want, load());
-    }
+    const find = (p: string, id: string) => ctx.modelRegistry.find(p, id);
+    const branch: any[] = ctx.sessionManager.getBranch();
+    let want: Choice = {};
+    if (event.reason === "reload") want = { effort: chatChoice(branch, find).effort };
+    else if (!process.argv.some(a => /^--(model|models|provider|thinking)$/.test(a)))
+      want = branch.some(e => e.type === "message") ? chatChoice(branch, find) : load();
     effort = want.effort ?? pi.getThinkingLevel();
-    restoring = true;
+    own = true;
     try {
-      const model = want.provider && want.model ? ctx.modelRegistry.find(want.provider, want.model) : undefined;
-      if (model && (ctx.model?.provider !== model.provider || ctx.model?.id !== model.id)) await pi.setModel(model);
-      setEffort(effort);
-    } finally { restoring = false; }
+      const m = want.provider && want.model ? find(want.provider, want.model) : undefined;
+      if (m && key(m) !== key(ctx.model)) await pi.setModel(m);
+      setEffort(ctx);
+    } finally { own = false; }
+    model = key(ctx.model);
+    change = lastChange(ctx);
   });
 
-  pi.on("model_select", (event: any) => {
-    if (!on) return;
-    drop();
-    if (restoring || event.source === "restore") return;
-    setEffort(effort);
+  pi.on("thinking_level_select", (event: any, ctx: any) => {
+    if (!on || own || key(ctx.model) !== model) return;   // another model: model_select comes next
+    if (event.level !== pi.getThinkingLevel()) return;    // changed again since
+    const last = lastChange(ctx), again = last !== change;
+    change = last;
+    if (event.level === clampThinkingLevel(ctx.model, effort)) return;   // the chat's own effort, set by this file
+    if (again && isDefault(ctx, event.level)) { setEffort(ctx); return; }
+    effort = event.level;
+    save({ effort });
+  });
+
+  pi.on("model_select", (event: any, ctx: any) => {
+    if (!on || own) return;
+    model = key(event.model);
+    change = lastChange(ctx);
+    if (event.source === "restore") return;
+    const given = event.source === "cycle" &&
+      (ctx.scopedModels ?? []).some((s: any) => key(s.model) === model && s.thinkingLevel !== undefined);
+    if (given) effort = pi.getThinkingLevel();
+    else setEffort(ctx);
     save({ provider: event.model.provider, model: event.model.id, effort });
   });
-
-  pi.on("thinking_level_select", (event: any) => {
-    if (!on) return;
-    drop();
-    if (setting) { setting = false; return; }
-    if (event.level === ownLevel) { ownLevel = undefined; return; }
-    if (restoring) return;
-    waiting = { level: event.level, timer: setTimeout(keep, SAVE_AFTER_MS) };
-  });
-
-  pi.on("session_shutdown", () => keep());
 }
