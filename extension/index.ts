@@ -47,6 +47,7 @@ import { registerUpdates }    from "./updates.js";
 import { newerShipped }       from "../lib/updates.mjs";
 import { registerAfterSkill } from "./afterskill.js";
 import { registerReload }     from "./reload.js";
+import { registerModel }      from "./model.js";
 import { registerSkillsTool } from "./skillmap.js";
 import { buildEntries } from "../lib/skill_map.mjs";
 import { SKILLS_MARK, packReadmeOf, packSkillsText, ownReadmeOf } from "../lib/layers.mjs";
@@ -88,6 +89,7 @@ export default function molagentExtension(pi: ExtensionAPI) {
   registerUpdates(pi, pkgRoot, agentDir);
   registerAfterSkill(pi, pkgRoot, agentDir);   // the question after a skill's work (afterskill.ts)
   registerReload(pi);                          // /reload in the app, where pi has none (reload.ts)
+  registerModel(pi, agentDir);                 // the model and effort chosen last (model.ts)
   let skillsView: string | null = null;
   // with no view: each skill's folder, put in place of $MOLAGENT_SKILLS/<name> in bash commands
   let skillDirs = new Map<string, string>();

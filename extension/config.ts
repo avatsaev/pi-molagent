@@ -213,6 +213,14 @@ const FeedbackSchema = Type.Object(
   { additionalProperties: false },
 );
 
+// The model and effort of a chat (extension/model.ts)
+const ModelSchema = Type.Object(
+  {
+    remember: Type.Optional(Type.Boolean({ default: true, description: "A chat keeps the model and effort chosen in it, and a new chat starts with the last ones chosen; false leaves both to pi; read from the user's file only" })),
+  },
+  { additionalProperties: false },
+);
+
 // The rules of the package's AGENTS.md the user switched off for themselves (extension/context.ts rulesOff)
 const RulesSchema = Type.Object(
   {
@@ -224,6 +232,7 @@ const RulesSchema = Type.Object(
 export const ConfigSchema = Type.Object(
   {
     feedback:        Type.Optional(FeedbackSchema),
+    model:           Type.Optional(ModelSchema),
     rules:           Type.Optional(RulesSchema),
     binaries:        Type.Optional(BinariesSchema),
     ligpargen:       Type.Optional(LigpargenSchema),
@@ -440,8 +449,8 @@ export function mergeLayers(layers: Layer[]): { config: Record<string, unknown>;
   return { config, sources };
 }
 
-/** Keys only the user's file may set: the question after a skill's work, and the rules switched off. */
-export const USER_ONLY_KEYS = ["feedback", "rules"] as const;
+/** Keys only the user's file may set: the question after a skill's work, the model of a chat, and the rules switched off. */
+export const USER_ONLY_KEYS = ["feedback", "model", "rules"] as const;
 
 export interface LoadResult {
   config: MolagentConfig;

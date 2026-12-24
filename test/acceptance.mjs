@@ -5132,6 +5132,9 @@ try { await (await import("./layers/one_place.mjs")).run({ check, assert, PKG })
 // A284 — a skill's line in molagent's lists (test/layers/lines.mjs)
 try { await (await import("./layers/lines.mjs")).run({ check, assert, PKG }); } catch (e) { check("A284", "the test of the skills' lines ran", () => { throw e; }); }
 
+// A285 — the model and effort of a chat (test/model/check.mjs)
+try { await (await import("./model/check.mjs")).run({ check, assert, MIRROR }); } catch (e) { check("A285", "the tests of the model and effort ran", () => { throw e; }); }
+
 // ─── report ──────────────────────────────────────────────────────────────────
 console.log("\nmolagent acceptance suite\n" + "─".repeat(72));
 for (const r of results) {

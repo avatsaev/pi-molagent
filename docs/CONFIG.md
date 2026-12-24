@@ -34,7 +34,7 @@ account or partition.
 
 ### Keys read from your file only
 
-`feedback` and `rules` are read from your file only. In a project file they are ignored, with a warning.
+`feedback`, `model` and `rules` are read from your file only. In a project file they are ignored, with a warning.
 
 ### `$MOLAGENT_CONFIG`
 
@@ -124,6 +124,17 @@ skill in a session, only in pi's terminal or the MolAgent app, and never while a
 skill is still waiting. Each dialog waits 5 minutes, then counts as Skip. Yes and No each write one line, with your
 comment, in `<agent folder>/molagent/skill-logs/<skill>/summary.md` (`skill-feedback`); after No the model logs the
 problem with your next message.
+
+### `model`
+
+Your file only.
+
+| Key | Default | Meaning |
+|-----|---------|---------|
+| `remember` | `true` | a chat keeps the model and effort chosen in it, also when it is opened again, and a new chat starts with the last ones chosen in any chat; `false` leaves both to pi (`defaultModel` and `defaultThinkingLevel` of `settings.json`) |
+
+It works in pi's terminal and in the MolAgent app. `--model`, `--models`, `--provider` or `--thinking` on pi's command
+line win.
 
 ### `binaries`
 
@@ -291,6 +302,7 @@ The main paths:
 | `molagent/checks/` | the last check job of the programs |
 | `molagent/status.json` | the state of each program and skill, written at each session start |
 | `molagent/state.json` | the package version last seen, for the first session after an update |
+| `molagent/model.json` | the model and effort chosen last, for the next new chat |
 | `molagent/skill-logs/<skill>/` | your log of how each skill worked (`skill-feedback`): `summary.md`, one line per event, and one file per problem or fix in a folder per day; problems with the rules under `rules/` |
 | `molagent/feedback/` | the problem log of earlier versions; nothing reads it any more |
 | `molagent/your-versions/<name>/` | your version of a skill set aside by `use <name> ours` |

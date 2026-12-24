@@ -1,5 +1,13 @@
 # Changelog
 
+## [5.0.1] - 2026-12-24
+
+### Fixed
+
+- **A chat keeps the model and effort you chose in it**, also when it is opened again, and a change of model no longer
+  puts the effort back to the default. A new chat starts with the last model and effort you chose in any chat, no
+  longer with `defaultModel` of `settings.json`. `"model": {"remember": false}` in your `molagent.json` leaves both to pi.
+
 ## [5.0.0] - 2026-12-21
 
 ### Changed
