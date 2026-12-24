@@ -1,6 +1,6 @@
 ---
 name: gaussian-restart
-description: Write the input that continues a failed, stopped or unconverged Gaussian optimization or SCF from its log, chosen by the cause gaussian-diagnose finds - SCF=XQC then QC after an SCF failure, Opt=Cartesian after a coordinate failure (Tors failed, FormBX, linear angle), the geometry of lowest RMS force after a step limit, Opt=CalcFC when the frequency step finds no stationary point, Opt=Restart from the checkpoint of a killed job. Use when the user says restart my Gaussian job, continue the optimization, rerun from the last geometry, fix the SCF failure, or the job ran out of time.
+description: Write the input that continues a failed, stopped or unconverged Gaussian optimization or SCF from its log - chosen by the cause gaussian-diagnose finds; SCF=XQC then QC after an SCF failure, Opt=Cartesian after a coordinate failure (Tors failed, FormBX, linear angle), the geometry of lowest RMS force after a step limit, Opt=CalcFC when the frequency step finds no stationary point, Opt=Restart from the checkpoint of a killed job. Use when the user says restart my Gaussian job, continue the optimization, rerun from the last geometry, fix the SCF failure, or the job ran out of time.
 ---
 
 # gaussian-restart
@@ -25,7 +25,7 @@ Writes `<new>.com`, the restart of one Gaussian log; it starts no job.
    ```
 
    The input is not beside the log and the route reads blocks after the coordinates: run again with `--com <com>`.
-2. Report `CAUSE=`, `MODE=`, the `GEOMETRY` line, the `ROUTE` line and every `NOTE`; ask "Write this restart input? Reply yes, or give cores and memory as `<cores> <GB>`." and wait.
+2. Report `CAUSE=`, `MODE=`, the `GEOMETRY` line, the `ROUTE` line and every `NOTE`; ask "Write this restart input? Reply yes, or give other cores (%nprocshared) and memory for Gaussian (%mem, below what the batch job asks for) as `<cores> <GB>`." and wait.
 3. Write, with the cores and memory the user named:
 
    ```bash

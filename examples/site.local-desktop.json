@@ -1,0 +1,15 @@
+{
+  "runner": {
+    "mode": "local",
+    "local": {
+      "ntasks": 4,
+      "mpirun": "mpirun"
+    }
+  },
+
+  "cluster": {
+    "name":        "<machine>",
+    "scheduler":   "none",
+    "scratch_dir": "/tmp"
+  }
+}

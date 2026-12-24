@@ -1,8 +1,9 @@
 # molagent — Configuration reference
 
-molagent's settings live in `molagent.json` files. `/molagent:init` writes them for you
-([`INSTALL.md`](INSTALL.md)); `/molagent:doctor` checks them; `/molagent:config` shows every value in effect with the
-file it comes from.
+molagent's settings live in two files side by side: `site.json` holds where and how jobs run (`runner` and
+`cluster`), and `molagent.json` holds everything else (programs, LigParGen, LAMMPS defaults, skills, rules, the
+question after a skill's work). `/molagent:init` writes both for you ([`INSTALL.md`](INSTALL.md)); `/molagent:doctor`
+checks them; `/molagent:config` shows every value in effect with the file it comes from.
 
 The agent folder is pi's own folder: `$PI_CODING_AGENT_DIR`, else `~/.pi/agent`.
 
@@ -10,11 +11,11 @@ The agent folder is pi's own folder: `$PI_CODING_AGENT_DIR`, else `~/.pi/agent`.
 
 Every file found is read, and the values merge from the lowest layer to the highest:
 
-| Layer | File | Written by |
-|-------|------|------------|
+| Layer | Files, in the order read | Written by |
+|-------|--------------------------|------------|
 | 1. package | the defaults in `extension/config.ts` | the package |
-| 2. user (your file) | `$MOLAGENT_CONFIG` when it is set, else `<agent folder>/molagent.json` | `/molagent:init`, `molagent_config_write`, "Stop asking" of the question after a skill's work, you |
-| 3. project | in the folder pi starts in: `.pi/molagent.json`, then `molagent.json`, then `.molagent.json` | `/molagent:init --project`, you |
+| 2. user (your files) | `$MOLAGENT_CONFIG` when it is set, else `<agent folder>/molagent.json`; then its site file beside it (`site.json`; `puma.site.json` for `puma.json`) | `/molagent:init`, `molagent_config_write`, "Stop asking" of the question after a skill's work, you |
+| 3. project | in the folder pi starts in: `.pi/molagent.json`, then `molagent.json`, then `.molagent.json`; then `.pi/site.json` | `/molagent:init --project`, you |
 
 - Objects merge key by key; a higher layer's value wins.
 - A list, or any other value, replaces the lower one whole.
@@ -22,6 +23,9 @@ Every file found is read, and the values merge from the lowest layer to the high
 - A file that does not parse is skipped with a warning; the others still load. A folder with more than one project
   file gets a warning too: all of them are read, the later winning.
 - An unknown key is named at the session start, with the keys that section accepts.
+- A `site.json` holds only `runner` and `cluster`; another key there is named at the session start and ignored. A
+  `runner` or `cluster` still in a `molagent.json` of an earlier version is read too, below the `site.json` beside it;
+  the first session start moves it into that `site.json`, with a dated backup.
 - `~` at the start of a value, and `$HOME`, are expanded. Other `$VARIABLES` are left as they are (for example
   `/tmp/$SLURM_JOB_ID`, which the job expands).
 
@@ -34,8 +38,9 @@ account or partition.
 
 ### `$MOLAGENT_CONFIG`
 
-`$MOLAGENT_CONFIG` names your file for this run, in place of `<agent folder>/molagent.json`. Everything that writes
-your file writes that one. A project's files still layer on top of it. When the file it names does not exist, the
+`$MOLAGENT_CONFIG` names your file for this run, in place of `<agent folder>/molagent.json`; its site file is its own,
+beside it, named after it: `puma.json` has `puma.site.json`, so two such files in one folder never share their job
+settings (a file named `molagent.json` has `site.json`). Everything that writes your files writes those. A project's files still layer on top of it. When the file it names does not exist, the
 session start says so and this run has no user file.
 
 ### The package's defaults
@@ -48,10 +53,11 @@ and reads "NOT CONFIGURED" in the model's context, so the model asks instead of 
 
 ## The tool `molagent_config_write`
 
-The model never edits `molagent.json`. When you have confirmed a value (for example an open item of
+The model never edits `molagent.json` or `site.json`. When you have confirmed a value (for example an open item of
 `/molagent:init`), the model writes it with the tool `molagent_config_write`. The tool:
 
-- writes only your file, and only a key the schema below knows (with the `binaries.<id>` keys of your own packs);
+- writes only your files, each key in its own (`runner.*` and `cluster.*` in `site.json`, the rest in
+  `molagent.json`; a site key still in your `molagent.json` moves out of it), and only a key the schema below knows (with the `binaries.<id>` keys of your own packs);
   it refuses a key with a segment `__proto__`, `prototype` or `constructor`;
 - needs a dialog: without one it writes nothing and the model tells you the key and value to set;
 - shows the change in molagent's own confirm dialog, in molagent's words, and writes only after your yes there.
@@ -62,7 +68,7 @@ The confirm dialog shows, in this order:
 |------|------|------|
 | `RUN:` | a `binaries.*` key, `runner.slurm.submitter` or a `cluster.preflight.*_cmd` key | that molagent will run this value as a program or command; for a `cluster.preflight.*_cmd` key, the model runs it before the first submission of a chat |
 | `RUN:` | a `*_module` key | that molagent will load this module (`module load <value>`) |
-| `File:` | always | your file, and that a dated copy goes to `<agent folder>/molagent/backups/` first |
+| `File:` | always | the file of the key, and that a dated copy goes to `<agent folder>/molagent/backups/` first |
 | `Key:` | always | the key and what it means |
 | `In effect now:` | always | the value now, and the file or default it comes from |
 | `New value:` | always | the value to write |
@@ -79,25 +85,14 @@ The new value is used after `/reload`.
 
 ### Retired keys
 
-`profile` (an earlier version's saved choice of kinds of work), `sharing` (the sharing answers of earlier versions)
-and `feedback.count_runs` (the run count of skills of earlier versions) are ignored when a file holds them, with no
-warning. Which skills are loaded is chosen by skill
-category: in Pi Studio's Settings → Skills, or with Pi's own skill filters in plain Pi (`skills` of the package's
-entry in `settings.json`, such as `"!packs/quantum-chemistry/**"`). The categories are in `catalog.json`; `package.json`
-names that file in its `piStudio.skillCategories` key, which only Pi Studio reads.
-
-### `skill_map`
-
-The skill map: what each chat starts with in place of pi's list of every skill.
-
-| Key | Default | Meaning |
-|-----|---------|---------|
-| `on` | `true` | `true`: the map, and the tool `molagent_skills` for the skills it does not name. `false`: pi's own list: every skill that is on with its full description, and the shipped text of a skill you made your own |
-| `budget` | `8000` | the most characters the map takes (4 characters are about 1 token); at least 1000 |
-
-The map names each skill pi loaded with one line, by field and program. With more skills than the budget holds, the
-lines get shorter, then only names are given, then only programs with their number of skills. A skill that is switched off (its category, or pi's settings) is not named, and the session's
-readiness lines do not name it either.
+`profile` (an earlier version's saved choice of kinds of work), `sharing` (the sharing answers of earlier versions),
+`skill_map` (the skill map of earlier versions: the fields and packs took its place), `feedback.count_runs` (the run
+count of skills of earlier versions), and `cluster.login_node_compute_policy`, `cluster.login_node_python_stdlib_only`,
+`cluster.preflight.tight_headroom_fraction` and `skills.dihedral_fit_pipeline.default_partition` (read by nothing) are
+ignored when a file holds them, with no warning. Which skills are loaded is
+chosen by field: in Pi Studio's Settings → Skills, or with Pi's own skill filters in plain Pi (`skills` of the
+package's entry in `settings.json`, such as `"!packs/quantum-chemistry/**"`). The fields are in `catalog.json`;
+`package.json` names that file in its `piStudio.skillCategories` key, which only Pi Studio reads.
 
 ### `rules`
 
@@ -113,8 +108,8 @@ Your file only.
 
 An entry that matches no rule, or more than one, leaves every rule in and is named at the session start and in
 `/molagent:doctor`, which also lists the rules switched off. A section whose rules are all off loses its heading too.
-A rule switched off does not switch off molagent's one code guard: an edit or write inside the package folder stays
-blocked. The model writes the key with `molagent_config_write`, after your yes in its dialog (`rules-standard`).
+A rule switched off does not switch off molagent's one code guard: an edit or write inside the package folder, by a
+tool or a shell command, stays blocked. The model writes the key with `molagent_config_write`, after your yes in its dialog (`rules-standard`).
 
 ### `feedback`
 
@@ -146,7 +141,7 @@ Programs. A key left out falls back to the default, or to PATH.
 | `vasp`, `vasp_module` | — | VASP and its module; no shipped skill reads them today |
 | `apptainer` | `apptainer` | the container runtime of LigParGen |
 | `python` | `python3` | the Python of molagent's job scripts; the Python packages (NumPy, pandas, Matplotlib) are looked for in it |
-| `<id>`, `<id>_<word>` | — | a program of your own pack (`tool-pack`): its path or command, or its module |
+| `<id>`, `<id>_<word>` | — | a program of your own pack (`pack-standard`): its path or command, or its module |
 
 Which skill needs which program: the table "External programs" of [`README.md`](../README.md).
 
@@ -168,7 +163,7 @@ LigParGen and BOSS, for `forcefield-opls`. It runs LigParGen in a batch job insi
 
 ### `runner`
 
-Where and how jobs run.
+Where and how jobs run. In `site.json`.
 
 | Key | Default | Meaning |
 |-----|---------|---------|
@@ -197,7 +192,7 @@ A time in hours may have a fraction: `0.5` is `00:30:00` in a job script.
 
 ### `cluster`
 
-What the site is. Init measures the scheduler, the cluster's name and your accounts.
+What the site is. In `site.json`. Init measures the scheduler, the cluster's name and your accounts.
 
 | Key | Default | Meaning |
 |-----|---------|---------|
@@ -205,7 +200,8 @@ What the site is. Init measures the scheduler, the cluster's name and your accou
 | `scheduler` | `slurm` | `slurm`, or `none` (no scheduler: `runner.mode` must then be `local`) |
 | `accounts` | — | your accounts: each `name`, and optional `partitions`, `qos` (a qos per partition) and `role` (`primary`, `backup`, `personal`) |
 | `partitions` | — | per partition: `cpu_limit`, `gpu_limit`, `max_walltime_h`, `requires_qos` (`runner.slurm.qos` must then be set), `notes` |
-| `preflight` | — | the commands the model runs before the first submission of a chat: `allocation_cmd`, `limits_cmd`, `queue_cmd` (`{account}` and `{user}` are filled in; `null`: the site has no such command) |
+| `preflight` | — | the commands of the allocation, the limits and the queue: `allocation_cmd`, `limits_cmd`, `queue_cmd` (`{account}` and `{user}` are filled in; `null`: the site has no such command). SITE names them; the model runs them when your own rules ask for the check |
+| `login_node_minutes` | — | the minutes one command may run on the login node; longer work goes to a job. SITE gives it to the model |
 | `scratch_dir` | `/tmp/$SLURM_JOB_ID` | the scratch folder of jobs (`GAUSS_SCRDIR` for Gaussian) |
 | `module_load_cmd` | `module load` | how a job script loads a module |
 | `extra_modules` | — | modules loaded before the program's module in each job, such as `["<module>"]` |
@@ -241,19 +237,29 @@ The schema accepts `skills.solvent_pack` (`default_min_dist` 2.0, `default_dispe
 
 ## Example
 
+`molagent.json`:
+
 ```jsonc
 {
   "binaries": { "lammps_module": "<lammps module>", "vmd": "/path/to/vmd" },
   "ligpargen": { "container": "/path/to/boss.sif", "boss_dir": "/path/to/boss",
-                 "src_dir": "/path/to/ligpargen", "conda_python": "/path/to/envs/ligpargen/bin/python" },
+                 "src_dir": "/path/to/ligpargen", "conda_python": "/path/to/envs/ligpargen/bin/python" }
+}
+```
+
+`site.json`, beside it:
+
+```jsonc
+{
   "runner": { "mode": "slurm",
               "slurm": { "account": "my-account", "default_partition": "standard", "avoid_partitions": [] } },
   "cluster": { "name": "my-cluster", "scheduler": "slurm" }
 }
 ```
 
-`examples/molagent.json.example` holds every key molagent reads, with placeholders in `<...>` and `/path/to/...`;
-`examples/molagent.local-desktop.json` is a file for a machine without a scheduler.
+`examples/molagent.json.example` and `examples/site.json.example` hold every key molagent reads, with placeholders in
+`<...>` and `/path/to/...`; `examples/molagent.local-desktop.json` and `examples/site.local-desktop.json` are the files
+for a machine without a scheduler.
 
 ---
 
@@ -262,7 +268,7 @@ The schema accepts `skills.solvent_pack` (`default_min_dist` 2.0, `default_dispe
 | Variable | Set by | Meaning |
 |----------|--------|---------|
 | `PI_CODING_AGENT_DIR` | you (pi's own) | the agent folder; default `~/.pi/agent` |
-| `MOLAGENT_CONFIG` | you | your file, in place of `<agent folder>/molagent.json` |
+| `MOLAGENT_CONFIG` | you | your file, in place of `<agent folder>/molagent.json`; its site file is its own (`puma.json`: `puma.site.json`) |
 | `MOLAGENT_EFFECTIVE_CONFIG` | the extension, at each session start | the merged config, as a JSON file the skills' scripts read |
 | `MOLAGENT_PKG_ROOT` | the extension | the package's folder |
 | `MOLAGENT_SKILLS` | the extension | a folder with one link per skill (`$MOLAGENT_SKILLS/<name>`), your own versions in place of the shipped ones |
@@ -276,15 +282,17 @@ The main paths:
 | Path | Holds |
 |------|-------|
 | `molagent.json` | your settings |
-| `skills/<name>/` | your own versions of shipped skills, the skills of your own packs and your own skills in no pack (pi loads this folder itself) |
+| `site.json` | where and how your jobs run (`runner`, `cluster`) |
+| `settings.json` | pi's own settings; the first session after an update rewrites the package's skill filters that name a moved skill folder, with a dated backup |
+| `skills/<name>/` | your own versions of shipped skills (`<name>-local/`), the skills of your own packs and your own skills in no pack (pi loads this folder itself) |
 | `molagent/init.json` | where each value init or `molagent_config_write` wrote came from, and your last answers |
 | `molagent/site/` | the job scripts and site documents init reads |
-| `molagent/backups/` | the dated copies of your file before each write, and items moved away (keeps the 5 newest of each) |
+| `molagent/backups/` | the dated copies of your files before each write, and items moved away (keeps the 5 newest of each) |
 | `molagent/checks/` | the last check job of the programs |
 | `molagent/status.json` | the state of each program and skill, written at each session start |
 | `molagent/state.json` | the package version last seen, for the first session after an update |
 | `molagent/skill-logs/<skill>/` | your log of how each skill worked (`skill-feedback`): `summary.md`, one line per event, and one file per problem or fix in a folder per day; problems with the rules under `rules/` |
 | `molagent/feedback/` | the problem log of earlier versions; nothing reads it any more |
 | `molagent/your-versions/<name>/` | your version of a skill set aside by `use <name> ours` |
-| `molagent/packs/<field>/<pack>/` | your own packs |
+| `molagent/packs/<field>/<pack>/` | your own packs (`README.md`, `pack.json`, `tools/`), and your own `README.md` of a shipped pack: your rules for that pack, shown after the package's |
 | `molagent/active-skills/` | the skill view `$MOLAGENT_SKILLS` points to (`active-skills-<hash>` for a package installed outside the agent folder) |

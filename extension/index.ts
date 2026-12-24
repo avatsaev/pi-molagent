@@ -7,16 +7,18 @@
  * ────────────────
  * 1. The skills        — pi's own: package.json declares packs/, pi loads each skill and its settings switch
  *                         it on or off. The extension hands pi none.
- * 2. session_start      — load molagent.json, probe environment, write the
+ * 2. session_start      — load molagent.json and site.json, probe environment, write the
  *                         effective config to a tempfile, build the skill view
  *                         (MOLAGENT_SKILLS), set env vars, write
  *                         <agent folder>/molagent/status.json (lib/status.mjs).
- * 3. tool_call          — the one block (G6, guards.ts): the edit and write tools inside the package folder; and
+ * 3. tool_call          — the one block (G6, guards.ts): a write inside the package folder, by the edit and write tools
+ *                         or by a bash or bg_start command; and
  *                         $MOLAGENT_SKILLS/<name> of bash and bg_start commands when there is no skill view.
- * 4. before_agent_start — the rules (AGENTS.md), the site facts and the skill map (context.ts,
- *                         skillmap.ts), as the system prompt section CONTEXT_SECTION; the map takes
- *                         the place of pi's list of every skill. The tool molagent_skills finds the
- *                         skills the map does not name.
+ * 4. before_agent_start — the rules (AGENTS.md) with the fields and packs and the skills in no pack filled in,
+ *                         and the site facts (context.ts, lib/layers.mjs), as the system prompt section
+ *                         CONTEXT_SECTION, in place of pi's list of every skill. Reading a pack's README.md
+ *                         (tool_result) brings the pack's skills that are on, and the user's own README of
+ *                         that pack. The tool molagent_skills finds a skill among all that are on.
  * 5. Commands           — /molagent:doctor, :config, :test (commands.ts), :init (init.ts, lib/init.mjs)
  * 6. The session start of updates.ts (lib/updates.mjs): run before this one.
  */
@@ -24,7 +26,7 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { isToolCallEventType, getAgentDir, parseFrontmatter } from "@earendil-works/pi-coding-agent";
 import { writeFileSync, mkdtempSync } from "node:fs";
-import { join }   from "node:path";
+import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 
 import { loadConfig }         from "./config.js";
@@ -32,22 +34,22 @@ import type { MolagentConfig, Source } from "./config.js";
 import { probeEnvironment, envSummary } from "./env-check.js";
 import type { EnvironmentProbe }         from "./env-check.js";
 import { registerCommands }   from "./commands.js";
-import { buildContextBlock, extractRules, rulesOff, CONTEXT_SECTION }  from "./context.js";
-import { evaluateToolGuards } from "./guards.js";
+import { buildContextBlock, extractRules, rulesOff, missingOf, entriesOfProbe, CONTEXT_SECTION }  from "./context.js";
+import { evaluateToolGuards, shellVerdict } from "./guards.js";
 import { getPkgRoot, scriptSkill, expandSkillsVar } from "./paths.js";
 import { listSkills, scanSkills, ensureView, setFrontmatterParser } from "../lib/skills_view.mjs";
 import { buildStatus, writeStatus, readStatus, statusPath } from "../lib/status.mjs";
 import { createJobWatch }    from "./jobwatch.js";
 import type { JobWatch }      from "./jobwatch.js";
-import { readFieldOrder } from "./catalog.js";
 import { registerInit }       from "./init.js";
 import { startChecks }        from "./startchecks.js";
 import { registerUpdates }    from "./updates.js";
 import { newerShipped }       from "../lib/updates.mjs";
 import { registerAfterSkill } from "./afterskill.js";
 import { registerReload }     from "./reload.js";
-import { mapOn, mapBudget, registerSkillsTool } from "./skillmap.js";
-import { buildEntries, loadedSkills, renderMap } from "../lib/skill_map.mjs";
+import { registerSkillsTool } from "./skillmap.js";
+import { buildEntries } from "../lib/skill_map.mjs";
+import { SKILLS_MARK, packReadmeOf, packSkillsText, ownReadmeOf } from "../lib/layers.mjs";
 import { typedAnswerNote }   from "../lib/typed_answer.mjs";
 import type { MapEntry }      from "../lib/skill_map.mjs";
 
@@ -82,8 +84,6 @@ export default function molagentExtension(pi: ExtensionAPI) {
   // every skill of the package and of the user's own, for the failure note's match
   let skillNames: string[] = [];
   try { skillNames = listSkills(pkgRoot, agentDir).map(s => s.name); } catch { /* reported at session start */ }
-  // the groups of the skill map come in the order of catalog.json's fields
-  const fieldOrder = readFieldOrder(pkgRoot);
   // updates.ts: its session_start runs before this file's
   registerUpdates(pi, pkgRoot, agentDir);
   registerAfterSkill(pi, pkgRoot, agentDir);   // the question after a skill's work (afterskill.ts)
@@ -215,11 +215,33 @@ export default function molagentExtension(pi: ExtensionAPI) {
   // this package submits and speaks when one reaches a terminal state.
   let jobWatch: JobWatch | null = null;
 
+  // A pack's README.md read with the read tool: the list of the pack's skills that are on takes the place of its mark (or
+  // follows the text), then the user's own README of that pack, when there is one.
+  const packReadmeNote = (event: any, ctx: any) => {
+    if (event.isError) return undefined;
+    const raw = String(event.input?.path ?? "").replace(/^@/, "");
+    if (!raw) return undefined;
+    const abs = resolve(ctx?.cwd ?? process.cwd(), raw.replace(/^~(?=\/)/, process.env.HOME ?? "~"));
+    const where = packReadmeOf(abs, { pkgRoot, agentDir });
+    if (!where) return undefined;
+    const probe = sessionState?.probe ?? null;
+    const entries = skillEntries ?? entriesOfProbe(probe, skillsView);
+    const text = packSkillsText(where, { pkgRoot, agentDir, entries, view: skillsView, missing: missingOf(probe) });
+    const content = (event.content ?? []).map((c: any) => ({ ...c }));
+    const hit = content.find((c: any) => c?.type === "text" && String(c.text ?? "").includes(SKILLS_MARK));
+    if (hit) hit.text = String(hit.text).split(SKILLS_MARK).join(text);
+    else content.push({ type: "text", text });
+    const own = ownReadmeOf(where, agentDir);
+    if (own) content.push({ type: "text", text: `The user's own rules for this pack (${own.file}):\n\n${own.text}` });
+    return { content };
+  };
+
   pi.on("tool_result", async (event, ctx) => {
     // Everything here is wrapped: a throw in this handler is indistinguishable
     // from the watcher simply not noticing, and one of those is a bug while the
     // other is not.
     try {
+      if ((event as any).toolName === "read") return packReadmeNote(event, ctx);
       // a typed answer to a question: a note to log it when it shows the proposal did not fit
       if ((event as any).toolName === "ask_user_question") return typedAnswerNote(event);
       if ((event as any).toolName !== "bash") return;
@@ -234,7 +256,7 @@ export default function molagentExtension(pi: ExtensionAPI) {
       jobWatch.noteResult(cmd, output);
       return skillFailureNote(event, cmd, output, skillNames);
     } catch (e: any) {
-      if (ctx.hasUI) ctx.ui.notify(`job watch hook failed: ${e?.message ?? e}`, "error");
+      if (ctx.hasUI) ctx.ui.notify(`molagent: tool_result hook failed: ${e?.message ?? e}`, "error");
     }
   });
 
@@ -248,49 +270,44 @@ export default function molagentExtension(pi: ExtensionAPI) {
       }
     }
 
-    // bash and bg_start: with no skill view, $MOLAGENT_SKILLS/<name> is replaced by that skill's folder.
-    if ((event as any).toolName === "bg_start") {
-      const input = (event as any).input ?? {};
+    // bash and bg_start: with no skill view, $MOLAGENT_SKILLS/<name> is replaced by that skill's folder; then G6 for
+    // what the command writes
+    const shell = (input: any, cwd?: string) => {
       if (!skillsView && skillDirs.size && typeof input.command === "string") input.command = expandSkillsVar(input.command, skillDirs);
-      return;
-    }
+      const verdict = typeof input.command === "string" ? shellVerdict(input.command, { pkgRoot, agentDir, cwd: input.cwd ?? cwd }) : null;
+      if (!verdict) return undefined;
+      ctx.ui.notify(`${verdict.guard} blocked — see reason`, "error");
+      return { block: true, reason: `[molagent ${verdict.guard}] ${verdict.reason}` };
+    };
+    if ((event as any).toolName === "bg_start") return shell((event as any).input ?? {}, ctx.cwd);
 
     if (!isToolCallEventType("bash", event)) return;
-
-    if (!skillsView && skillDirs.size && event.input.command) {
-      event.input.command = expandSkillsVar(event.input.command, skillDirs);
-    }
+    return shell(event.input, ctx.cwd);
   });
 
   // ── before_agent_start ────────────────────────────────────────────────────
   // The rules, the resolved site facts and the ask-don't-guess directive reach the model without
   // a command: everything a weak model needs in order to act correctly must be in context BEFORE it acts.
   // The block is a section of the system prompt: pi sends a section once, and again only when its
-  // text changes. The skill map is part of it and takes the place of pi's list of every skill
-  // (skill_map.on false: pi's list stays). A pi with no editable sections, or a prompt an earlier
-  // extension forced whole, takes the block as a message of the run instead, beside pi's list.
+  // text changes. Its fields, packs and skills in no pack take the place of pi's list of every skill.
+  // A pi with no editable sections, or a prompt an earlier extension forced whole, takes the block as a
+  // message of the run instead, beside pi's list.
   pi.on("before_agent_start", async (event: any, _ctx) => {
     const state = sessionState;
     if (!state) return;
     const { cfg, probe, sourceFile, userConfig, newer, files, sources } = state;
     const opts = event?.systemPromptOptions;
     const sections = Boolean(opts?.sections && typeof opts.sections === "object" && opts.forceSystemPrompt === undefined);
-    let map: string[] | null = null;
-    // The skills the block names (ready, not ready, the entry skills, plots) are the ones pi loaded for this chat, whatever
-    // the map setting: a skill switched off in pi's settings is named nowhere. A pi that gives no list leaves the disk scan.
-    let named = probe;
+    // Every list names only the skills pi loaded for this chat: a skill switched off in pi's settings is named nowhere.
+    // A pi that gives no list leaves the disk scan.
     if (Array.isArray(opts?.skills)) {
       skillEntries = buildEntries({ piSkills: opts.skills, skills: probe.skills, locals: state.locals, view: skillsView });
-      named = { ...probe, skills: loadedSkills({ piSkills: opts.skills, skills: probe.skills, locals: state.locals }) };
-      if (sections && mapOn(cfg)) {
-        map = renderMap(skillEntries, { budget: mapBudget(cfg), fieldOrder });
-      }
     }
-    const content = buildContextBlock(cfg, named, pkgRoot, sourceFile, userConfig, _ctx?.cwd, skillsView,
-                                      { newer, map }, { files, sources });
+    const content = buildContextBlock(cfg, probe, pkgRoot, sourceFile, userConfig, _ctx?.cwd, skillsView,
+                                      { newer, entries: skillEntries, agentDir }, { files, sources });
     if (sections) {
       opts.sections[CONTEXT_SECTION] = content;
-      if (map) opts.skills = [];
+      if (skillEntries) opts.skills = [];
       return;
     }
     return { message: { customType: "molagent-context", content, display: false } };

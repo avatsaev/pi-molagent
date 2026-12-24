@@ -54,7 +54,7 @@
     },
     {
       "id": "write",
-      "text": "Write these changes to {file}? The file as it is now is copied to {backups} first.",
+      "text": "Write these changes to {file}? What is there now is copied to {backups} first.",
       "text_replay": "The measured values come from a replay of the recorded machine in {folder} (MOLAGENT_INIT_REPLAY), not from this machine.",
       "dialog": "confirm",
       "writes": null,
@@ -255,7 +255,7 @@
       "runner.slurm.request_walltime_h": "the hours a job asks for when a skill does not say",
       "runner.local.ntasks": "the cores molagent's runs here may use"
     },
-    "last": "Your settings are in the file {file}. The site folder {site} holds the job scripts that worked for you and your site's documents. You may edit or add anything in either. /molagent:init reads the site folder again; /molagent:doctor checks the file.",
+    "last": "Your settings are in the file {file}, and where and how jobs run in {site_file}. The site folder {site} holds the job scripts that worked for you and your site's documents. You may edit or add anything in these. /molagent:init reads the site folder again; /molagent:doctor checks the files.",
     "kept": "kept from your file",
     "default_qos": "qos: {value}, the scheduler's default for {account} in {partition}, applies when a job names none (not written)"
   }

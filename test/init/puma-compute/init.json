@@ -3,6 +3,71 @@
  "files": {
   "<T>/agent/molagent.json": {
    "keys": {
+    "binaries.apptainer": {
+     "value": "/usr/bin/apptainer",
+     "source": {
+      "kind": "answer",
+      "question": "program:apptainer",
+      "picked": "/usr/bin/apptainer",
+      "from": "/usr/bin/apptainer (version 1.5.4-1.el9), seen by the probe",
+      "found": {
+       "kind": "replay",
+       "folder": "<PKG>/test/probe/fixtures/puma-compute/record",
+       "facts": [
+        "containers.found: apptainer /usr/bin/apptainer"
+       ]
+      }
+     },
+     "date": "<date>"
+    },
+    "binaries.lammps_module": {
+     "value": "lammps/7Feb2024",
+     "source": {
+      "kind": "answer",
+      "question": "program:lammps",
+      "picked": "lammps/7Feb2024",
+      "from": "the module lammps/7Feb2024, seen by the probe",
+      "found": {
+       "kind": "replay",
+       "folder": "<PKG>/test/probe/fixtures/puma-compute/record",
+       "facts": [
+        "modules.found.lammps includes lammps/7Feb2024 (module avail)"
+       ]
+      }
+     },
+     "date": "<date>"
+    }
+   },
+   "answers": {
+    "evidence": {
+     "answer": "site",
+     "date": "<date>"
+    },
+    "programs_now": {
+     "answer": "Now, one by one",
+     "date": "<date>"
+    },
+    "program:apptainer": {
+     "answer": "picked",
+     "date": "<date>"
+    },
+    "program:lammps": {
+     "answer": "picked",
+     "date": "<date>"
+    },
+    "program:ligpargen": {
+     "answer": "Not installed here",
+     "date": "<date>"
+    },
+    "program:vmd": {
+     "answer": "Not installed here",
+     "date": "<date>"
+    }
+   },
+   "time": "<time>"
+  },
+  "<T>/agent/site.json": {
+   "keys": {
     "cluster.scheduler": {
      "value": "slurm",
      "source": {
@@ -151,66 +216,6 @@
        "partition standard: DefaultTime 96 h (scontrol show partition)"
       ]
      },
-     "date": "<date>"
-    },
-    "binaries.apptainer": {
-     "value": "/usr/bin/apptainer",
-     "source": {
-      "kind": "answer",
-      "question": "program:apptainer",
-      "picked": "/usr/bin/apptainer",
-      "from": "/usr/bin/apptainer (version 1.5.4-1.el9), seen by the probe",
-      "found": {
-       "kind": "replay",
-       "folder": "<PKG>/test/probe/fixtures/puma-compute/record",
-       "facts": [
-        "containers.found: apptainer /usr/bin/apptainer"
-       ]
-      }
-     },
-     "date": "<date>"
-    },
-    "binaries.lammps_module": {
-     "value": "lammps/7Feb2024",
-     "source": {
-      "kind": "answer",
-      "question": "program:lammps",
-      "picked": "lammps/7Feb2024",
-      "from": "the module lammps/7Feb2024, seen by the probe",
-      "found": {
-       "kind": "replay",
-       "folder": "<PKG>/test/probe/fixtures/puma-compute/record",
-       "facts": [
-        "modules.found.lammps includes lammps/7Feb2024 (module avail)"
-       ]
-      }
-     },
-     "date": "<date>"
-    }
-   },
-   "answers": {
-    "evidence": {
-     "answer": "site",
-     "date": "<date>"
-    },
-    "programs_now": {
-     "answer": "Now, one by one",
-     "date": "<date>"
-    },
-    "program:apptainer": {
-     "answer": "picked",
-     "date": "<date>"
-    },
-    "program:lammps": {
-     "answer": "picked",
-     "date": "<date>"
-    },
-    "program:ligpargen": {
-     "answer": "Not installed here",
-     "date": "<date>"
-    },
-    "program:vmd": {
-     "answer": "Not installed here",
      "date": "<date>"
     }
    },

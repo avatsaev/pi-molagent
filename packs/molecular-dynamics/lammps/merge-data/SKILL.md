@@ -1,6 +1,6 @@
 ---
 name: merge-data
-description: Merge two LAMMPS atom_style full data files into one, keeping the first system whole and deleting each molecule of the second that comes within a cutoff of it; the second's types follow the first's and the Coeffs sections are joined. Use when the user says merge or combine two data files, put a polymer or solute into a solvent box, solvate a system, add a third species to a merged file, or finish a chi or Flory-Huggins setup. Not for making a solvent box (use solvent-pack), taking molecules out of a file (use extract-molecules), or wrapping or unwrapping one file (use wrap-unwrap).
+description: Merge two LAMMPS atom_style full data files into one - keeping the first system whole and deleting each molecule of the second that comes within a cutoff of it; the second's types follow the first's and the Coeffs sections are joined. Use when the user says merge or combine two data files, put a polymer or solute into a solvent box, solvate a system, add a third species to a merged file, or finish a chi or Flory-Huggins setup. Not for making a solvent box (use solvent-pack), taking molecules out of a file (use extract-molecules), or wrapping or unwrapping one file (use wrap-unwrap).
 ---
 
 # merge-data

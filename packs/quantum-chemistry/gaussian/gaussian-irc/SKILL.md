@@ -1,6 +1,6 @@
 ---
 name: gaussian-irc
-description: Write a Gaussian IRC (intrinsic reaction coordinate) input from the log of a transition state's frequency job, after checking it has exactly one imaginary frequency - IRC=RCFC with Geom=AllCheck and Guess=Read from its checkpoint, or IRC=CalcFC from its geometry without one; both directions or one, points and step size. Use when the user says IRC, intrinsic reaction coordinate, follow the reaction path, which minima does this transition state connect, or check my TS with an IRC.
+description: Write a Gaussian IRC (intrinsic reaction coordinate) input from a transition state's frequency log - after checking it has exactly one imaginary frequency; IRC=RCFC with Geom=AllCheck and Guess=Read from its checkpoint, or IRC=CalcFC from its geometry without one; both directions or one, points and step size. Use when the user says IRC, intrinsic reaction coordinate, follow the reaction path, which minima does this transition state connect, or check my TS with an IRC.
 ---
 
 # gaussian-irc
@@ -27,7 +27,7 @@ Writes `<new>.com`, the IRC of one transition state; it starts no job.
    ```
 
    Add `--chk <ts_chk>` when the checkpoint is not beside the log, `--com <ts_com>` when an `ERROR:` asks for it, and `--direction`, `--maxpoints <points>`, `--stepsize <step>` when the user named them.
-2. Report `TS_CHECK`, `MODE=`, the `GEOMETRY` line and the `ROUTE` line; ask "Write this IRC input? Reply yes, or give cores and memory as `<cores> <GB>`." and wait.
+2. Report `TS_CHECK`, `MODE=`, the `GEOMETRY` line and the `ROUTE` line; ask "Write this IRC input? Reply yes, or give other cores (%nprocshared) and memory for Gaussian (%mem, below what the batch job asks for) as `<cores> <GB>`." and wait.
 3. Write, with the cores and memory the user named:
 
    ```bash
@@ -76,4 +76,4 @@ Writes `<new>.com`, the IRC of one transition state; it starts no job.
 |---|---|
 | find a transition state | none: the user's guess, with gaussian-input-builder's `ts` job |
 | check that the path's ends are the expected minima | optimize each end with gaussian-input-builder, compare with gaussian-parse-output |
-| restart an IRC that stopped | Gaussian's `IRC=Restart`, by hand (`gaussian` entry skill, step 4) |
+| restart an IRC that stopped | Gaussian's `IRC=Restart`, by hand (the gaussian pack's README, An input by hand) |

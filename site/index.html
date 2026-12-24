@@ -4,7 +4,7 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>pi-molagent — Molecular simulation skills for the pi coding agent</title>
-<meta name="description" content="32 skills for OPLS-AA force fields, LAMMPS molecular dynamics and Gaussian DFT / TDDFT, and a pi extension that names the loaded skills to the model, sets up your machine, puts the rules into every session and blocks edits inside the package folder." />
+<meta name="description" content="41 skills for OPLS-AA force fields, LAMMPS molecular dynamics and Gaussian DFT / TDDFT, and a pi extension that starts each chat with the rules and the fields and packs, sets up your machine and blocks writes inside the package folder." />
 
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -49,7 +49,7 @@
     <a href="/" class="flex items-center gap-3 font-bold tracking-tight">
       <span class="w-7 h-7 rounded-md bg-ink text-bg grid place-items-center font-mono text-xs">π</span>
       <span>pi-molagent</span>
-      <span class="font-mono text-[10px] text-muted hidden sm:inline">v4.1.0</span>
+      <span class="font-mono text-[10px] text-muted hidden sm:inline">v5.0.0</span>
     </a>
 
     <nav class="hidden md:flex gap-7 font-mono text-[13px] font-medium text-muted">
@@ -86,7 +86,7 @@
 
     <p class="text-[clamp(17px,1.5vw,22px)] text-muted max-w-[780px] leading-snug mb-12">
       <strong class="text-ink">pi-molagent</strong> is a package of
-      <strong class="text-ink">32 skills</strong> and an extension for
+      <strong class="text-ink">41 skills</strong> and an extension for
       <a href="https://github.com/earendil-works/pi-mono" class="text-ink underline decoration-accent decoration-2 underline-offset-4">the pi coding agent</a>.
       A skill is a folder with a <span class="font-mono text-ink text-[0.85em]">SKILL.md</span>, which tells the model how
       to do one task, and the scripts that do it: <strong class="text-ink">OPLS-AA force fields</strong>,
@@ -144,7 +144,7 @@
       <div class="grid md:grid-cols-[80px_1fr_1.5fr_140px] gap-4 md:gap-8 py-7 border-b border-line items-center hover:bg-panel transition-colors">
         <div class="font-mono text-2xl font-bold text-accent">01</div>
         <div class="text-[22px] font-semibold tracking-tight leading-tight">No memory of your setup</div>
-        <div class="text-[14.5px] text-muted">Every chat starts from zero: the account, the partition, where LAMMPS and Gaussian live. molagent keeps them in one settings file, <code>molagent.json</code>, and reads them into every session.</div>
+        <div class="text-[14.5px] text-muted">Every chat starts from zero: the account, the partition, where LAMMPS and Gaussian live. molagent keeps them in two settings files, <code>molagent.json</code> for your programs and <code>site.json</code> for where your jobs run, and reads them into every session.</div>
         <div class="justify-self-start md:justify-self-end font-mono text-[10px] uppercase tracking-widest text-accent px-2.5 py-1.5 rounded bg-accent/10">Recurring</div>
       </div>
       <div class="grid md:grid-cols-[80px_1fr_1.5fr_140px] gap-4 md:gap-8 py-7 border-b border-line items-center hover:bg-panel transition-colors">
@@ -176,24 +176,25 @@
       <div class="section-num">01 · SKILLS</div>
       <div>
         <h2 class="text-[clamp(32px,4.5vw,56px)] font-bold leading-[1.0] tracking-[-0.03em] mb-5">
-          32 skills, <span class="text-accent">five fields</span>.
+          41 skills, <span class="text-accent">ten packs</span>.
         </h2>
         <p class="text-[17px] text-muted max-w-[820px]">
           The skills live in packs, and the packs in fields:
           <span class="font-mono text-ink text-[15px]">packs/&lt;field&gt;/&lt;pack&gt;/&lt;skill&gt;/</span>.
-          A field is a kind of work; a pack holds the skills of one program or task. Fields are grouped
-          into categories, switched in Pi Studio's Settings → Skills (or with Pi's own skill filters in plain Pi).
-          The skill map at the start of each chat names the skills loaded. The model reads a skill when your request matches it: you ask in plain words.
+          A field is a kind of work; a pack holds the skills of one program or kind of work, and a README with its rules.
+          Fields are switched in Pi Studio's Settings → Skills (or with Pi's own skill filters in plain Pi). Each chat
+          starts with the fields and packs that are on; the model goes down from the pack of your request to its skill.
+          You ask in plain words.
         </p>
       </div>
     </div>
 
-    <!-- ============ Field A: Core ============ -->
+    <!-- ============ Field A: molagent itself ============ -->
     <div class="flex items-baseline justify-between flex-wrap gap-4 mb-5 mt-2">
       <h3 class="text-[22px] md:text-[26px] font-semibold tracking-tight">
         <span class="font-mono text-accent text-[13px] mr-3">A</span>
-        Core
-        <span class="font-mono text-muted text-[13px] ml-2">5 skills · Core, always on</span>
+        molagent itself
+        <span class="font-mono text-muted text-[13px] ml-2">4 skills · always on</span>
       </h3>
       <a href="docs.html#skills-ref" class="font-mono text-[12px] text-muted hover:text-ink underline decoration-accent decoration-2 underline-offset-4">skills reference →</a>
     </div>
@@ -212,26 +213,21 @@
       <div class="card p-6">
         <div class="font-mono text-[11px] text-accent mb-2">RULES</div>
         <h3 class="text-[18px] font-semibold mb-2">rules-standard</h3>
-        <p class="text-[14px] text-muted">Add, change or check the rules of your own <code>AGENTS.md</code> and of a project's, in one form; each rule is written only after your yes.</p>
+        <p class="text-[14px] text-muted">Add, change or check the rules of your own <code>AGENTS.md</code>, of a project's and of your own README of a pack, in one form; each rule is written only after your yes.</p>
       </div>
       <div class="card p-6 ring-1 ring-accent/40">
         <div class="font-mono text-[11px] text-accent mb-2">★ YOUR OWN PACK</div>
-        <h3 class="text-[18px] font-semibold mb-2">tool-pack</h3>
-        <p class="text-[14px] text-muted">For a program molagent does not cover: finds it, checks that it starts where your jobs run, and writes a pack of your own with its entry skill and config key.</p>
-      </div>
-      <div class="card p-6">
-        <div class="font-mono text-[11px] text-accent mb-2">FIGURES</div>
-        <h3 class="text-[18px] font-semibold mb-2">plot-standards</h3>
-        <p class="text-[14px] text-muted">Every figure the one way: a folder per plot in <code>figures_standard/</code> with its Python script, <code>data.csv</code>, <code>info.txt</code> and a 300 DPI PNG.</p>
+        <h3 class="text-[18px] font-semibold mb-2">pack-standard</h3>
+        <p class="text-[14px] text-muted">For a program molagent does not cover: finds it, checks that it starts where your jobs run, and writes a pack of your own with its README and config key. Also checks the structure of fields and packs.</p>
       </div>
     </div>
 
-    <!-- ============ Field B: Building and analysing structures ============ -->
+    <!-- ============ Field B: Core ============ -->
     <div class="flex items-baseline justify-between flex-wrap gap-4 mb-5 mt-2">
       <h3 class="text-[22px] md:text-[26px] font-semibold tracking-tight">
         <span class="font-mono text-accent text-[13px] mr-3">B</span>
-        Building and analysing structures
-        <span class="font-mono text-muted text-[13px] ml-2">4 skills · Core, always on</span>
+        Core: building, analysis, figures, jobs
+        <span class="font-mono text-muted text-[13px] ml-2">10 skills · always on</span>
       </h3>
     </div>
 
@@ -256,14 +252,19 @@
         <h3 class="text-[18px] font-semibold mb-2">wrap-unwrap</h3>
         <p class="text-[14px] text-muted">Wrap atoms into their orthorhombic periodic box, or make each molecule whole across the box walls; LAMMPS data, xyz, mol2 and pdb, the format kept.</p>
       </div>
+      <div class="card p-6">
+        <div class="font-mono text-[11px] text-accent mb-2">FIGURES</div>
+        <h3 class="text-[18px] font-semibold mb-2">plot-standards</h3>
+        <p class="text-[14px] text-muted">Every figure the one way: a folder per plot in <code>figures_standard/</code> with its Python script, <code>data.csv</code>, <code>info.txt</code> and a 300 DPI PNG.</p>
+      </div>
     </div>
 
     <!-- ============ Field C: Molecular dynamics ============ -->
     <div class="flex items-baseline justify-between flex-wrap gap-4 mb-5 mt-2">
       <h3 class="text-[22px] md:text-[26px] font-semibold tracking-tight">
         <span class="font-mono text-accent text-[13px] mr-3">C</span>
-        Molecular dynamics (LAMMPS)
-        <span class="font-mono text-muted text-[13px] ml-2">5 skills</span>
+        Molecular dynamics: LAMMPS
+        <span class="font-mono text-muted text-[13px] ml-2">7 skills</span>
       </h3>
       <a href="#pipelines" class="font-mono text-[12px] text-muted hover:text-ink underline decoration-accent decoration-2 underline-offset-4">see pipelines ↓</a>
     </div>
@@ -300,13 +301,13 @@
     <div class="flex items-baseline justify-between flex-wrap gap-4 mb-5 mt-2">
       <h3 class="text-[22px] md:text-[26px] font-semibold tracking-tight">
         <span class="font-mono text-accent text-[13px] mr-3">D</span>
-        Force fields (OPLS-AA)
+        Molecular dynamics: force fields (OPLS-AA)
         <span class="font-mono text-muted text-[13px] ml-2">3 skills</span>
       </h3>
     </div>
     <p class="text-[14px] text-muted max-w-[820px] mb-5">
       A force field is the set of parameters (atom types, charges, bonds, angles, dihedrals) that tells LAMMPS how atoms
-      interact. The category "Molecular dynamics" holds this field together with field C.
+      interact. The field Molecular dynamics holds this pack together with the LAMMPS pack (C).
     </p>
 
     <div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-4 mb-14">
@@ -332,7 +333,7 @@
       <h3 class="text-[22px] md:text-[26px] font-semibold tracking-tight">
         <span class="font-mono text-accent text-[13px] mr-3">E</span>
         Quantum chemistry (Gaussian)
-        <span class="font-mono text-muted text-[13px] ml-2">15 skills</span>
+        <span class="font-mono text-muted text-[13px] ml-2">17 skills</span>
       </h3>
       <a href="docs.html#quantum" class="font-mono text-[12px] text-muted hover:text-ink underline decoration-accent decoration-2 underline-offset-4">full reference →</a>
     </div>
@@ -340,7 +341,7 @@
       Builders <em>write</em> Gaussian inputs (<span class="font-mono text-ink text-[13px]">.com</span>);
       analyzers <em>read</em> Gaussian logs (<span class="font-mono text-ink text-[13px]">.log</span>). In between,
       each input runs as a batch job on a compute node; these skills never start Gaussian themselves.
-      The entry skill <span class="font-mono text-ink text-[13px]">gaussian</span> says which skill does what.
+      The pack's README, with its list of skills, says which skill does what.
     </p>
 
     <div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -425,7 +426,7 @@
     </div>
 
     <p class="text-[13px] text-muted-2 font-mono mt-8 max-w-[820px]">
-      // six more categories (Coarse-grained, MLIPs, Monte Carlo, Kinetic Monte Carlo, QM/MM, Cheminformatics) have no skills yet (catalog.json).
+      // six more fields (Coarse-grained, MLIPs, Monte Carlo, Kinetic Monte Carlo, QM/MM, Cheminformatics) have no packs yet (catalog.json).
     </p>
   </div>
 </section>
@@ -442,8 +443,8 @@
         </h2>
         <p class="text-[17px] text-muted max-w-[820px]">
           The skills are building blocks: the output file of one is the input of the next, and each asks its own
-          questions. The diagrams follow the workflows the entry skills <span class="font-mono text-ink text-[15px]">lammps</span>
-          and <span class="font-mono text-ink text-[15px]">gaussian</span> give the model. Click a tab to inspect.
+          questions. The diagrams follow the workflows of the packs <span class="font-mono text-ink text-[15px]">lammps</span>
+          and <span class="font-mono text-ink text-[15px]">gaussian</span> (their <span class="font-mono text-ink text-[15px]">references/workflows.md</span>). Click a tab to inspect.
         </p>
       </div>
     </div>
@@ -510,7 +511,7 @@
       <div class="card p-6">
         <div class="font-mono text-[11px] text-accent mb-3">01</div>
         <h3 class="text-[20px] font-semibold mb-2 tracking-tight">Only your work's skills</h3>
-        <p class="text-[14px] text-muted">Skills are grouped into categories, switched in Pi Studio's Settings → Skills or with Pi's own skill filters. Only the skills of the categories that are on are loaded, and the skill map names just those.</p>
+        <p class="text-[14px] text-muted">Skills are grouped into fields and packs, switched in Pi Studio's Settings → Skills or with Pi's own skill filters. Each chat starts with the fields and packs that are on, one line each; a pack's skills come when its README is read.</p>
       </div>
       <div class="card p-6">
         <div class="font-mono text-[11px] text-accent mb-3">02</div>
@@ -520,27 +521,27 @@
       <div class="card p-6">
         <div class="font-mono text-[11px] text-accent mb-3">03</div>
         <h3 class="text-[20px] font-semibold mb-2 tracking-tight">No silent config edits</h3>
-        <p class="text-[14px] text-muted">The model never edits <code>molagent.json</code>. It writes a value you confirmed through the tool <code>molagent_config_write</code>, which shows the change in molagent's own confirm dialog, with a <code>RUN:</code> line when molagent will run the value.</p>
+        <p class="text-[14px] text-muted">The model never edits <code>molagent.json</code> or <code>site.json</code>. It writes a value you confirmed through the tool <code>molagent_config_write</code>, which shows the change in molagent's own confirm dialog, with a <code>RUN:</code> line when molagent will run the value.</p>
       </div>
       <div class="card p-6">
         <div class="font-mono text-[11px] text-accent mb-3">04</div>
         <h3 class="text-[20px] font-semibold mb-2 tracking-tight">The login node</h3>
-        <p class="text-[14px] text-muted">A rule tells the model to check the node's load and free memory first, never to fan out, and to submit anything heavy as a job. The model decides; nothing is blocked.</p>
+        <p class="text-[14px] text-muted">A rule keeps the login node for one short command at a time, within the minutes your site file gives, and sends anything heavy to a job. The model decides; nothing is blocked.</p>
       </div>
       <div class="card p-6">
         <div class="font-mono text-[11px] text-accent mb-3">05</div>
         <h3 class="text-[20px] font-semibold mb-2 tracking-tight">One guard in code</h3>
-        <p class="text-[14px] text-muted">The edit and write tools are blocked inside the installed package folder. A shipped skill changed there by other means is copied to your own skills at the next chat start.</p>
+        <p class="text-[14px] text-muted">A write inside the installed package folder is blocked, by the edit and write tools and by a shell command. A shipped skill changed there by other means is copied to your own skills at the next chat start.</p>
       </div>
       <div class="card p-6">
         <div class="font-mono text-[11px] text-accent mb-3">06</div>
         <h3 class="text-[20px] font-semibold mb-2 tracking-tight">Make it mine</h3>
-        <p class="text-[14px] text-muted">Change a shipped skill for yourself only: your own version lives in <code>&lt;agent folder&gt;/skills/&lt;name&gt;/</code>. After a package update that changes the shipped skill, yours stays in use and the first session names the switch command.</p>
+        <p class="text-[14px] text-muted">Change a shipped skill for yourself only: your own version lives in <code>&lt;agent folder&gt;/skills/&lt;name&gt;-local/</code>. After a package update that changes the shipped skill, yours stays in use and the first session names the switch command.</p>
       </div>
       <div class="card p-6">
         <div class="font-mono text-[11px] text-accent mb-3">07</div>
         <h3 class="text-[20px] font-semibold mb-2 tracking-tight">Your own packs</h3>
-        <p class="text-[14px] text-muted">For a program molagent does not cover, the skill <code>tool-pack</code> writes a pack of your own, after your yes at each step. A package update never writes there.</p>
+        <p class="text-[14px] text-muted">For a program molagent does not cover, the skill <code>pack-standard</code> writes a pack of your own, after your yes at each step. A package update never writes there.</p>
       </div>
       <div class="card p-6">
         <div class="font-mono text-[11px] text-accent mb-3">08</div>
@@ -587,16 +588,16 @@
     <div class="grid lg:grid-cols-2 gap-6">
       <div class="card p-6">
         <div class="font-mono text-[11px] text-muted mb-3">STEP 2 · Your skills</div>
-        <h3 class="text-[18px] font-semibold mb-3">Choose which categories are on</h3>
+        <h3 class="text-[18px] font-semibold mb-3">Choose which fields are on</h3>
 <pre><span class="tok-c"># Pi Studio: Settings → Skills</span>
 <span class="tok-c"># plain pi: a skill filter, e.g. "!packs/quantum-chemistry/**"</span></pre>
-        <p class="text-[14px] text-muted mt-3">Core is always on; Molecular dynamics and Quantum chemistry and DFT are on by default. There is no command for this step.</p>
+        <p class="text-[14px] text-muted mt-3">Core and molagent itself are always on; Molecular dynamics and Quantum chemistry and DFT are on by default. There is no command for this step.</p>
       </div>
 
       <div class="card p-6">
         <div class="font-mono text-[11px] text-muted mb-3">STEP 3 · Set up & verify</div>
         <h3 class="text-[18px] font-semibold mb-3">Measure the machine, then check</h3>
-<pre><span class="tok-p">›</span> <span class="tok-k">/molagent:init</span>     <span class="tok-c"># writes molagent.json after your yes</span>
+<pre><span class="tok-p">›</span> <span class="tok-k">/molagent:init</span>     <span class="tok-c"># writes molagent.json and site.json after your yes</span>
 <span class="tok-p">›</span> <span class="tok-k">/molagent:doctor</span>   <span class="tok-c"># what is set, what is missing</span></pre>
         <p class="text-[14px] text-muted mt-3">Press Escape at any question of init to stop: nothing is written. <code>/molagent:test forcefield-opls</code> then tries a dry run on ethanol, nothing submitted.</p>
       </div>
@@ -730,7 +731,7 @@
     <div class="flex items-center gap-3 font-bold tracking-tight">
       <span class="w-7 h-7 rounded-md bg-ink text-bg grid place-items-center font-mono text-xs">π</span>
       <span>pi-molagent</span>
-      <span class="font-mono text-[10px] text-muted">v4.1.0</span>
+      <span class="font-mono text-[10px] text-muted">v5.0.0</span>
     </div>
     <nav class="flex flex-wrap gap-6 font-mono text-[12px] text-muted">
       <a href="docs.html#install" class="hover:text-ink">Install</a>
@@ -768,7 +769,7 @@ mermaid.initialize({
   },
 });
 
-// Pipeline definitions: the workflows of the entry skills lammps and gaussian (references/workflows.md)
+// Pipeline definitions: the workflows of the packs lammps and gaussian (references/workflows.md)
 const PIPELINES = {
   solvent: {
     title: 'One solvent molecule → OPLS-AA → packed box → NPT',

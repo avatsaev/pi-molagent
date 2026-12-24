@@ -45,24 +45,24 @@ export async function run({ check, assert, PKG, MIRROR, renderDoctorReport, extP
 
   check("A232", "an entry that matches no rule, or more than one, takes nothing out and is named; another entry still applies", () => {
     const no = CTX.rulesOff(RULES, ["Always reply in verse"]);
-    const two = CTX.rulesOff(RULES, ["A README.md"]);
-    assert(ruleLines.filter(l => l.toLowerCase().startsWith("- a readme.md")).length >= 2, "the test needs two rules opening 'A README.md'");
+    const two = CTX.rulesOff(RULES, ["When a"]);
+    assert(ruleLines.filter(l => l.toLowerCase().startsWith("- when a")).length >= 2, "the test needs two rules opening 'When a'");
     assert(no.text === RULES && !no.off.length && no.problems.length === 1 && /"Always reply in verse" matches no rule/.test(no.problems[0]), `no match: ${no.problems}`);
-    assert(two.text === RULES && !two.off.length && two.problems.length === 1 && /"A README.md" matches \d+ rules/.test(two.problems[0]), `two matches: ${two.problems}`);
+    assert(two.text === RULES && !two.off.length && two.problems.length === 1 && /"When a" matches \d+ rules/.test(two.problems[0]), `two matches: ${two.problems}`);
     const mix = CTX.rulesOff(RULES, ["Always reply in verse", "Ask the user which filesystem"]);
     assert(mix.off.length === 1 && mix.problems.length === 1 && !mix.text.includes(target), `mixed: ${JSON.stringify(mix.off)} ${mix.problems}`);
     return `no match: "${no.problems[0].slice(0, 60)}..."; two: "${two.problems[0].slice(0, 60)}..."`;
   });
 
   check("A233", "a section whose every rule is off loses its heading (and the blank line before it, one blank line stays between the sections around it); the other sections stay whole", () => {
-    const i = L.indexOf("## Jobs"), j = L.findIndex((l, k) => k > i && l.startsWith("## "));
+    const i = L.indexOf("## The machine"), j = L.findIndex((l, k) => k > i && l.startsWith("## "));
     const jobs = L.slice(i + 1, j).filter(l => l.startsWith("- "));
     const r = CTX.rulesOff(RULES, jobs.map(l => l.slice(2, 40)));
     assert(jobs.length >= 2 && r.off.length === jobs.length && !r.problems.length, `${jobs.length} rules: ${r.problems}`);
-    assert(!r.text.includes("## Jobs") && L[j - 1] === "" && r.text === L.filter((l, k) => !(k >= i - 1 && k < j - 1)).join("\n") && r.text.includes("## Machine") && r.text.includes("## Programs"), r.text.slice(0, 400));
+    assert(!r.text.includes("## The machine") && L[j - 1] === "" && r.text === L.filter((l, k) => !(k >= i - 1 && k < j - 1)).join("\n") && r.text.includes("## How you work") && r.text.includes("## Files") && r.text.includes("## Going down"), r.text.slice(0, 400));
     const part = CTX.rulesOff(RULES, [jobs[0].slice(2, 40)]);
-    assert(part.text.includes("## Jobs"), "a section with rules left lost its heading");
-    return `## Jobs: ${jobs.length} rules off, heading out; one off: heading in`;
+    assert(part.text.includes("## The machine"), "a section with rules left lost its heading");
+    return `## The machine: ${jobs.length} rules off, heading out; one off: heading in`;
   });
 
   // ─── A234: the user's file only ───────────────────────────────────────────────
@@ -81,10 +81,10 @@ export async function run({ check, assert, PKG, MIRROR, renderDoctorReport, extP
   check("A235", "doctor: none without rules.off; with it, the rules switched off, each entry that matches no rule or several, and that the one code guard stays on (an edit or write inside the package folder)", () => {
     const probe = { tools: [], skills: [], skillsProblems: [], slurmAvailable: false, jobsElsewhere: false, agentsmdPath: null };
     const none = renderDoctorReport({}, probe, null, PKG, {}, T);
-    const on = renderDoctorReport({ rules: { off: ["Ask the user which filesystem", "Always reply in verse", "A README.md"] } }, probe, null, PKG, {}, T);
+    const on = renderDoctorReport({ rules: { off: ["Ask the user which filesystem", "Always reply in verse", "When a"] } }, probe, null, PKG, {}, T);
     assert(none.includes("**Rules switched off (rules.off):** none"), "none");
     assert(on.includes(`**Rules switched off (rules.off):** \`${target.slice(2)}\``) && /"Always reply in verse" matches no rule/.test(on) &&
-           /"A README.md" matches \d+ rules/.test(on) && on.includes("does not switch off molagent's one code guard: an edit or write inside the package folder stays blocked."), "with entries");
+           /"When a" matches \d+ rules/.test(on) && on.includes("does not switch off molagent's one code guard: an edit or write inside the package folder stays blocked."), "with entries");
     return "none; 1 rule off, 2 entries named, the guard line";
   });
 

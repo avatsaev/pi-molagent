@@ -288,35 +288,35 @@ export async function run({ check, assert, PKG, renderDoctorReport = null }) {
     });
   }
 
-  // ─── A127: renamed config keys ────────────────────────────────────────────
+  // ─── A127: renamed config keys (in sections that stay in molagent.json; runner and cluster go to site.json: A279) ───
   {
     const a = ag("moves");
     const file = join(a, "molagent.json");
-    const raw = '{\n    "cluster": {\n        "name": "café",\n        "old_key": [1, 2],\n        "keep": true\n    },\n    "runner": {"mode": "slurm"},\n    "ligpargen": {"x": "/a/b"}\n}\n';
+    const raw = '{\n    "lammps_defaults": {\n        "name": "café",\n        "old_key": [1, 2],\n        "keep": true\n    },\n    "skills": {"mode": "slurm"},\n    "ligpargen": {"x": "/a/b"}\n}\n';
     writeFileSync(file, raw);
     write(join(a, "molagent", "init.json"), JSON.stringify({ init: 1, files: { [file]: { time: "2026-12-01T10:00:00.000Z", keys: {
-      "cluster.old_key": { value: [1, 2], source: { kind: "answer", question: "q" }, date: "2026-12-01" },
-      "cluster.keep": { value: true, source: { kind: "answer", question: "k" }, date: "2026-12-01" } }, answers: {} } } }, null, 2));
-    const table = [{ old: "cluster.old_key", new: "cluster.new_key", since: "9.9.9" },
+      "lammps_defaults.old_key": { value: [1, 2], source: { kind: "answer", question: "q" }, date: "2026-12-01" },
+      "lammps_defaults.keep": { value: true, source: { kind: "answer", question: "k" }, date: "2026-12-01" } }, answers: {} } } }, null, 2));
+    const table = [{ old: "lammps_defaults.old_key", new: "lammps_defaults.new_key", since: "9.9.9" },
                    { old: "ligpargen.x", new: "tools.ligpargen.x", since: "9.9.9" },
-                   { old: "runner.gone", new: "runner.there", since: "9.9.9" }];
+                   { old: "skills.gone", new: "skills.there", since: "9.9.9" }];
     const r = UP.atSessionStart({ pkgRoot: P, agentDir: a, env: cleanEnv({}), table });
     const after = read(file), obj = JSON.parse(after);
     const backups = readdirSync(join(a, "molagent", "backups")).filter(n => n.startsWith("molagent."));
     const rec = JSON.parse(read(join(a, "molagent", "init.json"))).files[file].keys;
     const r2 = UP.applyMoves({ agentDir: a, file, table });
-    const both = join(T, "moves-both.json"); writeFileSync(both, '{"cluster": {"old_key": 1, "new_key": 2}}\n');
+    const both = join(T, "moves-both.json"); writeFileSync(both, '{"lammps_defaults": {"old_key": 1, "new_key": 2}}\n');
     const rb = UP.applyMoves({ agentDir: a, file: both, table });
     let real = null; try { real = UP.readMoves(PKG); } catch (e) { real = e.message; }
     check("A127", "renamed config keys: with a table, each old key in the user's file moves to its new name through init's text-keeping writer, every value kept, the other lines as they were, a dated backup equal to the old file byte for byte, its init.json record moved; nothing at a second run; a file with both names is not changed; the package's table reads", () => {
-      assert(r.moves.moved.length === 2 && obj.cluster.new_key.join() === "1,2" && !("old_key" in obj.cluster) && obj.tools.ligpargen.x === "/a/b" &&
-             JSON.stringify(obj.ligpargen) === "{}" && obj.cluster.name === "café" && obj.cluster.keep === true && obj.runner.mode === "slurm" && !("there" in obj.runner), after);
+      assert(r.moves.moved.length === 2 && obj.lammps_defaults.new_key.join() === "1,2" && !("old_key" in obj.lammps_defaults) && obj.tools.ligpargen.x === "/a/b" &&
+             JSON.stringify(obj.ligpargen) === "{}" && obj.lammps_defaults.name === "café" && obj.lammps_defaults.keep === true && obj.skills.mode === "slurm" && !("there" in obj.skills), after);
       for (const ln of raw.split("\n").filter(l => !l.includes("old_key") && !l.includes('"x"'))) assert(after.includes(ln), `line lost: ${ln}`);
       assert(after.includes('\n        "new_key": ['), `indentation: ${after}`);
       assert(backups.length === 1 && readFileSync(join(a, "molagent", "backups", backups[0])).equals(Buffer.from(raw)), `backups ${backups}`);
-      assert(rec["cluster.new_key"]?.date === "2026-12-01" && !rec["cluster.old_key"] && rec["cluster.keep"], JSON.stringify(rec));
-      assert(r.text.includes("cluster.old_key is now cluster.new_key (since 9.9.9)") && r.text.includes(backups[0]), r.text);
-      assert(r2.moved.length === 0 && r2.backup === null && rb.moved.length === 0 && rb.both.length === 1 && read(both) === '{"cluster": {"old_key": 1, "new_key": 2}}\n', `second ${JSON.stringify(r2)} both ${JSON.stringify(rb)}`);
+      assert(rec["lammps_defaults.new_key"]?.date === "2026-12-01" && !rec["lammps_defaults.old_key"] && rec["lammps_defaults.keep"], JSON.stringify(rec));
+      assert(r.text.includes("lammps_defaults.old_key is now lammps_defaults.new_key (since 9.9.9)") && r.text.includes(backups[0]), r.text);
+      assert(r2.moved.length === 0 && r2.backup === null && rb.moved.length === 0 && rb.both.length === 1 && read(both) === '{"lammps_defaults": {"old_key": 1, "new_key": 2}}\n', `second ${JSON.stringify(r2)} both ${JSON.stringify(rb)}`);
       assert(Array.isArray(real), `lib/config_moves.json: ${real}`);
       return `2 of 3 moved, backup ${backups[0]}; the package's table has ${real.length} entries`;
     });
@@ -376,25 +376,31 @@ export async function run({ check, assert, PKG, renderDoctorReport = null }) {
       const opts = { sections: {}, skills: [...SV.scanSkills(E).skills.filter(x => ["alpha", "beta"].includes(x.name)).map(x => ({ name: x.name, description: "a test skill", filePath: join(x.dir, "SKILL.md") })),
                                             { name: "alpha-local", description: "the user's alpha", filePath: join(a, "skills", "alpha-local", "SKILL.md") }] };
       for (const h of handlers.before_agent_start ?? []) await h({ type: "before_agent_start", systemPromptOptions: opts }, ctx);
-      discovered = String(opts.sections.molagent ?? "");
+      // the pack's README read with the read tool: molagent adds the pack's skills that are on
+      const readme = join(E, "packs", "building-analysis", "structures", "README.md");
+      write(readme, "# Structures\n\nTest structures.\n");
+      for (const h of handlers.tool_result ?? []) {
+        const r = await h({ type: "tool_result", toolName: "read", input: { path: readme }, isError: false, content: [{ type: "text", text: read(readme) }] }, ctx);
+        if (r?.content) discovered = r.content.map(c => c.text).join("\n");
+      }
       eff = JSON.parse(read(process.env.MOLAGENT_EFFECTIVE_CONFIG));
       view = process.env.MOLAGENT_SKILLS;
     } catch (e) { err = e; }
     const status = (() => { try { return JSON.parse(read(join(a, "molagent", "status.json"))); } catch { return null; } })();
     for (const [k, v] of Object.entries(saved)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
-    check("A130", "the extension: its update session start runs before the config is loaded (a moved key is read under its new name), says it in one molagent-update message (and, in rpc mode, one notification), registers no update command; the skill map names a skill the user has an own version of once, with the own version's line; $MOLAGENT_SKILLS/<name> is the own version", () => {
+    check("A130", "the extension: its update session start runs before the config is loaded (a moved key is read under its new name), says it in one molagent-update message (and, in rpc mode, one notification), registers no update command; the pack's list names a skill the user has an own version of once, with the own version's line; $MOLAGENT_SKILLS/<name> is the own version", () => {
       assert(!err, `session: ${err?.stack}`);
       assert(eff?.runner?.mode === "local", `effective runner ${JSON.stringify(eff?.runner)}`);
       const m = messages.filter(x => x.customType === "molagent-update");
       assert(m.length === 1 && m[0].content.includes("runner.old_mode is now runner.mode") && m[0].display === true, JSON.stringify(messages));
       assert(notes.filter(n => n.startsWith("info: ") && n.includes("runner.old_mode is now runner.mode")).length === 1, `rpc notify ${JSON.stringify(notes)}`);
       assert(!("molagent:update" in commands), `commands ${Object.keys(commands)}`);
-      const named = discovered.split("\n").filter(l => /^  \S+ — /.test(l)).map(l => l.trim());
-      assert(named.filter(l => l.startsWith("alpha")).join("|") === "alpha — the user's alpha" && named.some(l => l.startsWith("beta — ")) && discovered.includes(`${view}/<name>/SKILL.md`),
-             `the skill map: ${named.join(" | ")}`);
+      const named = String(discovered).split("\n").filter(l => /^- \S+: /.test(l));
+      assert(named.filter(l => l.startsWith("- alpha")).join("|") === "- alpha: the user's alpha" && named.some(l => l.startsWith("- beta: ")) && discovered.includes(`${view}/<name>/SKILL.md`),
+             `the pack's list: ${discovered}`);
       assert(view && readlinkSync(join(view, "alpha")) === join(a, "skills", "alpha-local"), `view ${view}`);
       assert(status?.skills?.find(s => s.name === "alpha")?.own === "based", `status.json ${JSON.stringify(status?.skills?.find(s => s.name === "alpha"))}`);
-      return `the map names alpha once, with its own version's line, at the view; alpha's own version in the view`;
+      return `the pack's list names alpha once, with its own version's line, at the view; alpha's own version in the view`;
     });
   }
 

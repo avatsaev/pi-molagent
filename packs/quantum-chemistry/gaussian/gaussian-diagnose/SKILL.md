@@ -1,6 +1,6 @@
 ---
 name: gaussian-diagnose
-description: Judge one Gaussian log - why it failed (SCF not converged, coordinate failure such as Tors failed or FormBX, step limit, charge and multiplicity, basis, route, memory, disk, killed or cut off), or whether a normal ending gives what the job was for (optimization converged, 0 imaginary frequencies for a minimum, 1 for a transition state, spin contamination, bonds changed) - and name the next step and its skill. Use when the user says my Gaussian job failed, error termination, why did it crash, did it converge, is this a minimum, is this a transition state, check my log, or what now.
+description: Judge why one Gaussian job failed, or whether its normal ending gives what it was for, and name the next step - from its log; SCF not converged, coordinate failure (Tors failed, FormBX), step limit, charge and multiplicity, basis, route, memory, disk, killed or cut off; optimization converged, 0 imaginary frequencies for a minimum, 1 for a transition state, spin contamination, bonds changed; the skill of the next step. Use when the user says my Gaussian job failed, error termination, why did it crash, did it converge, is this a minimum, is this a transition state, check my log, or what now.
 ---
 
 # gaussian-diagnose

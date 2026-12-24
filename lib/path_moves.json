@@ -1,0 +1,24 @@
+{
+  "paths": 1,
+  "moves": [
+    { "old": "packs/building-analysis/trajectories/equilibration-check", "new": "packs/core/analysis/equilibration-check", "since": "5.0.0" },
+    { "old": "packs/building-analysis/structures/structure-analyze", "new": "packs/core/analysis/structure-analyze", "since": "5.0.0" },
+    { "old": "packs/building-analysis/trajectories/traj-msd", "new": "packs/core/analysis/traj-msd", "since": "5.0.0" },
+    { "old": "packs/building-analysis/trajectories/traj-rdf", "new": "packs/core/analysis/traj-rdf", "since": "5.0.0" },
+    { "old": "packs/building-analysis/trajectories/traj-rg", "new": "packs/core/analysis/traj-rg", "since": "5.0.0" },
+    { "old": "packs/building-analysis/structures/polymer-builder", "new": "packs/core/building/polymer-builder", "since": "5.0.0" },
+    { "old": "packs/building-analysis/structures/solvent-pack", "new": "packs/core/building/solvent-pack", "since": "5.0.0" },
+    { "old": "packs/building-analysis/structures/structure-convert", "new": "packs/core/building/structure-convert", "since": "5.0.0" },
+    { "old": "packs/building-analysis/structures/wrap-unwrap", "new": "packs/core/building/wrap-unwrap", "since": "5.0.0" },
+    { "old": "packs/core/plots/plot-standards", "new": "packs/core/figures/plot-standards", "since": "5.0.0" },
+    { "old": "packs/core/meta/rules-standard", "new": "packs/molagent/rules/rules-standard", "since": "5.0.0" },
+    { "old": "packs/core/meta/skill-feedback", "new": "packs/molagent/skills/skill-feedback", "since": "5.0.0" },
+    { "old": "packs/core/meta/skill-standard", "new": "packs/molagent/skills/skill-standard", "since": "5.0.0" },
+    { "old": "packs/core/meta/tool-pack", "new": "packs/molagent/structure/pack-standard", "since": "5.0.0" },
+    { "old": "packs/force-fields/opls/dft-charges-v2", "new": "packs/molecular-dynamics/force-fields/dft-charges-v2", "since": "5.0.0" },
+    { "old": "packs/force-fields/opls/dihedral-fit-pipeline", "new": "packs/molecular-dynamics/force-fields/dihedral-fit-pipeline", "since": "5.0.0" },
+    { "old": "packs/force-fields/opls/forcefield-opls", "new": "packs/molecular-dynamics/force-fields/forcefield-opls", "since": "5.0.0" },
+    { "old": "packs/molecular-dynamics/lammps/lammps", "new": null, "since": "5.0.0", "why": "the pack's README holds what this skill held" },
+    { "old": "packs/quantum-chemistry/gaussian/gaussian", "new": null, "since": "5.0.0", "why": "the pack's README holds what this skill held" }
+  ]
+}

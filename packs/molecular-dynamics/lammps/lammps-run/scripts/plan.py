@@ -445,7 +445,7 @@ def main():
     s = (runner.get("slurm") or {})
     mode_run = runner.get("mode", "slurm")
     if mode_run == "slurm" and not s.get("default_partition"):
-        die(4, "ERROR: runner.slurm.default_partition is not set in molagent.json.")
+        die(4, "ERROR: runner.slurm.default_partition is not set in site.json.")
     # Minimisation is short; dynamics is not.
     hours = {"relax": 1, "equilibrate": 48}.get(args.mode, 24)
     plan["slurm"] = {

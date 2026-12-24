@@ -1,13 +1,14 @@
 # molagent — Quantum (Gaussian) Skill Catalogue
 
-Reference for the **18 Gaussian skills** (the entry skill `gaussian` and 17 `gaussian-*` skills) of the pack
+Reference for the **17 `gaussian-*` skills** of the pack
 `packs/quantum-chemistry/gaussian/`. These skills cover the full lifecycle of a
 Gaussian DFT / TDDFT calculation as **file-building** and **file-parsing**
 tools — they do **not** execute Gaussian themselves. The user runs `g16`
-separately, as a batch job. The pack's entry skill, `gaussian`, says which
-skill does what, whether Gaussian is set up, and what no skill covers (an input
-by hand, a failed job and its restart). The pack belongs to the category "Quantum chemistry and DFT", on by default; when the category is off, the skill map
-names none of these skills.
+separately, as a batch job. The pack's `README.md` says whether Gaussian is set
+up, how the jobs run, and what no skill covers (an input by hand, a failed job
+and its restart); molagent adds the pack's skills to it when the model reads it.
+The pack belongs to the field "Quantum chemistry and DFT", on by default; when
+the field is off, no chat names the pack or its skills.
 
 > The Gaussian skills share their building blocks with the rest of the package.
 > Structure files are read and written by structure-convert's `molio`, Gaussian
@@ -269,9 +270,9 @@ See each skill's `SKILL.md` for the authoritative flag list.
 ## What these skills do NOT do
 
 - **Do not run Gaussian.** No script starts `g16`; each input runs as a batch
-  job (the entry skill `gaussian` says how).
+  job (the pack's `README.md` says how).
   gaussian-scan's last step has its inputs run as batch jobs, submitted as
-  molagent.json's `runner` says through `lib/molagent_runner.py`;
+  site.json's `runner` says through `lib/molagent_runner.py`;
   `dft-charges-v2`, outside this set, submits its own Gaussian job the same way.
 - **Do not heavy-compute on the login node.** No NumPy/SciPy/Torch anywhere;
   RDKit and matplotlib are imported only for a SMILES and for `--plot`.
@@ -308,13 +309,13 @@ matplotlib `--plot` writes no PNG; the tables are written as without it.
 
 ## Cross-references
 
-- The entry skill `gaussian` (`packs/quantum-chemistry/gaussian/gaussian/`) —
-  which skill does what, and how to *run* Gaussian: each input as a batch job
-  of `runner.*`, `%nprocshared` and `%mem`, `GAUSS_SCRDIR`, a failed job and
-  its restart.
+- The pack's `README.md` (`packs/quantum-chemistry/gaussian/README.md`) and its
+  `references/` — how to *run* Gaussian: each input as a batch job of
+  `runner.*`, `%nprocshared` and `%mem`, `GAUSS_SCRDIR`, a failed job and its
+  restart; several skills in a row: `references/workflows.md`.
 - [`tools/gaussian.md`](../tools/gaussian.md) — how molagent finds and checks
   Gaussian, and its config keys.
-- [`docs/CONFIG.md`](CONFIG.md) — molagent.json schema. No key is required by
+- [`docs/CONFIG.md`](CONFIG.md) — the schema of molagent.json and site.json. No key is required by
   the `gaussian-*` scripts; everything is CLI / env-var driven.
   gaussian-scan's batch jobs follow `runner.*`, `binaries.gaussian` and
   `cluster.scratch_dir`.
@@ -325,7 +326,7 @@ matplotlib `--plot` writes no PNG; the tables are written as without it.
 ## Adding a new gaussian-* skill
 
 Ask for it: the skill `skill-standard` writes a new skill in the form of the
-standard (`packs/core/meta/skill-standard/references/standard.md`) and checks
+standard (`packs/molagent/skills/skill-standard/references/standard.md`) and checks
 it. In short:
 
 1. `packs/quantum-chemistry/gaussian/gaussian-<name>/SKILL.md`, with YAML

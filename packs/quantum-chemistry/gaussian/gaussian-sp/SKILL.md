@@ -56,7 +56,7 @@ Writes one single-point input `<new>.com` and checks Gaussian inputs as single p
    python3 $MOLAGENT_SKILLS/gaussian-sp/scripts/sp_workflow.py <mode flags> <flags> --request "<request>" --output <new>.com --write
    ```
 
-   Check `Wrote Gaussian input: <new>.com`. `ERROR: %mem/%nprocshared: give …`: ask "How many cores and how much memory will this Gaussian job get? Reply as `<cores> <GB>`." and wait; then step 4 with them.
+   Check `Wrote Gaussian input: <new>.com`. `ERROR: %mem/%nprocshared: give …`: ask "How many cores (%nprocshared) and how much memory for Gaussian (%mem, below what the batch job asks for) should this Gaussian job use? Reply as `<cores> <GB>`." and wait; then step 4 with them.
 5. The notes printed with it:
    - `WARNING: … does not contain 'Optimization completed'` or `… normal Gaussian termination`: STOP; tell the user the geometry is no finished optimization and wait for their decision.
    - `NOTE: … the optimization completed, but the log's last step or job did not end normally …`: tell the user which step did not end normally (the log's end) and go on.

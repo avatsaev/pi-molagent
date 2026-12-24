@@ -10,14 +10,5 @@
     "feedback": false,
     "skills": false,
     "records": false
-  },
-  "cluster": {
-    "scheduler": "none"
-  },
-  "runner": {
-    "mode": "local",
-    "local": {
-      "ntasks": 12
-    }
   }
 }

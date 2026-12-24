@@ -2,6 +2,28 @@
  "init": 1,
  "files": {
   "<T>/agent/molagent.json": {
+   "keys": {},
+   "answers": {
+    "evidence": {
+     "answer": "home",
+     "date": "<date>"
+    },
+    "programs_now": {
+     "answer": "Now, one by one",
+     "date": "<date>"
+    },
+    "program:apptainer": {
+     "answer": "Not installed here",
+     "date": "<date>"
+    },
+    "program:lammps": {
+     "answer": "Not installed here",
+     "date": "<date>"
+    }
+   },
+   "time": "<time>"
+  },
+  "<T>/agent/site.json": {
    "keys": {
     "cluster.scheduler": {
      "value": "none",
@@ -34,24 +56,6 @@
        "cpu.logical_cores = 12 (os.cpu_count(), sysctl hw.logicalcpu hw.memsize machdep.cpu.brand_string)"
       ]
      },
-     "date": "<date>"
-    }
-   },
-   "answers": {
-    "evidence": {
-     "answer": "home",
-     "date": "<date>"
-    },
-    "programs_now": {
-     "answer": "Now, one by one",
-     "date": "<date>"
-    },
-    "program:apptainer": {
-     "answer": "Not installed here",
-     "date": "<date>"
-    },
-    "program:lammps": {
-     "answer": "Not installed here",
      "date": "<date>"
     }
    },

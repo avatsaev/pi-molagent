@@ -1,5 +1,5 @@
 # Rules of a project
 
-## Programs
-- Add or change a rule only through rules-standard.
-- Create or change any skill only through skill-standard.
+## Files
+- One current version of each file: update it in place and delete what it replaces.
+- Entering a project, read its top README.md and follow its pointers before changing anything at all.

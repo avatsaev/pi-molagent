@@ -1,6 +1,6 @@
 ---
 name: gaussian-adiabatic-ip-ea
-description: Prepare the cation and anion geometry optimizations of an adiabatic ionization potential and electron affinity from an optimized neutral Gaussian log, keeping its geometry, method, basis, solvent and tuned-omega IOPs, and compute IP_ad = E(cation) - E(neutral) and EA_ad = E(neutral) - E(anion) in eV from the finished neutral, cation and anion optimizations. Use when the user says adiabatic IP, adiabatic EA, ionization potential, electron affinity, ionization energy, cation and anion optimizations, or the final IP/EA after tuned omega or M06-2X.
+description: Adiabatic ionization potential and electron affinity from Gaussian neutral, cation and anion optimizations - prepares the cation and anion optimizations from an optimized neutral log, keeping its geometry, method, basis, solvent and tuned-omega IOPs, and computes IP_ad = E(cation) - E(neutral) and EA_ad = E(neutral) - E(anion) in eV from the finished optimizations. Use when the user says adiabatic IP, adiabatic EA, ionization potential, electron affinity, ionization energy, cation and anion optimizations, or the final IP/EA after tuned omega or M06-2X.
 ---
 
 # gaussian-adiabatic-ip-ea
@@ -73,7 +73,7 @@ Writes `<molecule>_cation_opt.com` and `<molecule>_anion_opt.com` from the optim
 | `ERROR: <word> reads the basis from the neutral's checkpoint, …` (exit 1) | ask "The neutral read its basis from a checkpoint (<word>). Which .com or .gjf file names the basis the ion jobs use?" and wait; step 3 with `--template-input` that file |
 | `ERROR: --extra-keyword <word> sets … of the route's <word> but not …` (exit 1) | step 3 with one `--extra-keyword` that sets every setting the line names |
 | `ERROR: <word> needs each atom's Fragment= number and each fragment's charge and multiplicity, …` (exit 1) | ask "The neutral's route has <word>, a counterpoise or fragment-guess job; the ion inputs cannot carry its fragments. Which .com or .gjf has the route the ion jobs use?" and wait; step 3 with `--template-input` that file |
-| `ERROR: %mem/%nprocshared: give …` (exit 1) | ask "How many cores and how much memory will the cation and anion jobs get? Reply as `<cores> <GB>`." and wait; step 3 with them |
+| `ERROR: %mem/%nprocshared: give …` (exit 1) | ask "How many cores (%nprocshared) and how much memory for Gaussian (%mem, below what the batch job asks for) should each ion job use? Reply as `<cores> <GB>`." and wait; step 3 with them |
 | `ERROR: Refusing to overwrite <file>; use --force` (exit 1) | ask "Ion inputs of an earlier run exist (<file>). Overwrite them?" and wait; yes → step 3 with `--force`, no → another `--prefix` |
 | `ERROR: Summary output exists; use --force` (exit 1) | ask "The summary of an earlier run exists. Overwrite it?" and wait; yes → step 5 with `--force`, no → another `--output-prefix` |
 | `ERROR: No usable Gaussian route found in <log>; provide --template-input` (exit 1) | step 3 with `--template-input <neutral_com>` |

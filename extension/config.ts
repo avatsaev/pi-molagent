@@ -12,7 +12,7 @@ import { Errors } from "typebox/value";
 import { readFileSync, existsSync } from "node:fs";
 import { resolve, join } from "node:path";
 import { homedir } from "node:os";
-import { unsafeKey } from "../lib/keys.mjs";
+import { SITE_SECTIONS, dropRetiredKeys, siteFileOf, unsafeKey } from "../lib/keys.mjs";
 import { isAvoided } from "../lib/partitions.mjs";
 import { ownPackage as toolsPackage, userConfigKeys } from "../lib/tools.mjs";
 
@@ -131,7 +131,6 @@ const PreflightSchema = Type.Object(
     queue_cmd:      Type.Optional(Type.Union([Type.String(), Type.Null()], {
       description: "Running/pending jobs command. {account} and {user} are interpolated",
     })),
-    tight_headroom_fraction: Type.Optional(Type.Number({ description: "accepted; molagent does not use it" })),
   },
   { additionalProperties: false },
 );
@@ -148,16 +147,10 @@ const ClusterSchema = Type.Object(
       description: "The ONLY source of CPU/GPU/walltime caps. Prose docs must not restate them",
     })),
     preflight:                    Type.Optional(PreflightSchema),
-    login_node_compute_policy:    Type.Optional(Type.Union([
-      Type.Literal("auto"),
-      Type.Literal("strict"),
-      Type.Literal("warn"),
-      Type.Literal("off"),
-    ], { description: "accepted; molagent does not use it" })),
     login_node_cpu_seconds:       Type.Optional(Type.Number({ description: "accepted; molagent does not use it" })),
     login_node_reserve_mb:        Type.Optional(Type.Number({ description: "accepted; molagent does not use it" })),
     login_node_max_busy_python:   Type.Optional(Type.Number({ description: "accepted; molagent does not use it" })),
-    login_node_python_stdlib_only: Type.Optional(Type.Boolean({ description: "accepted; molagent does not use it" })),
+    login_node_minutes:           Type.Optional(Type.Number({ minimum: 0, description: "The minutes one command may run on the login node; longer work goes to a job" })),
     scratch_dir:                  Type.Optional(Type.String({ default: "/tmp/$SLURM_JOB_ID" })),
     module_load_cmd:              Type.Optional(Type.String({ default: "module load" })),
     extra_modules:                Type.Optional(Type.Array(Type.String(), {
@@ -200,7 +193,6 @@ const SkillsSchema = Type.Object(
       })),
     })),
     dihedral_fit_pipeline: Type.Optional(Type.Object({
-      default_partition:      Type.Optional(Type.String({ description: "Read by no script today" })),
       outlier_mad_factor:     Type.Optional(Type.Number({ default: 5.0 })),
       outlier_min_kcal:       Type.Optional(Type.Number({ default: 1.0 })),
     })),
@@ -212,27 +204,6 @@ const SkillsSchema = Type.Object(
   },
   { additionalProperties: false },
 );
-
-/**
- * Keys an earlier version wrote and nothing reads any more: a saved choice of kinds of work (`profile`), the sharing
- * answers (`sharing`) and the run count of skills (`feedback.count_runs`). A file that still holds them loads as if it
- * did not: dropped from every layer, no warning.
- */
-const RETIRED_KEYS: readonly string[] = ["profile", "sharing"];
-const RETIRED_FEEDBACK_KEYS: readonly string[] = ["count_runs"];
-
-/** The config without its retired keys; a feedback object they leave empty goes too. */
-function dropRetiredKeys(config: Record<string, unknown>): Record<string, unknown> {
-  const out = Object.fromEntries(Object.entries(config).filter(([k]) => !RETIRED_KEYS.includes(k)));
-  if (isPlainObject(out.feedback)) {
-    const kept = Object.entries(out.feedback).filter(([k]) => !RETIRED_FEEDBACK_KEYS.includes(k));
-    if (kept.length < Object.keys(out.feedback).length) {
-      if (kept.length) out.feedback = Object.fromEntries(kept);
-      else delete out.feedback;
-    }
-  }
-  return out;
-}
 
 // The question after a skill's work (extension/afterskill.ts)
 const FeedbackSchema = Type.Object(
@@ -250,20 +221,10 @@ const RulesSchema = Type.Object(
   { additionalProperties: false },
 );
 
-// The skill map of the molagent section (extension/skillmap.ts, lib/skill_map.mjs)
-const SkillMapSchema = Type.Object(
-  {
-    on: Type.Optional(Type.Boolean({ default: true, description: "true: each chat starts with a short map of the skills, by program, and pi finds the others with the tool molagent_skills; false: pi lists every skill that is on, with its full description" })),
-    budget: Type.Optional(Type.Number({ default: 8000, minimum: 1000, description: "The most characters the skill map takes at the start of a chat (4 characters are about 1 token); with more skills than fit, their lines get shorter, then only names, then only programs" })),
-  },
-  { additionalProperties: false },
-);
-
 export const ConfigSchema = Type.Object(
   {
     feedback:        Type.Optional(FeedbackSchema),
     rules:           Type.Optional(RulesSchema),
-    skill_map:       Type.Optional(SkillMapSchema),
     binaries:        Type.Optional(BinariesSchema),
     ligpargen:       Type.Optional(LigpargenSchema),
     runner:          Type.Optional(RunnerSchema),
@@ -435,9 +396,9 @@ function deepMerge(base: Record<string, unknown>, override: Record<string, unkno
 
 // ─── Layers ───────────────────────────────────────────────────────────────────
 
-/** The layers, lowest first. "site" is the slot for a site profile (P8); nothing fills it yet. */
-export type LayerName = "package" | "site" | "user" | "project";
-export const LAYER_ORDER: readonly LayerName[] = ["package", "site", "user", "project"];
+/** The layers, lowest first. A layer of files reads a molagent.json, then the site.json beside it (lib/keys.mjs). */
+export type LayerName = "package" | "user" | "project";
+export const LAYER_ORDER: readonly LayerName[] = ["package", "user", "project"];
 
 /** One layer: its name, its file (null for the package's defaults) and what it holds. */
 export interface Layer { layer: LayerName; file: string | null; config: Record<string, unknown> }
@@ -655,7 +616,9 @@ function readLayerFile(path: string): { config?: Record<string, unknown>; error?
 
 /**
  * Load the layers, each file checked on its own, and merge them key by key, the later winning:
- * the package's defaults (code), then the user's file, then the project's files (projectConfigPaths).
+ * the package's defaults (code), then the user's files (molagent.json, then site.json beside it), then the project's
+ * files (projectConfigPaths, then .pi/site.json). A site.json holds only the sections of SITE_SECTIONS (where and how
+ * jobs run); a molagent.json of an earlier version may still hold them, and is read as it is.
  * Never throws: parse and validation errors are returned as warnings, and a broken file is skipped.
  */
 export async function loadConfig(cwd: string, agentDir: string): Promise<LoadResult> {
@@ -664,11 +627,18 @@ export async function loadConfig(cwd: string, agentDir: string): Promise<LoadRes
   const fileLayers: Layer[] = [];
   const schema = configSchemaFor(agentDir);
 
-  const add = (layer: LayerName, path: string): void => {
+  const add = (layer: LayerName, path: string, site = false): void => {
     const r = readLayerFile(path);
     if (r.error) { warnings.push(r.error); return; }
     if (!r.config) return;
     let config = dropRetiredKeys(r.config);
+    if (site) {
+      const other = Object.keys(config).filter(k => !SITE_SECTIONS.includes(k));
+      if (other.length) {
+        warnings.push(`${path}: ${other.length > 1 ? `${other.slice(0, -1).join(", ")} and ${other[other.length - 1]}` : other[0]} ${other.length > 1 ? "belong" : "belongs"} in the molagent.json beside it; ignored here (site.json holds only ${SITE_SECTIONS.join(" and ")}).`);
+        config = Object.fromEntries(Object.entries(config).filter(([k]) => SITE_SECTIONS.includes(k)));
+      }
+    }
     warnings.push(...validateConfig(config, path, schema));
     if (layer === "project") {
       const own = USER_ONLY_KEYS.filter(k => k in config);
@@ -684,6 +654,8 @@ export async function loadConfig(cwd: string, agentDir: string): Promise<LoadRes
     warnings.push(`MOLAGENT_CONFIG names ${userFile}, which does not exist: this run has no user's file.`);
   }
   add("user", userFile);
+  const userSite = siteFileOf(userFile);
+  add("user", userSite, true);
   // A folder whose molagent.json is the user's own (cwd = the agent folder) reads it once, as the user's.
   const projectFiles = projectConfigPaths(resolve(cwd)).filter(p => existsSync(p) && p !== userFile);
   if (projectFiles.length > 1) {
@@ -691,20 +663,21 @@ export async function loadConfig(cwd: string, agentDir: string): Promise<LoadRes
                   `winning key by key; keep one (${join(resolve(cwd), ".pi", "molagent.json")}).`);
   }
   for (const p of projectFiles) add("project", p);
+  const projectSite = siteFileOf(projectConfigPaths(resolve(cwd))[0]);
+  if (projectSite !== userSite) add("project", projectSite, true);
 
   // No config anywhere is a silent-failure trap: the built-in DEFAULTS carry no
   // ligpargen paths, so LigParGen-backed skills would report ready and then die
   // at submission time. Say so at session start instead.
   if (fileLayers.length === 0) {
     warnings.push(
-      `No molagent.json found (looked in: ${[userFile, ...projectConfigPaths(resolve(cwd))].join(", ")}). ` +
+      `No molagent.json found (looked in: ${[userFile, userSite, ...projectConfigPaths(resolve(cwd)), projectSite].join(", ")}). ` +
       `Using built-in defaults, which have no ligpargen paths — ` +
       `forcefield-opls will fail at job submission. ` +
       `Run /molagent:init --global to create one.`,
     );
   }
 
-  // The site layer (P8) goes between the package and the user.
   const layers: Layer[] = [{ layer: "package", file: null, config: DEFAULTS as unknown as Record<string, unknown> }, ...fileLayers];
   const { config: mergedRaw, sources } = mergeLayers(layers);
 

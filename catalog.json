@@ -1,28 +1,60 @@
 {
-  "catalog": 2,
-  "setup": "Run /molagent:init to configure scientific programs and cluster settings.",
+  "catalog": 3,
   "fields": [
-    { "id": "core", "title": "Core", "folder": "packs/core" },
-    { "id": "building-analysis", "title": "Building and analysing structures", "folder": "packs/building-analysis" },
-    { "id": "molecular-dynamics", "title": "Molecular dynamics", "folder": "packs/molecular-dynamics" },
-    { "id": "force-fields", "title": "Force fields", "folder": "packs/force-fields" },
-    { "id": "quantum-chemistry", "title": "Quantum chemistry", "folder": "packs/quantum-chemistry" },
-    { "id": "coarse-grained", "title": "Coarse-grained models", "folder": "packs/coarse-grained" },
-    { "id": "ml-potentials", "title": "Machine-learned potentials", "folder": "packs/ml-potentials" },
-    { "id": "monte-carlo", "title": "Monte Carlo simulations", "folder": "packs/monte-carlo" },
-    { "id": "kinetic-monte-carlo", "title": "Kinetic Monte Carlo", "folder": "packs/kinetic-monte-carlo" },
-    { "id": "qm-mm", "title": "QM/MM and multiscale", "folder": "packs/qm-mm" },
-    { "id": "cheminformatics", "title": "Cheminformatics and docking", "folder": "packs/cheminformatics" }
+    {
+      "id": "core",
+      "title": "Core",
+      "folder": "packs/core",
+      "always": true
+    },
+    {
+      "id": "molagent",
+      "title": "molagent itself",
+      "folder": "packs/molagent",
+      "always": true
+    },
+    {
+      "id": "molecular-dynamics",
+      "title": "Molecular dynamics",
+      "folder": "packs/molecular-dynamics",
+      "default": true
+    },
+    {
+      "id": "quantum-chemistry",
+      "title": "Quantum chemistry and DFT",
+      "folder": "packs/quantum-chemistry",
+      "default": true
+    },
+    {
+      "id": "coarse-grained",
+      "title": "Coarse-grained simulations",
+      "folder": "packs/coarse-grained"
+    },
+    {
+      "id": "ml-potentials",
+      "title": "Machine-learned interatomic potentials (MLIPs)",
+      "folder": "packs/ml-potentials"
+    },
+    {
+      "id": "monte-carlo",
+      "title": "Monte Carlo simulations",
+      "folder": "packs/monte-carlo"
+    },
+    {
+      "id": "kinetic-monte-carlo",
+      "title": "Kinetic Monte Carlo",
+      "folder": "packs/kinetic-monte-carlo"
+    },
+    {
+      "id": "qm-mm",
+      "title": "QM/MM and multiscale",
+      "folder": "packs/qm-mm"
+    },
+    {
+      "id": "cheminformatics",
+      "title": "Cheminformatics and docking",
+      "folder": "packs/cheminformatics"
+    }
   ],
-  "categories": [
-    { "id": "core", "label": "Core", "folders": ["packs/core", "packs/building-analysis"], "always": true },
-    { "id": "molecular-dynamics", "label": "Molecular dynamics", "folders": ["packs/molecular-dynamics", "packs/force-fields"], "default": true },
-    { "id": "quantum-chemistry", "label": "Quantum chemistry and DFT", "folders": ["packs/quantum-chemistry"], "default": true },
-    { "id": "coarse-grained", "label": "Coarse-grained simulations", "folders": ["packs/coarse-grained"] },
-    { "id": "ml-potentials", "label": "Machine-learned interatomic potentials (MLIPs)", "folders": ["packs/ml-potentials"] },
-    { "id": "monte-carlo", "label": "Monte Carlo simulations", "folders": ["packs/monte-carlo"] },
-    { "id": "kinetic-monte-carlo", "label": "Kinetic Monte Carlo", "folders": ["packs/kinetic-monte-carlo"] },
-    { "id": "qm-mm", "label": "QM/MM and multiscale", "folders": ["packs/qm-mm"] },
-    { "id": "cheminformatics", "label": "Cheminformatics and docking", "folders": ["packs/cheminformatics"] }
-  ]
+  "setup": "Run /molagent:init to configure scientific programs and cluster settings."
 }

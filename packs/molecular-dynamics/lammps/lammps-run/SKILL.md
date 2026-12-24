@@ -1,6 +1,6 @@
 ---
 name: lammps-run
-description: Run LAMMPS on one structure — minimise its geometry (relax), or equilibrate it at fixed volume (NVT) or pressure (NPT) — from a .mol2 (relax only, with a generic field) or a LAMMPS data file with its own force field; writes the deck and job script, submits it and checks the result. Use when the user says relax this, minimise, clean up the geometry, atoms are overlapping, run NVT, run NPT, equilibrate, run MD, or when a built polymer has atoms too close to parameterize. Not for a force field (use forcefield-opls), building a polymer (use polymer-builder) or packing a box (use solvent-pack).
+description: Run LAMMPS on one structure to minimise it (relax) or equilibrate it at fixed volume (NVT) or pressure (NPT) - from a .mol2 (relax only, with a generic field) or a LAMMPS data file with its own force field; writes the deck and job script, submits it and checks the result. Use when the user says relax this, minimise, clean up the geometry, atoms are overlapping, run NVT, run NPT, equilibrate, run MD, or when a built polymer has atoms too close to parameterize. Not for a force field (use forcefield-opls), building a polymer (use polymer-builder) or packing a box (use solvent-pack).
 metadata:
   requires: lammps
 ---
@@ -59,7 +59,7 @@ Writes the LAMMPS deck `in.lammps` and the job script `job.sh` of one relax, NVT
 | `VERDICT=FAIL` and `STOP: the input's charges failed the check above` (exit 3) | report the `FAIL` lines word for word and stop; the user fixes the charges |
 | exit 2 (step 1): `ERROR: no such file`, `no such settings file`, `unsupported input`, `the data file cannot be read`, `cannot read --dump-every`, or a usage line | correct the path, the file or the option; step 1 |
 | exit 2 (step 1): `the output directory has a space in its path`, or `exists and is another file` | ask the user for an `<outdir>` without a space, or for another one; step 1 |
-| exit 4: `MOLAGENT_PKG_ROOT` or `MOLAGENT_EFFECTIVE_CONFIG is not set`, the config does not exist, cannot be read or is not valid JSON, `runner.slurm.default_partition is not set`, `cluster.scheduler = "none"` with `runner.mode` `slurm`, `could not stage the config` | run it inside pi; the user corrects molagent.json and runs `/molagent:doctor` |
+| exit 4: `MOLAGENT_PKG_ROOT` or `MOLAGENT_EFFECTIVE_CONFIG is not set`, the config does not exist, cannot be read or is not valid JSON, `runner.slurm.default_partition is not set`, `cluster.scheduler = "none"` with `runner.mode` `slurm`, `could not stage the config` | run it inside pi; the user corrects site.json and runs `/molagent:doctor` |
 | `STATE=SUBMITTED` and `JOB=<id>` (exit 0, step 3) | give the user the job id and end the turn; step 4 once the job has ended |
 | `STATE=DRY_RUN`, `SUBMIT_CMD would be: …` and the job script | show the script; nothing was submitted |
 | `RUN_MODE=local`, then the job's output to `=== lammps-run end: … STATE=<state> ===` (exit 0) | step 4 |

@@ -25,43 +25,6 @@
     "charge_model":  "CM1A-LBCC"
   },
 
-  "runner": {
-    "mode": "slurm",
-    "slurm": {
-      "account":             "<account>",
-      "default_partition":   "<partition>",
-      "qos":                 "<qos>",
-      "avoid_partitions":    ["<partition never to use>"],
-      "submitter":           "sbatch",
-      "max_walltime_h":      48,
-      "request_walltime_h":  24
-    },
-    "local": {
-      "ntasks": 4,
-      "mpirun": "mpirun"
-    }
-  },
-
-  "cluster": {
-    "name":      "<cluster>",
-    "scheduler": "slurm",
-    "accounts": [
-      { "name": "<account>", "partitions": ["<partition>", "<other partition>"] }
-    ],
-    "partitions": {
-      "<partition>":       { "cpu_limit": 1000, "gpu_limit": 0, "max_walltime_h": 48, "requires_qos": true },
-      "<other partition>": { "cpu_limit": 1000, "max_walltime_h": 48 }
-    },
-    "preflight": {
-      "allocation_cmd":          null,
-      "limits_cmd":              null,
-      "queue_cmd":               "squeue -u {user}"
-    },
-    "scratch_dir":                   "/tmp/$SLURM_JOB_ID",
-    "module_load_cmd":               "module load",
-    "extra_modules":                 ["<module>"]
-  },
-
   "lammps_defaults": {
     "pair_style":     "lj/cut/coul/long 12.0",
     "pair_modify":    "mix geometric tail yes",

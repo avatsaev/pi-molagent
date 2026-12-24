@@ -8,8 +8,8 @@ The first `ERROR` line of the log sets the cause; without one, a time-limit, can
 | `neighbor_overflow` | `Neighbor list overflow`, `Too many neighbor bins` | FAIL | `neigh_modify one <n> page <n>` larger; or the box collapsed: the density in the thermo |
 | `dump_snapshot` | `Dump file does not contain requested snapshot`, `Expected integer parameter instead of …` from `read_dump` | FAIL | the step after `read_dump` must be one of the dump's `ITEM: TIMESTEP` values; lammps-restart writes it |
 | `missing_file` | `Cannot open`, `No such file` | FAIL | the path in `Last command` |
-| `unknown_style` | `Unrecognized … style`, `Unknown command`, a package not installed | FAIL | a LAMMPS build with the package (lammps skill, `references/running.md`), or another style |
-| `kspace` | `Must use kspace_modify gewald`, `Must redefine kspace_style` | FAIL | lammps skill, `references/crashes.md` |
+| `unknown_style` | `Unrecognized … style`, `Unknown command`, a package not installed | FAIL | a LAMMPS build with the package (the lammps pack's `references/running.md`), or another style |
+| `kspace` | `Must use kspace_modify gewald`, `Must redefine kspace_style` | FAIL | the lammps pack's `references/crashes.md` |
 | `command_order` | `… before simulation box is defined` | FAIL | the command after `read_data` |
 | `data_file` | `Unknown identifier in data file`, `Unexpected end of data file` | FAIL | `read_data` got a file that is not a data file (a binary restart goes to `read_restart`), or a section with wrong lines |
 | `input_error` | `Illegal`, `Expected integer`, `Incorrect args`, `Invalid`, `Unknown identifier` | FAIL | the line in `Last command` and its manual page |

@@ -5,8 +5,9 @@
  * the loaded skills need, ask only what was not found or is a choice, show the changes, and write them after a yes
  * with a dated backup.
  *
- *   /molagent:init             the user's file (userConfigPath); --global is another name for it
- *   /molagent:init --project   this folder's .pi/molagent.json: only the answers that differ from the user's file,
+ *   /molagent:init             the user's files (userConfigPath, and site.json beside it for runner.* and cluster.*);
+ *                              --global is another name for it
+ *   /molagent:init --project   this folder's .pi/molagent.json and .pi/site.json: only the answers that differ from the user's file,
  *                              and what was measured for one of them; never the facts of the machine
  *
  * Dialogs are select, confirm and input only, so the steps are the same in the terminal and in RPC mode (the app).
@@ -47,7 +48,7 @@ export const INIT_ARGS = ["--global", "--project"];
 export function registerInit(pi: ExtensionAPI, pkgRoot: string, agentDir: string): void {
   let askToolOk = true;
   pi.registerCommand("molagent:init", {
-    description: "Measure this machine, read your job scripts, find the programs; write molagent.json after a yes (--project: this folder's .pi/molagent.json)",
+    description: "Measure this machine, read your job scripts, find the programs; write molagent.json and site.json after a yes (--project: this folder's .pi/molagent.json and .pi/site.json)",
     getArgumentCompletions: (prefix: string) => {
       const filtered = INIT_ARGS.filter(o => o.startsWith(prefix));
       return filtered.length > 0 ? filtered.map(v => ({ value: v, label: v })) : null;
@@ -135,16 +136,18 @@ export function registerInit(pi: ExtensionAPI, pkgRoot: string, agentDir: string
     } catch { askToolOk = false; }
   });
 
-  // A value of molagent.json the model asked the user about (init's open items): shown in a confirm, then written
-  // through init's writer. Only the user's file; only a key the config's schema knows.
+  // A value of the user's settings the model asked the user about (init's open items): shown in a confirm, then written
+  // through init's writer into its own file (runner.* and cluster.* in site.json, the rest in molagent.json). Only the
+  // user's files; only a key the config's schema knows.
   pi.registerTool({
     name: "molagent_config_write",
     label: "molagent: write a config value",
-    description: "Write one value of the user's molagent.json that the user has just confirmed in ask_user_question " +
-      "(an open item of /molagent:init). molagent shows the change in a confirm dialog and writes it only after the " +
-      "user's yes there, with a dated backup and the question and answer as its source. Never edit molagent.json " +
-      "yourself; use this. Rules go through the skill rules-standard instead; a rule of the package the user switches off is " +
-      "an entry of rules.off, written with this tool.",
+    description: "Write one value of the user's settings that the user has just confirmed in ask_user_question " +
+      "(an open item of /molagent:init): a key of runner.* or cluster.* goes to site.json, any other to molagent.json. " +
+      "molagent shows the change in a confirm dialog and writes it only after the user's yes there, with a dated backup " +
+      "and the question and answer as its source. Never edit molagent.json or site.json yourself; use this. Rules go " +
+      "through the skill rules-standard instead; a rule of the package the user switches off is an entry of rules.off, " +
+      "written with this tool.",
     parameters: Type.Object({
       key: Type.String({ description: "the dotted key, such as runner.slurm.qos or cluster.partitions.standard.max_walltime_h" }),
       value: Type.String({ description: "the value: JSON for a number, true/false or a list; plain text for a string" }),
@@ -159,7 +162,7 @@ export function registerInit(pi: ExtensionAPI, pkgRoot: string, agentDir: string
       const bad = unsafeKey(key);
       if (bad) return text(`${key} has the segment "${bad}", which molagent never writes; nothing was written.`);
       const node = schemaNode(key, agentDir);
-      if (!node) return text(`${key} is not a key of molagent.json (extension/config.ts); nothing was written.`);
+      if (!node) return text(`${key} is not a key of molagent's settings (extension/config.ts); nothing was written.`);
       const value = parseValue(params.value);
       const file = userConfigPath(agentDir);
       const cwd = ctx.cwd ?? process.cwd();
@@ -178,8 +181,8 @@ export function registerInit(pi: ExtensionAPI, pkgRoot: string, agentDir: string
         check: async () => (await loadConfig(cwd, agentDir)).warnings,
       });
       const stays = r.higher ? ` In this project the ${r.higher.layer} file ${r.higher.file} sets ${key} to ${JSON.stringify(r.higher.value)}, and that value stays in effect here.` : "";
-      if (r.status === "written") return text(`Written: ${key} = ${JSON.stringify(value)} in ${file}${r.backup ? `; the file as it was is in ${r.backup}` : ""}. Run /reload to use it.${stays}`);
-      if (r.status === "unchanged") return text(`${key} is already ${JSON.stringify(value)} in ${file}; nothing was written.${stays}`);
+      if (r.status === "written") return text(`Written: ${key} = ${JSON.stringify(value)} in ${r.file}${r.backups?.length ? `; the ${r.backups.length > 1 ? "files as they were are" : "file as it was is"} in ${r.backups.join(", ")}` : ""}. Run /reload to use it.${stays}`);
+      if (r.status === "unchanged") return text(`${key} is already ${JSON.stringify(value)} in ${r.file}; nothing was written.${stays}`);
       if (r.status === "stopped") return text(`The user said no in the dialog; ${key} was not written.`);
       return text(`Not written: ${r.why}.`);
     },

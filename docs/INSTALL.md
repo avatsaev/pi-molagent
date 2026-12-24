@@ -61,16 +61,19 @@ With `-l`, pi writes the package into the project's `.pi/settings.json`, so whoe
 ## Set up molagent
 
 The agent folder is pi's own folder: `$PI_CODING_AGENT_DIR`, else `~/.pi/agent`. molagent keeps your settings in
-`<agent folder>/molagent.json` (your file) and its own files in `<agent folder>/molagent/`.
+`<agent folder>/molagent.json` and, for where and how jobs run, `<agent folder>/site.json` (your files), and its own
+files in `<agent folder>/molagent/`.
 
-### 1. Your skills: categories
+### 1. Your skills: fields
 
-The skills are grouped into categories: Core (always on), Molecular dynamics and Quantum chemistry and DFT (on by
-default), and Coarse-grained simulations, Machine-learned interatomic potentials (MLIPs), Monte Carlo simulations,
-Kinetic Monte Carlo, QM/MM and multiscale, and Cheminformatics and docking (off by default; no skills yet). In Pi
-Studio, switch them in Settings → Skills. In plain Pi, use Pi's own skill filters: the package's entry in `packages`
-of `settings.json` takes `"skills": ["!packs/quantum-chemistry/**"]`, for example. Pi Studio loads the skills of the categories that are on; plain Pi loads every skill unless a filter leaves it out. The
-skill map at the start of each chat names the skills loaded. There is no command for this step.
+The skills are grouped into fields, and each field into packs (one program or one kind of work each). The fields:
+Core and molagent itself (always on), Molecular dynamics and Quantum chemistry and DFT (on by default), and
+Coarse-grained simulations, Machine-learned interatomic potentials (MLIPs), Monte Carlo simulations, Kinetic Monte
+Carlo, QM/MM and multiscale, and Cheminformatics and docking (off by default; no packs yet). In Pi Studio, switch them
+in Settings → Skills. In plain Pi, use Pi's own skill filters: the package's entry in `packages` of `settings.json`
+takes `"skills": ["!packs/quantum-chemistry/**"]`, for example. Pi Studio loads the skills of the fields that are on;
+plain Pi loads every skill unless a filter leaves it out. Each chat starts with the fields that are on and their
+packs; the model reads a pack's `README.md` for its rules and its skills. There is no command for this step.
 
 ### 2. Your machine: `/molagent:init`
 
@@ -81,12 +84,13 @@ Escape at any question to stop: nothing is written.
 |------|----------------|
 | 1 of 4, this machine | `lib/probe.py` reads the scheduler, your accounts and partitions, their qos and time limits, and the login node's limits |
 | 2 of 4, your job scripts | It asks where the job scripts that worked for you are: only the site folder; also a folder or a documentation link you type; or also a search of your home folder (at most 4 folders deep, the first 4 KB of each file, files up to 256 KB, hidden folders and the agent folder skipped; only files with `#SBATCH` or `#PBS` lines are read). It reads the account, partition, qos, time, module lines and how each program starts. It only reads. |
-| 3 of 4, the programs | The state of each program the skills need, those of every category on or off (found, configured, unchecked, missing, broken), and the places found for it |
+| 3 of 4, the programs | The state of each program the skills need, those of every field on or off (found, configured, unchecked, missing, broken), and the places found for it |
 | the questions | Only what was not found or is a real choice (below); the program questions come after the check |
 | the check of the programs | On a SLURM login node, after your yes: one job of 1 core and 5 minutes at most on a compute node checks each program where your jobs run, and init waits up to 3 minutes for it. On a machine where the jobs run here, the same checks run here, without a question. |
 | 4 of 4, the changes | The values found, then what is added, changed and kept, each with its source; then "Write these changes to <file>?" |
 
-After your yes, init copies the file as it was to `<agent folder>/molagent/backups/`, writes only the changed keys,
+After your yes, init copies each file as it was to `<agent folder>/molagent/backups/`, writes only the changed keys
+(`runner` and `cluster` in `site.json`, the rest in `molagent.json`),
 and records where each value came from in `<agent folder>/molagent/init.json`. On SLURM it then tries the settings it
 wrote with `sbatch --test-only`: the job headers only, so no job is made, and a refusal names the key to change.
 Last comes a summary, and the session reloads to use the new settings.
@@ -143,8 +147,8 @@ lines, the module lines and the line that starts each program; nothing there is 
 #### Your file or a project's
 
 ```
-/molagent:init              your file, <agent folder>/molagent.json (or $MOLAGENT_CONFIG); --global is the same
-/molagent:init --project    this folder's .pi/molagent.json
+/molagent:init              your files, <agent folder>/molagent.json and site.json (or $MOLAGENT_CONFIG and its own site file); --global is the same
+/molagent:init --project    this folder's .pi/molagent.json and .pi/site.json
 ```
 
 Use your file for everyday settings: it applies in every folder. `--project` writes only the answers that differ
@@ -168,7 +172,7 @@ the job's scheduler lines and the container command, and stops before anything i
 
 On a desktop, init finds no scheduler and writes `cluster.scheduler` `"none"`, `runner.mode` `"local"` and the cores
 runs may use (`runner.local.ntasks`).
-`examples/molagent.local-desktop.json` is a starting point for such a file.
+`examples/molagent.local-desktop.json` and `examples/site.local-desktop.json` are a starting point for such files.
 
 ---
 
@@ -178,10 +182,11 @@ runs may use (`runner.local.ntasks`).
 pi update --extensions
 ```
 
-The first session after an update says in one message: the problems in your log the update fixed (now closed),
-config keys renamed in your file (with a backup), what is new in `CHANGELOG.md`, your own versions pi does not load,
-links in the agent folder (`AGENTS.md`, `skills/*`, `agents/*`) to package paths that no longer exist (moved to the
-backups), and your own versions whose shipped skill changed. For each changed skill, the message names the switch:
+The first session after an update says in one message: config keys renamed in your file (with a backup), `runner`
+and `cluster` moved from your `molagent.json` to the `site.json` beside it (with a backup), pi's skill filters of the
+package that named a moved skill folder (rewritten in `settings.json`, with a backup), what is new in `CHANGELOG.md`,
+your own versions pi does not load, links in the agent folder (`AGENTS.md`, `skills/*`, `agents/*`) to package paths
+that no longer exist (moved to the backups), and your own versions whose shipped skill changed. For each changed skill, the message names the switch:
 
 ```bash
 node $MOLAGENT_PKG_ROOT/lib/user_skills.mjs use <name> ours   # the shipped skill; yours goes to molagent/your-versions/<name>
@@ -190,8 +195,9 @@ node $MOLAGENT_PKG_ROOT/lib/user_skills.mjs use <name> mine   # yours, named no 
 
 Your own version stays in use until you switch; either switch can be undone with the other, and `/reload` applies it.
 An own version that equals the shipped one, or that you never edited, goes to the backups (5 kept of each). Each
-update resets the package folder: the edit and write tools are blocked there, and a skill edited there by hand is saved as your own version at the next session start, when that comes
-before the next update.
+update resets the package folder: the edit and write tools, and shell commands that write there, are blocked, and a
+skill edited there by hand is saved as your own version at the next session start, when that comes before the next
+update.
 
 ---
 
