@@ -2,6 +2,9 @@
   "feedback": {
     "ask": true
   },
+  "model": {
+    "remember": true
+  },
 
   "binaries": {
     "vmd":             "/path/to/vmd",
