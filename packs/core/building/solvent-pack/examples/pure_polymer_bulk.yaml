@@ -15,13 +15,11 @@ seed:              1
 min_dist:          2.5
 dispersion_k:      2
 
-# LAMMPS NVT conformer harvest is unphysical for long polymer chains in
-# vacuum (chain coils to globule on ps timescale; gives unrealistic radii of
-# gyration). Use conformers: false for polymers; rely on the subsequent
-# NPT compression to equilibrate inter-chain order.
+# Every copy the input geometry. With conformers: true the chains get different
+# shapes (conformer_mode auto: chain, references/packing.md).
 conformers:        false
 
 submit:            true
-ntasks:            8
+ntasks:            1
 mem:               16gb
-walltime:          20:00:00
+walltime:          01:00:00

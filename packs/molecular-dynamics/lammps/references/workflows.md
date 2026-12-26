@@ -13,7 +13,7 @@ Each step is one skill. The output file of one step is the input of the next. Ea
 | 5 | merge-data, the chain first, the box second | one data file; the solvent molecules within the cutoff of the chain deleted |
 | 6 | lammps-run `relax`, then `nvt` or `npt`, on the merged file | the equilibrated system |
 
-The structure of a chain alone, without a force field: polymer-builder. A loose box of several chains to compress with NPT: solvent-pack on the chain's data file, then lammps-run `npt`.
+The structure of a chain alone, without a force field: polymer-builder. A loose box of several chains, or of a blend, to compress with NPT: solvent-pack on the data file of each species, then lammps-run `npt`.
 
 ## Molecules out of a system
 

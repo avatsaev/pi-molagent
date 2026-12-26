@@ -12,8 +12,8 @@ Safety:
 - HARD-WARNS at T >= 800 K, HARD-ERRORS at T >= 1000 K unless caller passes
   `allow_extreme_temp=True`.
 - HARD-ERRORS if the dump file is empty (zero frames) or missing.  Pass
-  `allow_fallback=True` to opt back into the source's silent fallback to a
-  single geometry.
+  `allow_fallback=True` to fall back to the single input geometry.
+- Leaves out frames whose bonds are not the molecule's.
 """
 import math
 import os
@@ -22,7 +22,6 @@ import shutil
 import subprocess
 import sys
 import time
-from copy import deepcopy
 
 import os as _os, sys as _sys  # molagent lib/: the first folder above this file that holds lib/molagent_paths.py, else $MOLAGENT_PKG_ROOT
 _up = _os.path.dirname(_os.path.realpath(__file__))
@@ -36,7 +35,11 @@ from molagent_paths import skill_dir  # noqa: E402
 import numpy as np
 
 from pack_io import read_frames, with_data_styles, write_single
-from packer_core import center_molecule
+from packer_core import bond_pairs, coordinates, pair_lengths
+
+
+class SettingsError(Exception):
+    """The settings that name LAMMPS cannot be read."""
 
 
 # Default LAMMPS command blocks (OPLS-AA)
@@ -80,6 +83,52 @@ DEFAULT_EQUIL_STAGES = [
 # to deliver enough frames for the requested conformer count.
 DEFAULT_PROD_TEMP = 500.0
 DEFAULT_DUMP_EVERY_PS = 50.0
+
+# A chain alone in vacuum folds onto itself, held by its own attraction; in a melt the chains around it balance that
+# attraction. In the chain run the Lennard-Jones terms are cut at their minimum and shifted, so that they only repel.
+CHAIN_BONDS = 50          # a molecule with a backbone of this many bonds or more is a chain
+BOND_CHANGE = 0.4         # Ang: a frame with a bond further than this from the input's is left out
+
+
+def backbone_length(data):
+    """The longest shortest path through the bonds of the molecule, in bonds."""
+    near = [[] for _ in data['atoms']]
+    for i, j in bond_pairs(data['bonds']).tolist():
+        near[i].append(j)
+        near[j].append(i)
+
+    def farthest(start):
+        dist, order = {start: 0}, [start]
+        for u in order:
+            for v in near[u]:
+                if v not in dist:
+                    dist[v] = dist[u] + 1
+                    order.append(v)
+        return order[-1], dist[order[-1]]
+    return farthest(farthest(0)[0])[1] if near else 0
+
+
+def is_chain(data):
+    return backbone_length(data) >= CHAIN_BONDS
+
+
+def repulsive_pairs(data):
+    """pair_coeff lines of every pair of atom types: epsilon and sigma mixed geometrically, the Lennard-Jones cutoff
+    at the minimum of the pair, 2^(1/6) sigma."""
+    par = {}
+    for ln in data['pair_coeffs']:
+        t = ln.partition('#')[0].split()
+        try:
+            par[int(t[0])] = (float(t[1]), float(t[2]))
+        except (ValueError, IndexError):
+            raise RuntimeError(f"[conformer_gen] the chain run needs Pair Coeffs of the form 'type epsilon sigma', "
+                               f"got '{ln}'. Use --conformer-mode vacuum.")
+    out, types = [], sorted(par)
+    for k, i in enumerate(types):
+        for j in types[k:]:
+            eps, sig = math.sqrt(par[i][0] * par[j][0]), math.sqrt(par[i][1] * par[j][1])
+            out.append(f"pair_coeff       {i} {j} {eps:.6g} {sig:.6g} {max(1.0, 2.0 ** (1.0 / 6.0) * sig):.5f}")
+    return out
 
 
 def heavy_atom_temp_cap(data):
@@ -149,11 +198,13 @@ def harvest_conformers(data,
                        allow_extreme_temp=False,
                        allow_fallback=False,
                        conformer_max=100,
-                       timeout_s=7200):
+                       timeout_s=7200,
+                       chain=False,
+                       seed=None):
     """Run a LAMMPS NVT anneal+production and return a list of conformers.
 
-    Each conformer is a deep copy of `data` with atom coords overwritten
-    from one harvested frame.
+    Each conformer is the centred positions of one harvested frame, in the
+    atom order of `data`. `chain`: the Lennard-Jones terms only repel.
 
     n_desired is capped to `conformer_max` (default 100) -- the packer
     recycles conformers by random sampling if `count*num_structures`
@@ -238,7 +289,8 @@ def harvest_conformers(data,
 
     dumpfile   = os.path.join(workdir, 'conformers.dump')
     input_file = os.path.join(workdir, 'conformer.in')
-    seed = random.randint(1, 999999)
+    rng = random.Random(seed)
+    seed = rng.randint(1, 999999)
 
     # -- Settings block: dt is forced by safety check, not user-supplied --
     setting_cmds = [
@@ -263,6 +315,11 @@ def harvest_conformers(data,
         lines.append(cmd)
     lines.append(f"")
     lines.append(f"read_data        molecule.data")
+    if chain:
+        lines.append(f"")
+        lines.append(f"# Chain: Lennard-Jones cut at the minimum of each pair and shifted, so it only repels")
+        lines.append(f"pair_modify      shift yes tail no")
+        lines += repulsive_pairs(data)
     lines.append(f"")
     lines.append(f"change_box all x final {-half_box:.2f} {half_box:.2f} &")
     lines.append(f"               y final {-half_box:.2f} {half_box:.2f} &")
@@ -327,6 +384,7 @@ def harvest_conformers(data,
     print(f"    production    : {prod_temp:.0f} K, {prod_ps:.0f} ps  "
           f"({prod_steps} steps), dump every {dump_every_ps:.1f} ps")
     print(f"    n_desired     : {n_desired} frames")
+    print(f"    interactions  : " + ("chain, Lennard-Jones only repels" if chain else "all, in vacuum"))
     print(f"    total sim     : {total_time_ps:.0f} ps  (= {total_time_ps*1000.0/dt:.0f} steps)")
 
     lammps_log  = os.path.join(workdir, 'conformer.log')
@@ -395,26 +453,38 @@ def harvest_conformers(data,
             return []
         raise RuntimeError(msg)
 
-    conformers = _build_conformers_from_frames(data, frames)
+    conformers, dropped = sound_frames(data, frames)
+    if dropped:
+        print(f"    left out {dropped} frame(s): a bond off by more than {BOND_CHANGE} Ang")
+    if not conformers:
+        raise RuntimeError(f"[conformer_gen] none of the {len(frames)} frames of '{label}' is sound. See {screen_log}")
 
     if n_desired and len(conformers) > n_desired:
-        conformers = random.sample(conformers, n_desired)
+        conformers = rng.sample(conformers, n_desired)
 
-    print(f"    using {len(conformers)} conformers")
+    rg = [float(np.sqrt((X * X).sum(axis=1).mean())) for X in conformers]
+    print(f"    using {len(conformers)} conformers, radius of gyration {min(rg):.1f}-{max(rg):.1f} Ang "
+          f"(mean {sum(rg) / len(rg):.1f}, input {_rg(coordinates(atoms)):.1f})")
     return conformers
 
 
-def _build_conformers_from_frames(reference_data, frames):
-    conformers = []
+def _rg(X):
+    X = X - X.mean(axis=0)
+    return float(np.sqrt((X * X).sum(axis=1).mean()))
+
+
+def sound_frames(data, frames):
+    """The frames as centred positions in the atom order of `data`, without those whose bonds are not the
+    molecule's (within BOND_CHANGE); and the number left out."""
+    pairs = bond_pairs(data['bonds'])
+    ref = pair_lengths(coordinates(data['atoms']), pairs)
+    out = []
     for frame in frames:
-        conf = deepcopy(reference_data)
-        for atom in conf['atoms']:
-            aid = atom['id']
-            if aid in frame:
-                atom['x'], atom['y'], atom['z'] = frame[aid]
-        center_molecule(conf['atoms'])
-        conformers.append(conf)
-    return conformers
+        X = np.array([frame[a['id']] for a in data['atoms']], dtype=float)
+        if len(pairs) and np.abs(pair_lengths(X, pairs) - ref).max() > BOND_CHANGE:
+            continue
+        out.append(X - X.mean(axis=0))
+    return out, len(frames) - len(out)
 
 
 # ----------------------------------------------------------------------
@@ -425,13 +495,14 @@ def autodetect_lammps_cmd(n_tasks=None):
     """The LAMMPS command of molagent.json: binaries.lammps, else
     binaries.lammps_fallback, the first found on PATH or as a path, under
     `runner.local.mpirun -np <n_tasks>` when n_tasks > 1 (default
-    $SLURM_NTASKS, else 1). None when neither is found.
+    $SLURM_NTASKS, else 1). None when neither is found; SettingsError when
+    the settings cannot be read.
     """
     import molagent_config
     try:
         cfg = molagent_config.config()
-    except RuntimeError:
-        cfg = {}
+    except (RuntimeError, OSError, ValueError) as e:
+        raise SettingsError(str(e))
     b = cfg.get('binaries') or {}
     mpirun = ((cfg.get('runner') or {}).get('local') or {}).get('mpirun') or 'mpirun'
     if n_tasks is None:

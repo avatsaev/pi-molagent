@@ -1,5 +1,24 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- **solvent-pack no longer writes boxes with wrong bonds.** A LAMMPS data file lists its atoms in any order; the packer
+  took the line for the atom number, so bonds joined the wrong atoms, and the job still ended with PASS. Atoms are now
+  read by their number, and every written file is read again and compared with its molecules: a file that fails is
+  renamed `.QUARANTINE`.
+- solvent-pack never leaves out a molecule that finds no place: it starts again, up to 5 times, then stops without a file.
+- `--conformers` works in a batch job: the job gets a copy of the settings, which name LAMMPS.
+
+### Changed
+
+- solvent-pack packs blends in one command: several `--input` files with `--count`, or `--ratio` by weight, volume or
+  number and `--atoms`.
+- Packing takes seconds instead of many minutes for long chains, and its job asks for 1 core and 1 hour, 8 cores with
+  `--conformers`.
+- Conformers of long chains (`--conformer-mode chain`): the chain no longer collapses onto itself.
+
 ## [5.0.1] - 2026-12-24
 
 ### Fixed

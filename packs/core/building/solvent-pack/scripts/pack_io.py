@@ -3,9 +3,9 @@
 
 read_lammps, write_lammps: a LAMMPS atom_style full data file with its force field (molio.lammps_full), as the
 dict the packer works on. read_molecule, write_packed: a mol2, pdb or xyz molecule, and the packed system in the
-same format (the molio readers and writers). write_single: the one-molecule data file of the conformer run;
-read_frames: the frames of its dump (molio read_dump). Standard library, so the login-node path sizes a box and
-submits without numpy."""
+same format (the molio readers and writers). read_back: a written file, for the check. write_single: the
+one-molecule data file of the conformer run; read_frames: the frames of its dump (molio read_dump). Standard
+library but for read_back, so the login-node path sizes a box and submits without numpy."""
 import os
 import sys
 
@@ -73,9 +73,28 @@ def mass_of(element):
 
 # ---------------------------------------------------------------- LAMMPS data
 
+def number_in_order(data, path):
+    """The atoms of a data file sorted by id and numbered 1..n, their topology rows with the new numbers. LAMMPS
+    writes the Atoms section in any order (write_data) and ids with gaps, so a line's place says nothing."""
+    atoms = sorted(data['atoms'], key=lambda a: a['id'])
+    new = {a['id']: k for k, a in enumerate(atoms, start=1)}
+    if len(new) != len(atoms):
+        raise FormatError(f"{path}: {len(atoms) - len(new)} atom id(s) stand more than once in Atoms.")
+    for key in TOPOLOGY.values():
+        for t in data[key]:
+            for e in KEYS:
+                if e in t:
+                    if t[e] not in new:
+                        raise FormatError(f"{path}: {key} {t['id']} names atom {t[e]}, which is not in Atoms.")
+                    t[e] = new[t[e]]
+    for a in atoms:
+        a['id'] = new[a['id']]
+    data['atoms'] = atoms
+
+
 def read_lammps(path):
-    """The molecule of a LAMMPS atom_style full data file as the packer's dict; positions with their image flags
-    applied, so a molecule written across its box wall is whole."""
+    """The molecule of a LAMMPS atom_style full data file as the packer's dict, its atoms in id order and numbered
+    1..n; positions with their image flags applied, so a molecule written across its box wall is whole."""
     try:
         d = lammps_full.read(path)
     except lammps_full.DataError as e:
@@ -119,6 +138,7 @@ def read_lammps(path):
         data[key] = [dict(id=rid, type=num(t, name), **dict(zip(KEYS, ids))) for rid, t, ids, _ in d.rows(name)]
     for k, v in TYPES.items():
         data[v] = d.header.get(k, 0)
+    number_in_order(data, path)
     return data
 
 
@@ -191,6 +211,39 @@ def improper_style_of(data):
     for ln in data.get('improper_coeffs') or []:
         return {3: 'cvff', 2: 'harmonic'}.get(len(ln.partition('#')[0].split()) - 1)
     return None
+
+
+def _looks_nharmonic(lines):
+    """True when every dihedral coefficient line is a count n and n values, as dihedral_style nharmonic reads them."""
+    for ln in lines:
+        t = ln.partition('#')[0].split()[1:]
+        if not t or not t[0].isdigit() or len(t) != int(t[0]) + 1:
+            return False
+    return True
+
+
+def joint_styles(species):
+    """The Coeffs style comments of a box of several species [(label, data)], or FormatError when two of them are
+    written for different styles: LAMMPS takes one style for a section."""
+    out = {}
+    for name, key in COEFFS.items():
+        seen = {}
+        for label, d in species:
+            if not d[key]:
+                continue
+            style = (d.get('coeff_comments') or {}).get(key, '').strip()
+            if key == 'improper_coeffs':
+                style = improper_style_of(d) or style
+            elif key == 'dihedral_coeffs' and not style and _looks_nharmonic(d[key]):
+                style = 'nharmonic'
+            seen.setdefault(style, label)
+        named = [k for k in seen if k]
+        if len(named) > 1:
+            raise FormatError(f"{name}: '{seen[named[0]]}' is written for {named[0]}, '{seen[named[1]]}' for "
+                              f"{named[1]}. One box takes one style; parameterize them alike (forcefield-opls).")
+        if named and (len(seen) == 1 or key == 'improper_coeffs'):
+            out[key] = named[0]
+    return out
 
 
 def with_data_styles(style_cmds, data):
@@ -275,29 +328,41 @@ def read_molecule(path):
     return data, meta
 
 
-def write_packed(combined, meta, out_path, n_mol):
-    """The packed system in the format of the molecule: placed atom k is atom k % n_atoms of the molecule, with its
-    name, type, element, charge and residue name, in residue k // n_atoms + 1; the molecule's bonds and orders for
-    each copy; the box as the cell. Returns the notes of the writer."""
-    fmt, s, n_at = meta['fmt'], meta['structure'], meta['n_atoms']
+def write_packed(combined, metas, counts, out_path):
+    """The packed system in the format of its molecules: counts[k] copies of metas[k], species by species, each
+    atom with the name, type, element, charge and residue name of its molecule, one residue per copy; the bonds
+    and orders of each copy; the box as the cell. Returns the notes of the writer."""
+    fmt = metas[0]['fmt']
     atoms = combined['atoms']
-    if len(atoms) != n_mol * n_at:
-        raise FormatError(f"packed atom count {len(atoms)} is not {n_mol} x {n_at}; refusing to guess the mapping "
-                          f"back to {fmt}.")
+    if len(atoms) != sum(n * m['n_atoms'] for n, m in zip(counts, metas)):
+        raise FormatError(f"{len(atoms)} packed atoms are not {counts} copies of the molecules; nothing written.")
     b = combined['box']
     w = Structure()
-    w.title = f"{meta['mol_name']}_packed"
-    w.carries = set(s.carries) | {'ids', 'residues', 'cell'}
-    for k, p in enumerate(atoms):
-        a = s.atoms[k % n_at].copy()
-        a.x, a.y, a.z = p['x'], p['y'], p['z']
-        a.id, a.resid, a.resname = k + 1, k // n_at + 1, s.atoms[k % n_at].resname or 'UNL'
-        w.atoms.append(a)
-    w.bonds = [(i + m * n_at, j + m * n_at, o) for m in range(n_mol) for i, j, o in s.bonds]
+    w.title = '_'.join(m['mol_name'] for m in metas) + '_packed'
+    w.carries = set.intersection(*(set(m['structure'].carries) for m in metas)) | {'ids', 'residues', 'cell'}
+    names = [m['structure'].atoms[0].resname or 'UNL' for m in metas]
+    for k in range(1, len(names)):              # two species with one residue name could not be told apart
+        if names[k] in names[:k]:
+            names[k] = f"{names[k][:2]}{k + 1}"
+    res = 0
+    w.bonds = []
+    for m, n, resname in zip(metas, counts, names):
+        s = m['structure']
+        for _ in range(n):
+            res += 1
+            base = len(w.atoms)
+            for a0 in s.atoms:
+                p = atoms[len(w.atoms)]
+                a = a0.copy()
+                a.x, a.y, a.z = p['x'], p['y'], p['z']
+                a.id, a.resid = len(w.atoms) + 1, res
+                a.resname = resname if len(metas) > 1 else (a0.resname or 'UNL')
+                w.atoms.append(a)
+            w.bonds += [(i + base, j + base, o) for i, j, o in s.bonds]
     w.cell = Cell([[b['xhi'] - b['xlo'], 0.0, 0.0], [0.0, b['yhi'] - b['ylo'], 0.0], [0.0, 0.0, b['zhi'] - b['zlo']]])
     if fmt == 'mol2':
-        head = fmt_mol2.molecule_record(meta['text'], 1)
-        head = [w.title, f" {len(w.atoms)} {len(w.bonds)} {n_mol} 0 0"] + (
+        head = fmt_mol2.molecule_record(metas[0]['text'], 1)
+        head = [w.title, f" {len(w.atoms)} {len(w.bonds)} {res} 0 0"] + (
             head[2:] if len(head) > 3 else ['SMALL', 'USER_CHARGES' if 'charges' in w.carries else 'NO_CHARGES', ''])
         text, _, changes = fmt_mol2.write(w, 20.0, decimals=4, molecule=head)
     elif fmt == 'pdb':
@@ -306,6 +371,46 @@ def write_packed(combined, meta, out_path, n_mol):
         text, _, changes = fmt_xyz.write_extended(w, 20.0, decimals=6)
     molio.write_text(out_path, text)
     return changes
+
+
+def read_back(path, fmt):
+    """The file just written, read again for packer_core.check_packed: positions and types by atom number, bonds as
+    0-based pairs in the order of the file; the half step of its last decimal is in 'tol'."""
+    import numpy as np
+    if fmt == 'lammps':
+        d = lammps_full.read(path)
+        a = sorted(d.atoms, key=lambda a: a.id)
+        if [x.id for x in a] != list(range(1, len(a) + 1)):
+            raise FormatError(f"{path}: the atom ids are not 1 to {len(a)}.")
+        bonds = [(ids[0] - 1, ids[1] - 1) for _, _, ids, _ in d.rows('Bonds')] if 'Bonds' in d.sections else []
+        return {'xyz': np.array([(x.x, x.y, x.z) for x in a]), 'types': np.array([int(x.type) for x in a]),
+                'bonds': np.array(bonds, dtype=int).reshape(-1, 2), 'tol': 1e-4}
+    s = molio.read(str(path), molio.for_read(path))
+    keep = fmt == 'mol2'                        # pdb writes CONECT in its own order, xyz no bonds
+    return {'xyz': np.array([(x.x, x.y, x.z) for x in s.atoms]), 'types': None,
+            'bonds': np.array([(i, j) for i, j, _ in s.bonds], dtype=int).reshape(-1, 2) if keep else None,
+            'tol': {'mol2': 1e-3, 'pdb': 5e-3}.get(fmt, 1e-4)}
+
+
+# ---------------------------------------------------------------- how many of each
+
+def radii_of(data):
+    """The van der Waals radius of each atom (Bondi, lib/check_contacts.py; 1.7 for an element it lacks), its
+    element taken from the mass of its type."""
+    from check_contacts import VDW
+    el = {t: elements.from_mass(m)[0] for t, m, _ in data['masses']}
+    return [VDW.get(el.get(a['type']), 1.70) for a in data['atoms']]
+
+
+def counts_from_shares(shares, per_molecule, n_atoms, mol_masses, atoms=None, grams=None):
+    """Whole numbers of molecules for `shares` of weight, volume or number: shares[k] / per_molecule[k] gives the
+    number ratio; the size is `atoms` atoms in all, or the mass `grams`."""
+    x = [s / v for s, v in zip(shares, per_molecule)]
+    if atoms is not None:
+        total = atoms / sum(a * b for a, b in zip(x, n_atoms))
+    else:
+        total = grams * AVOGADRO / sum(a * b for a, b in zip(x, mol_masses))
+    return [max(1, int(round(total * v))) for v in x]
 
 
 # ---------------------------------------------------------------- density arithmetic

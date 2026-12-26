@@ -1,9 +1,9 @@
 """
 solvent-pack: core packer.
 
-Geometry, the feasibility estimate of a request, best-of-K dispersion packing,
-the multi-template merge with type-ID offsets, the cell-list close-contact scan
-and the bond-length sanity check. The files are read and written by pack_io.
+Geometry, the feasibility estimate of a request, best-of-K random placement of one or more species with a cell
+grid of the atoms already placed, the check of the packed file against the molecules it was made from, and the
+close-contact scan. The files are read and written by pack_io.
 
 Pure stdlib + numpy.
 """
@@ -11,14 +11,21 @@ import bisect
 import math
 import random
 import time
-from copy import deepcopy
 
 import numpy as np
+
+
+class PackError(Exception):
+    """A request the packer cannot fulfil in full; nothing is written."""
 
 
 # ----------------------------------------------------------------------
 #  GEOMETRY HELPERS
 # ----------------------------------------------------------------------
+
+def coordinates(atoms):
+    return np.array([[a['x'], a['y'], a['z']] for a in atoms], dtype=float).reshape(-1, 3)
+
 
 def center_molecule(atoms):
     n = len(atoms)
@@ -40,10 +47,8 @@ def molecule_extent(atoms):
 def molecule_dimensions(atoms):
     if not atoms:
         return 0.0, 0.0, 0.0
-    xs = [a['x'] for a in atoms]
-    ys = [a['y'] for a in atoms]
-    zs = [a['z'] for a in atoms]
-    return max(xs)-min(xs), max(ys)-min(ys), max(zs)-min(zs)
+    X = coordinates(atoms)
+    return tuple(float(v) for v in X.max(axis=0) - X.min(axis=0))
 
 
 def random_rotation_matrix():
@@ -54,95 +59,126 @@ def random_rotation_matrix():
     return Q
 
 
-def rotate_atoms(atoms, R):
-    for a in atoms:
-        v = R @ np.array([a['x'], a['y'], a['z']])
-        a['x'], a['y'], a['z'] = float(v[0]), float(v[1]), float(v[2])
+def bond_pairs(bonds):
+    """The bonds of a packer dict as 0-based atom indices (atoms numbered 1..n in order)."""
+    return np.array([(b['i'] - 1, b['j'] - 1) for b in bonds], dtype=int).reshape(-1, 2)
 
 
-def translate_atoms(atoms, tx, ty, tz):
-    for a in atoms:
-        a['x'] += tx;  a['y'] += ty;  a['z'] += tz
+def pair_lengths(X, pairs, box=None):
+    d = X[pairs[:, 0]] - X[pairs[:, 1]]
+    if box is not None:
+        d = d - box * np.round(d / box)
+    return np.linalg.norm(d, axis=1)
+
+
+def parts(n_atoms, pairs):
+    """The number of unconnected parts of a molecule."""
+    up = list(range(n_atoms))
+
+    def top(i):
+        while up[i] != i:
+            up[i] = up[up[i]]
+            i = up[i]
+        return i
+    for i, j in pairs:
+        up[top(int(i))] = top(int(j))
+    return len({top(i) for i in range(n_atoms)})
+
+
+def split_bonds(data, longest=2.5):
+    """Bonds of the input that are long as written and short through a wall of its own box: the molecule is cut
+    by the box and must be made whole before it can be packed."""
+    b = data.get('box') or {}
+    pairs = bond_pairs(data['bonds'])
+    if not len(pairs) or not all(f'{ax}{e}' in b for ax in 'xyz' for e in ('lo', 'hi')):
+        return 0
+    L = np.array([b[f'{ax}hi'] - b[f'{ax}lo'] for ax in 'xyz'])
+    if (L <= 0).any():
+        return 0
+    X = coordinates(data['atoms'])
+    d, m = pair_lengths(X, pairs), pair_lengths(X, pairs, L)
+    return int(((d > longest) & (m < d - 1e-6)).sum())
 
 
 def self_image_ok(coords, min_dist, Lx, Ly, Lz):
     """Is this molecule clear of its own periodic images?
 
-    A molecule wider than the cell meets itself through the boundary. The
-    inter-molecular test never sees that -- it compares a candidate only against
-    OTHER molecules -- so such a pack finishes carrying overlaps nothing
-    reported.
-
-    Bonded neighbours are legitimately closer than min_dist, so a pair counts
-    only when the minimum image is nearer than the direct separation. That is
-    what "reached through a wall" means; every other pair is the molecule's own
-    geometry.
+    An atom reaches the image of another only when the molecule is longer along an axis than the box side less
+    min_dist. Bonded neighbours are closer than min_dist by nature, so a pair counts only when the image is
+    nearer than the direct separation.
     """
     box = np.array([Lx, Ly, Lz], dtype=float)
     span = coords.max(axis=0) - coords.min(axis=0)
-    if (span < box / 2.0).all():
-        return True                      # too small to reach its own image
-
+    if (span <= box - min_dist).all():
+        return True
     d = np.abs(coords[:, None, :] - coords[None, :, :])
-    img = np.minimum(d, box - d)
-    wrapped = (img < d - 1e-9).any(axis=2)
+    d_img = np.abs(d - box * np.round(d / box))
+    wrapped = (d_img < d - 1e-9).any(axis=2)
     if not wrapped.any():
         return True
-    dist_sq = (img * img).sum(axis=2)
+    dist_sq = (d_img * d_img).sum(axis=2)
     return not bool((wrapped & (dist_sq < min_dist * min_dist)).any())
 
 
+class PlacedAtoms:
+    """The atoms placed so far, in a periodic grid of cells at least `reach` wide: near() tells whether an atom of
+    a candidate lies within `reach` of a placed one, by minimum image, looking only at the cells around it."""
 
-def check_atom_distance_ok(candidate_global, placed_coords_list,
-                            placed_centers, min_dist, Lx, Ly, Lz,
-                            cand_extent):
-    # First, and for every candidate including the first placed: a molecule
-    # overlapping itself is wrong however empty the box is.
-    if not self_image_ok(candidate_global, min_dist, Lx, Ly, Lz):
-        return False
+    MAX_CELLS = 2_000_000
 
-    if not placed_centers:
-        return True
+    def __init__(self, box, reach, n_atoms):
+        self.box = np.array(box, dtype=float)
+        self.reach = float(reach)
+        width = max(self.reach, (float(np.prod(self.box)) / self.MAX_CELLS) ** (1.0 / 3.0), 1e-3)
+        self.n = np.maximum(1, np.floor(self.box / width).astype(np.int64))
+        self.stride = np.array([self.n[1] * self.n[2], self.n[2], 1], dtype=np.int64)
+        cells = int(np.prod(self.n))
+        self.count = np.zeros(cells, dtype=np.int32)
+        self.slot = np.full((cells, 4), -1, dtype=np.int32)
+        self.xyz = np.empty((n_atoms, 3))
+        self.used = 0
+        steps = [(-1, 0, 1) if k > 2 else tuple(range(int(k))) for k in self.n]
+        self.around = np.array([(i, j, k) for i in steps[0] for j in steps[1] for k in steps[2]], dtype=np.int64)
 
-    box = np.array([Lx, Ly, Lz])
-    min_dist_sq = min_dist * min_dist
-    cand_center = candidate_global.mean(axis=0)
+    def _cell(self, X):
+        """The wrapped positions and their cells."""
+        W = X - self.box * np.floor(X / self.box)
+        c = np.floor(W / self.box * self.n).astype(np.int64)
+        return W, np.minimum(np.maximum(c, 0), self.n - 1)
 
-    for idx, rec in enumerate(placed_centers):
-        pcx, pcy, pcz, p_ext = rec[0], rec[1], rec[2], rec[3]
-
-        dx = abs(cand_center[0] - pcx); dx = min(dx, Lx - dx)
-        dy = abs(cand_center[1] - pcy); dy = min(dy, Ly - dy)
-        dz = abs(cand_center[2] - pcz); dz = min(dz, Lz - dz)
-        if math.sqrt(dx*dx + dy*dy + dz*dz) > (cand_extent + p_ext + min_dist):
-            continue
-
-        placed_mol = placed_coords_list[idx]
-        diff = np.abs(candidate_global[:, None, :] -
-                      placed_mol[None, :, :])
-        diff = np.minimum(diff, box - diff)
-        dist_sq = (diff * diff).sum(axis=2)
-
-        if dist_sq.min() < min_dist_sq:
+    def near(self, X):
+        if not self.used:
             return False
+        W, c = self._cell(X)
+        key = ((c[:, None, :] + self.around[None, :, :]) % self.n) @ self.stride
+        i, k = np.nonzero(self.count[key])
+        if not len(i):
+            return False
+        s = self.slot[key[i, k]]
+        row, col = np.nonzero(s >= 0)
+        d = W[i[row]] - self.xyz[s[row, col]]
+        d -= self.box * np.round(d / self.box)
+        return bool((d * d).sum(axis=1).min() < self.reach * self.reach)
 
-    return True
-
-
-def min_dist_pbc(tx, ty, tz, placed_centers, Lx, Ly, Lz,
-                 _centers_xyz=None):
-    if not placed_centers:
-        return float('inf')
-    if _centers_xyz is None:
-        _centers_xyz = np.array([[r[0], r[1], r[2]] for r in placed_centers])
-    box = np.array([Lx, Ly, Lz])
-    d = np.abs(_centers_xyz - np.array([tx, ty, tz]))
-    d = np.minimum(d, box - d)
-    return float(np.sqrt((d * d).sum(axis=1)).min())
+    def add(self, X):
+        W, c = self._cell(X)
+        key = c @ self.stride
+        order = np.argsort(key, kind='stable')
+        k = key[order]
+        first = np.r_[0, np.nonzero(np.diff(k))[0] + 1]
+        rank = np.arange(len(k)) - np.repeat(first, np.diff(np.r_[first, len(k)]))
+        at = self.count[k] + rank
+        if at.max() >= self.slot.shape[1]:
+            more = int(at.max()) + 4 - self.slot.shape[1]
+            self.slot = np.hstack([self.slot, np.full((len(self.count), more), -1, dtype=np.int32)])
+        self.slot[k, at] = self.used + order
+        np.add.at(self.count, k, 1)
+        self.xyz[self.used:self.used + len(W)] = W
+        self.used += len(W)
 
 
 # ----------------------------------------------------------------------
-#  MASS / DENSITY CALCULATORS
+#  MASS / VOLUME
 # ----------------------------------------------------------------------
 
 def compute_molecule_mass(data):
@@ -151,6 +187,22 @@ def compute_molecule_mass(data):
     for a in data['atoms']:
         total += mass_map.get(a['type'], 0.0)
     return total
+
+
+def vdw_volume(coords, radii, step=0.2):
+    """The volume (Ang^3) inside the van der Waals spheres of a molecule, on a grid of `step` Ang."""
+    X = np.asarray(coords, dtype=float)
+    r = np.asarray(radii, dtype=float)
+    lo = X.min(axis=0) - r.max() - step
+    n = np.ceil((X.max(axis=0) + r.max() + step - lo) / step).astype(int) + 1
+    inside = np.zeros(n, dtype=bool)
+    for x, rad in zip(X, r):
+        a = np.floor((x - rad - lo) / step).astype(int)
+        b = np.ceil((x + rad - lo) / step).astype(int) + 1
+        g = [((np.arange(a[k], b[k]) + 0.5) * step + lo[k] - x[k]) ** 2 for k in range(3)]
+        inside[a[0]:b[0], a[1]:b[1], a[2]:b[2]] |= (g[0][:, None, None] + g[1][None, :, None]
+                                                    + g[2][None, None, :]) <= rad * rad
+    return float(inside.sum()) * step ** 3
 
 
 # ----------------------------------------------------------------------
@@ -193,245 +245,130 @@ def _shift_ids_and_label(lines, offset, src_tag):
     return out
 
 
+TYPE_COUNTS = ('n_atom_types', 'n_bond_types', 'n_angle_types', 'n_dihedral_types', 'n_improper_types')
+TERMS = (('bonds', 'ij', 1), ('angles', 'ijk', 2), ('dihedrals', 'ijkl', 3), ('impropers', 'ijkl', 4))
+
+
 def pack_molecules(templates, Lx, Ly, Lz,
                    max_attempts=200000, min_atomic_dist=2.0,
                    dispersion_k=50, seed=None, verbose=True,
-                   randomize=True):
-    """Pack copies of N template molecules into an orthorhombic box.
+                   randomize=True, coeff_comments=None):
+    """Pack copies of the template molecules into an orthorhombic box, or raise PackError.
 
-    Each template dict must have: 'data', 'count', 'label', and optionally
-    'conformers' (list of data-like dicts produced by conformer_gen).
-
-    `randomize` controls the placement queue: True shuffles species
-    interleaving (default), False packs species block-by-block in input order.
+    Each template dict must have: 'data' (atoms numbered 1..n in order), 'count', 'label', and optionally
+    'conformers' (a list of coordinate arrays). `randomize` places the largest species first, False the species
+    in input order. The molecules are written species by species, in input order.
     """
     if seed is not None:
         random.seed(seed)
         np.random.seed(seed)
 
-    # -- build cumulative type-ID offsets --
-    type_offsets = {}
-    at_off = bd_off = an_off = di_off = im_off = 0
-    for ti, tpl in enumerate(templates):
-        d = tpl['data']
-        type_offsets[ti] = (at_off, bd_off, an_off, di_off, im_off)
-        at_off += d['n_atom_types']
-        bd_off += d['n_bond_types']
-        an_off += d['n_angle_types']
-        di_off += d['n_dihedral_types']
-        im_off += d['n_improper_types']
-
-    # -- merge force-field coefficients with source labels --
-    all_pair = []; all_bond = []; all_angle = []
-    all_dih  = []; all_imp  = []; all_masses = []
-
-    for ti, tpl in enumerate(templates):
-        d   = tpl['data']
-        tag = tpl['label']
-        ao, bo, ao2, do_, io = type_offsets[ti]
-        all_pair  += _shift_ids_and_label(d['pair_coeffs'],     ao,  tag)
-        all_bond  += _shift_ids_and_label(d['bond_coeffs'],     bo,  tag)
-        all_angle += _shift_ids_and_label(d['angle_coeffs'],    ao2, tag)
-        all_dih   += _shift_ids_and_label(d['dihedral_coeffs'], do_, tag)
-        all_imp   += _shift_ids_and_label(d['improper_coeffs'], io,  tag)
+    # -- types and force field: each species keeps its own, one after the other --
+    offsets, total = [], [0] * len(TYPE_COUNTS)
+    coeffs = {k: [] for k in ('pair_coeffs', 'bond_coeffs', 'angle_coeffs', 'dihedral_coeffs', 'improper_coeffs')}
+    masses = []
+    for tpl in templates:
+        d, tag = tpl['data'], tpl['label']
+        offsets.append(tuple(total))
+        for off, key in zip(total, coeffs):
+            coeffs[key] += _shift_ids_and_label(d[key], off, tag)
         for (tid, mass, comment) in d['masses']:
-            new_comment = f"{comment} [{tag}]" if comment else f"# [{tag}]"
-            all_masses.append((tid + ao, mass, new_comment))
+            masses.append((tid + total[0], mass, f"{comment} [{tag}]" if comment else f"# [{tag}]"))
+        total = [t + d[k] for t, k in zip(total, TYPE_COUNTS)]
 
-    # -- build placement queue --
+    # -- placement queue --
     queue = []
     for ti, tpl in enumerate(templates):
         queue += [ti] * tpl['count']
     if randomize:
         random.shuffle(queue)
+        queue.sort(key=lambda ti: -templates[ti]['extent'])     # stable: a small one still fits where a large one does not
 
     eps = 1.0
+    box = (Lx, Ly, Lz)
+    n_atoms = sum(t['count'] * len(t['data']['atoms']) for t in templates)
+    placed = PlacedAtoms(box, min_atomic_dist, n_atoms)
+    centers = np.empty((len(queue), 3))
+    copies = [[] for _ in templates]        # per species: (conformer or -1, positions)
+    rigid = []
+    for tpl in templates:
+        X = coordinates(tpl['data']['atoms'])
+        rigid.append(X - X.mean(axis=0))
 
-    type_copy_counter = [0] * len(templates)
-
-    placed_atoms = []; placed_bonds = []; placed_angs = []
-    placed_dihs  = []; placed_imps  = []; placed_centers = []
-    placed_mol_types = []
-    placed_coords_list = []
-    centers_xyz = None
-
-    atom_ctr = bond_ctr = ang_ctr = dih_ctr = imp_ctr = mol_ctr = 0
-    total_mol = len(queue)
     t_start = time.time()
-
     print()
     if dispersion_k > 1:
         print(f"  Dispersion mode : ON  (best of {dispersion_k} candidates)")
     else:
         print(f"  Dispersion mode : OFF  (first valid position)")
     print(f"  Min atom dist   : {min_atomic_dist:.1f} Ang")
-    print(f"  Queue order     : {'random shuffle' if randomize else 'input order'}")
+    if len(templates) > 1:
+        print(f"  Queue order     : {'largest species first' if randomize else 'input order'}")
     print()
 
-    for overall_idx, ti in enumerate(queue):
-        tpl   = templates[ti]
-        label = tpl['label']
-        ao, bo, ao2, do_, io = type_offsets[ti]
+    tries_all, mark = 0, max(1, len(queue) // 10)
+    for n_done, ti in enumerate(queue):
+        tpl = templates[ti]
+        conformers = tpl.get('conformers') or []
+        conf = random.randint(0, len(conformers) - 1) if conformers else -1
+        shape = conformers[conf] if conformers else rigid[ti]
 
-        type_copy_counter[ti] += 1
-        copy_num   = type_copy_counter[ti]
-        type_total = tpl['count']
-
-        conformers = tpl.get('conformers', [])
-        if conformers:
-            conf_idx = random.randint(0, len(conformers) - 1)
-            conf_data = conformers[conf_idx]
-        else:
-            conf_data = tpl['data']
-            conf_idx = -1
-
-        conf_atoms = deepcopy(conf_data['atoms'])
-        center_molecule(conf_atoms)
-        coords_np = np.array([[a['x'], a['y'], a['z']] for a in conf_atoms])
-        max_ext   = float(np.linalg.norm(coords_np, axis=1).max())
-
-        if verbose:
-            if conf_idx >= 0:
-                tag = f" [conf {conf_idx+1}/{len(conformers)}]"
+        best, best_dist, valid = None, -1.0, 0
+        for _attempt in range(max_attempts):
+            tries_all += 1
+            t = np.array([random.uniform(eps, Lx - eps), random.uniform(eps, Ly - eps),
+                          random.uniform(eps, Lz - eps)])
+            X = shape @ random_rotation_matrix().T + t
+            if placed.near(X) or not self_image_ok(X, min_atomic_dist, Lx, Ly, Lz):
+                continue
+            if n_done:
+                d = np.abs(centers[:n_done] - t)
+                d = np.minimum(d, placed.box - d)
+                d_min = float(np.sqrt((d * d).sum(axis=1)).min())
             else:
-                tag = ""
-            print(f"  [{label}] {copy_num}/{type_total}"
-                  f"  (overall {overall_idx+1}/{total_mol}){tag} ...",
-                  end=' ', flush=True)
-
-        best_pos  = None
-        best_dist = -1.0
-        valid_found = 0
-        total_tries = 0
-
-        for attempt in range(max_attempts):
-            total_tries += 1
-            tx = random.uniform(eps, Lx - eps)
-            ty = random.uniform(eps, Ly - eps)
-            tz = random.uniform(eps, Lz - eps)
-
-            too_close = False
-            for rec in placed_centers:
-                cx_r, cy_r, cz_r, me_r = rec
-                dx_ = abs(tx - cx_r); dx_ = min(dx_, Lx - dx_)
-                dy_ = abs(ty - cy_r); dy_ = min(dy_, Ly - dy_)
-                dz_ = abs(tz - cz_r); dz_ = min(dz_, Lz - dz_)
-                if math.sqrt(dx_*dx_ + dy_*dy_ + dz_*dz_) < (max_ext + me_r + min_atomic_dist):
-                    too_close = True
-                    break
-
-            R = random_rotation_matrix()
-
-            if too_close:
-                cand_global = (coords_np @ R.T) + np.array([tx, ty, tz])
-
-                if not check_atom_distance_ok(cand_global, placed_coords_list,
-                                              placed_centers, min_atomic_dist,
-                                              Lx, Ly, Lz, max_ext):
-                    continue
-
-            d_min = min_dist_pbc(tx, ty, tz, placed_centers, Lx, Ly, Lz,
-                                 _centers_xyz=centers_xyz)
-
+                d_min = float('inf')
             if d_min > best_dist:
-                best_dist = d_min
-                best_pos  = (tx, ty, tz, R)
-
-            valid_found += 1
-            if valid_found >= dispersion_k:
+                best, best_dist = (X, t), d_min
+            valid += 1
+            if valid >= dispersion_k:
                 break
 
-        if best_pos is None:
-            print(f"\n  [!!]  WARNING: Could not place '{label}' copy {copy_num}"
-                  f" after {max_attempts} attempts.")
-            print(f"     -> Reduce count, enlarge box, or lower --min-dist.\n")
-            continue
+        if best is None:
+            raise PackError(f"copy {len(copies[ti]) + 1} of {tpl['count']} of '{tpl['label']}' found no free place in "
+                            f"{max_attempts} attempts; {n_done} of {len(queue)} molecules were placed.")
+        placed.add(best[0])
+        centers[n_done] = best[1]
+        copies[ti].append((conf, best[0]))
+        if verbose and ((n_done + 1) % mark == 0 or n_done + 1 == len(queue)):
+            print(f"  placed {n_done + 1}/{len(queue)} molecules  ({tries_all} attempts, "
+                  f"{time.time() - t_start:.1f} s)", flush=True)
 
-        tx, ty, tz, R = best_pos
+    print(f"\n  Packing completed in {time.time() - t_start:.1f} s")
 
-        mol_atoms = deepcopy(conf_atoms)
-        rotate_atoms(mol_atoms, R)
-        translate_atoms(mol_atoms, tx, ty, tz)
+    # -- one system: molecules species by species --
+    atoms, terms, mol = [], {k: [] for k, _, _ in TERMS}, 0
+    for tpl, off, done in zip(templates, offsets, copies):
+        d = tpl['data']
+        for _conf, X in done:
+            mol += 1
+            base = len(atoms)
+            for a, (x, y, z) in zip(d['atoms'], X.tolist()):
+                atoms.append({'id': len(atoms) + 1, 'mol': mol, 'type': a['type'] + off[0], 'charge': a['charge'],
+                              'x': x, 'y': y, 'z': z, 'comment': a['comment']})
+            for key, ends, k in TERMS:
+                rows = terms[key]
+                for r in d[key]:
+                    new = {'id': len(rows) + 1, 'type': r['type'] + off[k]}
+                    for e in ends:
+                        new[e] = r[e] + base
+                    rows.append(new)
 
-        mol_ctr   += 1
-        base_atom  = atom_ctr
-
-        for a in mol_atoms:
-            atom_ctr += 1
-            placed_atoms.append({
-                'id': atom_ctr, 'mol': mol_ctr,
-                'type': a['type'] + ao, 'charge': a['charge'],
-                'x': a['x'], 'y': a['y'], 'z': a['z'],
-                'comment': a['comment'],
-            })
-        for b in conf_data['bonds']:
-            bond_ctr += 1
-            placed_bonds.append({
-                'id': bond_ctr, 'type': b['type'] + bo,
-                'i': b['i'] + base_atom, 'j': b['j'] + base_atom,
-            })
-        for ang in conf_data['angles']:
-            ang_ctr += 1
-            placed_angs.append({
-                'id': ang_ctr, 'type': ang['type'] + ao2,
-                'i': ang['i'] + base_atom, 'j': ang['j'] + base_atom,
-                'k': ang['k'] + base_atom,
-            })
-        for dih in conf_data['dihedrals']:
-            dih_ctr += 1
-            placed_dihs.append({
-                'id': dih_ctr, 'type': dih['type'] + do_,
-                'i': dih['i'] + base_atom, 'j': dih['j'] + base_atom,
-                'k': dih['k'] + base_atom, 'l': dih['l'] + base_atom,
-            })
-        for imp in conf_data['impropers']:
-            imp_ctr += 1
-            placed_imps.append({
-                'id': imp_ctr, 'type': imp['type'] + io,
-                'i': imp['i'] + base_atom, 'j': imp['j'] + base_atom,
-                'k': imp['k'] + base_atom, 'l': imp['l'] + base_atom,
-            })
-
-        placed_centers.append((tx, ty, tz, max_ext))
-        placed_mol_types.append(ti)
-
-        mol_coords_placed = np.array([[a['x'], a['y'], a['z']] for a in mol_atoms])
-        placed_coords_list.append(mol_coords_placed)
-
-        new_center = np.array([[tx, ty, tz]])
-        if centers_xyz is None:
-            centers_xyz = new_center
-        else:
-            centers_xyz = np.vstack([centers_xyz, new_center])
-
-        if verbose:
-            print(f"OK  (tried {total_tries}, "
-                  f"best of {valid_found}, "
-                  f"min_dist={best_dist:.1f})")
-
-    elapsed = time.time() - t_start
-    print(f"\n  Packing completed in {elapsed:.1f} s")
-
-    return {
-        'box': {'xlo': 0.0, 'xhi': Lx,
-                'ylo': 0.0, 'yhi': Ly,
-                'zlo': 0.0, 'zhi': Lz},
-        'n_atom_types':     at_off,
-        'n_bond_types':     bd_off,
-        'n_angle_types':    an_off,
-        'n_dihedral_types': di_off,
-        'n_improper_types': im_off,
-        'pair_coeffs':  all_pair,  'bond_coeffs':  all_bond,
-        'angle_coeffs': all_angle, 'dihedral_coeffs': all_dih,
-        'improper_coeffs': all_imp, 'masses': all_masses,
-        'atoms': placed_atoms, 'bonds': placed_bonds,
-        'angles': placed_angs, 'dihedrals': placed_dihs,
-        'impropers': placed_imps,
-        'placed_mol_types': placed_mol_types,
-        # a Coeffs style comment every species names alike ("Improper Coeffs  # cvff")
-        'coeff_comments': {k: v for k, v in templates[0]['data'].get('coeff_comments', {}).items()
-                           if all(t['data'].get('coeff_comments', {}).get(k) == v for t in templates)},
-    }
+    if coeff_comments is None:
+        coeff_comments = templates[0]['data'].get('coeff_comments', {})
+    return {'box': {'xlo': 0.0, 'xhi': Lx, 'ylo': 0.0, 'yhi': Ly, 'zlo': 0.0, 'zhi': Lz},
+            **dict(zip(TYPE_COUNTS, total)), **coeffs, 'masses': masses, 'atoms': atoms, **terms,
+            'coeff_comments': coeff_comments,
+            'copies': [[conf for conf, _ in done] for done in copies]}
 
 
 # Short alias.
@@ -439,67 +376,60 @@ pack = pack_molecules
 
 
 # ----------------------------------------------------------------------
-#  BOND-LENGTH SANITY CHECK
+#  THE PACKED FILE AGAINST ITS MOLECULES
 # ----------------------------------------------------------------------
 
-def check_bond_lengths(atoms, bonds, Lx, Ly, Lz, threshold=2.5):
-    print(f"\n  Bond-length sanity check (threshold = {threshold:.1f} Ang) ...")
-
-    if not bonds:
-        print(f"    No bonds in system -- skipping.")
-        return True
-
-    atom_map = {a['id']: a for a in atoms}
-
-    longest_dist = 0.0
-    longest_bond = None
-    bad_bonds = []
-
-    for b in bonds:
-        ai = atom_map.get(b['i'])
-        aj = atom_map.get(b['j'])
-        if ai is None or aj is None:
-            continue
-
-        dx = abs(ai['x'] - aj['x'])
-        dy = abs(ai['y'] - aj['y'])
-        dz = abs(ai['z'] - aj['z'])
-        dx = min(dx, Lx - dx)
-        dy = min(dy, Ly - dy)
-        dz = min(dz, Lz - dz)
-        dist = math.sqrt(dx*dx + dy*dy + dz*dz)
-
-        if dist > longest_dist:
-            longest_dist = dist
-            longest_bond = b
-
-        if dist > threshold:
-            bad_bonds.append((b, dist))
-
-    if bad_bonds:
-        bad_bonds.sort(key=lambda x: -x[1])
-        print(f"    [!!]  WARNING: {len(bad_bonds)} bond(s) exceed {threshold:.1f} Ang!")
-        shown = min(len(bad_bonds), 20)
-        for idx in range(shown):
-            bd, d = bad_bonds[idx]
-            ai = atom_map[bd['i']]
-            aj = atom_map[bd['j']]
-            print(f"      bond {bd['id']:6d}  (type {bd['type']:3d})  "
-                  f"atom {ai['id']:6d} (mol {ai['mol']:4d}) -- "
-                  f"atom {aj['id']:6d} (mol {aj['mol']:4d})  "
-                  f"dist = {d:.3f} Ang")
-        if len(bad_bonds) > 20:
-            print(f"      ... and {len(bad_bonds) - 20} more")
-        print(f"    -> Check that molecules are not split across PBC.")
-        print(f"    -> Long bonds can be legitimate for C-S, S-S, P-O, or")
-        print(f"       metal-ligand bonds.  Inspect bond types to confirm.")
-        return False
-    else:
-        print(f"    [OK]  Bond check PASSED -- all {len(bonds)} bonds < {threshold:.1f} Ang")
-        if longest_bond is not None:
-            print(f"      longest bond: {longest_dist:.3f} Ang  "
-                  f"(bond {longest_bond['id']}, type {longest_bond['type']})")
-        return True
+def check_packed(back, templates, copies, box, tol):
+    """Every copy in the file just written, against the molecule it was made from. `back` is what pack_io.read_back
+    read from the file: 'xyz' by atom number, 'bonds' (0-based pairs, None for a format without bonds), 'types'
+    (None for a format without a force field). Returns the list of problems, [] when the file is right."""
+    X, L = back['xyz'], np.array(box, dtype=float)
+    want = sum(len(c) * len(t['data']['atoms']) for t, c in zip(templates, copies))
+    if len(X) != want:
+        return [f"{len(X)} atoms in the file, {want} asked for"]
+    bad, at, at_bond, off_type, n_bonds, worst = [], 0, 0, 0, 0, 0.0
+    bonds = back['bonds']
+    for t, confs in zip(templates, copies):
+        d, n = t['data'], len(t['data']['atoms'])
+        pairs = bond_pairs(d['bonds'])
+        chain = np.array([(i, i + 1) for i in range(n - 1)], dtype=int).reshape(-1, 2)
+        types = np.array([a['type'] for a in d['atoms']]) + off_type
+        shapes = t.get('conformers') or []
+        base = coordinates(d['atoms'])
+        ref = {}
+        wrong_bond = wrong_shape = wrong_type = 0
+        for conf in confs:
+            if conf not in ref:
+                S = shapes[conf] if conf >= 0 else base
+                ref[conf] = (pair_lengths(S, pairs), pair_lengths(S, chain))
+            Y = X[at:at + n]
+            if bonds is not None:
+                p = bonds[at_bond:at_bond + len(pairs)] - at
+                if len(p) != len(pairs) or (p < 0).any() or (p >= n).any():
+                    wrong_bond += max(1, len(pairs))
+                elif len(p):
+                    e = np.abs(pair_lengths(Y, p, L) - ref[conf][0])
+                    worst = max(worst, float(e.max()))
+                    wrong_bond += int((e > tol).sum())
+                at_bond += len(pairs)
+                n_bonds += len(pairs)
+            if len(chain):
+                wrong_shape += int((np.abs(pair_lengths(Y, chain) - ref[conf][1]) > tol).any())
+            if back['types'] is not None:
+                wrong_type += int((back['types'][at:at + n] != types).any())
+            at += n
+        for k, what in ((wrong_bond, 'bonds with another length than in the molecule'),
+                        (wrong_shape, 'copies with another shape than the molecule'),
+                        (wrong_type, 'copies with other atom types than the molecule')):
+            if k:
+                bad.append(f"'{t['label']}': {k} {what}")
+        off_type += d['n_atom_types']
+    if bonds is not None and len(bonds) != n_bonds:
+        bad.append(f"{len(bonds)} bonds in the file, {n_bonds} asked for")
+    if not bad:
+        print(f"    [OK]  Every copy is whole: {sum(map(len, copies))} molecules, {len(X)} atoms"
+              + (f", {n_bonds} bonds, none changed by more than {worst:.4f} Ang" if n_bonds else ''))
+    return bad
 
 
 # ----------------------------------------------------------------------
@@ -507,8 +437,9 @@ def check_bond_lengths(atoms, bonds, Lx, Ly, Lz, threshold=2.5):
 # ----------------------------------------------------------------------
 
 def scan_close_contacts(atoms, Lx, Ly, Lz, threshold=1.5, max_report=20):
+    """Print the contacts below `threshold` Ang between atoms of two molecules; returns their number."""
     if threshold <= 0:
-        return
+        return 0
 
     print(f"\n  Scanning for inter-molecular contacts < {threshold:.2f} Ang ...")
     t0 = time.time()
@@ -576,9 +507,9 @@ def scan_close_contacts(atoms, Lx, Ly, Lz, threshold=1.5, max_report=20):
                   f"dist = {d:.3f} Ang")
         if n_close > max_report:
             print(f"      ... and {n_close - max_report} more")
-        print(f"    -> Run energy minimisation in LAMMPS before production MD.")
     else:
         print(f"    [OK]  No inter-molecular contacts below {threshold:.2f} Ang")
+    return n_close
 
 
 # ----------------------------------------------------------------------
@@ -593,12 +524,8 @@ def scan_close_contacts(atoms, Lx, Ly, Lz, threshold=1.5, max_report=20):
 #
 #      phi = count * V_excl / V_box
 #
-#  Random sequential addition, which is what the packer does, jams near phi ~ 0.38.
-#  Long before that it slows down sharply. Measured for 100 water at 1.0 g/cm3:
-#
-#      min_dist 1.6 -> phi 0.185 ->   1.2 s
-#      min_dist 1.8 -> phi 0.249 ->  10.7 s
-#      min_dist 2.0 -> phi 0.325 ->  did not finish in 120 s
+#  Random sequential addition, which is what the packer does, jams near phi ~ 0.38;
+#  long before that it slows down sharply (references/packing.md holds the measurement).
 #
 #  feasibility() computes phi before any placement is attempted, so an impossible
 #  request is reported in a second instead of grinding for hours.
@@ -608,7 +535,7 @@ def scan_close_contacts(atoms, Lx, Ly, Lz, threshold=1.5, max_report=20):
 #  sweep — including the bisection for a workable min_dist — costs one pass.
 # ----------------------------------------------------------------------
 
-# Bands calibrated against the measurements above.
+# Bands calibrated against that measurement.
 PHI_OK = 0.20
 PHI_SLOW = 0.30
 PHI_JAM = 0.38
@@ -686,32 +613,34 @@ class ExclusionProfile:
         covered = bisect.bisect_right(self._nearest, r)
         return self.box_v * covered / self._samples
 
-    def phi(self, count, vol_box, min_dist):
-        return count * self.volume(min_dist / 2.0) / vol_box
 
-    def suggest_min_dist(self, count, vol_box, target=PHI_OK):
-        """Largest min_dist whose phi is at or below *target*, or None."""
-        if self.phi(count, vol_box, MIN_DIST_FLOOR) > target:
-            return None
-        lo, hi = MIN_DIST_FLOOR, 2.0 * R_MAX
-        for _ in range(40):
-            mid = 0.5 * (lo + hi)
-            if self.phi(count, vol_box, mid) <= target:
-                lo = mid
-            else:
-                hi = mid
-        return lo
+def _phi(species, vol_box, min_dist):
+    return sum(n * prof.volume(min_dist / 2.0) for prof, n in species) / vol_box
 
 
-def feasibility(coords, count, Lx, Ly, Lz, min_dist):
-    """Judge a packing request before any placement is attempted.
+def suggest_min_dist(species, vol_box, target=PHI_OK):
+    """Largest min_dist whose phi is at or below *target*, or None."""
+    if _phi(species, vol_box, MIN_DIST_FLOOR) > target:
+        return None
+    lo, hi = MIN_DIST_FLOOR, 2.0 * R_MAX
+    for _ in range(40):
+        mid = 0.5 * (lo + hi)
+        if _phi(species, vol_box, mid) <= target:
+            lo = mid
+        else:
+            hi = mid
+    return lo
+
+
+def feasibility(species, Lx, Ly, Lz, min_dist):
+    """Judge a packing request before any placement is attempted; species is [(ExclusionProfile, count)].
 
     Returns a dict with ``phi``, ``verdict`` in {'ok', 'slow', 'stall', 'jam'},
     and, when the request is not 'ok', the largest ``min_dist`` that would be.
     """
     vol_box = Lx * Ly * Lz
-    prof = ExclusionProfile(coords)
-    phi = prof.phi(count, vol_box, min_dist)
+    count = sum(n for _, n in species)
+    phi = _phi(species, vol_box, min_dist)
 
     if phi <= PHI_OK:
         verdict = 'ok'
@@ -725,7 +654,6 @@ def feasibility(coords, count, Lx, Ly, Lz, min_dist):
     out = {
         'phi': phi,
         'verdict': verdict,
-        'v_excl': prof.volume(min_dist / 2.0),
         'vol_box': vol_box,
         'vol_per_molecule': vol_box / count if count else float('inf'),
         'min_dist': min_dist,
@@ -733,7 +661,7 @@ def feasibility(coords, count, Lx, Ly, Lz, min_dist):
         'density_factor': None,
     }
     if verdict != 'ok':
-        out['suggested_min_dist'] = prof.suggest_min_dist(count, vol_box)
+        out['suggested_min_dist'] = suggest_min_dist(species, vol_box)
         out['density_factor'] = PHI_OK / phi
     return out
 
@@ -746,12 +674,12 @@ def feasibility_report(a, count):
         f"{a['vol_per_molecule']:.1f} Ang^3 each)",
     ]
     if a['verdict'] == 'ok':
-        L.append(f"  FEASIBLE     phi <= {PHI_OK} — placement should take seconds.")
+        L.append(f"  FEASIBLE     phi <= {PHI_OK}")
         return '\n'.join(L)
 
     if a['verdict'] == 'slow':
         L.append(f"  SLOW         phi is between {PHI_OK} and {PHI_SLOW}. "
-                 f"Placement will work but may take minutes.")
+                 f"Placement will work but takes longer.")
     elif a['verdict'] == 'stall':
         L.append(f"  WILL STALL   phi is above {PHI_SLOW}. Random sequential "
                  f"placement grinds here and may never finish.")

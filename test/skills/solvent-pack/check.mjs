@@ -1,5 +1,5 @@
 // solvent-pack: one check per fixed problem of its scripts (the problem id is in each description).
-// The checks run pack_io and the batch route of pack.py, which are standard library; packing imports numpy.
+// pack_io and the batch route of pack.py are standard library; the checks that pack need numpy and say so without it.
 import { writeFileSync, readFileSync, existsSync, rmSync, chmodSync } from "node:fs";
 import { join } from "node:path";
 import { PKG, check, assert, run, tempDir, report, skillDir } from "../lib.mjs";
@@ -152,6 +152,80 @@ for path in (${JSON.stringify(three)}, ${JSON.stringify(two)}, ${JSON.stringify(
     print(pack_io.with_data_styles(styles, pack_io.read_lammps(path))[1])`);
     const got = r.out.trim().split("\n").filter((l) => l.startsWith("improper_style")).map((l) => l.split(/\s+/)[1]).join(" ");
     assert(r.code === 0 && got === "cvff harmonic cvff", `improper_style of 3 values, 2 values, none: ${got} (exit ${r.code}) ${last(r)}`);
+  });
+  check("solvent-pack-14", "atoms-renumbered-but-bonds-not: a data file whose Atoms lines stand in any order, with gaps in the ids, is read by atom id, so its bonds join the same atoms; a bond to an atom the file lacks stops", () => {
+    const rows = ["1 1 1 -0.1234567 0.5 5.0 5.0 0 0 0", "2 1 2 0.0617284 9.41 5.0 5.0 -1 0 0", "3 1 2 0.0617283 0.5 6.09 5.0 0 0 0"];
+    const plain = data();
+    const mixed = plain.replace(rows.join("\n"), [rows[2].replace(/^3/, "31"), rows[0].replace(/^1/, "11"), rows[1].replace(/^2/, "21")].join("\n"))
+      .replace("1 1 1 2\n2 1 1 3", "1 1 11 21\n2 1 11 31");
+    assert(mixed !== plain && mixed.includes("2 1 11 31"), "the fixture was not changed");
+    const r = io(`for p in (${JSON.stringify(put("plain.lmp", plain))}, ${JSON.stringify(put("mixed.lmp", mixed))}):
+    d = pack_io.read_lammps(p)
+    print([(a['id'], a['type'], a['charge'], round(a['x'], 6), a['y']) for a in d['atoms']], d['bonds'])`);
+    const [one, two] = r.out.trim().split("\n");
+    assert(r.code === 0 && one && one === two, `exit ${r.code}: ${r.out.trim() || last(r)}`);
+    const lost = io(readErr(put("lost.lmp", plain.replace("2 1 1 3", "2 1 1 9"))));
+    assert(/FormatError: .*names atom 9, which is not in Atom/.test(lost.out), lost.out.trim() || last(lost));
+  });
+  check("solvent-pack-15", "conformer-jobs-cannot-find-lammps: the batch job reads a copy of the settings in its run folder; it asks 1 core without and 8 with conformers; --conformers without a LAMMPS in the settings submits nothing", () => {
+    const sub = put("fake_submit2.sh", '#!/bin/bash\necho "Submitted batch job 4243"\ntouch "$(dirname "$0")/submitted"\n');
+    chmodSync(sub, 0o755);
+    const settings = (binaries) => JSON.stringify({ runner: { mode: "slurm", slurm: { submitter: sub, default_partition: "p" } }, cluster: {}, binaries });
+    const go = (name, binaries, ...more) => {
+      const inp = put(`${name}.lmp`, data()), cfg = put(`${name}.json`, settings(binaries));
+      const r = run("python3", ["-B", join(S, "pack.py"), "--input", inp, "--count", "10", "--density", "0.5", ...more, "--yes"],
+        { MOLAGENT_EFFECTIVE_CONFIG: cfg, MOLAGENT_PKG_ROOT: PKG });
+      return { r, det: join(tmp, `${name}_packed`, "details") };
+    };
+    const a = go("plainjob", { lammps: "lmp_x" }), b = go("confjob", { lammps: "lmp_x" }, "--conformers");
+    for (const [{ r, det }, cores, name] of [[a, 1, "plainjob"], [b, 8, "confjob"]]) {
+      assert(r.code === 0, `${name}: exit ${r.code}: ${last(r)}`);
+      const job = readFileSync(join(det, `submit_pack_${name}.slurm`), "utf8");
+      assert(job.includes(`export MOLAGENT_EFFECTIVE_CONFIG="${join(det, "config.json")}"`), `${name}: the job does not name its settings`);
+      assert(JSON.parse(readFileSync(join(det, "config.json"), "utf8")).binaries.lammps === "lmp_x", `${name}: settings not copied`);
+      assert(job.includes(`#SBATCH --ntasks=${cores}\n`), `${name}: not ${cores} core(s)`);
+    }
+    rmSync(join(tmp, "submitted"));
+    const c = go("nolammps", {}, "--conformers");
+    assert(c.r.code === 1 && /names none \(binaries\.lammps\)/.test(c.r.err) && !existsSync(join(tmp, "submitted")), `without LAMMPS: exit ${c.r.code}: ${last(c.r)}`);
+  });
+  check("solvent-pack-16", "species written for two improper styles do not go into one box; a named and an unnamed cvff do", () => {
+    const d = (lines, name) => `{'pair_coeffs': [], 'bond_coeffs': [], 'angle_coeffs': [], 'dihedral_coeffs': [], 'improper_coeffs': ${JSON.stringify(lines)}, 'coeff_comments': ${name ? `{'improper_coeffs': '${name}'}` : "{}"}}`;
+    const r = io(`print(pack_io.joint_styles([('A', ${d(["1 2.5 -1 2"], "cvff")}), ('B', ${d(["1 10.5 -1 2"])})]))
+try:
+    pack_io.joint_styles([('A', ${d(["1 2.5 -1 2"], "cvff")}), ('B', ${d(["1 86.6 0.0"])})])
+except pack_io.FormatError as e:
+    print(e)`);
+    assert(r.code === 0 && /^\{'improper_coeffs': 'cvff'\}/.test(r.out) && /'A' is written for cvff, 'B' for harmonic/.test(r.out), `exit ${r.code}: ${r.out.trim() || last(r)}`);
+  });
+  const numpy = run("python3", ["-c", "import numpy"]).code === 0;
+  const packHere = (args) => run("python3", ["-B", join(S, "pack.py"), ...args, "--yes", "--no-submit"], { MOLAGENT_PKG_ROOT: PKG });
+  check("solvent-pack-17", "a blend by count, and a box too full for its molecules: exit 1 and no file, never fewer molecules than asked", () => {
+    if (!numpy) return "no numpy: not run";
+    const a = put("a.lmp", data()), b = put("b.lmp", data().replace("chh", "chh2")), out = join(tmp, "blend.lmp");
+    const r = packHere(["--input", a, "--input", b, "--count", "3,5", "--density", "0.05", "--output", out]);
+    assert(r.code === 0 && /Every copy is whole: 8 molecules, 24 atoms, 16 bonds/.test(r.out), `blend: exit ${r.code}: ${last(r)}`);
+    const t = readFileSync(out, "utf8");
+    assert(/^\s*4\s+atom types$/m.test(t) && /^\s*16\s+bonds$/m.test(t), "types or bonds of the blend");
+    const full = join(tmp, "full.lmp");
+    const f = packHere(["--input", a, "--count", "60", "--box-cubic", "9", "--min-dist", "2.0", "--allow-dense", "--max-attempts", "50", "--output", full]);
+    assert(f.code === 1 && /\[STOP\] the box is too full/.test(f.err) && !existsSync(full), `full: exit ${f.code}: ${last(f)}`);
+  });
+  check("solvent-pack-18", "atoms-renumbered-but-bonds-not: a written file whose bonds join other atoms than the molecule's fails the check and is renamed .QUARANTINE", () => {
+    if (!numpy) return "no numpy: not run";
+    const inp = put("swap.lmp", data()), out = join(tmp, "swap_box.lmp");
+    const r = run("python3", ["-B", "-c", `import sys
+sys.path.insert(0, ${JSON.stringify(S)})
+import pack, pack_io
+write = pack_io.write_lammps
+def scrambled(c, path, title):
+    for b in c['bonds']:
+        if b['j'] % 3 == 2:
+            b['i'] += 2
+    write(c, path, title)
+pack_io.write_lammps = scrambled
+pack.main(['--input', ${JSON.stringify(inp)}, '--count', '4', '--density', '0.05', '--output', ${JSON.stringify(out)}, '--yes', '--no-submit'])`], { MOLAGENT_PKG_ROOT: PKG });
+    assert(r.code === 1 && /\[FAIL\]  'swap': 4 bonds with another length/.test(r.out) && !existsSync(out) && existsSync(`${out}.QUARANTINE`), `exit ${r.code}: ${r.out.trim().slice(-300)} ${last(r)}`);
   });
 } finally {
   rmSync(tmp, { recursive: true, force: true });
